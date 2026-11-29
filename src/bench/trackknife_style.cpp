@@ -5,6 +5,7 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QDockWidget>
 #include <QHeaderView>
 #include <QMainWindow>
 #include <QMouseEvent>
@@ -21,12 +22,26 @@
 namespace trackknife::bench {
 namespace {
 
-// ADR-0364: a side panel's tab -- in the tab bar the window keeps for its
-// docks -- that has an icon shows the icon alone, its name under the pointer.
-[[nodiscard]] bool iconOnlyTab(const QStyleOption* option, const QWidget* widget) {
+// ADR-0364: the icon of a side panel's tab -- in the tab bar the window keeps
+// for its docks -- shown alone, its name under the pointer. The dock's own:
+// Qt puts it on the tab only from some version after 6.8.
+[[nodiscard]] QIcon dockTabIcon(const QStyleOption* option, const QWidget* widget) {
     const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option);
-    return tab != nullptr && !tab->icon.isNull() && widget != nullptr &&
-           qobject_cast<const QMainWindow*>(widget->parentWidget()) != nullptr;
+    const auto* bar = qobject_cast<const QTabBar*>(widget);
+    const auto* window =
+        bar != nullptr ? qobject_cast<const QMainWindow*>(bar->parentWidget()) : nullptr;
+    if (tab == nullptr || window == nullptr) {
+        return {};
+    }
+    const auto title = bar->tabText(tab->tabIndex);
+    for (const auto* dock :
+         window->findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly)) {
+        // One without an icon of its own answers the application's.
+        if (dock->windowTitle() == title) {
+            return dock->testAttribute(Qt::WA_SetWindowIcon) ? dock->windowIcon() : QIcon{};
+        }
+    }
+    return {};
 }
 
 // A combo box's list item, drawn as a menu item (Fusion's own test).
@@ -263,9 +278,8 @@ QSize TrackknifeStyle::sizeFromContents(const ContentsType type, const QStyleOpt
     case CT_TabBarTab: {
         auto size = QProxyStyle::sizeFromContents(type, option, contents, widget);
         size.setHeight(std::max(size.height(), 32));
-        if (iconOnlyTab(option, widget)) {
-            const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option);
-            size.setWidth(tab->iconSize.width() + 24);
+        if (!dockTabIcon(option, widget).isNull()) {
+            size.setWidth(pixelMetric(PM_TabBarIconSize, option, widget) + 24);
         }
         return size;
     }
@@ -645,18 +659,18 @@ void TrackknifeStyle::drawControl(const ControlElement element, const QStyleOpti
         if (tab == nullptr) {
             break;
         }
-        if (iconOnlyTab(option, widget)) {
+        if (const auto icon = dockTabIcon(option, widget); !icon.isNull()) {
             // The icon alone, in the middle; dimmed as a label is, but the
             // chosen one's.
-            const auto extent = tab->iconSize.isValid() ? tab->iconSize : QSize{16, 16};
+            const auto side = pixelMetric(PM_TabBarIconSize, option, widget);
+            const QSize extent{side, side};
             QRect area{QPoint{}, extent};
             area.moveCenter(option->rect.center());
             painter->save();
             if (!option->state.testFlag(State_Selected)) {
                 painter->setOpacity(0.55);
             }
-            painter->drawPixmap(area,
-                                tab->icon.pixmap(extent, painter->device()->devicePixelRatioF()));
+            painter->drawPixmap(area, icon.pixmap(extent, painter->device()->devicePixelRatioF()));
             painter->restore();
             return;
         }
