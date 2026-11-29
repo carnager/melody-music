@@ -225,7 +225,10 @@ Some parts say what they are, and Melody draws them as it draws its own
 | Filters | `filters` -- badges in a row, `[{"text", "action", "value", "on"}]`, those on drawn as chosen; pressed, the panel runs again -- what it shows, and keeping the choice, are the plugin's |
 
 A button's `role` is `primary` (the accent), `normal`, or `quiet` (flat; on a
-row, shown only under the pointer). A row's or a status's button may open a
+row, shown only under the pointer). A row's or a status's buttons stand at
+its right while there is room beside its words; in a narrow panel they go on
+a line of their own beneath them, quiet ones shown, so none is ever out of
+reach. A row's or a status's button may open a
 page, `"url"`, in place of an `action`. A toggle may say what it does beneath
 its label, `"detail"`. `"primary": true` is the primary role. A
 toggle is drawn as a switch. There is no CSS and no colour of a plugin's own:

@@ -69,6 +69,13 @@ and the track row of ADR-0304 with progress.
    scroll, web search a globe, scripts a terminal, dropwatch a disc -- New
    releases a bell -- and Karma a download arrow.
 
+9. **No button out of reach in a narrow panel** (amended the same day): a
+   row's, an item's or a status's buttons move beneath its words, at their
+   start, once the line is too narrow for both -- the quiet ones then shown,
+   as there is no room to keep for them; the status's words and detail wrap
+   as one text, and so does what the panel was asked about. A part that
+   still cannot shrink is scrolled to sideways, never cut off.
+
 ## Consequences
 
 - The dropwatch and Karma folders in melody-plugins go; one of the same
@@ -91,7 +98,9 @@ and the track row of ADR-0304 with progress.
   plugin reads and its icons are there; About's missing album has a Find
   button handing it to Karma.
 - `window-plugins`: a panel's tab shows its icon alone, narrow, its name in
-  the tip; Lyrics' has one; one without keeps its label.
+  the tip; Lyrics' has one; one without keeps its label. A panel 220 pixels
+  wide is no wider than it shows, every button within it, quiet ones
+  beneath the words and shown; wide, beside them and under the pointer.
 - `plugin-scripts`: New releases as album rows with covers, the year said
   only when not this one, Find and Read quiet, the status line and Mark all
   read; the missing albums worked out against the library told, filtered,

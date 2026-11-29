@@ -14,6 +14,8 @@
 #include <QGroupBox>
 #include <QMessageBox>
 #include <QPainter>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStandardItemModel>
 #include <QTabBar>
 #include <QUrlQuery>
@@ -39,6 +41,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void aPluginPanelIsToldWhatAnotherClientStarted();
     void aPluginStatusShowsItsPanel();
     void aPanelsTabShowsItsIcon();
+    void aNarrowPanelKeepsEveryButtonInReach();
     void aPanelsLinksAskAnotherPanelAndFillAList();
 };
 
@@ -1517,6 +1520,82 @@ void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
     for (const auto& name : {QStringLiteral("drawn"), QStringLiteral("plain")}) {
         QSettings{}.remove(pluginEnabledKey(name));
         QDir{pluginFolders().value(0) + QLatin1Char('/') + name}.removeRecursively();
+    }
+}
+
+// A panel as narrow as a side panel goes: every part fits its width, the
+// words wrapping, and every button is where it can be pressed.
+void BenchMainWindowTest::Plugins::aNarrowPanelKeepsEveryButtonInReach() {
+    const QByteArray answer = R"json({"title": "", "parts": [
+        {"status": "34 unread", "detail": "27 albums, 7 EPs, 3 singles from dropwatch",
+         "live": true, "buttons": [{"text": "Mark all read", "action": "all", "role": "quiet"}]},
+        {"filters": [{"text": "Albums", "action": "t", "value": "a", "on": true},
+                     {"text": "EPs", "action": "t", "value": "e", "on": true},
+                     {"text": "Singles", "action": "t", "value": "s", "on": false}]},
+        {"input": "query", "placeholder": "Artist and album", "action": "search"},
+        {"button": "Search", "action": "search", "primary": true},
+        {"track": "The Shadow Sessions: Songs From Loose", "artist": "Nelly Furtado",
+         "detail": "Album · 27 Nov", "cover": "/nonexistent/cover.jpg",
+         "buttons": [{"text": "Find", "url": "melody://panel/karma/search", "role": "quiet"},
+                     {"text": "Read", "action": "read", "value": "1", "role": "quiet"}]},
+        {"track": "Band - Record (2026)", "artist": "fast",
+         "detail": "12 tracks · FLAC 24/96 · 1.1 GB · free slot",
+         "buttons": [{"text": "Download", "action": "download", "value": "x"}]},
+        {"track": "Band - Earlier", "artist": "fast", "detail": "12 files", "progress": 40,
+         "buttons": [{"text": "Add to Downloads", "url": "melody://list/add?name=D&path=/x"}]},
+        {"text": "An item with a vote", "detail": "and a long detail beneath it all",
+         "buttons": [{"text": "Vote", "action": "vote", "value": "1"}]}]})json";
+    const auto content = parsePluginPanel(answer, nullptr);
+    QVERIFY(content.has_value());
+    PluginPanelView shown{QStringLiteral("New releases"), nullptr};
+    shown.setSubject(QStringLiteral("Nelly Furtado — The Shadow Sessions: Songs From Loose"));
+    shown.showContent(*content);
+    shown.resize(220, 900);
+    shown.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&shown));
+    QCoreApplication::processEvents();
+    auto* scroll = shown.findChild<QScrollArea*>();
+    QVERIFY(scroll != nullptr);
+    const auto* viewport = scroll->viewport();
+    // As wide as the panel, no wider: nothing to scroll to sideways.
+    QTRY_VERIFY2(
+        scroll->widget()->width() <= viewport->width(),
+        qPrintable(
+            QStringLiteral("%1 > %2").arg(scroll->widget()->width()).arg(viewport->width())));
+    QVERIFY(!scroll->horizontalScrollBar()->isVisible());
+    // Every button within it -- quiet ones, shown under the pointer, too.
+    const auto buttons = scroll->widget()->findChildren<QAbstractButton*>();
+    QVERIFY(buttons.size() >= 10);
+    for (const auto* button : buttons) {
+        const QRect area{button->mapTo(viewport, QPoint{}), button->size()};
+        QVERIFY2(area.left() >= 0 && area.right() < viewport->width(),
+                 qPrintable(QStringLiteral("%1 at %2..%3 of %4")
+                                .arg(button->text())
+                                .arg(area.left())
+                                .arg(area.right())
+                                .arg(viewport->width())));
+    }
+    // Beneath the words there, the quiet ones shown: there is no room to
+    // keep for them beside.
+    const auto find = std::ranges::find_if(
+        buttons, [](const auto* button) { return button->text() == QStringLiteral("Find"); });
+    QVERIFY(find != buttons.end());
+    QVERIFY((*find)->isVisible());
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        QVERIFY(shown.grab().save(directory + QStringLiteral("/narrow-panel.png")));
+    }
+    // Wide, beside the words again, the quiet ones under the pointer only.
+    shown.resize(600, 900);
+    QTRY_VERIFY(!(*find)->isVisible());
+    const auto* title = (*find)->parentWidget()->parentWidget()->findChild<QLabel*>(
+        QStringLiteral("bench-plugin-panel-track-title"));
+    QVERIFY(title != nullptr);
+    QTRY_VERIFY((*find)->mapTo(&shown, QPoint{}).x() >=
+                title->mapTo(&shown, QPoint{}).x() + title->width());
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        QVERIFY(shown.grab().save(directory + QStringLiteral("/wide-panel.png")));
     }
 }
 

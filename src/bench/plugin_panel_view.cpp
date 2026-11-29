@@ -17,6 +17,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QTimer>
@@ -297,20 +298,138 @@ class PanelSwitch final : public QAbstractButton {
     }
 };
 
+// A line of words with buttons at its right -- a track's row, an item's, a
+// status -- the buttons on a line of their own beneath the words, at their
+// start, once the line is too narrow for both side by side: in a narrow
+// panel no button is cut off out of reach. Quiet buttons beside the words
+// show only under the pointer, keeping their place; beneath them, always.
+class ButtonedLine : public QWidget {
+  public:
+    explicit ButtonedLine(QWidget* parent) : QWidget(parent) {
+        beside_ = new QHBoxLayout(this);
+        beside_->setContentsMargins(0, 0, 0, 0);
+        beside_->setSpacing(8);
+        words_ = new QVBoxLayout;
+        words_->setSpacing(0);
+        beside_->addLayout(words_, 1);
+        buttons_ = new QWidget(this);
+        auto* buttons_layout = new QHBoxLayout(buttons_);
+        buttons_layout->setContentsMargins(0, 0, 0, 0);
+        buttons_layout->setSpacing(6);
+        beside_->addWidget(buttons_, 0, Qt::AlignVCenter);
+        buttons_->hide();
+    }
+    // What stands before the words: a cover, in their middle; a dot, by
+    // their first line.
+    void setLeading(QWidget* leading, const bool first_line = false) {
+        if (first_line) {
+            auto* holder = new QWidget(this);
+            auto* holder_layout = new QVBoxLayout(holder);
+            holder_layout->setContentsMargins(
+                0, std::max(0, (fontMetrics().height() - leading->sizeHint().height()) / 2), 0, 0);
+            holder_layout->addWidget(leading);
+            leading = holder;
+        }
+        beside_->insertWidget(0, leading, 0, first_line ? Qt::AlignTop : Qt::AlignVCenter);
+        leading_ = leading;
+    }
+    [[nodiscard]] QVBoxLayout* words() const noexcept { return words_; }
+    [[nodiscard]] QHBoxLayout* line() const noexcept { return beside_; }
+    void addButton(QAbstractButton* button, const bool under_pointer) {
+        buttons_->layout()->addWidget(button);
+        buttons_->show();
+        if (under_pointer) {
+            // Kept in its place while hidden: the line does not shift.
+            auto policy = button->sizePolicy();
+            policy.setRetainSizeWhenHidden(true);
+            button->setSizePolicy(policy);
+            button->setVisible(beneath_);
+            quiet_.push_back(button);
+            setAttribute(Qt::WA_Hover);
+        }
+        place(width());
+    }
+    // As narrow as its words and its buttons beneath them allow.
+    [[nodiscard]] QSize minimumSizeHint() const override {
+        auto hint = QWidget::minimumSizeHint();
+        if (buttons_->isHidden() || beneath_) {
+            return hint;
+        }
+        const auto buttons = buttons_->minimumSizeHint().width();
+        hint.setWidth(std::max(hint.width() - buttons - beside_->spacing(),
+                               start() + buttons + beside_->contentsMargins().right()));
+        return hint;
+    }
+
+  protected:
+    bool event(QEvent* event) override {
+        if (!beneath_ &&
+            (event->type() == QEvent::HoverEnter || event->type() == QEvent::HoverLeave)) {
+            const bool shown = event->type() == QEvent::HoverEnter;
+            for (auto* button : quiet_) {
+                button->setVisible(shown);
+            }
+        }
+        return QWidget::event(event);
+    }
+    void resizeEvent(QResizeEvent* event) override {
+        QWidget::resizeEvent(event);
+        place(event->size().width());
+    }
+
+  private:
+    // Where the words start.
+    [[nodiscard]] int start() const {
+        return beside_->contentsMargins().left() +
+               (leading_ != nullptr ? leading_->sizeHint().width() + beside_->spacing() : 0);
+    }
+    // Beside the words while they keep room for a dozen and more letters.
+    void place(const int width) {
+        if (buttons_->isHidden() || width <= 0) {
+            return;
+        }
+        const auto room = start() + fontMetrics().averageCharWidth() * 16 + beside_->spacing() +
+                          buttons_->sizeHint().width() + beside_->contentsMargins().right();
+        const bool beneath = width < room;
+        if (beneath == beneath_) {
+            return;
+        }
+        beneath_ = beneath;
+        if (beneath) {
+            beside_->removeWidget(buttons_);
+            buttons_->setContentsMargins(0, 4, 0, 0);
+            words_->addWidget(buttons_, 0, Qt::AlignLeft);
+        } else {
+            words_->removeWidget(buttons_);
+            buttons_->setContentsMargins(0, 0, 0, 0);
+            beside_->addWidget(buttons_, 0, Qt::AlignVCenter);
+        }
+        for (auto* button : quiet_) {
+            button->setVisible(beneath || underMouse());
+        }
+        updateGeometry();
+    }
+
+    QHBoxLayout* beside_{nullptr};
+    QVBoxLayout* words_{nullptr};
+    QWidget* buttons_{nullptr};
+    QWidget* leading_{nullptr};
+    std::vector<QAbstractButton*> quiet_;
+    bool beneath_{false};
+};
+
 // ADR-0304: a track's row, as Melody's own: a small cover, the title over
 // the artist, its buttons at the right -- what plays in the accent, quiet
 // buttons only under the pointer.
-class TrackRow final : public QWidget {
+class TrackRow final : public ButtonedLine {
   public:
     TrackRow(const PluginPanelContent::Part& part, QWidget* parent)
-        : QWidget(parent), playing_(part.on), progress_(part.progress), url_(part.url) {
+        : ButtonedLine(parent), playing_(part.on), progress_(part.progress), url_(part.url) {
         setObjectName(QStringLiteral("bench-plugin-panel-track"));
         setProperty("playing", playing_);
         setAttribute(Qt::WA_Hover);
-        auto* layout = new QHBoxLayout(this);
         // ADR-0364: room at its foot for how far it has come.
-        layout->setContentsMargins(6, 4, 6, progress_.has_value() ? 9 : 4);
-        layout->setSpacing(8);
+        line()->setContentsMargins(6, 4, 6, progress_.has_value() ? 9 : 4);
         const auto extent = fontMetrics().height() * 2 + 2;
         if (!part.cover.isEmpty()) {
             QImageReader reader{part.cover};
@@ -324,10 +443,8 @@ class TrackRow final : public QWidget {
             space->setFixedSize(extent, extent);
             space->setAttribute(Qt::WA_TransparentForMouseEvents);
             cover_space_ = space;
-            layout->addWidget(space, 0, Qt::AlignVCenter);
+            setLeading(space);
         }
-        auto* lines = new QVBoxLayout;
-        lines->setSpacing(0);
         auto* title = plainLabel(part.text, this);
         title->setObjectName(QStringLiteral("bench-plugin-panel-track-title"));
         title->setWordWrap(true);
@@ -339,7 +456,7 @@ class TrackRow final : public QWidget {
             title->setPalette(colours);
         }
         title->setFont(font);
-        lines->addWidget(title);
+        words()->addWidget(title);
         QStringList under;
         for (const auto& each : {part.artist, part.detail}) {
             if (!each.isEmpty()) {
@@ -352,36 +469,20 @@ class TrackRow final : public QWidget {
             below->setWordWrap(true);
             below->setFont(smaller(below->font()));
             below->setForegroundRole(QPalette::PlaceholderText);
-            lines->addWidget(below);
+            words()->addWidget(below);
         }
-        layout->addLayout(lines, 1);
         if (!url_.isEmpty()) {
             setCursor(Qt::PointingHandCursor);
             setToolTip(url_);
-        }
-    }
-    void addButton(QAbstractButton* button, const bool quiet) {
-        static_cast<QHBoxLayout*>(layout())->addWidget(button, 0, Qt::AlignVCenter);
-        if (quiet) {
-            // Kept in its place while hidden: the row does not shift.
-            auto policy = button->sizePolicy();
-            policy.setRetainSizeWhenHidden(true);
-            button->setSizePolicy(policy);
-            button->setVisible(false);
-            quiet_.push_back(button);
         }
     }
 
   protected:
     bool event(QEvent* event) override {
         if (event->type() == QEvent::HoverEnter || event->type() == QEvent::HoverLeave) {
-            const bool shown = event->type() == QEvent::HoverEnter;
-            for (auto* button : quiet_) {
-                button->setVisible(shown);
-            }
             update();
         }
-        return QWidget::event(event);
+        return ButtonedLine::event(event);
     }
     void paintEvent(QPaintEvent*) override {
         QPainter painter{this};
@@ -442,7 +543,6 @@ class TrackRow final : public QWidget {
     QString url_;
     QImage cover_;
     QWidget* cover_space_{nullptr};
-    std::vector<QAbstractButton*> quiet_;
 };
 
 // An item's or a track's button: a pill -- a vote, its own drawn as chosen
@@ -534,6 +634,7 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     titles->setSpacing(1);
     auto* title = new QLabel(label, this);
     title->setObjectName(QStringLiteral("bench-plugin-panel-name"));
+    title->setWordWrap(true);
     auto font = title->font();
     font.setWeight(QFont::DemiBold);
     font.setPointSizeF(font.pointSizeF() * 1.08);
@@ -541,6 +642,8 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     titles->addWidget(title);
     subject_ = new QLabel(this);
     subject_->setObjectName(QStringLiteral("bench-plugin-panel-subject"));
+    // Wrapped, a long title does not hold the panel wide.
+    subject_->setWordWrap(true);
     subject_->setForegroundRole(QPalette::PlaceholderText);
     titles->addWidget(subject_);
     heading->addLayout(titles, 1);
@@ -558,7 +661,10 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     scroll_ = scroll;
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // Every part shrinks to the panel's width, its words wrapping; a part
+    // that cannot -- a row of a plugin's wide buttons -- is scrolled to,
+    // not cut off out of reach.
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     parts_ = new QWidget(scroll);
     parts_->setObjectName(QStringLiteral("bench-plugin-panel-parts"));
     parts_layout_ = new QVBoxLayout(parts_);
@@ -735,31 +841,32 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
         }
         case Kind::status: {
             // ADR-0304: a dot -- the accent while it is live -- and a line.
-            auto* line = new QWidget(parts_);
+            auto* line = new ButtonedLine(parts_);
             line->setObjectName(QStringLiteral("bench-plugin-panel-status"));
-            auto* line_layout = new QHBoxLayout(line);
-            line_layout->setContentsMargins(0, 2, 0, 2);
-            line_layout->setSpacing(7);
+            line->line()->setContentsMargins(0, 2, 0, 2);
+            line->line()->setSpacing(7);
             const auto dot_colour =
                 part.on ? palette().color(QPalette::Highlight) : faded(this, 90);
-            line_layout->addWidget(new Dot(8, dot_colour, {}, line), 0, Qt::AlignVCenter);
-            auto* text = plainLabel(part.text, line);
-            auto font = text->font();
-            font.setWeight(QFont::DemiBold);
-            text->setFont(font);
-            line_layout->addWidget(text);
-            if (!part.detail.isEmpty()) {
-                auto* detail = plainLabel(QStringLiteral("· %1").arg(part.detail), line);
-                detail->setForegroundRole(QPalette::PlaceholderText);
-                line_layout->addWidget(detail);
-            }
-            line_layout->addStretch(1);
+            line->setLeading(new Dot(8, dot_colour, {}, line), true);
+            // Its words and what they are about, one text that wraps.
+            auto* words = new QLabel(line);
+            words->setObjectName(QStringLiteral("bench-plugin-panel-status-text"));
+            words->setTextFormat(Qt::RichText);
+            words->setWordWrap(true);
+            words->setText(QStringLiteral("<span style=\"font-weight: 600\">%1</span>")
+                               .arg(part.text.toHtmlEscaped()) +
+                           (part.detail.isEmpty()
+                                ? QString{}
+                                : QStringLiteral(" <span style=\"color: %1\">· %2</span>")
+                                      .arg(palette().color(QPalette::PlaceholderText).name(),
+                                           part.detail.toHtmlEscaped())));
+            line->words()->addWidget(words);
             // Its buttons at the right, quiet ones too: there is no row to
             // hover here.
             for (const auto& each : part.buttons) {
                 auto* button = rowButton(each, line);
                 run_on_press(button, each);
-                line_layout->addWidget(button, 0, Qt::AlignVCenter);
+                line->addButton(button, false);
             }
             add(line);
             break;
@@ -847,15 +954,13 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
             }
             // ADR-0303: its buttons at its right -- a vote, say -- one's own
             // drawn as chosen.
-            auto* line = new QWidget(parts_);
-            auto* line_layout = new QHBoxLayout(line);
-            line_layout->setContentsMargins(0, 0, 0, 0);
-            line_layout->setSpacing(6);
-            line_layout->addWidget(item, 1);
+            auto* line = new ButtonedLine(parts_);
+            line->line()->setSpacing(6);
+            line->words()->addWidget(item);
             for (const auto& each : part.buttons) {
                 auto* button = rowButton(each, line);
                 run_on_press(button, each);
-                line_layout->addWidget(button, 0, Qt::AlignVCenter);
+                line->addButton(button, false);
             }
             add(line);
             break;
