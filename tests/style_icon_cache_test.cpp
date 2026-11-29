@@ -70,6 +70,7 @@ class StyleIconCacheTest final : public QObject {
     Q_OBJECT
   private slots:
     void repeatedPaintsReusePixels();
+    void repeatedPaintsReusePixelsUnderAnOwnPalette();
     void paletteChangesDoNotAccumulateInTheSource();
     void modeStateAndScaleRemainDistinct();
     void themeChangesInvalidatePixels();
@@ -114,6 +115,30 @@ void StyleIconCacheTest::repeatedPaintsReusePixels() {
     QPixmapCache::clear();
     paint(style, option);
     QCOMPARE(rendered->calls, 2); // eviction is safe: render again
+}
+
+// Melody's light and dark schemes set a palette of their own; from then on
+// QPalette() detaches and has a new cache key on every call. The pixels are
+// reused all the same: the key is the application palette's.
+void StyleIconCacheTest::repeatedPaintsReusePixelsUnderAnOwnPalette() {
+#ifndef Q_OS_MACOS
+    QSKIP("Workaround for Qt's macOS native icon engine");
+#endif
+    QPixmapCache::clear();
+    const auto old_palette = QApplication::palette();
+    auto own = old_palette;
+    own.setColor(QPalette::Window, QColor(30, 30, 30));
+    QApplication::setPalette(own);
+    QVERIFY(QPalette{}.cacheKey() != QPalette{}.cacheKey());
+    trackknife::bench::TrackknifeStyle style;
+    auto rendered = std::make_shared<Rendered>();
+    const auto option = button(rendered);
+    for (int i = 0; i < 100; ++i) {
+        paint(style, option);
+    }
+    QApplication::setPalette(old_palette);
+    QCOMPARE(rendered->calls, 1);
+    QCOMPARE(rendered->original_calls, 0);
 }
 
 void StyleIconCacheTest::paletteChangesDoNotAccumulateInTheSource() {

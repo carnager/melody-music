@@ -62,7 +62,12 @@ those choices are part of the pixel-cache key. Eviction simply renders again.
 
 Qt 6.12's native `QAppleIconEngine` retains a per-icon hash of rendered pixels
 keyed by palette identity, without an eviction policy; its hash omits palette
-identity even though equality includes it. Two samples of a long-running
+identity even though equality includes it. The identity it takes is
+`QPalette().cacheKey()`, and once the application has set a palette of its
+own -- Melody's light and dark schemes -- `QPalette()` detaches and has a new
+key on every call: every paint misses, with no palette changing at all. The
+pixel cache here is keyed by `QGuiApplication::palette().cacheKey()`, which
+changes only when the application palette does. Two samples of a long-running
 Melody window at a full core and 13.1 GB footprint were inside insertion into
 that hash from `CE_ToolButtonLabel`. An independent native-symbol probe with
 6,000 changing palettes grew from about 64 to 73 MiB peak RSS; detaching the

@@ -5,6 +5,7 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QComboBox>
+#include <QGuiApplication>
 #include <QHeaderView>
 #include <QMainWindow>
 #include <QMouseEvent>
@@ -41,15 +42,19 @@ constexpr int combo_tick_column = 20;
 
 #ifdef Q_OS_MACOS
 // Qt's native symbol engine keeps an unbounded per-icon pixmap cache keyed
-// by palette identity. Do not let a long-lived toolbar icon retain those
-// entries: render a detached copy on a miss in Qt's bounded pixmap cache.
+// by the cache key of QPalette() -- which, once the application has set a
+// palette of its own (Melody's light and dark schemes), detaches and is new
+// on every call: every paint misses and adds an entry. Do not let a
+// long-lived toolbar icon retain those entries: render a detached copy on a
+// miss in Qt's bounded pixmap cache, keyed by the application palette's own
+// key, which changes only when that palette does.
 // Keep the original icon, so theme changes and other button states still
 // resolve through the icon engine rather than a permanently flattened image.
 [[nodiscard]] QIcon tool_button_icon(const QIcon& source, const QSize size, const qreal dpr,
                                      const QIcon::Mode mode, const QIcon::State state) {
     const auto key = QStringLiteral("melody/tool-button/%1/%2/%3/%4/%5/%6/%7/%8/%9")
                          .arg(source.cacheKey())
-                         .arg(QPalette{}.cacheKey())
+                         .arg(QGuiApplication::palette().cacheKey())
                          .arg(size.width())
                          .arg(size.height())
                          .arg(dpr, 0, 'g', 17)
