@@ -13,6 +13,9 @@
       "timeout": 60,
       "library": [
         "artist-albums"
+      ],
+      "provided": [
+        "discography"
       ]
     }
   ],

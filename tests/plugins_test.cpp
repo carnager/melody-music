@@ -36,6 +36,7 @@ class PluginsTest final : public QObject {
     void panelsHaveControls();
     void panelsHaveMelodysOwnParts();
     void providersAreReadAndTheirLyricsToo();
+    void aDiscographyIsProvidedToAPanel();
     void triggersAreReadAndTold();
     void statusesAreReadAndTheirAnswersToo();
     void iconsAndProgressAreRead();
@@ -701,6 +702,45 @@ void PluginsTest::theExamplePluginReads() {
         QCOMPARE(trial->buttons.front().url,
                  QStringLiteral("melody://panel/karma/search?action=search&value=Testament%20"
                                 "Trial%20by%20Fire"));
+    }
+    // ADR-0365: told the artist's albums by a provider -- dropwatch -- it
+    // takes its list, not MusicBrainz's, and works out what is missing
+    // against the library all the same.
+    {
+        auto input = QJsonDocument::fromJson(missing_input(std::nullopt)).object();
+        input.insert(QStringLiteral("discography"),
+                     QJsonDocument::fromJson(QStringLiteral(R"({"source": "dropwatch", "albums": [
+                         {"title": "The Legacy", "id": "%1", "date": "1987-04-21",
+                          "kind": "Album"},
+                         {"title": "Practice What You Preach", "id": "rg-practice",
+                          "date": "1989-08-08", "kind": "Album",
+                          "url": "https://musicbrainz.org/release-group/rg-practice"},
+                         {"title": "First Strike", "date": "1986", "kind": "EP",
+                          "url": "https://www.discogs.com/master/42"}]})")
+                                                 .arg(group)
+                                                 .toUtf8())
+                         .object());
+        const auto result = run(*about_panel,
+                                PluginAction{.id = QStringLiteral("about"),
+                                             .label = QStringLiteral("About"),
+                                             .scope = PluginAction::Scope::tracks,
+                                             .run = about_panel->panels.front().run,
+                                             .result = PluginAction::Result::none,
+                                             .timeout_seconds = 30},
+                                QJsonDocument{input}.toJson(QJsonDocument::Compact));
+        const auto read = parsePluginPanel(result.text.toUtf8(), nullptr);
+        QVERIFY2(read.has_value(), qPrintable(result.text));
+        QStringList shown;
+        for (const auto& part : read->parts) {
+            if (part.kind == PluginPanelContent::Part::Kind::track && !part.on) {
+                shown << part.text + QLatin1Char(' ') + part.url;
+            }
+        }
+        QCOMPARE(shown,
+                 (QStringList{QStringLiteral("First Strike https://www.discogs.com/master/42"),
+                              QStringLiteral("Practice What You Preach "
+                                             "https://musicbrainz.org/release-group/"
+                                             "rg-practice")}));
     }
     qunsetenv("http_proxy");
     qunsetenv("https_proxy");
@@ -1483,6 +1523,95 @@ void PluginsTest::officialPluginsReadWithTheirIcons() {
             QVERIFY2(QFile::exists(panel.icon), qPrintable(name + QLatin1Char('/') + panel.id));
         }
     }
+}
+
+// ADR-0365: a provider of the artist's albums, and a panel told them --
+// About, from dropwatch.
+void PluginsTest::aDiscographyIsProvidedToAPanel() {
+    QString problem;
+    const auto plugin = parsePluginManifest(
+        R"({"schema": 1, "name": "Albums", "providers": [{"id": "albums",
+            "provides": "discography", "run": ["./albums"]}],
+            "panels": [{"id": "about", "label": "About", "run": ["./about"],
+                        "provided": ["discography"]},
+                       {"id": "plain", "label": "Plain", "run": ["./plain"]}]})",
+        QStringLiteral("/plugins/albums"), &problem);
+    QVERIFY2(plugin.has_value(), qPrintable(problem));
+    QCOMPARE(plugin->providers.front().provides, QStringLiteral("discography"));
+    QVERIFY(plugin->panels.front().discography);
+    QVERIFY(!plugin->panels.back().discography);
+    for (const auto* broken :
+         {R"({"schema": 1, "name": "W", "panels": [{"id": "p", "label": "P", "run": ["x"],
+             "provided": ["lyrics"]}]})",
+          R"({"schema": 1, "name": "W", "panels": [{"id": "p", "label": "P", "run": ["x"],
+             "provided": "discography"}]})"}) {
+        problem.clear();
+        QVERIFY2(!parsePluginManifest(broken, QStringLiteral("/p"), &problem), broken);
+        QVERIFY(problem.contains(QStringLiteral("provided")));
+    }
+
+    // Its answer: the albums and whose list they are; {} for an artist it
+    // does not know.
+    const auto found = parsePluginDiscography(
+        R"({"source": "dropwatch", "albums": [{"title": "The Legacy", "id": "rg-1",
+            "date": "1987-04-21", "kind": "Album",
+            "url": "https://musicbrainz.org/release-group/rg-1"},
+            {"title": "First Strike", "kind": "EP", "master": "42"}]})",
+        &problem);
+    QVERIFY2(found && *found, qPrintable(problem));
+    QCOMPARE((*found)->value(QStringLiteral("source")).toString(), QStringLiteral("dropwatch"));
+    QCOMPARE((*found)->value(QStringLiteral("albums")).toArray().size(), 2);
+    const auto unknown = parsePluginDiscography("{}", &problem);
+    QVERIFY(unknown && !*unknown);
+    for (const auto* broken :
+         {R"({"albums": []})", R"({"source": "d"})", R"({"source": "d", "albums": [{}]})",
+          R"({"source": "d", "albums": [{"title": "T", "year": "1987"}]})",
+          R"({"source": "d", "albums": [{"title": "T", "date": 1987}]})",
+          R"({"source": "d", "albums": [{"title": "T", "url": "file:///etc/passwd"}]})",
+          R"({"source": "d", "albums": [], "more": 1})", "x"}) {
+        problem.clear();
+        QVERIFY2(!parsePluginDiscography(broken, &problem), broken);
+        QVERIFY(!problem.isEmpty());
+    }
+
+    // The provider is told what plays, with its tags -- the artist's
+    // MusicBrainz id among them.
+    const PluginTrack playing{.path = "/srv/music/Testament/01.flac",
+                              .title = "Over the Wall",
+                              .artist = "Testament",
+                              .album = "The Legacy",
+                              .album_artist = "Testament",
+                              .date = "1987",
+                              .track_number = "1"};
+    const auto asked =
+        QJsonDocument::fromJson(
+            pluginProviderInput(plugin->providers.front(), PluginEngine{}, playing, std::nullopt,
+                                {"/srv/music"}, {},
+                                PluginTags{{"musicbrainzalbumartistid", {"artist-id"}}}))
+            .object();
+    QCOMPARE(asked.value(QStringLiteral("provide")).toString(), QStringLiteral("discography"));
+    QCOMPARE(asked.value(QStringLiteral("playing"))
+                 .toObject()
+                 .value(QStringLiteral("tags"))
+                 .toObject()
+                 .value(QStringLiteral("musicbrainzalbumartistid"))
+                 .toArray()
+                 .first()
+                 .toString(),
+             QStringLiteral("artist-id"));
+
+    // A panel asking is told the answer; one not asking, nothing.
+    PluginPanelLibrary library;
+    library.discography = **found;
+    const auto told = [&](const PluginPanel& panel) {
+        return QJsonDocument::fromJson(pluginPanelInput(panel, PluginEngine{}, playing,
+                                                        std::nullopt, {"/srv/music"}, {}, library))
+            .object();
+    };
+    QCOMPARE(told(plugin->panels.front()).value(QStringLiteral("discography")).toObject(), **found);
+    QVERIFY(!told(plugin->panels.back()).contains(QStringLiteral("discography")));
+    library.discography.reset();
+    QVERIFY(!told(plugin->panels.front()).contains(QStringLiteral("discography")));
 }
 
 void PluginsTest::triggersAreReadAndTold() {

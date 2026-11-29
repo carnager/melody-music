@@ -1,20 +1,9 @@
 {
   "schema": 1,
   "name": "dropwatch",
-  "description": "Your dropwatch in Melody: new releases by the artists it watches, in the status bar and a panel, and the playing artist's albums missing from the library -- each found on Soulseek with the Karma plugin",
+  "description": "Your dropwatch in Melody: new releases by the artists it watches, in the status bar and a panel, and the artist's albums for About's missing albums -- at once, where MusicBrainz is slow",
   "icon": "icon.svg",
   "actions": [
-    {
-      "id": "missing",
-      "label": "Missing albums",
-      "for": "tracks",
-      "run": [
-        "./dropwatch-plugin",
-        "missing"
-      ],
-      "result": "list",
-      "timeout": 60
-    },
     {
       "id": "open",
       "label": "Open in dropwatch",
@@ -25,6 +14,17 @@
       ],
       "result": "none",
       "timeout": 30
+    }
+  ],
+  "providers": [
+    {
+      "id": "albums",
+      "provides": "discography",
+      "run": [
+        "./dropwatch-plugin",
+        "discography"
+      ],
+      "timeout": 15
     }
   ],
   "settings": [
@@ -46,22 +46,10 @@
       "label": "Find with Karma",
       "kind": "toggle",
       "default": false,
-      "help": "A Find button beside each release and missing album, searching for it in the Karma plugin's Soulseek panel. Needs the Karma plugin enabled"
+      "help": "A Find button beside each new release, searching for it in the Karma plugin's Soulseek panel. Needs the Karma plugin enabled"
     }
   ],
   "panels": [
-    {
-      "id": "missing",
-      "label": "Missing albums",
-      "run": [
-        "./dropwatch-plugin",
-        "panel"
-      ],
-      "timeout": 60,
-      "library": [
-        "artist-albums"
-      ]
-    },
     {
       "id": "releases",
       "label": "New releases",

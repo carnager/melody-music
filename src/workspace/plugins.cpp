@@ -455,8 +455,10 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
         if (provider.id.isEmpty()) {
             return fail(QStringLiteral("a provider needs an id"));
         }
-        if (provider.provides != QStringLiteral("lyrics")) {
-            return fail(QStringLiteral("provider \"%1\": \"provides\" is lyrics").arg(provider.id));
+        if (provider.provides != QStringLiteral("lyrics") &&
+            provider.provides != QStringLiteral("discography")) {
+            return fail(QStringLiteral("provider \"%1\": \"provides\" is lyrics or discography")
+                            .arg(provider.id));
         }
         for (const auto& word : entry.value(QStringLiteral("run")).toArray()) {
             if (!word.isString() || word.toString().isEmpty()) {
@@ -478,10 +480,10 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
         }
         plugin.providers.push_back(std::move(provider));
     }
-    static const QStringList panel_keys{QStringLiteral("id"),      QStringLiteral("label"),
-                                        QStringLiteral("run"),     QStringLiteral("timeout"),
-                                        QStringLiteral("library"), QStringLiteral("refresh"),
-                                        QStringLiteral("always"),  QStringLiteral("icon")};
+    static const QStringList panel_keys{
+        QStringLiteral("id"),      QStringLiteral("label"),   QStringLiteral("run"),
+        QStringLiteral("timeout"), QStringLiteral("library"), QStringLiteral("refresh"),
+        QStringLiteral("always"),  QStringLiteral("icon"),    QStringLiteral("provided")};
     for (const auto& value : panels.toArray()) {
         if (!value.isObject()) {
             return fail(QStringLiteral("a panel is not an object"));
@@ -541,6 +543,21 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
             }
             if (!asked.isArray()) {
                 return fail(QStringLiteral("panel \"%1\": \"library\" is a list").arg(panel.id));
+            }
+        }
+        if (entry.contains(QStringLiteral("provided"))) {
+            // ADR-0365: what a provider finds for it -- the artist's albums.
+            const auto asked = entry.value(QStringLiteral("provided"));
+            if (!asked.isArray()) {
+                return fail(QStringLiteral("panel \"%1\": \"provided\" is a list").arg(panel.id));
+            }
+            for (const auto& what : asked.toArray()) {
+                if (what.toString() != QStringLiteral("discography")) {
+                    return fail(QStringLiteral("panel \"%1\": \"provided\" is a list of what it "
+                                               "is told: discography")
+                                    .arg(panel.id));
+                }
+                panel.discography = true;
             }
         }
         if (entry.contains(QStringLiteral("always"))) {
@@ -1454,6 +1471,9 @@ QByteArray pluginPanelInput(const PluginPanel& panel, const PluginEngine& engine
                                  {QStringLiteral("value"), action->value}});
         input.insert(QStringLiteral("inputs"), action->inputs);
     }
+    if (panel.discography && library.discography) {
+        input.insert(QStringLiteral("discography"), *library.discography);
+    }
     if (panel.artist_albums) {
         input.insert(QStringLiteral("artist_albums"),
                      library.artist_tracks
@@ -1476,14 +1496,13 @@ QByteArray pluginProviderInput(const PluginProvider& provider, const PluginEngin
                                const PluginTrack& playing,
                                const std::optional<std::int64_t> duration_ms,
                                const std::vector<std::string>& music_folders,
-                               const QJsonObject& settings) {
+                               const QJsonObject& settings, const PluginTags& tags) {
+    auto told = playingJson(playing, duration_ms, music_folders);
+    told.insert(QStringLiteral("tags"), tagsJson(tags));
     const QJsonObject input{
-        {QStringLiteral("schema"), input_schema},
-        {QStringLiteral("provide"), provider.provides},
-        {QStringLiteral("provider"), provider.id},
-        {QStringLiteral("engine"), engineJson(engine)},
-        {QStringLiteral("playing"), playingJson(playing, duration_ms, music_folders)},
-        {QStringLiteral("settings"), settings}};
+        {QStringLiteral("schema"), input_schema},  {QStringLiteral("provide"), provider.provides},
+        {QStringLiteral("provider"), provider.id}, {QStringLiteral("engine"), engineJson(engine)},
+        {QStringLiteral("playing"), told},         {QStringLiteral("settings"), settings}};
     return QJsonDocument{input}.toJson(QJsonDocument::Compact);
 }
 
@@ -1518,6 +1537,63 @@ std::optional<std::optional<PluginLyrics>> parsePluginLyrics(const QByteArray& j
     }
     return std::optional{PluginLyrics{.text = lyrics.toString(),
                                       .source = object.value(QStringLiteral("source")).toString()}};
+}
+
+std::optional<std::optional<QJsonObject>> parsePluginDiscography(const QByteArray& json,
+                                                                 QString* problem) {
+    const auto fail = [problem](QString why) -> std::optional<std::optional<QJsonObject>> {
+        if (problem != nullptr) {
+            *problem = std::move(why);
+        }
+        return std::nullopt;
+    };
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(json, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return fail(QStringLiteral("its answer is not a JSON object: %1").arg(error.errorString()));
+    }
+    const auto object = document.object();
+    // An artist it does not know.
+    if (object.isEmpty()) {
+        return std::optional<QJsonObject>{};
+    }
+    for (const auto& key : object.keys()) {
+        if (key != QStringLiteral("source") && key != QStringLiteral("albums")) {
+            return fail(QStringLiteral("its answer has an unknown key \"%1\"").arg(key));
+        }
+    }
+    if (!object.value(QStringLiteral("source")).isString() ||
+        object.value(QStringLiteral("source")).toString().trimmed().isEmpty()) {
+        return fail(QStringLiteral("its answer names no source"));
+    }
+    if (!object.value(QStringLiteral("albums")).isArray()) {
+        return fail(QStringLiteral("its albums are a list"));
+    }
+    static const QStringList album_keys{QStringLiteral("title"), QStringLiteral("id"),
+                                        QStringLiteral("date"),  QStringLiteral("kind"),
+                                        QStringLiteral("url"),   QStringLiteral("master")};
+    QJsonArray albums;
+    for (const auto& value : object.value(QStringLiteral("albums")).toArray()) {
+        const auto album = value.toObject();
+        if (!value.isObject() || album.value(QStringLiteral("title")).toString().isEmpty()) {
+            return fail(QStringLiteral("an album is an object with a title"));
+        }
+        for (const auto& key : album.keys()) {
+            if (!album_keys.contains(key) || !album.value(key).isString()) {
+                return fail(QStringLiteral("an album's \"%1\" is unknown, or not text").arg(key));
+            }
+        }
+        // A page it links to is a web page's, as every link a plugin gives.
+        if (const auto url = QUrl{album.value(QStringLiteral("url")).toString()};
+            album.contains(QStringLiteral("url")) && url.scheme() != QStringLiteral("https") &&
+            url.scheme() != QStringLiteral("http")) {
+            return fail(QStringLiteral("an album's url is http or https"));
+        }
+        albums.append(album);
+    }
+    return std::optional{
+        QJsonObject{{QStringLiteral("source"), object.value(QStringLiteral("source")).toString()},
+                    {QStringLiteral("albums"), albums}}};
 }
 
 namespace {

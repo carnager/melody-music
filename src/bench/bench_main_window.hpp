@@ -458,6 +458,10 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
         // ADR-0363: its run was told of a press -- its plugin's status
         // entries asked again once it answers.
         bool pressed{false};
+        // ADR-0365: the artist's albums a provider answered, for the entry
+        // they were asked about -- not asked again while it plays.
+        QString discography_entry;
+        std::optional<QJsonObject> discography;
     };
     std::vector<std::unique_ptr<PluginPanelDock>> plugin_panels_;
     // ADR-0302: the panels showing a listening room, asked again as it
@@ -487,7 +491,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // Runs the panel's program on what plays; its answer drawn unless
     // asked again since.
     void runPluginPanelWith(PluginPanelDock& slot, QObject* context, PluginPlaying told,
-                            const PluginPanelLibrary& library = {});
+                            PluginPanelLibrary library = {});
     // Its answer drawn -- or why not -- unless asked again since.
     void showPluginPanelOutcome(PluginPanelDock& slot, QObject* context,
                                 const PluginOutcome& outcome);

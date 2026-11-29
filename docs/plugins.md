@@ -283,6 +283,19 @@ album and album artist; oldest first:
 An album's `tags` are those every track of it shares. Melody asks the
 engine for them; the plugin never needs to.
 
+A panel that says `"provided": ["discography"]` is told, too, the playing
+artist's albums as an enabled provider lists them -- dropwatch's -- where one
+knows the artist ([ADR-0365](adr/0365-a-provider-of-the-artists-albums.md),
+below):
+
+```json
+"discography": {"source": "dropwatch",
+                "albums": [{"title": "The Legacy", "id": "c28ee416-…", "date": "1987-04-21",
+                            "kind": "Album", "url": "https://musicbrainz.org/release-group/…"}]}
+```
+
+Absent, none does: About then asks MusicBrainz.
+
 and answers what to show, in parts Melody draws:
 
 ```json
@@ -381,6 +394,25 @@ or `{"lyrics": null}` when it has none. Timed lines (LRC) are synced and
 followed as the music plays; text without timings is shown as it is. What a
 provider finds is shown, never written into the files. `timeout` is 1 to 120
 seconds, 30 by default. The official one, `lrclib`, comes with Melody.
+
+## Providers of the artist's albums
+
+A provider can instead list the playing artist's albums, for a panel that
+asks (`"provided": ["discography"]`, above) -- About's missing albums
+([ADR-0365](adr/0365-a-provider-of-the-artists-albums.md)):
+
+```json
+"providers": [{"id": "albums", "provides": "discography",
+               "run": ["./dropwatch-plugin", "discography"]}]
+```
+
+It is told what plays, with its `tags` -- the artist's MusicBrainz id among
+them -- and `"provide": "discography"`, and answers `{"source": "dropwatch",
+"albums": [{"title", "id", "date", "kind", "url", "master"}]}` -- `id` a
+MusicBrainz release group, `url` a web page, `master` a Discogs master, each
+text -- or `{}` for an artist it does not know, when the next is asked.
+Melody asks before the panel, once for what plays. The official dropwatch
+plugin is one.
 
 ## Triggers
 

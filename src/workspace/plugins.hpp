@@ -56,6 +56,9 @@ struct PluginPanel {
     // ADR-0303: `"always": true` -- asked with nothing playing too, `playing`
     // then null: a panel of controls, not about the track.
     bool always{false};
+    // ADR-0365: `"provided": ["discography"]` -- told the playing artist's
+    // albums an enabled provider lists, where one does.
+    bool discography{false};
 };
 
 // ADR-0293: something a plugin finds for Melody when Melody has none --
@@ -341,6 +344,9 @@ struct PluginLibraryTrack {
 struct PluginPanelLibrary {
     PluginTags tags;
     std::optional<std::vector<PluginLibraryTrack>> artist_tracks;
+    // ADR-0365: the artist's albums a provider answered, for a panel that
+    // asks: {"source", "albums"}.
+    std::optional<QJsonObject> discography;
 };
 // The query that finds the albums of the artist a track's tags name: by
 // album artist, else artist, and by MusicBrainz id where the tags have one.
@@ -392,13 +398,21 @@ struct PluginLyrics {
 };
 [[nodiscard]] std::optional<std::optional<PluginLyrics>> parsePluginLyrics(const QByteArray& json,
                                                                            QString* problem);
+// ADR-0365: what a discography provider answers -- `{"source", "albums":
+// [{"title", "id", "date", "kind", "url", "master"}]}`, checked, as it is
+// told to a panel; an artist it does not know, `{}`, nullopt. Its answer
+// unread, why.
+[[nodiscard]] std::optional<std::optional<QJsonObject>>
+parsePluginDiscography(const QByteArray& json, QString* problem);
 // The JSON a provider's run is given: what it is asked to find, about what
-// plays, the engine and its settings.
+// plays -- with the tags the library has of it, where they are known -- the
+// engine and its settings.
 [[nodiscard]] QByteArray pluginProviderInput(const PluginProvider& provider,
                                              const PluginEngine& engine, const PluginTrack& playing,
                                              std::optional<std::int64_t> duration_ms,
                                              const std::vector<std::string>& music_folders,
-                                             const QJsonObject& settings);
+                                             const QJsonObject& settings,
+                                             const PluginTags& tags = {});
 
 struct PluginOutcome {
     bool succeeded{false};

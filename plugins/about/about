@@ -22,7 +22,10 @@ MusicBrainz -- not compilations, live albums or the like -- that are not
 among the artist's albums in the library, which Melody tells the panel
 (ADR-0301), matched by release group, else by title. For an artist
 MusicBrainz does not know, Discogs's, with a Discogs token. What MusicBrainz
-and Discogs list is kept a day; the library is told anew every time.
+and Discogs list is kept a day; the library is told anew every time. Where a
+provider tells the artist's albums -- dropwatch's, enabled, for an artist it
+watches (ADR-0365) -- its list is used instead: at hand, where MusicBrainz
+is asked a page a second.
 With Find with Karma ticked, each has a Find button that hands it to the
 Karma plugin's Soulseek panel (ADR-0363, ADR-0364).
 
@@ -589,15 +592,32 @@ def discogs_albums(artist, token):
     return albums
 
 
-def missing_albums(artist_id, artist, owned, settings):
+def provided_albums(told):
+    """The artist's albums a provider told -- dropwatch's (ADR-0365) -- as
+    MusicBrainz's are listed here, and whose they are; None when none was."""
+    if not isinstance(told, dict) or not isinstance(told.get("albums"), list):
+        return None, ""
+    albums = []
+    for album in told["albums"]:
+        if not isinstance(album, dict) or not album.get("title"):
+            continue
+        albums.append({"id": str(album.get("id") or ""), "title": str(album["title"]),
+                       "date": str(album.get("date") or ""), "kind": str(album.get("kind") or ""),
+                       "url": str(album.get("url") or ""), "master": str(album.get("master") or "")})
+    return albums, str(told.get("source") or "the provider")
+
+
+def missing_albums(artist_id, artist, owned, settings, told=None):
     """The parts for the artist's albums not in the library -- `owned`, the
-    albums Melody says the library has of them -- beneath a heading."""
+    albums Melody says the library has of them -- beneath a heading: from the
+    list a provider told, at hand, else MusicBrainz's."""
     token = str(settings.get("discogs_token") or "").strip()
-    if artist_id:
+    listed, source = provided_albums(told)
+    if listed is None and artist_id:
         listed, source = musicbrainz_albums(artist_id), "MusicBrainz"
-    elif token:
+    elif listed is None and token:
         listed, source = discogs_albums(artist, token), "Discogs"
-    else:
+    elif listed is None:
         return [{"heading": "Missing albums"}] + [
             {"paragraph": "MusicBrainz knows no artist of that name for certain; a Discogs "
                           "token in About's settings would ask Discogs."}]
@@ -747,7 +767,7 @@ def main():
         parts += [{"link": site, "detail": name, "url": found[site]}
                   for site in order if site in found]
     if show_missing:
-        parts += missing_albums(artist_id, artist, owned, settings)
+        parts += missing_albums(artist_id, artist, owned, settings, given.get("discography"))
     answer = {"title": title, "parts": parts}
     # Covers on their way: asked again once they may be there.
     if COMING:

@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody's dropwatch plugin (ADR-0364): your dropwatch's news in Melody.
+"""Melody's dropwatch plugin (ADR-0364, ADR-0365): your dropwatch's news in
+Melody.
 
 dropwatch (https://github.com/carnager/dropwatch) watches artists on
 MusicBrainz and says what they release. Here:
 
 - "releases" fills the New releases panel: what the artists it watches
-  released, the unread first, of the kinds chosen; one read, or all.
+  released, the unread first, of the kinds chosen; one read, or all. With
+  Find with Karma ticked, each has a Find button handing it to the Karma
+  plugin's Soulseek panel (ADR-0363).
 - "status" says in Melody's status bar how many are unread (ADR-0363).
-- "panel" fills the Missing albums panel: the playing artist's albums and
-  EPs dropwatch knows of that are not in the library -- the library Melody
-  tells (ADR-0301), never behind as dropwatch's last look at it may be.
-- "missing" lists the same for the artists of the tracks chosen, in a window
-  of its own; "open" opens their pages in dropwatch.
+- "discography" is a provider: told what plays, it answers the artist's
+  albums and EPs as dropwatch lists them -- at hand, where MusicBrainz is
+  asked a page a second -- for a panel that is told them, as About is, to
+  say which are missing from the library. An artist dropwatch does not
+  watch, it answers nothing for, and About asks MusicBrainz.
+- "open" opens the chosen artists' pages in dropwatch.
 
 Each release is drawn as Melody draws an album, its cover from the Cover Art
-Archive; with Find with Karma ticked, a Find button hands it to the Karma
-plugin's Soulseek panel (ADR-0363). Covers are fetched by a process of its
-own, never waited for: the panel asks Melody to ask again while they come
-(ADR-0312), and keeps them a week. dropwatch's address and its API token
-(dropwatch: settings -> Account) are this plugin's settings in Melody.
+Archive, fetched by a process of its own, never waited for: the panel asks
+Melody to ask again while they come (ADR-0312), and keeps them a week.
+dropwatch's address and its API token (dropwatch: settings -> Account) are
+this plugin's settings in Melody.
 """
 import datetime
 import hashlib
@@ -41,8 +44,6 @@ STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.
 CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
                      "melody", "plugins", "dropwatch")
 TYPES = ("Album", "EP", "Single")
-# The kinds the missing albums are filtered by.
-MISSING_TYPES = ("Album", "EP")
 # What the New releases panel lists of those already read.
 READ_SHOWN = 30
 # Covers: kept a week, and knowing there is none; one that could not be
@@ -352,7 +353,7 @@ def status(_given):
             "detail": "%d unread from dropwatch%s" % (count, ": " + said if said else "")}
 
 
-# Missing albums -------------------------------------------------------------
+# The artist's albums, for a panel ---------------------------------------
 
 def folded(name):
     return " ".join((name or "").casefold().split())
@@ -370,67 +371,43 @@ def watched_artist(artists, artist_id, name):
         or next((a for a in artists if folded(a.get("name")) == folded(name)), None)
 
 
-def missing_panel(given):
-    """The Missing albums panel: the playing artist's albums and EPs
-    dropwatch knows of, less those the library has -- by release group, else
-    by title."""
-    state = load_state()
-    action = given.get("action") or {}
-    if action.get("id") == "type" and action.get("value") in MISSING_TYPES:
-        toggled(state, "missing_types", MISSING_TYPES, action["value"], list(MISSING_TYPES))
-    shown_types = chosen(state, "missing_types", MISSING_TYPES, list(MISSING_TYPES))
+def discography(given):
+    """The playing artist's albums and EPs dropwatch lists -- none it is told
+    to ignore -- for a panel to tell what the library lacks; {} for an artist
+    it does not watch."""
     playing = given.get("playing") or {}
     tags = playing.get("tags") or {}
     name = (playing.get("album_artist") or playing.get("artist") or "").strip()
-    if not name:
-        return {"title": "", "parts": [{"paragraph": "The track names no artist."}]}
     artist_id = first_tag(tags, "musicbrainzalbumartistid") \
         or first_tag(tags, "musicbrainzartistid")
+    if not name and not artist_id:
+        return {}
     try:
-        artist = watched_artist(ask("/api/artists").get("artists") or [], artist_id, name)
+        artist = watched_artist(ask("/api/artists", timeout=10).get("artists") or [], artist_id,
+                                name)
         if artist is None:
-            return {"title": name, "parts": [{"paragraph": "dropwatch does not watch %s." % name}]}
-        releases = ask("/api/artists/%s/releases" % urllib.parse.quote(artist["id"])) \
-            .get("releases") or []
+            return {}
+        releases = ask("/api/artists/%s/releases" % urllib.parse.quote(artist["id"]),
+                       timeout=10).get("releases") or []
     except Unreachable as error:
-        return unreachable(error)
-    shown_name = artist.get("name") or name
-    groups, titles = set(), set()
-    for album in given.get("artist_albums") or []:
-        groups.update((album.get("tags") or {}).get("musicbrainzreleasegroupid") or [])
-        titles.add(folded(album.get("album")))
-    missing = sorted((r for r in releases
-                      if r.get("state") != "ignored" and r.get("primaryType") in MISSING_TYPES
-                      and r.get("mbid") not in groups and folded(r.get("title")) not in titles),
-                     key=lambda r: r.get("firstReleaseDate") or "9999")
-    if not missing:
-        return {"title": shown_name, "parts": [
-            {"paragraph": "Every album and EP dropwatch knows of is in the library."}]}
-    counts = {t: sum(1 for r in missing if r.get("primaryType") == t) for t in MISSING_TYPES}
-    parts = [{"filters": [{"text": "%ss %d" % (t, counts[t]), "action": "type", "value": t,
-                           "on": t in shown_types} for t in MISSING_TYPES if counts[t]]}]
-    missing = [r for r in missing if r.get("primaryType") in shown_types]
-    if not missing:
-        parts.append({"paragraph": "Hidden by the filters above."})
-    karma = bool((given.get("settings") or {}).get("karma"))
-    covers = covers_of(r.get("mbid") for r in missing if is_group(r.get("mbid")))
-    today = datetime.date.today().isoformat()
-    for release in missing:
-        date = release.get("firstReleaseDate") or ""
-        out = bool(date) and date[:10] <= today
-        detail = " · ".join(p for p in (date[:4], release.get("primaryType") or "",
-                                         "" if out or not date else "upcoming") if p)
+        fail(str(error))
+    albums = []
+    for release in releases:
+        if release.get("state") == "ignored" or release.get("primaryType") not in ("Album", "EP"):
+            continue
         group = release.get("mbid") or ""
-        url = "https://musicbrainz.org/release-group/" + group if is_group(group) else \
-            "https://www.discogs.com/master/%s" % release["discogsMasterId"] \
-            if release.get("discogsMasterId") else ""
-        buttons = [{"text": "Find", "url": find_link(shown_name, release.get("title")),
-                    "role": "quiet"}] if karma and out else []
-        parts.append(album_row(release.get("title"), "", detail, group, covers, url, buttons))
-    answer = {"title": "%s: %d missing" % (shown_name, sum(counts.values())), "parts": parts}
-    if COMING:
-        answer["again_after"] = AGAIN_AFTER
-    return answer
+        master = str(release.get("discogsMasterId") or "")
+        album = {"title": release.get("title") or "", "date": release.get("firstReleaseDate") or "",
+                 "kind": release.get("primaryType") or ""}
+        if is_group(group):
+            album["id"] = group
+            album["url"] = "https://musicbrainz.org/release-group/" + group
+        elif master:
+            album["url"] = "https://www.discogs.com/master/" + master
+        if master:
+            album["master"] = master
+        albums.append(album)
+    return {"source": "dropwatch", "albums": albums}
 
 
 # The context menu's -------------------------------------------------------
@@ -446,54 +423,32 @@ def chosen_artists(given):
     return names
 
 
-def menu_action(what, given):
-    """"missing": a window listing the missing albums of the artists chosen,
-    as dropwatch sees them; "open": their pages in dropwatch."""
+def open_artists(given):
+    """The chosen artists' pages in dropwatch, in the browser."""
     names = chosen_artists(given)
     if not names:
         fail("no artist in what was chosen")
     try:
         known = {folded(a.get("name")): a for a in ask("/api/artists").get("artists") or []}
-        items = []
-        for name in names:
-            artist = known.get(folded(name))
-            if artist is None:
-                items.append({"text": name, "detail": "not in dropwatch"})
-                continue
-            page = "%s/#artist/%s" % (BASE, urllib.parse.quote(artist["id"]))
-            if what == "open":
-                opener = "open" if sys.platform == "darwin" else "xdg-open"
-                subprocess.Popen([opener, page], stdout=subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL)
-                continue
-            releases = ask("/api/artists/%s/releases?missing=only"
-                           % urllib.parse.quote(artist["id"])).get("releases") or []
-            shown = artist.get("name", name)
-            if not releases:
-                items.append({"text": shown, "detail": "nothing missing", "url": page})
-            for release in sorted(releases, key=lambda r: r.get("firstReleaseDate") or ""):
-                detail = " · ".join(p for p in ((release.get("firstReleaseDate") or "")[:4],
-                                                release.get("primaryType") or "") if p)
-                group = release.get("mbid") or ""
-                title = release.get("title") or "?"
-                items.append({"text": title if len(names) == 1 else "%s — %s" % (shown, title),
-                              "detail": detail,
-                              "url": "https://musicbrainz.org/release-group/" + group
-                              if is_group(group) else page})
     except Unreachable as error:
         fail(str(error))
-    if what == "missing":
-        heading = known.get(folded(names[0]), {}).get("name", names[0]) if len(names) == 1 \
-            else "%d artists" % len(names)
-        total = sum(1 for i in items if i.get("detail") not in ("nothing missing",
-                                                                "not in dropwatch"))
-        print(json.dumps({"title": "%s: %d missing" % (heading, total), "items": items}))
+    missing = []
+    for name in names:
+        artist = known.get(folded(name))
+        if artist is None:
+            missing.append(name)
+            continue
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        subprocess.Popen([opener, "%s/#artist/%s" % (BASE, urllib.parse.quote(artist["id"]))],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if missing:
+        fail("dropwatch does not watch %s" % ", ".join(missing))
 
 
 def main():
     what = sys.argv[1] if len(sys.argv) == 2 else ""
-    if what not in ("missing", "open", "panel", "releases", "status"):
-        fail("usage: dropwatch-plugin missing|open|panel|releases|status")
+    if what not in ("discography", "open", "releases", "status"):
+        fail("usage: dropwatch-plugin discography|open|releases|status")
     global BASE, TOKEN
     given = json.load(sys.stdin)
     settings = given.get("settings") or {}
@@ -503,10 +458,10 @@ def main():
         print(json.dumps(releases_panel(given)))
     elif what == "status":
         print(json.dumps(status(given)))
-    elif what == "panel":
-        print(json.dumps(missing_panel(given)))
+    elif what == "discography":
+        print(json.dumps(discography(given)))
     else:
-        menu_action(what, given)
+        open_artists(given)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,8 @@ they supersede, replace, retire or amend it.
 
 | ADR | Decision | Status | Changed by |
 | --- | --- | --- | --- |
-| 0364 | [dropwatch and Karma as official plugins, and panels with icons](0364-dropwatch-and-karma-official-panel-icons.md) | Accepted, 2026-11-29 |  |
+| 0365 | [A provider of the artist's albums, and dropwatch as one](0365-a-provider-of-the-artists-albums.md) | Accepted, 2026-11-29 |  |
+| 0364 | [dropwatch and Karma as official plugins, and panels with icons](0364-dropwatch-and-karma-official-panel-icons.md) | Accepted, 2026-11-29 | [0365](0365-a-provider-of-the-artists-albums.md) |
 | 0363 | [Plugins in the status bar, and links that hand work on](0363-plugins-in-the-status-bar.md) | Accepted, 2026-11-29 | [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
 | 0362 | [Convert in the tagger's Apply, by a preset with its rate and depth](0362-convert-in-the-taggers-apply.md) | Accepted, 2026-11-29 |  |
 | 0361 | [Outputs named, hidden, ordered and given icons by the user](0361-outputs-named-and-hidden.md) | Accepted, 2026-11-28 |  |
@@ -69,7 +70,7 @@ they supersede, replace, retire or amend it.
 | 0304 | [Panels drawn as Melody draws its own](0304-panels-drawn-as-melody.md) | Accepted, 2026-10-20 | [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
 | 0303 | [Panels with controls](0303-panels-with-controls.md) | Accepted, 2026-10-20 |  |
 | 0302 | [Listening together](0302-listening-together.md) | Accepted, 2026-10-20 |  |
-| 0301 | [A panel is told the playing track's tags, and the artist's albums](0301-panels-are-told-the-library.md) | Accepted, 2026-10-20 | [0309](0309-about-lists-albums-from-dropwatch.md) |
+| 0301 | [A panel is told the playing track's tags, and the artist's albums](0301-panels-are-told-the-library.md) | Accepted, 2026-10-20 | [0309](0309-about-lists-albums-from-dropwatch.md), [0365](0365-a-provider-of-the-artists-albums.md) |
 | 0300 | [Plugin settings in a dialog, and optional features](0300-plugin-settings-and-optional-features.md) | Accepted, 2026-10-20 |  |
 | 0299 | [The side panels show together](0299-the-side-panels-show-together.md) | Accepted, 2026-10-19 |  |
 | 0298 | [The sources are the library and its playlists](0298-the-sources-are-the-library-and-its-playlists.md) | Accepted, 2026-10-19 |  |
@@ -77,7 +78,7 @@ they supersede, replace, retire or amend it.
 | 0296 | [Saved playlists are the files in the playlist folder](0296-playlists-are-files.md) | Accepted, 2026-10-19 | [0298](0298-the-sources-are-the-library-and-its-playlists.md) |
 | 0295 | [Plugin triggers](0295-plugin-triggers.md) | Accepted, 2026-10-19 |  |
 | 0294 | [Up Next under the lists; Panels for the rest](0294-up-next-under-the-lists.md) | Accepted, 2026-10-18 | [0299](0299-the-side-panels-show-together.md) |
-| 0293 | [Lyrics providers](0293-lyrics-providers.md) | Accepted, 2026-10-17 |  |
+| 0293 | [Lyrics providers](0293-lyrics-providers.md) | Accepted, 2026-10-17 | [0365](0365-a-provider-of-the-artists-albums.md) |
 | 0292 | [One panel layout; side panels as tabs](0292-one-panel-layout.md) | Accepted, 2026-10-17 | [0294](0294-up-next-under-the-lists.md), [0299](0299-the-side-panels-show-together.md) |
 | 0291 | [Plugin panels](0291-plugin-panels.md) | Accepted, 2026-10-17 | [0299](0299-the-side-panels-show-together.md), [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
 | 0290 | [KEF transport compatibility trial](0290-kef-transport-recovery.md) | Accepted for a trial, 2026-10-17 |  |

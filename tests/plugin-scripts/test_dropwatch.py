@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The official dropwatch plugin against a fake dropwatch (ADR-0364): New
 releases, the unread first, the kinds chosen, one read and all; the status;
-the playing artist's missing albums, worked out against the library Melody
-tells; and Find handed on to the Karma plugin.
+the playing artist's albums, provided for About to tell what is missing
+(ADR-0365); and Find handed on to the Karma plugin.
 
     python3 -m unittest discover -s tests/plugin-scripts
 """
@@ -204,44 +204,37 @@ class DropwatchPluginTest(unittest.TestCase):
             "releases", url="http://127.0.0.1:9")["parts"][0]["status"])
         self.assertEqual(self.run_plugin("status", url="http://127.0.0.1:9"), {})
 
-    def test_the_playing_artists_missing_albums(self):
+    def test_the_playing_artists_albums_for_about(self):
         playing = {"artist": "Testament", "album_artist": "Testament", "album": "The Legacy",
                    "tags": {"musicbrainzalbumartistid": [ARTIST]}}
-        # The library has one by its release group, one by its title.
-        library = [{"album": "The Legacy", "tags": {"musicbrainzreleasegroupid": [OWNED]}},
-                   {"album": "Souls Of  Black", "tags": {}}]
-        answer = self.run_plugin("panel", playing=playing, artist_albums=library)
-        self.assertEqual(answer["title"], "Testament: 3 missing")
-        self.assertEqual(answer["parts"][0]["filters"],
-                         [{"text": "Albums 2", "action": "type", "value": "Album", "on": True},
-                          {"text": "EPs 1", "action": "type", "value": "EP", "on": True}])
-        rows = self.rows(answer)
-        # The oldest first; none ignored, no single.
-        self.assertEqual([(r["track"], r["detail"]) for r in rows],
-                         [("Trial by Fire", "1988 · EP"),
-                          ("Practice What You Preach", "1989 · Album"),
-                          ("Para Bellum", "2099 · Album · upcoming")])
-        self.assertEqual(rows[0]["url"], "https://www.discogs.com/master/42")
-        self.assertNotIn("cover", rows[0])
-        find = urllib.parse.urlparse(rows[1]["buttons"][0]["url"])
-        self.assertEqual(urllib.parse.parse_qs(find.query)["value"],
-                         ["Testament Practice What You Preach"])
-        # Not out yet: nothing to find.
-        self.assertNotIn("buttons", rows[2])
-
-        # EPs hidden: kept so, and the count the same.
-        answer = self.run_plugin("panel", {"id": "type", "value": "EP"}, playing=playing,
-                                 artist_albums=library)
-        self.assertEqual([r["track"] for r in self.rows(answer)],
-                         ["Practice What You Preach", "Para Bellum"])
-        self.assertFalse(answer["parts"][0]["filters"][1]["on"])
-        self.assertEqual(answer["title"], "Testament: 3 missing")
-
-        # An artist dropwatch does not watch, and nothing playing by anyone.
-        answer = self.run_plugin("panel", playing={"artist": "Nobody"}, artist_albums=[])
-        self.assertEqual(answer["parts"], [{"paragraph": "dropwatch does not watch Nobody."}])
-        answer = self.run_plugin("panel", playing={"artist": ""}, artist_albums=[])
-        self.assertEqual(answer["parts"], [{"paragraph": "The track names no artist."}])
+        answer = self.run_plugin("discography", playing=playing)
+        self.assertEqual(answer["source"], "dropwatch")
+        # Its albums and EPs, none ignored, no single -- what About tells
+        # missing from, against the library.
+        self.assertEqual([(a["title"], a["kind"]) for a in answer["albums"]],
+                         [("The Legacy", "Album"), ("Souls of Black", "Album"),
+                          ("Practice What You Preach", "Album"), ("Trial by Fire", "EP"),
+                          ("Para Bellum", "Album")])
+        legacy = answer["albums"][0]
+        self.assertEqual(legacy, {"title": "The Legacy", "date": "1987-04-21", "kind": "Album",
+                                  "id": OWNED,
+                                  "url": "https://musicbrainz.org/release-group/" + OWNED})
+        self.assertEqual(answer["albums"][3]["url"], "https://www.discogs.com/master/42")
+        self.assertEqual(answer["albums"][3]["master"], "42")
+        self.assertNotIn("id", answer["albums"][3])
+        # By name, where the tags name no id.
+        by_name = self.run_plugin("discography", playing={"artist": "testament"})
+        self.assertEqual(len(by_name["albums"]), 5)
+        # An artist it does not watch: nothing, and About asks MusicBrainz.
+        self.assertEqual(self.run_plugin("discography", playing={"artist": "Nobody"}), {})
+        # Not reached: said, and Melody asks no further.
+        done = subprocess.run([PLUGIN, "discography"], capture_output=True, text=True, timeout=30,
+                              input=json.dumps({"schema": 1, "playing": playing,
+                                                "settings": {"url": "http://127.0.0.1:9",
+                                                             "token": TOKEN}}),
+                              env=dict(os.environ, HOME=self.home.name))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("dropwatch at", done.stderr)
 
 
 if __name__ == "__main__":

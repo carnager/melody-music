@@ -14,6 +14,7 @@
 #include "workspace/plugins.hpp"
 
 #include <QClipboard>
+#include <QDebug>
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QMenu>
@@ -23,6 +24,7 @@
 #include <QStatusBar>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
 
 namespace trackknife::bench {
@@ -411,8 +413,81 @@ void BenchMainWindow::showPluginPanelSubject(PluginPanelDock& slot, const Plugin
 }
 
 void BenchMainWindow::runPluginPanelWith(PluginPanelDock& slot, QObject* context,
-                                         PluginPlaying told, const PluginPanelLibrary& library) {
+                                         PluginPlaying told, PluginPanelLibrary library) {
     auto* raw = &slot;
+    // ADR-0365: a panel told the artist's albums a provider lists -- asked
+    // first, each in turn until one knows the artist; once for what plays.
+    if (slot.panel.discography) {
+        const auto entry = slot.asked.value_or(QString{});
+        if (slot.discography_entry == entry) {
+            library.discography = slot.discography;
+        } else {
+            struct Asked {
+                Plugin plugin;
+                PluginProvider provider;
+            };
+            auto providers = std::make_shared<std::vector<Asked>>();
+            for (const auto& plugin : enabledPlugins()) {
+                for (const auto& provider : plugin.providers) {
+                    if (provider.provides == QStringLiteral("discography")) {
+                        providers->push_back({plugin, provider});
+                    }
+                }
+            }
+            if (!providers->empty()) {
+                auto ask = std::make_shared<std::function<void(std::size_t)>>();
+                *ask = [this, raw, guard = QPointer<QObject>{context}, providers, entry,
+                        told = std::make_shared<PluginPlaying>(std::move(told)),
+                        library = std::make_shared<PluginPanelLibrary>(std::move(library)),
+                        weak = std::weak_ptr{ask}](const std::size_t at) {
+                    if (guard.isNull() || raw->run != guard.data()) {
+                        return;
+                    }
+                    if (at >= providers->size()) {
+                        raw->discography_entry = entry;
+                        raw->discography.reset();
+                        runPluginPanelWith(*raw, guard.data(), *told, *library);
+                        return;
+                    }
+                    const auto& asked = (*providers)[at];
+                    runPluginProvider(
+                        asked.plugin, asked.provider,
+                        pluginProviderInput(asked.provider, told->engine, told->track,
+                                            told->duration_ms, told->music_folders,
+                                            pluginSettings(asked.plugin), library->tags),
+                        guard.data(),
+                        [this, raw, guard, providers, entry, told, library, at,
+                         next = weak.lock()](const PluginOutcome& outcome) {
+                            if (guard.isNull() || raw->run != guard.data() || !next) {
+                                return;
+                            }
+                            QString problem;
+                            const auto found =
+                                outcome.succeeded
+                                    ? parsePluginDiscography(outcome.text.toUtf8(), &problem)
+                                    : std::nullopt;
+                            if (!outcome.succeeded) {
+                                problem = outcome.text;
+                            }
+                            if (!found) {
+                                qWarning().noquote()
+                                    << QStringLiteral("The artist's albums from %1: %2")
+                                           .arg((*providers)[at].plugin.title, problem);
+                            }
+                            if (found && *found) {
+                                raw->discography_entry = entry;
+                                raw->discography = *found;
+                                runPluginPanelWith(*raw, guard.data(), *told, *library);
+                                return;
+                            }
+                            (*next)(at + 1);
+                        });
+                };
+                (*ask)(0);
+                return;
+            }
+        }
+    }
     const auto action = std::exchange(slot.action, std::nullopt);
     slot.pressed = slot.pressed || action.has_value();
     runPluginPanel(slot.plugin, slot.panel,

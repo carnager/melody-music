@@ -18,6 +18,7 @@
 #include <QScrollBar>
 #include <QStandardItemModel>
 #include <QTabBar>
+#include <QToolButton>
 #include <QUrlQuery>
 #include <sqlite3.h>
 
@@ -39,6 +40,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void theListeningRoomPanelIsTheRoom();
     void lyricsProvidersAreAskedWhenTheFileHasNone();
     void aPluginPanelIsToldWhatAnotherClientStarted();
+    void aPanelIsToldTheAlbumsAProviderLists();
     void aPluginStatusShowsItsPanel();
     void aPanelsTabShowsItsIcon();
     void aNarrowPanelKeepsEveryButtonInReach();
@@ -1442,9 +1444,107 @@ printf '{"title": "About %s", "parts": []}' "$artist"
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0363: a plugin's status in the status bar -- shown while it has
-// something to say, its count beside its words; pressed, its panel shows,
-// and a press answered there asks the status again.
+// ADR-0365: a panel asking for the artist's albums is told those another
+// plugin's provider lists -- asked once for what plays, not with every ask.
+void BenchMainWindowTest::Plugins::aPanelIsToldTheAlbumsAProviderLists() {
+    QTemporaryDir out;
+    QVERIFY(out.isValid());
+    const auto asked = out.filePath(QStringLiteral("asked"));
+    const auto provider = pluginFolders().value(0) + QStringLiteral("/albums");
+    const auto panel = pluginFolders().value(0) + QStringLiteral("/about");
+    QVERIFY(QDir{}.mkpath(provider) && QDir{}.mkpath(panel));
+    const auto write = [](const QString& path, const QByteArray& text, const bool program) {
+        QFile file{path};
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(text);
+        file.close();
+        if (program) {
+            file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+    };
+    write(provider + QStringLiteral("/plugin.json"),
+          R"({"schema": 1, "name": "Albums", "providers": [{"id": "albums",
+              "provides": "discography", "run": ["./albums"]}]})",
+          false);
+    write(provider + QStringLiteral("/albums"),
+          QStringLiteral(R"sh(#!/bin/sh
+cat | grep -o '"artist":"[^"]*"' | head -n 1 >> '%1'
+echo '{"source": "the shelf", "albums": [{"title": "Practice What You Preach"}]}'
+)sh")
+              .arg(asked)
+              .toUtf8(),
+          true);
+    write(panel + QStringLiteral("/plugin.json"),
+          R"({"schema": 1, "name": "About", "panels": [{"id": "artist",
+              "label": "About the artist", "run": ["./about"],
+              "provided": ["discography"]}]})",
+          false);
+    write(panel + QStringLiteral("/about"),
+          R"sh(#!/bin/sh
+input=$(cat)
+source=$(printf '%s' "$input" | grep -o '"source":"[^"]*"' | cut -d '"' -f 4)
+title=$(printf '%s' "$input" | grep -o '"albums":\[{"title":"[^"]*"' | cut -d '"' -f 6)
+printf '{"title": "%s: %s", "parts": []}' "${source:-none}" "$title"
+)sh",
+          true);
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("albums")), true);
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("about")), true);
+
+    QTemporaryDir remote_state;
+    QTemporaryDir media;
+    QVERIFY(remote_state.isValid() && media.isValid());
+    testing::TestEngine remote;
+    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
+    const auto path = media.filePath(QStringLiteral("track.wav"));
+    write_wave(path, wave_sample_rate * 60U);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-about-artist"));
+    QVERIFY(dock != nullptr);
+    if (dock->isHidden()) {
+        window.findChild<QAction*>(QStringLiteral("action-toggle-panels"))->trigger();
+    }
+    QTRY_VERIFY(dock->isVisible());
+
+    auto other = protocol::Client::connect(protocol::Endpoint{
+        .socket = remote.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(other.has_value());
+    const auto entry = core::StableId::random().to_string();
+    auto entries = protocol::Json::array();
+    entries.push_back(protocol::Json{
+        {"entry", entry},
+        {"path", protocol::encode_raw_path(QFile::encodeName(path).toStdString())},
+        {"title", "Over the Wall"},
+        {"group",
+         protocol::Json{{"artist", "Testament"}, {"album", "The Legacy"}, {"date", "1987"}}}});
+    QVERIFY((*other)
+                ->call("playback.replace_queue", protocol::Json{{"entries", std::move(entries)}})
+                .has_value());
+    QVERIFY((*other)->call("playback.play", protocol::Json{{"entry", entry}}).has_value());
+
+    QLabel* title = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (title = dock->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))) != nullptr &&
+            title->text() == QStringLiteral("the shelf: Practice What You Preach"),
+        10'000);
+    // Asked again about the same -- refreshed -- the provider is not.
+    dock->findChild<QToolButton*>(QStringLiteral("bench-plugin-panel-refresh"))->click();
+    QTest::qWait(500);
+    QTRY_COMPARE(dock->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))->text(),
+                 QStringLiteral("the shelf: Practice What You Preach"));
+    QFile told{asked};
+    QVERIFY(told.open(QIODevice::ReadOnly));
+    const auto lines = told.readAll().trimmed().split('\n');
+    QCOMPARE(lines.size(), 1);
+    QVERIFY2(lines.front().contains("Testament"), lines.front().constData());
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QDir{provider}.removeRecursively();
+    QDir{panel}.removeRecursively();
+}
+
 // ADR-0364: a panel's tab shows its icon, not its label -- Lyrics' too --
 // its name under the pointer; one naming none keeps its label.
 void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
@@ -1599,6 +1699,9 @@ void BenchMainWindowTest::Plugins::aNarrowPanelKeepsEveryButtonInReach() {
     }
 }
 
+// ADR-0363: a plugin's status in the status bar -- shown while it has
+// something to say, its count beside its words; pressed, its panel shows,
+// and a press answered there asks the status again.
 void BenchMainWindowTest::Plugins::aPluginStatusShowsItsPanel() {
     QTemporaryDir out;
     QVERIFY(out.isValid());
