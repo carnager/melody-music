@@ -139,13 +139,13 @@ void OutputNamesSession::send(const char* method, protocol::Json params) {
 }
 
 void OutputNamesSession::sendNext() {
-    auto [method, params] = std::move(pending_.front());
+    auto next = std::move(pending_.front());
     pending_.pop_front();
     busy_ = true;
     emit changed();
     const QPointer self{this};
-    static_cast<void>(QtConcurrent::run([self, endpoint = endpoint_, method = std::move(method),
-                                         params = std::move(params)] {
+    static_cast<void>(QtConcurrent::run([self, endpoint = endpoint_, method = std::move(next.first),
+                                         params = std::move(next.second)] {
         QString error;
         if (auto client = protocol::Client::connect(endpoint); !client) {
             error = QString::fromStdString(client.error().message);
