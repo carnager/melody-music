@@ -87,14 +87,19 @@ OutputNamesWidget::OutputNamesWidget(OutputNamesSession& session, QWidget* paren
         });
     });
     connect(view_, &QTreeWidget::currentItemChanged, this, [this] {
-        const auto row = view_->currentIndex().row();
-        up_->setEnabled(view_->isEnabled() && row > 0);
-        down_->setEnabled(view_->isEnabled() && row >= 0 && row + 1 < view_->topLevelItemCount());
+        const auto current = view_->currentIndex().row();
+        up_->setEnabled(view_->isEnabled() && current > 0);
+        down_->setEnabled(view_->isEnabled() && current >= 0 &&
+                          current + 1 < view_->topLevelItemCount());
     });
     connect(up_, &QPushButton::clicked, this, [this] { move(-1); });
     connect(down_, &QPushButton::clicked, this, [this] { move(1); });
     connect(refresh_, &QPushButton::clicked, &session_, &OutputNamesSession::load);
-    connect(&session_, &OutputNamesSession::changed, this, &OutputNamesWidget::sync);
+    // Queued: a change starts from a row's tick box, name or icon picker, and
+    // sync() clears the rows -- done at once, it would delete the row, or
+    // its picker, in the middle of the signal it is sending.
+    connect(&session_, &OutputNamesSession::changed, this, &OutputNamesWidget::sync,
+            Qt::QueuedConnection);
     sync();
     if (!session_.known()) {
         session_.load();
@@ -192,10 +197,12 @@ void OutputNamesWidget::edited(QTreeWidgetItem* item, const int column) {
 
 void OutputNamesWidget::arrange() {
     std::vector<QString> ids;
+    ids.reserve(static_cast<std::size_t>(view_->topLevelItemCount()));
     for (int index = 0; index < view_->topLevelItemCount(); ++index) {
         ids.push_back(view_->topLevelItem(index)->data(shown, Qt::UserRole).toString());
     }
     std::vector<QString> before;
+    before.reserve(session_.outputs().size());
     for (const auto& output : session_.outputs()) {
         before.push_back(output.id);
     }

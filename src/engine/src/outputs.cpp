@@ -197,12 +197,41 @@ core::Result<void> Outputs::configure(const std::string& id, Change change) {
                                                .context = {{.key = "param", .value = "name"}}});
         }
     }
-    const auto known =
-        std::ranges::any_of(list(), [&id](const Listed& output) { return output.id == id; });
+    const auto listed = list();
+    const auto own = std::ranges::find(listed, id, &Listed::id);
     {
         const std::lock_guard guard{mutex_};
-        if (!known && !custom_.contains(id)) {
+        if (own == listed.end() && !custom_.contains(id)) {
             return std::unexpected(not_found(id));
+        }
+        // Its own name typed back is no name of the user's.
+        if (name && own != listed.end() && *name == own->name) {
+            name->clear();
+        }
+        if (name && !name->empty()) {
+            // A name is one output's: a client choosing by name -- melody-cli,
+            // Home Assistant -- finds the one meant. Another's own name counts,
+            // so what was written against it still finds that output.
+            const auto holder = [&]() -> std::string {
+                for (const auto& output : listed) {
+                    if (output.id != id && output.name == *name) {
+                        return output.id;
+                    }
+                }
+                for (const auto& [other, kept] : custom_) {
+                    if (other != id && kept.name == *name) {
+                        return other;
+                    }
+                }
+                return {};
+            }();
+            if (!holder.empty()) {
+                return std::unexpected(
+                    core::Error{.code = core::ErrorCode::conflict,
+                                .message = "another output is called that",
+                                .context = {{.key = "name", .value = *name},
+                                            {.key = "output", .value = holder}}});
+            }
         }
         auto& custom = custom_[id];
         if (name) {

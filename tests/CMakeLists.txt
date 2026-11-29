@@ -683,6 +683,7 @@ add_test(
     NAME melody-cli
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/cli_test.sh"
             "$<TARGET_FILE:trackknife_engine_daemon>" "$<TARGET_FILE:melody_cli>"
+            "$<TARGET_FILE:melody_agent>"
 )
 set_tests_properties(melody-cli PROPERTIES TIMEOUT 90)
 

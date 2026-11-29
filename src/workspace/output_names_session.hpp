@@ -6,8 +6,10 @@
 #include <QObject>
 #include <QString>
 
+#include <deque>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace trackknife::bench {
@@ -58,14 +60,18 @@ class OutputNamesSession final : public QObject {
     void changed();
 
   private:
-    // Sends a change to the engine, then asks it again.
+    // Sends a change to the engine, after any still on their way; once the
+    // last is taken, asks it again.
     void send(const char* method, protocol::Json params);
+    void sendNext();
 
     protocol::Endpoint endpoint_;
     bool known_{false};
     bool busy_{false};
     std::vector<Output> outputs_;
     QString status_;
+    // Changes made while one is on its way: sent in turn, none lost.
+    std::deque<std::pair<std::string, protocol::Json>> pending_;
 };
 
 // The outputs an outputs.list answer gives, as the session keeps them.

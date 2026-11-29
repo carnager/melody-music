@@ -66,11 +66,11 @@ class Outputs final {
         std::string name;
         // As the output calls itself: an agent's name, a renderer's
         // friendly name, the engine's own name.
-        std::string reported_name;
+        std::string reported_name{};
         // ADR-0361: left out of what clients are shown, unless it plays.
         bool hidden{false};
         // ADR-0361: one of `icons`, or empty for the client's own choice.
-        std::string icon;
+        std::string icon{};
         bool local{false};
         bool online{false};
         bool selected{false};
@@ -97,9 +97,9 @@ class Outputs final {
     [[nodiscard]] core::Result<void> arrange(std::vector<std::string> ids);
 
     struct Custom final {
-        std::string name;
+        std::string name{};
         bool hidden{false};
-        std::string icon;
+        std::string icon{};
     };
     // The outputs as clients are shown them: each named as the user named
     // it, in the user's order, and those hidden left out -- unless `all`, or

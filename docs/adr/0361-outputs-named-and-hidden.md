@@ -40,6 +40,13 @@ and ADR-0325 (what each output was last set to).
    names and hides them. A hidden output can still be chosen by its id.
 4. **`outputs.configure {id, name?, hidden?}`** changes them, at once, and
    every client is told with `outputs.changed`.
+   **A name is one output's**: one that another output calls itself, or
+   that another was given, is refused (`conflict`), and an output's own
+   name typed back is no name of the user's. **A client choosing an output
+   by name** -- melody-cli's `output`, Home Assistant's source -- looks
+   among them all (`all: true`), by the name given, then the output's own,
+   then its id: a hidden output is chosen like any other, and what was
+   written against a speaker's own name still finds it once renamed.
 5. **The engine keeps the user's order** (`outputs.order.v1`):
    `outputs.list` and `outputs.changed` give the outputs in it, and those
    not in it -- a speaker found since -- after, as they were.
@@ -82,6 +89,12 @@ and ADR-0325 (what each output was last set to).
   it and an id no longer found passed over; an icon given, refused when
   unknown, kept across a restart, cleared with an empty name; the order kept
   across a restart.
+- `output-names` also: a name another output calls itself, or was given,
+  refused; an output's own name typed back keeps nothing.
+- `melody-cli`: a melody-agent renamed and hidden is left out of
+  `outputs`, chosen by the name given, its own and its id, and listed while
+  it plays; a name taken is refused. Home Assistant's `test_media_player`:
+  a hidden output is not a source, but is chosen by either name or its id.
 - `output-names-widget`: against an engine with two outputs, Settings moves
   one down and up and drags one into first place -- the engine lists them
   so each time -- and gives one an icon from its picker; every icon name

@@ -12,13 +12,19 @@ matches() { grep "$@" >/dev/null; }
 
 melodyd="$1"
 cli="$2"
+agent="$3"
 work="$(mktemp -d)"
 # The engines here are named on each line, not by whoever runs the test.
 unset MELODY_SERVER MELODY_PASSWORD MELODY_PASSWORD_FILE
 daemon_pid=""
 second_pid=""
+agent_pid=""
 
 cleanup() {
+    if [ -n "${agent_pid}" ] && kill -0 "${agent_pid}" 2>/dev/null; then
+        kill "${agent_pid}" 2>/dev/null || true
+        wait "${agent_pid}" 2>/dev/null || true
+    fi
     if [ -n "${second_pid}" ] && kill -0 "${second_pid}" 2>/dev/null; then
         kill "${second_pid}" 2>/dev/null || true
         wait "${second_pid}" 2>/dev/null || true
@@ -504,6 +510,41 @@ second_pid=""
 
 cli outputs | matches "^\*" || fail "outputs marks the one in use"
 cli stop | matches "^stopped:" || fail "stop stops"
+
+# ADR-0361: a speaker the user named and hid is still chosen by name -- the
+# one given, its own, so what was written before still finds it -- or by id;
+# and no other output may be given a name already taken.
+"${agent}" --server "${socket}" --name porch 2>"${work}/agent.log" &
+agent_pid=$!
+for _ in $(seq 1 100); do
+    cli outputs | matches "porch" && break
+    sleep 0.05
+done
+cli outputs | matches "porch" || fail "a melody-agent is listed as an output"
+in_use="$(cli --json outputs | python3 -c '
+import json, sys
+print(next(o["id"] for o in json.load(sys.stdin) if o["selected"]))')"
+own="$(cli --json outputs | python3 -c '
+import json, sys
+print(next(o["name"] for o in json.load(sys.stdin) if o["selected"]))')"
+engine '{"id":3,"method":"outputs.configure","params":{"id":"agent:porch","name":"Porch","hidden":true}}' \
+    | matches '"result"' || fail "an output is renamed and hidden"
+cli outputs | matches "orch" && fail "a hidden output is not listed"
+for chosen in Porch porch agent:porch; do
+    cli output "${chosen}" >/dev/null || fail "a hidden output is chosen as ${chosen}"
+    cli outputs | matches "^\* Porch" || fail "${chosen} chose the hidden output, now listed as it plays"
+    cli output "${in_use}" >/dev/null || fail "and back by the id of the one before"
+done
+engine "{\"id\":4,\"method\":\"outputs.configure\",\"params\":{\"id\":\"agent:porch\",\"name\":\"${own}\"}}" \
+    | matches '"code":"conflict"' || fail "another output's own name is refused"
+engine "{\"id\":5,\"method\":\"outputs.configure\",\"params\":{\"id\":\"${in_use}\",\"name\":\"Porch\"}}" \
+    | matches '"code":"conflict"' || fail "a name another output was given is refused"
+engine '{"id":6,"method":"outputs.configure","params":{"id":"agent:porch","name":null,"hidden":false}}' \
+    | matches '"result"' || fail "the output gets its own name back"
+cli outputs | matches "porch" || fail "and is listed again"
+kill "${agent_pid}" 2>/dev/null || true
+wait "${agent_pid}" 2>/dev/null || true
+agent_pid=""
 
 # Only the fields asked for, and the key; every track without words.
 cli --fields title --json tracks | python3 -c '

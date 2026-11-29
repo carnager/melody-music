@@ -848,12 +848,12 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
                 continue;
             }
             auto* session = new OutputNamesSession(*engine->catalogue->endpoint());
-            auto* page = new OutputNamesWidget(*session, pages);
-            session->setParent(page);
-            page->setProperty("engine-address",
-                              engine->key.isLocal()
-                                  ? QString::fromLatin1(SettingsKeys::library_engine_local)
-                                  : engine->setting.address);
+            auto* outputs = new OutputNamesWidget(*session, pages);
+            session->setParent(outputs);
+            outputs->setProperty("engine-address",
+                                 engine->key.isLocal()
+                                     ? QString::fromLatin1(SettingsKeys::library_engine_local)
+                                     : engine->setting.address);
         }
         return pages;
     };

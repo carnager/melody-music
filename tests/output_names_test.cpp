@@ -208,6 +208,26 @@ int main() {
             CHECK(call(dispatcher, "outputs.configure",
                        Json{{"id", "agent:porch"}, {"hidden", "yes"}})
                       .error.has_value());
+
+            // A name is one output's: neither another's own name nor one
+            // another was given is taken -- a client choosing by name finds
+            // the one meant.
+            const auto refused = [&dispatcher](const char* name) {
+                const auto answer = call(dispatcher, "outputs.configure",
+                                         Json{{"id", "agent:porch"}, {"name", name}});
+                return answer.error && answer.error->code == "conflict";
+            };
+            CHECK(refused("kitchen"));
+            CHECK(refused("Kitchen radio"));
+            CHECK(listed(dispatcher, true)["agent:porch"].value("name", "") == "porch");
+            // Its own name typed back is no name of the user's: nothing kept.
+            CHECK(!call(dispatcher, "outputs.configure",
+                        Json{{"id", "agent:kitchen"}, {"name", "kitchen"}})
+                       .error);
+            CHECK(listed(dispatcher, true)["agent:kitchen"].value("name", "") == "kitchen");
+            CHECK(!call(dispatcher, "outputs.configure",
+                        Json{{"id", "agent:kitchen"}, {"name", "Kitchen radio"}})
+                       .error);
         }
 
         // Kept across a restart of the engine.

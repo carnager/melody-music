@@ -38,6 +38,9 @@ class FakeEngine:
         self.outputs = [
             {"id": "local", "name": "This computer", "online": True, "selected": True},
             {"id": "agent:bedside", "name": "bedside", "online": True, "selected": False},
+            # ADR-0361: renamed and hidden by the user.
+            {"id": "upnp:tv", "name": "Living room TV", "reported_name": "[TV] Samsung 7",
+             "hidden": True, "online": True, "selected": False},
         ]
         self.rules = [
             {"id": "shipped:random-album", "name": "Random album", "shipped": True,
@@ -148,7 +151,10 @@ class FakeEngine:
                 return {"job_id": "job-" + params["id"]}
             return {"playing": "entry-rule", "tracks": 1}
         if method == "outputs.list":
-            return {"outputs": self.outputs}
+            # ADR-0361: hidden ones left out, unless asked for all or playing.
+            every = bool(params.get("all"))
+            return {"outputs": [o for o in self.outputs
+                                if every or not o.get("hidden") or o["selected"]]}
         if method == "outputs.select":
             for output in self.outputs:
                 output["selected"] = output["id"] == params["id"]

@@ -129,13 +129,22 @@ void OutputNamesSession::arrange(const std::vector<QString>& ids) {
 }
 
 void OutputNamesSession::send(const char* method, protocol::Json params) {
-    if (busy_ || !known_) {
+    if (!known_) {
         return;
     }
+    pending_.emplace_back(method, std::move(params));
+    if (!busy_) {
+        sendNext();
+    }
+}
+
+void OutputNamesSession::sendNext() {
+    auto [method, params] = std::move(pending_.front());
+    pending_.pop_front();
     busy_ = true;
     emit changed();
     const QPointer self{this};
-    static_cast<void>(QtConcurrent::run([self, endpoint = endpoint_, method = std::string{method},
+    static_cast<void>(QtConcurrent::run([self, endpoint = endpoint_, method = std::move(method),
                                          params = std::move(params)] {
         QString error;
         if (auto client = protocol::Client::connect(endpoint); !client) {
@@ -150,8 +159,14 @@ void OutputNamesSession::send(const char* method, protocol::Json params) {
             (*client)->close();
         }
         postBack(self, [self, error] {
+            if (error.isEmpty() && !self->pending_.empty()) {
+                self->sendNext();
+                return;
+            }
             self->busy_ = false;
             if (!error.isEmpty()) {
+                // What follows was made against what the engine refused.
+                self->pending_.clear();
                 self->status_ = tr("The engine did not take it · %1").arg(error);
                 emit self->changed();
                 return;
