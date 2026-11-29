@@ -7,6 +7,7 @@
 
 #include "bench/animated_panel_dock.hpp"
 #include "bench/local_library_panel.hpp"
+#include "bench/output_icons.hpp"
 #include "bench/plugin_list_window.hpp"
 #include "bench/plugin_panel_view.hpp"
 #include "workspace/library_browser.hpp"
@@ -248,8 +249,21 @@ void BenchMainWindow::buildPluginPanels() {
             plugin_panels_.push_back(std::move(slot));
         }
     }
+    paintPanelIcons();
     refreshPluginPanels(plugin_panel_state_);
     QTimer::singleShot(0, this, &BenchMainWindow::tabOpenSidePanels);
+}
+
+void BenchMainWindow::paintPanelIcons() {
+    if (lyrics_dock_ != nullptr) {
+        lyrics_dock_->setWindowIcon(
+            svgIcon(QStringLiteral(":/melody/panels/lyrics.svg"), palette()));
+    }
+    for (const auto& slot : plugin_panels_) {
+        // An icon that is not there, or no SVG, leaves the label.
+        slot->dock->setWindowIcon(
+            slot->panel.icon.isEmpty() ? QIcon{} : svgIcon(slot->panel.icon, palette()));
+    }
 }
 
 void BenchMainWindow::tabOpenSidePanels() {

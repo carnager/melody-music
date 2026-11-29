@@ -6,6 +6,7 @@
 #include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QHeaderView>
+#include <QMainWindow>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -19,6 +20,14 @@
 
 namespace trackknife::bench {
 namespace {
+
+// ADR-0364: a side panel's tab -- in the tab bar the window keeps for its
+// docks -- that has an icon shows the icon alone, its name under the pointer.
+[[nodiscard]] bool iconOnlyTab(const QStyleOption* option, const QWidget* widget) {
+    const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option);
+    return tab != nullptr && !tab->icon.isNull() && widget != nullptr &&
+           qobject_cast<const QMainWindow*>(widget->parentWidget()) != nullptr;
+}
 
 // A combo box's list item, drawn as a menu item (Fusion's own test).
 [[nodiscard]] bool combo_popup_item(const QStyleOption* option, const QWidget* widget) {
@@ -254,6 +263,10 @@ QSize TrackknifeStyle::sizeFromContents(const ContentsType type, const QStyleOpt
     case CT_TabBarTab: {
         auto size = QProxyStyle::sizeFromContents(type, option, contents, widget);
         size.setHeight(std::max(size.height(), 32));
+        if (iconOnlyTab(option, widget)) {
+            const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option);
+            size.setWidth(tab->iconSize.width() + 24);
+        }
         return size;
     }
     case CT_CheckBox:
@@ -631,6 +644,21 @@ void TrackknifeStyle::drawControl(const ControlElement element, const QStyleOpti
         const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option);
         if (tab == nullptr) {
             break;
+        }
+        if (iconOnlyTab(option, widget)) {
+            // The icon alone, in the middle; dimmed as a label is, but the
+            // chosen one's.
+            const auto extent = tab->iconSize.isValid() ? tab->iconSize : QSize{16, 16};
+            QRect area{QPoint{}, extent};
+            area.moveCenter(option->rect.center());
+            painter->save();
+            if (!option->state.testFlag(State_Selected)) {
+                painter->setOpacity(0.55);
+            }
+            painter->drawPixmap(area,
+                                tab->icon.pixmap(extent, painter->device()->devicePixelRatioF()));
+            painter->restore();
+            return;
         }
         QStyleOptionTab label = *tab;
         if (!option->state.testFlag(State_Selected)) {

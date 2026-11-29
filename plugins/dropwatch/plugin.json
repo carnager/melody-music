@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "name": "dropwatch",
+  "description": "Your dropwatch in Melody: new releases by the artists it watches, in the status bar and a panel, and the playing artist's albums missing from the library -- each found on Soulseek with the Karma plugin",
+  "icon": "icon.svg",
+  "actions": [
+    {
+      "id": "missing",
+      "label": "Missing albums",
+      "for": "tracks",
+      "run": [
+        "./dropwatch-plugin",
+        "missing"
+      ],
+      "result": "list",
+      "timeout": 60
+    },
+    {
+      "id": "open",
+      "label": "Open in dropwatch",
+      "for": "tracks",
+      "run": [
+        "./dropwatch-plugin",
+        "open"
+      ],
+      "result": "none",
+      "timeout": 30
+    }
+  ],
+  "settings": [
+    {
+      "key": "url",
+      "label": "Address",
+      "default": "http://localhost:8080",
+      "help": "Where dropwatch answers",
+      "link": "https://github.com/carnager/dropwatch"
+    },
+    {
+      "key": "token",
+      "label": "API token",
+      "kind": "secret",
+      "help": "dropwatch: settings, Account"
+    },
+    {
+      "key": "karma",
+      "label": "Find with Karma",
+      "kind": "toggle",
+      "default": false,
+      "help": "A Find button beside each release and missing album, searching for it in the Karma plugin's Soulseek panel. Needs the Karma plugin enabled"
+    }
+  ],
+  "panels": [
+    {
+      "id": "missing",
+      "label": "Missing albums",
+      "run": [
+        "./dropwatch-plugin",
+        "panel"
+      ],
+      "timeout": 60,
+      "library": [
+        "artist-albums"
+      ]
+    },
+    {
+      "id": "releases",
+      "label": "New releases",
+      "run": [
+        "./dropwatch-plugin",
+        "releases"
+      ],
+      "timeout": 30,
+      "always": true,
+      "icon": "releases.svg"
+    }
+  ],
+  "status": [
+    {
+      "id": "new",
+      "run": [
+        "./dropwatch-plugin",
+        "status"
+      ],
+      "every": 15,
+      "panel": "releases",
+      "timeout": 20
+    }
+  ]
+}

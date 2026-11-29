@@ -42,14 +42,24 @@ QString outputIconName(const std::string_view chosen, const bool local) {
 }
 
 QIcon outputIcon(const QString& name, const QPalette& palette) {
-    QFile file{QStringLiteral(":/melody/outputs/%1.svg").arg(name)};
-    if (name.isEmpty() || !file.open(QIODevice::ReadOnly)) {
+    if (name.isEmpty()) {
+        return {};
+    }
+    return svgIcon(QStringLiteral(":/melody/outputs/%1.svg").arg(name), palette);
+}
+
+QIcon svgIcon(const QString& path, const QPalette& palette) {
+    QFile file{path};
+    if (!file.open(QIODevice::ReadOnly)) {
         return {};
     }
     // Lucide draws in currentColor, which Qt's renderer does not resolve.
     auto svg = file.readAll();
     svg.replace("currentColor", palette.color(QPalette::WindowText).name().toLatin1());
     QSvgRenderer renderer{svg};
+    if (!renderer.isValid()) {
+        return {};
+    }
     QIcon icon;
     for (const int size : {16, 24, 32, 48, 64}) {
         QPixmap pixmap{size, size};

@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace trackknife::bench {
@@ -302,12 +303,13 @@ class PanelSwitch final : public QAbstractButton {
 class TrackRow final : public QWidget {
   public:
     TrackRow(const PluginPanelContent::Part& part, QWidget* parent)
-        : QWidget(parent), playing_(part.on), url_(part.url) {
+        : QWidget(parent), playing_(part.on), progress_(part.progress), url_(part.url) {
         setObjectName(QStringLiteral("bench-plugin-panel-track"));
         setProperty("playing", playing_);
         setAttribute(Qt::WA_Hover);
         auto* layout = new QHBoxLayout(this);
-        layout->setContentsMargins(6, 4, 6, 4);
+        // ADR-0364: room at its foot for how far it has come.
+        layout->setContentsMargins(6, 4, 6, progress_.has_value() ? 9 : 4);
         layout->setSpacing(8);
         const auto extent = fontMetrics().height() * 2 + 2;
         if (!part.cover.isEmpty()) {
@@ -408,6 +410,23 @@ class TrackRow final : public QWidget {
                 const QRect middle{(cover_.width() - side) / 2, (cover_.height() - side) / 2, side,
                                    side};
                 painter.drawImage(area, cover_, middle);
+                painter.setClipping(false);
+            }
+        }
+        if (progress_.has_value()) {
+            // ADR-0364: how far it has come, a thin bar along its foot, in
+            // the accent over a groove -- under the words, past the cover.
+            const auto left =
+                cover_space_ != nullptr ? cover_space_->geometry().right() + 9.0 : 6.0;
+            const QRectF groove{left, height() - 6.0, width() - 6.0 - left, 3.0};
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(ui::mix(window, palette().color(QPalette::WindowText), 0.12));
+            painter.drawRoundedRect(groove, 1.5, 1.5);
+            if (*progress_ > 0) {
+                painter.setBrush(palette().color(QPalette::Highlight));
+                painter.drawRoundedRect(
+                    QRectF{groove.topLeft(), QSizeF{groove.width() * *progress_ / 100.0, 3.0}}, 1.5,
+                    1.5);
             }
         }
     }
@@ -419,6 +438,7 @@ class TrackRow final : public QWidget {
 
   private:
     bool playing_{false};
+    std::optional<int> progress_;
     QString url_;
     QImage cover_;
     QWidget* cover_space_{nullptr};

@@ -51,6 +51,7 @@ any program you start: enable only those you trust.
 | --- | --- |
 | `schema` | `1`. |
 | `name`, `description` | What Settings shows. |
+| `icon` | An SVG in the plugin's folder, named relative to it: beside its name in Settings, and on its panels' tabs ([ADR-0364](adr/0364-dropwatch-and-karma-official-panel-icons.md)). Drawn in the text colour -- its `currentColor` -- as [Lucide](https://lucide.dev)'s icons are. |
 | `actions` | One or more menu entries. |
 | `id` | The action's name, given back in the input. |
 | `label` | The menu entry. |
@@ -192,6 +193,11 @@ missing albums, a biography, credits ([ADR-0291](adr/0291-plugin-panels.md)):
 "panels": [{"id": "artist", "label": "About the artist", "run": ["./about"]}]
 ```
 
+A panel may name an `icon` of its own, as the plugin's above; without one it
+has the plugin's. A panel with an icon shows it alone on its tab, its label
+in the tip -- side panels sit side by side as tabs, and labels are cut short
+once there are a few. Without an icon, the tab is its label.
+
 A panel may hold controls ([ADR-0303](adr/0303-panels-with-controls.md)):
 
 | Part | Keys |
@@ -213,7 +219,7 @@ Some parts say what they are, and Melody draws them as it draws its own
 
 | Part | Keys |
 | --- | --- |
-| Track | `track` -- its title -- `artist`, `detail`, `cover` (an image's absolute path), `url`, `playing` (tinted in the accent), `buttons` |
+| Track | `track` -- its title -- `artist`, `detail`, `cover` (an image's absolute path), `url`, `playing` (tinted in the accent), `buttons`, `progress` (0 to 100, a thin bar along its foot: a download, say) |
 | Status | `status` -- its text -- `detail`, `live` (a dot in the accent), `buttons` at its right |
 | People | `people` -- a list of names, drawn as chips with coloured initials |
 | Filters | `filters` -- badges in a row, `[{"text", "action", "value", "on"}]`, those on drawn as chosen; pressed, the panel runs again -- what it shows, and keeping the choice, are the plugin's |

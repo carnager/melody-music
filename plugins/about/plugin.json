@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "About",
   "description": "The playing artist and album from MusicBrainz and Wikipedia: a photo, summaries, the label and links -- and the artist's albums missing from the library",
+  "icon": "icon.svg",
   "panels": [
     {
       "id": "about",
@@ -68,18 +69,12 @@
       "link": "https://www.discogs.com/settings/developers"
     },
     {
-      "key": "dropwatch_url",
-      "label": "dropwatch address",
+      "key": "karma",
+      "label": "Find with Karma",
+      "kind": "toggle",
+      "default": false,
       "requires": "missing",
-      "help": "A dropwatch's address, as http://nas:8080: the artist's albums from it, much faster than from MusicBrainz -- where it watches the artist. Empty: MusicBrainz",
-      "link": "https://github.com/carnager/dropwatch"
-    },
-    {
-      "key": "dropwatch_token",
-      "label": "dropwatch API token",
-      "kind": "secret",
-      "requires": "missing",
-      "help": "Where the dropwatch asks for one: its settings, Account"
+      "help": "A Find button beside each missing album, searching for it in the Karma plugin's Soulseek panel. Needs the Karma plugin enabled"
     }
   ]
 }

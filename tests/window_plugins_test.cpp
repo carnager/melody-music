@@ -5,14 +5,17 @@
 #include "window_test.hpp"
 
 #include "bench/plugin_status_button.hpp"
+#include "bench/trackknife_style.hpp"
 #include "uicommon/library_tree_view.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
 
+#include <QApplication>
 #include <QGroupBox>
 #include <QMessageBox>
 #include <QPainter>
 #include <QStandardItemModel>
+#include <QTabBar>
 #include <QUrlQuery>
 #include <sqlite3.h>
 
@@ -35,6 +38,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void lyricsProvidersAreAskedWhenTheFileHasNone();
     void aPluginPanelIsToldWhatAnotherClientStarted();
     void aPluginStatusShowsItsPanel();
+    void aPanelsTabShowsItsIcon();
     void aPanelsLinksAskAnotherPanelAndFillAList();
 };
 
@@ -858,6 +862,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::item,
@@ -874,6 +879,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::paragraph,
@@ -896,6 +902,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -912,6 +919,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -928,6 +936,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -944,6 +953,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::heading,
@@ -960,6 +970,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::item,
@@ -976,6 +987,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::paragraph,
@@ -992,6 +1004,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1008,6 +1021,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1024,6 +1038,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1040,6 +1055,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1056,6 +1072,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1072,6 +1089,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1088,6 +1106,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
         };
@@ -1423,6 +1442,84 @@ printf '{"title": "About %s", "parts": []}' "$artist"
 // ADR-0363: a plugin's status in the status bar -- shown while it has
 // something to say, its count beside its words; pressed, its panel shows,
 // and a press answered there asks the status again.
+// ADR-0364: a panel's tab shows its icon, not its label -- Lyrics' too --
+// its name under the pointer; one naming none keeps its label.
+void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
+    for (const auto& [name, icon] :
+         {std::pair{QStringLiteral("drawn"), true}, std::pair{QStringLiteral("plain"), false}}) {
+        const auto folder = pluginFolders().value(0) + QLatin1Char('/') + name;
+        QVERIFY(QDir{}.mkpath(folder));
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(QStringLiteral(R"({"schema": 1, "name": "%1"%2,
+                                         "panels": [{"id": "p", "label": "A long label %1",
+                                                     "run": ["./p"], "always": true}]})")
+                           .arg(name, icon ? QStringLiteral(R"(, "icon": "icon.svg")") : QString{})
+                           .toUtf8());
+        manifest.close();
+        QFile svg{folder + QStringLiteral("/icon.svg")};
+        QVERIFY(svg.open(QIODevice::WriteOnly));
+        svg.write(R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor"><circle cx="12" cy="12" r="9"/></svg>)");
+        QFile script{folder + QStringLiteral("/p")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\ncat >/dev/null\necho '{\"title\": \"\", \"parts\": []}'\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QSettings{}.setValue(pluginEnabledKey(name), true);
+    }
+    // The side panels shown, as Panels leaves them; in Melody's own style,
+    // which draws the tabs.
+    QSettings{}.setValue(QStringLiteral("panels/shown"), true);
+    const auto style_before = QApplication::style()->name();
+    QApplication::setStyle(new TrackknifeStyle);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.lists_restored_);
+    window.transport_timer_->stop();
+    auto* drawn = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-drawn-p"));
+    auto* plain = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-plain-p"));
+    QVERIFY(drawn != nullptr && plain != nullptr);
+    QVERIFY(!drawn->windowIcon().isNull());
+    QVERIFY(plain->windowIcon().isNull());
+    QVERIFY(!window.lyrics_dock_->windowIcon().isNull());
+    // Side by side as tabs: the icon's narrow, the label's as wide as it.
+    QTabBar* tabs = nullptr;
+    int drawn_tab = -1;
+    int plain_tab = -1;
+    QTRY_VERIFY([&] {
+        for (auto* bar : window.findChildren<QTabBar*>()) {
+            if (bar->parentWidget() != &window) {
+                continue;
+            }
+            for (int index = 0; index < bar->count(); ++index) {
+                if (bar->tabToolTip(index) == drawn->windowTitle()) {
+                    tabs = bar;
+                    drawn_tab = index;
+                } else if (bar->tabToolTip(index) == plain->windowTitle()) {
+                    plain_tab = index;
+                }
+            }
+        }
+        return tabs != nullptr && drawn_tab >= 0 && plain_tab >= 0;
+    }());
+    const auto label_width = tabs->fontMetrics().horizontalAdvance(plain->windowTitle());
+    QVERIFY2(tabs->tabRect(drawn_tab).width() < label_width / 2,
+             qPrintable(QString::number(tabs->tabRect(drawn_tab).width())));
+    QVERIFY(tabs->tabRect(plain_tab).width() >= label_width);
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        window.grab().save(directory + QStringLiteral("/panel-icons.png"));
+    }
+    QSettings{}.remove(QStringLiteral("panels/shown"));
+    QApplication::setStyle(style_before);
+    for (const auto& name : {QStringLiteral("drawn"), QStringLiteral("plain")}) {
+        QSettings{}.remove(pluginEnabledKey(name));
+        QDir{pluginFolders().value(0) + QLatin1Char('/') + name}.removeRecursively();
+    }
+}
+
 void BenchMainWindowTest::Plugins::aPluginStatusShowsItsPanel() {
     QTemporaryDir out;
     QVERIFY(out.isValid());

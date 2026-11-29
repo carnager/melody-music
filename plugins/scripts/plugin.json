@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "Scripts",
   "description": "Your own commands, run when albums come into the library, when it changes, every so often, when Melody starts, or by hand",
+  "icon": "icon.svg",
   "triggers": [
     {"id": "albums", "on": "albums-added", "run": ["./scripts"], "timeout": 21600},
     {"id": "library", "on": "library-changed", "run": ["./scripts"], "timeout": 21600},

@@ -80,6 +80,7 @@ void BenchMainWindow::changeEvent(QEvent* event) {
             paintModeIcons();
             refreshLocalPlaybackControls();
         }
+        paintPanelIcons();
     }
 }
 

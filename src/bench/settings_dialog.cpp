@@ -2,6 +2,7 @@
 
 #include "settings_dialog.hpp"
 #include "bench/desktop_notifier.hpp"
+#include "bench/output_icons.hpp"
 #include "bench/plugin_settings_dialog.hpp"
 #include "bench/shortcut_settings.hpp"
 #include "trackknife/audio/local_audition.hpp"
@@ -990,6 +991,10 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         enabled->setObjectName(QStringLiteral("bench-settings-plugin-%1").arg(plugin.name));
         enabled->setChecked(plugin.plugin && pluginEnabled(plugin.name));
         enabled->setEnabled(plugin.plugin.has_value());
+        // ADR-0364: its icon beside its name, as its panels' tabs show it.
+        if (plugin.plugin && !plugin.plugin->icon.isEmpty()) {
+            enabled->setIcon(svgIcon(plugin.plugin->icon, palette()));
+        }
         const auto key = pluginEnabledKey(plugin.name);
         connect(enabled, &QCheckBox::toggled, this,
                 [this, key](const bool on) { session_->setValue(key, on); });

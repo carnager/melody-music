@@ -511,6 +511,10 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     std::vector<std::unique_ptr<PluginStatusSlot>> plugin_statuses_;
     QWidget* plugin_statuses_box_{nullptr};
     void buildPluginStatuses();
+    // ADR-0364: the side panels' tabs show their icons -- Lyrics' and those
+    // a plugin's panel names -- drawn in the palette's colours, again when
+    // it changes.
+    void paintPanelIcons();
     void askPluginStatus(PluginStatusSlot& slot);
     // ADR-0363: melody://panel/<plugin>/<panel>?action=…&value=… and
     // melody://list/add?name=…&path=…, opened from within Melody.

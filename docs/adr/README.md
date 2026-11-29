@@ -7,7 +7,8 @@ they supersede, replace, retire or amend it.
 
 | ADR | Decision | Status | Changed by |
 | --- | --- | --- | --- |
-| 0363 | [Plugins in the status bar, and links that hand work on](0363-plugins-in-the-status-bar.md) | Accepted, 2026-11-29 |  |
+| 0364 | [dropwatch and Karma as official plugins, and panels with icons](0364-dropwatch-and-karma-official-panel-icons.md) | Accepted, 2026-11-29 |  |
+| 0363 | [Plugins in the status bar, and links that hand work on](0363-plugins-in-the-status-bar.md) | Accepted, 2026-11-29 | [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
 | 0362 | [Convert in the tagger's Apply, by a preset with its rate and depth](0362-convert-in-the-taggers-apply.md) | Accepted, 2026-11-29 |  |
 | 0361 | [Outputs named, hidden, ordered and given icons by the user](0361-outputs-named-and-hidden.md) | Accepted, 2026-11-28 |  |
 | 0360 | [Discogs as a second source for Identify](0360-discogs-as-a-second-source.md) | Accepted, 2026-11-20 |  |
@@ -60,12 +61,12 @@ they supersede, replace, retire or amend it.
 | 0312 | [A panel asks to be asked again](0312-a-panel-asks-to-be-asked-again.md) | Accepted, 2026-10-24 |  |
 | 0311 | [One Identify, for one album or many](0311-one-identify.md) | Points 1 and 4 accepted and implemented, 2026-10-24 | [0323](0323-identify-in-two-lines.md) |
 | 0310 | [Identify looks up a release named by its id, and its album's versions](0310-identify-by-release-id.md) | Accepted, 2026-10-24 |  |
-| 0309 | [About takes the artist's albums from a dropwatch](0309-about-lists-albums-from-dropwatch.md) | Accepted, 2026-10-24 |  |
+| 0309 | [About takes the artist's albums from a dropwatch](0309-about-lists-albums-from-dropwatch.md) | Accepted, 2026-10-24 | [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
 | 0308 | [Hidden files and folders are not the library's](0308-hidden-files-are-not-the-librarys.md) | Accepted, 2026-10-22 |  |
 | 0307 | [A converted file's tags are written as Picard writes them](0307-converted-tags-as-picard-writes-them.md) | Accepted, 2026-10-22 |  |
 | 0306 | [An MP4 write proves its audio index still points at the audio](0306-mp4-audio-index-verified.md) | Accepted, 2026-10-22 |  |
 | 0305 | [Empty tag values are not carried into a converted file](0305-empty-tag-values-on-conversion.md) | Accepted, 2026-10-22 |  |
-| 0304 | [Panels drawn as Melody draws its own](0304-panels-drawn-as-melody.md) | Accepted, 2026-10-20 |  |
+| 0304 | [Panels drawn as Melody draws its own](0304-panels-drawn-as-melody.md) | Accepted, 2026-10-20 | [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
 | 0303 | [Panels with controls](0303-panels-with-controls.md) | Accepted, 2026-10-20 |  |
 | 0302 | [Listening together](0302-listening-together.md) | Accepted, 2026-10-20 |  |
 | 0301 | [A panel is told the playing track's tags, and the artist's albums](0301-panels-are-told-the-library.md) | Accepted, 2026-10-20 | [0309](0309-about-lists-albums-from-dropwatch.md) |
@@ -78,10 +79,10 @@ they supersede, replace, retire or amend it.
 | 0294 | [Up Next under the lists; Panels for the rest](0294-up-next-under-the-lists.md) | Accepted, 2026-10-18 | [0299](0299-the-side-panels-show-together.md) |
 | 0293 | [Lyrics providers](0293-lyrics-providers.md) | Accepted, 2026-10-17 |  |
 | 0292 | [One panel layout; side panels as tabs](0292-one-panel-layout.md) | Accepted, 2026-10-17 | [0294](0294-up-next-under-the-lists.md), [0299](0299-the-side-panels-show-together.md) |
-| 0291 | [Plugin panels](0291-plugin-panels.md) | Accepted, 2026-10-17 | [0299](0299-the-side-panels-show-together.md) |
+| 0291 | [Plugin panels](0291-plugin-panels.md) | Accepted, 2026-10-17 | [0299](0299-the-side-panels-show-together.md), [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
 | 0290 | [KEF transport compatibility trial](0290-kef-transport-recovery.md) | Accepted for a trial, 2026-10-17 |  |
 | 0289 | [Undo while the tagger is open](0289-undo-while-the-tagger-is-open.md) | Accepted, 2026-10-17 |  |
-| 0288 | [Plugins, first as actions](0288-plugin-actions.md) | Accepted, 2026-10-17 | [0300](0300-plugin-settings-and-optional-features.md) |
+| 0288 | [Plugins, first as actions](0288-plugin-actions.md) | Accepted, 2026-10-17 | [0300](0300-plugin-settings-and-optional-features.md), [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
 | 0287 | [The application is Melody](0287-the-application-is-melody.md) | Accepted, 2026-10-16 |  |
 | 0286 | [One library, one Engines page](0286-one-library.md) | Accepted, 2026-10-16 | [0298](0298-the-sources-are-the-library-and-its-playlists.md), [0347](0347-workspace-restore-is-melodys.md) |
 | 0285 | [Every column is an expression](0285-every-column-is-an-expression.md) | Accepted, 2026-10-15 |  |

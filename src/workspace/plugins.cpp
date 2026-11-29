@@ -359,6 +359,22 @@ constexpr int max_trigger_seconds = 6 * 3600;
     return std::nullopt;
 }
 
+// ADR-0364: an icon named relative to the plugin's folder and within it, an
+// SVG, as an absolute path; empty for anything else. Whether it is there is
+// seen when it is drawn: a missing one leaves the label.
+[[nodiscard]] QString iconIn(const QString& folder, const QJsonValue& value) {
+    const auto name = value.toString();
+    if (name.isEmpty() || QDir::isAbsolutePath(name) ||
+        !name.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
+        return {};
+    }
+    const auto path = QDir::cleanPath(QDir{folder}.filePath(name));
+    if (!path.startsWith(QDir::cleanPath(folder) + QLatin1Char('/'))) {
+        return {};
+    }
+    return path;
+}
+
 } // namespace
 
 std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString& folder,
@@ -376,10 +392,11 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
             QStringLiteral("plugin.json is not a JSON object: %1").arg(error.errorString()));
     }
     const auto object = document.object();
-    static const QStringList known{
-        QStringLiteral("schema"),   QStringLiteral("name"),     QStringLiteral("description"),
-        QStringLiteral("actions"),  QStringLiteral("panels"),   QStringLiteral("providers"),
-        QStringLiteral("triggers"), QStringLiteral("settings"), QStringLiteral("status")};
+    static const QStringList known{QStringLiteral("schema"),      QStringLiteral("name"),
+                                   QStringLiteral("description"), QStringLiteral("actions"),
+                                   QStringLiteral("panels"),      QStringLiteral("providers"),
+                                   QStringLiteral("triggers"),    QStringLiteral("settings"),
+                                   QStringLiteral("status"),      QStringLiteral("icon")};
     for (const auto& key : object.keys()) {
         if (!known.contains(key)) {
             return fail(QStringLiteral("plugin.json has an unknown key \"%1\"").arg(key));
@@ -395,6 +412,13 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
     plugin.description = object.value(QStringLiteral("description")).toString().trimmed();
     if (plugin.title.isEmpty()) {
         return fail(QStringLiteral("plugin.json has no name"));
+    }
+    if (object.contains(QStringLiteral("icon"))) {
+        plugin.icon = iconIn(folder, object.value(QStringLiteral("icon")));
+        if (plugin.icon.isEmpty()) {
+            return fail(QStringLiteral(
+                "\"icon\" is an SVG file in the plugin's folder, named relative to it"));
+        }
     }
     const auto actions = object.value(QStringLiteral("actions"));
     const auto panels = object.value(QStringLiteral("panels"));
@@ -457,7 +481,7 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
     static const QStringList panel_keys{QStringLiteral("id"),      QStringLiteral("label"),
                                         QStringLiteral("run"),     QStringLiteral("timeout"),
                                         QStringLiteral("library"), QStringLiteral("refresh"),
-                                        QStringLiteral("always")};
+                                        QStringLiteral("always"),  QStringLiteral("icon")};
     for (const auto& value : panels.toArray()) {
         if (!value.isObject()) {
             return fail(QStringLiteral("a panel is not an object"));
@@ -477,6 +501,15 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
         if (std::ranges::any_of(plugin.panels,
                                 [&panel](const auto& other) { return other.id == panel.id; })) {
             return fail(QStringLiteral("panel \"%1\" is there twice").arg(panel.id));
+        }
+        panel.icon = plugin.icon;
+        if (entry.contains(QStringLiteral("icon"))) {
+            panel.icon = iconIn(folder, entry.value(QStringLiteral("icon")));
+            if (panel.icon.isEmpty()) {
+                return fail(QStringLiteral("panel \"%1\": \"icon\" is an SVG file in the "
+                                           "plugin's folder, named relative to it")
+                                .arg(panel.id));
+            }
         }
         for (const auto& word : entry.value(QStringLiteral("run")).toArray()) {
             if (!word.isString() || word.toString().isEmpty()) {
@@ -934,10 +967,18 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
             read.cover = part.value(QStringLiteral("cover")).toString();
             read.url = part.value(QStringLiteral("url")).toString();
             read.on = part.value(QStringLiteral("playing")).toBool(false);
-            allowed = {QStringLiteral("track"),  QStringLiteral("artist"),
-                       QStringLiteral("detail"), QStringLiteral("cover"),
-                       QStringLiteral("url"),    QStringLiteral("playing"),
-                       QStringLiteral("buttons")};
+            allowed = {QStringLiteral("track"),   QStringLiteral("artist"),
+                       QStringLiteral("detail"),  QStringLiteral("cover"),
+                       QStringLiteral("url"),     QStringLiteral("playing"),
+                       QStringLiteral("buttons"), QStringLiteral("progress")};
+            if (part.contains(QStringLiteral("progress"))) {
+                // ADR-0364: a whole number, 0 to 100.
+                const auto progress = part.value(QStringLiteral("progress")).toDouble(-1.0);
+                if (progress < 0.0 || progress > 100.0 || progress != std::floor(progress)) {
+                    return fail(QStringLiteral("a track's progress is a whole number, 0 to 100"));
+                }
+                read.progress = static_cast<int>(progress);
+            }
             if (!read.cover.isEmpty() && !QDir::isAbsolutePath(read.cover)) {
                 return fail(
                     QStringLiteral("a cover is a file's absolute path: %1").arg(read.cover));

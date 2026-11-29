@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Melody's Karma plugin (ADR-0364): Soulseek through a Karma daemon (karmad).
+
+"panel" fills Melody's Soulseek panel: a search, its answers as album
+folders, the best first, each downloaded with one press; the downloads
+beneath, and a folder that has come put into a list on this computer, to tag
+and move from there. "status" says in Melody's status bar how many folders
+are still coming.
+
+Another plugin's panel hands a search on with a link:
+melody://panel/karma/search?action=search&value=Artist%20Album
+
+What it keeps between runs -- the search shown, the filters chosen -- is in
+$XDG_STATE_HOME/melody/plugins/karma/state.json. It talks to karmad only:
+the address and token set in this plugin's settings in Melody.
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+AUDIO = {"flac", "mp3", "m4a", "ogg", "opus", "wav", "aif", "aiff", "ape", "wv", "alac", "aac",
+         "dsf", "mpc"}
+LOSSLESS = {"flac", "wav", "aif", "aiff", "ape", "wv", "alac", "dsf"}
+# Seconds a search keeps gathering answers worth waiting for.
+SEARCH_SECONDS = 25
+
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                     "melody", "plugins", "karma", "state.json")
+
+
+class Unreachable(Exception):
+    pass
+
+
+class Karma:
+    def __init__(self, base, token):
+        self.base = (base or "http://127.0.0.1:5030").rstrip("/")
+        self.token = token
+
+    def ask(self, method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(self.base + "/api/v1" + path, data=data, method=method)
+        if self.token:
+            request.add_header("Authorization", "Bearer " + self.token)
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                payload = response.read()
+                return json.loads(payload) if payload else None
+        except urllib.error.HTTPError as error:
+            if error.code == 401:
+                raise Unreachable("karmad refused the API token: set the one `karmad token` "
+                                  "prints under Settings -> Plugins -> Karma") from error
+            try:
+                said = json.loads(error.read()).get("error")
+            except (ValueError, AttributeError):
+                said = None
+            if error.code == 404:
+                raise LookupError(said or "not found") from error
+            raise Unreachable("karmad: %s" % (said or error)) from error
+        except (urllib.error.URLError, OSError) as error:
+            raise Unreachable("karmad at %s: %s" % (self.base,
+                                                    getattr(error, "reason", error))) from error
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as file:
+            state = json.load(file)
+            return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    temporary = STATE + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as file:
+        json.dump(state, file)
+    os.replace(temporary, STATE)
+
+
+def query_words(text):
+    """What Soulseek matches best: words, without the punctuation of a title."""
+    text = re.sub(r"[\(\)\[\]\{\}:;,!?\"'’“”/\\&+*~#]", " ", text or "")
+    text = re.sub(r"\s-\s", " ", text)
+    return " ".join(text.split())
+
+
+def extension(path):
+    name = path.rsplit("\\", 1)[-1]
+    return name.rsplit(".", 1)[-1].lower() if "." in name else ""
+
+
+def folder_of(path):
+    return path.rsplit("\\", 1)[0] if "\\" in path else ""
+
+
+def folder_name(folder):
+    """The last folder or two: "Album\\CD1" says which album."""
+    parts = [p for p in folder.split("\\") if p]
+    if not parts:
+        return "(share root)"
+    if len(parts) > 1 and re.fullmatch(r"(cd|disc|disk)\s*\d+", parts[-1], re.I):
+        return "%s › %s" % (parts[-2], parts[-1])
+    return parts[-1]
+
+
+def size_text(size):
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return ("%d %s" if unit in ("B", "KB") else "%.1f %s") % (size, unit)
+        size /= 1024.0
+    return ""
+
+
+def quality(files):
+    """FLAC 24/96, MP3 320, ... -- the commonest among the folder's tracks."""
+    kinds = {}
+    for f in files:
+        ext = extension(f["path"])
+        if ext in LOSSLESS:
+            depth, rate = f.get("bit_depth"), f.get("sample_rate")
+            label = ext.upper()
+            if depth and rate:
+                label += " %d/%s" % (depth, ("%g" % (rate / 1000.0)))
+        else:
+            rate = f.get("bitrate")
+            label = ext.upper() + (" %d" % rate if rate else "") + (" VBR" if f.get("vbr") else "")
+        kinds[label] = kinds.get(label, 0) + 1
+    return max(kinds, key=kinds.get) if kinds else ""
+
+
+def folders_of(results):
+    """Each user's answer as the folders its audio is in."""
+    found = []
+    for result in results:
+        by_folder = {}
+        for f in result.get("files") or []:
+            if extension(f.get("path") or "") in AUDIO:
+                by_folder.setdefault(folder_of(f["path"]), []).append(f)
+        for folder, files in by_folder.items():
+            lossless = sum(1 for f in files if extension(f["path"]) in LOSSLESS)
+            found.append({
+                "user": result.get("username") or "",
+                "folder": folder,
+                "files": files,
+                "lossless": lossless * 2 >= len(files),
+                "free": bool(result.get("slot_free")),
+                "queue": int(result.get("queue_length") or 0),
+                "speed": int(result.get("upload_speed") or 0),
+                "size": sum(int(f.get("size") or 0) for f in files),
+            })
+    return found
+
+
+def ranked(folders, lossless_only, free_only):
+    chosen = [f for f in folders
+              if (not lossless_only or f["lossless"]) and (not free_only or f["free"])]
+    # A free slot first, then a short queue, then speed; more tracks break
+    # ties -- a whole album over a single track of it.
+    chosen.sort(key=lambda f: (not f["free"], min(f["queue"], 50), -f["speed"],
+                               -len(f["files"])))
+    return chosen
+
+
+def folder_key(user, folder):
+    return json.dumps({"u": user, "d": folder}, ensure_ascii=False, separators=(",", ":"))
+
+
+def active(download):
+    return download["state"]["state"] not in ("completed", "failed", "cancelled")
+
+
+def download_groups(downloads):
+    """Downloads by the folder they come into, in the order first queued."""
+    groups = {}
+    for download in downloads:
+        groups.setdefault(download.get("directory") or "", []).append(download)
+    return groups
+
+
+def progress(group):
+    done = sum(1 for d in group if d["state"]["state"] == "completed")
+    failed = sum(1 for d in group if d["state"]["state"] in ("failed", "cancelled"))
+    total_bytes = got = 0
+    waiting = None
+    for d in group:
+        state = d["state"]
+        size = state.get("size") or 0
+        total_bytes += size
+        if state["state"] == "completed":
+            got += size
+        elif state["state"] == "transferring":
+            got += state.get("bytes") or 0
+        elif state["state"] == "queued" and waiting is None:
+            waiting = "queued" + (" at %d" % state["place"] if state.get("place") else "")
+        elif state["state"] in ("offline", "unreachable") and waiting is None:
+            waiting = "the user is " + state["state"]
+    return done, failed, got, total_bytes, waiting
+
+
+def list_link(name, folder):
+    return "melody://list/add?" + urllib.parse.urlencode({"name": name, "path": folder},
+                                                         quote_via=urllib.parse.quote)
+
+
+def search_parts(karma, state, settings, parts, downloads):
+    """The search shown: its answers, the best folders first. True while it
+    is still gathering them."""
+    found = None
+    if state.get("search") is not None:
+        try:
+            found = karma.ask("GET", "/searches/%d" % int(state["search"]))
+        except LookupError:
+            # karmad restarted: the search is gone with it.
+            state.pop("search", None)
+            save_state(state)
+    if found is None:
+        parts.append({"paragraph": "Search for an artist and album: the folders that answer are "
+                                   "listed here, the best first, each downloaded with one press."})
+        return False
+    search = found.get("search") or {}
+    folders = folders_of(found.get("results") or [])
+    lossless_only = state.get("lossless", True)
+    free_only = state.get("free", False)
+    shown = ranked(folders, lossless_only, free_only)
+    gathering = time.time() - float(search.get("started_at") or 0) < SEARCH_SECONDS
+    parts.append({"status": "Searching…" if gathering else "Searched",
+                  "detail": "%d users, %d folders" % (search.get("responses") or 0, len(folders)),
+                  "live": gathering,
+                  "buttons": [{"text": "Clear", "action": "clear", "role": "quiet"}]})
+    parts.append({"filters": [
+        {"text": "Lossless", "action": "filter", "value": "lossless", "on": lossless_only},
+        {"text": "Free slot", "action": "filter", "value": "free", "on": free_only}]})
+    if not shown:
+        parts.append({"paragraph": "Nothing yet." if gathering else
+                      "No folder answers with these filters."})
+    fetched = {}
+    for d in downloads:
+        fetched.setdefault((d.get("username"), folder_of(d.get("path") or "")), []).append(d)
+    try:
+        most = int(settings.get("results") or 30)
+    except ValueError:
+        most = 30
+    for folder in shown[:most]:
+        # A folder as Melody draws an album: its name over who shares it,
+        # what it holds and how soon it may come.
+        tracks = len(folder["files"])
+        details = ["%d track%s" % (tracks, "" if tracks == 1 else "s"), quality(folder["files"]),
+                   size_text(folder["size"]),
+                   "free slot" if folder["free"] else "queue %d" % folder["queue"]]
+        parts.append({"track": folder_name(folder["folder"]), "artist": folder["user"],
+                      "detail": " · ".join(d for d in details if d),
+                      "buttons": [folder_button(folder, fetched.get((folder["user"],
+                                                                     folder["folder"])))]})
+    return gathering
+
+
+def folder_button(folder, group):
+    """Download, or how its download stands: coming, come, or some failed."""
+    key = folder_key(folder["user"], folder["folder"])
+    if not group:
+        return {"text": "Download", "action": "download", "value": key, "role": "primary"}
+    if any(active(d) for d in group):
+        return {"text": "Coming", "action": "refresh", "value": key, "on": True,
+                "role": "normal"}
+    if any(d["state"]["state"] in ("failed", "cancelled") for d in group):
+        return {"text": "Retry", "action": "retry", "value": group[0].get("directory") or "",
+                "role": "normal"}
+    return {"text": "Downloaded", "action": "refresh", "value": key, "on": True,
+            "role": "normal"}
+
+
+def download_parts(downloads, settings, parts):
+    """The downloads, a row for each folder. True while any is coming."""
+    if not downloads:
+        return False
+    groups = download_groups(downloads)
+    coming = any(active(d) for d in downloads)
+    finished = any(not active(d) for d in downloads)
+    parts.append({"heading": "Downloads"})
+    list_name = str(settings.get("list") or "Downloads").strip() or "Downloads"
+    # The newest first.
+    for directory, group in reversed(list(groups.items())):
+        done, failed, got, total, waiting = progress(group)
+        name = os.path.basename(directory.rstrip("/")) or directory
+        users = sorted({d.get("username") or "" for d in group} - {""})
+        row = {"track": name, "artist": ", ".join(users)}
+        buttons = []
+        if any(active(d) for d in group):
+            # Coming: how far, a bar along its foot; what it waits for.
+            row["detail"] = "%d of %d files%s" % (done, len(group),
+                                                 " · " + waiting if waiting and not got else "")
+            row["progress"] = min(100, got * 100 // total) if total else 0
+        else:
+            row["detail"] = "%d files" % done + (" · %d failed" % failed if failed else "")
+            if failed:
+                buttons.append({"text": "Retry", "action": "retry", "value": directory})
+            if done:
+                buttons.append({"text": "Add to %s" % list_name,
+                                "url": list_link(list_name, directory), "role": "primary"})
+        if buttons:
+            row["buttons"] = buttons
+        parts.append(row)
+    if finished:
+        parts.append({"button": "Clear finished", "action": "clear-finished", "role": "quiet"})
+    return coming
+
+
+def act(karma, state, action, inputs):
+    """What was pressed, done; what to say about it, if anything."""
+    what, value = action.get("id"), action.get("value") or ""
+    if what == "search":
+        query = query_words(value or (inputs or {}).get("query") or "")
+        if not query:
+            return "Type what to search for."
+        found = karma.ask("POST", "/searches", {"query": query})
+        state["search"] = found["id"]
+        state["query"] = query
+    elif what == "clear":
+        if state.get("search") is not None:
+            try:
+                karma.ask("DELETE", "/searches/%d" % int(state["search"]))
+            except LookupError:
+                pass
+        state.pop("search", None)
+        state["query"] = ""
+    elif what == "filter" and value in ("lossless", "free"):
+        state[value] = not state.get(value, value == "lossless")
+    elif what == "download":
+        chosen = json.loads(value)
+        found = karma.ask("GET", "/searches/%d" % int(state.get("search", -1)))
+        files = [f["path"] for result in found.get("results") or []
+                 if result.get("username") == chosen["u"]
+                 for f in result.get("files") or [] if folder_of(f["path"]) == chosen["d"]]
+        if not files:
+            return "That folder is no longer among the answers."
+        karma.ask("POST", "/downloads", {"username": chosen["u"], "files": files})
+    elif what == "retry":
+        for download in karma.ask("GET", "/downloads") or []:
+            if download.get("directory") == value and \
+                    download["state"]["state"] in ("failed", "cancelled"):
+                karma.ask("POST", "/downloads/%d/retry" % download["id"])
+    elif what == "clear-finished":
+        for which in ("completed", "failed", "cancelled"):
+            karma.ask("DELETE", "/downloads?state=%s" % which)
+    save_state(state)
+    return None
+
+
+def search_box(state):
+    return [{"input": "query", "placeholder": "Artist and album",
+             "value": state.get("query") or "", "action": "search"},
+            {"button": "Search", "action": "search", "primary": True}]
+
+
+def panel(given):
+    settings = given.get("settings") or {}
+    karma = Karma(str(settings.get("url") or ""), str(settings.get("token") or "").strip())
+    state = load_state()
+    parts = []
+    try:
+        said = None
+        if given.get("action"):
+            said = act(karma, state, given["action"], given.get("inputs"))
+        parts += search_box(state)
+        # The search shown takes this run's downloads, to mark what is coming.
+        downloads = karma.ask("GET", "/downloads") or []
+        if said:
+            parts.append({"paragraph": said})
+        gathering = search_parts(karma, state, settings, parts, downloads)
+        coming = download_parts(downloads, settings, parts)
+    except Unreachable as error:
+        parts = search_box(state) + [{"status": str(error),
+                      "buttons": [{"text": "Try again", "action": "refresh"}]}]
+        return {"title": "", "parts": parts}
+    answer = {"title": "", "parts": parts}
+    if gathering:
+        answer["again_after"] = 3
+    elif coming:
+        answer["again_after"] = 5
+    return answer
+
+
+def status(given):
+    settings = given.get("settings") or {}
+    karma = Karma(str(settings.get("url") or ""), str(settings.get("token") or "").strip())
+    try:
+        downloads = karma.ask("GET", "/downloads") or []
+    except Unreachable as error:
+        # Nothing coming that can be known of: nothing to say.
+        print(error, file=sys.stderr)
+        return {}
+    coming = [directory for directory, group in download_groups(downloads).items()
+              if any(active(d) for d in group)]
+    if not coming:
+        return {}
+    files = sum(1 for d in downloads if active(d))
+    return {"text": "Downloading", "count": len(coming),
+            "detail": "%d %s, %d %s still to come from Soulseek" % (
+                len(coming), "folder" if len(coming) == 1 else "folders",
+                files, "file" if files == 1 else "files")}
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in ("panel", "status"):
+        print("usage: karma-plugin panel|status", file=sys.stderr)
+        sys.exit(2)
+    given = json.load(sys.stdin)
+    print(json.dumps(panel(given) if sys.argv[1] == "panel" else status(given)))
+
+
+if __name__ == "__main__":
+    main()

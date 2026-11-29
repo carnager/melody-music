@@ -48,6 +48,7 @@ void BenchMainWindow::buildLyrics() {
     connect(panels, &QAction::triggered, this, &BenchMainWindow::togglePanels);
     addAction(panels);
     watchSidePanel(lyrics_dock_);
+    paintPanelIcons();
 }
 
 void BenchMainWindow::watchSidePanel(QDockWidget* dock) {

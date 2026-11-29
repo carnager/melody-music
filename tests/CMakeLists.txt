@@ -144,6 +144,16 @@ add_test(
     COMMAND trackknife_cover_fitting_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio"
 )
 
+# ADR-0364: the official dropwatch and Karma plugins, each against a fake of
+# its service, where Python is -- as the plugins themselves need it.
+find_program(MELODY_PYTHON3 python3)
+if(MELODY_PYTHON3)
+    add_test(NAME plugin-scripts
+             COMMAND "${MELODY_PYTHON3}" -m unittest discover -s
+                     "${CMAKE_CURRENT_SOURCE_DIR}/plugin-scripts")
+    set_tests_properties(plugin-scripts PROPERTIES TIMEOUT 120)
+endif()
+
 # ADR-0302: melody-together is Go, for one binary to copy to a server; its
 # tests run where Go is installed.
 find_program(MELODY_GO go)

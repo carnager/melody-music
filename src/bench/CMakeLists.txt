@@ -149,6 +149,8 @@ qt_add_resources(
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/office.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/garden.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/music.svg"
+          # ADR-0364: the Lyrics panel's tab.
+          "${PROJECT_SOURCE_DIR}/packaging/icons/panels/lyrics.svg"
 )
 # The release and the commit it was built from, for About Melody.
 execute_process(
@@ -194,6 +196,8 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/plugins/web-search
                   ${PROJECT_SOURCE_DIR}/plugins/lrclib
                   ${PROJECT_SOURCE_DIR}/plugins/scripts
                   ${PROJECT_SOURCE_DIR}/plugins/together
+                  ${PROJECT_SOURCE_DIR}/plugins/dropwatch
+                  ${PROJECT_SOURCE_DIR}/plugins/karma
         DESTINATION ${CMAKE_INSTALL_DATADIR}/melody/plugins COMPONENT app
         USE_SOURCE_PERMISSIONS PATTERN "__pycache__" EXCLUDE)
 # ADR-0287: the vinyl bird, for the desktop entry and the window.

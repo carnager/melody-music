@@ -58,7 +58,7 @@ ADR-0291 and ADR-0303, and the melody:// links of ADR-0302.
 
 ## Consequences
 
-- The dropwatch plugin (melody-plugins) shows new releases in the status
+- The dropwatch plugin (melody-plugins; official since ADR-0364) shows new releases in the status
   bar and lists them in a New releases panel; its Find hands each to the
   Karma plugin's Soulseek panel, whose downloaded folders are put into a
   list with one press -- and the tagger and Move take them from there.

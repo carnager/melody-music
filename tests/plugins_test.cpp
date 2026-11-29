@@ -14,8 +14,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
-#include <QTcpServer>
-#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -40,6 +38,8 @@ class PluginsTest final : public QObject {
     void providersAreReadAndTheirLyricsToo();
     void triggersAreReadAndTold();
     void statusesAreReadAndTheirAnswersToo();
+    void iconsAndProgressAreRead();
+    void officialPluginsReadWithTheirIcons();
     void theScriptsPluginRunsTheCommandsSet();
     void theTogetherPluginAsksTheEngine();
 
@@ -220,6 +220,7 @@ printf '%s\n' "$input" | sed -n 's/.*"relative_folder":"\([^"]*\)".*/https:\/\/e
                   .title = QStringLiteral("Album share"),
                   .description = {},
                   .folder = folder.path(),
+                  .icon = {},
                   .actions = {},
                   .panels = {},
                   .providers = {},
@@ -673,97 +674,33 @@ void PluginsTest::theExamplePluginReads() {
     QCOMPARE(shown_after(ep), (QStringList{QStringLiteral("ep:off")}));
     QCOMPARE(shown_after(ep),
              (QStringList{QStringLiteral("ep:on"), QStringLiteral("Trial by Fire")}));
-    // With a dropwatch's address, its list of the artist's albums -- asked
-    // for the artist by its MusicBrainz id, with the token, none it is told
-    // to ignore -- and what is missing still worked out against the library.
+    // ADR-0364: with Find with Karma ticked, a missing album out already
+    // has a Find button handing it to the Karma plugin's Soulseek panel.
     {
-        QTcpServer dropwatch;
-        QVERIFY(dropwatch.listen(QHostAddress::LocalHost));
-        QStringList asked;
-        QObject::connect(
-            &dropwatch, &QTcpServer::newConnection, &dropwatch, [&dropwatch, &asked, mbid, group] {
-                auto* peer = dropwatch.nextPendingConnection();
-                QObject::connect(peer, &QTcpSocket::readyRead, peer, [peer, &asked, mbid, group] {
-                    const auto request = peer->readAll();
-                    if (!request.contains("\r\n\r\n")) {
-                        return;
-                    }
-                    const auto path = QString::fromLatin1(request.split(' ').value(1));
-                    asked << path +
-                                 (request.contains("Authorization: Bearer t0ken") ? "" : " untold");
-                    const auto body =
-                        path == QStringLiteral("/api/artists")
-                            ? QStringLiteral(R"({"artists": [{"id": "%1", "name": "Testament"}]})")
-                                  .arg(mbid)
-                                  .toUtf8()
-                            : QStringLiteral(R"({"releases": [
-                          {"title": "The Legacy", "firstReleaseDate": "1987-04-21",
-                           "primaryType": "Album", "mbid": "%1"},
-                          {"title": "Practice What You Preach", "firstReleaseDate": "1989-08-08",
-                           "primaryType": "Album", "mbid": "rg-practice"},
-                          {"title": "First Strike", "firstReleaseDate": "1986",
-                           "primaryType": "EP", "discogsMasterId": 42},
-                          {"title": "Dark Roots", "firstReleaseDate": "2012",
-                           "primaryType": "Album", "mbid": "rg-dark", "state": "ignored"}]})")
-                                  .arg(group)
-                                  .toUtf8();
-                    peer->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: "
-                                "close\r\nContent-Length: " +
-                                QByteArray::number(body.size()) + "\r\n\r\n" + body);
-                    peer->disconnectFromHost();
-                });
-            });
-        qputenv("no_proxy", "127.0.0.1");
-        const auto with_dropwatch = [&](const QString& address) {
-            auto input = QJsonDocument::fromJson(missing_input(std::nullopt)).object();
-            auto settings = input.value(QStringLiteral("settings")).toObject();
-            settings.insert(QStringLiteral("dropwatch_url"), address);
-            settings.insert(QStringLiteral("dropwatch_token"), QStringLiteral("t0ken"));
-            input.insert(QStringLiteral("settings"), settings);
-            const auto result = run(*about_panel,
-                                    PluginAction{.id = QStringLiteral("about"),
-                                                 .label = QStringLiteral("About"),
-                                                 .scope = PluginAction::Scope::tracks,
-                                                 .run = about_panel->panels.front().run,
-                                                 .result = PluginAction::Result::none,
-                                                 .timeout_seconds = 30},
-                                    QJsonDocument{input}.toJson(QJsonDocument::Compact));
-            QStringList shown;
-            if (const auto read = parsePluginPanel(result.text.toUtf8(), nullptr)) {
-                const auto at = std::ranges::find_if(read->parts, [](const auto& part) {
-                    return part.kind == PluginPanelContent::Part::Kind::heading &&
-                           part.text.startsWith(QStringLiteral("Missing"));
-                });
-                for (auto each = at; each != read->parts.end(); ++each) {
-                    if (each->kind == PluginPanelContent::Part::Kind::track) {
-                        shown << each->text + QLatin1Char(' ') + each->url;
-                    } else if (each->kind == PluginPanelContent::Part::Kind::paragraph) {
-                        shown << each->text.section(QLatin1Char(':'), 0, 0);
-                    }
-                }
-            } else {
-                shown << result.text;
-            }
-            return shown;
-        };
-        QCOMPARE(
-            with_dropwatch(QStringLiteral("http://127.0.0.1:%1/").arg(dropwatch.serverPort())),
-            (QStringList{QStringLiteral("First Strike https://www.discogs.com/master/42"),
-                         QStringLiteral("Practice What You Preach "
-                                        "https://musicbrainz.org/release-group/rg-practice")}));
-        QCOMPARE(asked, (QStringList{QStringLiteral("/api/artists"),
-                                     QStringLiteral("/api/artists/%1/releases").arg(mbid)}));
-        // Not reached: said, and MusicBrainz's list instead.
-        QTcpServer closed;
-        QVERIFY(closed.listen(QHostAddress::LocalHost));
-        const auto port = closed.serverPort();
-        closed.close();
-        QCOMPARE(
-            with_dropwatch(QStringLiteral("http://127.0.0.1:%1").arg(port)),
-            (QStringList{
-                QStringLiteral("dropwatch at http"),
-                QStringLiteral("Trial by Fire https://musicbrainz.org/release-group/rg-trial")}));
-        qunsetenv("no_proxy");
+        auto input = QJsonDocument::fromJson(missing_input(std::nullopt)).object();
+        auto settings = input.value(QStringLiteral("settings")).toObject();
+        settings.insert(QStringLiteral("karma"), true);
+        input.insert(QStringLiteral("settings"), settings);
+        const auto result = run(*about_panel,
+                                PluginAction{.id = QStringLiteral("about"),
+                                             .label = QStringLiteral("About"),
+                                             .scope = PluginAction::Scope::tracks,
+                                             .run = about_panel->panels.front().run,
+                                             .result = PluginAction::Result::none,
+                                             .timeout_seconds = 30},
+                                QJsonDocument{input}.toJson(QJsonDocument::Compact));
+        const auto read = parsePluginPanel(result.text.toUtf8(), nullptr);
+        QVERIFY2(read.has_value(), qPrintable(result.text));
+        const auto trial = std::ranges::find_if(read->parts, [](const auto& part) {
+            return part.kind == PluginPanelContent::Part::Kind::track &&
+                   part.text == QStringLiteral("Trial by Fire");
+        });
+        QVERIFY(trial != read->parts.end());
+        QCOMPARE(trial->buttons.size(), std::size_t{1U});
+        QCOMPARE(trial->buttons.front().text, QStringLiteral("Find"));
+        QCOMPARE(trial->buttons.front().url,
+                 QStringLiteral("melody://panel/karma/search?action=search&value=Testament%20"
+                                "Trial%20by%20Fire"));
     }
     qunsetenv("http_proxy");
     qunsetenv("https_proxy");
@@ -1463,6 +1400,89 @@ void PluginsTest::statusesAreReadAndTheirAnswersToo() {
     QCOMPARE(input.value(QStringLiteral("settings")).toObject().value(QStringLiteral("url")),
              QJsonValue{QStringLiteral("http://dw")});
     QSettings{}.remove(QStringLiteral("plugins"));
+}
+
+// ADR-0364: a plugin's icon, and a panel's own, an SVG within its folder; a
+// track's row, how far it has come.
+void PluginsTest::iconsAndProgressAreRead() {
+    QString problem;
+    const auto read = [&problem](const QString& plugin_icon, const QString& panel_icon) {
+        problem.clear();
+        return parsePluginManifest(
+            QStringLiteral(R"({"schema": 1, "name": "News"%1, "panels": [
+                              {"id": "releases", "label": "New releases", "run": ["./n"]%2},
+                              {"id": "missing", "label": "Missing", "run": ["./n"]}]})")
+                .arg(plugin_icon.isEmpty() ? QString{}
+                                           : QStringLiteral(R"(, "icon": "%1")").arg(plugin_icon),
+                     panel_icon.isEmpty() ? QString{}
+                                          : QStringLiteral(R"(, "icon": "%1")").arg(panel_icon))
+                .toUtf8(),
+            QStringLiteral("/plugins/news"), &problem);
+    };
+    const auto both = read(QStringLiteral("icon.svg"), QStringLiteral("art/bell.svg"));
+    QVERIFY2(both.has_value(), qPrintable(problem));
+    QCOMPARE(both->icon, QStringLiteral("/plugins/news/icon.svg"));
+    QCOMPARE(both->panels.front().icon, QStringLiteral("/plugins/news/art/bell.svg"));
+    // A panel naming none has its plugin's.
+    QCOMPARE(both->panels.back().icon, QStringLiteral("/plugins/news/icon.svg"));
+    const auto none = read({}, {});
+    QVERIFY2(none.has_value(), qPrintable(problem));
+    QVERIFY(none->icon.isEmpty() && none->panels.front().icon.isEmpty());
+    // Within its folder, an SVG -- nothing else.
+    for (const auto& wrong : {QStringLiteral("/usr/share/icons/x.svg"),
+                              QStringLiteral("../other/icon.svg"), QStringLiteral("icon.png")}) {
+        QVERIFY(!read(wrong, {}));
+        QVERIFY(problem.contains(QStringLiteral("icon")));
+        QVERIFY(!read({}, wrong));
+        QVERIFY(problem.contains(QStringLiteral("panel \"releases\"")));
+    }
+
+    const auto row = [](const QString& progress) {
+        return parsePluginPanel(
+            QStringLiteral(R"({"title": "", "parts": [{"track": "Record", "progress": %1}]})")
+                .arg(progress)
+                .toUtf8(),
+            nullptr);
+    };
+    const auto coming = row(QStringLiteral("40"));
+    QVERIFY(coming.has_value());
+    QCOMPARE(coming->parts.front().progress, std::optional<int>{40});
+    QVERIFY(row(QStringLiteral("0")).has_value());
+    QVERIFY(row(QStringLiteral("100")).has_value());
+    for (const auto& wrong : {QStringLiteral("101"), QStringLiteral("-1"), QStringLiteral("4.5"),
+                              QStringLiteral("\"40\"")}) {
+        QString why;
+        QVERIFY(!parsePluginPanel(
+            QStringLiteral(R"({"title": "", "parts": [{"track": "R", "progress": %1}]})")
+                .arg(wrong)
+                .toUtf8(),
+            &why));
+        QVERIFY2(why.contains(QStringLiteral("progress")), qPrintable(why));
+    }
+    const auto plain = parsePluginPanel(R"({"title": "", "parts": [{"track": "R"}]})", nullptr);
+    QVERIFY(plain.has_value() && !plain->parts.front().progress.has_value());
+}
+
+// Every official plugin reads, and the icons it names are there.
+void PluginsTest::officialPluginsReadWithTheirIcons() {
+    const QDir official{QStringLiteral(MELODY_SOURCE_DIR "/plugins")};
+    const auto names = official.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    QVERIFY(names.contains(QStringLiteral("dropwatch")) && names.contains(QStringLiteral("karma")));
+    for (const auto& name : names) {
+        const auto folder = official.filePath(name);
+        QFile file{folder + QStringLiteral("/plugin.json")};
+        if (!file.exists()) {
+            continue;
+        }
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QString problem;
+        const auto plugin = parsePluginManifest(file.readAll(), folder, &problem);
+        QVERIFY2(plugin.has_value(), qPrintable(name + QStringLiteral(": ") + problem));
+        QVERIFY2(QFile::exists(plugin->icon), qPrintable(name));
+        for (const auto& panel : plugin->panels) {
+            QVERIFY2(QFile::exists(panel.icon), qPrintable(name + QLatin1Char('/') + panel.id));
+        }
+    }
 }
 
 void PluginsTest::triggersAreReadAndTold() {

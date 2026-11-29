@@ -4,7 +4,8 @@
 
 Accepted, 2026-10-24. Brings back, changed, the dropwatch support ADR-0301
 removed from About: dropwatch says which albums the artist has, no longer
-which are missing.
+which are missing. Superseded by ADR-0364: About asks MusicBrainz again, and
+the official dropwatch plugin lists the artist's missing albums.
 
 ## Context
 

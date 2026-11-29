@@ -42,6 +42,9 @@ struct PluginAction {
 struct PluginPanel {
     QString id;
     QString label;
+    // ADR-0364: an SVG in the plugin's folder, as an absolute path -- its
+    // tab shows it in place of the label; else the plugin's icon, if any.
+    QString icon;
     QStringList run;
     int timeout_seconds{30};
     // ADR-0301: `"library": ["artist-albums"]` -- told the playing
@@ -131,6 +134,8 @@ struct Plugin {
     QString title;
     QString description;
     QString folder;
+    // ADR-0364: an SVG in its folder, as an absolute path, or empty.
+    QString icon;
     std::vector<PluginAction> actions;
     std::vector<PluginPanel> panels;
     std::vector<PluginProvider> providers;
@@ -306,6 +311,9 @@ struct PluginPanelContent {
         QString artist;
         // A track's cover, an absolute path on this computer.
         QString cover;
+        // ADR-0364. How far a track's row has come, 0 to 100: a bar along
+        // its foot -- a download, say.
+        std::optional<int> progress;
         // The people a `people` part names.
         std::vector<QString> people;
         // A button's.

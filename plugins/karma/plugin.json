@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "name": "Karma",
+  "description": "Search Soulseek with your Karma daemon, download an album's folder, and put what came into a list to tag and move",
+  "icon": "icon.svg",
+  "panels": [
+    {
+      "id": "search",
+      "label": "Soulseek",
+      "run": [
+        "./karma-plugin",
+        "panel"
+      ],
+      "timeout": 30,
+      "always": true
+    }
+  ],
+  "status": [
+    {
+      "id": "downloads",
+      "run": [
+        "./karma-plugin",
+        "status"
+      ],
+      "every": 1,
+      "panel": "search",
+      "timeout": 15
+    }
+  ],
+  "settings": [
+    {
+      "key": "url",
+      "label": "Address",
+      "default": "http://127.0.0.1:5030",
+      "help": "Where karmad answers: its [api] listen"
+    },
+    {
+      "key": "token",
+      "label": "API token",
+      "kind": "secret",
+      "help": "What `karmad token` prints"
+    },
+    {
+      "key": "list",
+      "label": "List for downloads",
+      "default": "Downloads",
+      "help": "The list on this computer an album downloaded is put in, to tag and move from there. Karma's download folder has to be on this computer, or mounted at the same path"
+    },
+    {
+      "key": "results",
+      "label": "Folders shown",
+      "kind": "choice",
+      "choices": [
+        "15",
+        "30",
+        "60"
+      ],
+      "default": "30",
+      "help": "How many of a search's folders the panel lists, the best first"
+    }
+  ]
+}
