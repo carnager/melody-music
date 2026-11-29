@@ -2,6 +2,7 @@
 
 #include "trackknife/metadata/staged_patch.hpp"
 
+#include <algorithm>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -358,9 +359,9 @@ void StagedMetadataPatchSet::detach() {
     }
 }
 
-core::Result<CarriedMetadataPatches> carry_staged_patches(const StagedMetadataSelection& from,
-                                                          const StagedMetadataPatchSet& patches,
-                                                          StagedMetadataSelection& onto) {
+core::Result<CarriedMetadataPatches>
+carry_staged_patches(const StagedMetadataSelection& from, const StagedMetadataPatchSet& patches,
+                     StagedMetadataSelection& onto, const std::span<const std::size_t> moved) {
     if (from.item_count() != onto.item_count()) {
         return std::unexpected(core::Error{.code = core::ErrorCode::invariant,
                                            .message = "a selection read anew has other rows",
@@ -368,7 +369,8 @@ core::Result<CarriedMetadataPatches> carry_staged_patches(const StagedMetadataSe
     }
     CarriedMetadataPatches carried;
     for (const auto& patch : patches.patches()) {
-        if (from.source(patch.item_index).raw_path != onto.source(patch.item_index).raw_path) {
+        if (from.source(patch.item_index).raw_path != onto.source(patch.item_index).raw_path &&
+            !std::ranges::contains(moved, patch.item_index)) {
             return std::unexpected(core::Error{.code = core::ErrorCode::invariant,
                                                .message = "a selection read anew has other rows",
                                                .context = {}});

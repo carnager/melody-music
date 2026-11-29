@@ -7,6 +7,7 @@ they supersede, replace, retire or amend it.
 
 | ADR | Decision | Status | Changed by |
 | --- | --- | --- | --- |
+| 0362 | [Convert in the tagger's Apply, by a preset with its rate and depth](0362-convert-in-the-taggers-apply.md) | Accepted, 2026-11-29 |  |
 | 0361 | [Outputs named, hidden, ordered and given icons by the user](0361-outputs-named-and-hidden.md) | Accepted, 2026-11-28 |  |
 | 0360 | [Discogs as a second source for Identify](0360-discogs-as-a-second-source.md) | Accepted, 2026-11-20 |  |
 | 0359 | [This computer's engine, like any other](0359-this-computers-engine-like-any-other.md) | Accepted, 2026-11-18 |  |
@@ -28,7 +29,7 @@ they supersede, replace, retire or amend it.
 | 0343 | [One rule for a file seen earlier, renumbered or not](0343-one-rule-for-renumbered-files.md) | Accepted, 2026-10-27 |  |
 | 0342 | [melody-cli -- one word for one thing, and shell completion](0342-melody-cli-one-word-one-thing.md) | Accepted, 2026-10-27 |  |
 | 0341 | [melody-cli says which engine, and helps one command at a time](0341-melody-cli-says-which-engine.md) | Accepted, 2026-10-27 |  |
-| 0340 | [Melody converts](0340-melody-converts.md) | Accepted, 2026-10-27 (merged from the branch `mpd-client`) |  |
+| 0340 | [Melody converts](0340-melody-converts.md) | Accepted, 2026-10-27 (merged from the branch `mpd-client`) | [0362](0362-convert-in-the-taggers-apply.md) |
 | 0339 | [Presets are Melody's](0339-presets-are-melodys.md) | Accepted, 2026-10-26 |  |
 | 0337 | [Covers in Opus and Vorbis files](0337-covers-in-opus-and-vorbis.md) | Accepted, 2026-10-26 |  |
 | 0336 | [Conversions run in the engine on the asker's computer](0336-conversions-in-the-local-engine.md) | Accepted, 2026-10-26 | [0340](0340-melody-converts.md) |
@@ -105,7 +106,7 @@ they supersede, replace, retire or amend it.
 | 0265 | [The matcher offers every selected file](0265-matcher-offers-every-selected-file.md) | Accepted, 2026-10-04 | [0324](0324-matching-board.md) |
 | 0264 | [Settings by subject, every engine's folders in one place](0264-settings-by-subject.md) | Accepted, 2026-10-04 |  |
 | 0263 | [What was written can be undone](0263-undo-what-was-written.md) | Accepted, 2026-10-04 | [0266](0266-undo-copies-where-the-person-says.md), [0281](0281-tags-written-in-place.md), [0289](0289-undo-while-the-tagger-is-open.md), [0311](0311-one-identify.md) |
-| 0262 | [One Apply for both windows, ReplayGain an Apply action](0262-one-apply-for-both-windows.md) | Accepted, 2026-10-04 | [0311](0311-one-identify.md) |
+| 0262 | [One Apply for both windows, ReplayGain an Apply action](0262-one-apply-for-both-windows.md) | Accepted, 2026-10-04 | [0311](0311-one-identify.md), [0362](0362-convert-in-the-taggers-apply.md) |
 | 0261 | [Identifying many albums at once](0261-identify-many-albums.md) | Accepted (2026-10-03) | [0262](0262-one-apply-for-both-windows.md), [0263](0263-undo-what-was-written.md), [0265](0265-matcher-offers-every-selected-file.md), [0311](0311-one-identify.md) |
 | 0260 | [Protocol versions, and what 1.x keeps compatible](0260-protocol-version-and-compatibility.md) | Accepted (2026-10-03) |  |
 | 0259 | [The window keeps no lists of its own](0259-the-window-keeps-no-lists.md) | Accepted (2026-10-03) |  |
@@ -231,7 +232,7 @@ they supersede, replace, retire or amend it.
 | 0137 | [Qualified MP3 and MP4 artwork management](0137-qualified-mp3-mp4-artwork.md) | accepted | [0348](0348-artwork-for-a-whole-release.md) |
 | 0136 | [Qualified MP4/M4A text writer](0136-qualified-mp4-text-writer.md) | accepted |  |
 | 0135 | [MPRIS desktop integration bound to the active authority](0135-mpris-desktop-integration.md) | accepted |  |
-| 0134 | [Downsample-only rate cap and keep-source bit depth](0134-conversion-rate-cap-and-keep-source-depth.md) | accepted |  |
+| 0134 | [Downsample-only rate cap and keep-source bit depth](0134-conversion-rate-cap-and-keep-source-depth.md) | accepted | [0362](0362-convert-in-the-taggers-apply.md) |
 | 0133 | [Conversion strips stale ReplayGain instead of transferring it](0133-conversion-strips-stale-replaygain.md) | accepted |  |
 | 0132 | [Mirror-source-structure conversion destination mode](0132-conversion-mirror-destination-mode.md) | accepted |  |
 | 0131 | [Cover artwork carriage into converted output](0131-conversion-artwork-carriage.md) | accepted | [0335](0335-one-cover-fitting.md) |

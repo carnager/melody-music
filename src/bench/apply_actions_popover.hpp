@@ -14,10 +14,10 @@ namespace trackknife::bench {
 
 class TaggerSession;
 
-// ADR-0238/0262: what Apply does, chosen in one small panel -- Save tags,
-// Rename and Move by a naming layout into a destination, ReplayGain, the
-// scripts -- over a tagger session, its choices the session's. The tag
-// editor opens it.
+// ADR-0238/0262: what Apply does, chosen in one small panel -- Convert by
+// an encoder preset (ADR-0362), Save tags, Rename and Move by a naming
+// layout into a destination, ReplayGain, the scripts -- over a tagger
+// session, its choices the session's. The tag editor opens it.
 class ApplyActionsPopover final : public QFrame {
     Q_OBJECT
   public:
@@ -36,6 +36,8 @@ class ApplyActionsPopover final : public QFrame {
     void fillLists();
 
     QPointer<TaggerSession> session_;
+    QCheckBox* convert_;
+    QComboBox* encoder_preset_;
     QCheckBox* save_tags_;
     QCheckBox* rename_;
     QComboBox* layout_;

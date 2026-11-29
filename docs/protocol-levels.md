@@ -10,6 +10,23 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 38 (2026-11-29)
+
+ADR-0362: the tagger's Convert, by the engine holding the files.
+
+- The `convert.apply` job takes `encoder`, in place of `preset`: the
+  encoder preset itself, as the asker holds it -- `{id, name, codec,
+  container, extension, lossless, sample_format, artwork, version?,
+  bit_rate? | vbr_quality?, sample_rate? | sample_rate_cap?, bit_depth?
+  (16 or 24) | keep_source_bit_depth?}` -- checked as saving one is, and
+  refused (`unsupported`) when the engine's FFmpeg cannot make it. A
+  preset's rate and depth are what is made.
+- `beside: true`, in place of `to` and `layout`: each file converted into
+  its own folder, named as it is with the preset's extension -- or, that
+  being the file itself or taken, with ` (preset name)` added -- the
+  source left as it is and nothing that is there replaced; a file whose
+  names are both taken is said in `problems`.
+
 ### Level 37 (2026-11-28)
 
 ADR-0361: outputs named, hidden, ordered and given icons by the user.

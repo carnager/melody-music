@@ -149,6 +149,28 @@ std::vector<ConvertJob::Choice> ConvertJob::bitDepthChoices() {
             {QStringLiteral("Keep source depth"), -1}};
 }
 
+int ConvertJob::resampleOf(const convert::EncoderPreset& preset) {
+    if (preset.target_sample_rate) {
+        return *preset.target_sample_rate;
+    }
+    return preset.sample_rate_cap ? -*preset.sample_rate_cap : 0;
+}
+
+int ConvertJob::bitDepthOf(const convert::EncoderPreset& preset) {
+    if (preset.keep_source_bit_depth) {
+        return -1;
+    }
+    return preset.target_bit_depth.value_or(0);
+}
+
+void ConvertJob::setSignal(convert::EncoderPreset& preset, const int resample,
+                           const int bit_depth) {
+    preset.target_sample_rate = resample > 0 ? std::optional{resample} : std::nullopt;
+    preset.sample_rate_cap = resample < 0 ? std::optional{-resample} : std::nullopt;
+    preset.target_bit_depth = bit_depth > 0 ? std::optional{bit_depth} : std::nullopt;
+    preset.keep_source_bit_depth = bit_depth < 0;
+}
+
 std::vector<ConvertJob::Choice> ConvertJob::channelChoices() {
     return {{QStringLiteral("Keep source channels"), 0},
             {QStringLiteral("Mono"), 1},
@@ -265,6 +287,20 @@ void ConvertJob::presetChosen() {
     if (canDeletePreset()) {
         applyJobSettings(preset_id_);
     }
+    // ADR-0362: a preset setting a rate or a depth sets them here; one
+    // setting neither leaves the choices as they were.
+    if (const auto preset = selectedPreset()) {
+        const auto keep = [](const std::vector<Choice>& choices, const int value,
+                             QVariant& target) {
+            if (value != 0 && std::ranges::any_of(choices, [value](const Choice& choice) {
+                    return choice.value.toInt() == value;
+                })) {
+                target = value;
+            }
+        };
+        keep(resampleChoices(), resampleOf(*preset), resample_);
+        keep(bitDepthChoices(), bitDepthOf(*preset), bit_depth_);
+    }
     schedulePreview();
     emit changed();
 }
@@ -294,6 +330,9 @@ ConvertJob::PresetDraft ConvertJob::presetDraft() const {
     } else if (base.bit_rate) {
         draft.bitrate_kbps = static_cast<int>(*base.bit_rate / 1'000);
     }
+    // What the window is set to, which a chosen preset set (ADR-0362).
+    draft.resample = resample_.toInt();
+    draft.bit_depth = bit_depth_.toInt();
     return draft;
 }
 
@@ -317,7 +356,13 @@ void ConvertJob::savePreset(const PresetDraft& draft) {
         .bit_rate = std::nullopt,
         .vbr_quality = std::nullopt,
         .sample_format_hint = entry.sample_format_hint,
+        .carries_artwork = true,
+        .target_sample_rate = std::nullopt,
+        .sample_rate_cap = std::nullopt,
+        .target_bit_depth = std::nullopt,
+        .keep_source_bit_depth = false,
     };
+    setSignal(saved.preset, draft.resample, draft.bit_depth);
     if (!entry.lossless) {
         if (draft.quality_mode) {
             saved.preset.vbr_quality = draft.quality;
@@ -369,6 +414,18 @@ void ConvertJob::exportPreset(const QString& path) {
     }
     if (selected->vbr_quality) {
         preset.insert(QStringLiteral("vbr_quality"), *selected->vbr_quality);
+    }
+    if (selected->target_sample_rate) {
+        preset.insert(QStringLiteral("sample_rate"), *selected->target_sample_rate);
+    }
+    if (selected->sample_rate_cap) {
+        preset.insert(QStringLiteral("sample_rate_cap"), *selected->sample_rate_cap);
+    }
+    if (selected->target_bit_depth) {
+        preset.insert(QStringLiteral("bit_depth"), *selected->target_bit_depth);
+    }
+    if (selected->keep_source_bit_depth) {
+        preset.insert(QStringLiteral("keep_source_bit_depth"), true);
     }
     const QJsonObject document{
         {QStringLiteral("format"), QStringLiteral("trackknife-encoder-preset-1")},

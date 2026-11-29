@@ -813,7 +813,8 @@ void MetadataGridModel::pushHistory(DraftTransaction transaction) {
 
 core::Result<std::pair<std::size_t, std::size_t>>
 MetadataGridModel::adoptReadSelection(metadata::StagedMetadataSelection read,
-                                      const std::span<const std::size_t> written) {
+                                      const std::span<const std::size_t> written,
+                                      const std::span<const std::size_t> moved) {
     // ADR-0261: the drafts of files written are in them now.
     auto kept = patches_;
     for (const auto& patch : patches_.patches()) {
@@ -825,7 +826,7 @@ MetadataGridModel::adoptReadSelection(metadata::StagedMetadataSelection read,
             return std::unexpected(std::move(reverted.error()));
         }
     }
-    auto carried = metadata::carry_staged_patches(*selection_, kept, read);
+    auto carried = metadata::carry_staged_patches(*selection_, kept, read, moved);
     if (!carried) {
         return std::unexpected(std::move(carried.error()));
     }

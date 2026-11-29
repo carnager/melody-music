@@ -10,6 +10,7 @@
 #include "bench/output_profile_store.hpp"
 #include "bench/preparation_feedback.hpp"
 #include "bench/replaygain_scan.hpp"
+#include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/metadata/proposal.hpp"
 #include "trackknife/metadata/staged_patch.hpp"
 #include "trackknife/metadata/transformation.hpp"
@@ -138,6 +139,16 @@ struct TaggerServices {
     // ADR-0289: the undo copies of those writes let go of, when the tagger
     // that kept them closes. Asynchronous; nothing to wait for.
     std::function<void(std::vector<operations::UndoRequest>)> release_undo;
+    // ADR-0362: files converted by the engine holding them with a preset,
+    // each beside the file it is made from; told how many of how many are
+    // done. Run on a worker.
+    std::function<core::Result<engine::ConvertedFiles>(
+        std::vector<std::string>, convert::EncoderPreset,
+        std::function<void(std::size_t, std::size_t)>, const core::CancellationToken&)>
+        convert{};
+    // The person's saved encoder presets, beside the built-ins.
+    std::function<void(std::function<void(std::vector<persistence::SavedEncoderPreset>, QString)>)>
+        load_encoder_presets{};
 };
 
 // The tagger's artwork, as the session needs it: its pending covers, whether
@@ -386,6 +397,20 @@ class TaggerSession final : public QObject {
     [[nodiscard]] std::vector<std::size_t> itemsNeedingGain(std::vector<std::size_t> items) const;
     // Measured and staged, then gainsMeasured(); false when it cannot start.
     bool measureBeforeWrite(std::vector<std::size_t> items);
+
+    // ADR-0362: converting as an Apply action, done first -- by the engine
+    // holding the files, with an encoder preset, each beside the file it is
+    // made from, which is left as it is. The editor then holds what was
+    // made, the draft carried onto it, and gains, tags, renaming and moving
+    // are done to that. Done, it is not done again in this editor.
+    [[nodiscard]] bool convertOnApply() const { return convert_on_apply_; }
+    [[nodiscard]] bool convertAvailable() const;
+    [[nodiscard]] QString convertTooltip() const;
+    // The built-in presets, then the person's saved ones.
+    [[nodiscard]] std::vector<Choice> encoderPresets() const;
+    [[nodiscard]] int encoderPresetIndex() const;
+    void chooseConvert(bool on);
+    void selectEncoderPreset(int index);
     void exportReplayGainResults(const QString& path);
     [[nodiscard]] Provenance loudnessProvenance() const;
     [[nodiscard]] bool hasReplayGainExport() const { return !replaygain_export_rows_.isEmpty(); }
@@ -714,6 +739,24 @@ class TaggerSession final : public QObject {
     bool measuring_for_write_{false};
     bool apply_after_gains_{false};
     bool gains_measured_{false};
+    // ADR-0362: Convert on Apply, with which preset; converting, how far;
+    // and read again at what was made, Apply going on once read.
+    bool convert_on_apply_{false};
+    QString encoder_preset_id_;
+    std::vector<persistence::SavedEncoderPreset> saved_encoder_presets_;
+    bool converting_{false};
+    std::shared_ptr<std::atomic_size_t> convert_completed_;
+    std::shared_ptr<std::atomic_size_t> convert_total_;
+    bool reading_converted_{false};
+    std::vector<std::size_t> converted_items_;
+    bool apply_after_convert_{false};
+    // Converted once in this editor: what it holds is what was made.
+    bool converted_{false};
+    QString converted_status_;
+    QFutureWatcher<std::shared_ptr<core::Result<engine::ConvertedFiles>>> convert_watcher_;
+    [[nodiscard]] std::optional<convert::EncoderPreset> chosenEncoderPreset() const;
+    void startConversion();
+    void finishConversion();
     // Read again after a write: their drafts were written.
     std::vector<std::size_t> rewritten_items_;
     // The files that could not be read, one a line, for a tooltip.

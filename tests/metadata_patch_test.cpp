@@ -285,6 +285,13 @@ void draftsCarryOntoTheTagsRead() {
     CHECK(other.has_value());
     if (other) {
         CHECK(!trackknife::metadata::carry_staged_patches(*cached, drafts, *other));
+        // ADR-0362: unless the row named is said to be a file made from the
+        // one it named -- a conversion beside it.
+        const std::array<std::size_t, 1> moved{0U};
+        const auto converted =
+            trackknife::metadata::carry_staged_patches(*cached, drafts, *other, moved);
+        CHECK(converted.has_value());
+        CHECK(converted && converted->carried >= 1U);
     }
 }
 
