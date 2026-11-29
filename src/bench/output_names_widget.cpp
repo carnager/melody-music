@@ -95,11 +95,19 @@ OutputNamesWidget::OutputNamesWidget(OutputNamesSession& session, QWidget* paren
     connect(up_, &QPushButton::clicked, this, [this] { move(-1); });
     connect(down_, &QPushButton::clicked, this, [this] { move(1); });
     connect(refresh_, &QPushButton::clicked, &session_, &OutputNamesSession::load);
-    // Queued: a change starts from a row's tick box, name or icon picker, and
-    // sync() clears the rows -- done at once, it would delete the row, or
-    // its picker, in the middle of the signal it is sending.
-    connect(&session_, &OutputNamesSession::changed, this, &OutputNamesWidget::sync,
-            Qt::QueuedConnection);
+    // A change starts from a row's tick box, name or icon picker, and sync()
+    // clears the rows: done at once, it would delete the row, or its picker,
+    // in the middle of the signal it is sending -- so the rows are rebuilt
+    // after. Busy, the view is closed to changes at once; it opens again
+    // only once rebuilt as the engine has it.
+    connect(&session_, &OutputNamesSession::changed, this, [this] {
+        if (session_.busy()) {
+            view_->setEnabled(false);
+            up_->setEnabled(false);
+            down_->setEnabled(false);
+        }
+        QMetaObject::invokeMethod(this, &OutputNamesWidget::sync, Qt::QueuedConnection);
+    });
     sync();
     if (!session_.known()) {
         session_.load();
