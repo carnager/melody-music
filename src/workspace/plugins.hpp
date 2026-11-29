@@ -331,6 +331,12 @@ struct PluginPanelContent {
     // -- what it shows still on its way, its covers -- while it shows.
     std::optional<int> again_after;
 };
+// ADR-0367: the buttons that open another plugin's panel --
+// melody://panel/<plugin>/<panel> -- left out where `there` says that panel
+// is not: a plugin offers them always, and they show while it is enabled.
+void leaveOutPanelsNotThere(
+    PluginPanelContent& content,
+    const std::function<bool(const QString& plugin, const QString& panel)>& there);
 [[nodiscard]] std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json,
                                                                  QString* problem);
 

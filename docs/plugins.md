@@ -373,7 +373,10 @@ A panel's link or button may open, besides web pages, two of Melody's own
 - `melody://panel/<plugin>/<panel>?action=search&value=Band%20Record`
   shows another plugin's panel and asks it, told
   `"action": {"id": "search", "value": "Band Record"}` as if one of its own
-  buttons had been pressed. `<plugin>` is the plugin's folder name.
+  buttons had been pressed. `<plugin>` is the plugin's folder name. A
+  button with such a link shows only while that plugin is enabled and has
+  that panel, so a plugin can offer it always
+  ([ADR-0367](adr/0367-buttons-to-panels-show-while-there.md)).
 - `melody://list/add?name=Downloads&path=/home/you/Downloads/Band%20-%20Record`
   puts the files and folders -- on this computer, named whole, `path` once
   for each -- into this computer's list of that name, made when there is

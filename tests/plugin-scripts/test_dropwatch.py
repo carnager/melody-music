@@ -126,9 +126,9 @@ class DropwatchPluginTest(unittest.TestCase):
     def tearDown(self):
         self.home.cleanup()
 
-    def run_plugin(self, what, action=None, karma=True, url=None, **more):
+    def run_plugin(self, what, action=None, url=None, **more):
         given = {"schema": 1, "panel": "releases", "status": "new", "playing": None,
-                 "settings": {"url": url or self.base, "token": TOKEN, "karma": karma}}
+                 "settings": {"url": url or self.base, "token": TOKEN}}
         given.update(more)
         if action:
             given["action"] = action
@@ -172,8 +172,9 @@ class DropwatchPluginTest(unittest.TestCase):
                                                                  "/karma/search"))
         self.assertEqual(urllib.parse.parse_qs(link.query),
                          {"action": ["search"], "value": ["DEAFCULT Collapsing Empires"]})
-        # Both under the pointer only, as Melody's own rows' buttons.
-        self.assertEqual(find["role"], "quiet")
+        # Find always there -- Melody leaves it out while Karma is not
+        # enabled (ADR-0367) -- Read under the pointer only.
+        self.assertNotIn("role", find)
         self.assertEqual((read["action"], read["value"], read["role"]), ("read", "2", "quiet"))
         # Read, it can still be found; there is no reading it again.
         self.assertEqual([b["text"] for b in rows[2]["buttons"]], ["Find"])
@@ -197,9 +198,7 @@ class DropwatchPluginTest(unittest.TestCase):
         self.assertEqual(answer["parts"][0], {"status": "Nothing new"})
         self.assertEqual(self.run_plugin("status"), {})
 
-    def test_without_karma_no_find_and_unreachable_said(self):
-        rows = self.rows(self.run_plugin("releases", karma=False))
-        self.assertEqual([b["text"] for b in rows[1]["buttons"]], ["Read"])
+    def test_unreachable_said(self):
         self.assertIn("dropwatch at", self.run_plugin(
             "releases", url="http://127.0.0.1:9")["parts"][0]["status"])
         self.assertEqual(self.run_plugin("status", url="http://127.0.0.1:9"), {})

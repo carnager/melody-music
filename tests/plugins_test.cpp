@@ -37,6 +37,7 @@ class PluginsTest final : public QObject {
     void panelsHaveMelodysOwnParts();
     void providersAreReadAndTheirLyricsToo();
     void aDiscographyIsProvidedToAPanel();
+    void buttonsToPanelsNotThereAreLeftOut();
     void triggersAreReadAndTold();
     void statusesAreReadAndTheirAnswersToo();
     void iconsAndProgressAreRead();
@@ -675,13 +676,10 @@ void PluginsTest::theExamplePluginReads() {
     QCOMPARE(shown_after(ep), (QStringList{QStringLiteral("ep:off")}));
     QCOMPARE(shown_after(ep),
              (QStringList{QStringLiteral("ep:on"), QStringLiteral("Trial by Fire")}));
-    // ADR-0364: with Find with Karma ticked, a missing album out already
-    // has a Find button handing it to the Karma plugin's Soulseek panel.
+    // ADR-0367: a missing album out already has a Find button handing it to
+    // the Karma plugin's Soulseek window -- shown while Karma is enabled.
     {
-        auto input = QJsonDocument::fromJson(missing_input(std::nullopt)).object();
-        auto settings = input.value(QStringLiteral("settings")).toObject();
-        settings.insert(QStringLiteral("karma"), true);
-        input.insert(QStringLiteral("settings"), settings);
+        const auto input = QJsonDocument::fromJson(missing_input(std::nullopt)).object();
         const auto result = run(*about_panel,
                                 PluginAction{.id = QStringLiteral("about"),
                                              .label = QStringLiteral("About"),
@@ -699,6 +697,7 @@ void PluginsTest::theExamplePluginReads() {
         QVERIFY(trial != read->parts.end());
         QCOMPARE(trial->buttons.size(), std::size_t{1U});
         QCOMPARE(trial->buttons.front().text, QStringLiteral("Find"));
+        QCOMPARE(trial->buttons.front().role, PluginPanelContent::Role::normal);
         QCOMPARE(trial->buttons.front().url,
                  QStringLiteral("melody://panel/karma/search?action=search&value=Testament%20"
                                 "Trial%20by%20Fire"));
@@ -1623,6 +1622,38 @@ void PluginsTest::aDiscographyIsProvidedToAPanel() {
     QVERIFY(!told(plugin->panels.back()).contains(QStringLiteral("discography")));
     library.discography.reset();
     QVERIFY(!told(plugin->panels.front()).contains(QStringLiteral("discography")));
+}
+
+// ADR-0367: a button opening another plugin's panel shows while that
+// panel is there; any other button, always.
+void PluginsTest::buttonsToPanelsNotThereAreLeftOut() {
+    QString problem;
+    auto content = parsePluginPanel(R"json({"title": "", "parts": [
+        {"track": "Collapsing Empires", "buttons": [
+            {"text": "Find", "url": "melody://panel/karma/search?action=search&value=x"},
+            {"text": "Elsewhere", "url": "melody://panel/gone/search"},
+            {"text": "Read", "action": "read", "value": "1", "role": "quiet"},
+            {"text": "Page", "url": "https://musicbrainz.org/"},
+            {"text": "Add", "url": "melody://list/add?name=D&path=/x"},
+            {"text": "Odd", "url": "melody://panel/karma"}]},
+        {"status": "1 unread", "buttons": [
+            {"text": "Open", "url": "melody://panel/gone/p"}]}]})json",
+                                    &problem);
+    QVERIFY2(content.has_value(), qPrintable(problem));
+    QStringList asked;
+    leaveOutPanelsNotThere(*content, [&asked](const QString& plugin, const QString& panel) {
+        asked << plugin + QLatin1Char('/') + panel;
+        return plugin == QStringLiteral("karma") && panel == QStringLiteral("search");
+    });
+    QStringList kept;
+    for (const auto& button : content->parts.front().buttons) {
+        kept << button.text;
+    }
+    QCOMPARE(kept, (QStringList{QStringLiteral("Find"), QStringLiteral("Read"),
+                                QStringLiteral("Page"), QStringLiteral("Add")}));
+    QVERIFY(content->parts.back().buttons.empty());
+    QCOMPARE(asked, (QStringList{QStringLiteral("karma/search"), QStringLiteral("gone/search"),
+                                 QStringLiteral("gone/p")}));
 }
 
 void PluginsTest::triggersAreReadAndTold() {

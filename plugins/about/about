@@ -26,8 +26,8 @@ and Discogs list is kept a day; the library is told anew every time. Where a
 provider tells the artist's albums -- dropwatch's, enabled, for an artist it
 watches (ADR-0365) -- its list is used instead: at hand, where MusicBrainz
 is asked a page a second.
-With Find with Karma ticked, each has a Find button that hands it to the
-Karma plugin's Soulseek panel (ADR-0363, ADR-0364).
+Each out already has a Find button that hands it to the Karma plugin's
+Soulseek window, shown while that plugin is enabled (ADR-0363, ADR-0367).
 
 Badges above the missing albums show or hide the albums and the EPs, the
 choice kept in the state folder. Albums are drawn as Melody draws a track's
@@ -651,7 +651,6 @@ def missing_albums(artist_id, artist, owned, settings, told=None):
     choices = [cover_choices(a["id"], a.get("thumb") or thumbs.get(a.get("master") or ""))
                for a in missing]
     covers = covers_of(url for each in choices for url in each)
-    karma = settings.get("karma") is True
     today = time.strftime("%Y-%m-%d")
     rows = []
     for a, each in zip(missing, choices):
@@ -662,10 +661,10 @@ def missing_albums(artist_id, artist, owned, settings, told=None):
         cover = first_cover(each, covers)
         if cover:
             row["cover"] = cover
-        # Out already: found on Soulseek by the Karma plugin's panel.
-        if karma and a["date"] and a["date"][:10] <= today:
-            row["buttons"] = [{"text": "Find", "url": find_link(artist, a["title"]),
-                               "role": "quiet"}]
+        # Out already: found on Soulseek in the Karma plugin's window, a
+        # button Melody shows while that plugin is enabled (ADR-0367).
+        if a["date"] and a["date"][:10] <= today:
+            row["buttons"] = [{"text": "Find", "url": find_link(artist, a["title"])}]
         rows.append(row)
     return parts + rows
 

@@ -7,9 +7,9 @@ dropwatch (https://github.com/carnager/dropwatch) watches artists on
 MusicBrainz and says what they release. Here:
 
 - "releases" fills the New releases panel: what the artists it watches
-  released, the unread first, of the kinds chosen; one read, or all. With
-  Find with Karma ticked, each has a Find button handing it to the Karma
-  plugin's Soulseek panel (ADR-0363).
+  released, the unread first, of the kinds chosen; one read, or all. Each
+  out already has a Find button handing it to the Karma plugin's Soulseek
+  window -- shown by Melody while that plugin is enabled (ADR-0367).
 - "status" says in Melody's status bar how many are unread (ADR-0363).
 - "discography" is a provider: told what plays, it answers the artist's
   albums and EPs as dropwatch lists them -- at hand, where MusicBrainz is
@@ -246,17 +246,18 @@ def album_row(title, artist, detail, group, covers, url, buttons):
     return row
 
 
-def release_row(release, karma, covers):
+def release_row(release, covers):
     upcoming = release.get("kind") == "upcoming"
     when = day(release.get("releaseDate"))
     detail = " · ".join(p for p in (release.get("primaryType") or "",
                                      ("out " + when) if upcoming and when else when) if p)
     group = release.get("releaseId") or ""
     buttons = []
-    if karma and not upcoming:
+    # Out already: a Find button to the Karma plugin's Soulseek window, which
+    # Melody shows while that plugin is enabled (ADR-0367).
+    if not upcoming:
         buttons.append({"text": "Find", "url": find_link(release.get("artistName"),
-                                                         release.get("title")),
-                        "role": "quiet"})
+                                                         release.get("title"))})
     if release.get("unread"):
         buttons.append({"text": "Read", "action": "read", "value": str(release.get("id")),
                         "role": "quiet"})
@@ -296,7 +297,6 @@ def releases_panel(given):
     the unread first, of the kinds chosen."""
     state = load_state()
     action = given.get("action") or {}
-    karma = bool((given.get("settings") or {}).get("karma"))
     try:
         if action.get("id") == "type" and action.get("value") in TYPES:
             toggled(state, "types", TYPES, action["value"], ["Album", "EP"])
@@ -324,10 +324,10 @@ def releases_panel(given):
         parts.append({"status": "Nothing new"})
     parts.append({"filters": [{"text": "%ss" % t, "action": "type", "value": t,
                                "on": t in types} for t in TYPES]})
-    parts += [release_row(n, karma, covers) for n in unread]
+    parts += [release_row(n, covers) for n in unread]
     if read:
         parts.append({"heading": "Earlier"})
-        parts += [release_row(n, karma, covers) for n in read]
+        parts += [release_row(n, covers) for n in read]
     if not found:
         parts.append({"paragraph": "dropwatch has no new releases of these kinds by the artists "
                                    "it watches."})

@@ -7,10 +7,11 @@ they supersede, replace, retire or amend it.
 
 | ADR | Decision | Status | Changed by |
 | --- | --- | --- | --- |
+| 0367 | [A button to another plugin's panel shows while that panel is there](0367-buttons-to-panels-show-while-there.md) | Accepted, 2026-11-29 |  |
 | 0366 | [A panel in a window of its own](0366-a-panel-in-a-window-of-its-own.md) | Accepted, 2026-11-29 |  |
 | 0365 | [A provider of the artist's albums, and dropwatch as one](0365-a-provider-of-the-artists-albums.md) | Accepted, 2026-11-29 |  |
-| 0364 | [dropwatch and Karma as official plugins, and panels with icons](0364-dropwatch-and-karma-official-panel-icons.md) | Accepted, 2026-11-29 | [0365](0365-a-provider-of-the-artists-albums.md) |
-| 0363 | [Plugins in the status bar, and links that hand work on](0363-plugins-in-the-status-bar.md) | Accepted, 2026-11-29 | [0364](0364-dropwatch-and-karma-official-panel-icons.md) |
+| 0364 | [dropwatch and Karma as official plugins, and panels with icons](0364-dropwatch-and-karma-official-panel-icons.md) | Accepted, 2026-11-29 | [0365](0365-a-provider-of-the-artists-albums.md), [0367](0367-buttons-to-panels-show-while-there.md) |
+| 0363 | [Plugins in the status bar, and links that hand work on](0363-plugins-in-the-status-bar.md) | Accepted, 2026-11-29 | [0364](0364-dropwatch-and-karma-official-panel-icons.md), [0367](0367-buttons-to-panels-show-while-there.md) |
 | 0362 | [Convert in the tagger's Apply, by a preset with its rate and depth](0362-convert-in-the-taggers-apply.md) | Accepted, 2026-11-29 |  |
 | 0361 | [Outputs named, hidden, ordered and given icons by the user](0361-outputs-named-and-hidden.md) | Accepted, 2026-11-28 |  |
 | 0360 | [Discogs as a second source for Identify](0360-discogs-as-a-second-source.md) | Accepted, 2026-11-20 |  |

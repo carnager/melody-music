@@ -828,6 +828,22 @@ namespace {
 
 } // namespace
 
+void leaveOutPanelsNotThere(
+    PluginPanelContent& content,
+    const std::function<bool(const QString& plugin, const QString& panel)>& there) {
+    const auto missing = [&there](const PluginPanelContent::Button& button) {
+        const QUrl url{button.url};
+        if (url.scheme() != QStringLiteral("melody") || url.host() != QStringLiteral("panel")) {
+            return false;
+        }
+        const auto path = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        return path.size() != 2 || !there(path.at(0), path.at(1));
+    };
+    for (auto& part : content.parts) {
+        std::erase_if(part.buttons, missing);
+    }
+}
+
 std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QString* problem) {
     const auto fail = [problem](QString why) -> std::optional<PluginPanelContent> {
         if (problem != nullptr) {

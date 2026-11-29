@@ -7,7 +7,8 @@ official; supersedes ADR-0309 -- About takes the artist's albums from
 MusicBrainz again. Extends `plugin.json` (ADR-0288, ADR-0291) with icons,
 and the track row of ADR-0304 with progress. Decision 2 superseded in part
 by ADR-0365: dropwatch provides the artist's albums to About, and has no
-Missing albums panel of its own.
+Missing albums panel of its own. Decision 3 superseded by ADR-0367: no
+toggles; Find shows while the Karma plugin is enabled.
 
 ## Context
 

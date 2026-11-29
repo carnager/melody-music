@@ -40,13 +40,6 @@
       "label": "API token",
       "kind": "secret",
       "help": "dropwatch: settings, Account"
-    },
-    {
-      "key": "karma",
-      "label": "Find with Karma",
-      "kind": "toggle",
-      "default": false,
-      "help": "A Find button beside each new release, searching for it in the Karma plugin's Soulseek panel. Needs the Karma plugin enabled"
     }
   ],
   "panels": [

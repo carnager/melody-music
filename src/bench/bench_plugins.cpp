@@ -25,6 +25,7 @@
 #include <QStatusBar>
 #include <QTimer>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -587,12 +588,19 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
         return;
     }
     QString problem;
-    const auto content = parsePluginPanel(outcome.text.toUtf8(), &problem);
+    auto content = parsePluginPanel(outcome.text.toUtf8(), &problem);
     if (!content) {
         slot.view->showMessage(
             QStringLiteral("%1 answered what cannot be shown: %2").arg(slot.plugin.title, problem));
         return;
     }
+    // ADR-0367: a button to a panel not there -- its plugin not enabled --
+    // is not shown.
+    leaveOutPanelsNotThere(*content, [this](const QString& plugin, const QString& panel) {
+        return std::ranges::any_of(plugin_panels_, [&](const auto& other) {
+            return other->plugin.name == plugin && other->panel.id == panel;
+        });
+    });
     slot.view->showContent(*content, slot.keep_place);
     // ADR-0312: asked again about the same, while it shows, as it asked --
     // a few times running at most, so a plugin cannot keep it asking.
