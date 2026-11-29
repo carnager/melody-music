@@ -19,10 +19,13 @@
 
 namespace trackknife::bench {
 
-bool BenchMainWindow::openLink(const QString& link) {
+bool BenchMainWindow::openLink(const QString& link, const bool inside) {
     const QUrl url{link};
     if (url.scheme() != QStringLiteral("melody")) {
         return false;
+    }
+    if (url.host() == QStringLiteral("panel") || url.host() == QStringLiteral("list")) {
+        return openPluginLink(url, inside);
     }
     // A vote at a listening party, or -- the host -- a suggestion removed.
     if (url.host() == QStringLiteral("together") &&

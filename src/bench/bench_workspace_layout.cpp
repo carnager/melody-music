@@ -261,6 +261,15 @@ void BenchMainWindow::buildWorkspace() {
     selection_status_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     statusBar()->addWidget(selection_status_, 1);
     refreshSelectionStatus();
+    // ADR-0363: where the plugins' status entries go -- the first of the
+    // permanent parts, before the playback modes, however often they are
+    // made again.
+    plugin_statuses_box_ = new QWidget(statusBar());
+    plugin_statuses_box_->setObjectName(QStringLiteral("bench-plugin-statuses"));
+    auto* plugin_statuses = new QHBoxLayout(plugin_statuses_box_);
+    plugin_statuses->setContentsMargins(0, 0, 0, 0);
+    plugin_statuses->setSpacing(2);
+    statusBar()->addPermanentWidget(plugin_statuses_box_);
 
     auto* file_menu = menuBar()->addMenu(QStringLiteral("&File"));
     auto* new_list = file_menu->addAction(QStringLiteral("New list…"));
@@ -674,6 +683,7 @@ void trackknife::bench::BenchMainWindow::applySavedSettings(const LocalEngineSha
     workspace_.settingsSaved(before);
     // ADR-0291: a plugin enabled or turned off brings or takes its panels.
     buildPluginPanels();
+    buildPluginStatuses();
     buildPluginTriggers();
     applyLocalLibraryVisibility();
     for (auto* library : findChildren<LocalLibraryPanel*>()) {

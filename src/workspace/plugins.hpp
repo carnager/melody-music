@@ -90,6 +90,22 @@ struct PluginTrigger {
 // How a trigger's `on` is written: "albums-added", "library-changed", ….
 [[nodiscard]] QString pluginTriggerWhenName(PluginTrigger::When when);
 
+// ADR-0363: a few words a plugin keeps in the status bar -- new releases,
+// downloads under way -- asked when the plugins are made, every so often,
+// and after its panel answered a press. Pressed, it shows that panel.
+struct PluginStatus {
+    QString id;
+    QStringList run;
+    // Asked every so many minutes, or as the setting of that key says --
+    // none, and only when the plugins are made and after its panel answers.
+    int every_minutes{0};
+    QString every_setting;
+    // One of its plugin's panels: shown and asked when it is pressed; empty,
+    // pressing asks it again.
+    QString panel;
+    int timeout_seconds{30};
+};
+
 // What a plugin asks to be set, shown under it in Settings › Plugins and
 // handed to it with every run: an address, an account's token.
 struct PluginSetting {
@@ -119,11 +135,14 @@ struct Plugin {
     std::vector<PluginPanel> panels;
     std::vector<PluginProvider> providers;
     std::vector<PluginTrigger> triggers;
+    std::vector<PluginStatus> statuses;
     std::vector<PluginSetting> settings;
 };
 
 // How many minutes apart a trigger runs, its setting read; 0, it does not.
 [[nodiscard]] int pluginTriggerMinutes(const Plugin& plugin, const PluginTrigger& trigger);
+// The same for a status: 0, it is not asked on a clock.
+[[nodiscard]] int pluginStatusMinutes(const Plugin& plugin, const PluginStatus& status);
 
 // A manifest read, or why it cannot be: every key checked, none guessed.
 [[nodiscard]] std::optional<Plugin> parsePluginManifest(const QByteArray& json,
@@ -342,6 +361,21 @@ struct PluginPanelAction {
                                           const PluginPanelLibrary& library = {},
                                           const std::optional<PluginPanelAction>& action = {});
 
+// ADR-0363: what a status answers -- a few words, a count drawn beside them
+// in the accent, and what it is about, said under the pointer. Neither
+// words nor a count above 0, it is not shown.
+struct PluginStatusContent {
+    QString text;
+    QString detail;
+    int count{0};
+    [[nodiscard]] bool shown() const noexcept { return !text.isEmpty() || count > 0; }
+};
+[[nodiscard]] std::optional<PluginStatusContent> parsePluginStatus(const QByteArray& json,
+                                                                   QString* problem);
+// The JSON a status's run is given: its id, the engine and the settings.
+[[nodiscard]] QByteArray pluginStatusInput(const PluginStatus& status, const PluginEngine& engine,
+                                           const QJsonObject& settings);
+
 // What a lyrics provider answers: the lyrics, as LRC or plain text, and
 // what it names their source; none found, nullopt. Its answer unread, why.
 struct PluginLyrics {
@@ -379,5 +413,8 @@ void runPluginProvider(const Plugin& plugin, const PluginProvider& provider, QBy
 // And for a trigger.
 void runPluginTrigger(const Plugin& plugin, const PluginTrigger& trigger, QByteArray input,
                       QObject* context, std::function<void(PluginOutcome)> done);
+// And for a status.
+void runPluginStatus(const Plugin& plugin, const PluginStatus& status, QByteArray input,
+                     QObject* context, std::function<void(PluginOutcome)> done);
 
 } // namespace trackknife::bench

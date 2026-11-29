@@ -586,6 +586,10 @@ class Workspace final : public QObject {
     // Files on this computer into a local list: the one shown when it is
     // one, else the first there is, else a new one.
     void openLocalPaths(std::vector<std::string> raw_paths);
+    // ADR-0363: files and folders on this computer into this computer's
+    // list of that name -- a new one when there is none -- shown. False
+    // while the lists are still being restored.
+    bool openLocalPathsInList(const QString& name, std::vector<std::string> raw_paths);
     // A list closed: gone, unless it is the one playing with Up Next still
     // waiting, which plays on detached; never none at all.
     void closeList(ListTab& tab);

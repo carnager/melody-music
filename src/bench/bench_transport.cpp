@@ -81,6 +81,7 @@ BenchMainWindow::BenchMainWindow(QWidget* parent) : QMainWindow(parent) {
     buildWorkspace();
     buildTransport();
     buildPluginPanels();
+    buildPluginStatuses();
     buildPluginTriggers();
     buildLastFm();
     buildHelpMenu();

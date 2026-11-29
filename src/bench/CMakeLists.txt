@@ -14,14 +14,17 @@ qt_add_library(
     bench_playlists.cpp
     bench_plugins.cpp
     bench_plugin_triggers.cpp
+    bench_plugin_status.cpp
     bench_together.cpp
     bench_favorites.cpp
     plugin_list_window.cpp
     plugin_panel_view.cpp
     plugin_settings_dialog.cpp
+    plugin_status_button.cpp
     plugin_list_window.hpp
     plugin_panel_view.hpp
     plugin_settings_dialog.hpp
+    plugin_status_button.hpp
     playlist_transfer_bar.cpp
     replaygain_dialog.cpp
     themed_icon.cpp

@@ -160,6 +160,11 @@ std::shared_ptr<engine::RemoteFileWork> BenchMainWindow::requireFileWork(QTableV
 }
 
 void BenchMainWindow::openForScreenshot(const QString& name) {
+    // ADR-0363: a link as a panel opens it -- a plugin's panel, asked.
+    if (name.startsWith(QStringLiteral("melody://"))) {
+        openLink(name, true);
+        return;
+    }
     if (name == QStringLiteral("tagger")) {
         if (auto* view = activeTrackView()) {
             view->selectAll();

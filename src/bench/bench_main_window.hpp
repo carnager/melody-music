@@ -103,6 +103,7 @@ class ListsPanel;
 class LocalLibraryPanel;
 class AnimatedPanelDock;
 class PluginPanelView;
+class PluginStatusButton;
 class MetadataPropertiesDialog;
 class SearchDialog;
 class DesktopNotifier;
@@ -190,9 +191,12 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void importM3u8Path(std::string raw_path);
     // ADR-0302: a melody:// link -- an invite to listen together, opened in
     // a browser. False when it is no melody:// link.
-    bool openLink(const QString& link);
+    // ADR-0363: `inside`, opened from within Melody -- a panel's button --
+    // whose links may also ask a plugin's panel or fill a list; one from a
+    // browser may only invite.
+    bool openLink(const QString& link, bool inside = false);
     // The same, for QDesktopServices: a melody:// link a panel opens.
-    Q_INVOKABLE void openLinkUrl(const QUrl& url) { openLink(url.toString()); }
+    Q_INVOKABLE void openLinkUrl(const QUrl& url) { openLink(url.toString(), true); }
     void openLocalPaths(std::vector<std::string> raw_paths) {
         workspace_.openLocalPaths(std::move(raw_paths));
     }
@@ -451,6 +455,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
         QPointer<QTimer> again;
         int agains{0};
         bool keep_place{false};
+        // ADR-0363: its run was told of a press -- its plugin's status
+        // entries asked again once it answers.
+        bool pressed{false};
     };
     std::vector<std::unique_ptr<PluginPanelDock>> plugin_panels_;
     // ADR-0302: the panels showing a listening room, asked again as it
@@ -482,8 +489,32 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void runPluginPanelWith(PluginPanelDock& slot, QObject* context, PluginPlaying told,
                             const PluginPanelLibrary& library = {});
     // Its answer drawn -- or why not -- unless asked again since.
-    static void showPluginPanelOutcome(PluginPanelDock& slot, QObject* context,
-                                       const PluginOutcome& outcome);
+    void showPluginPanelOutcome(PluginPanelDock& slot, QObject* context,
+                                const PluginOutcome& outcome);
+    // ADR-0363: a plugin's panel shown, raised and asked -- told what was
+    // pressed, when something was. False when no enabled plugin has it.
+    bool showPluginPanel(const QString& plugin, const QString& panel,
+                         std::optional<PluginPanelAction> action = std::nullopt);
+    // ADR-0363: each enabled plugin's status entries, in the status bar:
+    // asked when made, every so often, and after their panel answered a
+    // press; shown while they have something to say.
+    struct PluginStatusSlot {
+        Plugin plugin;
+        PluginStatus status;
+        PluginStatusButton* button{nullptr};
+        QTimer* every{nullptr};
+        // Its run on the way: deleted, it stops.
+        QPointer<QObject> run;
+        // Asked again while it ran: once more after.
+        bool again{false};
+    };
+    std::vector<std::unique_ptr<PluginStatusSlot>> plugin_statuses_;
+    QWidget* plugin_statuses_box_{nullptr};
+    void buildPluginStatuses();
+    void askPluginStatus(PluginStatusSlot& slot);
+    // ADR-0363: melody://panel/<plugin>/<panel>?action=…&value=… and
+    // melody://list/add?name=…&path=…, opened from within Melody.
+    bool openPluginLink(const QUrl& url, bool inside);
     // ADR-0295: each enabled plugin's triggers -- run on the library's news,
     // every so often, at start, or from Workspace › Run. One run of each at a
     // time; asked again while it runs, it runs once more after.

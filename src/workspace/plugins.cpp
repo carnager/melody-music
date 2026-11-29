@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <utility>
@@ -187,6 +188,82 @@ constexpr int max_trigger_seconds = 6 * 3600;
     return std::nullopt;
 }
 
+// ADR-0363: a plugin's status entries, each key checked; after its panels
+// and settings, which they may name.
+[[nodiscard]] std::optional<QString> readStatuses(const QJsonValue& listed, Plugin& plugin) {
+    if (listed.isUndefined()) {
+        return std::nullopt;
+    }
+    if (!listed.isArray()) {
+        return QStringLiteral("\"status\" is a list");
+    }
+    static const QStringList keys{QStringLiteral("id"), QStringLiteral("run"),
+                                  QStringLiteral("every"), QStringLiteral("panel"),
+                                  QStringLiteral("timeout")};
+    for (const auto& value : listed.toArray()) {
+        if (!value.isObject()) {
+            return QStringLiteral("a status is not an object");
+        }
+        const auto entry = value.toObject();
+        for (const auto& key : entry.keys()) {
+            if (!keys.contains(key)) {
+                return QStringLiteral("a status has an unknown key \"%1\"").arg(key);
+            }
+        }
+        PluginStatus status;
+        status.id = entry.value(QStringLiteral("id")).toString().trimmed();
+        if (status.id.isEmpty()) {
+            return QStringLiteral("a status needs an id");
+        }
+        if (std::ranges::contains(plugin.statuses, status.id, &PluginStatus::id)) {
+            return QStringLiteral("status \"%1\" is there twice").arg(status.id);
+        }
+        for (const auto& word : entry.value(QStringLiteral("run")).toArray()) {
+            if (!word.isString() || word.toString().isEmpty()) {
+                return QStringLiteral("status \"%1\": \"run\" is a list of words").arg(status.id);
+            }
+            status.run.push_back(word.toString());
+        }
+        if (status.run.isEmpty()) {
+            return QStringLiteral("status \"%1\" has nothing to run").arg(status.id);
+        }
+        const auto interval = entry.value(QStringLiteral("every"));
+        if (interval.isString()) {
+            status.every_setting = interval.toString();
+            if (!std::ranges::contains(plugin.settings, status.every_setting,
+                                       &PluginSetting::key)) {
+                return QStringLiteral("status \"%1\": \"every\" names no setting of the plugin")
+                    .arg(status.id);
+            }
+        } else if (!interval.isUndefined()) {
+            status.every_minutes = interval.toInt(0);
+            if (status.every_minutes < 1 || status.every_minutes > max_trigger_minutes) {
+                return QStringLiteral("status \"%1\": \"every\" is 1 to %2 minutes, or a "
+                                      "setting's key")
+                    .arg(status.id)
+                    .arg(max_trigger_minutes);
+            }
+        }
+        if (entry.contains(QStringLiteral("panel"))) {
+            status.panel = entry.value(QStringLiteral("panel")).toString();
+            if (!std::ranges::contains(plugin.panels, status.panel, &PluginPanel::id)) {
+                return QStringLiteral("status \"%1\": \"panel\" names no panel of the plugin")
+                    .arg(status.id);
+            }
+        }
+        if (entry.contains(QStringLiteral("timeout"))) {
+            const auto seconds = entry.value(QStringLiteral("timeout")).toInt(0);
+            if (seconds < 1 || seconds > 120) {
+                return QStringLiteral("status \"%1\": \"timeout\" is 1 to 120 seconds")
+                    .arg(status.id);
+            }
+            status.timeout_seconds = seconds;
+        }
+        plugin.statuses.push_back(std::move(status));
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] std::optional<QString> readSettings(const QJsonArray& listed,
                                                   std::vector<PluginSetting>& settings) {
     static const QStringList setting_keys{QStringLiteral("key"),      QStringLiteral("label"),
@@ -299,10 +376,10 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
             QStringLiteral("plugin.json is not a JSON object: %1").arg(error.errorString()));
     }
     const auto object = document.object();
-    static const QStringList known{QStringLiteral("schema"),      QStringLiteral("name"),
-                                   QStringLiteral("description"), QStringLiteral("actions"),
-                                   QStringLiteral("panels"),      QStringLiteral("providers"),
-                                   QStringLiteral("triggers"),    QStringLiteral("settings")};
+    static const QStringList known{
+        QStringLiteral("schema"),   QStringLiteral("name"),     QStringLiteral("description"),
+        QStringLiteral("actions"),  QStringLiteral("panels"),   QStringLiteral("providers"),
+        QStringLiteral("triggers"), QStringLiteral("settings"), QStringLiteral("status")};
     for (const auto& key : object.keys()) {
         if (!known.contains(key)) {
             return fail(QStringLiteral("plugin.json has an unknown key \"%1\"").arg(key));
@@ -331,8 +408,10 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
             QStringLiteral("\"actions\", \"panels\", \"providers\" and \"triggers\" are lists"));
     }
     if (actions.toArray().isEmpty() && panels.toArray().isEmpty() &&
-        providers.toArray().isEmpty() && triggers.toArray().isEmpty()) {
-        return fail(QStringLiteral("plugin.json has no actions, panels, providers or triggers"));
+        providers.toArray().isEmpty() && triggers.toArray().isEmpty() &&
+        object.value(QStringLiteral("status")).toArray().isEmpty()) {
+        return fail(
+            QStringLiteral("plugin.json has no actions, panels, providers, triggers or status"));
     }
     static const QStringList provider_keys{QStringLiteral("id"), QStringLiteral("provides"),
                                            QStringLiteral("run"), QStringLiteral("timeout")};
@@ -533,6 +612,9 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
     if (auto why = readTriggers(triggers.toArray(), plugin)) {
         return fail(*why);
     }
+    if (auto why = readStatuses(object.value(QStringLiteral("status")), plugin)) {
+        return fail(*why);
+    }
     return plugin;
 }
 
@@ -568,6 +650,65 @@ int pluginTriggerMinutes(const Plugin& plugin, const PluginTrigger& trigger) {
     const auto minutes =
         pluginSettingValue(plugin.name, *setting).toString().trimmed().toInt(&number);
     return number && minutes > 0 && minutes <= max_trigger_minutes ? minutes : 0;
+}
+
+int pluginStatusMinutes(const Plugin& plugin, const PluginStatus& status) {
+    if (status.every_setting.isEmpty()) {
+        return status.every_minutes;
+    }
+    const auto setting =
+        std::ranges::find(plugin.settings, status.every_setting, &PluginSetting::key);
+    if (setting == plugin.settings.end()) {
+        return 0;
+    }
+    bool number = false;
+    const auto minutes =
+        pluginSettingValue(plugin.name, *setting).toString().trimmed().toInt(&number);
+    return number && minutes > 0 && minutes <= max_trigger_minutes ? minutes : 0;
+}
+
+std::optional<PluginStatusContent> parsePluginStatus(const QByteArray& json, QString* problem) {
+    const auto fail = [problem](QString why) -> std::optional<PluginStatusContent> {
+        if (problem != nullptr) {
+            *problem = std::move(why);
+        }
+        return std::nullopt;
+    };
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(json, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return fail(QStringLiteral("its answer is not a JSON object"));
+    }
+    const auto object = document.object();
+    for (const auto& key : object.keys()) {
+        if (key != QStringLiteral("text") && key != QStringLiteral("detail") &&
+            key != QStringLiteral("count")) {
+            return fail(QStringLiteral("its answer has an unknown key \"%1\"").arg(key));
+        }
+    }
+    const auto words = object.value(QStringLiteral("text"));
+    const auto detail = object.value(QStringLiteral("detail"));
+    if ((!words.isUndefined() && !words.isString() && !words.isNull()) ||
+        (!detail.isUndefined() && !detail.isString() && !detail.isNull())) {
+        return fail(QStringLiteral("\"text\" and \"detail\" are text"));
+    }
+    PluginStatusContent content{
+        .text = words.toString().simplified(), .detail = detail.toString().trimmed(), .count = 0};
+    // A few words: the status bar is not a place for a sentence.
+    constexpr qsizetype longest = 40;
+    if (content.text.size() > longest) {
+        return fail(QStringLiteral("\"text\" is %1 characters at most").arg(longest));
+    }
+    if (object.contains(QStringLiteral("count"))) {
+        const auto count = object.value(QStringLiteral("count"));
+        constexpr double most = 1'000'000;
+        if (!count.isDouble() || count.toDouble() < 0 || count.toDouble() > most ||
+            count.toDouble() != std::floor(count.toDouble())) {
+            return fail(QStringLiteral("\"count\" is a whole number from 0"));
+        }
+        content.count = count.toInt();
+    }
+    return content;
 }
 
 std::optional<PluginList> parsePluginList(const QByteArray& json, QString* problem) {
@@ -1281,6 +1422,15 @@ QByteArray pluginPanelInput(const PluginPanel& panel, const PluginEngine& engine
     return QJsonDocument{input}.toJson(QJsonDocument::Compact);
 }
 
+QByteArray pluginStatusInput(const PluginStatus& status, const PluginEngine& engine,
+                             const QJsonObject& settings) {
+    const QJsonObject input{{QStringLiteral("schema"), input_schema},
+                            {QStringLiteral("status"), status.id},
+                            {QStringLiteral("engine"), engineJson(engine)},
+                            {QStringLiteral("settings"), settings}};
+    return QJsonDocument{input}.toJson(QJsonDocument::Compact);
+}
+
 QByteArray pluginProviderInput(const PluginProvider& provider, const PluginEngine& engine,
                                const PluginTrack& playing,
                                const std::optional<std::int64_t> duration_ms,
@@ -1357,6 +1507,12 @@ void runPluginTrigger(const Plugin& plugin, const PluginTrigger& trigger, QByteA
 void runPluginProvider(const Plugin& plugin, const PluginProvider& provider, QByteArray input,
                        QObject* context, std::function<void(PluginOutcome)> done) {
     runPluginProgram(plugin, provider.run, provider.timeout_seconds, std::move(input), context,
+                     std::move(done));
+}
+
+void runPluginStatus(const Plugin& plugin, const PluginStatus& status, QByteArray input,
+                     QObject* context, std::function<void(PluginOutcome)> done) {
+    runPluginProgram(plugin, status.run, status.timeout_seconds, std::move(input), context,
                      std::move(done));
 }
 

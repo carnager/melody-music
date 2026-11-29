@@ -317,11 +317,12 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
         slot.run = context;
         auto told = pluginPlaying(state);
         const auto action = std::exchange(slot.action, std::nullopt);
+        slot.pressed = slot.pressed || action.has_value();
         runPluginPanel(slot.plugin, slot.panel,
                        pluginPanelInput(slot.panel, told.engine, std::nullopt, std::nullopt,
                                         told.music_folders, pluginSettings(slot.plugin), {},
                                         action),
-                       context, [raw, context](const PluginOutcome& outcome) {
+                       context, [this, raw, context](const PluginOutcome& outcome) {
                            showPluginPanelOutcome(*raw, context, outcome);
                        });
         return;
@@ -399,11 +400,12 @@ void BenchMainWindow::runPluginPanelWith(PluginPanelDock& slot, QObject* context
                                          PluginPlaying told, const PluginPanelLibrary& library) {
     auto* raw = &slot;
     const auto action = std::exchange(slot.action, std::nullopt);
+    slot.pressed = slot.pressed || action.has_value();
     runPluginPanel(slot.plugin, slot.panel,
                    pluginPanelInput(slot.panel, told.engine, told.track, told.duration_ms,
                                     told.music_folders, pluginSettings(slot.plugin), library,
                                     action),
-                   context, [raw, context](const PluginOutcome& outcome) {
+                   context, [this, raw, context](const PluginOutcome& outcome) {
                        showPluginPanelOutcome(*raw, context, outcome);
                    });
 }
@@ -416,6 +418,15 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
     }
     slot.run = nullptr;
     context->deleteLater();
+    // ADR-0363: a press answered -- what the plugin keeps in the status bar
+    // may have changed with it: releases read, a download started.
+    if (std::exchange(slot.pressed, false)) {
+        for (auto& status : plugin_statuses_) {
+            if (status->plugin.name == slot.plugin.name) {
+                askPluginStatus(*status);
+            }
+        }
+    }
     if (!outcome.succeeded) {
         slot.view->showMessage(
             QStringLiteral("%1 failed: %2").arg(slot.plugin.title, outcome.text));

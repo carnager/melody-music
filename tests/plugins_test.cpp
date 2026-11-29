@@ -39,6 +39,7 @@ class PluginsTest final : public QObject {
     void panelsHaveMelodysOwnParts();
     void providersAreReadAndTheirLyricsToo();
     void triggersAreReadAndTold();
+    void statusesAreReadAndTheirAnswersToo();
     void theScriptsPluginRunsTheCommandsSet();
     void theTogetherPluginAsksTheEngine();
 
@@ -223,6 +224,7 @@ printf '%s\n' "$input" | sed -n 's/.*"relative_folder":"\([^"]*\)".*/https:\/\/e
                   .panels = {},
                   .providers = {},
                   .triggers = {},
+                  .statuses = {},
                   .settings = {}};
     PluginAction action{.id = QStringLiteral("share"),
                         .label = QStringLiteral("Share"),
@@ -1356,6 +1358,113 @@ void PluginsTest::providersAreReadAndTheirLyricsToo() {
 
 // ADR-0295: a trigger runs on the library's news, every so often, at start
 // or by hand -- read with every key checked, and told what started it.
+// ADR-0363: a status entry read, every key checked; its answer -- words,
+// a count, a detail -- read or refused; what its run is told.
+void PluginsTest::statusesAreReadAndTheirAnswersToo() {
+    QString problem;
+    const auto read = [&problem](const QString& status, const QString& settings = {}) {
+        problem.clear();
+        return parsePluginManifest(
+            QStringLiteral(R"({"schema": 1, "name": "News", "panels": [{"id": "releases",
+                              "label": "New releases", "run": ["./news"]}],
+                              "status": [%1]%2})")
+                .arg(status, settings.isEmpty()
+                                 ? QString{}
+                                 : QStringLiteral(R"(, "settings": [%1])").arg(settings))
+                .toUtf8(),
+            QStringLiteral("/plugins/news"), &problem);
+    };
+    const auto plugin = read(QStringLiteral(R"({"id": "new", "run": ["./news", "status"],
+                                "every": 30, "panel": "releases", "timeout": 10},
+                               {"id": "quiet", "run": ["./quiet"]})"));
+    QVERIFY2(plugin.has_value(), qPrintable(problem));
+    QCOMPARE(plugin->statuses.size(), std::size_t{2U});
+    const auto& news = plugin->statuses.front();
+    QCOMPARE(news.run, (QStringList{QStringLiteral("./news"), QStringLiteral("status")}));
+    QCOMPARE(news.panel, QStringLiteral("releases"));
+    QCOMPARE(news.timeout_seconds, 10);
+    QCOMPARE(pluginStatusMinutes(*plugin, news), 30);
+    const auto& quiet = plugin->statuses.back();
+    QVERIFY(quiet.panel.isEmpty());
+    QCOMPARE(quiet.timeout_seconds, 30);
+    QCOMPARE(pluginStatusMinutes(*plugin, quiet), 0);
+    // A status alone is a plugin.
+    QVERIFY2(parsePluginManifest(
+                 R"({"schema": 1, "name": "N", "status": [{"id": "s", "run": ["./s"]}]})",
+                 QStringLiteral("/plugins/n"), &problem),
+             qPrintable(problem));
+    // Its interval a setting's.
+    const auto every =
+        read(QStringLiteral(R"({"id": "s", "run": ["./s"], "every": "minutes"})"),
+             QStringLiteral(R"({"key": "minutes", "label": "Minutes", "default": "15"})"));
+    QVERIFY2(every.has_value(), qPrintable(problem));
+    QCOMPARE(pluginStatusMinutes(*every, every->statuses.front()), 15);
+
+    for (const auto* wrong : {
+             R"({"id": "s"})",
+             R"({"run": ["./s"]})",
+             R"({"id": "s", "run": ["./s"], "colour": "red"})",
+             R"({"id": "s", "run": ["./s"], "panel": "elsewhere"})",
+             R"({"id": "s", "run": ["./s"], "every": 0})",
+             R"({"id": "s", "run": ["./s"], "every": "nothing"})",
+             R"({"id": "s", "run": ["./s"], "timeout": 600})",
+             R"({"id": "s", "run": ["./s"]}, {"id": "s", "run": ["./t"]})",
+         }) {
+        QVERIFY2(!read(QString::fromUtf8(wrong)).has_value(), wrong);
+        QVERIFY2(problem.contains(QStringLiteral("status")), qPrintable(problem));
+    }
+    QVERIFY(!parsePluginManifest(R"({"schema": 1, "name": "N", "status": {"id": "s"}})",
+                                 QStringLiteral("/plugins/n"), &problem));
+
+    // Its answer.
+    auto answer = parsePluginStatus(R"({"text": "  New  releases ", "count": 3,
+                                        "detail": "3 new releases by your artists"})",
+                                    &problem);
+    QVERIFY2(answer.has_value(), qPrintable(problem));
+    QCOMPARE(answer->text, QStringLiteral("New releases"));
+    QCOMPARE(answer->count, 3);
+    QCOMPARE(answer->detail, QStringLiteral("3 new releases by your artists"));
+    QVERIFY(answer->shown());
+    // Nothing to say: not shown.
+    answer = parsePluginStatus(R"({})", &problem);
+    QVERIFY2(answer.has_value(), qPrintable(problem));
+    QVERIFY(!answer->shown());
+    answer = parsePluginStatus(R"({"text": "", "count": 0})", &problem);
+    QVERIFY(answer.has_value() && !answer->shown());
+    // A count alone is shown.
+    answer = parsePluginStatus(R"({"count": 2})", &problem);
+    QVERIFY(answer.has_value() && answer->shown());
+    for (const auto* wrong : {
+             "not json",
+             R"([1])",
+             R"({"text": "x", "icon": "star"})",
+             R"({"text": 5})",
+             R"({"count": -1})",
+             R"({"count": 1.5})",
+             R"({"count": "3"})",
+             R"({"text": "far too many words for a status bar, which holds a few"})",
+         }) {
+        QVERIFY2(!parsePluginStatus(wrong, &problem).has_value(), wrong);
+    }
+
+    // What its run is told.
+    const auto input =
+        QJsonDocument::fromJson(
+            pluginStatusInput(news,
+                              PluginEngine{.name = QStringLiteral("gemenon"),
+                                           .address = QStringLiteral("nas:6603"),
+                                           .here = false},
+                              QJsonObject{{QStringLiteral("url"), QStringLiteral("http://dw")}}))
+            .object();
+    QCOMPARE(input.value(QStringLiteral("schema")).toInt(), 1);
+    QCOMPARE(input.value(QStringLiteral("status")).toString(), QStringLiteral("new"));
+    QCOMPARE(input.value(QStringLiteral("engine")).toObject().value(QStringLiteral("name")),
+             QJsonValue{QStringLiteral("gemenon")});
+    QCOMPARE(input.value(QStringLiteral("settings")).toObject().value(QStringLiteral("url")),
+             QJsonValue{QStringLiteral("http://dw")});
+    QSettings{}.remove(QStringLiteral("plugins"));
+}
+
 void PluginsTest::triggersAreReadAndTold() {
     QString problem;
     const auto read = [&problem](const QString& triggers, const QString& settings = {}) {

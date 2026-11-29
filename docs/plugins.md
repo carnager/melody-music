@@ -238,7 +238,8 @@ running at most; a new track starts again
 once with the covers it has kept, and asks again while the others are
 fetched.
 
-A plugin needs actions, panels, or both. Enabled, its panel is beside
+A plugin needs actions, panels, or both -- or triggers, lyrics providers or
+status entries, below. Enabled, its panel is beside
 Lyrics, shown and hidden with the other side panels by **Panels**
 ([ADR-0299](adr/0299-the-side-panels-show-together.md)). It asks only while
 it shows: when the track changes, when it is shown, and on its refresh
@@ -299,6 +300,56 @@ longer than six lines is folded, More beneath it. Links are `http` or
 party (ADR-0302), which Melody opens itself. Melody fetches nothing for a panel: an image is
 the plugin's to download and keep. `timeout` is 1 to 300 seconds, 30 by
 default.
+
+## In the status bar
+
+A plugin can keep a few words in the status bar -- new releases, downloads
+under way -- pressed to show its panel
+([ADR-0363](adr/0363-plugins-in-the-status-bar.md)):
+
+```json
+"status": [{"id": "new", "run": ["./releases", "--status"], "every": 15,
+            "panel": "releases"}]
+```
+
+| Key | |
+| --- | --- |
+| `every` | Minutes between askings, 1 to 10080 -- or the key of a setting that holds them. Absent, it is asked only when the plugins are made. |
+| `panel` | One of the plugin's own panels: pressed, it shows, raised, and is asked. Without one, pressing asks the status again. |
+| `timeout` | 1 to 120 seconds, 30 by default. |
+
+It is asked when Melody starts or Settings are saved, every `every`
+minutes, and after its plugin's panel answered a press -- a release marked
+read, a download started. It is told
+
+```json
+{"schema": 1, "status": "new", "engine": {…}, "settings": {…}}
+```
+
+and answers
+
+```json
+{"text": "New releases", "count": 34, "detail": "34 unread: 27 albums, 7 EPs"}
+```
+
+-- a few words (40 characters at most), a count drawn after them in the
+accent, and what it is about, under the pointer. `{}` -- no words, no count
+above 0 -- and it is not shown. A plugin may have status entries and
+nothing else.
+
+## Links a panel hands on
+
+A panel's link or button may open, besides web pages, two of Melody's own
+(ADR-0363) -- only from within Melody, never from a browser:
+
+- `melody://panel/<plugin>/<panel>?action=search&value=Band%20Record`
+  shows another plugin's panel and asks it, told
+  `"action": {"id": "search", "value": "Band Record"}` as if one of its own
+  buttons had been pressed. `<plugin>` is the plugin's folder name.
+- `melody://list/add?name=Downloads&path=/home/you/Downloads/Band%20-%20Record`
+  puts the files and folders -- on this computer, named whole, `path` once
+  for each -- into this computer's list of that name, made when there is
+  none, and shows it: from there they are tagged and moved like any other.
 
 ## Lyrics providers
 

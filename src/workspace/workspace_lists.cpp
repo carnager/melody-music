@@ -632,6 +632,32 @@ void Workspace::openLocalPaths(std::vector<std::string> raw_paths) {
     startDiscovery(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
 }
 
+bool Workspace::openLocalPathsInList(const QString& name, std::vector<std::string> raw_paths) {
+    if (!lists_restored_) {
+        return false;
+    }
+    if (raw_paths.empty()) {
+        return true;
+    }
+    const auto wanted = name.trimmed().toStdString();
+    const auto found = std::ranges::find_if(list_tabs_, [&wanted](const auto& candidate) {
+        return EngineKey::of(candidate->document).isLocal() && candidate->document.name == wanted;
+    });
+    auto* tab = found != list_tabs_.end()
+                    ? found->get()
+                    : addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                        .kind = persistence::ListKind::scratch,
+                                                        .name = wanted,
+                                                        .pinned = false,
+                                                        .dirty = false,
+                                                        .items = {},
+                                                        .engine = {}},
+                              true);
+    view_->showList(*tab);
+    startDiscovery(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
+    return true;
+}
+
 bool Workspace::transferRows(ListTab* source_tab, LocalListModel* source_model,
                              const EngineKey& from, const bool dynamic, std::vector<int> rows,
                              const QString& target_id, const bool move, const int insertion_row) {

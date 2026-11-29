@@ -7,6 +7,7 @@ they supersede, replace, retire or amend it.
 
 | ADR | Decision | Status | Changed by |
 | --- | --- | --- | --- |
+| 0363 | [Plugins in the status bar, and links that hand work on](0363-plugins-in-the-status-bar.md) | Accepted, 2026-11-29 |  |
 | 0362 | [Convert in the tagger's Apply, by a preset with its rate and depth](0362-convert-in-the-taggers-apply.md) | Accepted, 2026-11-29 |  |
 | 0361 | [Outputs named, hidden, ordered and given icons by the user](0361-outputs-named-and-hidden.md) | Accepted, 2026-11-28 |  |
 | 0360 | [Discogs as a second source for Identify](0360-discogs-as-a-second-source.md) | Accepted, 2026-11-20 |  |
