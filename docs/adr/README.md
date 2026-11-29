@@ -7,6 +7,7 @@ they supersede, replace, retire or amend it.
 
 | ADR | Decision | Status | Changed by |
 | --- | --- | --- | --- |
+| 0362 | [A network connection that stops answering is ended](0362-dead-connections-noticed.md) | Accepted, 2026-11-29 |  |
 | 0361 | [Outputs named, hidden, ordered and given icons by the user](0361-outputs-named-and-hidden.md) | Accepted, 2026-11-28 |  |
 | 0360 | [Discogs as a second source for Identify](0360-discogs-as-a-second-source.md) | Accepted, 2026-11-20 |  |
 | 0359 | [This computer's engine, like any other](0359-this-computers-engine-like-any-other.md) | Accepted, 2026-11-18 |  |

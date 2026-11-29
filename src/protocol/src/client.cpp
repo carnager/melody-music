@@ -34,7 +34,8 @@ namespace {
 
 } // namespace
 
-Client::Client(const int descriptor) : descriptor_(descriptor) {}
+Client::Client(const int descriptor, const Liveness liveness)
+    : descriptor_(descriptor), liveness_(liveness) {}
 
 Client::~Client() { close(); }
 
@@ -48,7 +49,11 @@ core::Result<std::unique_ptr<Client>> Client::connect(const std::filesystem::pat
 }
 
 std::unique_ptr<Client> Client::adopt(const int descriptor) {
-    std::unique_ptr<Client> client{new Client{descriptor}};
+    return adopt(descriptor, Liveness{});
+}
+
+std::unique_ptr<Client> Client::adopt(const int descriptor, const Liveness liveness) {
+    std::unique_ptr<Client> client{new Client{descriptor, liveness}};
     client->reader_ = std::thread{[raw = client.get()] { raw->read_loop(); }};
     return client;
 }
@@ -265,7 +270,7 @@ core::Result<std::unique_ptr<Client>> Client::connect(const Endpoint& endpoint) 
     }
     const auto descriptor = *opened;
 
-    std::unique_ptr<Client> client{new Client{descriptor}};
+    std::unique_ptr<Client> client{new Client{descriptor, network_liveness}};
     client->reader_ = std::thread{[raw = client.get()] { raw->read_loop(); }};
     // First, before anything a caller does: until this succeeds the engine
     // refuses every other request, and a caller should learn that here rather
@@ -351,7 +356,15 @@ void Client::read_loop() {
     // reading it quadratic.
     std::size_t searched = 0;
     std::array<char, 65536> buffer{};
+    auto heard = std::chrono::steady_clock::now();
+    std::optional<std::chrono::steady_clock::time_point> asked;
     while (open_.load()) {
+        if (liveness_.enabled() && !await_readable(heard, asked)) {
+            // Silent past the ping's patience: gone, whatever the socket
+            // says. Shut down so a writer stuck sending to it is let go too.
+            ::shutdown(descriptor_, SHUT_RDWR);
+            break;
+        }
         const auto received = ::recv(descriptor_, buffer.data(), buffer.size(), 0);
         if (received < 0) {
             if (errno == EINTR) {
@@ -362,6 +375,9 @@ void Client::read_loop() {
         if (received == 0) {
             break;
         }
+        // Anything at all -- an answer, an event -- shows the engine is there.
+        heard = std::chrono::steady_clock::now();
+        asked.reset();
         pending.append(buffer.data(), static_cast<std::size_t>(received));
 
         std::size_t start = 0;
@@ -462,6 +478,73 @@ void Client::read_loop() {
         if (handler) {
             handler();
         }
+    }
+}
+
+bool Client::await_readable(std::chrono::steady_clock::time_point& heard,
+                            std::optional<std::chrono::steady_clock::time_point>& asked) {
+    while (open_.load()) {
+        const auto now = std::chrono::steady_clock::now();
+        const auto due = asked ? *asked + liveness_.patience : heard + liveness_.idle;
+        if (now >= due) {
+            if (asked) {
+                return false;
+            }
+            send_ping();
+            asked = now;
+            continue;
+        }
+        const auto left = std::chrono::ceil<std::chrono::milliseconds>(due - now);
+        pollfd watched{.fd = descriptor_, .events = POLLIN, .revents = 0};
+        const auto ready = ::poll(&watched, 1, static_cast<int>(left.count()));
+        if (ready < 0 && errno != EINTR) {
+            // Left to recv to report: it says why.
+            return true;
+        }
+        if (ready > 0) {
+            // Readable, hung up or failed: recv tells which.
+            return true;
+        }
+    }
+    return true;
+}
+
+void Client::send_ping() {
+    // An id of its own, answered to nobody: the answer only has to arrive.
+    // Not through write_line: that waits for a writer that may be stuck
+    // sending to the very peer in question, and this thread is the one that
+    // must notice it is gone. A ping that cannot go out now counts as asked;
+    // a connection that cannot take a few bytes for the whole patience is no
+    // better than a silent one.
+    std::int64_t id = 0;
+    {
+        const std::lock_guard guard{mutex_};
+        id = next_id_++;
+    }
+    std::unique_lock writing{write_mutex_, std::try_to_lock};
+    if (!writing.owns_lock()) {
+        return;
+    }
+    // Room for a whole line, or nothing sent: half a ping left in the socket
+    // would run into the next writer's request.
+    pollfd room{.fd = descriptor_, .events = POLLOUT, .revents = 0};
+    if (::poll(&room, 1, 0) <= 0 || (room.revents & POLLOUT) == 0) {
+        return;
+    }
+    auto line =
+        encode_message(Request{.id = id, .method = "session.ping", .params = Json::object()});
+    line.push_back('\n');
+    std::size_t written = 0;
+    while (written < line.size()) {
+        const auto sent = ::send(descriptor_, line.data() + written, line.size() - written,
+                                 MSG_NOSIGNAL | (written == 0 ? MSG_DONTWAIT : 0));
+        if (sent < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return;
+        }
+        written += static_cast<std::size_t>(sent);
     }
 }
 

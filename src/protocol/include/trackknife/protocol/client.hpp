@@ -70,6 +70,30 @@ class Client final {
   public:
     using EventHandler = std::function<void(const Event&)>;
 
+    // ADR-0362: how a connection that has gone quiet is told apart from one
+    // that has died. TCP alone cannot: a peer that forgot the connection --
+    // the engine's host slept, restarted, or a router dropped the mapping --
+    // sends nothing, so a client that is only reading waits forever on a
+    // socket that reports itself open. After `idle` with nothing heard the
+    // client asks session.ping; nothing heard for `patience` after that and
+    // the connection is ended as if the engine had hung up, which is what
+    // makes on_closed run and every caller reconnect.
+    //
+    // Zero idle means never asking: a unix socket cannot be forgotten by its
+    // peer without being closed.
+    struct Liveness final {
+        std::chrono::milliseconds idle{0};
+        std::chrono::milliseconds patience{0};
+
+        [[nodiscard]] bool enabled() const noexcept {
+            return idle.count() > 0 && patience.count() > 0;
+        }
+    };
+    // What every TCP connection gets: a dead engine noticed within half a
+    // minute, at the cost of one tiny request on a connection idle that long.
+    static constexpr Liveness network_liveness{.idle = std::chrono::seconds{15},
+                                               .patience = std::chrono::seconds{10}};
+
     [[nodiscard]] static core::Result<std::unique_ptr<Client>>
     connect(const std::filesystem::path& socket_path);
     // Connects to either kind, authenticating first when it is TCP. A refused
@@ -80,6 +104,8 @@ class Client final {
     // output agent opened to the engine, which the engine then drives. No
     // handshake: whatever the connection needed has happened.
     [[nodiscard]] static std::unique_ptr<Client> adopt(int descriptor);
+    // The same, watching the connection as `liveness` says.
+    [[nodiscard]] static std::unique_ptr<Client> adopt(int descriptor, Liveness liveness);
 
     Client(const Client&) = delete;
     Client(Client&&) = delete;
@@ -140,13 +166,19 @@ class Client final {
         bool abandoned{false};
     };
 
-    explicit Client(int descriptor);
+    Client(int descriptor, Liveness liveness);
 
     void read_loop();
+    // Waits until the descriptor can be read: true when it can, false when
+    // the connection has stopped answering and is to be treated as gone.
+    [[nodiscard]] bool await_readable(std::chrono::steady_clock::time_point& heard,
+                                      std::optional<std::chrono::steady_clock::time_point>& asked);
+    void send_ping();
     [[nodiscard]] core::Result<void> write_line(const std::string& line);
     void fail_everything(const std::string& reason);
 
     int descriptor_{-1};
+    Liveness liveness_;
     // Two distinct facts. open_ is whether the connection is usable, and the
     // reader clears it when the engine hangs up. closed_ is whether close()
     // has run, and only close() sets it. Conflating them meant a connection
