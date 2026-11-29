@@ -104,7 +104,7 @@ void BenchMainWindow::listeningRoomChanged() {
         room_panels_timer_->setInterval(500);
         connect(room_panels_timer_, &QTimer::timeout, this, [this] {
             for (auto& slot : plugin_panels_) {
-                if (slot->panel.refresh_room && !slot->dock->isHidden()) {
+                if (slot->panel.refresh_room && !slot->holder()->isHidden()) {
                     askPluginPanel(*slot);
                 }
             }

@@ -10,6 +10,7 @@
 #include "bench/output_icons.hpp"
 #include "bench/plugin_list_window.hpp"
 #include "bench/plugin_panel_view.hpp"
+#include "bench/plugin_panel_window.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
 
@@ -182,12 +183,16 @@ void BenchMainWindow::addLibraryPluginActions(LocalLibraryPanel* panel, const En
     });
 }
 
+QWidget* BenchMainWindow::PluginPanelDock::holder() const {
+    return dock != nullptr ? static_cast<QWidget*>(dock) : window;
+}
+
 void BenchMainWindow::buildPluginPanels() {
     // Open before, open after: a panel made again is not one closed.
     QSet<QString> open;
     for (auto& slot : plugin_panels_) {
-        if (slot->dock->isVisible()) {
-            open.insert(slot->dock->objectName());
+        if (slot->holder()->isVisible()) {
+            open.insert(slot->holder()->objectName());
         }
         // Stopped first, so nothing answers into what goes.
         auto* run = slot->run.data();
@@ -195,32 +200,82 @@ void BenchMainWindow::buildPluginPanels() {
         delete run;
         // Deleted, not removed first: removing closes it, and a panel
         // closed says so in the settings.
-        delete slot->dock;
+        delete slot->holder();
     }
     plugin_panels_.clear();
+    delete plugin_window_entries_.data();
+    plugin_window_entries_ = new QObject(this);
+    // ADR-0366: the windows' entries in Workspace, after its own.
+    QMenu* workspace = nullptr;
+    if (auto* search = findChild<QAction*>(QStringLiteral("action-search-dialog"))) {
+        for (auto* menu : menuBar()->findChildren<QMenu*>()) {
+            if (menu->actions().contains(search)) {
+                workspace = menu;
+                break;
+            }
+        }
+    }
+    bool entries = false;
     for (const auto& plugin : enabledPlugins()) {
         for (const auto& panel : plugin.panels) {
             auto slot = std::make_unique<PluginPanelDock>();
             slot->plugin = plugin;
             slot->panel = panel;
             const auto id = QStringLiteral("%1-%2").arg(plugin.name, panel.id);
-            auto* dock = new AnimatedPanelDock(panel.label,
-                                               QStringLiteral("plugin-panels/%1").arg(id), this);
-            dock->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
-            dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-            auto* view = new PluginPanelView(panel.label, dock);
-            dock->setPanelContent(view);
-            addDockWidget(Qt::RightDockWidgetArea, dock);
-            slot->dock = dock;
-            slot->view = view;
-            watchSidePanel(dock);
+            PluginPanelView* view = nullptr;
             auto* raw = slot.get();
+            if (panel.window) {
+                // ADR-0366: a window of its own, opened from Workspace, its
+                // status or a link -- never with the side panels.
+                auto* window = new PluginPanelWindow(
+                    panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
+                window->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
+                view = new PluginPanelView(panel.label, window);
+                view->hideName();
+                window->setContent(view);
+                slot->window = window;
+                connect(window, &PluginPanelWindow::closed, this, [raw] {
+                    raw->asked.reset();
+                    if (!raw->again.isNull()) {
+                        raw->again->stop();
+                    }
+                });
+                if (workspace != nullptr) {
+                    if (!entries) {
+                        auto* line = new QAction(plugin_window_entries_.data());
+                        line->setSeparator(true);
+                        workspace->addAction(line);
+                        entries = true;
+                    }
+                    auto* entry = new QAction(panel.label + QStringLiteral("\u2026"),
+                                              plugin_window_entries_.data());
+                    entry->setObjectName(QStringLiteral("action-show-plugin-panel-%1").arg(id));
+                    entry->setToolTip(plugin.description.isEmpty() ? plugin.title
+                                                                   : plugin.description);
+                    connect(entry, &QAction::triggered, this,
+                            [this, name = plugin.name, panel_id = panel.id] {
+                                showPluginPanel(name, panel_id, std::nullopt);
+                            });
+                    workspace->addAction(entry);
+                }
+            } else {
+                auto* dock = new AnimatedPanelDock(
+                    panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
+                dock->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
+                dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+                view = new PluginPanelView(panel.label, dock);
+                dock->setPanelContent(view);
+                addDockWidget(Qt::RightDockWidgetArea, dock);
+                slot->dock = dock;
+                watchSidePanel(dock);
+            }
+            slot->view = view;
             // ADR-0312: asked again about the same when its answer asked,
             // if it still shows and nothing else is being asked.
             slot->again = new QTimer(view);
             slot->again->setSingleShot(true);
             connect(slot->again, &QTimer::timeout, this, [this, raw] {
-                if (raw->dock->isHidden() || !raw->run.isNull()) {
+                if (raw->holder()->isHidden() || !raw->run.isNull()) {
                     return;
                 }
                 ++raw->agains;
@@ -235,6 +290,15 @@ void BenchMainWindow::buildPluginPanels() {
                     });
             connect(view, &PluginPanelView::refreshRequested, this,
                     [this, raw] { askPluginPanel(*raw); });
+            if (slot->window != nullptr) {
+                // A window open before Settings were saved is open after.
+                if (open.contains(slot->window->objectName())) {
+                    slot->window->show();
+                }
+                plugin_panels_.push_back(std::move(slot));
+                continue;
+            }
+            auto* dock = slot->dock;
             auto* toggle = dock->panelToggleAction();
             toggle->setObjectName(QStringLiteral("action-show-plugin-panel-%1").arg(id));
             toggle->setToolTip(plugin.description.isEmpty() ? plugin.title : plugin.description);
@@ -262,8 +326,9 @@ void BenchMainWindow::paintPanelIcons() {
             svgIcon(QStringLiteral(":/melody/panels/lyrics.svg"), palette()));
     }
     for (const auto& slot : plugin_panels_) {
-        // An icon that is not there, or no SVG, leaves the label.
-        slot->dock->setWindowIcon(
+        // An icon that is not there, or no SVG, leaves the label -- and a
+        // window, Melody's.
+        slot->holder()->setWindowIcon(
             slot->panel.icon.isEmpty() ? QIcon{} : svgIcon(slot->panel.icon, palette()));
     }
 }
@@ -291,7 +356,7 @@ void BenchMainWindow::refreshPluginPanels(const EnginePlayback::State& state) {
     const auto entry = stopped ? QString{} : state.entry;
     for (auto& slot : plugin_panels_) {
         // Hidden, it asks nothing; shown again, it asks for what plays then.
-        if (slot->dock->isHidden()) {
+        if (slot->holder()->isHidden()) {
             slot->asked.reset();
             continue;
         }

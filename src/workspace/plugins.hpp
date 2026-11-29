@@ -59,6 +59,9 @@ struct PluginPanel {
     // ADR-0365: `"provided": ["discography"]` -- told the playing artist's
     // albums an enabled provider lists, where one does.
     bool discography{false};
+    // ADR-0366: `"window": true` -- in a window of its own, opened when it
+    // is wanted, not among the side panels.
+    bool window{false};
 };
 
 // ADR-0293: something a plugin finds for Melody when Melody has none --

@@ -1540,6 +1540,17 @@ void PluginsTest::aDiscographyIsProvidedToAPanel() {
     QCOMPARE(plugin->providers.front().provides, QStringLiteral("discography"));
     QVERIFY(plugin->panels.front().discography);
     QVERIFY(!plugin->panels.back().discography);
+    // ADR-0366: a side panel unless it says it is a window of its own.
+    QVERIFY(!plugin->panels.front().window);
+    const auto windowed = parsePluginManifest(
+        R"({"schema": 1, "name": "W", "panels": [{"id": "p", "label": "P", "run": ["x"],
+            "window": true}]})",
+        QStringLiteral("/p"), &problem);
+    QVERIFY2(windowed && windowed->panels.front().window, qPrintable(problem));
+    QVERIFY(!parsePluginManifest(R"({"schema": 1, "name": "W", "panels": [{"id": "p",
+                                   "label": "P", "run": ["x"], "window": "yes"}]})",
+                                 QStringLiteral("/p"), &problem));
+    QVERIFY(problem.contains(QStringLiteral("window")));
     for (const auto* broken :
          {R"({"schema": 1, "name": "W", "panels": [{"id": "p", "label": "P", "run": ["x"],
              "provided": ["lyrics"]}]})",

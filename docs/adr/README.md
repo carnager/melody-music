@@ -7,6 +7,7 @@ they supersede, replace, retire or amend it.
 
 | ADR | Decision | Status | Changed by |
 | --- | --- | --- | --- |
+| 0366 | [A panel in a window of its own](0366-a-panel-in-a-window-of-its-own.md) | Accepted, 2026-11-29 |  |
 | 0365 | [A provider of the artist's albums, and dropwatch as one](0365-a-provider-of-the-artists-albums.md) | Accepted, 2026-11-29 |  |
 | 0364 | [dropwatch and Karma as official plugins, and panels with icons](0364-dropwatch-and-karma-official-panel-icons.md) | Accepted, 2026-11-29 | [0365](0365-a-provider-of-the-artists-albums.md) |
 | 0363 | [Plugins in the status bar, and links that hand work on](0363-plugins-in-the-status-bar.md) | Accepted, 2026-11-29 | [0364](0364-dropwatch-and-karma-official-panel-icons.md) |

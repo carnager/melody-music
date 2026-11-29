@@ -677,6 +677,12 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
 
 void PluginPanelView::setSubject(const QString& subject) { subject_->setText(subject); }
 
+void PluginPanelView::hideName() {
+    if (auto* name = findChild<QLabel*>(QStringLiteral("bench-plugin-panel-name"))) {
+        name->hide();
+    }
+}
+
 QJsonObject PluginPanelView::inputs() const {
     QJsonObject told;
     for (auto input = inputs_.cbegin(); input != inputs_.cend(); ++input) {

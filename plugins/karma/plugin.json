@@ -12,7 +12,8 @@
         "panel"
       ],
       "timeout": 30,
-      "always": true
+      "always": true,
+      "window": true
     }
   ],
   "status": [

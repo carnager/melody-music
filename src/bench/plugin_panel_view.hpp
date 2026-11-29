@@ -32,6 +32,8 @@ class PluginPanelView final : public QWidget {
     void showContent(const PluginPanelContent& content, bool keep_place = false);
     // The line under the panel's name: what it was asked about.
     void setSubject(const QString& subject);
+    // ADR-0366: in a window of its own, whose title is its name already.
+    void hideName();
     // Whether it shows an answer -- kept while it is asked again.
     [[nodiscard]] bool hasContent() const noexcept { return has_content_; }
     // ADR-0303: every input's text as it stands, by its key.

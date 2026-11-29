@@ -8,6 +8,7 @@
 
 #include "bench/animated_panel_dock.hpp"
 #include "bench/plugin_panel_view.hpp"
+#include "bench/plugin_panel_window.hpp"
 #include "bench/plugin_status_button.hpp"
 #include "workspace/plugins.hpp"
 
@@ -128,9 +129,14 @@ bool BenchMainWindow::showPluginPanel(const QString& plugin, const QString& pane
         return false;
     }
     auto& slot = **found;
-    slot.dock->setVisible(true);
-    slot.dock->panelToggleAction()->setChecked(true);
-    slot.dock->raise();
+    if (slot.window != nullptr) {
+        // ADR-0366: its window, in front.
+        slot.window->bringForward();
+    } else {
+        slot.dock->setVisible(true);
+        slot.dock->panelToggleAction()->setChecked(true);
+        slot.dock->raise();
+    }
     if (action) {
         action->inputs = slot.view->inputs();
         slot.action = std::move(action);

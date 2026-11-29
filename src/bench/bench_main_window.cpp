@@ -60,6 +60,14 @@ void BenchMainWindow::stopBackgroundWork() {
     if (transport_timer_ != nullptr) {
         transport_timer_->stop();
     }
+    // The plugin panels' runs stopped while their panels are still there:
+    // one ending as the window goes would answer into a panel -- a window
+    // of its own (ADR-0366) -- already deleted.
+    for (auto& slot : plugin_panels_) {
+        auto* run = slot->run.data();
+        slot->run = nullptr;
+        delete run;
+    }
 }
 
 // Whatever changed the palette -- a scheme chosen, the desktop's theme

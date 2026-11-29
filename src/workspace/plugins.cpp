@@ -480,10 +480,11 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
         }
         plugin.providers.push_back(std::move(provider));
     }
-    static const QStringList panel_keys{
-        QStringLiteral("id"),      QStringLiteral("label"),   QStringLiteral("run"),
-        QStringLiteral("timeout"), QStringLiteral("library"), QStringLiteral("refresh"),
-        QStringLiteral("always"),  QStringLiteral("icon"),    QStringLiteral("provided")};
+    static const QStringList panel_keys{QStringLiteral("id"),       QStringLiteral("label"),
+                                        QStringLiteral("run"),      QStringLiteral("timeout"),
+                                        QStringLiteral("library"),  QStringLiteral("refresh"),
+                                        QStringLiteral("always"),   QStringLiteral("icon"),
+                                        QStringLiteral("provided"), QStringLiteral("window")};
     for (const auto& value : panels.toArray()) {
         if (!value.isObject()) {
             return fail(QStringLiteral("a panel is not an object"));
@@ -559,6 +560,13 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
                 }
                 panel.discography = true;
             }
+        }
+        if (entry.contains(QStringLiteral("window"))) {
+            if (!entry.value(QStringLiteral("window")).isBool()) {
+                return fail(
+                    QStringLiteral("panel \"%1\": \"window\" is true or false").arg(panel.id));
+            }
+            panel.window = entry.value(QStringLiteral("window")).toBool();
         }
         if (entry.contains(QStringLiteral("always"))) {
             if (!entry.value(QStringLiteral("always")).isBool()) {

@@ -12,6 +12,8 @@
 
 #include <QApplication>
 #include <QGroupBox>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
 #include <QScrollArea>
@@ -41,6 +43,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void lyricsProvidersAreAskedWhenTheFileHasNone();
     void aPluginPanelIsToldWhatAnotherClientStarted();
     void aPanelIsToldTheAlbumsAProviderLists();
+    void aPanelCanBeAWindowOfItsOwn();
     void aPluginStatusShowsItsPanel();
     void aPanelsTabShowsItsIcon();
     void aNarrowPanelKeepsEveryButtonInReach();
@@ -1543,6 +1546,98 @@ printf '{"title": "%s: %s", "parts": []}' "${source:-none}" "$title"
     QSettings{}.remove(QStringLiteral("plugins"));
     QDir{provider}.removeRecursively();
     QDir{panel}.removeRecursively();
+}
+
+// ADR-0366: a panel in a window of its own -- not with the side panels,
+// opened from Workspace, its status or a link, asked while it is open.
+void BenchMainWindowTest::Plugins::aPanelCanBeAWindowOfItsOwn() {
+    QTemporaryDir out;
+    QVERIFY(out.isValid());
+    const auto told = out.filePath(QStringLiteral("told"));
+    const auto folder = pluginFolders().value(0) + QStringLiteral("/seek");
+    QVERIFY(QDir{}.mkpath(folder));
+    {
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(R"({"schema": 1, "name": "Seek",
+                          "panels": [{"id": "search", "label": "Soulseek",
+                                      "run": ["./seek", "panel"], "always": true,
+                                      "window": true}],
+                          "status": [{"id": "coming", "run": ["./seek", "status"],
+                                      "panel": "search"}]})");
+        QFile script{folder + QStringLiteral("/seek")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(QStringLiteral(R"sh(#!/bin/sh
+input=$(cat)
+if [ "$1" = status ]; then
+    echo '{"text": "Downloading", "count": 1}'
+    exit 0
+fi
+printf '%s\n' "$input" >> '%1'
+value=$(printf '%s' "$input" | grep -o '"value":"[^"]*"' | head -n 1 | cut -d '"' -f 4)
+printf '{"title": "Searched %s", "parts": []}' "$value"
+)sh")
+                         .arg(told)
+                         .toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("seek")), true);
+    QSettings{}.setValue(QStringLiteral("panels/shown"), true);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.lists_restored_);
+    window.transport_timer_->stop();
+    // No side panel, and nothing asked while it is closed.
+    QVERIFY(window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-seek-search")) ==
+            nullptr);
+    auto* own = window.findChild<QWidget*>(QStringLiteral("bench-plugin-panel-seek-search"));
+    QVERIFY(own != nullptr && own->isWindow());
+    QVERIFY(!own->isVisible());
+    QTest::qWait(300);
+    QVERIFY(!QFile::exists(told));
+
+    // Workspace's entry opens it, asked.
+    auto* entry =
+        window.findChild<QAction*>(QStringLiteral("action-show-plugin-panel-seek-search"));
+    QVERIFY(entry != nullptr);
+    QCOMPARE(entry->text(), QStringLiteral("Soulseek…"));
+    QVERIFY(
+        std::ranges::any_of(window.menuBar()->findChildren<QMenu*>(), [entry](const QMenu* menu) {
+            return menu->actions().contains(entry);
+        }));
+    entry->trigger();
+    QTRY_VERIFY(own->isVisible());
+    QLabel* title = nullptr;
+    QTRY_VERIFY((title = own->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))) !=
+                nullptr);
+    QCOMPARE(title->text(), QStringLiteral("Searched"));
+    own->close();
+    QTRY_VERIFY(!own->isVisible());
+
+    // Another panel's link opens it, told what to do.
+    window.openLinkUrl(QUrl{QStringLiteral("melody://panel/seek/search?action=search&value=Band")});
+    QTRY_VERIFY(own->isVisible());
+    QTRY_COMPARE(own->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))->text(),
+                 QStringLiteral("Searched Band"));
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        QVERIFY(own->grab().save(directory + QStringLiteral("/panel-window.png")));
+    }
+    own->close();
+
+    // Its status, pressed, too.
+    auto* status =
+        window.findChild<PluginStatusButton*>(QStringLiteral("bench-plugin-status-seek-coming"));
+    QVERIFY(status != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(status->isVisible(), 10'000);
+    status->click();
+    QTRY_VERIFY(own->isVisible());
+    own->close();
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QSettings{}.remove(QStringLiteral("panels/shown"));
+    QDir{folder}.removeRecursively();
 }
 
 // ADR-0364: a panel's tab shows its icon, not its label -- Lyrics' too --

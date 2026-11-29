@@ -193,6 +193,12 @@ missing albums, a biography, credits ([ADR-0291](adr/0291-plugin-panels.md)):
 "panels": [{"id": "artist", "label": "About the artist", "run": ["./about"]}]
 ```
 
+A panel that is a tool used now and then -- a search, say -- rather than
+something about what plays may say `"window": true`: it is then a window of
+its own, opened from Workspace, from its status or from a link, and asked
+while it is open -- not a side panel shown with the rest
+([ADR-0366](adr/0366-a-panel-in-a-window-of-its-own.md)).
+
 A panel may name an `icon` of its own, as the plugin's above; without one it
 has the plugin's. A panel with an icon shows it alone on its tab, its label
 in the tip -- side panels sit side by side as tabs, and labels are cut short

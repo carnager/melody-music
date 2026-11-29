@@ -104,6 +104,7 @@ class LocalLibraryPanel;
 class AnimatedPanelDock;
 class PluginPanelView;
 class PluginStatusButton;
+class PluginPanelWindow;
 class MetadataPropertiesDialog;
 class SearchDialog;
 class DesktopNotifier;
@@ -442,7 +443,11 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     struct PluginPanelDock {
         Plugin plugin;
         PluginPanel panel;
+        // A side panel's; or, ADR-0366, a window of its own.
         AnimatedPanelDock* dock{nullptr};
+        PluginPanelWindow* window{nullptr};
+        // Whichever holds it: hidden, it asks nothing.
+        [[nodiscard]] QWidget* holder() const;
         PluginPanelView* view{nullptr};
         // The entry last asked about; none, nothing current.
         std::optional<QString> asked;
@@ -464,6 +469,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
         std::optional<QJsonObject> discography;
     };
     std::vector<std::unique_ptr<PluginPanelDock>> plugin_panels_;
+    // ADR-0366: Workspace's entries opening the panels in windows of their
+    // own -- made anew with the panels.
+    QPointer<QObject> plugin_window_entries_;
     // ADR-0302: the panels showing a listening room, asked again as it
     // changes -- at most twice a second.
     void listeningRoomChanged() override;
