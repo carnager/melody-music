@@ -84,6 +84,8 @@ constexpr auto remembered_move_folder_prefix = "properties/actions/move-folder/"
 constexpr auto remembered_library_folder_prefix = "properties/actions/move-library-folder/";
 constexpr auto remembered_replaygain_key = "properties/actions/replaygain";
 constexpr auto remembered_skip_existing_gain_key = "properties/actions/replaygain-skip-existing";
+constexpr auto remembered_convert_key = "properties/actions/convert";
+constexpr auto remembered_convert_preset_key = "properties/actions/convert-preset";
 
 constexpr auto properties_geometry_key = "workspace/metadata-properties-geometry-v1";
 constexpr auto properties_window_key = "workspace/metadata-properties-window-v1";
@@ -135,6 +137,9 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
             remembered.value(QLatin1String(remembered_replaygain_key), false).toBool();
         skip_existing_gain_ =
             remembered.value(QLatin1String(remembered_skip_existing_gain_key), true).toBool();
+        convert_on_apply_ = remembered.value(QLatin1String(remembered_convert_key), false).toBool();
+        encoder_preset_id_ =
+            remembered.value(QLatin1String(remembered_convert_preset_key)).toString();
         const auto id_of = [&remembered](const QString& key) -> std::optional<core::StableId> {
             auto id = core::StableId::parse(remembered.value(key).toString().toStdString());
             return id ? std::optional{*id} : std::nullopt;
@@ -225,6 +230,22 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
             &TaggerSession::finishProposals);
     connect(&write_plan_watcher_, &QFutureWatcherBase::finished, this,
             &TaggerSession::finishWritePlan);
+    connect(&convert_watcher_, &QFutureWatcherBase::finished, this,
+            &TaggerSession::finishConversion);
+    // ADR-0362: the person's saved encoder presets, to convert with.
+    if (services_.load_encoder_presets) {
+        const QPointer self{this};
+        services_.load_encoder_presets(
+            [self](std::vector<persistence::SavedEncoderPreset> presets, const QString& error) {
+                if (self == nullptr || !error.isEmpty()) {
+                    return;
+                }
+                self->saved_encoder_presets_ = std::move(presets);
+                emit self->outputProfilesChanged();
+                self->updateApplySummary();
+                emit self->changed();
+            });
+    }
     connect(&metadata_apply_watcher_, &QFutureWatcherBase::finished, this,
             &TaggerSession::finishMetadataApply);
     connect(&file_apply_watcher_, &QFutureWatcherBase::finished, this,
@@ -926,13 +947,18 @@ void TaggerSession::finishSelection() {
             setStatus(sticky_status_);
             rewritten_items_.clear();
             reading_written_ = false;
+            reading_converted_ = false;
+            converted_items_.clear();
+            apply_after_convert_ = false;
             emit changed();
             return;
         }
         const auto rewritten = std::exchange(rewritten_items_, {});
         const auto after_own_write = std::exchange(reading_written_, false);
         const auto changed_since = std::exchange(reading_changed_, false);
-        auto adopted = grid_model_->adoptReadSelection(std::move(**result), rewritten);
+        // ADR-0362: rows read at what was converted from their files.
+        const auto converted = std::exchange(converted_items_, {});
+        auto adopted = grid_model_->adoptReadSelection(std::move(**result), rewritten, converted);
         if (!adopted) {
             sticky_status_ = QStringLiteral("The tags read could not replace the cached ones · %1")
                                  .arg(display_utf8(adopted.error().message));
@@ -941,6 +967,20 @@ void TaggerSession::finishSelection() {
             return;
         }
         provisional_ = false;
+        if (std::exchange(reading_converted_, false)) {
+            // ADR-0362: what was converted, read, its draft carried: Apply
+            // goes on with it.
+            describeSelection(grid_model_->selection());
+            selectAllRows();
+            setStatus(converted_status_);
+            reportUnreadable();
+            updateTechnicalSummary();
+            emit changed();
+            if (std::exchange(apply_after_convert_, false)) {
+                startWritePlan();
+            }
+            return;
+        }
         if (after_own_write) {
             // ADR-0289: written here; what it said stays said.
             sticky_status_.clear();
@@ -1304,6 +1344,9 @@ void TaggerSession::updateDraftState(const int patch_count, const bool can_undo,
 
 void TaggerSession::updateApplySummary() {
     QStringList parts;
+    if (convert_on_apply_ && convertAvailable()) {
+        parts << QStringLiteral("convert");
+    }
     if (save_tags_ && draft_count_ > 0) {
         parts << QStringLiteral("tags");
     }
@@ -1351,8 +1394,9 @@ bool TaggerSession::canScanReplayGain() const { return canSuggest() && !replayga
 bool TaggerSession::canApply() const {
     const auto has_metadata_effect = save_tags_ && draft_count_ > 0;
     const auto has_path_effect = rename_files_ || move_files_;
+    const auto converts = convert_on_apply_ && convertAvailable();
     return grid_model_ != nullptr && !provisional_ && !replaygain_running_ &&
-           (has_metadata_effect || has_path_effect || replaygain_on_apply_ ||
+           (has_metadata_effect || has_path_effect || replaygain_on_apply_ || converts ||
             (artwork_ != nullptr && artwork_->hasPendingChanges())) &&
            !transformation_catalog_loading_ && !write_plan_running_ && !apply_running_ &&
            !artwork_operation_running_;
@@ -2794,6 +2838,10 @@ void TaggerSession::rememberActionChoices() const {
     settings.setValue(QLatin1String(remembered_move_key), wants_move_);
     settings.setValue(QLatin1String(remembered_replaygain_key), replaygain_on_apply_);
     settings.setValue(QLatin1String(remembered_skip_existing_gain_key), skip_existing_gain_);
+    settings.setValue(QLatin1String(remembered_convert_key), convert_on_apply_);
+    if (!encoder_preset_id_.isEmpty()) {
+        settings.setValue(QLatin1String(remembered_convert_preset_key), encoder_preset_id_);
+    }
     if (editing_output_layout_id_) {
         settings.setValue(QLatin1String(remembered_layout_key),
                           QString::fromStdString(editing_output_layout_id_->to_string()));
@@ -2836,6 +2884,12 @@ void TaggerSession::startWritePlan() {
     if (provisional_) {
         setStatus(QStringLiteral("Save waits for the tags to be read"));
         emit changed();
+        return;
+    }
+    // ADR-0362: converted first; the rest is done to what was made, once it
+    // is read (finishSelection calls this again).
+    if (convert_on_apply_ && convertAvailable() && !apply_running_ && !write_plan_running_) {
+        startConversion();
         return;
     }
     // ReplayGain first, into the draft; then this again, writing it all.
@@ -3285,6 +3339,16 @@ void TaggerSession::updateApplyProgress() {
     }
     std::size_t completed = 0U;
     std::size_t total = 0U;
+    if (converting_) {
+        progress_maximum_ = static_cast<int>(convert_total_->load());
+        progress_value_ = static_cast<int>(convert_completed_->load());
+        setStatus(QStringLiteral("Converting · %1 of %2 files%3")
+                      .arg(progress_value_)
+                      .arg(progress_maximum_)
+                      .arg(apply_stop_requested_ ? QStringLiteral(" · stopping…") : QString{}));
+        emit changed();
+        return;
+    }
     if (applying_file_paths_ && file_apply_progress_state_) {
         std::scoped_lock lock{file_apply_progress_state_->mutex};
         completed = file_apply_progress_state_->completed_sources;

@@ -110,7 +110,8 @@ class StagedMetadataPatchSet final {
 // file; fields by name, `onto` gaining any a draft names that it lacks. A
 // value edit is the same edit whatever the old value was. A draft that is no
 // change against the real tags, or removes a field the file does not have,
-// is dropped and counted.
+// is dropped and counted. The rows in `moved` may name another file: one
+// made from the file they named (ADR-0362, a conversion beside it).
 struct CarriedMetadataPatches {
     StagedMetadataPatchSet patches;
     std::size_t carried{0U};
@@ -118,6 +119,6 @@ struct CarriedMetadataPatches {
 };
 [[nodiscard]] core::Result<CarriedMetadataPatches>
 carry_staged_patches(const StagedMetadataSelection& from, const StagedMetadataPatchSet& patches,
-                     StagedMetadataSelection& onto);
+                     StagedMetadataSelection& onto, std::span<const std::size_t> moved = {});
 
 } // namespace trackknife::metadata

@@ -370,6 +370,19 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
                         static_cast<void>(work->release_undo_copies(requests));
                     }));
                 },
+            // ADR-0362: converted where the files are, with Melody's preset.
+            .convert = [work](std::vector<std::string> paths, convert::EncoderPreset preset,
+                              std::function<void(std::size_t, std::size_t)> report,
+                              const core::CancellationToken& cancellation)
+                -> core::Result<engine::ConvertedFiles> {
+                if (!work) {
+                    return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
+                                                       .message = "No engine to convert the files",
+                                                       .context = {}});
+                }
+                return work->convert_beside(paths, preset, report, cancellation);
+            },
+            .load_encoder_presets = convertPresets().load,
         },
         .artwork_applier = engineArtworkPlanApplierFactory(work, true),
         .artwork_observer =

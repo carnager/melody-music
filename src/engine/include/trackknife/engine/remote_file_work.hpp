@@ -4,6 +4,7 @@
 
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
+#include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/engine/metadata_services.hpp"
 #include "trackknife/engine/replaygain_round.hpp"
 #include "trackknife/lists/m3u8.hpp"
@@ -20,6 +21,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -137,6 +139,13 @@ class RemoteFileWork final {
     [[nodiscard]] core::Result<void>
     release_undo_copies(std::span<const operations::UndoRequest> requests);
 
+    // ADR-0362: these files converted by the engine with `preset`, each
+    // beside the file it is made from (convert.apply {beside}); `report`
+    // hears how many of how many are done.
+    using ConvertReport = std::function<void(std::size_t completed, std::size_t total)>;
+    [[nodiscard]] core::Result<ConvertedFiles>
+    convert_beside(const std::vector<std::string>& raw_paths, const convert::EncoderPreset& preset,
+                   const ConvertReport& report, const core::CancellationToken& cancellation);
     // Stage 6: a library file as it is, fetched into `to` on this computer
     // (streams.ticket, then the stream port) -- what the converter reads
     // when it cannot reach the engine's files itself.

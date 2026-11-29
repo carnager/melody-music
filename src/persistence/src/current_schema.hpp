@@ -4,33 +4,23 @@
 
 namespace trackknife::persistence::detail {
 
-// The whole state schema, version 58, as one script (ADR-0354). A database
+// The whole state schema, version 59, as one script (ADR-0354). A database
 // is created from it; one at the version before is upgraded by the step
-// below, and one older than that is not opened. 58 dropped the lists,
-// profiles, view presets and metadata cache the window kept before its tabs
-// were its own (ADR-0259, ADR-0286), and the lists retired by 56.
-inline constexpr unsigned current_schema_version = 58U;
+// below, and one older than that is not opened. 59 gave encoder presets
+// their sample rate and bit depth (ADR-0362).
+inline constexpr unsigned current_schema_version = 59U;
 
 // The one step from the version before (ADR-0354, amendment of 2026-11-18).
 // A schema change edits the script above and replaces this step with its
 // own; tests/fixtures/state-schema-previous.sql is the schema it starts from.
-inline constexpr unsigned previous_schema_version = 57U;
+inline constexpr unsigned previous_schema_version = 58U;
 
 inline constexpr const char* upgrade_from_previous_sql = R"sql(
-DROP TABLE list_item_fields;
-DROP TABLE list_items;
-DROP TABLE list_documents;
-DROP TABLE connection_profiles;
-DROP TABLE track_view_presets;
-DROP TABLE local_metadata_cache_fields;
-DROP TABLE local_metadata_cache;
-DROP TABLE local_metadata_refreshes;
-DROP TABLE retired_engine_list_items;
-DROP TABLE retired_engine_lists;
-ALTER TABLE local_source_relocations DROP COLUMN affected_occurrences;
-ALTER TABLE local_source_relocations DROP COLUMN cache_rekeyed;
-ALTER TABLE local_source_relocations DROP COLUMN metadata_refreshed;
-UPDATE schema_version SET version = 58;
+ALTER TABLE encoder_presets ADD COLUMN target_sample_rate INTEGER;
+ALTER TABLE encoder_presets ADD COLUMN sample_rate_cap INTEGER;
+ALTER TABLE encoder_presets ADD COLUMN target_bit_depth INTEGER;
+ALTER TABLE encoder_presets ADD COLUMN keep_source_bit_depth INTEGER NOT NULL DEFAULT 0 CHECK(keep_source_bit_depth IN (0, 1));
+UPDATE schema_version SET version = 59;
 )sql";
 
 inline constexpr const char* current_schema_sql = R"sql(
@@ -47,7 +37,7 @@ CREATE TABLE file_publication_journal_occurrences (journal_id TEXT NOT NULL REFE
 CREATE TABLE file_publication_journal_directories (journal_id TEXT NOT NULL REFERENCES file_publication_journal(id) ON DELETE CASCADE, position INTEGER NOT NULL, raw_path BLOB NOT NULL, PRIMARY KEY(journal_id, position));
 CREATE TABLE local_source_relocations (sequence INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL UNIQUE, source_reference BLOB NOT NULL, target_reference BLOB NOT NULL, previous_device BLOB NOT NULL, previous_inode BLOB NOT NULL, previous_size BLOB NOT NULL, previous_mtime_seconds BLOB NOT NULL, previous_mtime_nanoseconds BLOB NOT NULL, published_device BLOB NOT NULL, published_inode BLOB NOT NULL, published_size BLOB NOT NULL, published_mtime_seconds BLOB NOT NULL, published_mtime_nanoseconds BLOB NOT NULL, CHECK(source_reference != target_reference));
 CREATE TABLE musicbrainz_response_cache (url BLOB PRIMARY KEY NOT NULL, body BLOB NOT NULL, fetched_at_unix_seconds INTEGER NOT NULL CHECK(fetched_at_unix_seconds >= 0));
-CREATE TABLE encoder_presets (id TEXT PRIMARY KEY NOT NULL, preset_id BLOB NOT NULL, preset_version INTEGER NOT NULL CHECK(preset_version >= 1), display_name BLOB NOT NULL UNIQUE, codec_name BLOB NOT NULL, container_name BLOB NOT NULL, file_extension BLOB NOT NULL, lossless INTEGER NOT NULL CHECK(lossless IN (0, 1)), bit_rate INTEGER, vbr_quality INTEGER, sample_format_hint BLOB NOT NULL);
+CREATE TABLE encoder_presets (id TEXT PRIMARY KEY NOT NULL, preset_id BLOB NOT NULL, preset_version INTEGER NOT NULL CHECK(preset_version >= 1), display_name BLOB NOT NULL UNIQUE, codec_name BLOB NOT NULL, container_name BLOB NOT NULL, file_extension BLOB NOT NULL, lossless INTEGER NOT NULL CHECK(lossless IN (0, 1)), bit_rate INTEGER, vbr_quality INTEGER, sample_format_hint BLOB NOT NULL, target_sample_rate INTEGER, sample_rate_cap INTEGER, target_bit_depth INTEGER, keep_source_bit_depth INTEGER NOT NULL DEFAULT 0 CHECK(keep_source_bit_depth IN (0, 1)));
 CREATE TABLE local_library_roots (raw_path BLOB PRIMARY KEY NOT NULL, available INTEGER NOT NULL DEFAULT 0 CHECK(available IN (0,1)), error TEXT NOT NULL DEFAULT '', scan_token TEXT NOT NULL DEFAULT '');
 CREATE TABLE local_library_tracks (raw_path BLOB PRIMARY KEY NOT NULL, root BLOB NOT NULL REFERENCES local_library_roots(raw_path) ON DELETE CASCADE, revision TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, album_key TEXT NOT NULL, release_id TEXT NOT NULL, date TEXT NOT NULL, disc INTEGER NOT NULL, track INTEGER NOT NULL, search_track TEXT NOT NULL, search_album TEXT NOT NULL, available INTEGER NOT NULL CHECK(available IN (0,1)), seen TEXT NOT NULL, codec_name TEXT NOT NULL DEFAULT '', sample_rate INTEGER NOT NULL DEFAULT 0, bits INTEGER NOT NULL DEFAULT 0, channels INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT -1, field_index_complete INTEGER NOT NULL DEFAULT 0 CHECK(field_index_complete IN (0,1)), rating_hash TEXT NOT NULL DEFAULT '', album_rating_hash TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE local_library_fields (raw_path BLOB NOT NULL REFERENCES local_library_tracks(raw_path) ON DELETE CASCADE, canonical_name TEXT NOT NULL, position INTEGER NOT NULL, value BLOB NOT NULL, value_lower BLOB NOT NULL, PRIMARY KEY (raw_path, canonical_name, position));
@@ -221,7 +211,7 @@ CREATE UNIQUE INDEX engine_lists_draft ON engine_lists(draft_of) WHERE draft_of 
 CREATE INDEX file_publication_backups_state_time
     ON file_publication_backups(state, completed_at_unix_seconds DESC);
 CREATE INDEX local_library_album_date ON local_library_tracks(album_key, date);
-UPDATE schema_version SET version = 58;
+UPDATE schema_version SET version = 59;
 )sql";
 
 } // namespace trackknife::persistence::detail

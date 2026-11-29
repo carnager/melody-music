@@ -738,6 +738,22 @@ validate_saved_encoder_preset(const SavedEncoderPreset& saved_preset) {
     if (preset.sample_format_hint.size() > 32U) {
         return invalid("Encoder preset sample-format hints must be at most 32 bytes");
     }
+    // ADR-0362: the converter's own bounds and exclusions (ADR-0109/0110/0134).
+    if (preset.target_sample_rate && preset.sample_rate_cap) {
+        return invalid("Encoder presets choose a sample rate or a cap, never both");
+    }
+    for (const auto rate : {preset.target_sample_rate, preset.sample_rate_cap}) {
+        if (rate && (*rate < 8'000 || *rate > 768'000)) {
+            return invalid("Encoder preset sample rates must be 8-768 kHz");
+        }
+    }
+    if (preset.target_bit_depth && preset.keep_source_bit_depth) {
+        return invalid("Encoder presets choose a bit depth or keep the source's, never both");
+    }
+    if (preset.target_bit_depth && *preset.target_bit_depth != 16 &&
+        *preset.target_bit_depth != 24) {
+        return invalid("Encoder preset bit depths are 16 or 24");
+    }
     return {};
 }
 
@@ -1958,7 +1974,9 @@ core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_prese
     auto statement =
         prepare(database, "SELECT id, preset_id, preset_version, display_name, codec_name, "
                           "container_name, file_extension, lossless, bit_rate, vbr_quality, "
-                          "sample_format_hint FROM encoder_presets ORDER BY display_name, id");
+                          "sample_format_hint, target_sample_rate, sample_rate_cap, "
+                          "target_bit_depth, keep_source_bit_depth FROM encoder_presets "
+                          "ORDER BY display_name, id");
     if (!statement) {
         return std::unexpected(std::move(statement.error()));
     }
@@ -1969,9 +1987,24 @@ core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_prese
         auto id = core::StableId::parse(id_text);
         const auto preset_version = sqlite3_column_int64(statement->get(), 2);
         const auto lossless = sqlite3_column_int64(statement->get(), 7);
+        const auto optional_column =
+            [&statement](const int column) -> std::optional<sqlite3_int64> {
+            return sqlite3_column_type(statement->get(), column) == SQLITE_NULL
+                       ? std::nullopt
+                       : std::optional{sqlite3_column_int64(statement->get(), column)};
+        };
+        const auto rate = optional_column(11);
+        const auto cap = optional_column(12);
+        const auto depth = optional_column(13);
+        const auto keep_depth = sqlite3_column_int64(statement->get(), 14);
+        const auto in_range = [](const std::optional<sqlite3_int64> value,
+                                 const sqlite3_int64 most) {
+            return !value || (*value >= 0 && *value <= most);
+        };
         if (!id || id->is_nil() || preset_version < 1 ||
             preset_version > std::numeric_limits<int>::max() || (lossless != 0 && lossless != 1) ||
-            presets.size() >= maximum_encoder_presets) {
+            !in_range(rate, 768'000) || !in_range(cap, 768'000) || !in_range(depth, 32) ||
+            (keep_depth != 0 && keep_depth != 1) || presets.size() >= maximum_encoder_presets) {
             return std::unexpected(core::Error{
                 .code = core::ErrorCode::database,
                 .message = "Invalid persisted encoder preset",
@@ -1998,6 +2031,13 @@ core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_prese
                                        : std::optional{static_cast<int>(
                                              sqlite3_column_int64(statement->get(), 9))},
                     .sample_format_hint = column_blob(statement->get(), 10),
+                    .carries_artwork = true,
+                    .target_sample_rate =
+                        rate ? std::optional{static_cast<int>(*rate)} : std::nullopt,
+                    .sample_rate_cap = cap ? std::optional{static_cast<int>(*cap)} : std::nullopt,
+                    .target_bit_depth =
+                        depth ? std::optional{static_cast<int>(*depth)} : std::nullopt,
+                    .keep_source_bit_depth = keep_depth == 1,
                 },
         };
         if (auto valid = validate_saved_encoder_preset(preset); !valid) {
@@ -2073,14 +2113,21 @@ core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPrese
     auto statement = prepare(
         database,
         "INSERT INTO encoder_presets(id, preset_id, preset_version, display_name, codec_name, "
-        "container_name, file_extension, lossless, bit_rate, vbr_quality, sample_format_hint) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?) "
+        "container_name, file_extension, lossless, bit_rate, vbr_quality, sample_format_hint, "
+        "target_sample_rate, sample_rate_cap, target_bit_depth, keep_source_bit_depth) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(id) DO UPDATE SET preset_id=excluded.preset_id, "
         "preset_version=excluded.preset_version, display_name=excluded.display_name, "
         "codec_name=excluded.codec_name, container_name=excluded.container_name, "
         "file_extension=excluded.file_extension, lossless=excluded.lossless, "
         "bit_rate=excluded.bit_rate, vbr_quality=excluded.vbr_quality, "
-        "sample_format_hint=excluded.sample_format_hint");
+        "sample_format_hint=excluded.sample_format_hint, "
+        "target_sample_rate=excluded.target_sample_rate, "
+        "sample_rate_cap=excluded.sample_rate_cap, target_bit_depth=excluded.target_bit_depth, "
+        "keep_source_bit_depth=excluded.keep_source_bit_depth");
+    const auto widened = [](const std::optional<int> value) -> std::optional<std::int64_t> {
+        return value ? std::optional{static_cast<std::int64_t>(*value)} : std::nullopt;
+    };
     const auto bind_optional_int = [](sqlite3_stmt* target, const int column,
                                       const std::optional<std::int64_t> value) {
         return value ? sqlite3_bind_int64(target, column, *value) == SQLITE_OK
@@ -2099,7 +2146,12 @@ core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPrese
                            preset.vbr_quality
                                ? std::optional{static_cast<std::int64_t>(*preset.vbr_quality)}
                                : std::nullopt) ||
-        !bind_blob(statement->get(), 11, preset.sample_format_hint)) {
+        !bind_blob(statement->get(), 11, preset.sample_format_hint) ||
+        !bind_optional_int(statement->get(), 12, widened(preset.target_sample_rate)) ||
+        !bind_optional_int(statement->get(), 13, widened(preset.sample_rate_cap)) ||
+        !bind_optional_int(statement->get(), 14, widened(preset.target_bit_depth)) ||
+        sqlite3_bind_int64(statement->get(), 15, preset.keep_source_bit_depth ? 1 : 0) !=
+            SQLITE_OK) {
         auto error = statement ? database_error(database, "Could not bind encoder preset")
                                : std::move(statement.error());
         rollback();

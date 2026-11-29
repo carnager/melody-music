@@ -2,6 +2,7 @@
 
 #include "trackknife/convert/preset.hpp"
 #include "trackknife/convert/scan.hpp"
+#include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/engine/job_methods.hpp"
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/metadata/local_reader.hpp"
@@ -13,6 +14,7 @@
 #include <cctype>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <thread>
 
 namespace trackknife::engine {
@@ -38,9 +40,39 @@ using protocol::Json;
     return std::ranges::contains(extensions, extension);
 }
 
+// ADR-0362: where a file converted beside it goes -- its own name with the
+// preset's extension, or, that being the file itself or taken, the preset's
+// name added: "01 Song (FLAC 16-44).flac". Nothing when that is taken too;
+// what is there is never replaced, nor one this job makes (`planned`).
+[[nodiscard]] std::optional<std::string> beside_target(const std::filesystem::path& source,
+                                                       const convert::EncoderPreset& preset,
+                                                       std::set<std::string>& planned) {
+    const auto folder = source.parent_path();
+    const auto stem = source.stem().native();
+    const auto extension = "." + preset.file_extension;
+    std::error_code looked;
+    const auto free = [&](const std::filesystem::path& candidate) {
+        return candidate != source && !planned.contains(candidate.native()) &&
+               !std::filesystem::exists(candidate, looked) && !looked;
+    };
+    auto named = stem;
+    named.append(" (").append(preset.display_name).append(")").append(extension);
+    std::ranges::replace(named, '/', '-');
+    for (const auto& candidate : {folder / (stem + extension), folder / named}) {
+        if (free(candidate)) {
+            planned.insert(candidate.native());
+            return candidate.native();
+        }
+    }
+    return std::nullopt;
+}
+
 struct ConvertRequest {
     std::vector<std::string> paths;
     std::string to;
+    // ADR-0362: each file converted into its own folder, beside the file it
+    // is made from, which is left as it is -- the tagger's Convert step.
+    bool beside{false};
     // ADR-0339: the naming layout itself, as the asker holds it -- an engine
     // keeps none; none keeps the files' places below the music folder.
     std::optional<operations::OutputLayoutProfile> layout;
@@ -65,13 +97,20 @@ struct ConvertRequest {
         }
         request.paths.push_back(std::move(*raw));
     }
-    auto to = protocol::decode_raw_path(params.value("to", std::string{}));
-    if (!to || !std::filesystem::path{*to}.is_absolute()) {
-        return std::unexpected(bad_params("to is an absolute folder, an encoded path", "to"));
+    request.beside = params.value("beside", false);
+    if (request.beside && (params.contains("to") || params.contains("layout"))) {
+        return std::unexpected(
+            bad_params("beside converts into each file's folder; no to or layout", "beside"));
     }
-    request.to = std::filesystem::path{*to}.lexically_normal().native();
-    while (request.to.size() > 1U && request.to.ends_with('/')) {
-        request.to.pop_back();
+    if (!request.beside) {
+        auto to = protocol::decode_raw_path(params.value("to", std::string{}));
+        if (!to || !std::filesystem::path{*to}.is_absolute()) {
+            return std::unexpected(bad_params("to is an absolute folder, an encoded path", "to"));
+        }
+        request.to = std::filesystem::path{*to}.lexically_normal().native();
+        while (request.to.size() > 1U && request.to.ends_with('/')) {
+            request.to.pop_back();
+        }
     }
     if (const auto layout = params.find("layout"); layout != params.end() && !layout->is_null()) {
         if (!layout->is_object() || !layout->contains("basename") ||
@@ -89,8 +128,20 @@ struct ConvertRequest {
         }
         request.layout = std::move(profile);
     }
-    const auto preset =
-        convert::find_encoder_preset(params.value("preset", std::string{"opus-192"}));
+    // ADR-0362: the preset itself, as the asker holds it, or a built-in's id.
+    std::optional<convert::EncoderPreset> preset;
+    if (const auto encoder = params.find("encoder"); encoder != params.end()) {
+        if (params.contains("preset")) {
+            return std::unexpected(bad_params("an encoder or a preset, not both", "encoder"));
+        }
+        auto decoded = decode_encoder_preset(*encoder);
+        if (!decoded) {
+            return std::unexpected(std::move(decoded.error()));
+        }
+        preset = std::move(*decoded);
+    } else {
+        preset = convert::find_encoder_preset(params.value("preset", std::string{"opus-192"}));
+    }
     if (!preset) {
         return std::unexpected(bad_params("there is no such preset (convert.presets)", "preset"));
     }
@@ -143,7 +194,7 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
         }
         auto layout = request->layout;
         std::vector<std::string> roots;
-        if (!layout) {
+        if (!layout && !request->beside) {
             if (auto known = catalogue.roots()) {
                 for (const auto& root : *known) {
                     roots.push_back(
@@ -189,6 +240,8 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
             // them: a plan for each music folder when mirroring.
             std::map<std::string, std::vector<operations::OutputPathPlanningItem>> groups;
             std::vector<metadata::MetadataDocument> documents;
+            std::vector<convert::ConversionScanItem> work;
+            std::set<std::string> beside_targets;
             for (const auto& path : sources) {
                 if (token.is_cancellation_requested()) {
                     return Json{{"error", Json{{"message", "stopped"}}}};
@@ -197,6 +250,23 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
                 if (!read) {
                     problems.push_back(protocol::displayable_text(path) + ": " +
                                        read.error().message);
+                    continue;
+                }
+                if (request.beside) {
+                    auto target = beside_target(path, request.preset, beside_targets);
+                    if (!target) {
+                        problems.push_back(protocol::displayable_text(path) +
+                                           ": its conversion's name is taken beside it");
+                        continue;
+                    }
+                    work.push_back(
+                        convert::ConversionScanItem{.item_index = documents.size(),
+                                                    .source_raw_path = path,
+                                                    .selection = {},
+                                                    .range = std::nullopt,
+                                                    .destination_raw_path = std::move(*target),
+                                                    .metadata = read->document});
+                    documents.push_back(std::move(read->document));
                     continue;
                 }
                 const auto group = layout ? std::string{} : root_of(path);
@@ -212,7 +282,6 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
                                                        .final_metadata = read->document});
                 documents.push_back(std::move(read->document));
             }
-            std::vector<convert::ConversionScanItem> work;
             std::size_t passed = 0;
             for (auto& [group, items] : groups) {
                 auto used = layout.value_or(
@@ -281,10 +350,11 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
                 {.preset = request.preset,
                  .maximum_parallelism =
                      std::max<std::size_t>(1U, hardware == 0U ? 2U : hardware / 2U),
-                 .target_sample_rate = std::nullopt,
-                 .sample_rate_cap = std::nullopt,
-                 .target_bit_depth = std::nullopt,
-                 .keep_source_bit_depth = false,
+                 // ADR-0362: what the preset does to the signal.
+                 .target_sample_rate = request.preset.target_sample_rate,
+                 .sample_rate_cap = request.preset.sample_rate_cap,
+                 .target_bit_depth = request.preset.target_bit_depth,
+                 .keep_source_bit_depth = request.preset.keep_source_bit_depth,
                  .channel_policy = convert::ConversionChannelPolicy::keep,
                  .gain_mode = request.gain,
                  .gain_preamp_db = 0.0F,

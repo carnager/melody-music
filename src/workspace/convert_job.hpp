@@ -97,6 +97,10 @@ class ConvertJob final : public QObject {
         bool quality_mode{false};
         int bitrate_kbps{192};
         int quality{4};
+        // ADR-0362: the rate and depth the preset sets, as resampleChoices()
+        // and bitDepthChoices() count them.
+        int resample{0};
+        int bit_depth{0};
     };
 
     ConvertJob(std::vector<ConvertDialogItem> items, ConvertProfilesLoader profiles = {},
@@ -111,6 +115,11 @@ class ConvertJob final : public QObject {
     [[nodiscard]] static QStringList editorFormats();
     [[nodiscard]] static bool editorFormatLossless(int format);
     [[nodiscard]] static int maximumParallelism();
+    // ADR-0362: a preset's rate and depth as the choices count them, and
+    // the choices into a preset.
+    [[nodiscard]] static int resampleOf(const convert::EncoderPreset& preset);
+    [[nodiscard]] static int bitDepthOf(const convert::EncoderPreset& preset);
+    static void setSignal(convert::EncoderPreset& preset, int resample, int bit_depth);
 
     // What is shown.
     [[nodiscard]] const std::vector<Preset>& presets() const { return presets_; }

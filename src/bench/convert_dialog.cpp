@@ -85,6 +85,18 @@ class EncoderPresetEditor final : public QDialog {
         quality_->setRange(-2, 12);
         form->addRow(QStringLiteral("Quality:"), quality_);
 
+        // ADR-0362: what the preset does to the signal, as the window's own
+        // choices -- FLAC 16/44 is FLAC, downsampled to 44.1 kHz, at 16 bits.
+        resample_ = new QComboBox(this);
+        resample_->setObjectName(QStringLiteral("bench-preset-editor-resample"));
+        fill(resample_, ConvertJob::resampleChoices());
+        form->addRow(QStringLiteral("Sample rate:"), resample_);
+        bit_depth_ = new QComboBox(this);
+        bit_depth_->setObjectName(QStringLiteral("bench-preset-editor-bit-depth"));
+        fill(bit_depth_, ConvertJob::bitDepthChoices());
+        bit_depth_->setItemText(0, QStringLiteral("Encoder default"));
+        form->addRow(QStringLiteral("Bit depth:"), bit_depth_);
+
         auto* buttons =
             new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
         buttons->setObjectName(QStringLiteral("bench-preset-editor-buttons"));
@@ -109,6 +121,8 @@ class EncoderPresetEditor final : public QDialog {
         rate_mode_->setCurrentIndex(base.quality_mode ? 1 : 0);
         bitrate_->setValue(base.bitrate_kbps);
         quality_->setValue(base.quality);
+        choose(resample_, base.resample);
+        choose(bit_depth_, base.bit_depth);
         refresh_controls();
     }
 
@@ -117,7 +131,9 @@ class EncoderPresetEditor final : public QDialog {
                                        .format = format_->currentIndex(),
                                        .quality_mode = rate_mode_->currentIndex() == 1,
                                        .bitrate_kbps = bitrate_->value(),
-                                       .quality = quality_->value()};
+                                       .quality = quality_->value(),
+                                       .resample = resample_->currentData().toInt(),
+                                       .bit_depth = bit_depth_->currentData().toInt()};
     }
 
   private:
@@ -126,6 +142,8 @@ class EncoderPresetEditor final : public QDialog {
     QComboBox* rate_mode_{nullptr};
     QSpinBox* bitrate_{nullptr};
     QSpinBox* quality_{nullptr};
+    QComboBox* resample_{nullptr};
+    QComboBox* bit_depth_{nullptr};
     QPushButton* save_button_{nullptr};
 };
 
