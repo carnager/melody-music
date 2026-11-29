@@ -138,6 +138,14 @@ async def test_commands_reach_the_engine(hass: HomeAssistant, engine: FakeEngine
     assert state.attributes[ATTR_MEDIA_REPEAT] == "one"
     assert state.attributes[ATTR_INPUT_SOURCE] == "bedside"
 
+    # ADR-0361: a hidden output is not offered, but is chosen by the name the
+    # user gave it, its own, or its id -- and shown once it plays.
+    assert "Living room TV" not in state.attributes[ATTR_INPUT_SOURCE_LIST]
+    for source in ("Living room TV", "[TV] Samsung 7", "upnp:tv"):
+        await service(SERVICE_SELECT_SOURCE, **{ATTR_INPUT_SOURCE: "bedside"})
+        await service(SERVICE_SELECT_SOURCE, **{ATTR_INPUT_SOURCE: source})
+        assert hass.states.get(PLAYER).attributes[ATTR_INPUT_SOURCE] == "Living room TV"
+
 
 async def test_an_engine_that_goes_away_comes_back(hass: HomeAssistant, engine: FakeEngine) -> None:
     """Unavailable while it is away; as it is once it is back."""

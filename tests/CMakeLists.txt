@@ -602,6 +602,18 @@ add_test(
 )
 set_tests_properties(output-agent PROPERTIES TIMEOUT 90)
 
+# ADR-0361: outputs named as the user names them, and hidden from clients.
+add_executable(trackknife_output_names_tests output_names_test.cpp)
+target_link_libraries(
+    trackknife_output_names_tests
+    PRIVATE Trackknife::Engine Trackknife::Protocol Trackknife::Core trackknife_project_options
+            trackknife_project_warnings
+)
+add_test(
+    NAME output-names
+    COMMAND trackknife_output_names_tests
+)
+
 # ADR-0274: a speaker that drops plays on, and is taken as it is on return.
 add_executable(trackknife_speaker_plays_through_tests speaker_plays_through_test.cpp)
 target_link_libraries(
@@ -671,6 +683,7 @@ add_test(
     NAME melody-cli
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/cli_test.sh"
             "$<TARGET_FILE:trackknife_engine_daemon>" "$<TARGET_FILE:melody_cli>"
+            "$<TARGET_FILE:melody_agent>"
 )
 set_tests_properties(melody-cli PROPERTIES TIMEOUT 90)
 
@@ -1056,6 +1069,16 @@ if(MELODY_BUILD_UI)
     add_dependencies(trackknife_m3u8_tests trackknife_engine_daemon)
     add_test(NAME m3u8 COMMAND trackknife_m3u8_tests)
     # ADR-0220: the library panel routed through an engine by a setting.
+    # ADR-0361: Settings' outputs moved, dragged and given icons, on an engine.
+    qt_add_executable(trackknife_output_names_widget_tests output_names_widget_test.cpp)
+    target_link_libraries(
+        trackknife_output_names_widget_tests
+        PRIVATE Trackknife::BenchUi Trackknife::Engine Trackknife::Protocol Qt6::Test
+                trackknife_project_options trackknife_project_warnings
+    )
+    add_test(NAME output-names-widget COMMAND trackknife_output_names_widget_tests)
+    set_tests_properties(output-names-widget PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     qt_add_executable(trackknife_library_panel_engine_tests library_panel_engine_test.cpp)
     target_link_libraries(
         trackknife_library_panel_engine_tests

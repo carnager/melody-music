@@ -9,9 +9,11 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 
 #include <chrono>
+#include <functional>
 #include <iostream>
 #include <utility>
 
@@ -118,7 +120,193 @@ Outputs::Outputs(Player& player, output::AgentPaths paths, Workspace* workspace,
             }
         }
     }
+    // ADR-0361: names given and outputs hidden.
+    if (workspace_ != nullptr) {
+        if (auto stored = workspace_->load_engine_state(custom_key); stored && *stored) {
+            const auto parsed = Json::parse(**stored, nullptr, false);
+            if (parsed.is_object()) {
+                for (const auto& [id, kept] : parsed.items()) {
+                    if (!kept.is_object()) {
+                        continue;
+                    }
+                    Custom custom{.name = kept.value("name", std::string{}),
+                                  .hidden = kept.value("hidden", false),
+                                  .icon = kept.value("icon", std::string{})};
+                    if (!custom.name.empty() || custom.hidden || !custom.icon.empty()) {
+                        custom_[id] = std::move(custom);
+                    }
+                }
+            }
+        }
+        if (auto stored = workspace_->load_engine_state(order_key); stored && *stored) {
+            const auto parsed = Json::parse(**stored, nullptr, false);
+            if (parsed.is_array()) {
+                for (const auto& id : parsed) {
+                    if (id.is_string()) {
+                        order_.push_back(id.get<std::string>());
+                    }
+                }
+            }
+        }
+    }
     player_->on_output_settings([this] { remember(); });
+}
+
+std::vector<Outputs::Listed> Outputs::shown(std::vector<Listed> listed,
+                                            const std::map<std::string, Custom>& custom,
+                                            const std::vector<std::string>& order, const bool all) {
+    // The user's order first; those not in it after, as they were.
+    const auto place = [&order](const Listed& output) {
+        const auto found = std::ranges::find(order, output.id);
+        return static_cast<std::size_t>(found - order.begin());
+    };
+    std::ranges::stable_sort(listed, std::less{}, place);
+    std::vector<Listed> visible;
+    for (auto& output : listed) {
+        output.reported_name = output.name;
+        if (const auto found = custom.find(output.id); found != custom.end()) {
+            if (!found->second.name.empty()) {
+                output.name = found->second.name;
+            }
+            output.hidden = found->second.hidden;
+            output.icon = found->second.icon;
+        }
+        if (all || !output.hidden || output.selected) {
+            visible.push_back(std::move(output));
+        }
+    }
+    return visible;
+}
+
+core::Result<void> Outputs::configure(const std::string& id, Change change) {
+    auto& name = change.name;
+    if (change.icon && !change.icon->empty() &&
+        std::ranges::find(icons, std::string_view{*change.icon}) == icons.end()) {
+        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                           .message = "no such output icon",
+                                           .context = {{.key = "icon", .value = *change.icon}}});
+    }
+    if (name) {
+        // Spaces around it are not part of it; inside, any text.
+        const auto first = name->find_first_not_of(" \t\r\n");
+        const auto last = name->find_last_not_of(" \t\r\n");
+        *name = first == std::string::npos ? std::string{} : name->substr(first, last - first + 1);
+        if (name->size() > longest_name) {
+            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                               .message = "an output's name is at most 100 bytes",
+                                               .context = {{.key = "param", .value = "name"}}});
+        }
+    }
+    const auto listed = list();
+    const auto own = std::ranges::find(listed, id, &Listed::id);
+    {
+        const std::lock_guard guard{mutex_};
+        if (own == listed.end() && !custom_.contains(id)) {
+            return std::unexpected(not_found(id));
+        }
+        // Its own name typed back is no name of the user's.
+        if (name && own != listed.end() && *name == own->name) {
+            name->clear();
+        }
+        if (name && !name->empty()) {
+            // A name is one output's: a client choosing by name -- melody-cli,
+            // Home Assistant -- finds the one meant. Another's own name counts,
+            // so what was written against it still finds that output.
+            const auto holder = [&]() -> std::string {
+                for (const auto& output : listed) {
+                    if (output.id != id && output.name == *name) {
+                        return output.id;
+                    }
+                }
+                for (const auto& [other, kept] : custom_) {
+                    if (other != id && kept.name == *name) {
+                        return other;
+                    }
+                }
+                return {};
+            }();
+            if (!holder.empty()) {
+                return std::unexpected(
+                    core::Error{.code = core::ErrorCode::conflict,
+                                .message = "another output is called that",
+                                .context = {{.key = "name", .value = *name},
+                                            {.key = "output", .value = holder}}});
+            }
+        }
+        auto& custom = custom_[id];
+        if (name) {
+            custom.name = std::move(*name);
+        }
+        if (change.hidden) {
+            custom.hidden = *change.hidden;
+        }
+        if (change.icon) {
+            custom.icon = std::move(*change.icon);
+        }
+        if (custom.name.empty() && !custom.hidden && custom.icon.empty()) {
+            custom_.erase(id);
+        }
+    }
+    keep_custom();
+    announce();
+    return {};
+}
+
+core::Result<void> Outputs::arrange(std::vector<std::string> ids) {
+    std::vector<std::string> order;
+    for (auto& id : ids) {
+        if (std::ranges::find(order, id) == order.end()) {
+            order.push_back(std::move(id));
+        }
+    }
+    {
+        const std::lock_guard guard{mutex_};
+        // Outputs not named keep their place after those that are, among
+        // them any not found since: a renderer off now stays where it was.
+        for (const auto& id : order_) {
+            if (std::ranges::find(order, id) == order.end()) {
+                order.push_back(id);
+            }
+        }
+        order_ = std::move(order);
+    }
+    keep_order();
+    announce();
+    return {};
+}
+
+void Outputs::keep_order() {
+    Json stored;
+    {
+        const std::lock_guard guard{mutex_};
+        stored = order_;
+    }
+    if (workspace_ != nullptr) {
+        static_cast<void>(workspace_->save_engine_state(order_key, stored.dump(), now_ms()));
+    }
+}
+
+void Outputs::keep_custom() {
+    auto stored = Json::object();
+    {
+        const std::lock_guard guard{mutex_};
+        for (const auto& [id, custom] : custom_) {
+            auto entry = Json::object();
+            if (!custom.name.empty()) {
+                entry["name"] = custom.name;
+            }
+            if (custom.hidden) {
+                entry["hidden"] = true;
+            }
+            if (!custom.icon.empty()) {
+                entry["icon"] = custom.icon;
+            }
+            stored[id] = std::move(entry);
+        }
+    }
+    if (workspace_ != nullptr) {
+        static_cast<void>(workspace_->save_engine_state(custom_key, stored.dump(), now_ms()));
+    }
 }
 
 void Outputs::remember() {
@@ -406,36 +594,117 @@ void Outputs::renderer_changed(const discovery::UpnpRenderer& renderer) {
 }
 #endif
 
+namespace {
+
+[[nodiscard]] Json described(const std::vector<Outputs::Listed>& listed) {
+    auto outputs = Json::array();
+    for (const auto& output : listed) {
+        outputs.push_back(Json{{"id", output.id},
+                               {"name", output.name},
+                               {"reported_name", output.reported_name},
+                               {"hidden", output.hidden},
+                               {"icon", output.icon},
+                               {"local", output.local},
+                               {"online", output.online},
+                               {"selected", output.selected},
+                               {"files", output.files},
+                               {"replay_gain", output.replay_gain}});
+    }
+    return outputs;
+}
+
+} // namespace
+
+std::vector<Outputs::Listed> Outputs::visible(const bool all) const {
+    auto listed = list();
+    const std::lock_guard guard{mutex_};
+    return shown(std::move(listed), custom_, order_, all);
+}
+
 void Outputs::announce() {
     if (!sink_) {
         return;
     }
-    auto outputs = Json::array();
-    for (const auto& listed : list()) {
-        outputs.push_back(Json{{"id", listed.id},
-                               {"name", listed.name},
-                               {"local", listed.local},
-                               {"online", listed.online},
-                               {"selected", listed.selected},
-                               {"files", listed.files},
-                               {"replay_gain", listed.replay_gain}});
-    }
-    sink_(protocol::Event{.name = "outputs.changed", .data = Json{{"outputs", outputs}}});
+    // ADR-0361: as clients are shown them -- hidden ones left out.
+    sink_(protocol::Event{.name = "outputs.changed",
+                          .data = Json{{"outputs", described(visible(false))}}});
 }
 
 void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs) {
-    dispatcher.on("outputs.list", [&outputs](const Json&) -> core::Result<Json> {
-        auto listed = Json::array();
-        for (const auto& output : outputs.list()) {
-            listed.push_back(Json{{"id", output.id},
-                                  {"name", output.name},
-                                  {"local", output.local},
-                                  {"online", output.online},
-                                  {"selected", output.selected},
-                                  {"files", output.files},
-                                  {"replay_gain", output.replay_gain}});
+    // ADR-0361: `all` lists hidden outputs too, for whoever names and hides
+    // them; otherwise they are left out, unless one is playing.
+    dispatcher.on("outputs.list", [&outputs](const Json& params) -> core::Result<Json> {
+        const auto all = params.is_object() && params.value("all", false);
+        return Json{{"outputs", described(outputs.visible(all))}};
+    });
+    dispatcher.on("outputs.configure", [&outputs](const Json& params) -> core::Result<Json> {
+        const auto id = params.find("id");
+        if (id == params.end() || !id->is_string()) {
+            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                               .message = "an output id is required",
+                                               .context = {{.key = "param", .value = "id"}}});
         }
-        return Json{{"outputs", std::move(listed)}};
+        std::optional<std::string> name;
+        if (const auto given = params.find("name"); given != params.end()) {
+            if (given->is_null()) {
+                name = std::string{};
+            } else if (given->is_string()) {
+                name = given->get<std::string>();
+            } else {
+                return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                                   .message = "an output's name is text",
+                                                   .context = {{.key = "param", .value = "name"}}});
+            }
+        }
+        std::optional<bool> hidden;
+        if (const auto given = params.find("hidden"); given != params.end()) {
+            if (!given->is_boolean()) {
+                return std::unexpected(
+                    core::Error{.code = core::ErrorCode::invalid_argument,
+                                .message = "hidden is true or false",
+                                .context = {{.key = "param", .value = "hidden"}}});
+            }
+            hidden = given->get<bool>();
+        }
+        std::optional<std::string> icon;
+        if (const auto given = params.find("icon"); given != params.end()) {
+            if (given->is_null()) {
+                icon = std::string{};
+            } else if (given->is_string()) {
+                icon = given->get<std::string>();
+            } else {
+                return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                                   .message = "an output's icon is a name",
+                                                   .context = {{.key = "param", .value = "icon"}}});
+            }
+        }
+        if (!name && !hidden && !icon) {
+            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                               .message = "give a name, hidden or an icon",
+                                               .context = {}});
+        }
+        auto configured = outputs.configure(
+            id->get<std::string>(),
+            Outputs::Change{.name = std::move(name), .hidden = hidden, .icon = std::move(icon)});
+        if (!configured) {
+            return std::unexpected(std::move(configured.error()));
+        }
+        return Json::object();
+    });
+    // ADR-0361: the outputs in the user's order, first to last.
+    dispatcher.on("outputs.arrange", [&outputs](const Json& params) -> core::Result<Json> {
+        const auto ids = params.find("ids");
+        if (ids == params.end() || !ids->is_array() || ids->size() > 1'000U ||
+            !std::ranges::all_of(*ids, [](const Json& id) { return id.is_string(); })) {
+            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                               .message = "ids is a list of output ids",
+                                               .context = {{.key = "param", .value = "ids"}}});
+        }
+        auto arranged = outputs.arrange(ids->get<std::vector<std::string>>());
+        if (!arranged) {
+            return std::unexpected(std::move(arranged.error()));
+        }
+        return Json::object();
     });
     dispatcher.on("outputs.select", [&outputs](const Json& params) -> core::Result<Json> {
         const auto id = params.find("id");

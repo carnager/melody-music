@@ -1453,10 +1453,19 @@ int run(const Options& options) {
         if (name.empty()) {
             fail("output wants the name of the speakers, as outputs lists them");
         }
-        const auto outputs = call(*client, "outputs.list").value("outputs", std::vector<Json>{});
-        const auto found = std::ranges::find_if(outputs, [&name](const Json& output) {
-            return text_of(output, "name") == name || text_of(output, "id") == name;
-        });
+        // ADR-0361: hidden outputs too, and by the name the user gave, the
+        // output's own or its id -- what was written before a rename still
+        // finds it. An engine older than level 37 ignores `all`.
+        const auto outputs = call(*client, "outputs.list", Json{{"all", true}})
+                                 .value("outputs", std::vector<Json>{});
+        auto found = outputs.end();
+        for (const auto* key : {"name", "reported_name", "id"}) {
+            found = std::ranges::find_if(
+                outputs, [&name, key](const Json& output) { return text_of(output, key) == name; });
+            if (found != outputs.end()) {
+                break;
+            }
+        }
         if (found == outputs.end()) {
             fail("no output called \"" + name + "\"; see melody-cli outputs");
         }

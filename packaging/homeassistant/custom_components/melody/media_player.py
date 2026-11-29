@@ -331,7 +331,18 @@ class MelodyPlayer(MediaPlayerEntity):
 
     async def async_select_source(self, source: str) -> None:
         """Play on another output: an agent, a renderer, a sound card."""
-        output = next((o for o in self._outputs if o.get("name") == source), None)
+        # ADR-0361: hidden outputs too, and by the name the user gave, the
+        # output's own or its id -- an automation written before a rename
+        # still finds it. An engine older than level 37 ignores `all`.
+        try:
+            listed = await self._connection.call("outputs.list", {"all": True})
+        except MelodyError as err:
+            raise HomeAssistantError(f"melodyd: {err}") from err
+        outputs = listed.get("outputs", [])
+        output = next(
+            (o for key in ("name", "reported_name", "id") for o in outputs if o.get(key) == source),
+            None,
+        )
         if output is None:
             raise HomeAssistantError(f"melodyd has no output called {source}")
         await self._command("outputs.select", {"id": output["id"]})
