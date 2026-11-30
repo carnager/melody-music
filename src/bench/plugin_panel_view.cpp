@@ -20,6 +20,7 @@
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QStyleOptionToolButton>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace trackknife::bench {
@@ -158,7 +160,10 @@ class FlowLayout final : public QLayout {
         int y = rect.y();
         int line = 0;
         for (auto* item : items_) {
-            const auto hint = item->sizeHint();
+            auto hint = item->sizeHint();
+            // Wider than the line there is: as wide as it.
+            hint.setWidth(
+                std::min(hint.width(), std::max(rect.width(), item->minimumSize().width())));
             if (x > rect.x() && x + hint.width() > rect.right() + 1) {
                 x = rect.x();
                 y += line + gap;
@@ -313,9 +318,7 @@ class ButtonedLine : public QWidget {
         words_->setSpacing(0);
         beside_->addLayout(words_, 1);
         buttons_ = new QWidget(this);
-        auto* buttons_layout = new QHBoxLayout(buttons_);
-        buttons_layout->setContentsMargins(0, 0, 0, 0);
-        buttons_layout->setSpacing(6);
+        layOutButtons();
         beside_->addWidget(buttons_, 0, Qt::AlignVCenter);
         buttons_->hide();
     }
@@ -336,6 +339,7 @@ class ButtonedLine : public QWidget {
     [[nodiscard]] QVBoxLayout* words() const noexcept { return words_; }
     [[nodiscard]] QHBoxLayout* line() const noexcept { return beside_; }
     void addButton(QAbstractButton* button, const bool under_pointer) {
+        all_.push_back(button);
         buttons_->layout()->addWidget(button);
         buttons_->show();
         if (under_pointer) {
@@ -355,9 +359,14 @@ class ButtonedLine : public QWidget {
         if (buttons_->isHidden() || beneath_) {
             return hint;
         }
-        const auto buttons = buttons_->minimumSizeHint().width();
-        hint.setWidth(std::max(hint.width() - buttons - beside_->spacing(),
-                               start() + buttons + beside_->contentsMargins().right()));
+        // Beneath, they wrap: no wider than the widest of them.
+        int widest = 0;
+        for (const auto* button : all_) {
+            widest = std::max(widest, button->minimumSizeHint().width());
+        }
+        hint.setWidth(
+            std::max(hint.width() - buttons_->minimumSizeHint().width() - beside_->spacing(),
+                     start() + widest + beside_->contentsMargins().right()));
         return hint;
     }
 
@@ -388,17 +397,22 @@ class ButtonedLine : public QWidget {
         if (buttons_->isHidden() || width <= 0) {
             return;
         }
-        const auto room = start() + fontMetrics().averageCharWidth() * 16 + beside_->spacing() +
-                          buttons_->sizeHint().width() + beside_->contentsMargins().right();
+        auto room = start() + fontMetrics().averageCharWidth() * 16 + beside_->spacing() +
+                    beside_->contentsMargins().right();
+        for (const auto* button : all_) {
+            room += button->sizeHint().width() + (button == all_.front() ? 0 : button_gap);
+        }
         const bool beneath = width < room;
         if (beneath == beneath_) {
             return;
         }
         beneath_ = beneath;
+        setProperty("beneath", beneath);
+        layOutButtons();
         if (beneath) {
             beside_->removeWidget(buttons_);
             buttons_->setContentsMargins(0, 4, 0, 0);
-            words_->addWidget(buttons_, 0, Qt::AlignLeft);
+            words_->addWidget(buttons_);
         } else {
             words_->removeWidget(buttons_);
             buttons_->setContentsMargins(0, 0, 0, 0);
@@ -410,9 +424,26 @@ class ButtonedLine : public QWidget {
         updateGeometry();
     }
 
+    // Beside the words in a row; beneath them wrapping.
+    void layOutButtons() {
+        delete buttons_->layout();
+        if (beneath_) {
+            new FlowLayout(buttons_);
+        } else {
+            auto* row = new QHBoxLayout(buttons_);
+            row->setContentsMargins(0, 0, 0, 0);
+            row->setSpacing(button_gap);
+        }
+        for (auto* button : all_) {
+            buttons_->layout()->addWidget(button);
+        }
+    }
+
+    static constexpr int button_gap = 6;
     QHBoxLayout* beside_{nullptr};
     QVBoxLayout* words_{nullptr};
     QWidget* buttons_{nullptr};
+    std::vector<QAbstractButton*> all_;
     QWidget* leading_{nullptr};
     std::vector<QAbstractButton*> quiet_;
     bool beneath_{false};
@@ -545,10 +576,51 @@ class TrackRow final : public ButtonedLine {
     QWidget* cover_space_{nullptr};
 };
 
+// A row's button, its words cut short where the panel is narrower than they
+// are -- "Add to" a list of a long name -- rather than out of reach.
+class RowButton final : public QToolButton {
+  public:
+    explicit RowButton(QWidget* parent) : QToolButton(parent) {
+        // A tool button's own, Fixed, has no layout make it narrower.
+        setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    }
+    [[nodiscard]] QSize sizeHint() const override {
+        const bool before = std::exchange(measuring_, true);
+        const auto hint = QToolButton::sizeHint();
+        measuring_ = before;
+        return hint;
+    }
+    [[nodiscard]] QSize minimumSizeHint() const override {
+        auto hint = sizeHint();
+        const auto words = fontMetrics().horizontalAdvance(text());
+        const auto least = std::min(words, fontMetrics().averageCharWidth() * 6);
+        hint.setWidth(hint.width() - words + least);
+        return hint;
+    }
+
+  protected:
+    void initStyleOption(QStyleOptionToolButton* option) const override {
+        QToolButton::initStyleOption(option);
+        // The size hint asks for this option too: it is told the whole words.
+        if (measuring_) {
+            return;
+        }
+        const auto whole = sizeHint().width();
+        if (width() < whole) {
+            const auto words = fontMetrics().horizontalAdvance(text());
+            option->text = fontMetrics().elidedText(text(), Qt::ElideRight,
+                                                    std::max(0, width() - (whole - words)));
+        }
+    }
+
+  private:
+    mutable bool measuring_{false};
+};
+
 // An item's or a track's button: a pill -- a vote, its own drawn as chosen
 // -- or, quiet, a bare glyph.
 [[nodiscard]] QToolButton* rowButton(const PluginPanelContent::Button& each, QWidget* parent) {
-    auto* button = new QToolButton(parent);
+    auto* button = new RowButton(parent);
     button->setObjectName(QStringLiteral("bench-plugin-panel-item-button"));
     button->setText(each.text);
     button->setToolTip(each.text);

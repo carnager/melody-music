@@ -399,7 +399,9 @@ esac
     for (auto* track : tracks) {
         for (auto* button :
              track->findChildren<QToolButton*>(QStringLiteral("bench-plugin-panel-item-button"))) {
-            QCOMPARE(button->isVisibleTo(dock), button->property("role").toString().isEmpty());
+            // Beneath the words -- no room beside them -- always.
+            QCOMPARE(button->isVisibleTo(dock), button->property("role").toString().isEmpty() ||
+                                                    track->property("beneath").toBool());
         }
     }
     auto* status = dock->findChild<QWidget*>(QStringLiteral("bench-plugin-panel-status"));
@@ -1671,6 +1673,11 @@ void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
     QSettings{}.setValue(QStringLiteral("panels/shown"), true);
     const auto style_before = QApplication::style()->name();
     QApplication::setStyle(new TrackknifeStyle);
+    // Melody's own icon, as main sets it: no panel's.
+    const auto icon_before = QApplication::windowIcon();
+    QPixmap bird{16, 16};
+    bird.fill(Qt::red);
+    QApplication::setWindowIcon(bird);
 
     BenchMainWindow window;
     window.show();
@@ -1679,9 +1686,9 @@ void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
     auto* drawn = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-drawn-p"));
     auto* plain = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-plain-p"));
     QVERIFY(drawn != nullptr && plain != nullptr);
-    QVERIFY(!drawn->windowIcon().isNull());
-    QVERIFY(plain->windowIcon().isNull());
-    QVERIFY(!window.lyrics_dock_->windowIcon().isNull());
+    QVERIFY(drawn->testAttribute(Qt::WA_SetWindowIcon));
+    QVERIFY(!plain->testAttribute(Qt::WA_SetWindowIcon));
+    QVERIFY(window.lyrics_dock_->testAttribute(Qt::WA_SetWindowIcon));
     // Side by side as tabs: the icon's narrow, the label's as wide as it.
     QTabBar* tabs = nullptr;
     int drawn_tab = -1;
@@ -1712,6 +1719,7 @@ void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
     }
     QSettings{}.remove(QStringLiteral("panels/shown"));
     QApplication::setStyle(style_before);
+    QApplication::setWindowIcon(icon_before);
     for (const auto& name : {QStringLiteral("drawn"), QStringLiteral("plain")}) {
         QSettings{}.remove(pluginEnabledKey(name));
         QDir{pluginFolders().value(0) + QLatin1Char('/') + name}.removeRecursively();
@@ -1737,7 +1745,8 @@ void BenchMainWindowTest::Plugins::aNarrowPanelKeepsEveryButtonInReach() {
          "detail": "12 tracks · FLAC 24/96 · 1.1 GB · free slot",
          "buttons": [{"text": "Download", "action": "download", "value": "x"}]},
         {"track": "Band - Earlier", "artist": "fast", "detail": "12 files", "progress": 40,
-         "buttons": [{"text": "Add to Downloads", "url": "melody://list/add?name=D&path=/x"}]},
+         "buttons": [{"text": "Add to a list whose name is long indeed, longer than the panel",
+                     "url": "melody://list/add?name=D&path=/x"}]},
         {"text": "An item with a vote", "detail": "and a long detail beneath it all",
          "buttons": [{"text": "Vote", "action": "vote", "value": "1"}]}]})json";
     const auto content = parsePluginPanel(answer, nullptr);
