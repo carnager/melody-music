@@ -466,16 +466,6 @@ std::string_view artwork_role_name(const ArtworkRole role) {
     return "other";
 }
 
-std::string_view artwork_provenance_name(const ArtworkProvenance provenance) {
-    switch (provenance) {
-    case ArtworkProvenance::embedded:
-        return "embedded";
-    case ArtworkProvenance::external:
-        return "external";
-    }
-    return "embedded";
-}
-
 ArtworkInventoryPolicy default_artwork_inventory_policy() {
     return ArtworkInventoryPolicy{
         .external_patterns =

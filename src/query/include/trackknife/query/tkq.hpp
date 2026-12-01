@@ -83,10 +83,6 @@ struct CompiledTkq {
     // Embedded tkfmt-1 expression predicates, referenced by program_index.
     std::vector<titleformat::Program> programs;
     std::optional<TkqSort> sort;
-
-    // Lowercased field names the query reads directly, for future
-    // incremental invalidation; tkfmt dependencies come from the programs.
-    [[nodiscard]] std::vector<std::string> field_dependencies() const;
 };
 
 // Strict compilation with positioned failures; a structured query never

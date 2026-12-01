@@ -191,7 +191,6 @@ void groupsEveryIntentAndReportsLogicalConflicts() {
     CHECK(other.ready());
     CHECK(other.changes.size() == 1U);
     CHECK(other.changes.front().intents.front().kind == StagedMetadataPatchKind::remove_field);
-    CHECK(planned->ready_source_count() == 1U);
     CHECK(planned->blocking_issue_count() == 2U);
     CHECK(!planned->ready());
 }

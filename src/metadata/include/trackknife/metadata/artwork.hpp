@@ -33,8 +33,6 @@ enum class ArtworkProvenance : std::uint8_t {
     external,
 };
 
-[[nodiscard]] std::string_view artwork_provenance_name(ArtworkProvenance provenance);
-
 struct ExternalArtworkPattern {
     // An exact raw sibling basename. Separators, NUL, ".", and ".." are
     // invalid; matching is byte-exact and case-sensitive.

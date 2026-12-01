@@ -146,8 +146,7 @@ decode_undo_requests(const Json& value);
 [[nodiscard]] core::Result<std::vector<operations::UndoOutcome>>
 decode_undo_outcomes(const Json& value);
 
-// Naming layouts and move destinations as saved: {id, profile}.
-[[nodiscard]] Json encode(const persistence::SavedOutputLayoutProfile& saved);
+// Move destinations as saved: {id, profile}.
 [[nodiscard]] Json encode(const persistence::SavedDestinationProfile& saved);
 [[nodiscard]] core::Result<persistence::SavedDestinationProfile>
 decode_saved_destination(const Json& value);

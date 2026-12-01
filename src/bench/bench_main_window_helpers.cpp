@@ -154,15 +154,6 @@ QString formatTime(const qint64 milliseconds) {
     return QStringLiteral("%1:%2").arg(minutes).arg(seconds, 2, 10, QChar{'0'});
 }
 
-std::string lowercased_ascii(std::string name) {
-    for (auto& character : name) {
-        if (character >= 'A' && character <= 'Z') {
-            character = static_cast<char>(character - 'A' + 'a');
-        }
-    }
-    return name;
-}
-
 void remove_shadowed_probed_metadata(metadata::MetadataDocument& document) {
     std::unordered_set<std::string> embedded_semantic_names;
     embedded_semantic_names.reserve(document.fields.size());

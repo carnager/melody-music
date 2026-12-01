@@ -184,7 +184,6 @@ class LocalAuditionService final : public Audition {
     // platform adapter's linear stream gain and reapplied on reconnect.
     [[nodiscard]] core::Result<void> set_volume_percent(int percent) override;
     [[nodiscard]] core::Result<void> set_replay_gain_mode(ReplayGainMode mode) override;
-    [[nodiscard]] core::Result<void> set_replay_gain_info(formats::ReplayGainInfo info);
     [[nodiscard]] core::Result<void> set_replay_gain_preamps(ReplayGainPreamps preamps) override;
     // Selects the decoded-PCM ring policy for the next source load. If a
     // source is active, its immutable ring remains attached and any prepared

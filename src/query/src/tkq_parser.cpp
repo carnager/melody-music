@@ -487,17 +487,6 @@ class Parser {
 
 } // namespace
 
-std::vector<std::string> CompiledTkq::field_dependencies() const {
-    std::vector<std::string> names;
-    for (const auto& predicate : predicates) {
-        if (predicate.operand == TkqOperandKind::field &&
-            std::ranges::find(names, predicate.field) == names.end()) {
-            names.push_back(predicate.field);
-        }
-    }
-    return names;
-}
-
 core::Result<CompiledTkq> compile_tkq_word_search(const std::string_view source,
                                                   const TkqLimits& limits) {
     if (source.size() > limits.maximum_source_bytes) {

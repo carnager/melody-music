@@ -560,18 +560,6 @@ void BenchMainWindow::buildTransport() {
     refreshPlaybackBufferChecks();
 }
 
-void BenchMainWindow::reloadPlaybackPreferences() {
-    const QSettings settings;
-    workspace_.reloadPlaybackPreferences();
-    if (notifier_)
-        notifier_->setBackgroundOnly(
-            settings.value(QStringLiteral("desktop/notifications-background-only"), false)
-                .toBool());
-    if (notifications_action_)
-        notifications_action_->setChecked(
-            settings.value(QStringLiteral("desktop/notifications"), false).toBool());
-}
-
 void BenchMainWindow::showCustomPlaybackBufferDialog() {
     refreshPlaybackBufferChecks();
     showSettingsDialog(SettingsDialog::Page::playback)->editCustomBuffer();

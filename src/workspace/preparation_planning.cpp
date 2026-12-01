@@ -164,23 +164,4 @@ metadata::MetadataWritePlanOptions writePlanOptions() {
             stored.value(QLatin1String(SettingsKeys::replaygain_true_peak_key), false).toBool()};
 }
 
-core::Result<metadata::StagedMetadataPatchSet>
-draftOf(const metadata::StagedMetadataSelection& selection,
-        const metadata::StagedMetadataPatchSet& draft, const std::span<const std::size_t> items) {
-    metadata::StagedMetadataPatchSet subset;
-    for (const auto& patch : draft.patches()) {
-        if (std::ranges::find(items, patch.item_index) == items.end()) {
-            continue;
-        }
-        auto stored = patch.kind == metadata::StagedMetadataPatchKind::remove_field
-                          ? subset.remove_field(selection, patch.item_index, patch.field_index)
-                          : subset.replace_values(selection, patch.item_index, patch.field_index,
-                                                  patch.values);
-        if (!stored) {
-            return std::unexpected(std::move(stored.error()));
-        }
-    }
-    return subset;
-}
-
 } // namespace trackknife::bench

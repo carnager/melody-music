@@ -171,7 +171,6 @@ struct MetadataWritePlan {
     std::vector<MetadataWritePlanSidecar> sidecars{};
 
     [[nodiscard]] bool ready() const noexcept;
-    [[nodiscard]] std::size_t ready_source_count() const noexcept;
     [[nodiscard]] std::size_t blocking_issue_count() const noexcept;
 
     friend bool operator==(const MetadataWritePlan&, const MetadataWritePlan&) = default;

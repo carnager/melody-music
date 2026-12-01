@@ -465,11 +465,6 @@ Workspace::engineFolderLister(const std::shared_ptr<engine::RemoteFileWork>& wor
 }
 
 MetadataPropertiesSourceReader
-Workspace::selectionSourceReader(ListTab& tab, std::vector<QPersistentModelIndex> rows) {
-    return selectionSourceReader(tab.model, std::move(rows));
-}
-
-MetadataPropertiesSourceReader
 Workspace::selectionSourceReader(LocalListModel* source_model,
                                  std::vector<QPersistentModelIndex> rows,
                                  std::optional<std::vector<LocalTrackRow>> snapshot) {

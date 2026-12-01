@@ -447,16 +447,6 @@ persistence::ListDocument Workspace::documentOf(const ListTab& tab) const {
     return document;
 }
 
-std::vector<persistence::ListDocument> Workspace::collectDocuments() {
-    std::vector<persistence::ListDocument> documents;
-    const auto shown = view_->listsInOrder();
-    documents.reserve(shown.size());
-    for (auto* tab : shown) {
-        documents.push_back(documentOf(*tab));
-    }
-    return documents;
-}
-
 std::vector<persistence::ListDocumentWrite> Workspace::collectWrites() {
     std::vector<persistence::ListDocumentWrite> writes;
     const auto shown = view_->listsInOrder();
@@ -1024,13 +1014,6 @@ void Workspace::renameList(ListTab& tab, const QString& name) {
     }
     tab.document.name = utf8Bytes(trimmed);
     markTabDirty(tab);
-}
-
-void Workspace::setTrackViewLayout(ListTab& tab, ui::TrackViewLayout layout) {
-    tab.view_layout = std::move(layout);
-    tab.view_layout_persistence_protected = false;
-    tab.preserved_view_layout.clear();
-    schedulePersist();
 }
 
 Workspace::ListTab* Workspace::transferRowsToNewList(ListTab* source_tab,

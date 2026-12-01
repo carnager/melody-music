@@ -17,7 +17,6 @@ enum class ColorScheme { system, light, dark };
 inline constexpr auto color_scheme_key = "appearance/color-scheme";
 
 [[nodiscard]] ColorScheme colorSchemeNamed(const QString& name);
-[[nodiscard]] QString colorSchemeName(ColorScheme scheme);
 // What is chosen in Settings now.
 [[nodiscard]] ColorScheme chosenColorScheme();
 

@@ -66,10 +66,4 @@ evaluate(const Program& program, const EvaluationContext& context, EvaluationOpt
 evaluateExpanded(const Program& program, const EvaluationContext& context,
                  EvaluationOptions options = {});
 
-using EvaluationContextRef = std::reference_wrapper<const EvaluationContext>;
-
-[[nodiscard]] std::vector<core::Result<EvalValue>>
-evaluateBatch(const Program& program, std::span<const EvaluationContextRef> contexts,
-              EvaluationOptions options = {});
-
 } // namespace trackknife::titleformat

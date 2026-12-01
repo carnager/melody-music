@@ -380,9 +380,7 @@ class Workspace final : public QObject {
     [[nodiscard]] std::shared_ptr<engine::RemoteFileWork> fileWorkOf(const EngineKey& engine) const;
     // The engine link whose file-work connection this is.
     [[nodiscard]] const EngineLink* linkOfWork(const engine::RemoteFileWork* work) const;
-    // ADR-0156: the rows of a list a file tool reads, one at a time.
-    [[nodiscard]] MetadataPropertiesSourceReader
-    selectionSourceReader(ListTab& tab, std::vector<QPersistentModelIndex> rows);
+    // The rows of a list a file tool reads, one at a time.
     [[nodiscard]] MetadataPropertiesSourceReader
     selectionSourceReader(LocalListModel* model, std::vector<QPersistentModelIndex> rows,
                           std::optional<std::vector<LocalTrackRow>> snapshot = std::nullopt);
@@ -542,8 +540,6 @@ class Workspace final : public QObject {
     void sayVersion(EnginePlayback& playback);
     // What a start does once the lists are restored.
     void restoredWorkspace(const QString& error);
-    // What is saved of each open list, in the order they are shown.
-    [[nodiscard]] std::vector<persistence::ListDocument> collectDocuments();
     // One list as it is stored, with its items; and without them.
     [[nodiscard]] persistence::ListDocument documentOf(const ListTab& tab) const;
     // ADR-0256: a tab's entries as its engine stores them -- with what a
@@ -572,9 +568,6 @@ class Workspace final : public QObject {
     // A new list's layout: the view chosen for new lists (ADR-0282).
     [[nodiscard]] static ui::TrackViewLayout newListTrackViewLayout();
     [[nodiscard]] ui::TrackViewLayout restoredTrackViewLayout(ListTab& tab);
-    // A list's columns as chosen now -- what was saved is replaced -- and
-    // one of them shown or hidden; the last shown is not hidden (false).
-    void setTrackViewLayout(ListTab& tab, ui::TrackViewLayout layout);
     // ADR-0233: another client's version of a list open here. A row that is
     // the same entry of the same file keeps what is already known of it.
     void adoptEngineList(const persistence::ListDocument& document);

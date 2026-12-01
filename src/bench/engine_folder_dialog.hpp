@@ -49,7 +49,6 @@ class EngineFolderDialog final : public QDialog {
   public:
     // The folder Choose would take, as raw bytes.
     [[nodiscard]] std::string choice() const;
-    void browse(std::string path);
 
   protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

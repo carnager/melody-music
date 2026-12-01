@@ -142,7 +142,6 @@ struct ArtworkWritePlan {
     std::size_t logical_intent_count{0U};
 
     [[nodiscard]] bool ready() const noexcept;
-    [[nodiscard]] std::size_t ready_source_count() const noexcept;
     [[nodiscard]] std::size_t blocking_issue_count() const noexcept;
 
     friend bool operator==(const ArtworkWritePlan&, const ArtworkWritePlan&) = default;

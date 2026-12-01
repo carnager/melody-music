@@ -265,11 +265,6 @@ bool MetadataWritePlan::ready() const noexcept {
            std::ranges::all_of(sidecars, &MetadataWritePlanSidecar::ready);
 }
 
-std::size_t MetadataWritePlan::ready_source_count() const noexcept {
-    return static_cast<std::size_t>(
-        std::ranges::count_if(sources, &MetadataWritePlanSource::ready));
-}
-
 std::size_t MetadataWritePlan::blocking_issue_count() const noexcept {
     std::size_t count = 0U;
     for (const auto& source : sources) {

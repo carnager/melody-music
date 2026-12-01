@@ -226,10 +226,6 @@ bool ArtworkWritePlan::ready() const noexcept {
     return !sources.empty() && std::ranges::all_of(sources, &ArtworkWritePlanSource::ready);
 }
 
-std::size_t ArtworkWritePlan::ready_source_count() const noexcept {
-    return static_cast<std::size_t>(std::ranges::count_if(sources, &ArtworkWritePlanSource::ready));
-}
-
 std::size_t ArtworkWritePlan::blocking_issue_count() const noexcept {
     std::size_t result = 0U;
     for (const auto& source : sources) {

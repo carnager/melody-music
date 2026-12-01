@@ -458,8 +458,6 @@ class TaggerSession final : public QObject {
         std::size_t item{0U};
         std::string raw_path;
     };
-    // What the files open here are, as read.
-    [[nodiscard]] std::shared_ptr<const metadata::StagedMetadataSelection> sharedSelection() const;
     // ADR-0268: Apply found these files changed since they were read --
     // another tagger, another window. Read again, the draft carried onto
     // what they now hold, for the person to look at and apply again.
@@ -500,10 +498,6 @@ class TaggerSession final : public QObject {
     void loadLayoutState(std::function<void(QByteArray)> geometry,
                          std::function<void(QByteArray)> splitter);
     void storeLayoutState(const QByteArray& geometry, const QByteArray& splitter);
-    // The same, in a form any window can restore: "width", "height",
-    // "maximized" and the file list's "listWidth".
-    void loadWindowState(std::function<void(QVariantMap)> loaded);
-    void storeWindowState(const QVariantMap& state);
 
   signals:
     // Anything shown changed.

@@ -332,9 +332,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // Which parts of the backup at `path` to restore, each one it holds
     // ticked; restoring closes Melody.
     void chooseWorkspaceRestore(const QString& path);
-    [[nodiscard]] std::vector<persistence::ListDocument> collectDocuments() {
-        return workspace_.collectDocuments();
-    }
     void refreshActiveContext();
     void addLocalRateMenus(QTableView* view, ListTab* source_tab);
     void addLocalRateMenus(QMenu* menu, QTableView* view);
@@ -353,12 +350,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     [[nodiscard]] ListTab* currentListTab();
     // ADR-0153: the standalone search dialog, created lazily, one instance.
     void openSearchDialog();
-    // ADR-0156: shared capture/apply plumbing for Properties and the
-    // compact context-menu ReplayGain dialog.
-    [[nodiscard]] MetadataPropertiesSourceReader
-    selectionSourceReader(ListTab& tab, std::vector<QPersistentModelIndex> rows) {
-        return workspace_.selectionSourceReader(tab, std::move(rows));
-    }
     [[nodiscard]] MetadataPropertiesSourceReader
     selectionSourceReader(LocalListModel* model, std::vector<QPersistentModelIndex> rows,
                           std::optional<std::vector<LocalTrackRow>> snapshot = std::nullopt) {
@@ -384,7 +375,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     [[nodiscard]] bool canReplayCrossTabMove(bool undo) {
         return workspace_.canReplayCrossTabMove(undo);
     }
-    bool replayCrossTabMove(bool undo) { return workspace_.replayCrossTabMove(undo); }
     void refreshEmptyMessage(ListTab& tab) override;
     void refreshTabChrome(ListTab& tab) override;
     void setActiveLocalList(const QString& id) { workspace_.setActiveLocalList(id); }
@@ -409,11 +399,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // An edit made here: saved, and -- to the list playing -- told to its
     // engine, whose queue it is.
     void markTabDirty(ListTab& tab) { workspace_.markTabDirty(tab); }
-    // A change the engine made -- its queue adopted, a consumed row dropped:
-    // saved, never sent back. Sent back, it is this window's copy of the
-    // engine's queue replacing the queue itself, tags another client gave it
-    // and all.
-    void takeEngineChange(ListTab& tab) { workspace_.takeEngineChange(tab); }
     void closeTabAt(int index);
     // Most-recently-visited tabs, newest first, so closing one returns to
     // where you came from rather than to its neighbour.
@@ -599,7 +584,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void queueEngineRelocation(const std::string& from, const std::string& to) {
         workspace_.queueEngineRelocation(from, to);
     }
-    void flushEngineRelocations() { workspace_.flushEngineRelocations(); }
     void removeSelectedRows();
     void transferSelectedRows(QTableView* source, const QString& target_id, bool move);
     [[nodiscard]] static ui::TrackViewLayout defaultTrackViewLayout(
@@ -637,11 +621,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
                                   insertion_row, replace_and_play);
     }
 
-    void enqueueUnprobedRows(ListTab& tab) { workspace_.enqueueUnprobedRows(tab); }
-    // ADR-0226: this computer's engine outlives the window, so a rebuilt or
-    // updated one keeps running the old program until it is restarted --
-    // done here, at once when nothing plays, else when playback stops.
-    void renewOutdatedLocalEngine() { workspace_.renewOutdatedLocalEngine(); }
     // Shows or hides this computer's library tab, as Settings says.
     void applyLocalLibraryVisibility();
     // What an empty list tab says, and how to fill it.
@@ -692,7 +671,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
 
     void buildLocalPlaybackControls(QMenu* playback_menu);
     void refreshLocalPlaybackControls() override;
-    void saveLocalPlaybackModes() { workspace_.saveLocalPlaybackModes(); }
     void styleHeader();
     void styleStatusBar();
     void applyLocalPlaybackModes() { workspace_.applyLocalPlaybackModes(); }
@@ -702,19 +680,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     [[nodiscard]] int resolvePlaybackRow(const ListTab* tab) const {
         return workspace_.resolvePlaybackRow(tab);
     }
-    // Adopts whatever the engine is already playing. An engine outlives the
-    // window, so a window that only learns about playback by having started it
-    // shows nothing after a restart while the music is still going.
-    void reattachToEngine() { workspace_.reattachToEngine(); }
-    // Mirrors the up-next panel onto the engine, which is what makes Next
-    // play a requested track rather than the next row of the list. Cheap when
-    // nothing changed.
-    void syncEngineRequests() { workspace_.syncEngineRequests(); }
-    // Keeps the engine's queue and the playing list in step, in both
-    // directions: an edit here is pushed, and a change the engine made that
-    // this window did not cause is read back.
-    void syncEngineQueue() { workspace_.syncEngineQueue(); }
-    void adoptEngineQueue() { workspace_.adoptEngineQueue(); }
     // Credits listening to Last.fm from the engine's state rather than from a
     // local player that is not running.
     void sampleLastFmFromEngine(const EnginePlayback::State& state) {
@@ -734,9 +699,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void followIfStartedElsewhere(EnginePlayback* playback) {
         workspace_.followIfStartedElsewhere(playback);
     }
-    // What each engine was last seen doing, so a start is told from a state
-    // the window already knew of.
-    void rememberEngineState(EnginePlayback* playback) { workspace_.rememberEngineState(playback); }
     // Builds the remote connection, its library panel and its default tab.
     // ADR-0234: one engine elsewhere, as Settings name it.
     void connectRemoteEngine(const RemoteEngineSetting& setting) {
@@ -788,7 +750,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     }
     void showCustomPlaybackBufferDialog();
     void refreshPlaybackBufferChecks() override;
-    void reloadPlaybackPreferences();
     void togglePlayPause() { workspace_.togglePlayPause(); }
     void seekToMs(qint64 position_ms);
 

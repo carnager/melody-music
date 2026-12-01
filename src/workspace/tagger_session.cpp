@@ -686,33 +686,6 @@ void TaggerSession::storeLayoutState(const QByteArray& geometry, const QByteArra
     }
 }
 
-void TaggerSession::loadWindowState(std::function<void(QVariantMap)> loaded) {
-    if (!services_.layout_store.load) {
-        return;
-    }
-    const QPointer self{this};
-    services_.layout_store.load(
-        QString::fromLatin1(properties_window_key),
-        [self, loaded = std::move(loaded)](const QByteArray& state, const QString& error) {
-            if (!self || !error.isEmpty() || state.isEmpty()) {
-                return;
-            }
-            const auto document = QJsonDocument::fromJson(state);
-            if (document.isObject()) {
-                loaded(document.object().toVariantMap());
-            }
-        });
-}
-
-void TaggerSession::storeWindowState(const QVariantMap& state) {
-    if (!services_.layout_store.save) {
-        return;
-    }
-    services_.layout_store.save(
-        QString::fromLatin1(properties_window_key),
-        QJsonDocument(QJsonObject::fromVariantMap(state)).toJson(QJsonDocument::Compact), {});
-}
-
 // The files.
 
 void TaggerSession::captureSources() {
@@ -1979,10 +1952,6 @@ std::optional<std::int64_t> TaggerSession::durationOf(const std::size_t item) co
 bool TaggerSession::canStageProposals() const {
     return grid_model_ != nullptr && !proposal_running_ && !provisional_ &&
            !automatic_stage_running_ && !waiting_proposals_;
-}
-
-std::shared_ptr<const metadata::StagedMetadataSelection> TaggerSession::sharedSelection() const {
-    return grid_model_ != nullptr ? grid_model_->sharedSelection() : nullptr;
 }
 
 void TaggerSession::readAgain(std::vector<Rewritten> written, std::vector<std::size_t> stale) {

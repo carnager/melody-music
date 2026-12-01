@@ -576,10 +576,6 @@ decode_publication_apply_progress(const Json& value) {
     return progress;
 }
 
-Json encode(const persistence::SavedOutputLayoutProfile& saved) {
-    return Json{{"id", saved.id.to_string()}, {"profile", encode_layout(saved.profile)}};
-}
-
 Json encode(const persistence::SavedDestinationProfile& saved) {
     return Json{{"id", saved.id.to_string()}, {"profile", encode_destination(saved.profile)}};
 }

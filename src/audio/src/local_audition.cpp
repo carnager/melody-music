@@ -1450,13 +1450,6 @@ core::Result<void> LocalAuditionService::set_replay_gain_mode(const ReplayGainMo
     return implementation_->enqueue(std::move(command));
 }
 
-core::Result<void> LocalAuditionService::set_replay_gain_info(formats::ReplayGainInfo info) {
-    Command command;
-    command.kind = CommandKind::set_replay_gain_info;
-    command.replay_gain_override = info;
-    return implementation_->enqueue(std::move(command));
-}
-
 core::Result<void> LocalAuditionService::set_replay_gain_preamps(const ReplayGainPreamps preamps) {
     if (!std::isfinite(preamps.with_gain_db) || !std::isfinite(preamps.without_gain_db) ||
         std::abs(preamps.with_gain_db) > maximum_replay_gain_preamp_db ||

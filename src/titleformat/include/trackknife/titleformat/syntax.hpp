@@ -59,7 +59,6 @@ class SyntaxTree final {
     [[nodiscard]] const std::string& source() const noexcept { return source_; }
     [[nodiscard]] NodeId root() const noexcept { return root_; }
     [[nodiscard]] const SyntaxNode& node(NodeId id) const;
-    [[nodiscard]] std::string_view sourceText(SourceSpan span) const;
     [[nodiscard]] std::size_t nodeCount() const noexcept { return nodes_.size(); }
 
   private:

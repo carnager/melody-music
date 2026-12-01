@@ -27,8 +27,6 @@ QString PlaylistFolderSession::chosenText() const { return shown(chosen_); }
 
 QString PlaylistFolderSession::defaultText() const { return shown(default_); }
 
-QString PlaylistFolderSession::folderText() const { return shown(folder_); }
-
 void PlaylistFolderSession::load() {
     if (!work_ || busy_) {
         return;

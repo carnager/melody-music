@@ -81,7 +81,6 @@ class TrackMatchSession final : public QObject {
     // ADR-0330: how the pairs fit, in words: "All 11 fit", "9 fit · 1 worth
     // a look · 1 likely wrong"; empty until the pairing is ready.
     [[nodiscard]] QString fitSummary() const;
-    [[nodiscard]] static QString help();
     [[nodiscard]] QString status() const { return status_; }
     [[nodiscard]] std::size_t trackCount() const { return alignment_.release_tracks.size(); }
     [[nodiscard]] bool ready() const { return ready_; }

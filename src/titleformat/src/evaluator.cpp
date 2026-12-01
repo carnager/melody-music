@@ -1047,15 +1047,4 @@ core::Result<std::vector<EvalValue>> evaluateExpanded(const Program& program,
     return results;
 }
 
-std::vector<core::Result<EvalValue>>
-evaluateBatch(const Program& program, const std::span<const EvaluationContextRef> contexts,
-              const EvaluationOptions options) {
-    std::vector<core::Result<EvalValue>> results;
-    results.reserve(contexts.size());
-    for (const auto context : contexts) {
-        results.push_back(evaluate(program, context.get(), options));
-    }
-    return results;
-}
-
 } // namespace trackknife::titleformat

@@ -245,14 +245,6 @@ QString TrackMatchSession::heading() const {
     return tr("Match files to %1").arg(named.join(QStringLiteral(" · ")));
 }
 
-QString TrackMatchSession::help() {
-    return tr("Each row pairs a local file with the MusicBrainz track beside it. "
-              "Drag a file onto a MusicBrainz track to put it there, drag files in the "
-              "left pane, or use Move file up/down to change pairings. Files of other "
-              "albums are listed last; one put on a track joins this album. "
-              "MusicBrainz tracks stay in album order. Review before staging.");
-}
-
 QString TrackMatchSession::localPath(const std::size_t local) const {
     if (local < local_paths_.size() && !local_paths_[local].isEmpty()) {
         return local_paths_[local];
