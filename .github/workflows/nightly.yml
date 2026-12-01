@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: Nightly
+
+# What a push does not wait for: gcc and clang on Debian as the release is
+# built, clang-tidy over everything, macOS, the sanitizers and the fuzzers.
+# Nothing runs when main has not moved since the night before.
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Built and tested on Debian trixie, as the release is (packaging/docker):
+# TagLib 2, FFmpeg 7, Qt 6.8. Ubuntu 24.04 has TagLib 1.13 only, which the
+# build does not take, so CI had not got past configuring there.
+env:
+  DEPENDENCIES: >-
+    build-essential cmake ninja-build pkg-config git ca-certificates
+    clang clang-format clang-tidy libclang-rt-dev llvm
+    qt6-base-dev qt6-svg-dev libutf8proc-dev nlohmann-json3-dev
+    libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev
+    libebur128-dev libmpdclient-dev libopenmpt-dev libpipewire-0.3-dev
+    libsqlite3-dev libtag-dev libupnp-dev libcurl4-openssl-dev libssl-dev
+    pipewire pipewire-bin wireplumber dbus-daemon dbus-bin netcat-openbsd
+  # The tests play through a PipeWire null sink (.github/with-silent-audio.sh);
+  # configuring already reads where its socket is.
+  XDG_RUNTIME_DIR: /tmp/ci-runtime
+  # Shared runners time too unevenly to judge the UI budgets; they are
+  # reported, and held on real hardware.
+  MELODY_BENCHMARK_REPORT_ONLY: "1"
+  # The null sink of a shared runner stalls now and then, so what needs audio
+  # to play in real time is left to machines with a sound server: tests
+  # labelled realtime (-LE realtime) and window cases that skip themselves.
+  MELODY_TEST_SKIP_REALTIME: "1"
+
+jobs:
+  changed:
+    runs-on: ubuntu-24.04
+    outputs:
+      any: ${{ steps.any.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 200
+      - id: any
+        run: |
+          if [ "${{ github.event_name }}" != schedule ] || [ -n "$(git log --since='25 hours ago' -1 --format=%h)" ]; then
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "any=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-test:
+    needs: changed
+    if: needs.changed.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    env:
+      CC: ${{ matrix.compiler == 'gcc' && 'gcc' || 'clang' }}
+      CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Install build dependencies
+        run: apt-get update && apt-get install -y --no-install-recommends $DEPENDENCIES
+      - uses: actions/checkout@v4
+      # Lint and formatting are checked in the arch job: clang-tidy and
+      # clang-format change their verdicts between versions, and Debian's
+      # trail the ones the code is written with.
+      - name: Configure
+        run: cmake --preset dev -DCMAKE_CXX_COMPILER="$CXX"
+      - name: Build
+        run: cmake --build --preset dev
+      - name: Test
+        run: .github/with-silent-audio.sh ctest --preset dev -j4 --output-on-failure -LE realtime
+
+  sanitizers:
+    needs: changed
+    if: needs.changed.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    env:
+      CC: clang
+      CXX: clang++
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Install build dependencies
+        run: apt-get update && apt-get install -y --no-install-recommends $DEPENDENCIES
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset asan
+      - name: Build
+        run: cmake --build --preset asan
+      - name: Test
+        run: .github/with-silent-audio.sh ctest --preset asan --output-on-failure -LE realtime
+
+  # What the people running it run: the current Arch packages, FFmpeg and
+  # TagLib as they are now. Debian above is what the release is built on.
+  arch:
+    needs: changed
+    if: needs.changed.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    container: archlinux:latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      XDG_RUNTIME_DIR: /tmp/ci-runtime
+    steps:
+      - name: Install build dependencies
+        run: >-
+          pacman -Syu --noconfirm --needed
+          base-devel cmake ninja pkgconf git clang qt6-base qt6-svg libutf8proc nlohmann-json
+          ffmpeg libebur128 libmpdclient libopenmpt taglib sqlite libupnp curl openssl
+          pipewire wireplumber dbus openbsd-netcat
+      - uses: actions/checkout@v4
+      # Current clang, clang-tidy and clang-format: the lint gate.
+      - name: Configure
+        run: cmake --preset tidy
+      - name: Build
+        run: cmake --build --preset tidy
+      - name: Test
+        run: .github/with-silent-audio.sh ctest --preset tidy -j4 --output-on-failure -LE realtime
+      - name: Check formatting
+        run: cmake --build --preset tidy --target format-check
+
+  fuzz-smoke:
+    needs: changed
+    if: needs.changed.outputs.any == 'true'
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    env:
+      CXX: clang++
+    steps:
+      - name: Install build dependencies
+        run: apt-get update && apt-get install -y --no-install-recommends $DEPENDENCIES
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake --preset fuzz -DCMAKE_CXX_COMPILER="$CXX"
+      - name: Build
+        run: cmake --build --preset fuzz
+      - name: Fuzz parser
+        run: >-
+          ./build/fuzz/fuzz/trackknife_titleformat_parser_fuzz
+          -dict=fuzz/titleformat.dict -runs=20000 -max_len=4096
+      - name: Fuzz compiler and evaluator
+        run: >-
+          ./build/fuzz/fuzz/trackknife_titleformat_evaluator_fuzz
+          -dict=fuzz/titleformat.dict -runs=20000 -max_len=4096
+
+  # Built, not run: what Apple's clang and libc++ take -- a time zone
+  # database they lack broke the Mac build before anything here saw it.
+  # macOS 26's default Xcode, current as the Macs it is built on are: the
+  # macOS 15 image defaults to Xcode 16.4, whose libc++ has no
+  # floating-point std::from_chars.
+  macos:
+    needs: changed
+    if: needs.changed.outputs.any == 'true'
+    runs-on: macos-26
+    steps:
+      - name: Toolchain
+        run: c++ --version
+      - name: Install build dependencies
+        run: >-
+          brew install cmake ninja pkgconf qt ffmpeg libopenmpt taglib libebur128
+          sqlite curl openssl@3 utf8proc libupnp nlohmann-json
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: |
+          export CMAKE_PREFIX_PATH="$(brew --prefix qt)"
+          export PKG_CONFIG_PATH="$(brew --prefix)/lib/pkgconfig:$(brew --prefix)/share/pkgconfig:$(brew --prefix openssl@3)/lib/pkgconfig:$(brew --prefix curl)/lib/pkgconfig"
+          cmake --preset macos -DPKG_CONFIG_EXECUTABLE="$(brew --prefix)/bin/pkg-config"
+      - name: Build
+        run: cmake --build --preset macos
+      # Deleted files confirmed gone through the mount table: never on
+      # macOS, which has no /proc, and nothing here ran to see it. Only
+      # these: the rest of the library's tests assume Linux paths.
+      - name: Library deletion tests
+        run: ctest --test-dir build/macos -R '^local-library-mounts$' --output-on-failure
+
+  # A red night nobody sees is no check: an issue says so, one at a time.
+  report:
+    needs: [changed, build-and-test, sanitizers, arch, fuzz-smoke, macos]
+    if: failure()
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          open="$(gh issue list --search 'Nightly checks fail in:title' --state open --json number -q '.[0].number')"
+          if [ -n "${open}" ]; then
+            gh issue comment "${open}" --body "Again: ${RUN}"
+          else
+            gh issue create --title "Nightly checks fail" --body "${RUN}"
+          fi
