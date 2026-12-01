@@ -22,7 +22,7 @@ class TrackMatchSession;
     QWidget* parent);
 
 // Only its panes and their buttons, inside a window that names the release,
-// says how the pairing stands and stages it (Identify, ADR-0311).
+// says how the pairing stands and stages it (Identify).
 [[nodiscard]] QWidget* createMusicBrainzTrackMatchPanes(TrackMatchSession* session,
                                                         QWidget* parent);
 

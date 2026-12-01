@@ -57,7 +57,7 @@ void BenchMainWindowTest::Desktop::theDesktopNamesWhatPlaysAfterARestart() {
     QCOMPARE(state.track_key, entry);
 }
 
-// ADR-0277: a long file job holds idle sleep off, one platform hold however
+// A long file job holds idle sleep off, one platform hold however
 // many jobs run, let go with the last. Where logind answers, it lists the
 // hold while it lasts.
 void BenchMainWindowTest::Desktop::longJobsKeepTheComputerAwake() {
@@ -115,7 +115,7 @@ void BenchMainWindowTest::Desktop::longJobsKeepTheComputerAwake() {
     }
 }
 
-// ADR-0144: notifications fire only for track changes while playing in
+// Notifications fire only for track changes while playing in
 // the background, never retro-notify, and the menu toggle persists.
 void BenchMainWindowTest::Desktop::desktopNotificationsNotifyBackgroundTrackChanges() {
     DesktopNotifier notifier;
@@ -232,7 +232,7 @@ void BenchMainWindowTest::Desktop::aNotificationWaitsForItsCover() {
     QVERIFY(QFileInfo::exists(window.notifier_->lastImage()));
 }
 
-// ADR-0135: MPRIS's play order is the workspace's modes -- repeat and single
+// MPRIS's play order is the workspace's modes -- repeat and single
 // loop the track, repeat the list, random or album random shuffle -- both
 // ways; and the playing album's cover is a file, written once per album.
 void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {

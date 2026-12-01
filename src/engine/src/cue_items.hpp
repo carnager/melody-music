@@ -8,7 +8,7 @@
 
 namespace trackknife::engine::detail {
 
-// ADR-0356: a CUE sheet's track as a list item -- the sheet's words where it
+// A CUE sheet's track as a list item -- the sheet's words where it
 // has them, the audio file's own tags (`embedded`, if read) where it has not,
 // and the gains the sheet holds.
 [[nodiscard]] persistence::EngineListItem

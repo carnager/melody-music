@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0237, stage 4: artwork as it crosses the protocol -- what a file holds,
+// Artwork as it crosses the protocol -- what a file holds,
 // the images a plan names, the plan and what applying it did -- as exactly as
 // the rest of file_work_wire. Encoded image bytes never travel in these:
 // images are named by path, revision and content fingerprint, as the plans

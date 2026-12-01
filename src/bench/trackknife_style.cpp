@@ -24,7 +24,7 @@
 namespace trackknife::bench {
 namespace {
 
-// ADR-0364: the icon of a side panel's tab -- in the tab bar the window keeps
+// The icon of a side panel's tab -- in the tab bar the window keeps
 // for its docks -- shown alone, its name under the pointer. The dock's own:
 // Qt puts it on the tab only from some version after 6.8.
 [[nodiscard]] QIcon dockTabIcon(const QStyleOption* option, const QWidget* widget) {

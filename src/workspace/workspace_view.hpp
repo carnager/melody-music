@@ -15,7 +15,7 @@
 
 namespace trackknife::bench {
 
-// What the workspace asks of the window drawing it (ADR-0220): to say
+// What the workspace asks of the window drawing it: to say
 // something, and -- while the window's logic moves into the workspace --
 // the parts of it that have not moved yet. The window implements it.
 
@@ -30,11 +30,11 @@ class WorkspaceView {
     virtual void workspaceRestored(bool restored) = 0;
     // A passing message, gone after `timeout_ms`.
     virtual void showMessage(const QString& text, int timeout_ms) = 0;
-    // ADR-0295: the library -- on whichever engine holds it -- changed, or
+    // The library -- on whichever engine holds it -- changed, or
     // albums came into it, each once whole. For what runs on them.
     virtual void libraryChanged() {}
     virtual void albumsAdded(const std::vector<AlbumArrival>& /*albums*/) {}
-    // ADR-0302: the listening room an engine is in changed -- who listens,
+    // The listening room an engine is in changed -- who listens,
     // what is suggested, a vote. For the panels that show it.
     virtual void listeningRoomChanged() {}
 
@@ -74,7 +74,7 @@ class WorkspaceView {
     // among them is chosen again. Settings' engines were connected again.
     virtual void engineConnected(Workspace::EngineLink& engine) = 0;
     virtual void engineAttached(Workspace::EngineLink& engine) = 0;
-    // ADR-0234: it took the id it gave in place of `from`, and its lists
+    // It took the id it gave in place of `from`, and its lists
     // with it when `lists_follow`.
     virtual void engineRekeyed(Workspace::EngineLink& engine, const EngineKey& from,
                                bool lists_follow) = 0;

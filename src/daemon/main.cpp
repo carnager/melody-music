@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220: the engine as a process, melodyd.
+// The engine as a process, melodyd.
 //
 // It was built as tkengine while the Go daemon of that name was meant to keep
 // running beside it. No install of the Go melodyd exists to be replaced, so
-// the engine took the name early (ADR-0226).
+// the engine took the name early.
 
 #include "agent/agent.hpp"
 #include "agent/guests.hpp"
@@ -99,7 +99,7 @@ void request_stop(int) {
     return true;
 }
 
-// ADR-0286: the socket systemd listens on for this engine (melodyd.socket),
+// The socket systemd listens on for this engine (melodyd.socket),
 // handed over as descriptor 3 -- sd_listen_fds(3), read without libsystemd.
 // The variables go, so nothing this engine starts takes them for its own.
 [[nodiscard]] std::optional<int> activated_socket() {
@@ -121,7 +121,7 @@ void request_stop(int) {
     return socket;
 }
 
-// ADR-0286: how the engine ended. A stop asked for with engine.stop exits
+// How the engine ended. A stop asked for with engine.stop exits
 // with stopped_on_request, which melodyd.service does not restart after
 // (RestartPreventExitStatus); every other end -- engine.restart among them --
 // is restarted.
@@ -134,7 +134,7 @@ void wait_for_stop() {
     }
 }
 
-// ADR-0234: who this engine is, across restarts -- minted once and kept in
+// Who this engine is, across restarts -- minted once and kept in
 // its state directory, beside the library and lists it identifies. An id
 // that cannot be kept still names the engine for this run, and says so.
 [[nodiscard]] std::string stable_engine_id(const std::filesystem::path& state_directory) {
@@ -194,7 +194,7 @@ constexpr std::string_view database_filename{"lists.sqlite"};
 constexpr const char* default_listen = "0.0.0.0:6603";
 constexpr const char* default_http = "0.0.0.0:6604";
 
-// ADR-0239: the rates given, each else its default.
+// The rates given, each else its default.
 [[nodiscard]] trackknife::agent::StreamChoice stream_choice(const std::optional<int> nearby_kbps,
                                                             const std::optional<int> away_kbps) {
     trackknife::agent::StreamChoice choice;
@@ -232,7 +232,7 @@ void usage() {
         << "                 $XDG_DATA_HOME/melody/engine)\n"
         << "  --music-root DIR\n"
         << "                 where the music is: output agents with their own copy are\n"
-        << "                 sent paths relative to it (ADR-0228)\n"
+        << "                 sent paths relative to it\n"
         << "  --name NAME    what clients call this engine (default: the host name)\n"
         << "  --listen HOST:PORT\n"
         << "                 where to accept TCP connections, from clients and output\n"
@@ -246,7 +246,7 @@ void usage() {
         << "                 the password every TCP connection must give, the same on\n"
         << "                 every agent and client. There is no TLS: on an untrusted\n"
         << "                 network use WireGuard, or put a TLS proxy in front of a\n"
-        << "                 loopback --listen (ADR-0223).\n"
+        << "                 loopback --listen.\n"
 #if MELODY_ENABLE_UPNP
         << "  --upnp [--upnp-interface NAME]\n"
         << "      Discover UPnP renderers (requires a LAN-reachable --http listener).\n"
@@ -276,7 +276,7 @@ void usage() {
         << "                 what it streams here when it is on this machine's own\n"
         << "                 network, and when it is reached through a VPN or a router:\n"
         << "                 0 for the original files, else Opus at 16 to 512 kbps\n"
-        << "                 (default: 0 nearby, 128 away; ADR-0239)\n"
+        << "                 (default: 0 nearby, 128 away)\n"
         << "  --agent, --no-agent\n"
         << "                 play for every other engine found on the network, on this\n"
         << "                 machine's speakers: no melody-agent needed. Engines listening\n"
@@ -291,7 +291,7 @@ void usage() {
         << "                 what is asked streamed here on this machine's own network,\n"
         << "                 and through a VPN or a router: original, or opus and a bit\n"
         << "                 rate from 16 to 512 (default: original at home, opus 128\n"
-        << "                 away; ADR-0239)\n"
+        << "                 away)\n"
         << "\n"
         << "Speaks protocol v1: one JSON object per line. Try:\n"
         << "  echo '{\"id\":1,\"method\":\"catalogue.roots\"}' | nc -UN -w2 "
@@ -321,7 +321,7 @@ int main(int argc, char** argv) {
     // A client hanging up must not take the engine with it.
     std::signal(SIGPIPE, SIG_IGN);
 
-    // ADR-0286: melodyd.conf, then the command line over it.
+    // melodyd.conf, then the command line over it.
     const std::vector<std::string_view> arguments(argv + 1, argv + argc);
     trackknife::daemon::Settings defaults;
     defaults.socket_path = default_socket_path();
@@ -373,7 +373,7 @@ int main(int argc, char** argv) {
     auto& agent_music_root = settings.agent_music_root;
     const auto agent_nearby_kbps = settings.agent_nearby_kbps;
     const auto agent_away_kbps = settings.agent_away_kbps;
-    // ADR-0286: the [engine NAME] sections, each password file read below.
+    // The [engine NAME] sections, each password file read below.
     auto& listed_engines = settings.engines;
 
     std::vector<std::pair<std::string*, std::string*>> password_files{
@@ -397,14 +397,14 @@ int main(int argc, char** argv) {
         }
         *password_read = std::move(*read);
     }
-    // ADR-0223: every TCP connection gives a password, so a listener asked
+    // Every TCP connection gives a password, so a listener asked
     // for without one is refused before anything is opened.
     if (!listen_address.empty() && password.empty()) {
         std::cerr << "melodyd: --listen needs --password or --password-file: every TCP "
-                     "connection must give it (ADR-0223)\n";
+                     "connection must give it\n";
         return EXIT_FAILURE;
     }
-    // ADR-0286: every engine plays for every other, given the password they
+    // Every engine plays for every other, given the password they
     // share; without one no other engine would take it.
     const bool agent_for_all = settings.agent.value_or(!password.empty());
     // One password set everywhere is the usual case, as for --agent-password.
@@ -484,8 +484,8 @@ int main(int argc, char** argv) {
     };
     const auto relay = std::make_shared<EventRelay>();
 
-    // A machine with no audio device still plays: through output agents
-    // (ADR-0228). Its player keeps the queue and plays nothing until one is
+    // A machine with no audio device still plays: through output agents.
+    // Its player keeps the queue and plays nothing until one is
     // chosen, rather than the engine going without playback at all.
     std::unique_ptr<trackknife::engine::Player> player;
     if (auto local = trackknife::engine::Player::create()) {
@@ -498,7 +498,7 @@ int main(int argc, char** argv) {
     // A cover is given for what this engine may stream -- what it holds to
     // play -- as well as for its library: a list of files it does not index
     // shows its covers too, as does an engine with no library at all.
-    // ADR-0237 stage 2: ratings copied into the files, when that is on.
+    // Ratings copied into the files, when that is on.
     trackknife::engine::RatingTags rating_tags{database, catalogue, *workspace};
     trackknife::engine::register_rating_tag_methods(dispatcher, rating_tags);
     trackknife::engine::register_catalogue_methods(
@@ -518,9 +518,9 @@ int main(int argc, char** argv) {
     // Who this is, for a client to show rather than an address -- and its
     // id, the one it is announced with, so a client that reaches it both
     // here and over the network knows it is one engine, and one that stores
-    // the id finds it again after a restart (ADR-0234).
+    // the id finds it again after a restart.
     const auto engine_id = stable_engine_id(state_directory);
-    // ADR-0286: started by a service manager -- systemd's socket or unit --
+    // Started by a service manager -- systemd's socket or unit --
     // so a client knows it is not one an older Trackknife started itself.
     const auto activated = activated_socket();
     const bool service =
@@ -528,7 +528,7 @@ int main(int argc, char** argv) {
     dispatcher.on("engine.info",
                   [&engine_name, engine_id, service](const trackknife::protocol::Json&)
                       -> trackknife::core::Result<trackknife::protocol::Json> {
-                      // ADR-0260: what it speaks, for a client to decide
+                      // What it speaks, for a client to decide
                       // once whether and how it can work with it.
                       return trackknife::protocol::Json{
                           {"name", engine_name},
@@ -538,7 +538,7 @@ int main(int argc, char** argv) {
                           {"release", MELODY_RELEASE},
                           {"service", service}};
                   });
-    // ADR-0286: its melodyd.conf over the protocol, and a restart to use it:
+    // Its melodyd.conf over the protocol, and a restart to use it:
     // a stop, answered first, for the service manager to start it again.
     trackknife::daemon::register_config_methods(dispatcher, settings, [](const bool for_good) {
         exit_status.store(for_good ? stopped_on_request : EXIT_SUCCESS);
@@ -556,7 +556,7 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
 
-    // ADR-0223: TCP always wants a password.
+    // TCP always wants a password.
     std::unique_ptr<trackknife::engine::Server> tcp_server;
     // On the network unless told otherwise, when it has a password: an engine
     // is there to be played from and on, and found by name. Without one it
@@ -627,7 +627,7 @@ int main(int argc, char** argv) {
     // Held weakly by the catalogue, which may say a change while the engine
     // stops, after this has gone.
     auto arrivals = std::make_shared<trackknife::engine::AlbumArrivals>(catalogue, sink, settle);
-    // ADR-0315: told once a write's files are all re-read, not file by file.
+    // Told once a write's files are all re-read, not file by file.
     auto batch = std::make_shared<trackknife::engine::CatalogueChangeBatch>(sink);
     catalogue.observe([batch, weak = std::weak_ptr{arrivals}](
                           const trackknife::engine::LocalCatalogue::Change& change) {
@@ -639,7 +639,7 @@ int main(int argc, char** argv) {
 
     // Jobs report through the sockets, so the registry is given its sink and
     // must be destroyed before the servers it writes to.
-    // ADR-0327: a job's outcome to the client that asked, on whichever
+    // A job's outcome to the client that asked, on whichever
     // server it is connected to; the others hear only that it finished.
     auto* const unix_server = server->get();
     auto* const tcp_server_raw = tcp_server ? &*tcp_server : nullptr;
@@ -653,9 +653,9 @@ int main(int argc, char** argv) {
         };
     // Last.fm for what this engine plays, with its session handed over by a
     // client (lastfm.set_session); it scrobbles with every window closed.
-    // Made before the jobs, which ask it (ADR-0350) and are stopped first.
+    // Made before the jobs, which ask it and are stopped first.
     trackknife::engine::LastFm lastfm{*player, catalogue, state_directory / "lastfm.json"};
-    // ADR-0350: what a dynamic playlist's rule picks -- from the library, or
+    // What a dynamic playlist's rule picks -- from the library, or
     // what Last.fm suggests that the library has.
     trackknife::engine::DynamicPicker dynamic_picker{
         *workspace, catalogue,
@@ -666,12 +666,12 @@ int main(int argc, char** argv) {
     trackknife::engine::JobCatalog job_catalogue;
     trackknife::engine::register_dynamic_rule_jobs(job_catalogue, dynamic_picker);
     trackknife::engine::register_catalogue_jobs(job_catalogue, catalogue);
-    // ADR-0296: the saved lists are the files in the playlist folder; every
+    // The saved lists are the files in the playlist folder; every
     // change to a list is written to its file, so lists announce through it.
     trackknife::engine::PlaylistFolder playlist_folder{*workspace, catalogue,
                                                        state_directory / "playlists.json", sink};
     const auto list_sink = playlist_folder.list_sink();
-    // ADR-0237: a file moved here is followed, in the same commit, by the
+    // A file moved here is followed, in the same commit, by the
     // workspace, the library, the lists and the queue.
     const auto follow_moves =
         trackknife::engine::follow_moves(*workspace, catalogue, player.get(), list_sink);
@@ -680,17 +680,17 @@ int main(int argc, char** argv) {
     trackknife::engine::register_convert_jobs(job_catalogue, catalogue);
     trackknife::engine::register_convert_methods(dispatcher);
     // File work a crash interrupted is finished or rolled back before anyone
-    // connects (ADR-0237), and what could not be is kept for Trackknife to show.
-    // ADR-0266: where the files writes replace are kept, before anything is
+    // connects, and what could not be is kept for Trackknife to show.
+    // Where the files writes replace are kept, before anything is
     // written or recovered.
     trackknife::operations::set_undo_copy_folder(
         trackknife::engine::undo_copy_folder(*workspace, database));
     auto file_work_recovery =
         trackknife::engine::recover_file_work(database, catalogue, follow_moves);
-    // ADR-0289: undo copies left from before -- by a tagger that never said
+    // Undo copies left from before -- by a tagger that never said
     // it closed -- are let go of once clients are answered, not before.
     const auto left_undo_copies = trackknife::engine::kept_undo_copies(database);
-    // ADR-0263: how long the files writes replaced are kept, as clients set it.
+    // How long the files writes replaced are kept, as clients set it.
     trackknife::engine::register_backup_methods(dispatcher, database, *workspace);
     if (file_work_recovery.error) {
         std::cerr << "melodyd: could not recover interrupted file work: "
@@ -699,34 +699,34 @@ int main(int argc, char** argv) {
         std::cerr << "melodyd: recovered " << file_work_recovery.recovered
                   << " interrupted file operation(s)\n";
     }
-    // ADR-0237: artwork a client hands over is kept here until written.
+    // Artwork a client hands over is kept here until written.
     trackknife::engine::clean_artwork_staging(state_directory / "artwork-staging");
     trackknife::engine::register_artwork_methods(dispatcher, state_directory / "artwork-staging");
-    // ADR-0237: the tagger's online lookups, made here for this engine's files.
+    // The tagger's online lookups, made here for this engine's files.
     trackknife::engine::MetadataServices metadata_services{database, state_directory};
     trackknife::engine::register_metadata_service_jobs(job_catalogue, metadata_services);
     trackknife::engine::register_metadata_service_methods(dispatcher, metadata_services);
     trackknife::engine::register_file_work_methods(dispatcher, database,
                                                    std::move(file_work_recovery));
     trackknife::engine::register_job_methods(dispatcher, jobs, job_catalogue);
-    // ADR-0233: the engine's lists, working and saved, for every client.
+    // The engine's lists, working and saved, for every client.
     trackknife::engine::register_list_methods(dispatcher, *workspace, list_sink, *player,
                                               &catalogue);
     trackknife::engine::register_playlist_folder_methods(dispatcher, playlist_folder);
-    // ADR-0297: the favourite tracks, a playlist like any other.
+    // The favourite tracks, a playlist like any other.
     trackknife::engine::register_favorite_methods(dispatcher, *workspace, list_sink, *player,
                                                   &catalogue);
     playlist_folder.start(std::chrono::seconds{5});
-    // ADR-0253: a list that ends continues with its rule, from this engine's
+    // A list that ends continues with its rule, from this engine's
     // library, whether or not a window is open.
-    // ADR-0349: the dynamic playlist rules are the engine's, for every
+    // The dynamic playlist rules are the engine's, for every
     // client -- the window, the phone, Home Assistant.
     trackknife::engine::DynamicRules dynamic_rules{*workspace, sink};
     trackknife::engine::register_dynamic_rule_methods(dispatcher, dynamic_rules, dynamic_picker,
                                                       catalogue, *player, jobs);
     trackknife::engine::ListContinuation continuation{*workspace, catalogue, dynamic_rules, sink};
     trackknife::engine::register_list_continuation_methods(dispatcher, continuation);
-    // ADR-0237: naming layouts (Trackknife's, copied here) and this engine's
+    // Naming layouts (Trackknife's, copied here) and this engine's
     // move destinations.
     trackknife::engine::register_naming_methods(dispatcher, *workspace, sink, &catalogue);
 
@@ -736,7 +736,7 @@ int main(int argc, char** argv) {
     // computed and discarded. Without this the engine plays but remembers
     // nothing -- no play counts, no resume.
     std::optional<trackknife::engine::Recorder> recorder;
-    // ADR-0220: the queue is the engine's, so the engine brings it back. Without
+    // The queue is the engine's, so the engine brings it back. Without
     // this the first client to connect after a restart decides what the engine
     // is playing, which is the client owning the queue with extra steps.
     std::optional<trackknife::engine::PlaybackStore> playback_store;
@@ -745,7 +745,7 @@ int main(int argc, char** argv) {
         watcher->set_tick(
             [&continuation, &player] { static_cast<void>(continuation.tick(*player)); });
         watcher->start();
-        // ADR-0282: a listen recorded is told, so play counts shown follow.
+        // A listen recorded is told, so play counts shown follow.
         recorder.emplace(*player, *workspace, std::chrono::milliseconds{1000},
                          [sink](const std::string& raw_path) {
                              sink(trackknife::protocol::Event{
@@ -760,16 +760,16 @@ int main(int argc, char** argv) {
                       << " queued entries, paused\n";
         }
         playback_store->start();
-        // ADR-0351: after the restore, so a queue whose rule went meanwhile
+        // After the restore, so a queue whose rule went meanwhile
         // comes back as no rule's.
         trackknife::engine::follow_queue_rule(dynamic_rules, *player);
     }
 
-    // ADR-0228: the files an agent without its own copy fetches -- only
+    // The files an agent without its own copy fetches -- only
     // what the player holds, with a token that lives as long as this run and
     // reaches agents only in the URLs the engine gives them.
 #if MELODY_ENABLE_UPNP
-    // ADR-0235: discovery starts before the streams, for its address: an
+    // Discovery starts before the streams, for its address: an
     // engine kept to this machine serves its renderers there only, not on
     // every network it is on. Renderers reach the outputs once it begins.
     std::shared_ptr<trackknife::discovery::UpnpDiscovery> upnp;
@@ -812,7 +812,7 @@ int main(int argc, char** argv) {
         media = std::make_unique<trackknife::engine::MediaStreams>(
             *token, [&player](const std::string& raw_path) { return player->holds(raw_path); },
             transcodes.get());
-        // ADR-0271: the protocol as a WebSocket at /protocol, for clients
+        // The protocol as a WebSocket at /protocol, for clients
         // behind an HTTP proxy -- a connection to the TCP listener, asking
         // its password; none without one, as TCP needs one.
         trackknife::engine::StreamServer::Connect connect;
@@ -854,7 +854,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // ADR-0228: what the engine plays on -- its own audio and any output
+    // What the engine plays on -- its own audio and any output
     // agents. After the queue is restored, so the chosen output takes it up.
     trackknife::engine::Outputs outputs{*player, std::move(agent_paths), &*workspace, sink,
                                         engine_name};
@@ -969,7 +969,7 @@ int main(int argc, char** argv) {
     trackknife::engine::register_lastfm_methods(dispatcher, lastfm);
     lastfm.start();
 
-    // ADR-0302: listening together -- hosting a room, or following one --
+    // Listening together -- hosting a room, or following one --
     // with every window closed.
     trackknife::engine::Together together{*player, catalogue, sink, state_directory / "together",
                                           transcodes.get()};
@@ -978,7 +978,7 @@ int main(int argc, char** argv) {
     together.resume();
 
     // Another engine on these speakers, through an agent built in: newest
-    // wins them (ADR-0228).
+    // wins them.
     // One agent each, with audio of its own; they share the speakers
     // through the arbiter as agents found on the network do.
     std::vector<std::pair<std::string, std::unique_ptr<trackknife::agent::Agent>>> guest_agents;
@@ -1013,7 +1013,7 @@ int main(int argc, char** argv) {
 
     // This run's identity among engines on the network: what an engine that
     // plays for others looks for, so it does not play for itself.
-    // ADR-0286: listed engines, played for -- by their address while the
+    // Listed engines, played for -- by their address while the
     // network does not find them -- or left out.
     std::vector<trackknife::agent::ListedEngine> listed;
     for (const auto& engine : listed_engines) {
@@ -1119,7 +1119,7 @@ int main(int argc, char** argv) {
     std::cerr << "melodyd: listening on " << socket_path.string() << "\n"
               << "melodyd: database " << database.string() << "\n";
 
-    // ADR-0322: the library's folders watched, unless told not to.
+    // The library's folders watched, unless told not to.
 #ifdef MELODY_ENABLE_LIBRARY_WATCH
     std::unique_ptr<trackknife::engine::LibraryWatch> library_watch;
     if (watch_library) {

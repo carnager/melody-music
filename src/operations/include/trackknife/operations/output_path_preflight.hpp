@@ -38,9 +38,9 @@ enum class OutputPathPreflightIssueKind : std::uint8_t {
     component_too_long,
     path_too_long,
     filesystem_observation_failed,
-    // ADR-0318: two companions would go to one target.
+    // Two companions would go to one target.
     companion_target_conflict,
-    // ADR-0318: a CUE sheet names an audio file the plan renames.
+    // A CUE sheet names an audio file the plan renames.
     cue_reference_broken,
 };
 
@@ -89,17 +89,17 @@ struct OutputPathPreflight {
 preflight_output_paths(const OutputPathPlan& plan,
                        const core::CancellationToken& cancellation = {});
 
-// ADR-0320: a CUE sheet's FILE names, renamed as `renamed` says -- names
+// A CUE sheet's FILE names, renamed as `renamed` says -- names
 // as written, quoted or not -- every other byte kept, line endings with
 // them. Nothing where it names none of them.
 [[nodiscard]] std::optional<std::string>
 rewrite_cue_file_names(std::string_view sheet, const std::map<std::string, std::string>& renamed);
 
-// ADR-0318: the same, with the companions of the files that move: where
+// The same, with the companions of the files that move: where
 // every audio file of a folder goes to one other folder, that folder's
 // images, CUE sheets and playlists go with them, planned as further sources
 // (`companion`) and checked as every source is. A CUE sheet naming a file the
-// plan renames travels rewritten to name it as renamed (ADR-0320).
+// plan renames travels rewritten to name it as renamed.
 [[nodiscard]] core::Result<OutputPathPreflight>
 preflight_output_paths_with_companions(const OutputPathPlan& plan,
                                        const core::CancellationToken& cancellation = {});

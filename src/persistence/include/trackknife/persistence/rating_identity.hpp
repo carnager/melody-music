@@ -9,7 +9,7 @@
 
 namespace trackknife::persistence {
 
-// ADR-0179: content-identity keys for stored ratings, byte-compatible with
+// content-identity keys for stored ratings, byte-compatible with
 // the Melody server's hashes so a future rating synchronization is a pure
 // key join. Identity follows tags, never paths, so ratings survive rescans,
 // renames, and moves; retagging the identity fields detaches a rating.

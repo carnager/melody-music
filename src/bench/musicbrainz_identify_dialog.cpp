@@ -103,7 +103,7 @@ void twoLines(QTreeWidget* list) {
     list->setItemDelegate(new TwoLineDelegate(list));
 }
 
-// One album's page over its IdentifySession (ADR-0311): its search and
+// One album's page over its IdentifySession: its search and
 // release versions above, and below them how its files pair with the version
 // chosen -- previewed as it is chosen, changed by dragging files.
 class IdentifyAlbumPage final : public QWidget {
@@ -197,7 +197,7 @@ class IdentifyAlbumPage final : public QWidget {
             delete panes_.data();
             panes_ = createMusicBrainzTrackMatchPanes(match, match_holder_);
             match_holder_->layout()->addWidget(panes_);
-            // ADR-0330: and how its files fit, as they are paired.
+            // And how its files fit, as they are paired.
             const auto heading = [this, match] {
                 const auto fit = match->fitSummary();
                 match_heading_->setText(fit.isEmpty()
@@ -239,7 +239,7 @@ class IdentifyAlbumPage final : public QWidget {
             if (!match.isEmpty()) {
                 details << match;
             }
-            // ADR-0360: a Discogs release's count is not known until it
+            // A Discogs release's count is not known until it
             // is previewed: none said.
             if (!candidate.tracks.isEmpty()) {
                 details << (candidate.tracks == QStringLiteral("1")
@@ -286,7 +286,7 @@ class IdentifyAlbumPage final : public QWidget {
     QPointer<QWidget> panes_;
 };
 
-// The albums, one page at a time (ADR-0311): a list of them beside the page
+// The albums, one page at a time: a list of them beside the page
 // shown, where there is more than one.
 class MusicBrainzIdentifyDialog final : public QDialog {
     static constexpr auto fetch_covers_key = "identify/fetch-covers";
@@ -347,7 +347,7 @@ class MusicBrainzIdentifyDialog final : public QDialog {
             button->setVisible(many);
             bottom->addWidget(button);
         }
-        // ADR-0316: the covers of the albums applied, fetched with them.
+        // The covers of the albums applied, fetched with them.
         fetch_covers_ = new QCheckBox(QStringLiteral("Fetch covers"), this);
         fetch_covers_->setObjectName(QStringLiteral("bench-musicbrainz-identify-fetch-covers"));
         fetch_covers_->setToolTip(QStringLiteral(

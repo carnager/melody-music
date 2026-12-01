@@ -75,7 +75,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     search_->setClearButtonEnabled(true);
     search_->setAccessibleName(tr("Search local library"));
     search_row->addWidget(search_, 1);
-    // ADR-0150: the explicit query toggle switches the field into the tkq
+    // The explicit query toggle switches the field into the tkq
     // dialect; word search stays byte-for-byte what it was when off, and a
     // malformed query is an inline error, never a silent word search. A
     // checkbox, not a button: its state must be legible at a glance.
@@ -84,7 +84,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     query_toggle_->setToolTip(
         tr("Interpret the search as a tkq query, e.g. genre HAS jazz AND date GREATER 1990"));
     search_row->addWidget(query_toggle_);
-    // ADR-0254: how the library is grouped -- the artist tree, Recently
+    // How the library is grouped -- the artist tree, Recently
     // added, or a view of tkfmt-1 levels -- and where views are edited.
     auto* view_row = new QHBoxLayout;
     view_row->setSpacing(4);
@@ -230,7 +230,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     status_row->addWidget(scan_button_, 0, Qt::AlignTop);
     status_row->addWidget(folders, 0, Qt::AlignTop);
     footer_layout->addLayout(status_row);
-    // ADR-0352: after a scan that could not read some files, which ones.
+    // After a scan that could not read some files, which ones.
     unreadable_link_ = new QLabel(footer);
     unreadable_link_->setObjectName(QStringLiteral("local-library-unreadable"));
     unreadable_link_->setFont(small);
@@ -241,7 +241,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     connect(unreadable_link_, &QLabel::linkActivated, this, &LocalLibraryPanel::showUnreadable);
     footer_layout->addWidget(unreadable_link_);
     // Which library this is: the tab above says so while it answers, so this
-    // line appears only when it does not (ADR-0220), and in full colour.
+    // line appears only when it does not, and in full colour.
     source_label_ = new QLabel(footer);
     source_label_->setObjectName(QStringLiteral("local-library-source"));
     source_label_->setWordWrap(true);
@@ -282,7 +282,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
         browser_->refreshViews();
         refreshViewChoices();
     });
-    // ADR-0140: Enter keeps the current hits as a durable list; the
+    // Enter keeps the current hits as a durable list; the
     // live-filtered tree stays the transient default.
     connect(search_, &QLineEdit::returnPressed, browser_, &LibraryBrowser::commitSearch);
     connect(browser_, &LibraryBrowser::statusChanged, this,
@@ -479,7 +479,7 @@ void LocalLibraryPanel::showContextMenu(const QPoint& position) {
             lists->setEnabled(available);
         }
     }
-    // ADR-0179: rate the targeted track or album entry by content identity.
+    // Rate the targeted track or album entry by content identity.
     const auto target_entry = index.data(entry_role).value<persistence::LibraryEntry>();
     if (target_entry.kind != persistence::LibraryEntryKind::artist &&
         !target_entry.rating_hash.empty()) {
@@ -682,7 +682,7 @@ QWidget* LocalLibraryPanel::createFoldersWidget(QWidget* parent) {
             [remove](int row) { remove->setEnabled(row >= 0); });
     connect(add, &QPushButton::clicked, this, [this] {
         if (browser_->remote()) {
-            // ADR-0227: a folder on the remote machine cannot be browsed from
+            // A folder on the remote machine cannot be browsed from
             // here yet -- this computer's file dialog would offer this
             // computer's folders. Until the engine can list its own, the path
             // is typed as that machine sees it, and the engine checks it.

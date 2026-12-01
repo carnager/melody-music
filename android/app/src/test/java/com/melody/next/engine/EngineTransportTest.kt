@@ -22,7 +22,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import kotlin.concurrent.thread
 
-/** ADR-0271: an engine reached as a WebSocket, through an HTTP proxy. */
+/** An engine reached as a WebSocket, through an HTTP proxy. */
 class EngineTransportTest {
     // A certificate for 127.0.0.1, and one for another address.
     private fun store(name: String): KeyStore = KeyStore.getInstance("PKCS12").apply {

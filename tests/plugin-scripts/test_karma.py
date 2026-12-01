@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The official Karma plugin against a fake karmad (ADR-0364): a search, its
+"""The official Karma plugin against a fake karmad: a search, its
 folders ranked, one downloaded, its progress, and the folder come handed to
 a list.
 

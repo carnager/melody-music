@@ -13,7 +13,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0282: the list views Trackknife knows -- the shipped ones, which cannot
+// The list views Trackknife knows -- the shipped ones, which cannot
 // be changed, then the user's, kept in Settings (`lists/views`).
 
 inline const QString default_list_view_id =

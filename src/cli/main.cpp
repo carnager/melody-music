@@ -537,14 +537,14 @@ int watch_albums(Client& client, const Options& options, const std::vector<std::
                     "list");
 }
 
-// ADR-0349: the engine's dynamic playlist rule `words` name from `from` on.
+// The engine's dynamic playlist rule `words` name from `from` on.
 [[nodiscard]] Json named_rule(Client& client, const std::vector<std::string>& words,
                               const std::size_t from) {
     return named_in(call(client, "dynamic.rules").value("rules", std::vector<Json>{}), words, from,
                     "dynamic playlist");
 }
 
-// ADR-0344: entries of the queue, Up Next or a list, one a line, as the
+// Entries of the queue, Up Next or a list, one a line, as the
 // engine formatted them -- or, from an engine too old to, "Artist — Title"
 // from what each entry says. When `playing` is one of them it is marked
 // with "> " and the rest indented to match; otherwise nothing is.
@@ -837,7 +837,7 @@ int complete(const Options& options) {
         }
         return EXIT_SUCCESS;
     }
-    // ADR-0339: Melody's own, on this computer; no engine is asked.
+    // Melody's own, on this computer; no engine is asked.
     if (what == "layouts") {
         trackknife::cli::print_layout_names(std::cout);
         return EXIT_SUCCESS;
@@ -889,7 +889,7 @@ int run(const Options& options) {
         }
         return EXIT_SUCCESS;
     }
-    // ADR-0286: this machine's file; no engine is asked.
+    // This machine's file; no engine is asked.
     if (command == "config") {
         // Named on the line, another engine is meant -- and this cannot
         // reach its file.
@@ -1066,7 +1066,7 @@ int run(const Options& options) {
         }
         show(call(*client, "playback.set_volume", Json{{"percent", std::clamp(percent, 0, 100)}}));
     } else if (command == "play" && words.size() >= 3U && words[1] == "list") {
-        // ADR-0233: the engine's list, played there as the queue.
+        // The engine's list, played there as the queue.
         const auto list = named_list(*client, words, 2);
         static_cast<void>(call(*client, "list.play", Json{{"id", text_of(list, "id")}}));
         show(started(call(*client, "playback.state")));
@@ -1074,7 +1074,7 @@ int run(const Options& options) {
             std::cerr << "melody-cli: " << text_of(list, "name") << "\n";
         }
     } else if (command == "play" && words.size() >= 3U && words[1] == "dynamic") {
-        // ADR-0349, ADR-0350: a dynamic playlist, picked and played by the
+        // A dynamic playlist, picked and played by the
         // engine. A Last.fm one waits on Last.fm, so the engine answers with
         // a job, whose outcome says what came of it.
         const auto rule = named_rule(*client, words, 2);
@@ -1096,7 +1096,7 @@ int run(const Options& options) {
             std::cerr << "melody-cli: " << text_of(rule, "name") << "\n";
         }
     } else if (command == "dynamic") {
-        // ADR-0349: the engine's dynamic playlists, the shipped ones first.
+        // The engine's dynamic playlists, the shipped ones first.
         const auto answer = call(*client, "dynamic.rules");
         if (options.json) {
             std::cout << answer.dump() << "\n";
@@ -1117,7 +1117,7 @@ int run(const Options& options) {
             std::cout << "\n";
         }
     } else if (command == "lists" && words.size() >= 2U && words[1] == "folder") {
-        // ADR-0296: the playlist folder, said or chosen.
+        // The playlist folder, said or chosen.
         Json answer;
         if (words.size() == 2U) {
             answer = call(*client, "playlists.folder");
@@ -1161,7 +1161,7 @@ int run(const Options& options) {
                   << "\n";
         return EXIT_SUCCESS;
     } else if (command == "lists" && words.size() > 1U) {
-        // ADR-0344: one list's tracks.
+        // One list's tracks.
         const auto list = named_list(*client, words, 1);
         const auto answer = call(*client, "list.get",
                                  Json{{"id", text_of(list, "id")}, {"format", options.format}});
@@ -1174,7 +1174,7 @@ int run(const Options& options) {
         if (words.size() > 1U) {
             fail("queue takes no words; to add: melody-cli add|insert|upnext album|track WORDS");
         }
-        // ADR-0344: the queue, what plays marked, and the list it plays from.
+        // The queue, what plays marked, and the list it plays from.
         const auto answer = call(*client, "playback.queue", Json{{"format", options.format}});
         if (options.json) {
             std::cout << answer.dump() << "\n";
@@ -1190,7 +1190,7 @@ int run(const Options& options) {
         }
         print_entries(answer.value("entries", std::vector<Json>{}), text_of(state(), "entry"));
     } else if (command == "upnext" && words.size() == 1U) {
-        // ADR-0344: Up Next, in the order it plays.
+        // Up Next, in the order it plays.
         const auto answer =
             call(*client, "playback.requests", Json{{"details", true}, {"format", options.format}});
         if (options.json) {
@@ -1453,7 +1453,7 @@ int run(const Options& options) {
         if (name.empty()) {
             fail("output wants the name of the speakers, as outputs lists them");
         }
-        // ADR-0361: hidden outputs too, and by the name the user gave, the
+        // Hidden outputs too, and by the name the user gave, the
         // output's own or its id -- what was written before a rename still
         // finds it. An engine older than level 37 ignores `all`.
         const auto outputs = call(*client, "outputs.list", Json{{"all", true}})
@@ -1586,7 +1586,7 @@ int run(const Options& options) {
                       << (what.empty() ? describe_track(track) : what) << "\n";
         }
     } else if (command == "replaygain") {
-        // ADR-0237: measured and written by the engine that holds the files,
+        // Measured and written by the engine that holds the files,
         // exactly as Trackknife's ReplayGain window does it.
         std::vector<std::string> rest;
         bool true_peak = false;
@@ -1769,7 +1769,7 @@ int run(const Options& options) {
             std::cout << target.string() << "\n";
         }
     } else if (command == "together") {
-        // ADR-0302: the engine hosts or follows; this only asks it to.
+        // The engine hosts or follows; this only asks it to.
         const auto what = words.size() > 1U ? words[1] : std::string{"status"};
         const auto show_room = [&options](const Json& room) {
             if (options.json) {
@@ -1942,7 +1942,7 @@ int run(const Options& options) {
         if (track.is_null()) {
             fail("nothing is playing");
         }
-        // ADR-0297: what the engine plays, in its Favorites playlist or not.
+        // What the engine plays, in its Favorites playlist or not.
         const auto answer = call(*client, "favorites.toggle", Json{{"favorite", command == "fav"}});
         if (options.json) {
             std::cout << answer.dump() << "\n";

@@ -1,5 +1,5 @@
 [Unit]
-# ADR-0232: on a NAS that cannot run the engine, tells the engine elsewhere
+# On a NAS that cannot run the engine, tells the engine elsewhere
 # which music files changed, so it re-reads just those instead of scanning
 # the library over the network. Run it where the files are.
 Description=melody-watch, telling a Melody engine what changed

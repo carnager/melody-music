@@ -14,7 +14,7 @@ namespace trackknife::metadata {
 
 // The metadata of whatever `stream` holds, read as read_local_metadata reads
 // a file -- the same document, adapter and capabilities -- with no source
-// revision: the caller says what the stream is. ADR-0281 reads the tags a
+// revision: the caller says what the stream is. An in-place write reads the tags a
 // write would leave from an overlay over the file, before the file is touched.
 [[nodiscard]] core::Result<LocalMetadataRead>
 read_metadata_from_stream(const std::string& raw_path, TagLib::IOStream& stream,

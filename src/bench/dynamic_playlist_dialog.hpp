@@ -27,7 +27,7 @@ class DynamicPlaylistDialog final : public QDialog {
     using Library = DynamicPlaylistSession::Library;
     using Rules = DynamicPlaylistSession::Rules;
     // `libraries`: the engines to search, this computer's first; none, only
-    // this computer's. `rules`: each engine's dynamic playlists (ADR-0349).
+    // this computer's. `rules`: each engine's dynamic playlists.
     DynamicPlaylistDialog(std::vector<Library> libraries, Rules rules, Picker pick,
                           QWidget* parent = nullptr);
     ~DynamicPlaylistDialog() override;

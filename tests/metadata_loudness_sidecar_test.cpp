@@ -76,7 +76,7 @@ void roundTripsEveryFieldExactly() {
     matching.size = 1U;
     CHECK(!original.matches(matching));
 
-    // ADR-0148: a peak kind with no peak value is unserializable, not
+    // A peak kind with no peak value is unserializable, not
     // silently dropped.
     auto kind_without_peak = sample_sidecar();
     kind_without_peak.entries = {LoudnessSidecarEntry{
@@ -130,7 +130,7 @@ void failsClosedOnUnknownContent() {
     const auto not_json = trackknife::metadata::parse_loudness_sidecar("REM GENRE Ambient");
     CHECK(!not_json);
 
-    // ADR-0148: only the one known peak kind is accepted, and it needs a
+    // Only the one known peak kind is accepted, and it needs a
     // peak value to describe.
     const auto unknown_peak_kind = trackknife::metadata::parse_loudness_sidecar(
         R"({"tkmeta": 1, "source": {"size": 1, "modified_seconds": 1,)"
@@ -158,7 +158,7 @@ void failsClosedOnUnknownContent() {
     CHECK(true_peak_entry && true_peak_entry->entries.size() == 1U &&
           true_peak_entry->entries.front().true_peak);
 
-    // Absence keeps the pre-ADR-0148 meaning: sample peak.
+    // Absence keeps the older meaning: sample peak.
     const auto sample_peak_entry = trackknife::metadata::parse_loudness_sidecar(
         R"({"tkmeta": 1, "source": {"size": 1, "modified_seconds": 1,)"
         R"( "modified_nanoseconds": 0}, "loudness": {"entries": [)"

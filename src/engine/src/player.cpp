@@ -159,8 +159,8 @@ core::Result<void> Player::set_output(audio::Audition* output) {
     // One output at a time: the old one falls silent before the new one
     // speaks.
     static_cast<void>(audition_->stop());
-    // The gain carries over until Outputs gives the new output its own
-    // (ADR-0325); the volume is the device's.
+    // The gain carries over until Outputs gives the new output its own;
+    // the volume is the device's.
     static_cast<void>(next->set_replay_gain_mode(replay_gain_mode_));
     static_cast<void>(next->set_replay_gain_preamps(replay_gain_preamps_));
     audition_ = next;
@@ -354,7 +354,7 @@ core::Result<void> Player::start_entry_locked(QueueEntry entry, const bool from_
     ++revision_;
     // Consume drops the entry playback just left. Done after the new one is
     // anchored, because erasing moves rows and the anchor is what survives
-    // that (ADR-0221).
+    // that.
     if (modes_.consume_active() && !left.is_nil() && left != anchors_.current) {
         consume_locked(left);
     }
@@ -381,7 +381,7 @@ void Player::consume_locked(const core::StableId& entry_id) {
     }
     queue_.erase(queue_.begin() + row);
     consumed_ = entry_id;
-    // ADR-0351: a selection played away is no rule's queue.
+    // A selection played away is no rule's queue.
     if (queue_.empty()) {
         queue_rule_.clear();
     }
@@ -519,7 +519,7 @@ Player::edit_queue(const std::string& list,
     if (auto edited = edit(queue); !edited) {
         return std::unexpected(std::move(edited.error()));
     }
-    // ADR-0351: an edited selection is not the rule's any more.
+    // An edited selection is not the rule's any more.
     replace_queue_locked(std::move(queue), queue_list_, {});
     return true;
 }
@@ -547,7 +547,7 @@ void Player::replace_queue_locked(std::vector<QueueEntry> entries, std::string l
     queue_list_ = std::move(list);
     queue_rule_ = std::move(rule);
     ++revision_;
-    // ADR-0221: the playing entry is followed by identity. If it has gone,
+    // The playing entry is followed by identity. If it has gone,
     // playback is not silently handed to whatever now sits at its old row.
     const QueueView view{queue_};
     std::erase_if(requests_,
@@ -973,7 +973,7 @@ Player::Observations Player::observe(const std::int64_t monotonic_ms) {
     follow_gapless_locked(snapshot);
     refresh_gapless_locked();
 
-    // ADR-0220 Phase 0's rules, unchanged: a moment counts only while the
+    // A moment counts only while the
     // output is actually carrying audio, and only against a playback instance
     // that distinguishes replaying a file from continuing it.
     const auto observation = audio::listen_observation(snapshot);

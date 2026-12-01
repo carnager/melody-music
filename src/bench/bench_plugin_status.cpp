@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0363: plugins in the status bar -- a few words and a count, pressed to
+// Plugins in the status bar -- a few words and a count, pressed to
 // show the plugin's panel -- and the links a panel hands on: to another
 // plugin's panel, and files into a list.
 
@@ -130,7 +130,7 @@ bool BenchMainWindow::showPluginPanel(const QString& plugin, const QString& pane
     }
     auto& slot = **found;
     if (slot.window != nullptr) {
-        // ADR-0366: its window, in front.
+        // Its window, in front.
         slot.window->bringForward();
     } else {
         slot.dock->setVisible(true);

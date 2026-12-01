@@ -202,7 +202,7 @@ void newlyAddedFieldsUseTheOrdinaryPatchContract() {
 
 } // namespace
 
-// ADR-0257: drafts staged on a provisional selection -- cached tags -- carry
+// Drafts staged on a provisional selection -- cached tags -- carry
 // onto the selection built from the files' own, by row and field name.
 void draftsCarryOntoTheTagsRead() {
     using trackknife::metadata::MetadataDocument;
@@ -285,7 +285,7 @@ void draftsCarryOntoTheTagsRead() {
     CHECK(other.has_value());
     if (other) {
         CHECK(!trackknife::metadata::carry_staged_patches(*cached, drafts, *other));
-        // ADR-0362: unless the row named is said to be a file made from the
+        // Unless the row named is said to be a file made from the
         // one it named -- a conversion beside it.
         const std::array<std::size_t, 1> moved{0U};
         const auto converted =

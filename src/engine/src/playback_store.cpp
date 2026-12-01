@@ -218,9 +218,9 @@ void PlaybackStore::persist() {
             held.push_back(to_json(entry));
         }
         document["asks"] = std::move(held);
-        // ADR-0253: which list the queue was played from.
+        // Which list the queue was played from.
         document["list"] = state.queue_list;
-        // ADR-0351: which dynamic rule's selection it is.
+        // Which dynamic rule's selection it is.
         document["dynamic_rule"] = state.queue_rule;
         document["entry"] = state.entry.is_nil() ? Json(nullptr) : Json(state.entry.to_string());
         document["request_return"] =

@@ -5,7 +5,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** ADR-0233/0286: the engine's saved playlists, as list.all and list.get describe them. */
+/** The engine's saved playlists, as list.all and list.get describe them. */
 class ListModelsTest {
     @Test
     fun aListSaysWhatItIsAndHowLong() {

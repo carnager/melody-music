@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0253: a list continues with a dynamic playlist's rule. ADR-0349: the
+// A list continues with a dynamic playlist's rule. The
 // rules are the engine's; the window chooses one by its id, and hands each
 // engine the rules it kept itself before, once.
 

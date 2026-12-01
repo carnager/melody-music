@@ -16,7 +16,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0228: the files an output agent without its own copy of the music
+// The files an output agent without its own copy of the music
 // fetches, over plain HTTP so the agent's decoder can read, and seek in, them
 // as it reads any URL.
 //
@@ -31,7 +31,7 @@ class StreamServer final {
     // The file to send for a query string; an error says why not, as a
     // status: unauthorized is 403, not_found 404, a bad request 400.
     using Resolve = std::function<core::Result<std::string>(std::string_view query)>;
-    // ADR-0271: a protocol connection for a WebSocket asked at /protocol --
+    // A protocol connection for a WebSocket asked at /protocol --
     // a descriptor whose lines are the engine's protocol, needing the
     // password as one on TCP does; -1 when there is none to give.
     using Connect = std::function<int()>;

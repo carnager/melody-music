@@ -100,7 +100,7 @@ namespace {
     return result;
 }
 
-// A file whose embedded covers Melody writes (ADR-0137, ADR-0337).
+// A file whose embedded covers Melody writes.
 [[nodiscard]] bool holds_covers(const metadata::LocalArtworkInventory& inventory) {
     return inventory.capabilities.embedded_readable &&
            metadata::is_qualified_artwork_adapter(inventory.embedded_adapter_name);
@@ -162,7 +162,7 @@ namespace {
 }
 
 constexpr int thumbnail_edge = 60;
-// ADR-0251: thumbnails carry three pixels to each one they are shown at, so
+// Thumbnails carry three pixels to each one they are shown at, so
 // they are sharp on a Retina or 5K display (2x) and on 3x screens, and drawn
 // down on an ordinary one.
 constexpr int thumbnail_density = 3;
@@ -269,7 +269,7 @@ thumbnail_evidence(const metadata::ArtworkInventoryItem& item) {
         return {};
     }
     // Enough for the largest a cover is shown from it -- the tag editor's
-    // 108 px -- at three device pixels to one (ADR-0251).
+    // 108 px -- at three device pixels to one.
     constexpr int edge = 108 * thumbnail_density;
     reader.setScaledSize(size.scaled(edge, edge, Qt::KeepAspectRatio));
     return reader.read().scaled(edge, edge, Qt::KeepAspectRatio, Qt::SmoothTransformation);
@@ -804,7 +804,7 @@ void ArtworkSession::present(const BatchResult& result) {
     const auto policy = SettingsKeys::artworkPolicy();
     const auto folder_only = !policy.embed && policy.write_folder_image;
 
-    // ADR-0348: one row per distinct image, however many files carry it --
+    // One row per distinct image, however many files carry it --
     // an album's cover is one row, not one per track.
     struct Row {
         metadata::ArtworkInventoryItem item;
@@ -849,7 +849,7 @@ void ArtworkSession::present(const BatchResult& result) {
             // table restated this for every file.
             QString reason;
             if (!holds_covers(inventory)) {
-                // ADR-0348: left out of covers added to the others.
+                // Left out of covers added to the others.
                 reason = QStringLiteral("Only FLAC, MP3, MP4, Opus and Vorbis files hold covers "
                                         "Melody writes; covers added to the others skip this file");
             } else if (!current) {
@@ -1185,7 +1185,7 @@ void ArtworkSession::useArchiveImage(const musicbrainz::CoverArtImage& image) {
                             .arg(display_utf8(bytes.error().message)));
                 return;
             }
-            // ADR-0317: as Melody writes covers -- a JPEG within the edge --
+            // As Melody writes covers -- a JPEG within the edge --
             // whatever the archive keeps, off this thread.
             self->asCover(
                 [fetched = std::move(*bytes)] { return core::Result<QByteArray>{fetched}; },
@@ -1290,7 +1290,7 @@ void ArtworkSession::coverFromFile(const QString& path,
         });
 }
 
-// ADR-0316: a front cover fetched without the picker -- Identify's.
+// A front cover fetched without the picker -- Identify's.
 
 void ArtworkSession::stageArchiveFront(std::function<void(bool, QString)> done) {
     if (archive_front_ != nullptr) {
@@ -1377,7 +1377,7 @@ void ArtworkSession::add(const QString& path, const int role_index) {
         static_cast<std::size_t>(role_index) >= role_values.size()) {
         return;
     }
-    // ADR-0317: whatever the file is, the JPEG Melody writes.
+    // Whatever the file is, the JPEG Melody writes.
     coverFromFile(path, [this, role = role_values[static_cast<std::size_t>(role_index)]](
                             std::string raw_path) {
         startReview(metadata::ArtworkWritePlanIntentKind::add, std::move(raw_path), role);
@@ -1531,7 +1531,7 @@ bool ArtworkSession::reviewFetchedCover(const std::string& replacement_raw_path)
     }
     std::vector<metadata::ArtworkWritePlanIntent> intents;
     for (const auto& source : scope_) {
-        // ADR-0348: a file that cannot hold the cover is skipped.
+        // A file that cannot hold the cover is skipped.
         if (!writable_sources_.contains(source.raw_path)) {
             continue;
         }
@@ -1921,7 +1921,7 @@ void ArtworkSession::save() {
     emit changed();
     plan_watcher_.setFuture(QtConcurrent::run(
         [intents = std::move(intents), cancellation, policy, tools = tools_]() mutable {
-            // ADR-0237: images of this computer handed over first, when the
+            // Images of this computer handed over first, when the
             // engine writes; then planned against the files where they are.
             auto staged = stageReplacements(std::move(intents), tools, cancellation, policy);
             if (!staged) {

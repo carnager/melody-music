@@ -15,7 +15,7 @@ namespace trackknife::audio {
 // this selection, this range" -- and LocalAuditionSnapshot already spells the
 // triple out inline, twice, for the current and queued sources.
 //
-// ADR-0220 Phase 0: this lived in src/bench/local_list_model.hpp, a Qt header,
+// This lived in src/bench/local_list_model.hpp, a Qt header,
 // so playback state that holds one could not leave the widget layer. Nothing
 // about it needs Qt: raw_path is raw OS bytes with no UTF-8 assumption, and
 // the formats types are already Qt-free.

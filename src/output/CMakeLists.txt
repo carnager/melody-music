@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
-# ADR-0228: what an engine and an output agent share -- the audition wire
+# What an engine and an output agent share -- the audition wire
 # format, the engine's view of an agent, and the agent's request handlers.
 # Only the audio side and the protocol: an agent links this, not the engine's
 # database and catalogue.

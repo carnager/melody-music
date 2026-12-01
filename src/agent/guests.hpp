@@ -19,7 +19,7 @@
 
 namespace trackknife::agent {
 
-// ADR-0286: an [engine NAME] section -- an engine played for, or not,
+// An [engine NAME] section -- an engine played for, or not,
 // otherwise than the rest.
 struct ListedEngine final {
     // The name it is announced by.
@@ -49,7 +49,7 @@ struct GuestsConfig final {
     std::string own_id;
     // Engines already played for another way (host:port), not twice.
     std::vector<std::string> already;
-    // ADR-0239: what is asked streamed, when there is no music root.
+    // What is asked streamed, when there is no music root.
     StreamChoice stream{};
     std::vector<ListedEngine> listed{};
     // Whether an engine found and not listed is played for.

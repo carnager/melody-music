@@ -14,7 +14,7 @@ namespace trackknife::bench {
 
 class PlaylistFolderSession;
 
-// ADR-0296: where one engine's playlists are, under its music folders in
+// Where one engine's playlists are, under its music folders in
 // Settings › Engines: Playlists in the music folder, or a folder chosen on
 // its machine -- MPD's, say -- and how the files it writes name their
 // tracks. A choice is the engine's at once.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220 Phase 2: playback owned by the engine rather than by a window,
+// Playback owned by the engine rather than by a window,
 // which is what lets the UI exit without the music stopping. No audio device
 // is required to check the queue, the anchors and the advance rules -- what is
 // being tested is who owns the state, not whether PipeWire is present.
@@ -139,7 +139,7 @@ namespace protocol = trackknife::protocol;
     return dispatcher.dispatch(protocol::Request{.id = 1, .method = method, .params = params});
 }
 
-// ADR-0139/0141: the decoder's own tags the engine can read for itself; a
+// The decoder's own tags the engine can read for itself; a
 // sidecar value or a CUE sheet's REM lines it cannot, so they travel with the
 // entry. Losing them means a normalised library plays unnormalised through the
 // engine and sounds different from the same track played locally.
@@ -347,9 +347,9 @@ void changes_are_pushed_without_asking(engine::Player& player) {
     watcher.stop();
 }
 
-// ADR-0220: these have to exist in the engine before playback can move, or
+// These have to exist in the engine before playback can move, or
 // switching the workspace over would silently cost the user up-next, play
-// counts and resume -- features it has had since ADR-0196 and ADR-0204.
+// counts and resume.
 void requests_outrank_the_order_but_only_forward(engine::Player& player) {
     const std::vector<engine::QueueEntry> entries{entry("/music/a.flac"), entry("/music/b.flac"),
                                                   entry("/music/c.flac")};
@@ -611,7 +611,7 @@ void a_selection_and_segment_survive_the_wire(engine::Player& player) {
 
 // An explicit ask interrupts the list; afterwards playback returns to where
 // the list was, rather than continuing from wherever the asked-for track
-// happened to sit. The rules are shared with the window (ADR-0196); what the
+// happened to sit. The rules are shared with the window; what the
 // engine had to learn is to record the return point at all.
 void a_request_returns_to_where_the_list_was(engine::Player& player,
                                              const std::filesystem::path& audio) {
@@ -751,7 +751,7 @@ void consume_takes_every_finished_track(engine::Player& player,
     modes.consume = audio::ModeState::on;
     player.set_modes(modes);
     const std::vector<engine::QueueEntry> entries{entry(audio.string()), entry(audio.string())};
-    // ADR-0351: as a dynamic rule's selection.
+    // As a dynamic rule's selection.
     player.replace_queue(entries, {}, "some-rule");
     if (!player.play_entry(entries[0].entry_id)) {
         std::cerr << "engine player: could not start playback; skipping consume to the end\n";
@@ -856,7 +856,7 @@ void album_shuffle_keeps_albums_together(engine::Player& player,
     player.replace_queue({});
 }
 
-// ADR-0220: the queue belongs to the engine, so it survives the engine. A
+// The queue belongs to the engine, so it survives the engine. A
 // window is a view of what the engine holds, and a view cannot be what brings
 // the queue back -- if it were, the first client to connect after a restart
 // would be the one deciding what the engine is playing.
@@ -1028,7 +1028,7 @@ void gapless_is_offered_and_recomputed(engine::Player& player, const std::filesy
     player.set_modes(modes);
 }
 
-// ADR-0220: what the player accumulates has to reach a store, or the engine
+// What the player accumulates has to reach a store, or the engine
 // plays and remembers nothing. The player pulls rather than pushes so it can
 // be tested without a database; this is the piece that joins them, and this
 // checks the join rather than the accounting rules, which are tested in

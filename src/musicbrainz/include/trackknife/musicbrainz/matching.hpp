@@ -84,7 +84,7 @@ struct ReleaseAlignment {
     // Mean per-track confidence over the local files, zero-counting the
     // unmatched ones, with a penalty when counts disagree.
     double confidence{0.0};
-    // ADR-0261: the evidence, for deciding whether a match needs a person.
+    // The evidence, for deciding whether a match needs a person.
     AlignmentMethod method{AlignmentMethod::none};
     // Over the paired files: how many had a length on both sides, the
     // largest difference among those, and the weakest title similarity
@@ -96,7 +96,7 @@ struct ReleaseAlignment {
     friend bool operator==(const ReleaseAlignment&, const ReleaseAlignment&) = default;
 };
 
-// ADR-0261: when a match needs no one to look at it. Defaults to be measured
+// When a match needs no one to look at it. Defaults to be measured
 // on real albums and tuned.
 struct ClearMatchRule {
     std::int64_t maximum_duration_delta_ms{3'000};
@@ -105,7 +105,7 @@ struct ClearMatchRule {
     friend bool operator==(const ClearMatchRule&, const ClearMatchRule&) = default;
 };
 
-// ADR-0330: how well one file fits the release track it is paired with, as
+// How well one file fits the release track it is paired with, as
 // Picard colours a pair: by the file's title against the track's (the
 // file's own title, or what its name says) and its length against the
 // track's. Good: lengths within the clear-match rule's difference and titles

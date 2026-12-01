@@ -290,7 +290,7 @@ void kef_recovery_tests(discovery::UpnpRenderer device) {
                     output->snapshot().raw_path == "/new.flac",
                 "new track supersedes old recovery");
     }
-    // ADR-0290: a KEF paused on the track resumes where it is. Reloading it
+    // A KEF paused on the track resumes where it is. Reloading it
     // played the song's first seconds before the seek took.
     const auto paused_kef = [&make](const std::shared_ptr<Renderer>& renderer,
                                     std::chrono::steady_clock::time_point& now, unsigned& tickets) {

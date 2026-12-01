@@ -21,11 +21,11 @@
 
 namespace trackknife::loudness {
 
-// ADR-0156: the ReplayGain measurement-to-proposal pipeline -- grouping, R128
-// (ADR-0149), peak policy (ADR-0148), problems and retries (ADR-0146), the
-// measurement snapshot (ADR-0147) -- in one place for every client of it:
-// Trackknife's ReplayGain windows and the engine's replaygain.apply job
-// (ADR-0237), so a gain is the same whoever asked for it.
+// The ReplayGain measurement-to-proposal pipeline -- grouping, R128,
+// peak policy, problems and retries, the
+// measurement snapshot -- in one place for every client of it:
+// Trackknife's ReplayGain windows and the engine's replaygain.apply job,
+// so a gain is the same whoever asked for it.
 
 struct ReplayGainSettings {
     LoudnessGrouping grouping;
@@ -85,7 +85,7 @@ measure_replaygain(const metadata::StagedMetadataSelection& selection,
                    const core::CancellationToken& cancellation,
                    const ReplayGainScanner& scanner = {});
 
-// ADR-0141: the gains a loudness sidecar holds for one item -- a whole file,
+// The gains a loudness sidecar holds for one item -- a whole file,
 // or its stream, subsong or CUE range -- added to its document at sidecar
 // provenance, the highest, as they would read back. The caller has checked
 // the sidecar is fresh for the file's revision.

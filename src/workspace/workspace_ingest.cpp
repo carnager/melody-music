@@ -58,9 +58,9 @@ void keep_what_the_file_lacks(LocalTrackRow& filled, const LocalTrackRow& had) {
     keep(filled.track_number, had.track_number, {"tracknumber"});
 }
 
-// ADR-0356: an item the engine opened as the list item a tab's rows are
+// An item the engine opened as the list item a tab's rows are
 // made from -- a sheet's words at sidecar provenance and its ReplayGain at
-// segment provenance, as a sheet is read for both (ADR-0139).
+// segment provenance, as a sheet is read for both.
 persistence::ListItem list_item_of_opened(persistence::EngineListItem item) {
     persistence::ListItem listed{.entry_id = item.entry_id,
                                  .profile_id = std::nullopt,
@@ -104,7 +104,7 @@ persistence::ListItem list_item_of_opened(persistence::EngineListItem item) {
 
 } // namespace
 
-// ADR-0355: a tab's rows that are bare paths -- dragged in, opened, taken
+// A tab's rows that are bare paths -- dragged in, opened, taken
 // over from a queue, or followed to where a file moved -- are filled in by
 // the engine the tab is of, as every tab is: from its index, or from the
 // file when the index does not have it. A file it cannot read keeps the row
@@ -202,9 +202,9 @@ void Workspace::insertRemotePaths(ListTab& tab, std::vector<std::string> raw_pat
 }
 
 void Workspace::syncArtwork(ListTab& tab) {
-    // ADR-0356: a tab's covers come from its engine, as its rows do --
+    // A tab's covers come from its engine, as its rows do --
     // this computer's as well as one elsewhere, of which nothing need be
-    // mounted here (ADR-0227).
+    // mounted here.
     auto* source = catalogueOf(EngineKey::of(tab.document));
     if (source == nullptr) {
         return;
@@ -304,7 +304,7 @@ void Workspace::coverLoaded(const QString& key, const QImage& image) {
 
 void Workspace::startDiscovery(std::vector<std::string> raw_paths, QString target_document_id,
                                const int insertion_row, const bool replace_and_play) {
-    // ADR-0356: opened by this computer's engine -- one at a time, and not
+    // Opened by this computer's engine -- one at a time, and not
     // before it is reached, as at a start with files to open.
     if (fileWorkOf(EngineKey::local()) == nullptr) {
         view_->showMessage(tr("Opening as soon as this computer's engine is reached"), 5'000);
@@ -337,7 +337,7 @@ void Workspace::startNextDiscovery() {
     discovery_replace_and_play_ = replace_and_play;
     connect(&discovery_watcher_, &QFutureWatcher<DiscoveryOutcome>::finished, this,
             &Workspace::finishDiscovery, Qt::SingleShotConnection);
-    // ADR-0356: what was opened is this computer's, walked and read by its
+    // What was opened is this computer's, walked and read by its
     // engine; the rows then fill as every tab's do.
     discovery_watcher_.setFuture(
         QtConcurrent::run([work = fileWorkOf(EngineKey::local()), paths = std::move(raw_paths)] {

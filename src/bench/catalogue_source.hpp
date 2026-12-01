@@ -18,7 +18,7 @@ namespace trackknife::bench {
 
 // Where the workspace's catalogues come from.
 //
-// ADR-0220: a connection profile chooses between opening the database here and
+// A connection profile chooses between opening the database here and
 // asking an engine, and this is the one place that choice is made. It exists
 // because making it per-caller went wrong three times -- the panel's scan, its
 // artwork loader, and the search dialog each reached for a database of their
@@ -29,7 +29,7 @@ namespace trackknife::bench {
 // still open the wrong thing; a caller that has this cannot.
 class CatalogueSource final {
   public:
-    // ADR-0227: which of the workspace's two engines this is.
+    // Which of the workspace's two engines this is.
     enum class Role : std::uint8_t {
         // This computer's: always there, started if need be.
         local,
@@ -38,12 +38,12 @@ class CatalogueSource final {
     };
 
     // Reads the settings once. The local role is this computer's engine,
-    // started if it is not running (ADR-0226); the remote role is the one
-    // configured in Settings, if any (ADR-0227). There is no fallback: an
+    // started if it is not running; the remote role is the one
+    // configured in Settings, if any. There is no fallback: an
     // engine that cannot be reached leaves its library unavailable, and says
     // why, rather than showing some other database as if it were that one.
     explicit CatalogueSource(std::filesystem::path database, Role role = Role::local);
-    // ADR-0234: one engine elsewhere, of those configured (remote role).
+    // One engine elsewhere, of those configured (remote role).
     CatalogueSource(std::filesystem::path database, const QString& address,
                     const QString& password);
     CatalogueSource(const CatalogueSource&) = delete;
@@ -65,8 +65,8 @@ class CatalogueSource final {
     [[nodiscard]] std::unique_ptr<engine::Catalogue> openDeferred() const;
 
     [[nodiscard]] bool usingEngine() const;
-    // Where the engine is -- a socket or a TCP address with its token
-    // (ADR-0223). Empty when no engine is configured.
+    // Where the engine is -- a socket or a TCP address with its token.
+    // Empty when no engine is configured.
     [[nodiscard]] const std::optional<protocol::Endpoint>& endpoint() const noexcept {
         return endpoint_;
     }
@@ -84,7 +84,7 @@ class CatalogueSource final {
     // whether it runs an outdated program.
     [[nodiscard]] bool stopLocalEngine() const;
     [[nodiscard]] bool localEngineOutdated() const;
-    // ADR-0286: started by an older Trackknife where systemd should run it;
+    // Started by an older Trackknife where systemd should run it;
     // and the hand-over, after which systemd's engine answers.
     [[nodiscard]] bool localEngineWantsService() const;
     [[nodiscard]] bool handOverToService() const;
@@ -102,7 +102,7 @@ class CatalogueSource final {
     // What name() is before the remote has said what it is called: its host,
     // or its socket's file name.
     [[nodiscard]] QString addressName() const;
-    // ADR-0234: the id the engine keeps, once connected; empty until then,
+    // The id the engine keeps, once connected; empty until then,
     // or from an engine too old to say.
     [[nodiscard]] QString engineId() const;
 

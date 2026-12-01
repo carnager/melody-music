@@ -10,7 +10,7 @@
 
 namespace trackknife::musicbrainz {
 
-// ADR-0261: what grouping needs of one file -- its raw path and the tags it
+// What grouping needs of one file -- its raw path and the tags it
 // carries; any of them may be empty.
 struct AlbumGroupInput {
     std::string raw_path;

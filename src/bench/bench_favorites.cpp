@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0297: the playing track made a favourite -- into the Favorites
+// The playing track made a favourite -- into the Favorites
 // playlist of the engine playing it -- and, when asked, loved on Last.fm.
 
 #include "bench/bench_main_window.hpp"

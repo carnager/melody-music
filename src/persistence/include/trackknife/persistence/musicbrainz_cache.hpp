@@ -15,7 +15,7 @@
 
 namespace trackknife::persistence {
 
-// Bounded MusicBrainz response cache (ADR-0088). Rows are exact response
+// Bounded MusicBrainz response cache. Rows are exact response
 // bodies keyed by request URL; loads honour a caller-supplied TTL and stores
 // prune expired rows and enforce the entry bound oldest-first.
 class SqliteMusicBrainzResponseCache final {

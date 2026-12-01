@@ -29,7 +29,7 @@ enum class MetadataOperationJournalState : std::uint8_t {
 enum class MetadataOperationContentKind : std::uint8_t {
     text_fields,
     embedded_artwork,
-    // ADR-0145: carrier rewrites share the text evidence shape, with the
+    // Carrier rewrites share the text evidence shape, with the
     // carrier-internal identity encoded in each change's exact_native_name.
     cue_replay_gain,
     loudness_sidecar,
@@ -92,11 +92,11 @@ struct MetadataOperationJournalRecord {
     std::vector<MetadataOperationJournalChange> changes;
     std::optional<MetadataOperationJournalArtwork> artwork;
     std::optional<core::Error> failure;
-    // ADR-0248: the backup's own identity when it is a copy, made where the
+    // The backup's own identity when it is a copy, made where the
     // filesystem refuses a hard link. Empty for a hard link, which is the
     // original itself and carries expected_revision.
     std::optional<core::LocalSourceRevision> backup_revision{};
-    // ADR-0281: written in place. The backup is the bytes replaced, kept in
+    // Written in place. The backup is the bytes replaced, kept in
     // a range file at backup_raw_path; there is no prepared copy.
     bool in_place{false};
 
@@ -111,12 +111,12 @@ struct MetadataOperationJournalTransition {
     std::optional<core::LocalSourceRevision> published_revision;
     std::optional<core::Error> failure;
     // Only on prepared -> prepared, which records a copied backup before
-    // publication (ADR-0248); a recorded backup identity is never replaced.
+    // publication; a recorded backup identity is never replaced.
     std::optional<core::LocalSourceRevision> backup_revision{};
 };
 
 // The identity the backup has, and the source has again once it is restored:
-// the original's for a hard link, the copy's own for a copy (ADR-0248).
+// the original's for a hard link, the copy's own for a copy.
 [[nodiscard]] inline const core::LocalSourceRevision&
 backup_identity(const MetadataOperationJournalRecord& record) noexcept {
     return record.backup_revision ? *record.backup_revision : record.expected_revision;
@@ -181,7 +181,7 @@ class MetadataOperationJournal {
     [[nodiscard]] virtual core::Result<void>
     transition_backup(const core::StableId& id,
                       const MetadataOperationBackupTransition& transition) = 0;
-    // ADR-0266: a retained backup moved where undo copies are kept -- its
+    // A retained backup moved where undo copies are kept -- its
     // path, and its identity there (a copy's own, or the original's).
     [[nodiscard]] virtual core::Result<void>
     relocate_backup(const core::StableId& id, const std::string& raw_path,

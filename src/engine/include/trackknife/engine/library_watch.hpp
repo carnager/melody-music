@@ -9,7 +9,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0322: the library's folders watched where the engine is, as MPD's
+// The library's folders watched where the engine is, as MPD's
 // auto_update does. A file written, added, moved or deleted there is re-read
 // -- that file, when its size or modification time changed -- rather than
 // the library walked. What changes on another machine (a NAS's own writes

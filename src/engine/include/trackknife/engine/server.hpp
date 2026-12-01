@@ -18,11 +18,11 @@
 
 namespace trackknife::engine {
 
-// ADR-0220: protocol v1 over a stream socket.
+// Protocol v1 over a stream socket.
 //
 // A unix socket's access control is the filesystem's, which is the right
 // answer for a local engine and no answer at all for a remote one -- so a TCP
-// listener requires every connection to authenticate first (ADR-0223),
+// listener requires every connection to authenticate first,
 // loopback included, because any local user can reach 127.0.0.1.
 //
 // Two threads per connection, a reader and a writer. A client is a person's
@@ -38,13 +38,13 @@ class Server final {
     [[nodiscard]] static core::Result<std::unique_ptr<Server>>
     listen(std::filesystem::path socket_path, protocol::Dispatcher& dispatcher);
 
-    // ADR-0286: a socket already listening, handed over by the service
+    // A socket already listening, handed over by the service
     // manager (systemd socket activation). Its file is the manager's, so it
     // is left in place when the server stops.
     [[nodiscard]] static core::Result<std::unique_ptr<Server>>
     adopt(int listener, protocol::Dispatcher& dispatcher);
 
-    // ADR-0223: a TCP listener. A connection must give the password through
+    // A TCP listener. A connection must give the password through
     // session.authenticate before anything else. An empty password is
     // refused: there is no open TCP listener. Port 0 asks for an ephemeral
     // port, which `port()` then reports.
@@ -52,15 +52,15 @@ class Server final {
     listen_tcp(const std::string& host, std::uint16_t port, protocol::Dispatcher& dispatcher,
                std::string password);
 
-    // ADR-0228: a server with no listener, serving connections this side
+    // A server with no listener, serving connections this side
     // opened -- an output agent serving the engine it connected to.
     [[nodiscard]] static std::unique_ptr<Server> detached(protocol::Dispatcher& dispatcher);
     // Serves `descriptor` like an accepted connection, trusted from its first
     // line (whatever it needed happened before) -- or, not `trusted`, asked
-    // for the password as a TCP connection is (ADR-0271). Takes ownership.
+    // for the password as a TCP connection is. Takes ownership.
     void attach(int descriptor, bool trusted = true);
 
-    // ADR-0228: called when an authenticated connection sends
+    // Called when an authenticated connection sends
     // agent.register, with its parameters and the connection, which is then
     // no longer this server's: the handler owns the descriptor and drives the
     // agent on it. Unset, agent.register is an unknown method.
@@ -81,7 +81,7 @@ class Server final {
     // Writes an event to every connected client. This is the sink a
     // JobRegistry is given.
     [[nodiscard]] EventSink sink();
-    // ADR-0327: `everyone` to every client but the one `recipient` names,
+    // `everyone` to every client but the one `recipient` names,
     // which is given `for_recipient` as an answer -- outside the limit on
     // unread events, since it asked. The other half of a JobRegistry's sink.
     void publish_addressed(const protocol::Event& everyone, std::uint64_t recipient,

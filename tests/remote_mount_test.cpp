@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0227: a path moving between a remote engine's tab and this computer's,
+// A path moving between a remote engine's tab and this computer's,
 // translated through where this computer mounts the remote's music.
 
 #include "bench/remote_mount.hpp"

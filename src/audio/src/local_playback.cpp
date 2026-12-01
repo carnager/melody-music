@@ -179,7 +179,7 @@ float replay_gain_multiplier(const formats::ReplayGainInfo& info, const ReplayGa
     const auto peak = album ? info.album_peak : info.track_peak;
     if (!gain || !std::isfinite(*gain) || *gain < -60.0 || *gain > 60.0) {
         // No usable loudness data: the without-data preamp levels such
-        // sources against normalized material (ADR-0138).
+        // sources against normalized material.
         return static_cast<float>(
             std::pow(10.0, static_cast<double>(preamps.without_gain_db) / 20.0));
     }

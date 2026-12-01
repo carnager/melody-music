@@ -22,7 +22,7 @@ inline constexpr auto track_date_column_property = "trackknife-track-date-column
 inline constexpr auto track_length_column_property = "trackknife-track-length-column";
 inline constexpr auto track_separate_number_property = "trackknife-track-separate-number";
 inline constexpr auto track_side_artwork_property = "trackknife-track-side-artwork";
-// ADR-0282: false when a list's groups are not albums -- an expression
+// False when a list's groups are not albums -- an expression
 // grouping -- so inside a group album and date are not taken as said by its
 // header, nor the artist hidden where it is the group's.
 inline constexpr auto track_album_rules_property = "trackknife-track-album-rules";
@@ -40,30 +40,30 @@ enum TrackRowRole : int {
     track_album_artwork_role,             // QImage cover for the group header
     track_album_artwork_key_role,         // artwork cache identity
     // Optional fast path: bool, true for the first row of each album -- a
-    // lone track being an album of its own, as the lists group them
-    // (ADR-0250). Views fall back to adjacent group-key comparison.
+    // lone track being an album of its own, as the lists group them.
+    // Views fall back to adjacent group-key comparison.
     track_album_group_start_role,
-    track_rating_role,       // uint 0-10 track rating (ADR-0179); 0/absent unrated
+    track_rating_role,       // uint 0-10 track rating; 0/absent unrated
     track_album_rating_role, // uint 0-10 album rating painted over covers
     // QString: "Disc 2" (with its subtitle when tagged) on the row where a
     // disc begins, in an album of more than one; empty everywhere else.
     // Without it an album's discs ran together and its numbers restarted
     // at 1 halfway down.
     track_disc_start_role,
-    // bool: the row's file is not there (ADR-0268) -- shown greyed.
+    // bool: the row's file is not there -- shown greyed.
     track_missing_role,
-    // ADR-0282, an expression grouping's: QString, what the row's group is
+    // An expression grouping's: QString, what the row's group is
     // keyed by; invalid where the model groups by album.
     track_group_key_role,
     // QString, on a group's first row: its header's title and details;
     // invalid where the header is the album's.
     track_group_title_role,
     track_group_details_role,
-    // ADR-0284: QString, what a cell says on its second line, in a view of
+    // QString, what a cell says on its second line, in a view of
     // rows of more than one; empty where nothing.
     track_second_line_role,
 };
-// ADR-0284: int, the lines a row of the view has (1 when absent); each line
+// Int, the lines a row of the view has (1 when absent); each line
 // after the first as tall as trackSecondLineHeight() says for the list's font.
 inline constexpr auto track_row_lines_property = "trackknife-track-row-lines";
 // bool: a list not grouped draws each row's own cover in its artwork column.

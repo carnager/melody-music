@@ -659,7 +659,7 @@ void encoder_presets_round_trip_transactionally() {
                 .bit_rate = std::nullopt,
                 .vbr_quality = std::nullopt,
                 .sample_format_hint = "s32",
-                // ADR-0362: FLAC 16/44, downsampled when higher.
+                // FLAC 16/44, downsampled when higher.
                 .carries_artwork = true,
                 .target_sample_rate = std::nullopt,
                 .sample_rate_cap = 44'100,
@@ -723,7 +723,7 @@ void encoder_presets_round_trip_transactionally() {
     cleanup();
 }
 
-// ADR-0286: every move is journaled, so a client that saw a file at its old
+// Every move is journaled, so a client that saw a file at its old
 // path and revision -- a tab kept while its window was closed -- finds where
 // it went, through each move since; and a replay of a move is a no-op.
 void a_move_is_journaled_and_followed_through_later_moves() {
@@ -833,7 +833,7 @@ void an_up_to_date_database_is_opened_without_rechecking_it() {
     std::filesystem::remove(path);
 }
 
-// ADR-0233: the engine's own lists. Every write carries the revision it was
+// The engine's own lists. Every write carries the revision it was
 // made against, so two clients editing one list cannot silently undo each
 // other; "Save" is turning a working list into a saved one.
 void engine_lists_round_trip_and_refuse_stale_writes() {
@@ -959,7 +959,7 @@ void engine_lists_round_trip_and_refuse_stale_writes() {
     std::filesystem::remove(path);
 }
 
-// ADR-0256: a list is changed by edits, in one transaction, against the
+// A list is changed by edits, in one transaction, against the
 // revision it was read at.
 void engine_lists_are_edited_in_place() {
     namespace persistence = trackknife::persistence;
@@ -1113,7 +1113,7 @@ void engine_lists_are_edited_in_place() {
 
 } // namespace
 
-// ADR-0259: a saved list's unsaved edits are a draft on the engine.
+// A saved list's unsaved edits are a draft on the engine.
 void a_saved_lists_draft_is_saved_into_it() {
     namespace persistence = trackknife::persistence;
     using persistence::ListEdit;
@@ -1219,9 +1219,9 @@ void a_saved_lists_draft_is_saved_into_it() {
     std::filesystem::remove(path);
 }
 
-// ADR-0286: schema 56 sets the working lists and drafts aside -- saved
+// Schema 56 sets the working lists and drafts aside -- saved
 // playlists stay -- and the down migration puts them back.
-// ADR-0339: melody-cli reads the naming layouts Melody saves, by name, with
+// melody-cli reads the naming layouts Melody saves, by name, with
 // SQLite alone -- the same names and expressions, and nothing written.
 void melody_cli_reads_the_layouts_melody_saves() {
     namespace core = trackknife::core;
@@ -1302,7 +1302,7 @@ namespace {
                             "WHERE type IN ('index', 'trigger', 'view') ORDER BY name");
 }
 
-// ADR-0354, amendment of 2026-11-18: a database at the version before is
+// A database at the version before is
 // upgraded where it is, its rows kept, after a copy of it is kept beside it;
 // the result has the shape of one made new. One older than that is refused
 // and left exactly as it was, with no copy made.

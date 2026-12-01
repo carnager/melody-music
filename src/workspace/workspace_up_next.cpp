@@ -31,7 +31,7 @@ QJsonArray continuationIdentity(const LocalTrackRow& row) {
 void Workspace::enqueueLocalRequests(std::vector<LocalTrackRow> rows, int position,
                                      const EngineKey& engine) {
     const auto count = rows.size();
-    // ADR-0227: an ask is a file on one engine's machine, and a queue cannot
+    // An ask is a file on one engine's machine, and a queue cannot
     // play files from two. Up Next is one engine's until it is empty again.
     const bool holding =
         !playback_.requests.pending().empty() || playback_.requests.active().has_value();
@@ -46,7 +46,7 @@ void Workspace::enqueueLocalRequests(std::vector<LocalTrackRow> rows, int positi
         up_next_engine_ = engine;
         engine_requests_.reset();
     }
-    // Each ask is an occurrence of its own (ADR-0221): the same track asked
+    // Each ask is an occurrence of its own: the same track asked
     // for twice plays twice, and playing it does not move the list, whose row
     // it was copied from. The engine holds these apart from the list; a copied
     // identity made both asks one entry, and the second never played.

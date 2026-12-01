@@ -14,33 +14,33 @@ namespace trackknife::bench {
 // workspace reads. Kept apart from the dialog so that what reads them --
 // the engine launcher, the remote engines, the window -- needs no widgets.
 struct SettingsKeys {
-    // How covers are stored, as Settings › Covers says (ADR-0091).
+    // How covers are stored, as Settings › Covers says.
     [[nodiscard]] static metadata::ArtworkStoragePolicy artworkPolicy();
 
     static constexpr auto acoustid_client_key = "musicbrainz/acoustid-client-key";
-    // ADR-0360: Identify also asks Discogs where a token is set.
+    // Identify also asks Discogs where a token is set.
     static constexpr auto discogs_token_key = "musicbrainz/discogs-token";
-    // ADR-0237 stage 2: engines also write track ratings into the files.
+    // Engines also write track ratings into the files.
     static constexpr auto ratings_in_tags_key = "library/ratings-in-tags";
     // The scale other players' plain RATING tags are read on: off, 5, 10, 100.
     static constexpr auto rating_tag_scale_key = "library/rating-tag-scale";
-    // ADR-0245: ratings also copied, as their 0-10 number, into a tag of the
+    // Ratings also copied, as their 0-10 number, into a tag of the
     // user's naming -- when they are written at all.
     static constexpr auto rating_backup_key = "library/rating-backup";
     static constexpr auto rating_backup_tag_key = "library/rating-backup-tag";
     // The tag the engines copy ratings into: empty when off, or when the name
     // chosen cannot hold it.
     [[nodiscard]] static std::string ratingBackupTag();
-    // ADR-0227: this computer's engine, when it is one already running rather
+    // This computer's engine, when it is one already running rather
     // than the one the workspace starts. Not shown in Settings: it is for
     // tests and for developing the engine, which run their own.
     static constexpr auto library_local_engine_socket_key = "library/local-engine-socket";
-    // ADR-0286: the engine holding the library -- "local", or an engine
+    // The engine holding the library -- "local", or an engine
     // elsewhere by its address (one of loadRemoteEngines()). Unset, or an
     // engine since removed: this computer's.
     static constexpr auto library_engine_key = "library/engine";
     static constexpr auto library_engine_local = "local";
-    // ADR-0235: this computer's engine finds UPnP renderers and plays on them.
+    // This computer's engine finds UPnP renderers and plays on them.
     static constexpr auto engine_upnp_key = "engine/upnp";
     static constexpr auto engine_share_key = "engine/share";
     static constexpr auto engine_listen_key = "engine/listen";
@@ -51,17 +51,17 @@ struct SettingsKeys {
     // engine elsewhere's unless it has its own (RemoteEngineSetting).
     static constexpr auto engine_password_key = "engine/password";
     static constexpr auto engine_music_root_key = "engine/music-root";
-    // ADR-0228: the remote engine may play on this computer's speakers
+    // The remote engine may play on this computer's speakers
     // through this computer's engine -- no melody-agent needed here.
     static constexpr auto engine_play_for_remote_key = "engine/play-for-remote";
-    // ADR-0239: what engines elsewhere stream to those speakers, in kbps of
+    // What engines elsewhere stream to those speakers, in kbps of
     // Opus, 0 the original files: when nearby, and when reached through a
     // VPN or a router.
     static constexpr auto engine_stream_nearby_key = "engine/stream-nearby-kbps";
     static constexpr int engine_stream_nearby_default = 0;
     static constexpr auto engine_stream_away_key = "engine/stream-away-kbps";
     static constexpr int engine_stream_away_default = 128;
-    // ADR-0286: the settings above are in this computer's engine's
+    // The settings above are in this computer's engine's
     // melodyd.conf, handed over once; after that each change is.
     static constexpr auto engine_settings_in_config_key = "engine/settings-in-config";
     static constexpr auto replaygain_sidecar_only_key = "replaygain/sidecar-only";
@@ -73,7 +73,7 @@ struct SettingsKeys {
     // Longest edge of a newly written cover, in pixels; 0 is no limit.
     static constexpr auto artwork_max_embedded_edge_key = "artwork/max-embedded-edge";
     static constexpr auto artwork_max_folder_edge_key = "artwork/max-folder-edge";
-    // ADR-0317: covers written at most this large unless set otherwise.
+    // Covers written at most this large unless set otherwise.
     static constexpr int artwork_default_max_edge = 1000;
 };
 

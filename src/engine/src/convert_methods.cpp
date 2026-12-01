@@ -40,7 +40,7 @@ using protocol::Json;
     return std::ranges::contains(extensions, extension);
 }
 
-// ADR-0362: where a file converted beside it goes -- its own name with the
+// Where a file converted beside it goes -- its own name with the
 // preset's extension, or, that being the file itself or taken, the preset's
 // name added: "01 Song (FLAC 16-44).flac". Nothing when that is taken too;
 // what is there is never replaced, nor one this job makes (`planned`).
@@ -70,10 +70,10 @@ using protocol::Json;
 struct ConvertRequest {
     std::vector<std::string> paths;
     std::string to;
-    // ADR-0362: each file converted into its own folder, beside the file it
+    // Each file converted into its own folder, beside the file it
     // is made from, which is left as it is -- the tagger's Convert step.
     bool beside{false};
-    // ADR-0339: the naming layout itself, as the asker holds it -- an engine
+    // The naming layout itself, as the asker holds it -- an engine
     // keeps none; none keeps the files' places below the music folder.
     std::optional<operations::OutputLayoutProfile> layout;
     convert::EncoderPreset preset;
@@ -128,7 +128,7 @@ struct ConvertRequest {
         }
         request.layout = std::move(profile);
     }
-    // ADR-0362: the preset itself, as the asker holds it, or a built-in's id.
+    // The preset itself, as the asker holds it, or a built-in's id.
     std::optional<convert::EncoderPreset> preset;
     if (const auto encoder = params.find("encoder"); encoder != params.end()) {
         if (params.contains("preset")) {
@@ -162,7 +162,7 @@ struct ConvertRequest {
         return std::unexpected(bad_params("gain is none, track or album", "gain"));
     }
     request.artwork = params.value("artwork", true);
-    // ADR-0335: the embedded-cover limit of the asker's Cover settings; 0
+    // The embedded-cover limit of the asker's Cover settings; 0
     // carries covers as they are.
     request.artwork_edge = params.value("artwork_edge", std::uint32_t{1000U});
     request.dry_run = params.value("dry_run", false);
@@ -350,7 +350,7 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
                 {.preset = request.preset,
                  .maximum_parallelism =
                      std::max<std::size_t>(1U, hardware == 0U ? 2U : hardware / 2U),
-                 // ADR-0362: what the preset does to the signal.
+                 // What the preset does to the signal.
                  .target_sample_rate = request.preset.target_sample_rate,
                  .sample_rate_cap = request.preset.sample_rate_cap,
                  .target_bit_depth = request.preset.target_bit_depth,

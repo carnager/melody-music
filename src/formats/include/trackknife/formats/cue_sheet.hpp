@@ -128,7 +128,7 @@ struct ResolvedCueSheet {
     friend bool operator==(const ResolvedCueSheet&, const ResolvedCueSheet&) = default;
 };
 
-// ADR-0139: ReplayGain carriage inside the sheet itself, following the
+// ReplayGain carriage inside the sheet itself, following the
 // foobar2000 REM convention (album values in the header, track values
 // inside each TRACK block). A field left with update=false keeps any
 // existing line untouched; update=true replaces or inserts the line
@@ -202,7 +202,7 @@ resolve_external_cue_sheet(std::string raw_cue_path,
                            const core::CancellationToken& cancellation = {},
                            const CueParseLimits& limits = {});
 
-// ADR-0139: a CUE track's stable logical identity -- "cue-v1" NUL sheet
+// A CUE track's stable logical identity -- "cue-v1" NUL sheet
 // path NUL file index NUL track index -- shared by opening a sheet, writing
 // it, and a written sheet's view refresh.
 [[nodiscard]] std::string cue_track_logical_reference(const std::string& raw_cue_path,

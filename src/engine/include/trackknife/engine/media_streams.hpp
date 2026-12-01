@@ -14,7 +14,7 @@
 
 namespace trackknife::engine {
 
-// What the stream port serves, and to whom (ADR-0228). Two keys open it:
+// What the stream port serves, and to whom. Two keys open it:
 //
 //  - the agents' token, for what the player holds -- an output agent
 //    fetching the track it was told to play, and nothing else;

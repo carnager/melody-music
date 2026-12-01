@@ -371,7 +371,7 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
         return execute(database, "COMMIT");
     }
     if (version != 0 && version != previous_schema_version) {
-        // ADR-0354: one step is kept, from the version before; an older
+        // One step is kept, from the version before; an older
         // database is left exactly as it is.
         rollback();
         return std::unexpected(core::Error{
@@ -648,7 +648,7 @@ serialize_transformation_action(const metadata::MetadataTransformationAction& ac
                 serialized.kind = 19;
                 serialized.values = &typed.fields;
             } else if constexpr (std::is_same_v<Action, metadata::MetadataConvertRatingAction>) {
-                // ADR-0244: the source field, and the scale by its top.
+                // The source field, and the scale by its top.
                 serialized.kind = 20;
                 serialized.argument = typed.source_field;
                 serialized.integer_argument = typed.scale == metadata::PlainRatingScale::hundred
@@ -738,7 +738,7 @@ validate_saved_encoder_preset(const SavedEncoderPreset& saved_preset) {
     if (preset.sample_format_hint.size() > 32U) {
         return invalid("Encoder preset sample-format hints must be at most 32 bytes");
     }
-    // ADR-0362: the converter's own bounds and exclusions (ADR-0109/0110/0134).
+    // The converter's own bounds and exclusions.
     if (preset.target_sample_rate && preset.sample_rate_cap) {
         return invalid("Encoder presets choose a sample rate or a cap, never both");
     }
@@ -888,7 +888,7 @@ ListRepository::relocate_local_source(const LocalSourceRelocation& relocation) {
         return std::unexpected(std::move(error));
     }
 
-    // ADR-0286: every move is recorded, so that a client which saw the file at
+    // Every move is recorded, so that a client which saw the file at
     // its old path -- a tab kept while its window was closed -- finds where it
     // went (catalogue.resolve_moves), and a replay of the move finds it done.
     auto insert_relocation = prepare(
@@ -2582,7 +2582,7 @@ core::Result<void> ListRepository::save_local_resume(const std::string_view trac
 
 namespace {
 
-// ADR-0233: bounds, so a confused client cannot grow the engine's database
+// Bounds, so a confused client cannot grow the engine's database
 // without limit.
 constexpr std::size_t maximum_engine_lists = 4'096U;
 constexpr std::size_t maximum_engine_list_name_bytes = 1'024U;

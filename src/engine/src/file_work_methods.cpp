@@ -51,7 +51,7 @@ MoveFollower follow_moves(Workspace& workspace, LocalCatalogue& catalogue, Playe
     return [&workspace, &catalogue, player, sink = std::move(sink)](
                const operations::FilePublicationCommitResult& result,
                const metadata::MetadataDocument* published) -> core::Result<void> {
-        // ADR-0318: an image, CUE sheet or playlist travelling with an album
+        // An image, CUE sheet or playlist travelling with an album
         // is no track: nothing of the library, a list or the player follows.
         if (!core::is_audio_path(result.source_raw_path)) {
             return {};
@@ -185,7 +185,7 @@ FileWorkRecovery recover_file_work(const std::filesystem::path& database, LocalC
         };
     count(operations::recover_same_filesystem_publications(file_journal, moved));
     count(operations::recover_cross_filesystem_publications(file_journal, moved));
-    // ADR-0263: an undo a crash interrupted is finished; the sources
+    // An undo a crash interrupted is finished; the sources
     // publications kept, retained as metadata backups are.
     count(operations::recover_publication_undos(file_journal, moved));
     return recovery;
@@ -280,7 +280,7 @@ void tidy_undo_copies(const std::filesystem::path& database,
     if (cancellation.is_cancellation_requested()) {
         return;
     }
-    // ADR-0266: any a crash left half moved, put where they are kept.
+    // Any a crash left half moved, put where they are kept.
     if (auto moved = relocate_undo_copies(database); !moved) {
         std::cerr << "melodyd: undo copies not all moved: " << moved.error().message << "\n";
     }
@@ -379,7 +379,7 @@ void register_backup_methods(protocol::Dispatcher& dispatcher, std::filesystem::
             }
             return described(*location);
         });
-    // ADR-0289: the undo copies a tagger kept, let go of when it closes.
+    // The undo copies a tagger kept, let go of when it closes.
     dispatcher.on("backups.release", [database](const Json& params) -> core::Result<Json> {
         const auto given = params.find("operations");
         if (given == params.end()) {
@@ -400,7 +400,7 @@ void register_backup_methods(protocol::Dispatcher& dispatcher, std::filesystem::
 
 namespace {
 
-// ADR-0356: what a folder opened offers a list -- audio files and CUE
+// What a folder opened offers a list -- audio files and CUE
 // sheets. A file opened by name always passes.
 constexpr std::array<std::string_view, 28> audio_extensions{
     "flac", "mp3", "ogg",  "oga", "opus", "m4a", "mp4", "aac", "wv",  "wav",
@@ -480,7 +480,7 @@ constexpr std::size_t opened_item_limit = 100'000U;
         .album = pick(cue.album_title, "album"),
         .album_artist = pick(cue.album_performer, "albumartist"),
         .date = std::move(date),
-        // ADR-0139: a sheet's ReplayGain is not in the file; the engine plays
+        // A sheet's ReplayGain is not in the file; the engine plays
         // it from the item.
         .replay_gain = [&cue] {
             persistence::ListItemReplayGain gain{
@@ -500,7 +500,7 @@ struct OpenedPaths {
     bool truncated{false};
 };
 
-// ADR-0356: files and folders opened, as list items -- a folder's audio
+// Files and folders opened, as list items -- a folder's audio
 // files and CUE sheets, each sheet's tracks with their ranges and the files
 // they name not again, any other file bare, for the list to fill
 // (catalogue.read_tracks).
@@ -598,10 +598,10 @@ persistence::EngineListItem opened_cue_item(const formats::ResolvedCueSheet& she
 
 void register_file_work_methods(protocol::Dispatcher& dispatcher, std::filesystem::path database,
                                 FileWorkRecovery recovery) {
-    // ADR-0268: which of these files are not there, looked for on this
+    // Which of these files are not there, looked for on this
     // machine -- a list's rows greyed for what is gone.
     //   files.missing {paths: [raw path]} -> {missing: [raw path]}
-    // ADR-0356: files and folders opened on this machine, as list items.
+    // Files and folders opened on this machine, as list items.
     //   files.open {paths: [raw path]} -> {items: [item], issues: [{path,
     //   reason}], truncated}
     dispatcher.on("files.open", [](const Json& params) -> core::Result<Json> {
@@ -640,7 +640,7 @@ void register_file_work_methods(protocol::Dispatcher& dispatcher, std::filesyste
                     {"truncated", opened.truncated}};
     });
 
-    // ADR-0358: a playlist file chosen on this machine, read here.
+    // A playlist file chosen on this machine, read here.
     //   playlists.read {path} -> {entries: [{path, title, duration_ms?}]}
     dispatcher.on("playlists.read", [](const Json& params) -> core::Result<Json> {
         const auto path = params.find("path");

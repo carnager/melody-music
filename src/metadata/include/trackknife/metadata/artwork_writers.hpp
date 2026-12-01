@@ -13,7 +13,7 @@ namespace trackknife::metadata {
 using PreparedArtworkWrite = PreparedFlacArtworkWrite;
 
 // Prepared-copy artwork writers for MP3 (ID3v2 APIC frames) and MP4 (covr
-// entries), mirroring the FLAC driver (ADR-0137): revision brackets, fresh
+// entries), mirroring the FLAC driver: revision brackets, fresh
 // inventory revalidation, exclusive copy, the change applied through
 // TagLib, then verification — text document unchanged, resulting inventory
 // exactly as planned with every unrelated picture byte-identical by

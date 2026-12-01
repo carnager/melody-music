@@ -16,7 +16,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0315: what changed in the catalogue, told to the clients as one
+// What changed in the catalogue, told to the clients as one
 // `catalogue.changed` once it has been still for a moment -- not one for
 // each file a write re-read, each of which made a window reload its library.
 // At most `longest` after the first change of a batch, so a long write is

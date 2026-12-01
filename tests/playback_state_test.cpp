@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220 Phase 0: playback policy must be exercisable without constructing
+// Playback policy must be exercisable without constructing
 // BenchMainWindow. This suite links only Trackknife::Audio -- no Qt, no
 // widgets -- which is the property the phase is actually after. The behaviour
 // itself is unchanged; it simply lives somewhere a headless engine can reach.

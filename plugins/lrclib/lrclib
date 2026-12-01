@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody lyrics provider (ADR-0293): lyrics from LRCLIB (lrclib.net).
+"""Melody lyrics provider: lyrics from LRCLIB (lrclib.net).
 
 Asked when the files have no lyrics. LRCLIB is looked up by artist, title,
 album and length; failing that, searched by artist and title for lyrics of

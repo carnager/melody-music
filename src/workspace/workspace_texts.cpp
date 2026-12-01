@@ -27,7 +27,7 @@ bool Workspace::holdsLibrary(const EngineKey& engine) const {
     if (const auto* found = link(engine)) {
         return found->setting.address == library;
     }
-    // ADR-0234's placeholder, for an engine not reached yet: its address.
+    // The placeholder, for an engine not reached yet: its address.
     if (engine.text().startsWith(QStringLiteral("address:"))) {
         return engine.text().mid(8) == library;
     }
@@ -54,7 +54,7 @@ QString Workspace::emptyListTitle(const EngineKey& engine) const {
 }
 
 QString Workspace::emptyListHint(const EngineKey& engine) const {
-    // ADR-0286: a tab of this computer's files, where the library is
+    // A tab of this computer's files, where the library is
     // elsewhere, is filled from this computer.
     if (engine.isLocal() && !holdsLibrary(engine)) {
         return tr("Drop files or folders from this computer here, or open them from This "
@@ -71,7 +71,7 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
     const auto name = displayText(tab.document.name);
     chrome.playing = QString::fromStdString(tab.document.id.to_string()) == active_local_list_id_;
     chrome.text = name + (tab.document.dirty ? QStringLiteral(" *") : QString{});
-    // The playing dot is the tab bar's own. ADR-0286: the icon marks a tab
+    // The playing dot is the tab bar's own. The icon marks a tab
     // whose files are not the library's -- this computer's, or another
     // engine's -- and says so.
     const auto engine = EngineKey::of(tab.document);
@@ -167,7 +167,7 @@ Workspace::UpNextHeading Workspace::upNextHeading() const {
         playing = QString::fromStdString(playback_.requests.active()->source.artist + " — " +
                                          playback_.requests.active()->source.title);
     }
-    // Up Next holds one engine's tracks (ADR-0227): named by that engine
+    // Up Next holds one engine's tracks: named by that engine
     // while it holds any, else by the engine that is playing -- "Local" was
     // the MPD era's word for this computer.
     const bool holding =

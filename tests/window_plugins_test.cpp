@@ -50,7 +50,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void aPanelsLinksAskAnotherPanelAndFillAList();
 };
 
-// ADR-0288: an enabled plugin's action in a tab's and in the library's
+// An enabled plugin's action in a tab's and in the library's
 // context menu, handed what is chosen; its answer notified and copied.
 void BenchMainWindowTest::Plugins::aPluginActionSharesWhatIsChosen() {
     QTemporaryDir media;
@@ -218,7 +218,7 @@ echo "shared:${relative:-$album}"
         auto* enabled = dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-plugin-echo"));
         QVERIFY(enabled != nullptr && enabled->isChecked());
         QCOMPARE(enabled->text(), QStringLiteral("Echo"));
-        // ADR-0300: what it asks to be set, behind its Settings button in a
+        // What it asks to be set, behind its Settings button in a
         // dialog of its own; a secret not shown.
         QVERIFY(dialog->findChild<QLineEdit*>(
                     QStringLiteral("bench-settings-plugin-echo-server")) == nullptr);
@@ -301,7 +301,7 @@ echo "shared:${relative:-$album}"
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0302, ADR-0303: the official Listen together panel, drawn -- out of
+// The official Listen together panel, drawn -- out of
 // a room, a room's name and password to start one; started, the room's
 // queue with its votes -- against a stand-in for melody-cli.
 void BenchMainWindowTest::Plugins::theListeningRoomPanelIsTheRoom() {
@@ -383,7 +383,7 @@ esac
     QCOMPARE(
         dock->findChildren<QToolButton*>(QStringLiteral("bench-plugin-panel-item-button")).size(),
         6);
-    // ADR-0304: drawn as Melody's -- what plays, the next, two suggestions,
+    // Drawn as Melody's -- what plays, the next, two suggestions,
     // two played; the status; the people.
     const auto tracks = dock->findChildren<QWidget*>(QStringLiteral("bench-plugin-panel-track"));
     QCOMPARE(tracks.size(), 6);
@@ -419,7 +419,7 @@ esac
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0303: a panel of controls, asked with nothing playing; a button
+// A panel of controls, asked with nothing playing; a button
 // pressed runs it again, told what was pressed and what was typed -- which
 // stays typed when it answers.
 void BenchMainWindowTest::Plugins::aPanelsControlsAskItAgain() {
@@ -509,7 +509,7 @@ printf '{"title": "did %s", "parts": [{"input": "room", "label": "Room"},
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0312: a panel whose answer says so is asked again about the same,
+// A panel whose answer says so is asked again about the same,
 // after the seconds it names -- and no more once it stops saying so.
 void BenchMainWindowTest::Plugins::aPanelIsAskedAgainWhenItSays() {
     QTemporaryDir out;
@@ -569,7 +569,7 @@ fi
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0302: a panel showing the listening room is asked again as the room
+// A panel showing the listening room is asked again as the room
 // changes -- a vote, a friend arriving -- coalesced; one that did not ask
 // for it is not.
 void BenchMainWindowTest::Plugins::aRoomPanelIsAskedAgainAsTheRoomChanges() {
@@ -636,7 +636,7 @@ void BenchMainWindowTest::Plugins::aRoomPanelIsAskedAgainAsTheRoomChanges() {
     QDir{pluginFolders().value(0) + QStringLiteral("/plain")}.removeRecursively();
 }
 
-// ADR-0302: an invite opened in a browser hands Melody a melody:// link, and
+// An invite opened in a browser hands Melody a melody:// link, and
 // Melody asks its engine to join -- told here of a server not there.
 void BenchMainWindowTest::Plugins::aTogetherLinkAsksTheEngineToJoin() {
     BenchMainWindow window;
@@ -669,7 +669,7 @@ void BenchMainWindowTest::Plugins::aTogetherLinkAsksTheEngineToJoin() {
                               qPrintable(said.join(QStringLiteral(" | "))), 15'000);
 }
 
-// ADR-0301: a panel is told every tag the library has of what plays, and,
+// A panel is told every tag the library has of what plays, and,
 // asking for them, the artist's albums there -- by the album artist's
 // MusicBrainz id and name, one for each release group.
 void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
@@ -766,7 +766,7 @@ void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0291: a plugin's panel, toggled in the Playback menu beside Lyrics,
+// A plugin's panel, toggled in the Playback menu beside Lyrics,
 // asked about what plays while open and drawn as the parts it answers.
 void BenchMainWindowTest::Plugins::aPluginPanelShowsWhatItSaysAboutThePlayingTrack() {
     const auto folder = pluginFolders().value(0) + QStringLiteral("/about");
@@ -798,7 +798,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
         window.findChild<QAction*>(QStringLiteral("action-show-plugin-panel-about-artist"));
     QVERIFY(toggle != nullptr);
     QCOMPARE(toggle->text(), QStringLiteral("About the artist"));
-    // ADR-0299: no switch of its own in a menu -- enabled, it is there,
+    // No switch of its own in a menu -- enabled, it is there,
     // shown with the side panels by Panels.
     auto* lyrics = window.findChild<QAction*>(QStringLiteral("action-show-lyrics"));
     for (auto* menu : window.menuBar()->findChildren<QMenu*>()) {
@@ -1150,7 +1150,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0293: no lyrics in the file -- the lyrics providers asked in turn,
+// No lyrics in the file -- the lyrics providers asked in turn,
 // the first to find them shown in the Lyrics panel, saying where from.
 void BenchMainWindowTest::Plugins::lyricsProvidersAreAskedWhenTheFileHasNone() {
     const auto provider = [](const QString& name, const QByteArray& answer) {
@@ -1209,7 +1209,7 @@ void BenchMainWindowTest::Plugins::lyricsProvidersAreAskedWhenTheFileHasNone() {
     }
 }
 
-// ADR-0288: more than a few plugin entries go in a submenu for each plugin,
+// More than a few plugin entries go in a submenu for each plugin,
 // under its name; a few stand in the menu itself (above).
 void BenchMainWindowTest::Plugins::manyPluginActionsGoInASubmenu() {
     QTemporaryDir media;
@@ -1286,7 +1286,7 @@ void BenchMainWindowTest::Plugins::manyPluginActionsGoInASubmenu() {
     QDir{provider_only}.removeRecursively();
 }
 
-// ADR-0295: a plugin's triggers -- at start, by hand from Workspace › Run,
+// A plugin's triggers -- at start, by hand from Workspace › Run,
 // when the library has changed and been still, for new albums -- one run of
 // each at a time, asked again while it runs, once more after.
 void BenchMainWindowTest::Plugins::pluginTriggersRunOnTheLibrarysNews() {
@@ -1449,7 +1449,7 @@ printf '{"title": "About %s", "parts": []}' "$artist"
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0365: a panel asking for the artist's albums is told those another
+// A panel asking for the artist's albums is told those another
 // plugin's provider lists -- asked once for what plays, not with every ask.
 void BenchMainWindowTest::Plugins::aPanelIsToldTheAlbumsAProviderLists() {
     QTemporaryDir out;
@@ -1550,7 +1550,7 @@ printf '{"title": "%s: %s", "parts": []}' "${source:-none}" "$title"
     QDir{panel}.removeRecursively();
 }
 
-// ADR-0366: a panel in a window of its own -- not with the side panels,
+// A panel in a window of its own -- not with the side panels,
 // opened from Workspace, its status or a link, asked while it is open.
 void BenchMainWindowTest::Plugins::aPanelCanBeAWindowOfItsOwn() {
     QTemporaryDir out;
@@ -1642,7 +1642,7 @@ printf '{"title": "Searched %s", "parts": []}' "$value"
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0364: a panel's tab shows its icon, not its label -- Lyrics' too --
+// A panel's tab shows its icon, not its label -- Lyrics' too --
 // its name under the pointer; one naming none keeps its label.
 void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
     for (const auto& [name, icon] :
@@ -1803,7 +1803,7 @@ void BenchMainWindowTest::Plugins::aNarrowPanelKeepsEveryButtonInReach() {
     }
 }
 
-// ADR-0363: a plugin's status in the status bar -- shown while it has
+// A plugin's status in the status bar -- shown while it has
 // something to say, its count beside its words; pressed, its panel shows,
 // and a press answered there asks the status again.
 void BenchMainWindowTest::Plugins::aPluginStatusShowsItsPanel() {
@@ -1897,7 +1897,7 @@ printf '{"title": "Releases", "parts": [{"button": "Mark read", "action": "read"
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0363: a panel's link asks another plugin's panel, told what to do,
+// A panel's link asks another plugin's panel, told what to do,
 // and puts files on this computer into a list of the name it gives -- but
 // not when the link comes from outside Melody.
 void BenchMainWindowTest::Plugins::aPanelsLinksAskAnotherPanelAndFillAList() {

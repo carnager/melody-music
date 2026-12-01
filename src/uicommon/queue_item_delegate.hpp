@@ -28,7 +28,7 @@ void paintAlbumHeader(QPainter* painter, const QRect& rect, const QPalette& pale
 void paintInitialsTile(QPainter* painter, const QRect& rect, const QString& name,
                        const QPalette& palette);
 
-// ADR-0284: the smaller font a second line is drawn in, and how tall a line
+// The smaller font a second line is drawn in, and how tall a line
 // of it is -- measured, so its descenders fit whatever the font's size.
 [[nodiscard]] QFont trackSecondLineFont(const QFont& font);
 [[nodiscard]] int trackSecondLineHeight(const QFont& font);

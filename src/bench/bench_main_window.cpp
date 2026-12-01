@@ -62,7 +62,7 @@ void BenchMainWindow::stopBackgroundWork() {
     }
     // The plugin panels' runs stopped while their panels are still there:
     // one ending as the window goes would answer into a panel -- a window
-    // of its own (ADR-0366) -- already deleted.
+    // of its own -- already deleted.
     for (auto& slot : plugin_panels_) {
         auto* run = slot->run.data();
         slot->run = nullptr;
@@ -300,7 +300,7 @@ void BenchMainWindow::addDroppedPaths(const QString& id, const EngineKey& files_
     workspace_.addDroppedPaths(id, files_engine, std::move(paths));
 }
 
-// ADR-0233: a drop on a list in the lists pane. One open here takes it as
+// A drop on a list in the lists pane. One open here takes it as
 // its tab would; one that is not is opened first, and then given it.
 bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
                                       const QString& id) {

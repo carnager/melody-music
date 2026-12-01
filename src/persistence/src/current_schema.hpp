@@ -4,13 +4,13 @@
 
 namespace trackknife::persistence::detail {
 
-// The whole state schema, version 59, as one script (ADR-0354). A database
+// The whole state schema, version 59, as one script. A database
 // is created from it; one at the version before is upgraded by the step
 // below, and one older than that is not opened. 59 gave encoder presets
-// their sample rate and bit depth (ADR-0362).
+// their sample rate and bit depth.
 inline constexpr unsigned current_schema_version = 59U;
 
-// The one step from the version before (ADR-0354, amendment of 2026-11-18).
+// The one step from the version before.
 // A schema change edits the script above and replaces this step with its
 // own; tests/fixtures/state-schema-previous.sql is the schema it starts from.
 inline constexpr unsigned previous_schema_version = 58U;

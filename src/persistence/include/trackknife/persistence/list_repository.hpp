@@ -97,7 +97,7 @@ class ListRepository final {
                                                        std::int64_t position_ms,
                                                        std::int64_t updated_at_ms);
 
-    // ADR-0220: whatever the engine needs to remember between runs, stored as
+    // Whatever the engine needs to remember between runs, stored as
     // its own document under a versioned key. Deliberately opaque here -- the
     // repository is not the place that knows what a queue is.
     [[nodiscard]] core::Result<void> save_engine_state(std::string_view key, std::string_view value,
@@ -107,10 +107,10 @@ class ListRepository final {
     [[nodiscard]] core::Result<std::optional<std::string>>
     load_engine_state(std::string_view key) const;
 
-    // ADR-0233: lists, the engine's own -- working and saved -- not list_documents,
+    // Lists, the engine's own -- working and saved -- not list_documents,
     // which is Trackknife's workspace and rewritten whole by it.
     [[nodiscard]] core::Result<std::vector<EngineListSummary>> load_engine_lists() const;
-    // ADR-0286: where each file now is, by the move journal -- a file moved
+    // Where each file now is, by the move journal -- a file moved
     // by this engine since a client saw it at that path and revision; empty
     // for one not moved. What a tab kept in a client follows a move by.
     [[nodiscard]] core::Result<
@@ -128,7 +128,7 @@ class ListRepository final {
     save_engine_list(const core::StableId& id, std::string_view name, EngineListKind kind,
                      const std::vector<EngineListItem>& items,
                      std::optional<std::uint64_t> expected_revision, std::int64_t now_ms);
-    // ADR-0256: applies `edits` in order to the list at `expected_revision`,
+    // Applies `edits` in order to the list at `expected_revision`,
     // with its name or kind when given -- "Save" is a change of kind -- in
     // one transaction, and answers the list as it is afterwards -- its items
     // only `with_items`, as reading a long one back costs. Refused
@@ -145,13 +145,13 @@ class ListRepository final {
     // False when there was no such list. A saved list's draft goes with it.
     [[nodiscard]] core::Result<bool>
     delete_engine_list(const core::StableId& id, std::optional<std::uint64_t> expected_revision);
-    // ADR-0259: the list's revision and the path of each of `entries`, in
+    // The list's revision and the path of each of `entries`, in
     // that order; nothing for an entry it does not hold. Not found without
     // the list.
     [[nodiscard]] core::Result<std::pair<std::uint64_t, std::vector<std::optional<std::string>>>>
     engine_list_entry_paths(const core::StableId& id,
                             const std::vector<core::StableId>& entries) const;
-    // ADR-0259: the draft of the saved list `of` -- the one there is, or a
+    // The draft of the saved list `of` -- the one there is, or a
     // new working list `id` with its name and entries, entry identities
     // kept, begun at its revision. Refused as not_found without the list and
     // as invalid_argument for one that is not saved.
@@ -164,7 +164,7 @@ class ListRepository final {
     // that is no draft.
     [[nodiscard]] core::Result<EngineListSummary>
     commit_engine_list_draft(const core::StableId& id, bool force, std::int64_t now_ms);
-    // ADR-0233: files moved or renamed. Every entry of every list naming a
+    // Files moved or renamed. Every entry of every list naming a
     // `from` names its `to` instead, in one transaction; each list changed
     // gets a new revision, and is returned.
     [[nodiscard]] core::Result<std::vector<EngineListSummary>>

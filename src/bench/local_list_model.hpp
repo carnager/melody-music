@@ -57,7 +57,7 @@ enum LocalTrackColumn : int {
 // One row of a Trackknife working list: raw Linux path bytes plus the
 // display metadata enriched by the background probe or restored from the
 // persisted document.
-// ADR-0153: probe-retained technical facts; absent until a probe ran
+// probe-retained technical facts; absent until a probe ran
 // (rows restored from a saved workspace fill on demand).
 struct LocalTrackTechnicals {
     std::string codec;
@@ -70,7 +70,7 @@ struct LocalTrackTechnicals {
 };
 
 struct LocalTrackRow {
-    // ADR-0221: identity of this entry in its list, carried so a row stays
+    // Identity of this entry in its list, carried so a row stays
     // addressable as the list is reordered and so saving does not mint a new
     // identity on every pass. Fresh rows get one immediately; rows restored
     // from a document adopt the persisted value.
@@ -95,7 +95,7 @@ struct LocalTrackRow {
     metadata::MetadataDocument metadata;
     std::optional<core::LocalSourceRevision> source_revision;
     std::optional<LocalTrackTechnicals> technicals{};
-    // ADR-0179: Melody-compatible content-identity rating keys derived from
+    // Melody-compatible content-identity rating keys derived from
     // the display document, and the stored 0-10 rating loaded by hash. Like
     // artwork, this is display-cache state: it is recomputed/reloaded rather
     // than owned by the row, so equality deliberately ignores it.
@@ -103,7 +103,7 @@ struct LocalTrackRow {
     std::string album_rating_hash{};
     unsigned rating{0U};
     unsigned album_rating{0U};
-    // ADR-0283: when the track, and its album's newest track, came into its
+    // When the track, and its album's newest track, came into its
     // engine's library -- Unix seconds, 0 not known. Display state, as the
     // ratings are.
     std::int64_t added{0};
@@ -111,7 +111,7 @@ struct LocalTrackRow {
     // True once a probe ran or persisted metadata was restored; unprobed rows
     // fall back to their file name and are queued for enrichment.
     bool probed{false};
-    // ADR-0282: what the list's view made of the row -- its expression
+    // What the list's view made of the row -- its expression
     // cells and group keys -- and for which view; dropped when the row
     // changes. Display state, so equality ignores it.
     std::shared_ptr<const lists::EvaluatedRow> evaluated{};
@@ -134,7 +134,7 @@ struct LocalTrackRow {
     }
 };
 
-// ADR-0268: the files and folders a library change names. A path is one of
+// The files and folders a library change names. A path is one of
 // them, or under one, when it or a folder above it is in the set: a lookup
 // per level of the path, not a comparison with every name -- a change of
 // thousands of files would make that rows times names. Paths are raw bytes,
@@ -152,14 +152,14 @@ class RawPathsAt final {
     std::unordered_set<std::string_view> paths_;
 };
 
-// ADR-0220 Phase 0: the type itself is audio::TrackSource, which is Qt-free so
+// The type itself is audio::TrackSource, which is Qt-free so
 // that playback state holding one can leave the widget layer. The alias keeps
 // the established spelling at the several hundred call sites in src/bench.
 using LocalTrackSource = audio::TrackSource;
 
 class LocalListModel;
 
-// ADR-0220 Phase 0: the engine's narrow view of a playing list. The model owns
+// The engine's narrow view of a playing list. The model owns
 // presentation; this exposes only what choosing the next track needs, so the
 // advance rules can run without a widget in sight.
 class LocalListPlaybackView final : public audio::PlaybackList {
@@ -187,7 +187,7 @@ class LocalListModel final : public QAbstractTableModel {
 
     void replaceRows(std::vector<LocalTrackRow> rows, bool remember = false, QString label = {});
     void appendRows(std::vector<LocalTrackRow> rows, int insertion_row = -1, bool remember = true);
-    // ADR-0179: applies stored ratings by content-identity hash to every row
+    // Applies stored ratings by content-identity hash to every row
     // whose track hash appears in the map.
     void applyRatings(const QHash<QString, unsigned>& ratings);
     using RatingsByHash = std::unordered_map<std::string, unsigned>;
@@ -195,7 +195,7 @@ class LocalListModel final : public QAbstractTableModel {
     // The same from what is known of the engine's ratings, the hashes it
     // does not know added to `unknown` -- to be asked for.
     void adoptKnownRatings(const RatingsByHash& known, std::unordered_set<std::string>& unknown);
-    // ADR-0268: of the files `checked`, those in `missing` are not there and
+    // Of the files `checked`, those in `missing` are not there and
     // their rows show greyed; the rest are there again.
     void setMissing(const std::vector<std::string>& checked,
                     const std::vector<std::string>& missing);
@@ -218,11 +218,11 @@ class LocalListModel final : public QAbstractTableModel {
     // several logical chapter rows. The first row keeps the original model
     // position and any following rows are inserted directly after it.
     bool applyProbeRows(const std::string& raw_path, int hint_row, std::vector<LocalTrackRow> rows);
-    // ADR-0259: the row at `row`, when it is still entry `entry`, takes what
+    // The row at `row`, when it is still entry `entry`, takes what
     // its engine's library knows of its file; its place, identity and the
     // part of the file it plays stay. False when it is not that entry.
     bool describeRow(int row, const core::StableId& entry, LocalTrackRow described);
-    // ADR-0268: the rows at these paths -- or under them, a folder; or,
+    // The rows at these paths -- or under them, a folder; or,
     // `everything`, every row -- whose files changed, to be described again.
     // A CUE track is described by its sheet, and is left out.
     [[nodiscard]] std::vector<core::StableId> entriesAt(const std::vector<std::string>& raw_paths,
@@ -232,7 +232,7 @@ class LocalListModel final : public QAbstractTableModel {
     [[nodiscard]] core::Result<std::size_t>
     applyCommittedMetadata(const std::string& raw_path, const metadata::MetadataDocument& document,
                            const core::LocalSourceRevision& published_revision);
-    // ADR-0139: refreshes segment-provenance ReplayGain projections after
+    // Refreshes segment-provenance ReplayGain projections after
     // a committed CUE sheet rewrite. Prefix matching addresses every
     // logical track of one sheet (album values), exact matching one track.
     struct CueReplayGainFieldUpdate {
@@ -242,7 +242,7 @@ class LocalListModel final : public QAbstractTableModel {
     };
     std::size_t applyCueReplayGain(const std::string& reference, bool prefix_match,
                                    const std::vector<CueReplayGainFieldUpdate>& fields);
-    // ADR-0141: refreshes sidecar-provenance ReplayGain projections for
+    // Refreshes sidecar-provenance ReplayGain projections for
     // the rows matching one in-file logical identity after a committed
     // sidecar merge.
     struct SidecarRowIdentity {
@@ -286,14 +286,14 @@ class LocalListModel final : public QAbstractTableModel {
     // occurrences re-anchor to the same position after edits.
     [[nodiscard]] int rowOfPath(const std::string& raw_path, int hint_row) const;
     [[nodiscard]] int rowOfSource(const LocalTrackSource& source, int hint_row) const;
-    // ADR-0221: resolve an entry identity to its current row. The hint makes
+    // Resolve an entry identity to its current row. The hint makes
     // the common case -- the row has not moved -- a single comparison, the
     // same shape as rowOfSource above. Returns -1 when the entry is no longer
     // in this list, which is how a consumed or removed row reports itself now
     // that a QPersistentModelIndex is not silently tracking it.
     [[nodiscard]] int rowOfEntry(const core::StableId& entry, int hint_row) const;
 
-    // ADR-0282: the view the list is drawn by. Its expression columns come
+    // The view the list is drawn by. Its expression columns come
     // after the built-in ones; they are evaluated off the window's thread,
     // and blank until they are.
     void setListView(std::shared_ptr<const lists::CompiledListView> view);
@@ -311,7 +311,7 @@ class LocalListModel final : public QAbstractTableModel {
     [[nodiscard]] bool expressionGroupsReady() const noexcept { return groups_ready_; }
     // Each row's copy for a worker to evaluate -- a sort by a column.
     [[nodiscard]] std::vector<lists::OwnedViewRow> viewRows() const;
-    // ADR-0282: listening history for a view that reads it. The rows whose
+    // Listening history for a view that reads it. The rows whose
     // history is wanted and not yet asked for -- now asked for -- with what
     // the engine looks them up by; what it answered, or that it could not;
     // and the files whose history changed, to be asked for again.
@@ -348,7 +348,7 @@ class LocalListModel final : public QAbstractTableModel {
     // The built-in play count and last played columns: the row's history
     // as its engine keeps it, fetched as a view reading history fetches it.
     [[nodiscard]] QVariant listeningHistoryData(const QModelIndex& index, int role) const;
-    // ADR-0285: the built-in column shows an expression of the view's.
+    // The built-in column shows an expression of the view's.
     [[nodiscard]] bool showsOwnExpression(int column) const;
     // History came, or will not: its rows' history columns say so.
     void historyShown(int first, int last);
@@ -377,7 +377,7 @@ class LocalListModel final : public QAbstractTableModel {
         ++content_revision_;
         scheduleEvaluation();
     }
-    // ADR-0282, in local_list_view_state.cpp.
+    // In local_list_view_state.cpp.
     struct PendingEvaluation {
         core::StableId entry;
         std::uint64_t ticket{0U};

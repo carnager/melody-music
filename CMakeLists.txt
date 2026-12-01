@@ -9,7 +9,7 @@ project(
     LANGUAGES CXX
 )
 
-# The macOS desktop integration is Objective-C++ (ADR-0275).
+# The macOS desktop integration is Objective-C++.
 if(APPLE)
     enable_language(OBJCXX)
 endif()
@@ -26,7 +26,7 @@ option(MELODY_BUILD_BENCHMARKS "Build generated-fixture benchmarks" ON)
 option(MELODY_BUILD_FUZZERS "Build Clang libFuzzer targets" OFF)
 option(MELODY_WARNINGS_AS_ERRORS "Treat project warnings as errors" ON)
 option(MELODY_ENABLE_CLANG_TIDY "Run clang-tidy during compilation" OFF)
-# ADR-0235: optional. AUTO builds it where libupnp is installed and leaves it
+# optional. AUTO builds it where libupnp is installed and leaves it
 # out where it is not; ON insists on it, OFF never builds it.
 set(MELODY_ENABLE_UPNP AUTO CACHE STRING "Build UPnP renderer discovery and playback")
 set_property(CACHE MELODY_ENABLE_UPNP PROPERTY STRINGS AUTO ON OFF)
@@ -112,7 +112,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(GNUInstallDirs)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(UTF8PROC REQUIRED IMPORTED_TARGET "libutf8proc>=2.9")
-# melody-cli reads Melody's presets too (ADR-0339).
+# melody-cli reads Melody's presets too.
 pkg_check_modules(SQLITE3 REQUIRED IMPORTED_TARGET "sqlite3>=3.37")
 if(NOT MELODY_CLI_ONLY)
     pkg_check_modules(AVFORMAT REQUIRED IMPORTED_TARGET "libavformat>=60")
@@ -145,7 +145,7 @@ endif()
 if(MELODY_ENABLE_UPNP STREQUAL "AUTO")
     set(MELODY_ENABLE_UPNP OFF)
 endif()
-# ADR-0222: protocol v1 is line-delimited JSON. MIT licensed, so GPLv3
+# Protocol v1 is line-delimited JSON. MIT licensed, so GPLv3
 # compatible; header-only, and its notice ships with the package.
 find_package(nlohmann_json 3.11 REQUIRED)
 
@@ -173,7 +173,7 @@ add_subdirectory(src/core)
 if(MELODY_CLI_ONLY)
     add_subdirectory(src/protocol)
     add_subdirectory(src/discovery)
-    # ADR-0286: melodyd.conf's settings, which melody-cli config checks by.
+    # melodyd.conf's settings, which melody-cli config checks by.
     add_subdirectory(src/daemon)
     add_subdirectory(src/cli)
     if(MELODY_BUILD_WATCH)
@@ -186,7 +186,7 @@ add_subdirectory(src/query)
 add_subdirectory(src/metadata)
 add_subdirectory(src/operations)
 add_subdirectory(src/persistence)
-# ADR-0220: the core's front door. Depends on persistence and query; nothing
+# The core's front door. Depends on persistence and query; nothing
 # in the UI may reach past it to open a database itself.
 add_subdirectory(src/protocol)
 add_subdirectory(src/discovery)
@@ -201,7 +201,7 @@ add_subdirectory(src/tools)
 add_subdirectory(src/daemon)
 add_subdirectory(src/agent)
 add_subdirectory(src/cli)
-# ADR-0322: the watch library is the engine's too, wherever inotify is;
+# The watch library is the engine's too, wherever inotify is;
 # MELODY_BUILD_WATCH decides melody-watch itself.
 if(MELODY_BUILD_WATCH OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_subdirectory(src/watch)
@@ -211,8 +211,8 @@ if(MELODY_BUILD_UI)
     find_package(Qt6 6.4 REQUIRED COMPONENTS Concurrent DBus Gui Network Svg Test Widgets)
     qt_standard_project_setup()
 endif()
-# Always: the engine builds AcoustID requests with its Qt-free core
-# (ADR-0237); its Qt client comes with the UI.
+# Always: the engine builds AcoustID requests with its Qt-free core;
+#its Qt client comes with the UI.
 add_subdirectory(src/musicbrainz)
 if(MELODY_BUILD_UI)
     add_subdirectory(src/workspace)

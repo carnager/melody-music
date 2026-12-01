@@ -15,7 +15,7 @@ namespace trackknife::protocol {
 
 using Json = nlohmann::json;
 
-// ADR-0222: four shapes, distinguished by which keys are present.
+// Four shapes, distinguished by which keys are present.
 
 // Has an id and a method. Expects exactly one response.
 struct Request final {

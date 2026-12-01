@@ -17,7 +17,7 @@
 namespace trackknife::bench {
 namespace {
 
-// ADR-0276: lyrics are many lines, and so is any value that already has
+// Lyrics are many lines, and so is any value that already has
 // line breaks; one line of text cannot hold them.
 [[nodiscard]] bool long_text(const QModelIndex& index) {
     const auto canonical = index.data(metadata_field_canonical_name_role).toString();

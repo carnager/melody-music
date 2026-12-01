@@ -82,7 +82,7 @@ void BenchMainWindowTest::Library::discsOfAnAlbumAreNamed() {
     QCOMPARE(disc(5), QString{});
 }
 
-// ADR-0257/0259: a row the engine described carries the library's tags and
+// A row the engine described carries the library's tags and
 // the file's revision; the tagger still reads the file, as it reads any row
 // whose tags are the library's. A row read from the file is not read again.
 void BenchMainWindowTest::Library::cachedRowsAreReadEvenWithARevision() {
@@ -118,14 +118,14 @@ void BenchMainWindowTest::Library::cachedRowsAreReadEvenWithARevision() {
     const auto second = reader(1U);
     const auto third = reader(2U);
     QVERIFY(first && second && third);
-    // ADR-0268: a row read from the file is read again too -- the file may
+    // A row read from the file is read again too -- the file may
     // have changed since, through another tagger -- so every one is read.
     QVERIFY(first->source.needs_metadata_capture && !first->source.source_revision);
     QVERIFY(second->source.needs_metadata_capture && !second->source.source_revision);
     QVERIFY(third->source.needs_metadata_capture && !third->source.source_revision);
 }
 
-// ADR-0268: a list's rows whose files are not there are said to be, asked
+// A list's rows whose files are not there are said to be, asked
 // of its engine; a file that comes back, once the engine says so, is not.
 void BenchMainWindowTest::Library::listRowsWhoseFilesAreGoneAreGreyed() {
     QTemporaryDir media;
@@ -214,7 +214,7 @@ void BenchMainWindowTest::Library::recentlyAddedComesFirstWhereAskedFor() {
                 .startsWith(QStringLiteral("Recently added")));
     QTest::keyClick(popup->input(), Qt::Key_Escape);
 
-    // ADR-0346: alone, as melody-pick shows it -- a window of its own, no
+    // Alone, as melody-pick shows it -- a window of its own, no
     // tab for Alt+Enter to open, and open until what was chosen is queued.
     {
         auto* alone =
@@ -249,7 +249,7 @@ void BenchMainWindowTest::Library::recentlyAddedComesFirstWhereAskedFor() {
         QTRY_VERIFY(held.isNull());
     }
 
-    // The library panel's Recently added -- a view (ADR-0254): albums, the
+    // The library panel's Recently added -- a view: albums, the
     // new one first.
     window.localLibrary()->refreshLibrary();
     auto* views =
@@ -640,7 +640,7 @@ void BenchMainWindowTest::Library::cueSheetsExpandIntoPersistentSegmentRows() {
                  std::optional<std::string>{"First Cue Track"});
         QCOMPARE(rows[0].metadata.first_effective_value("album_artist"),
                  std::optional<std::string>{"Cue Artist"});
-        // ADR-0356: a sheet's track is its words and range, as an engine's
+        // A sheet's track is its words and range, as an engine's
         // list has it -- no revision of the audio file.
         QVERIFY(window.close());
     }

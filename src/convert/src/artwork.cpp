@@ -14,7 +14,7 @@ namespace trackknife::convert {
 namespace {
 
 // The shared FLAC/ID3v2 picture-type numbering at the role granularity the
-// inventory preserves (ADR-0076); finer native types collapse onto these.
+// inventory preserves; finer native types collapse onto these.
 [[nodiscard]] std::uint32_t picture_type_for_role(const metadata::ArtworkRole role) {
     switch (role) {
     case metadata::ArtworkRole::front:
@@ -102,7 +102,7 @@ resolve_conversion_artwork(const std::string& source_raw_path,
     std::ranges::sort(external_items, front_first);
 
     // Pictures the inventory reads first -- FLAC, and Opus and Vorbis
-    // (ADR-0337) -- with their role-level type and description intact.
+    // -- with their role-level type and description intact.
     for (const auto& item : embedded_items) {
         if (auto resolved = artwork_from_inventory_item(item, cancellation)) {
             return resolved;

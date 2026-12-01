@@ -57,7 +57,7 @@ DynamicPlaylistDialog::DynamicPlaylistDialog(std::vector<Library> libraries, Rul
     explanation->setWordWrap(true);
     layout->addWidget(explanation);
     // As in Search: the library searched, and so the engine that plays what
-    // is found (ADR-0227). The definitions are the same for both.
+    // is found. The definitions are the same for both.
     library_ = new QComboBox(this);
     library_->setObjectName(QStringLiteral("dynamic-library"));
     library_->setAccessibleName(QStringLiteral("Library"));
@@ -105,7 +105,7 @@ DynamicPlaylistDialog::DynamicPlaylistDialog(std::vector<Library> libraries, Rul
     limit_->setRange(1, 500);
     limit_->setValue(100);
     limit_->setObjectName(QStringLiteral("dynamic-limit"));
-    // ADR-0258: groups of the matches -- albums, artists -- each as likely
+    // Groups of the matches -- albums, artists -- each as likely
     // as any other, whatever its size.
     group_by_ = line(QStringLiteral("Pick groups by:"), QStringLiteral("dynamic-group-by"));
     group_by_->setPlaceholderText(QStringLiteral("%albumartist%"));

@@ -15,7 +15,7 @@ namespace trackknife::bench {
 
 class Workspace;
 
-// The Last.fm page (ADR-0220): signing in once -- the API key and shared
+// The Last.fm page: signing in once -- the API key and shared
 // secret pasted, access approved in the browser while this waits for it --
 // scrobbling switched on or off, and the account handed to each engine so
 // it scrobbles what it plays itself. Account actions take effect at once.

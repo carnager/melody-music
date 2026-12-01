@@ -8,7 +8,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0322: whether one engine watches its library's folders for changes --
+// Whether one engine watches its library's folders for changes --
 // `watch` in its melodyd.conf -- asked of the engine and changed there, at
 // once: it restarts to use the change. The same for this computer's engine
 // and one elsewhere.

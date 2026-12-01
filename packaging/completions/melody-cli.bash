@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# bash completion for melody-cli (ADR-0342): its commands, their words and
+# bash completion for melody-cli: its commands, their words and
 # options. The speakers, lists and presets are asked of the engine
 # the line names -- melody-cli __complete --, the engines of the network, and
-# Melody's naming layouts on this computer (ADR-0339).
+# Melody's naming layouts on this computer.
 
 # What melody-cli __complete says of $1, names only, to the engine the line
 # names.

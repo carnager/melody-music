@@ -23,7 +23,7 @@ struct AcoustIdFingerprint {
 // Identify stays disabled.
 struct MusicBrainzLookupService {
     std::function<void(const QString& url, std::function<void(core::Result<QByteArray>)>)> fetch;
-    // AcoustID (ADR-0096): optional fingerprint identification. Both empty
+    // AcoustID: optional fingerprint identification. Both empty
     // means the Identify dialog offers text search only.
     std::function<void(const QString& file_path,
                        std::function<void(core::Result<AcoustIdFingerprint>)>)>
@@ -31,7 +31,7 @@ struct MusicBrainzLookupService {
     std::function<void(const AcoustIdFingerprint& fingerprint,
                        std::function<void(core::Result<QByteArray>)>)>
         acoustid_lookup;
-    // ADR-0360: a Discogs token is set; Identify asks Discogs too, through
+    // A Discogs token is set; Identify asks Discogs too, through
     // the same fetch.
     bool discogs{false};
 };

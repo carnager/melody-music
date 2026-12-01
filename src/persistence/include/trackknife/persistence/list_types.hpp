@@ -44,7 +44,7 @@ struct ListItemSourceSelection {
 };
 
 struct ListItem {
-    // ADR-0221: identity of this entry within its list, distinct from the
+    // Identity of this entry within its list, distinct from the
     // track it points at. Assigned on construction so every in-memory entry
     // is addressable immediately, replaced by the persisted value on load,
     // and preserved across reordering because ordering lives in the separate
@@ -88,7 +88,7 @@ struct ListDocument {
     bool pinned{false};
     bool dirty{false};
     std::vector<ListItem> items;
-    // ADR-0227, ADR-0234: the engine whose files these are, by the id it
+    // The engine whose files these are, by the id it
     // keeps; empty for this computer's. Its paths name files on that
     // engine's machine, and it plays there. "remote" is the remote of an
     // older release's lists, until that engine has said who it is.
@@ -115,9 +115,9 @@ struct ListItemReplayGain {
     friend bool operator==(const ListItemReplayGain&, const ListItemReplayGain&) = default;
 };
 
-// ADR-0233: one entry of a list, as its engine stores it. The track
-// is named by its path on the engine's machine; the entry keeps its identity
-// (ADR-0221). Title, artist and album are what the client that saved it
+// One entry of a list, as its engine stores it. The track
+// is named by its path on the engine's machine; the entry keeps its identity.
+// Title, artist and album are what the client that saved it
 // showed, for a file the library does not index.
 struct EngineListItem {
     core::StableId entry_id{core::StableId::random()};
@@ -129,9 +129,9 @@ struct EngineListItem {
     std::string title;
     std::string artist;
     std::string album;
-    // ADR-0256: what a queue entry needs that the engine cannot read for
+    // What a queue entry needs that the engine cannot read for
     // itself -- the album shuffle groups by album artist and date, and a
-    // sidecar's or CUE sheet's ReplayGain (ADR-0139/0141) is not in the file.
+    // sidecar's or CUE sheet's ReplayGain is not in the file.
     std::string album_artist;
     std::string date;
     std::optional<ListItemReplayGain> replay_gain;
@@ -151,7 +151,7 @@ struct EngineListSummary {
     std::uint64_t revision{0};
     std::size_t tracks{0};
     std::int64_t modified_ms{0};
-    // ADR-0259: a draft -- a working list holding the unsaved edits of the
+    // A draft -- a working list holding the unsaved edits of the
     // saved list `draft_of`, begun when that was at revision `draft_base`.
     std::optional<core::StableId> draft_of;
     std::uint64_t draft_base{0};
@@ -169,7 +169,7 @@ struct EngineList {
 };
 
 // Local listening state uses a repository-owned source identity plus decoder
-// selection/range. Verified publications preserve identity (ADR-0207).
+// selection/range. Verified publications preserve identity.
 struct LocalListeningHistory {
     std::string track_hash;
     std::uint64_t play_count{0U};

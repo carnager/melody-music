@@ -14,7 +14,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0220: the queue belongs to the engine, so the engine remembers it.
+// The queue belongs to the engine, so the engine remembers it.
 //
 // A window is a view of what the engine holds. That is only true if the engine
 // can bring the queue back by itself -- otherwise the first client to connect

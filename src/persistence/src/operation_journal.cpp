@@ -346,7 +346,7 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
         return to == State::prepared || to == State::rolled_back ||
                to == State::needs_reconciliation;
     case State::prepared:
-        // prepared -> prepared records a copied backup (ADR-0248).
+        // prepared -> prepared records a copied backup.
         return to == State::prepared || to == State::published || to == State::rolled_back ||
                to == State::needs_reconciliation;
     case State::published:
@@ -421,7 +421,7 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
         record.prepared_raw_path == record.backup_raw_path || record.occurrence_indexes.empty()) {
         return std::unexpected(invalid_record("Invalid metadata-operation journal structure"));
     }
-    // ADR-0145: the CUE and sidecar carrier kinds share the text kind's
+    // The CUE and sidecar carrier kinds share the text kind's
     // change-row evidence shape.
     const bool artwork_record = record.content_kind == ContentKind::embedded_artwork;
     if (!valid_content_kind(static_cast<int>(record.content_kind)) ||
@@ -492,7 +492,7 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
         !add_text(text_bytes, record.backup_raw_path.size())) {
         return std::unexpected(invalid_record("Metadata-operation journal text exceeds its limit"));
     }
-    // ADR-0145: carrier kinds address one field per (identity slug,
+    // Carrier kinds address one field per (identity slug,
     // canonical name) pair; several entries legitimately share one staged
     // field index, and one slug carries several canonical names.
     const bool carrier_kind = record.content_kind == ContentKind::cue_replay_gain ||

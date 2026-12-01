@@ -144,7 +144,7 @@ Workspace::ListTab* Workspace::addList(PreparedList prepared, const bool select)
     tab->model = model;
     auto* raw_tab = tab.get();
     list_tabs_.push_back(std::move(tab));
-    // ADR-0268: whenever it gains rows, which of their files are gone.
+    // Whenever it gains rows, which of their files are gone.
     const auto document_id = QString::fromStdString(raw_tab->document.id.to_string());
     connect(model, &QAbstractItemModel::rowsInserted, this,
             [this, document_id] { scheduleMissingCheck(document_id); });
@@ -157,7 +157,7 @@ Workspace::ListTab* Workspace::addList(PreparedList prepared, const bool select)
     return raw_tab;
 }
 
-// ADR-0233: another client's version of a list open here. A row that is the
+// Another client's version of a list open here. A row that is the
 // same entry of the same file keeps what this window already knows of it --
 // tags read, cover found -- and only what is new is read again.
 void Workspace::adoptEngineList(const persistence::ListDocument& document) {
@@ -204,7 +204,7 @@ void Workspace::describeEngineRows(ListTab& tab) {
     }
     // A row with a revision was read or described already; a CUE track's
     // title is its own.
-    // And the rows whose files changed since (ADR-0268).
+    // And the rows whose files changed since.
     std::vector<core::StableId> entries;
     std::unordered_set<std::string> again;
     for (const auto& entry : redescribe_.take(id)) {
@@ -240,7 +240,7 @@ void Workspace::describeEngineRowsFrom(const QString& document_id,
         done();
         return;
     }
-    // ADR-0286: by path -- a tab is no list of the engine's.
+    // By path -- a tab is no list of the engine's.
     auto asked = protocol::Json::array();
     std::vector<std::string> asked_entries;
     {
@@ -504,7 +504,7 @@ void Workspace::persistNow(const bool wait) {
                 }
             }
         };
-    // ADR-0259: the window keeps its tabs -- which, in what order, how shown
+    // The window keeps its tabs -- which, in what order, how shown
     // -- and a cache of the rows of each that changed; the lists are their
     // engines'.
     TabStore::State state;
@@ -582,7 +582,7 @@ void Workspace::restoreLists(std::vector<PreparedList> documents) {
         auto pending = std::exchange(pending_open_paths_, std::vector<std::string>{});
         openLocalPaths(std::move(pending));
     }
-    // ADR-0233: once saved, the restored lists are on their engines too --
+    // Once saved, the restored lists are on their engines too --
     // which, the first time, is moving them there. And moves an engine missed
     // while this window was closed are handed to it.
     schedulePersist();
@@ -873,7 +873,7 @@ ui::TrackViewLayout Workspace::restoredTrackViewLayout(ListTab& tab) {
         return layout;
     }
     if (decoded->view.isEmpty()) {
-        // ADR-0282: a layout from before list views is its presentation's
+        // A layout from before list views is its presentation's
         // shipped view -- or, where its columns were arranged otherwise, a
         // copy arranged so, shared by every tab arranged the same.
         const auto presentation = ui::trackViewPresentationId(decoded->presentation).toStdString();
@@ -1027,7 +1027,7 @@ Workspace::ListTab* Workspace::transferRowsToNewList(ListTab* source_tab,
         })) {
         return nullptr;
     }
-    // The new list is the same engine's as the rows (ADR-0227).
+    // The new list is the same engine's as the rows.
     auto* destination = addList(persistence::ListDocument{.id = core::StableId::random(),
                                                           .kind = persistence::ListKind::scratch,
                                                           .name = utf8Bytes(name),
@@ -1133,7 +1133,7 @@ void Workspace::backupWorkspace(const QString& path) {
     const auto encoded = QFile::encodeName(path);
     const auto destination = std::filesystem::path{
         std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())}};
-    // ADR-0286: the tabs' rows too -- for a tab that is no saved playlist,
+    // The tabs' rows too -- for a tab that is no saved playlist,
     // their only copy.
     if (tab_store_ != nullptr && !tab_store_->copyTo(path + QStringLiteral(".tabs"))) {
         QFile::remove(temporary_settings);

@@ -326,7 +326,7 @@ valid_failure_evidence(const Kind kind, const Content content,
         record.source_raw_path == record.target_raw_path ||
         !valid_revision(record.expected_source_revision) ||
         !valid_optional_revision(record.prepared_revision) ||
-        // ADR-0318: none for a file travelling with an album -- no track.
+        // None for a file travelling with an album -- no track.
         !valid_optional_revision(record.target_revision) ||
         record.occurrence_indexes.size() > maximum_occurrences ||
         record.planned_missing_directory_raw_paths.size() > maximum_directories ||
@@ -879,7 +879,7 @@ core::Result<void> SqliteFilePublicationJournal::transition(
             .context = {{.key = "journal_id", .value = id.to_string()}},
         });
     }
-    // ADR-0263: completed, a publication that wrote a new file keeps the
+    // Completed, a publication that wrote a new file keeps the
     // source it replaced, retained for undo.
     if (transition.state == operations::FilePublicationJournalState::complete &&
         (static_cast<Kind>(kind_value) == Kind::cross_filesystem_copy ||

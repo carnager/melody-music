@@ -34,11 +34,11 @@ void BenchMainWindow::buildLyrics() {
     });
     panel->setPanelContent(lyrics_panel_);
     addDockWidget(Qt::RightDockWidgetArea, lyrics_dock_);
-    // ADR-0292: the side panels share their room as tabs, not one above
+    // The side panels share their room as tabs, not one above
     // another.
     setTabPosition(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea, QTabWidget::North);
 
-    // ADR-0299: the side panels show together or not at all -- Panels says
+    // The side panels show together or not at all -- Panels says
     // which, as it was left; Lyrics' own setting before there was one.
     lyrics_dock_->setVisible(panelsShown());
     panel->panelToggleAction()->setObjectName(QStringLiteral("action-show-lyrics"));
@@ -74,7 +74,7 @@ bool BenchMainWindow::panelsShown() const {
 }
 
 void BenchMainWindow::togglePanels() {
-    // ADR-0299: Lyrics and every enabled plugin's panel, shown together or
+    // Lyrics and every enabled plugin's panel, shown together or
     // hidden together.
     std::vector<AnimatedPanelDock*> panels;
     for (auto* dock : findChildren<QDockWidget*>()) {
@@ -136,7 +136,7 @@ void BenchMainWindow::refreshLyrics(const EnginePlayback::State& state) {
                             return;
                         }
                         const auto answer = watcher->result();
-                        // ADR-0293: none read -- not there, or not readable
+                        // None read -- not there, or not readable
                         // by the engine -- the providers are asked; what
                         // the engine said is said when they find none.
                         if (!answer) {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# ADR-0234: one engine plays for several by address -- --play-for given
+# One engine plays for several by address -- --play-for given
 # again -- and each lists it among its outputs.
 
 set -euo pipefail
@@ -91,7 +91,7 @@ PY
 [ "$(listed "${port_b}")" = "yes" ] || fail "and so does beta"
 [ "$(grep -c "playing for" "${work}/gamma.log")" -eq 2 ] || fail "gamma plays for both"
 
-# ADR-0286: an [engine NAME] of melodyd.conf with an address is played for
+# An [engine NAME] of melodyd.conf with an address is played for
 # there while the network does not find it -- none here goes by "faraway".
 cat >"${work}/delta.conf" <<CONF
 # delta: plays for no engine found, only the one listed.

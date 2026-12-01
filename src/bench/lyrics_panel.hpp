@@ -20,10 +20,10 @@ class QVariantAnimation;
 
 namespace trackknife::bench {
 
-// ADR-0276: the playing track's lyrics. Synced lyrics highlight the line
+// The playing track's lyrics. Synced lyrics highlight the line
 // being sung and keep it in the middle; clicking a line asks to seek there.
 // Plain lyrics are text to scroll. How it draws is a look, chosen from its
-// heading (ADR-0353).
+// heading.
 class LyricsPanel final : public QWidget {
     Q_OBJECT
 
@@ -48,7 +48,7 @@ class LyricsPanel final : public QWidget {
     [[nodiscard]] int currentLine() const noexcept { return current_; }
     [[nodiscard]] bool synced() const noexcept { return synced_; }
 
-    // ADR-0353: the look it draws in, kept in the settings when chosen.
+    // The look it draws in, kept in the settings when chosen.
     [[nodiscard]] LyricsLook look() const noexcept { return look_; }
     void setLook(LyricsLook look);
     // What the person changed of the look shown: previewed, drawn and not

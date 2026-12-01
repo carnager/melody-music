@@ -33,7 +33,7 @@ struct ItemOutcome {
     std::optional<core::Error> issue;
 };
 
-// ADR-0131, ADR-0335: the cover an item's output carries -- for lossy
+// The cover an item's output carries -- for lossy
 // output, made no larger than the limit; where it cannot be, as it is.
 [[nodiscard]] std::optional<ConversionArtwork>
 conversion_cover(const ConversionScanItem& item, const ConversionScanOptions& options,

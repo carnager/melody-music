@@ -138,7 +138,7 @@ async def test_commands_reach_the_engine(hass: HomeAssistant, engine: FakeEngine
     assert state.attributes[ATTR_MEDIA_REPEAT] == "one"
     assert state.attributes[ATTR_INPUT_SOURCE] == "bedside"
 
-    # ADR-0361: a hidden output is not offered, but is chosen by the name the
+    # A hidden output is not offered, but is chosen by the name the
     # user gave it, its own, or its id -- and shown once it plays.
     assert "Living room TV" not in state.attributes[ATTR_INPUT_SOURCE_LIST]
     for source in ("Living room TV", "[TV] Samsung 7", "upnp:tv"):
@@ -175,7 +175,7 @@ async def test_an_engine_that_goes_away_comes_back(hass: HomeAssistant, engine: 
 async def test_dynamic_playlists_are_browsed_and_played(
     hass: HomeAssistant, engine: FakeEngine, hass_ws_client: WebSocketGenerator
 ) -> None:
-    """ADR-0349, ADR-0350: the engine's rules, browsed as playlists and played by it."""
+    """The engine's rules, browsed as playlists and played by it."""
     await _added(hass, engine)
     client = await hass_ws_client(hass)
     await client.send_json({"id": 1, "type": "media_player/browse_media", "entity_id": PLAYER})
@@ -218,7 +218,7 @@ async def test_dynamic_playlists_are_browsed_and_played(
 async def test_the_queue_says_which_dynamic_playlist_it_is(
     hass: HomeAssistant, engine: FakeEngine
 ) -> None:
-    """ADR-0351: a room button tells its own playlist, paused, from another queue."""
+    """A room button tells its own playlist, paused, from another queue."""
     await _added(hass, engine)
 
     def attributes() -> dict:

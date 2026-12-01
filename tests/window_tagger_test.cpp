@@ -40,7 +40,7 @@ class BenchMainWindowTest::Tagger final : public window_test::Fixture {
     void richMetadataValuesAndIdentitiesSurviveListRestart();
 };
 
-// ADR-0266: where an engine keeps its undo copies, asked of it and changed
+// Where an engine keeps its undo copies, asked of it and changed
 // there at once.
 void BenchMainWindowTest::Tagger::settingsChooseWhereUndoCopiesAreKept() {
     BenchMainWindow window;
@@ -181,11 +181,11 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
     QCOMPARE(model.rows()[0], legacy);
 }
 
-// ADR-0183 addendum: while a tag editor tab is active, its file list is
+// While a tag editor tab is active, its file list is
 // hosted as a temporary Files page in the local sources sidebar; leaving
 // or closing the editor returns the widget and the sidebar state.
 void BenchMainWindowTest::Tagger::propertiesFileListLivesInTheTaggerWindow() {
-    // ADR-0221: the tagger is a window and owns its file list. The list sits
+    // The tagger is a window and owns its file list. The list sits
     // beside the field table rather than above it, shows paths relative to the
     // selection's common folder, and keeps the checkbox selection that scopes
     // edits. None of that depends on the workspace sidebar any more.
@@ -324,7 +324,7 @@ void BenchMainWindowTest::Tagger::metadataReadyPlanAppliesAndRefreshesHistory() 
     auto* properties = window.findChild<QDialog*>(QStringLiteral("bench-metadata-properties"));
     QVERIFY(properties != nullptr);
     QCOMPARE(properties->property("trackknife-file-work").toString(), QStringLiteral("engine"));
-    // ADR-0221: a window, so the tab strip is untouched and the list the
+    // A window, so the tab strip is untouched and the list the
     // selection came from stays current.
     QVERIFY(properties->isWindow());
     QCOMPARE(tabs->count(), 1);
@@ -361,7 +361,7 @@ void BenchMainWindowTest::Tagger::metadataReadyPlanAppliesAndRefreshesHistory() 
                              5'000);
 }
 
-// ADR-0289: a write from the tagger is undone while it is open; closed, it
+// A write from the tagger is undone while it is open; closed, it
 // lets go of what it kept, and the engine keeps nothing.
 void BenchMainWindowTest::Tagger::aTaggerUndoesItsWriteUntilClosed() {
     QTemporaryDir media;
@@ -721,7 +721,7 @@ void BenchMainWindowTest::Tagger::metadataFieldLayoutsLoadFilterAndPersist() {
     delete properties;
 }
 
-// ADR-0152: the read-only technical summary under the file list probes
+// The read-only technical summary under the file list probes
 // the selected files in the background and aggregates codec, rate,
 // depth, channels, bitrate, and duration; disagreement shows "mixed".
 void BenchMainWindowTest::Tagger::propertiesShowTechnicalSummary() {
@@ -950,7 +950,7 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
     sections->setCurrentIndex(1);
     auto* covers = dialog->findChild<QTableView*>(QStringLiteral("bench-metadata-artwork-items"));
     QVERIFY(covers != nullptr);
-    QTRY_COMPARE(covers->model()->rowCount(), 1); // ADR-0348: one cover, one row
+    QTRY_COMPARE(covers->model()->rowCount(), 1); // One cover, one row
     covers->selectAll();
     auto* remove = dialog->findChild<QPushButton*>(QStringLiteral("bench-metadata-artwork-remove"));
     QVERIFY(remove != nullptr);
@@ -1015,14 +1015,14 @@ void BenchMainWindowTest::Tagger::metadataServiceSettingsAndCompactPages() {
     auto* link = dialog->findChild<QLabel*>(QStringLiteral("bench-settings-acoustid-link"));
     QVERIFY(link && link->openExternalLinks());
     QVERIFY(link->text().contains(QStringLiteral("https://acoustid.org/new-application")));
-    // ADR-0220: which engine serves the library and owns playback, settable
+    // Which engine serves the library and owns playback, settable
     // rather than hand-edited -- "is an engine in use" was otherwise
     // unanswerable from the UI.
     auto* engine_socket =
         dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-socket"));
     QVERIFY(engine_socket);
     // The remote engine: none, until one is named. This computer's engine
-    // (the fixture's) is not configured here (ADR-0227).
+    // (the fixture's) is not configured here.
     QVERIFY(engine_socket->text().isEmpty());
     // Nowhere an engine runs: Save connects to it, and the key below is
     // handed to whatever answers there.
@@ -1030,13 +1030,13 @@ void BenchMainWindowTest::Tagger::metadataServiceSettingsAndCompactPages() {
                            QStringLiteral("/no-engine-here.sock");
     QVERIFY(!QFile::exists(elsewhere));
     engine_socket->setText(elsewhere);
-    // ADR-0286: one password for every engine -- none of its own to give.
+    // One password for every engine -- none of its own to give.
     QVERIFY(dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-token")) ==
             nullptr);
 
     QCOMPARE(key->echoMode(), QLineEdit::Password);
     key->setText(QStringLiteral("  test-client-key  "));
-    // ADR-0360: and a Discogs token, masked the same way.
+    // And a Discogs token, masked the same way.
     auto* token = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-discogs-token"));
     QVERIFY(token != nullptr && token->echoMode() == QLineEdit::Password);
     token->setText(QStringLiteral(" discogs-token "));
@@ -1119,7 +1119,7 @@ void BenchMainWindowTest::Tagger::metadataServiceSettingsAndCompactPages() {
     dialog->reject();
 }
 
-// ADR-0332: files of several albums are listed under their albums' titles;
+// Files of several albums are listed under their albums' titles;
 // a title selects its album's files, with Ctrl adds them.
 void BenchMainWindowTest::Tagger::fileListShowsTheFilesUnderTheirAlbums() {
     QTemporaryDir media;
@@ -1225,7 +1225,7 @@ void BenchMainWindowTest::Tagger::richMetadataValuesAndIdentitiesSurviveListRest
         QVERIFY(row.source_revision.has_value());
         QCOMPARE(row.source_revision->size, 2'308U);
 
-        // Simulate a workspace saved by the pre-ADR-0066 merge: FFmpeg's
+        // Simulate a workspace saved by an older merge: FFmpeg's
         // generic `track` projection was cached beside TagLib's authoritative
         // native TRACKNUMBER field. Restart must discard only the redundant
         // stream projection and retain the embedded field.

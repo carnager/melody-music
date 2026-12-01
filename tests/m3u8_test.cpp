@@ -28,7 +28,7 @@ QByteArray get(const std::string& name) {
         return {};
     return file.readAll();
 }
-// ADR-0358: this computer's engine, which reads a playlist imported.
+// This computer's engine, which reads a playlist imported.
 std::shared_ptr<engine::RemoteFileWork> engine_work(testing::TestEngine& engine,
                                                     const QTemporaryDir& state) {
     if (!engine.start(state.path().toStdString())) {
@@ -193,7 +193,7 @@ void M3u8Test::asynchronousImportAndExport() {
     QVERIFY(completed[0][0].toBool());
     QCOMPARE(model.rowCount(), 3);
     QCOMPARE(name, QStringLiteral("input"));
-    // ADR-0355: read by the engine of the tab they go into, not here.
+    // Read by the engine of the tab they go into, not here.
     QVERIFY(!model.rows()[0].probed);
     QCOMPARE(model.rows()[1].title, std::string{"Gone"});
     QCOMPARE(model.rows()[1].duration_ms, std::optional<std::int64_t>{1250});
@@ -256,7 +256,7 @@ void M3u8Test::cancellationAndStaleCapture() {
     QCoreApplication::processEvents();
     QCOMPARE(imported.size(), 0);
 }
-// ADR-0358: the file is read by this computer's engine, never here.
+// The file is read by this computer's engine, never here.
 void M3u8Test::anImportWithoutTheEngineIsSaid() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

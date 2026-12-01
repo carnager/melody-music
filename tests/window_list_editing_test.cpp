@@ -23,7 +23,7 @@ class BenchMainWindowTest::ListEditing final : public window_test::Fixture {
 };
 
 void BenchMainWindowTest::ListEditing::currentTabHistoryPreservesOccurrences() {
-    // The engine's database, which is the application's (ADR-0226): history
+    // The engine's database, which is the application's: history
     // written there is what the engine answers with.
     const auto database =
         std::filesystem::path{
@@ -471,7 +471,7 @@ void BenchMainWindowTest::ListEditing::portablePlaylistImportsPreserveAuthorityA
         QVERIFY(import_action->isEnabled());
         auto* bar = window.findChild<PlaylistTransferBar*>();
         QSignalSpy completed{bar, &PlaylistTransferBar::completed};
-        // ADR-0358: read by this computer's engine, once it is reached.
+        // Read by this computer's engine, once it is reached.
         QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
         window.importM3u8Path(QFile::encodeName(playlist).toStdString());
         QTRY_COMPARE(completed.size(), 1);

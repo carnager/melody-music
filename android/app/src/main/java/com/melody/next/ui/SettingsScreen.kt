@@ -191,7 +191,7 @@ private fun Diagnostics() {
 }
 
 /**
- * ADR-0234: engines besides the one this phone plays through, whose lists
+ * Engines besides the one this phone plays through, whose lists
  * show too -- a desktop's open tabs beside the NAS's. Found on the network,
  * or by address where the network does not reach (a VPN); with this phone's
  * engine password.

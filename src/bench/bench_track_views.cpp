@@ -71,7 +71,7 @@ ui::TrackViewLayout drawListView(QTableView* view, const lists::ListView& defini
     // that are noise.
     view->setAlternatingRowColors(!grouped);
 
-    // ADR-0284: rows of as many lines as the view says.
+    // Rows of as many lines as the view says.
     const auto lines = std::clamp(definition.row_lines, 1, 3);
     view->setProperty(ui::track_row_lines_property, lines);
     auto* previous_delegate = view->itemDelegate();
@@ -134,8 +134,7 @@ ui::TrackViewLayout drawListView(QTableView* view, const lists::ListView& defini
             }
             continue;
         }
-        // Covers beside the rows: the cover gutter and the numbers fixed
-        // (ADR-0250).
+        // Covers beside the rows: the cover gutter and the numbers fixed.
         // A row's own cover: as wide as the row is tall.
         const auto row_cover = row_height + 6;
         const auto fixed = row_covers && logical == local_artwork_column ? row_cover
@@ -148,7 +147,7 @@ ui::TrackViewLayout drawListView(QTableView* view, const lists::ListView& defini
     }
     queue_view->setAutoFillColumns(std::move(expanding), std::move(preferred_widths),
                                    std::move(minimum_widths));
-    // ADR-0283: the groups it had folded.
+    // The groups it had folded.
     queue_view->setCollapsedGroups({layout.collapsed.begin(), layout.collapsed.end()});
     applied.collapsed = layout.collapsed;
     view->viewport()->update();
@@ -160,7 +159,7 @@ void BenchMainWindow::applyTrackViewLayout(QTableView* view, ui::TrackViewLayout
     if (view == nullptr) {
         return;
     }
-    // ADR-0282: the list view the tab is drawn by; one that is gone, the
+    // The list view the tab is drawn by; one that is gone, the
     // default.
     auto view_id = layout.view.isEmpty() ? default_list_view_id : layout.view;
     auto definition = findListView(view_id);
@@ -537,7 +536,7 @@ void BenchMainWindow::showTrackViewHeaderMenu(QTableView* view, const QPoint& po
                     [this, id](const bool shown) { setTrackColumnVisible(id, shown); });
         }
     }
-    // ADR-0283: every group folded, or none.
+    // Every group folded, or none.
     if (auto* queue_view = static_cast<ui::QueueTableView*>(view);
         queue_view->albumGroupingEnabled()) {
         menu.addSeparator();
@@ -582,7 +581,7 @@ void BenchMainWindow::editListView(const bool make_new) {
     auto* dialog =
         new ListViewDialog(std::move(edited), std::move(sample), covers, removable, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    // ADR-0282: the preview's play counts, from the list's engine.
+    // The preview's play counts, from the list's engine.
     if (tab != nullptr) {
         auto* preview = dialog->previewModel();
         connect(preview, &LocalListModel::historyWanted, dialog,

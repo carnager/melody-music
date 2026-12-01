@@ -9,7 +9,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0259: an indexed track as `list.get {describe}` tells a client of it --
+// An indexed track as `list.get {describe}` tells a client of it --
 // its tags, technical facts, ratings and the file's revision -- leaner than
 // `catalogue.cached_tracks`, which also carries what a query matches on:
 //

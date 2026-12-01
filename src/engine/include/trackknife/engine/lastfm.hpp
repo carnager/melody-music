@@ -23,7 +23,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0350: a track a Last.fm source suggests, as Last.fm names it.
+// A track a Last.fm source suggests, as Last.fm names it.
 struct LastFmSuggestion final {
     std::string artist;
     std::string title;
@@ -87,7 +87,7 @@ class LastFm final {
     // Loves or unloves a track; with no artist and title, the one playing.
     [[nodiscard]] core::Result<void> love(std::optional<std::string> artist,
                                           std::optional<std::string> title, bool loved);
-    // ADR-0350: what `method` -- track.getSimilar, user.getLovedTracks,
+    // What `method` -- track.getSimilar, user.getLovedTracks,
     // user.getTopTracks, tag.getTopTracks -- suggests with `params`, at most
     // `limit`. Read with the API key of the account handed over: without
     // one, there is nothing to ask with. Blocks for up to a few seconds.

@@ -13,7 +13,7 @@ class QLocalServer;
 
 namespace trackknife::bench {
 
-// One Trackknife per settings location (ADR-0267): the first claims it; a
+// One Trackknife per settings location: the first claims it; a
 // later one hands its files to the first, which comes forward, and exits.
 // Two windows over one workspace would each save over the other's lists,
 // layout and settings.

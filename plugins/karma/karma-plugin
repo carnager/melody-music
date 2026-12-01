@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody's Karma plugin (ADR-0364): Soulseek through a Karma daemon (karmad).
+"""Melody's Karma plugin: Soulseek through a Karma daemon (karmad).
 
-"panel" fills Melody's Soulseek window (ADR-0366) -- Workspace -> Soulseek...: a search, its answers as album
+"panel" fills Melody's Soulseek window -- Workspace -> Soulseek...: a search, its answers as album
 folders, the best first, each downloaded with one press; the downloads
 beneath, and a folder that has come put into a list on this computer, to tag
 and move from there. "status" says in Melody's status bar how many folders

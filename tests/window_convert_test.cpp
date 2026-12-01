@@ -269,7 +269,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
     QVERIFY(reread.has_value());
     QCOMPARE(reread->document.first_effective_value("title"), std::optional<std::string>{"Quiet"});
 
-    // Artwork carriage is a persisted opt-out (ADR-0131), enabled by default.
+    // Artwork carriage is a persisted opt-out, enabled by default.
     auto* embed_artwork = dialog->findChild<QCheckBox*>(QStringLiteral("bench-convert-artwork"));
     QVERIFY(embed_artwork != nullptr);
     QVERIFY(embed_artwork->isChecked());
@@ -305,7 +305,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
         probed->audio_streams[static_cast<std::size_t>(*probed->best_audio_stream)].sample_format,
         std::string{"s16"});
 
-    // Mirror mode (ADR-0132) disables the expressions and previews the
+    // Mirror mode disables the expressions and previews the
     // source structure below the inferred common root.
     auto* mirror = dialog->findChild<QCheckBox*>(QStringLiteral("bench-convert-mirror"));
     auto* directory_field =
@@ -317,7 +317,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
     QTRY_VERIFY(preview->count() >= 3 && preview->item(0)->text().startsWith(
                                              QStringLiteral("Recreating full source paths")));
 
-    // ADR-0154: mirror recreates the complete source path beneath the
+    // Mirror recreates the complete source path beneath the
     // destination, so single-album selections keep their folders too.
     const auto media_relative = QString{media.path()}.mid(1) + QStringLiteral("/loud.flac");
     QTRY_VERIFY(preview->count() >= 2 && preview->item(1)->text() == media_relative);
@@ -326,7 +326,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
     delete dialog;
 }
 
-// ADR-0237 stage 6: a file of an engine elsewhere is fetched first and
+// A file of an engine elsewhere is fetched first and
 // converted from the copy; the preview and the output are as for any file.
 void BenchMainWindowTest::Convert::convertDialogFetchesFilesItCannotReach() {
     QTemporaryDir media;
@@ -401,7 +401,7 @@ void BenchMainWindowTest::Convert::convertDialogFetchesFilesItCannotReach() {
     delete dialog;
 }
 
-// ADR-0173: the dialog's Gain choice permanently applies the item's
+// The dialog's Gain choice permanently applies the item's
 // ReplayGain metadata to the encoded PCM, exactly like the core path.
 void BenchMainWindowTest::Convert::convertDialogAppliesPermanentReplayGain() {
     QSettings{}.setValue(QStringLiteral("convert/gain"), 2);
@@ -517,7 +517,7 @@ void BenchMainWindowTest::Convert::convertDialogAppliesPermanentReplayGain() {
         0);
 }
 
-// ADR-0362: a preset is made with the rate and depth it converts to --
+// A preset is made with the rate and depth it converts to --
 // FLAC 16/44 -- and choosing it sets them in the window.
 void BenchMainWindowTest::Convert::encoderPresetsCarryRateAndDepth() {
     std::vector<persistence::SavedEncoderPreset> catalog;
@@ -581,7 +581,7 @@ void BenchMainWindowTest::Convert::encoderPresetsCarryRateAndDepth() {
     QCOMPARE(depth->currentData().toInt(), 16);
 }
 
-// ADR-0362: Convert in the tagger's Actions, with a preset of Melody's.
+// Convert in the tagger's Actions, with a preset of Melody's.
 // The engine holding the file converts it beside the original, which is
 // left as it is; the editor holds what was made, and the draft is written
 // to that.

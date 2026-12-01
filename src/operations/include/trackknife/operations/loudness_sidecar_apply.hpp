@@ -39,11 +39,11 @@ struct LoudnessSidecarCommitResult {
                            const LoudnessSidecarCommitResult&) = default;
 };
 
-// Executes one ready loudness-sidecar plan (ADR-0141): revision-gated
+// Executes one ready loudness-sidecar plan: revision-gated
 // on the audio file's capture evidence, read-merge-write against the
 // existing sidecar (an unparseable sidecar is a conflict, never
 // clobbered; stale entries are dropped wholesale). Merges over an
-// existing sidecar run the full ADR-0059 journal lifecycle (ADR-0145),
+// existing sidecar run the full journal lifecycle,
 // publishing an empty-entries document instead of deleting when the
 // merge empties it; creation of a missing sidecar stays a direct
 // atomic publish because there is no pre-image to protect. Runs on a

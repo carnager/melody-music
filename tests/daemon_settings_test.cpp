@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0286: melodyd.conf and the command line over it.
+// melodyd.conf and the command line over it.
 
 #include "settings.hpp"
 #include "test_checks.hpp"

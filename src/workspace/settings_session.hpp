@@ -22,7 +22,7 @@ class Browser;
 
 namespace trackknife::bench {
 
-// The settings screen (ADR-0112, ADR-0185), as a draft of the values Save
+// The settings screen, as a draft of the values Save
 // writes: each by its QSettings key, read when the screen opens. Beside the
 // plain values: the playback buffer's presets, the command for an output
 // agent, the engines elsewhere with the ones announcing themselves on the
@@ -64,10 +64,10 @@ class SettingsSession final : public QObject {
     [[nodiscard]] static QString saveNote(Page page);
     [[nodiscard]] static std::vector<Choice> bufferProfiles();
     [[nodiscard]] static std::vector<Choice> ratingScales();
-    // ADR-0247: the system's colours, or Trackknife's light or dark scheme.
+    // The system's colours, or Trackknife's light or dark scheme.
     [[nodiscard]] static std::vector<Choice> colorSchemes();
     [[nodiscard]] static std::vector<Choice> interfaceScales();
-    // What to say under the backup tag's name (ADR-0245): why it cannot hold
+    // What to say under the backup tag's name: why it cannot hold
     // the copy, a warning when it is an official tag whose content the copy
     // replaces, or nothing.
     [[nodiscard]] static QString ratingBackupNote(const QString& name);
@@ -90,7 +90,7 @@ class SettingsSession final : public QObject {
     [[nodiscard]] bool bufferCustom() const;
     [[nodiscard]] QString agentCommand() const;
 
-    // ADR-0286: the engine holding the library -- "local", or an engine
+    // The engine holding the library -- "local", or an engine
     // elsewhere by its address -- as edited.
     [[nodiscard]] QString libraryEngine() const;
     void setLibraryEngine(const QString& engine);

@@ -15,7 +15,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0254: a library view, grouped. One pass over the library evaluates
+// A library view, grouped. One pass over the library evaluates
 // every level for every track; the tree is kept, keyed by the levels, the
 // filter and what they read, so opening a node evaluates nothing.
 class LibraryViews final {

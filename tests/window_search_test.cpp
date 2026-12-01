@@ -40,7 +40,7 @@ void BenchMainWindowTest::Search::commandPaletteFindsAndRunsRegisteredActions() 
     QCOMPARE(command->shortcut(), QKeySequence(QStringLiteral("Ctrl+Shift+P")));
     // Actions in no menu and not the window's own -- transient choices --
     // are not commands. Named so no real speaker matches: the menus' are
-    // offered (ADR-0345), and this computer's is named after it.
+    // offered, and this computer's is named after it.
     QAction device(QStringLiteral("stray-device-choice"), &window);
     device.setObjectName(QStringLiteral("action-output-123"));
     QAction rating(QStringLiteral("1"), &window);
@@ -114,7 +114,7 @@ void BenchMainWindowTest::Search::commandPaletteTracksAvailabilityAndLifetime() 
     QVERIFY(!palette.isVisible());
 }
 
-// ADR-0345: the palette offers what the menus hold, submenus included, and
+// The palette offers what the menus hold, submenus included, and
 // the window's own keys -- nothing kept in a list of its own to forget.
 void BenchMainWindowTest::Search::commandPaletteOffersEveryMenuEntry() {
     BenchMainWindow window;
@@ -390,7 +390,7 @@ void BenchMainWindowTest::Search::everyCommandTakesAKeyAndCtrlLSearchesTheLibrar
     QSettings{}.remove(QStringLiteral("shortcuts"));
 }
 
-// ADR-0140: Enter opens the kept search's tab at once, saying the tracks are
+// Enter opens the kept search's tab at once, saying the tracks are
 // being collected, and fills that tab when they come; nothing found, it says
 // so there.
 void BenchMainWindowTest::Search::aKeptSearchOpensAtOnce() {
@@ -431,7 +431,7 @@ void BenchMainWindowTest::Search::aKeptSearchOpensAtOnce() {
     QCOMPARE(empty->model->rowCount(), 0);
 }
 
-// ADR-0286: quick album, from a tab of this computer's, searches the one
+// Quick album, from a tab of this computer's, searches the one
 // library, on the engine holding it -- not this computer.
 void BenchMainWindowTest::Search::quickAlbumSearchesTheLibraryChosen() {
     QTemporaryDir remote_state;
@@ -487,7 +487,7 @@ void BenchMainWindowTest::Search::quickAlbumSearchesTheLibraryChosen() {
     testing::holdLibraryHere();
 }
 
-// ADR-0153: the standalone search dialog filters the current tab with
+// The standalone search dialog filters the current tab with
 // tkq over row metadata and technicals, and keeps results as tabs.
 void BenchMainWindowTest::Search::savedSearchesCanBeManagedAndReopened() {
     QTemporaryDir directory;
@@ -713,7 +713,7 @@ void BenchMainWindowTest::Search::searchResultTabLoadsCovers() {
     };
 
     {
-        // The engine's library, in its own database (ADR-0339: not Melody's).
+        // The engine's library, in its own database (not Melody's).
         auto library =
             persistence::LocalLibrary::open(core::engine_state_directory() / "lists.sqlite");
         QVERIFY(library.has_value());
@@ -760,7 +760,7 @@ void BenchMainWindowTest::Search::searchResultTabLoadsCovers() {
 }
 
 void BenchMainWindowTest::Search::searchDialogSearchesTheTabsRows() {
-    // ADR-0355: a tab's rows come filled by their engine, technicals and
+    // A tab's rows come filled by their engine, technicals and
     // all, so a technical query reads them as they are -- nothing probed.
     LocalTrackRow row;
     row.raw_path = "/music/tone.flac";
@@ -794,7 +794,7 @@ void BenchMainWindowTest::Search::searchDialogSearchesTheTabsRows() {
     input->setText(QStringLiteral("title HAS restored"));
     QTRY_COMPARE(results->count(), 1);
 
-    // ADR-0179: tab rows expose their loaded content-identity ratings to
+    // Tab rows expose their loaded content-identity ratings to
     // rating predicates without touching the library store.
     input->setText(QStringLiteral("rating GREATER 7"));
     QTRY_COMPARE(results->count(), 0);

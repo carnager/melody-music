@@ -54,7 +54,7 @@ std::vector<OutputNamesSession::Output> outputsFrom(const protocol::Json& answer
         OutputNamesSession::Output kept;
         kept.id = text(output, "id");
         kept.name = text(output, "name");
-        // An engine from before ADR-0361 says only its own name.
+        // An older engine says only its own name.
         kept.reported =
             output.contains("reported_name") ? text(output, "reported_name") : kept.name;
         kept.renamed = kept.name != kept.reported;

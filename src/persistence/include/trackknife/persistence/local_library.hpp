@@ -37,7 +37,7 @@ class LocalLibrary final {
                                     const core::CancellationToken& cancellation = {}) const;
     core::Result<std::vector<std::string>>
     paths(const LibraryQuery& query, const core::CancellationToken& cancellation = {}) const;
-    // ADR-0150: structured tkq evaluation over the cached index only.
+    // Structured tkq evaluation over the cached index only.
     // Indexable predicates push down into SQL; tkfmt expression predicates
     // evaluate per candidate row. A sort clause materializes the match set
     // (bounded like paths) before paging.
@@ -50,13 +50,13 @@ class LocalLibrary final {
     core::Result<std::vector<std::array<std::int64_t, 6>>>
     history_facts(const std::vector<LibraryHistorySource>& sources,
                   const core::CancellationToken& cancellation = {}) const;
-    // ADR-0254: every indexed track, available or not, in library order, with
+    // Every indexed track, available or not, in library order, with
     // all its fields -- and its listening history when `history` -- handed
     // to `visit` one at a time, so a whole library is never held at once.
     core::Result<void> each_track(const std::function<void(LibraryViewTrack&&)>& visit,
                                   bool history,
                                   const core::CancellationToken& cancellation = {}) const;
-    // ADR-0254: what a view grouped from each_track depends on, as one
+    // What a view grouped from each_track depends on, as one
     // string: the tracks' revision, the ratings when `ratings`, and the
     // listening history when `history`. Equal stamps, equal views.
     core::Result<std::string> view_stamp(bool ratings, bool history) const;
@@ -65,12 +65,12 @@ class LocalLibrary final {
     core::Result<std::vector<LibraryTrackSnapshot>>
     cached_tracks(const std::vector<std::string>& raw_paths,
                   const core::CancellationToken& cancellation = {}) const;
-    // ADR-0259: the same, with nothing for a path the library does not
+    // The same, with nothing for a path the library does not
     // index -- a list may hold files from anywhere.
     core::Result<std::vector<std::optional<LibraryTrackSnapshot>>>
     described_tracks(const std::vector<std::string>& raw_paths,
                      const core::CancellationToken& cancellation = {}) const;
-    // ADR-0355: what a list's rows show for these files, in input order:
+    // What a list's rows show for these files, in input order:
     // an indexed track as the index has it, any other file read as a scan
     // reads it, without storing it. A file that cannot be read is left out.
     core::Result<std::vector<LibraryTrackSnapshot>>
@@ -79,7 +79,7 @@ class LocalLibrary final {
     core::Result<std::optional<std::string>>
     artwork_source(const std::string& album_key,
                    const core::CancellationToken& cancellation = {}) const;
-    // ADR-0179: 0-10 content-identity ratings shared with Melody's scale.
+    // 0-10 content-identity ratings shared with Melody's scale.
     // Rating 0 deletes the stored row; hashes come from rating_identity() or
     // library entries, so files outside the library rate identically.
     core::Result<void> set_rating(const std::string& hash, bool album, unsigned rating);
@@ -91,7 +91,7 @@ class LocalLibrary final {
     core::Result<std::vector<unsigned>>
     ratings(const std::vector<std::string>& hashes,
             const core::CancellationToken& cancellation = {}) const;
-    // ADR-0237 stage 2: the files a track rating belongs to, and every rated
+    // The files a track rating belongs to, and every rated
     // track with its rating -- what writing ratings into tags visits -- with
     // the values its file was indexed with under `field` (a canonical name),
     // so what already holds its rating is known without opening it.
@@ -118,10 +118,10 @@ class LocalLibrary final {
     // Returns how many were re-read or dropped.
     //
     // A path that is gone and was a folder -- moved or deleted as a whole --
-    // drops every track indexed under it (ADR-0232), provided the folder it
+    // drops every track indexed under it, provided the folder it
     // was in is still there: a share that is not mounted must not read as a
     // library that was deleted.
-    // `changed_only` (ADR-0322): a file indexed with its size and
+    // `changed_only`: a file indexed with its size and
     // modification time as they are now is not read again, only marked
     // available.
     core::Result<std::size_t> refresh(const std::vector<std::string>& raw_paths,
@@ -140,7 +140,7 @@ class LocalLibrary final {
     // See LibraryFolder. A trailing slash names the same folder.
     [[nodiscard]] core::Result<LibraryFolder>
     folder(const std::string& raw_path, const core::CancellationToken& cancellation = {}) const;
-    // ADR-0232: what is indexed under `folder`, in path order, the page after
+    // What is indexed under `folder`, in path order, the page after
     // the path `after` (empty for the first). No filesystem access.
     core::Result<LibraryInventoryPage> inventory(const std::string& folder,
                                                  const std::string& after, std::size_t limit) const;

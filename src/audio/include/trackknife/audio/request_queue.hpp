@@ -51,7 +51,7 @@ template <class Source> class RequestQueue {
         pending_.insert(pending_.begin() + static_cast<std::ptrdiff_t>(position), std::move(item));
         return true;
     }
-    // Taken from elsewhere -- the engine's Up Next (ADR-0269): one revision,
+    // Taken from elsewhere -- the engine's Up Next: one revision,
     // and no undo to step back across what another client did.
     void replace(std::vector<Source> sources) {
         ++revision_;

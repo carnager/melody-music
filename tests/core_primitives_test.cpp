@@ -434,7 +434,7 @@ void rightToLeftLettersAreFound() {
     CHECK(!unicodeHasRightToLeft({}));
 }
 
-// ADR-0314: a mode the filesystem will not have set is no failure -- as a
+// A mode the filesystem will not have set is no failure -- as a
 // share deciding modes itself refuses it; a mode that could not be set for
 // another reason is.
 void modesTheFilesystemRefusesAreKept() {
@@ -460,7 +460,7 @@ void modesTheFilesystemRefusesAreKept() {
     CHECK(!trackknife::core::mode_refused_by_filesystem(ENOENT));
     CHECK(!trackknife::core::mode_refused_by_filesystem(EIO));
 
-    // ADR-0333: a copy left with the share's owner or mode -- refused, or
+    // A copy left with the share's owner or mode -- refused, or
     // taken and not kept -- is said not to hold the original's, rather than
     // being refused; and checked only not to change from what it settled as.
     struct stat source{};
@@ -484,7 +484,7 @@ void modesTheFilesystemRefusesAreKept() {
     CHECK(!trackknife::core::same_identity(copy, later));
 }
 
-// ADR-0331: a file is still the one a plan saw when its revision is the same
+// A file is still the one a plan saw when its revision is the same
 // -- or, where the client numbers the files (SMB noserverino, sshfs), the
 // same but for the inode. Elsewhere a new inode is another file.
 void aRenumberedFileIsTheSameWhereInodesAreUnstable() {
@@ -518,7 +518,7 @@ void aRenumberedFileIsTheSameWhereInodesAreUnstable() {
         ::close(descriptor);
     }
 
-    // ADR-0343: the rule by path, for a file seen earlier and not held open.
+    // The rule by path, for a file seen earlier and not held open.
     const auto here = trackknife::core::observe_local_source_revision(path.native());
     CHECK(here.has_value());
     if (here) {

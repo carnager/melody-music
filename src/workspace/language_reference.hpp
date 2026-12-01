@@ -6,7 +6,7 @@
 namespace trackknife::bench {
 
 // The language documents Trackknife ships inside itself: tkfmt-1, and the
-// tagging script written as text (ADR-0241).
+// tagging script written as text.
 enum class LanguageReference { formatting, scripts };
 
 // Both written as web pages beside each other in `directory` -- each

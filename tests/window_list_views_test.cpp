@@ -35,7 +35,7 @@ class BenchMainWindowTest::ListViews final : public window_test::Fixture {
     void listLayoutsFromBeforeViewsMigrate();
 };
 
-// ADR-0282: the play count and last played columns are the list's engine's
+// The play count and last played columns are the list's engine's
 // history of each file -- asked of the engine that holds the files, as a
 // view reading history asks; a file it cannot see is unknown, not unplayed.
 void BenchMainWindowTest::ListViews::localListeningColumnsLoadRefreshAndRespectAuthority() {
@@ -106,7 +106,7 @@ void BenchMainWindowTest::ListViews::localListeningColumnsLoadRefreshAndRespectA
     QVERIFY(window.track_column_actions_.value(QStringLiteral("play-count"))->isVisible());
 }
 
-// ADR-0282: Workspace › Track list layout lists every list view -- the
+// Workspace › Track list layout lists every list view -- the
 // shipped ones and the user's own -- the one shown checked, and choosing one
 // shows it.
 void BenchMainWindowTest::ListViews::theTrackLayoutMenuListsEveryListView() {
@@ -266,7 +266,7 @@ void BenchMainWindowTest::ListViews::trackViewLayoutMatchesGroupedQueueAndPersis
         auto* local_model = qobject_cast<LocalListModel*>(view->model());
         QVERIFY(local_model != nullptr);
         local_model->appendRows({std::move(singleton)});
-        // A lone track is an album of its own (ADR-0250): its header above it.
+        // A lone track is an album of its own: its header above it.
         QTRY_COMPARE(view->rowHeight(2),
                      view->rowHeight(1) + ui::QueueItemDelegate::album_header_height);
         QImage singleton_cover{12, 12, QImage::Format_RGB32};
@@ -346,7 +346,7 @@ void BenchMainWindowTest::ListViews::trackViewLayoutMatchesGroupedQueueAndPersis
 
     const QByteArray future_layout{
         R"({"schema":99,"presentation":"future","columns":[],"keep":true})"};
-    // ADR-0259: a layout this release cannot read, as a later one would keep it.
+    // A layout this release cannot read, as a later one would keep it.
     {
         auto kept = TabStore::loadState();
         QCOMPARE(kept.tabs.size(), 1U);
@@ -372,7 +372,7 @@ void BenchMainWindowTest::ListViews::trackViewLayoutMatchesGroupedQueueAndPersis
     QCOMPARE(kept.tabs.front().layout, future_layout);
 }
 
-// ADR-0282: a list view of the user's own -- an expression column, rows
+// A list view of the user's own -- an expression column, rows
 // grouped by an expression with a header and subgroups of their own -- and a
 // header click sorting the list by a column, again the other way. Changing
 // a shipped view makes a copy, which the list is then drawn by after a
@@ -397,7 +397,7 @@ void BenchMainWindowTest::ListViews::listViewsShowExpressionsGroupAndSort() {
     by_label.group_title = "%label%";
     by_label.group_details = "%group_tracks% tracks";
     by_label.subgroup = lists::ViewSubgroup{.key = "%discnumber%", .label = "Disc %discnumber%"};
-    // ADR-0283: Interscope's rows quiet, the label itself bold.
+    // Interscope's rows quiet, the label itself bold.
     by_label.row_style = "$if($eq(%label%,Interscope),quiet,)";
     by_label.columns.back().style = "bold";
     QVERIFY(saveCustomListViews({by_label}).has_value());
@@ -533,7 +533,7 @@ void BenchMainWindowTest::ListViews::listViewsShowExpressionsGroupAndSort() {
     }
 }
 
-// ADR-0282: a view that reads listening history has the list's history
+// A view that reads listening history has the list's history
 // fetched from its engine before its rows are shown; what arrives is read by
 // its expressions, and a listen the engine records is fetched again.
 void BenchMainWindowTest::ListViews::listViewsReadListeningHistory() {
@@ -586,7 +586,7 @@ void BenchMainWindowTest::ListViews::listViewsReadListeningHistory() {
     QVERIFY(window.close());
 }
 
-// ADR-0283: a click on the mark at a header's right end folds its group to
+// A click on the mark at a header's right end folds its group to
 // the header -- its rows stay in the list, not drawn -- and again unfolds
 // it; the folds are kept with the tab across a restart.
 void BenchMainWindowTest::ListViews::groupsFoldToTheirHeaders() {
@@ -649,7 +649,7 @@ void BenchMainWindowTest::ListViews::groupsFoldToTheirHeaders() {
     }
 }
 
-// ADR-0284: a view of two-line rows -- the title's artist and album beneath
+// A view of two-line rows -- the title's artist and album beneath
 // it -- draws every row taller by a line, grouped or not.
 void BenchMainWindowTest::ListViews::rowsHaveMoreLines() {
     auto two_lines = *lists::shipped_list_view(lists::columns_view_id);
@@ -735,7 +735,7 @@ void BenchMainWindowTest::ListViews::rowsHaveMoreLines() {
     QVERIFY(window.close());
 }
 
-// ADR-0282: the editor shows an expression's error and will not save the
+// The editor shows an expression's error and will not save the
 // view until it is right; a shipped view is edited as a copy, which the list
 // it was opened from is then drawn by.
 void BenchMainWindowTest::ListViews::listViewEditorChecksAndSavesACopy() {
@@ -817,7 +817,7 @@ void BenchMainWindowTest::ListViews::listViewEditorChecksAndSavesACopy() {
     QVERIFY(window.close());
 }
 
-// ADR-0285: a built-in column shows an expression of the view's -- plain
+// A built-in column shows an expression of the view's -- plain
 // columns' number, year and length are theirs -- and the editor changes one
 // as it changes any column.
 void BenchMainWindowTest::ListViews::builtinColumnsShowTheirExpressions() {
@@ -881,7 +881,7 @@ void BenchMainWindowTest::ListViews::builtinColumnsShowTheirExpressions() {
     QVERIFY(window.close());
 }
 
-// ADR-0282: a layout saved before list views is drawn by its presentation's
+// A layout saved before list views is drawn by its presentation's
 // shipped view -- or, where its columns were arranged otherwise, by a copy
 // arranged so, made once.
 void BenchMainWindowTest::ListViews::listLayoutsFromBeforeViewsMigrate() {

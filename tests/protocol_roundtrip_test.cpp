@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0222: the client and the server against each other. Up to now each half
+// The client and the server against each other. Up to now each half
 // has been tested against a hand-written counterpart; this is the first time
 // both real implementations meet, which is where a disagreement about the
 // contract would actually show.
@@ -73,8 +73,8 @@ void calls_and_errors_survive_the_round_trip(const std::filesystem::path& path) 
 
     // One connection serves its requests in order, because the engine
     // dispatches on the connection's own thread. A slow handler therefore
-    // delays the next request on that connection -- which is why ADR-0220
-    // makes long work a job rather than a slow handler, and why this is a
+    // delays the next request on that connection -- which is why
+    // long work is a job rather than a slow handler, and why this is a
     // constraint on handlers rather than a flaw in the framing.
     // Observed by how long the second call waits rather than by a flag: both
     // responses arrive back to back, so which thread sets a flag first is a

@@ -8,7 +8,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0277: while a long file job runs -- tags written, gains measured,
+// While a long file job runs -- tags written, gains measured,
 // albums converted -- the computer does not go to sleep on its own, which
 // would stop the job, the engine on another machine left waiting for parts
 // that never come. A hold is taken for the job and let go when it ends;

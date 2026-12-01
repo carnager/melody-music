@@ -18,7 +18,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0288: a plugin is a program apart, in a folder of its own with a
+// A plugin is a program apart, in a folder of its own with a
 // plugin.json, that Melody runs and talks to in JSON. Level 1: actions in
 // the context menus of track lists and the library.
 struct PluginAction {
@@ -37,34 +37,34 @@ struct PluginAction {
     int timeout_seconds{120};
 };
 
-// ADR-0291: a side panel the plugin fills for what is playing -- run when
+// A side panel the plugin fills for what is playing -- run when
 // the track changes and the panel is open, its answer drawn by Melody.
 struct PluginPanel {
     QString id;
     QString label;
-    // ADR-0364: an SVG in the plugin's folder, as an absolute path -- its
+    // An SVG in the plugin's folder, as an absolute path -- its
     // tab shows it in place of the label; else the plugin's icon, if any.
     QString icon;
     QStringList run;
     int timeout_seconds{30};
-    // ADR-0301: `"library": ["artist-albums"]` -- told the playing
+    // `"library": ["artist-albums"]` -- told the playing
     // artist's albums in the library.
     bool artist_albums{false};
-    // ADR-0302: `"refresh": ["listening-room"]` -- asked again whenever the
+    // `"refresh": ["listening-room"]` -- asked again whenever the
     // listening room changes, not only with the track.
     bool refresh_room{false};
-    // ADR-0303: `"always": true` -- asked with nothing playing too, `playing`
+    // `"always": true` -- asked with nothing playing too, `playing`
     // then null: a panel of controls, not about the track.
     bool always{false};
-    // ADR-0365: `"provided": ["discography"]` -- told the playing artist's
+    // `"provided": ["discography"]` -- told the playing artist's
     // albums an enabled provider lists, where one does.
     bool discography{false};
-    // ADR-0366: `"window": true` -- in a window of its own, opened when it
+    // `"window": true` -- in a window of its own, opened when it
     // is wanted, not among the side panels.
     bool window{false};
 };
 
-// ADR-0293: something a plugin finds for Melody when Melody has none --
+// Something a plugin finds for Melody when Melody has none --
 // lyrics, first: asked about what plays when the engine finds no lyrics in
 // its files, a run for each question.
 struct PluginProvider {
@@ -75,7 +75,7 @@ struct PluginProvider {
     int timeout_seconds{30};
 };
 
-// ADR-0295: a program a plugin runs on its own -- when albums come into the
+// A program a plugin runs on its own -- when albums come into the
 // library, when the library changes, every so often, when Melody starts, or
 // when asked from the Workspace menu -- nothing chosen and nothing playing.
 struct PluginTrigger {
@@ -92,14 +92,14 @@ struct PluginTrigger {
     QStringList run;
     // What it prints, said as a notification; else only a failure is said.
     bool notify{false};
-    // ADR-0302: and put on the clipboard -- an invite, to paste to a friend.
+    // And put on the clipboard -- an invite, to paste to a friend.
     bool copy{false};
     int timeout_seconds{600};
 };
 // How a trigger's `on` is written: "albums-added", "library-changed", ….
 [[nodiscard]] QString pluginTriggerWhenName(PluginTrigger::When when);
 
-// ADR-0363: a few words a plugin keeps in the status bar -- new releases,
+// A few words a plugin keeps in the status bar -- new releases,
 // downloads under way -- asked when the plugins are made, every so often,
 // and after its panel answered a press. Pressed, it shows that panel.
 struct PluginStatus {
@@ -127,7 +127,7 @@ struct PluginSetting {
     // Its value until one is set: text, a choice, or on/off; a secret has none.
     QVariant fallback;
     QStringList choices;
-    // ADR-0300: the key of a toggle listed before it -- an optional feature
+    // The key of a toggle listed before it -- an optional feature
     // -- without which it is greyed out; empty, it always applies.
     QString needs;
     // A page about it, http or https, shown beside it.
@@ -140,7 +140,7 @@ struct Plugin {
     QString title;
     QString description;
     QString folder;
-    // ADR-0364: an SVG in its folder, as an absolute path, or empty.
+    // An SVG in its folder, as an absolute path, or empty.
     QString icon;
     std::vector<PluginAction> actions;
     std::vector<PluginPanel> panels;
@@ -174,7 +174,7 @@ struct FoundPlugin {
 // Every plugin found, by name, the user's before the system's of a name.
 [[nodiscard]] std::vector<FoundPlugin> discoverPlugins();
 
-// Settings key a plugin is enabled under; off until it is (ADR-0288).
+// Settings key a plugin is enabled under; off until it is.
 [[nodiscard]] QString pluginEnabledKey(const QString& name);
 [[nodiscard]] bool pluginEnabled(const QString& name);
 // The plugins found, read and enabled.
@@ -255,15 +255,15 @@ struct PluginList {
 // Its output read, or why it cannot be.
 [[nodiscard]] std::optional<PluginList> parsePluginList(const QByteArray& json, QString* problem);
 
-// ADR-0291: what a panel answers -- a heading and parts, each Melody's to
+// What a panel answers -- a heading and parts, each Melody's to
 // draw: a heading, a paragraph, an item (text, detail beneath, a link), an
 // image (a file the plugin keeps, a link on it) or a link alone -- links side
 // by side are drawn as a row of small buttons, what each is about their tip.
 struct PluginPanelContent {
-    // ADR-0304: how a button is drawn -- the one to press in the accent, an
+    // How a button is drawn -- the one to press in the accent, an
     // ordinary one, or a quiet one that keeps out of the way (Stop, Remove).
     enum class Role : std::uint8_t { normal, primary, quiet };
-    // ADR-0303: a button a panel's program answers, run again when it is
+    // A button a panel's program answers, run again when it is
     // pressed: `action` and `value` are what it is told.
     struct Button {
         QString text;
@@ -272,7 +272,7 @@ struct PluginPanelContent {
         // Drawn as chosen -- a vote of one's own -- or as the one to press.
         bool on{false};
         Role role{Role::normal};
-        // ADR-0304: a page it opens instead -- http, https or melody.
+        // A page it opens instead -- http, https or melody.
         QString url;
     };
     struct Part {
@@ -285,7 +285,7 @@ struct PluginPanelContent {
             input,
             toggle,
             button,
-            // ADR-0304: drawn as Melody draws its own -- a track's row, a
+            // Drawn as Melody draws its own -- a track's row, a
             // status line, the people somewhere.
             track,
             status,
@@ -300,7 +300,7 @@ struct PluginPanelContent {
         QString url;
         // An image's, an absolute path on this computer.
         QString image;
-        // ADR-0303. An input's or a toggle's key -- what its value is told as.
+        // An input's or a toggle's key -- what its value is told as.
         QString key;
         // An input's text, or placeholder; a button's action and value; a
         // toggle's state.
@@ -313,11 +313,11 @@ struct PluginPanelContent {
         // An item's or a track's buttons, at its right; a filters part's
         // badges.
         std::vector<Button> buttons;
-        // ADR-0304. A track's artist, under its title (`text`).
+        // A track's artist, under its title (`text`).
         QString artist;
         // A track's cover, an absolute path on this computer.
         QString cover;
-        // ADR-0364. How far a track's row has come, 0 to 100: a bar along
+        // How far a track's row has come, 0 to 100: a bar along
         // its foot -- a download, say.
         std::optional<int> progress;
         // The people a `people` part names.
@@ -327,11 +327,11 @@ struct PluginPanelContent {
     };
     QString title;
     std::vector<Part> parts;
-    // ADR-0312: asked again about the same after so many seconds, 1 to 60
+    // Asked again about the same after so many seconds, 1 to 60
     // -- what it shows still on its way, its covers -- while it shows.
     std::optional<int> again_after;
 };
-// ADR-0367: the buttons that open another plugin's panel --
+// The buttons that open another plugin's panel --
 // melody://panel/<plugin>/<panel> -- left out where `there` says that panel
 // is not: a plugin offers them always, and they show while it is enabled.
 void leaveOutPanelsNotThere(
@@ -340,7 +340,7 @@ void leaveOutPanelsNotThere(
 [[nodiscard]] std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json,
                                                                  QString* problem);
 
-// ADR-0301: a track as the library has it -- its path and every tag, named
+// A track as the library has it -- its path and every tag, named
 // as queries name them (a known field folded, `musicbrainzalbumartistid`;
 // another as spelled, lowercase), the values as written.
 using PluginTags = std::map<std::string, std::vector<std::string>>;
@@ -353,7 +353,7 @@ struct PluginLibraryTrack {
 struct PluginPanelLibrary {
     PluginTags tags;
     std::optional<std::vector<PluginLibraryTrack>> artist_tracks;
-    // ADR-0365: the artist's albums a provider answered, for a panel that
+    // The artist's albums a provider answered, for a panel that
     // asks: {"source", "albums"}.
     std::optional<QJsonObject> discography;
 };
@@ -369,7 +369,7 @@ struct PluginPanelLibrary {
 // The JSON a panel's run is given: what plays -- null when nothing does --
 // its tags, the engine it plays on, the plugin's settings and, asked for,
 // the artist's albums.
-// ADR-0303: what was pressed in a panel -- a button's action and value, a
+// What was pressed in a panel -- a button's action and value, a
 // toggle as its key and "on" or "off" -- and every input's text as it stood.
 struct PluginPanelAction {
     QString id;
@@ -384,7 +384,7 @@ struct PluginPanelAction {
                                           const PluginPanelLibrary& library = {},
                                           const std::optional<PluginPanelAction>& action = {});
 
-// ADR-0363: what a status answers -- a few words, a count drawn beside them
+// What a status answers -- a few words, a count drawn beside them
 // in the accent, and what it is about, said under the pointer. Neither
 // words nor a count above 0, it is not shown.
 struct PluginStatusContent {
@@ -407,7 +407,7 @@ struct PluginLyrics {
 };
 [[nodiscard]] std::optional<std::optional<PluginLyrics>> parsePluginLyrics(const QByteArray& json,
                                                                            QString* problem);
-// ADR-0365: what a discography provider answers -- `{"source", "albums":
+// What a discography provider answers -- `{"source", "albums":
 // [{"title", "id", "date", "kind", "url", "master"}]}`, checked, as it is
 // told to a panel; an artist it does not know, `{}`, nullopt. Its answer
 // unread, why.

@@ -9,7 +9,7 @@
 
 namespace trackknife::daemon {
 
-// ADR-0286: the engine's own melodyd.conf over the protocol, for a client
+// The engine's own melodyd.conf over the protocol, for a client
 // that sets an engine up -- Trackknife's for this computer's, or one
 // elsewhere. A password is never sent back, only that one is set.
 //

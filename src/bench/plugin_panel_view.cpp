@@ -259,7 +259,7 @@ class PersonChip final : public QWidget {
     }
 };
 
-// ADR-0304: a toggle as a switch -- the accent when it is on.
+// A toggle as a switch -- the accent when it is on.
 class PanelSwitch final : public QAbstractButton {
   public:
     explicit PanelSwitch(QWidget* parent) : QAbstractButton(parent) {
@@ -449,7 +449,7 @@ class ButtonedLine : public QWidget {
     bool beneath_{false};
 };
 
-// ADR-0304: a track's row, as Melody's own: a small cover, the title over
+// A track's row, as Melody's own: a small cover, the title over
 // the artist, its buttons at the right -- what plays in the accent, quiet
 // buttons only under the pointer.
 class TrackRow final : public ButtonedLine {
@@ -459,7 +459,7 @@ class TrackRow final : public ButtonedLine {
         setObjectName(QStringLiteral("bench-plugin-panel-track"));
         setProperty("playing", playing_);
         setAttribute(Qt::WA_Hover);
-        // ADR-0364: room at its foot for how far it has come.
+        // Room at its foot for how far it has come.
         line()->setContentsMargins(6, 4, 6, progress_.has_value() ? 9 : 4);
         const auto extent = fontMetrics().height() * 2 + 2;
         if (!part.cover.isEmpty()) {
@@ -546,7 +546,7 @@ class TrackRow final : public ButtonedLine {
             }
         }
         if (progress_.has_value()) {
-            // ADR-0364: how far it has come, a thin bar along its foot, in
+            // How far it has come, a thin bar along its foot, in
             // the accent over a groove -- under the words, past the cover.
             const auto left =
                 cover_space_ != nullptr ? cover_space_->geometry().right() + 9.0 : 6.0;
@@ -627,7 +627,7 @@ class RowButton final : public QToolButton {
     button->setCursor(Qt::PointingHandCursor);
     button->setProperty("action", each.action);
     if (!each.url.isEmpty()) {
-        // ADR-0304: a page it opens, not its plugin run again.
+        // A page it opens, not its plugin run again.
         button->setToolTip(each.url);
         QObject::connect(button, &QToolButton::clicked, button,
                          [url = each.url] { QDesktopServices::openUrl(QUrl{url}); });
@@ -828,7 +828,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
             auto* section_layout = new QVBoxLayout(section);
             section_layout->setContentsMargins(0, 12, 0, 2);
             section_layout->setSpacing(3);
-            // ADR-0304: in small capitals, spaced, as a sidebar's sections.
+            // In small capitals, spaced, as a sidebar's sections.
             auto* heading = partLabel(part.text.toHtmlEscaped(), section);
             auto font = heading->font();
             font.setWeight(QFont::DemiBold);
@@ -855,7 +855,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
             add(new FoldingParagraph(part.text, parts_));
             break;
         case Kind::input: {
-            // ADR-0303: a field, its label above; Enter runs its action.
+            // A field, its label above; Enter runs its action.
             if (!part.text.isEmpty()) {
                 auto* label = partLabel(part.text.toHtmlEscaped(), parts_);
                 label->setForegroundRole(QPalette::PlaceholderText);
@@ -883,7 +883,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
             break;
         }
         case Kind::toggle: {
-            // ADR-0304: its label, and a switch at the right.
+            // Its label, and a switch at the right.
             auto* line = new QWidget(parts_);
             auto* line_layout = new QHBoxLayout(line);
             line_layout->setContentsMargins(0, 2, 0, 2);
@@ -918,7 +918,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
             break;
         }
         case Kind::status: {
-            // ADR-0304: a dot -- the accent while it is live -- and a line.
+            // A dot -- the accent while it is live -- and a line.
             auto* line = new ButtonedLine(parts_);
             line->setObjectName(QStringLiteral("bench-plugin-panel-status"));
             line->line()->setContentsMargins(0, 2, 0, 2);
@@ -991,7 +991,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                 const auto& pressed = parts[index];
                 auto* button = new QPushButton(pressed.text, row);
                 button->setObjectName(QStringLiteral("bench-plugin-panel-button"));
-                // ADR-0304: the primary in the accent; a quiet one flat.
+                // The primary in the accent; a quiet one flat.
                 button->setDefault(pressed.role == PluginPanelContent::Role::primary);
                 button->setFlat(pressed.role == PluginPanelContent::Role::quiet);
                 button->setProperty("role", pressed.role == PluginPanelContent::Role::quiet
@@ -1030,7 +1030,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                 add(item);
                 break;
             }
-            // ADR-0303: its buttons at its right -- a vote, say -- one's own
+            // Its buttons at its right -- a vote, say -- one's own
             // drawn as chosen.
             auto* line = new ButtonedLine(parts_);
             line->line()->setSpacing(6);

@@ -13,14 +13,14 @@ void Fixture::initTestCase() {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_directory_.path());
     QStandardPaths::setTestModeEnabled(true);
-    // ADR-0287: the engine keeps its state in the test's own folder, as the
+    // The engine keeps its state in the test's own folder, as the
     // window opens it: not the shared default, nor its socket.
     qputenv("MELODY_STATE_DIR",
             QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
     QDir{QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)}.removeRecursively();
 }
 
-// ADR-0226: every window runs against an engine, as the application does.
+// Every window runs against an engine, as the application does.
 void Fixture::init() { QVERIFY2(engine_.start(), engine_.log().constData()); }
 
 void Fixture::cleanup() {

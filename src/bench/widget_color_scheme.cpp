@@ -10,7 +10,7 @@
 namespace trackknife::bench {
 
 void followColorSchemes() {
-    // ADR-0250: Trackknife's own style always; the scheme chosen decides
+    // Trackknife's own style always; the scheme chosen decides
     // the colours, the desktop's included.
     QApplication::setStyle(new TrackknifeStyle);
     // A widget's own proxy over the style -- a list header's, a list's --

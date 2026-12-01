@@ -26,12 +26,12 @@
 
 namespace trackknife::bench {
 
-// Pairing the selected files with a release's tracks (ADR-0090): suggested
+// Pairing the selected files with a release's tracks: suggested
 // by similarity off the UI thread, then changed by moving files up and
 // down, leaving one unmatched, or ordering them by filename; the pairs are
-// staged as ADR-0086 proposals. MusicBrainz tracks stay in album order.
+// staged as proposals. MusicBrainz tracks stay in album order.
 //
-// ADR-0265: the files of the selection's other albums may be offered too,
+// The files of the selection's other albums may be offered too,
 // listed after the album's own and never placed by the suggestion; one put
 // on a track is staged with the album, and leaves the album it was in.
 class TrackMatchSession final : public QObject {
@@ -52,7 +52,7 @@ class TrackMatchSession final : public QObject {
         bool gap{false};
         QString track;
         QString track_length;
-        // ADR-0324: the album track's disc and number, its title alone, and
+        // The album track's disc and number, its title alone, and
         // its disc's heading; 0 for a row below the album's tracks.
         std::size_t disc{0};
         std::size_t number{0};
@@ -62,7 +62,7 @@ class TrackMatchSession final : public QObject {
         // known; far apart, the pairing is worth a look.
         std::optional<int> delta_seconds;
         bool doubtful{false};
-        // ADR-0330: how well the file fits its track -- green, orange, red,
+        // How well the file fits its track -- green, orange, red,
         // as Picard colours a pair; none for a gap or a file on no track.
         std::optional<musicbrainz::PairFit> fit;
     };
@@ -78,7 +78,7 @@ class TrackMatchSession final : public QObject {
     ~TrackMatchSession() override;
 
     [[nodiscard]] QString heading() const;
-    // ADR-0330: how the pairs fit, in words: "All 11 fit", "9 fit · 1 worth
+    // How the pairs fit, in words: "All 11 fit", "9 fit · 1 worth
     // a look · 1 likely wrong"; empty until the pairing is ready.
     [[nodiscard]] QString fitSummary() const;
     [[nodiscard]] QString status() const { return status_; }
@@ -97,7 +97,7 @@ class TrackMatchSession final : public QObject {
     // A file put on the album track at `track`: in its gap, or swapped with
     // the file there.
     void placeOn(std::size_t from, std::size_t track);
-    // ADR-0324: the files on disc `from`'s tracks put on disc `to`'s, track
+    // The files on disc `from`'s tracks put on disc `to`'s, track
     // for track; any there take their places.
     void moveDisc(std::size_t from, std::size_t to);
     // The discs with a file of this album on them, in order.
@@ -106,7 +106,7 @@ class TrackMatchSession final : public QObject {
     // The release's tracks this album's files are on.
     [[nodiscard]] std::set<TrackKey> pairedTracks() const;
     [[nodiscard]] const std::string& releaseId() const { return release_.id; }
-    // ADR-0324: tracks another album of the same Identify already has. Set
+    // Tracks another album of the same Identify already has. Set
     // before the suggested matches are ready, a file aligned to one goes to
     // a track of the same title elsewhere in the release -- the other disc
     // of a set whose discs repeat each other -- and gaps are filled with the
@@ -146,17 +146,17 @@ class TrackMatchSession final : public QObject {
     core::CancellationSource cancellation_;
 };
 
-// Identifying the selected files with MusicBrainz (ADR-0090, ADR-0096): a
+// Identifying the selected files with MusicBrainz: a
 // text search needing no MusicBrainz tags, or audio fingerprints through
 // AcoustID, each release version its own candidate; the chosen one opens a
 // TrackMatchSession. It never writes anything itself.
 //
-// ADR-0310: a release named by its link or id is looked up rather than
+// A release named by its link or id is looked up rather than
 // searched for -- typed where the search is, or the one the files are
 // tagged with, looked up by start() -- with its album's other versions
 // beneath it; a release group's link lists them all.
 //
-// ADR-0360: where the service has a Discogs token, a search asks Discogs
+// Where the service has a Discogs token, a search asks Discogs
 // after MusicBrainz and lists its releases after MusicBrainz's; a Discogs
 // release's link or [rN] -- typed, or tagged -- is looked up there, its
 // master's versions beneath it, and a master's link lists them.
@@ -202,7 +202,7 @@ class IdentifySession final : public QObject {
     // The candidate at `row`, its track list loaded to be matched.
     void use(int row);
     // The candidate at `row` previewed: loaded as use() does -- once what
-    // is loading has come, when something is (ADR-0311).
+    // is loading has come, when something is.
     void preview(int row);
     // The row whose matching match() is; -1 for none.
     [[nodiscard]] int matchedRow() const { return matched_row_; }
@@ -221,7 +221,7 @@ class IdentifySession final : public QObject {
     void finishScan();
     void loadScanCandidate(std::size_t rank);
     void finishSearch(core::Result<QByteArray> body);
-    // ADR-0360: Discogs asked after MusicBrainz, its releases listed after.
+    // Discogs asked after MusicBrainz, its releases listed after.
     // `by_title`: by the album's title alone, the artist's kept -- asked
     // again so where Discogs knows the artist by another name ("The Neon
     // Droid" for "Neon Droid") and found nothing.
@@ -276,7 +276,7 @@ class IdentifySession final : public QObject {
     void dropMatch();
 };
 
-// ADR-0311: Identify over the albums a tagger's files hold, one at a time,
+// Identify over the albums a tagger's files hold, one at a time,
 // each its own IdentifySession -- its own search, versions and matching.
 // Those ahead of the one shown are looked up in the background, one at a
 // time, from their tagged release or their tags, so each is there when it
@@ -325,7 +325,7 @@ class MultiIdentifySession final : public QObject {
     // Goes once nothing it was given is left to stage: the window that
     // showed it may close before.
     void release();
-    // ADR-0316: once the albums applied are staged, their front covers
+    // Once the albums applied are staged, their front covers
     // fetched from the Cover Art Archive by the tagger.
     void setFetchCovers(bool fetch) { fetch_covers_ = fetch; }
 

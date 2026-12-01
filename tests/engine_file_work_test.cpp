@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0237: file work in the engine. What the engine measures crosses the
+// File work in the engine. What the engine measures crosses the
 // protocol exactly, and a scan asked of the engine gives what the same scan
 // gives run here.
 
@@ -143,7 +143,7 @@ void require_same(const loudness::LoudnessScanResult& left,
 }
 
 void encodings_are_exact() {
-    // ADR-0263: undo requests and outcomes as they travel.
+    // Undo requests and outcomes as they travel.
     {
         namespace operations = trackknife::operations;
         const std::array requests{operations::UndoRequest{.kind = operations::UndoKind::publication,
@@ -458,7 +458,7 @@ struct Jobs {
     }
 };
 
-// ADR-0278: a write's result says what was written, not the tags, so it stays
+// A write's result says what was written, not the tags, so it stays
 // small however many files and however large their tags. With every file's
 // tags in it, the result of a large Apply passed the 4 MiB a connection
 // holds for its events, and the client was let go.
@@ -590,9 +590,9 @@ void the_engine_writes_what_was_previewed(const std::filesystem::path& directory
 
 // What a client's file tools get: the same reads, scans and writes, done by an
 // engine over a real connection.
-// ADR-0237 stage 5: a path plan built here, looked at and published by the
+// A path plan built here, looked at and published by the
 // engine, with the engine's lists, queue and library following the file.
-// ADR-0318: an album moved by the engine takes its cover, CUE sheet and
+// An album moved by the engine takes its cover, CUE sheet and
 // playlist along, its old folder goes once empty, and undone, everything is
 // back in it, the folder made again.
 void companions_travel_with_their_album(const std::filesystem::path& directory,
@@ -678,7 +678,7 @@ void companions_travel_with_their_album(const std::filesystem::path& directory,
     }
 }
 
-// ADR-0320: a track renamed as it moves, its CUE sheet travels rewritten to
+// A track renamed as it moves, its CUE sheet travels rewritten to
 // name it so; undone, the sheet is as it was.
 void a_cue_sheet_follows_its_renamed_track(const std::filesystem::path& directory,
                                            const std::filesystem::path& fixtures) {
@@ -901,7 +901,7 @@ void the_engine_moves_what_was_previewed(const std::filesystem::path& directory,
     require(combined && combined->ready(), "tags and rename make one preparation");
     const auto both = jobs.run("preparation.apply", {{"plan", wire::encode(*combined)}});
     const auto both_result = wire::decode_publication_apply_result(both.at("result"));
-    // ADR-0278: the result says what was written, not the tags: those are
+    // The result says what was written, not the tags: those are
     // in the file.
     require(both_result && both_result->committed_source_count() == 1U &&
                 !both_result->sources.front().published_metadata.has_value(),
@@ -981,7 +981,7 @@ void the_engine_moves_what_was_previewed(const std::filesystem::path& directory,
             "an interrupted move, with where it was going");
 }
 
-// ADR-0237 stage 2: ratings copied into the files they rate, only when asked.
+// Ratings copied into the files they rate, only when asked.
 void ratings_go_into_tags_when_asked(const std::filesystem::path& directory,
                                      const std::filesystem::path& fixtures) {
     namespace metadata = trackknife::metadata;
@@ -1276,7 +1276,7 @@ void ratings_are_written_where_players_read_them(const std::filesystem::path& di
             "in an atom named as the specification spells it");
 }
 
-// ADR-0245: a copy of the rating as its plain 0-10 number, in a tag the user
+// A copy of the rating as its plain 0-10 number, in a tag the user
 // names -- one of its own spelled exactly, an official one as each format
 // writes it -- and gone with the rating.
 void ratings_are_copied_into_a_backup_tag(const std::filesystem::path& directory,
@@ -1404,7 +1404,7 @@ void naming_and_destinations_are_the_engines(const std::filesystem::path& direct
         return dispatcher.dispatch(
             protocol::Request{.id = 1, .method = method, .params = over_the_wire(params)});
     };
-    // ADR-0339: an engine keeps no naming layouts; Melody does.
+    // An engine keeps no naming layouts; Melody does.
     require(call("layouts.list", protocol::Json::object()).error.has_value() &&
                 call("layouts.put", {{"layouts", protocol::Json::array()}}).error.has_value(),
             "an engine has no layouts to list or to be handed");
@@ -1445,7 +1445,7 @@ void naming_and_destinations_are_the_engines(const std::filesystem::path& direct
     require(top.result && top.result->at("parent").is_null(), "the root has no parent");
 }
 
-// ADR-0357: a whole ReplayGain round as one engine job, for every client --
+// A whole ReplayGain round as one engine job, for every client --
 // and the same gains the shared pipeline proposes.
 void the_engine_writes_replaygain_in_one_job(const std::filesystem::path& directory,
                                              const std::filesystem::path& fixtures) {
@@ -1494,7 +1494,7 @@ void the_engine_writes_replaygain_in_one_job(const std::filesystem::path& direct
     const protocol::Json both{protocol::encode_raw_path(first), protocol::encode_raw_path(second),
                               protocol::encode_raw_path(gone)};
 
-    // ADR-0357: the groups alone, measured and written nothing.
+    // The groups alone, measured and written nothing.
     const auto previewed =
         jobs.run("replaygain.apply", {{"items", both}, {"grouping", "album"}, {"preview", true}});
     require(previewed.contains("result"), "the engine previews the groups");
@@ -1542,7 +1542,7 @@ void the_engine_writes_replaygain_in_one_job(const std::filesystem::path& direct
     require(again.contains("result") && again.at("result").at("written") == 0,
             "the same gains again write nothing");
 
-    // ADR-0139: a CUE sheet's tracks (half a second each), measured, take
+    // A CUE sheet's tracks (half a second each), measured, take
     // their gains in the sheet, which the engine reads and writes.
     const auto image = materialize(fixtures, "rich-metadata-long-flac", folder / "image.flac");
     const auto sheet = folder / "image.cue";
@@ -1715,7 +1715,7 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
     const auto original_bytes = bytes_of(flac);
     const auto original = metadata::read_local_metadata(flac);
     require(original.has_value(), "the file is read first");
-    // ADR-0289: kept to undo, as a tagger asks.
+    // Kept to undo, as a tagger asks.
     const auto applied = remote.apply(*plan, {}, {}, true);
     require(applied && applied->committed_source_count() == 1U, "and written by it");
     const auto after = metadata::read_local_metadata(flac);
@@ -1723,13 +1723,13 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
                          std::optional<std::string>{"Through the engine"},
             "the file has it");
 
-    // ADR-0263: undone through the engine, the file as it was.
+    // Undone through the engine, the file as it was.
     {
         const std::array undo{trackknife::operations::UndoRequest{
             .kind = trackknife::operations::UndoKind::metadata,
             .journal_id = applied->sources.front().commit->journal_id}};
         const auto undone = remote.undo(undo, {}, {});
-        // ADR-0278: it says which file it restored; the tags are in the file.
+        // It says which file it restored; the tags are in the file.
         require(undone && undone->size() == 1U && !undone->front().issue &&
                     undone->front().to_raw_path == flac && undone->front().restored &&
                     undone->front().restored->source_raw_path == flac &&
@@ -1751,7 +1751,7 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
             patches, access);
         require(rewritten && rewritten->ready() && remote.apply(*rewritten, {}, {}),
                 "and written again");
-        // ADR-0289: not asked to, it keeps nothing to undo.
+        // Not asked to, it keeps nothing to undo.
         require(engine::kept_undo_copies(database).empty(),
                 "a write not kept to undo keeps no copy");
     }
@@ -1829,7 +1829,7 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
     require(!remote.fetch("https://example.org/", {}), "a URL elsewhere is refused");
     require(remote.set_acoustid_key("handed-over").has_value() && services.has_acoustid_key(),
             "the AcoustID key is handed to the engine");
-    // ADR-0360: and the Discogs token, on its own.
+    // And the Discogs token, on its own.
     require(remote.set_discogs_token("handed-over").has_value() && services.has_discogs_token(),
             "the Discogs token is handed to the engine");
     // Artwork: what a file holds, an image handed over, a plan built from the
@@ -1961,7 +1961,7 @@ void the_engine_makes_the_taggers_lookups(const std::filesystem::path& parent) {
     const auto database = directory / "services.sqlite3";
     engine::MetadataServices services{database, directory};
 
-    // ADR-0261: a throttled answer is asked again, twice at most, never
+    // A throttled answer is asked again, twice at most, never
     // after more than 30 s.
     {
         using Throttle = engine::MetadataServices::Throttle;
@@ -1978,7 +1978,7 @@ void the_engine_makes_the_taggers_lookups(const std::filesystem::path& parent) {
                 "nor after a wait too long to sit through");
     }
     {
-        // ADR-0329: no answer, or the service failing on its side, is asked
+        // No answer, or the service failing on its side, is asked
         // again twice -- after a second, then three -- then given up on;
         // an answer, even a refusal, is not.
         using Throttle = engine::MetadataServices::Throttle;
@@ -2003,10 +2003,10 @@ void the_engine_makes_the_taggers_lookups(const std::filesystem::path& parent) {
         "MusicBrainz and the Cover Art Archive are fetched");
     require(engine::MetadataServices::fetchable("https://band.bandcamp.com/album/beta") &&
                 engine::MetadataServices::fetchable("https://f4.bcbits.com/img/a42_10.jpg"),
-            "and Bandcamp's album pages and covers (ADR-0326)");
+            "and Bandcamp's album pages and covers");
     require(engine::MetadataServices::fetchable("https://api.discogs.com/releases/1") &&
                 engine::MetadataServices::fetchable("https://i.discogs.com/abc/rs:fit/1.jpg"),
-            "and Discogs' interface and images (ADR-0360)");
+            "and Discogs' interface and images");
     for (const auto* url :
          {"http://musicbrainz.org/ws/2/release/x", "https://example.org/", "file:///etc/passwd",
           "https://musicbrainz.org.evil.example/ws/2/", "https://coverartarchive.org.evil.example/",
@@ -2044,7 +2044,7 @@ void the_engine_makes_the_taggers_lookups(const std::filesystem::path& parent) {
         const std::string listing = "https://coverartarchive.org/release/"
                                     "00000000-0000-0000-0000-000000000000";
         const std::string image = listing + "/1-250.jpg";
-        // ADR-0332: a release group's listing is a listing too.
+        // A release group's listing is a listing too.
         const std::string group = "https://coverartarchive.org/release-group/"
                                   "00000000-0000-0000-0000-000000000000";
         auto cache = trackknife::persistence::SqliteMusicBrainzResponseCache::open(database);
@@ -2084,7 +2084,7 @@ void the_engine_makes_the_taggers_lookups(const std::filesystem::path& parent) {
     require(services.set_acoustid_key("").has_value() && !services.has_acoustid_key(),
             "and forgotten when emptied");
 
-    // ADR-0360: so is the Discogs token; Discogs is not asked without one.
+    // So is the Discogs token; Discogs is not asked without one.
     require(!services.has_discogs_token(), "no Discogs token to begin with");
     const auto tokenless = services.fetch("https://api.discogs.com/releases/1", {});
     require(!tokenless && tokenless.error().code == core::ErrorCode::unsupported &&
@@ -2177,7 +2177,7 @@ void the_engine_makes_the_taggers_lookups(const std::filesystem::path& parent) {
 
 } // namespace
 
-// ADR-0289: an undo copy is kept until it is let go of -- by the tagger
+// An undo copy is kept until it is let go of -- by the tagger
 // that kept it, else at the engine's next start.
 void undo_copies_are_kept_until_let_go_of(const std::filesystem::path& directory,
                                           const std::filesystem::path& fixtures) {
@@ -2280,7 +2280,7 @@ void write_wav_24_96(const std::filesystem::path& path) {
     }
 }
 
-// ADR-0362: the tagger's Convert step -- files converted by the engine
+// The tagger's Convert step -- files converted by the engine
 // holding them, with a preset as Melody holds it, each beside the file it
 // is made from, which is left as it is.
 void the_engine_converts_beside_the_originals(const std::filesystem::path& directory,

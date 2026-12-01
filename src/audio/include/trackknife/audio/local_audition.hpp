@@ -79,7 +79,7 @@ struct LocalAuditionSnapshot {
     std::uint64_t occurrence_token{0U};
     std::uint64_t next_occurrence_token{0U};
     // Caller-supplied ReplayGain replacing the decoder's tag values for
-    // the active and queued source (ADR-0139).
+    // the active and queued source.
     std::optional<formats::ReplayGainInfo> replay_gain_override;
     std::optional<formats::ReplayGainInfo> next_replay_gain_override;
     std::optional<formats::PcmFormat> format;

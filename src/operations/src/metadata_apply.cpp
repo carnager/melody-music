@@ -142,7 +142,7 @@ core::Result<MetadataApplyResult> apply_metadata_write_plan(
         const auto completed = completed_sources.fetch_add(1U, std::memory_order_relaxed) + 1U;
         report(source_result.source_index, source_result.state, completed, source_result.issue);
     }
-    // ADR-0139: CUE sheets commit after the tag sources, sequentially —
+    // CUE sheets commit after the tag sources, sequentially —
     // each sheet is one independent revision-gated atomic rewrite.
     result.cue_sheets.reserve(plan.cue_sheets.size());
     for (const auto& sheet : plan.cue_sheets) {
@@ -172,7 +172,7 @@ core::Result<MetadataApplyResult> apply_metadata_write_plan(
         result.cue_sheets.push_back(std::move(outcome));
     }
 
-    // ADR-0141: loudness sidecars commit after the sheets, each one an
+    // Loudness sidecars commit after the sheets, each one an
     // independent revision-gated atomic merge.
     result.sidecars.reserve(plan.sidecars.size());
     for (const auto& sidecar : plan.sidecars) {

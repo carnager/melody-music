@@ -30,7 +30,7 @@ class FileScopeDelegate : public QStyledItemDelegate {
                    : QStyledItemDelegate::displayText(value, locale);
     }
 
-    // ADR-0332: the album a row begins, drawn above it; none for one album.
+    // The album a row begins, drawn above it; none for one album.
     std::map<int, QString> headers;
     int header_height{0};
 
@@ -84,7 +84,7 @@ class FileScopeView final : public QTableView {
             "Apply still saves all staged edits."));
     }
 
-    // ADR-0332: with files of several albums, each album's title above its
+    // With files of several albums, each album's title above its
     // first file; clicking it selects the album's files, Ctrl adds them.
     void setAlbums(std::vector<Album> albums) {
         for (const auto& [row, title] : delegate_->headers) {

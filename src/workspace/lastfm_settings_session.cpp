@@ -31,7 +31,7 @@ namespace {
 
 LastFmSettingsSession::LastFmSettingsSession(Workspace& work, QObject* parent)
     : QObject(parent), work_(work),
-      // A key kept for dynamic playlists before ADR-0350 starts the form.
+      // A key kept for dynamic playlists once starts the form.
       key_(QSettings{}.value(QStringLiteral("lastfm/api-key")).toString()) {
     poll_.setObjectName(QStringLiteral("lastfm-auth-poll"));
     poll_.setSingleShot(true);
@@ -58,7 +58,7 @@ LastFmSettingsSession::LastFmSettingsSession(Workspace& work, QObject* parent)
     });
     refresh_.start(10000);
 
-    // ADR-0220: the engines scrobble what they play. One session serves
+    // The engines scrobble what they play. One session serves
     // them all; it is handed over, never read back.
     if (work_.localCatalogue() && work_.localCatalogue()->endpoint()) {
         engines_.push_back({.name = QStringLiteral("This computer"),

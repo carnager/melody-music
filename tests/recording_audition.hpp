@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-// ADR-0228: the player plays on whatever output it is given. A fake one
+// The player plays on whatever output it is given. A fake one
 // records what it is asked, which is all an output agent is from the
 // player's side: the decisions stay in the player. Shared by the tests that
 // need an engine whose output does as they say -- fails, say.

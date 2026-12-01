@@ -10,7 +10,7 @@ namespace trackknife::bench {
 // engine's state in its own test folder when none is named: the engine's
 // folder is found from the environment, not from Qt, and a test that forgot
 // to name one once moved a user's library out from under their engine.
-// Melody's presets (ADR-0339) are kept there too.
+// Melody's presets are kept there too.
 void isolateTestEngineState();
 // File › Back up workspace… writes three parts beside one another: Melody's
 // own database (presets.sqlite -- presets, layouts, view presets) at the

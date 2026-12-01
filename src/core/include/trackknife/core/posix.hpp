@@ -32,7 +32,7 @@
 #include <sys/xattr.h>
 
 namespace trackknife::core {
-// ADR-0314: a prepared copy given the original's mode, before it takes the
+// A prepared copy given the original's mode, before it takes the
 // original's place. Where the filesystem will not have a mode set -- a share
 // that decides modes itself: NFS with its owners squashed, SMB -- the copy
 // keeps the one the share gave it, as every file made there does; that is
@@ -45,7 +45,7 @@ inline bool mode_refused_by_filesystem(const int error) {
 #endif
         ;
 }
-// ADR-0333: whether a prepared copy holds the original's owner and mode once
+// Whether a prepared copy holds the original's owner and mode once
 // they were set. A share may refuse the change or take it without keeping
 // it; either way the copy has the owner and mode the share gives its files.
 struct KeptIdentity {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Drag and drop (ADR-0233): what a drop on a list, a new list, Up Next or
+// Drag and drop: what a drop on a list, a new list, Up Next or
 // a list in the lists pane does.
 
 #include "workspace/workspace.hpp"
@@ -55,7 +55,7 @@ void Workspace::addDroppedPaths(const QString& id, const EngineKey& files_engine
     if (paths.empty()) {
         return;
     }
-    // ADR-0227: a remote's paths are its machine's; looking for them here,
+    // A remote's paths are its machine's; looking for them here,
     // as discovery does, would find nothing without a mount.
     if (!into.isLocal()) {
         insertRemotePaths(*destination, std::move(paths), row);

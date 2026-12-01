@@ -12,7 +12,7 @@ namespace {
 using checks::failures;
 
 // What list.describe tells of a track comes back as it was sent -- its
-// tags, technicals, ratings, and (ADR-0283) when it came into the library.
+// tags, technicals, ratings, and when it came into the library.
 void aDescriptionRoundTrips() {
     trackknife::persistence::LibraryTrackSnapshot track;
     track.raw_path = "/music/one.flac";

@@ -169,7 +169,7 @@ class MetadataTransformationDialog final : public QDialog {
         input_label_ = new QLabel(QStringLiteral("Value:"), this);
         input_ = new QLineEdit(this);
         input_->setObjectName(QStringLiteral("bench-metadata-transformation-input"));
-        // ADR-0178 field filters complete each comma-separated name.
+        // field filters complete each comma-separated name.
         fields_completion_model_ = new QStringListModel(this);
         fields_completion_model_->setObjectName(
             QStringLiteral("bench-metadata-transformation-fields-completions"));

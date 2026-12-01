@@ -17,7 +17,7 @@ class QProgressBar;
 
 namespace trackknife::bench {
 
-// ADR-0156: the compact scan-and-write ReplayGain surface for the track
+// The compact scan-and-write ReplayGain surface for the track
 // context menu, a view over a ReplayGainJob.
 class ReplayGainDialog final : public QDialog {
     Q_OBJECT

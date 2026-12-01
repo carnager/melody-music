@@ -36,7 +36,7 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
     }
 
     if (!request.artwork.empty()) {
-        // ADR-0237: images of this computer handed over first when the
+        // Images of this computer handed over first when the
         // engine writes; planned against the files where they are.
         auto staged = stageReplacements(std::move(request.artwork), tools, cancellation,
                                         request.cover_policy);
@@ -105,13 +105,13 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
             if (!checked) {
                 return std::unexpected(std::move(checked.error()));
             }
-            // ADR-0318: the plan as checked -- with the files travelling
+            // The plan as checked -- with the files travelling
             // along with the album.
             path_plan = checked->plan;
             path_preflight = std::move(*checked);
         }
     }
-    // ADR-0318: the folder cover of files that all move to one other folder
+    // The folder cover of files that all move to one other folder
     // is written there, once they -- and what travels with them -- are.
     if (metadata_plan && path_preflight) {
         std::map<std::string, std::set<std::string>> leaving;

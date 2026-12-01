@@ -24,7 +24,7 @@ class QTreeWidget;
 namespace trackknife::bench {
 
 // The tag editor's Artwork page in the widgets window: a view over an
-// ArtworkSession, which decides what it shows and does (ADR-0076, ADR-0220).
+// ArtworkSession, which decides what it shows and does.
 class MetadataArtworkSection final : public QWidget {
     Q_OBJECT
 
@@ -42,7 +42,7 @@ class MetadataArtworkSection final : public QWidget {
         session_->setScope(std::move(sources));
     }
     void setActive(bool active) { session_->setActive(active); }
-    // ADR-0237: where the section reads, resizes and hands over artwork --
+    // Where the section reads, resizes and hands over artwork --
     // this process's until set.
     void setFileWorkTools(FileWorkTools tools) { session_->setFileWorkTools(std::move(tools)); }
     void setMutationServices(ArtworkWritePlanApplierFactory applier_factory,

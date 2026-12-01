@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0222: the catalogue methods end to end -- a framed request line in, a
+// The catalogue methods end to end -- a framed request line in, a
 // framed response line out, against a real database. This is the first test
 // that exercises the protocol against the engine rather than against a stub,
 // and it links no Qt, which is the property that lets the engine be a daemon.
@@ -91,7 +91,7 @@ void catalogue_methods_answer_over_the_wire(const std::filesystem::path& databas
 
     // Ratings round trip, and an unrated hash reads back as zero rather than
     // as an absence the caller has to interpret.
-    // Rating identities are 64-character content hashes (ADR-0179); the
+    // Rating identities are 64-character content hashes; the
     // engine refuses anything else rather than storing a row nothing can find.
     const std::string rated(64U, 'a');
     const std::string unrated(64U, 'b');
@@ -288,13 +288,13 @@ void covers_of_held_files_need_no_library(const std::filesystem::path& directory
             "a held file's cover is given with no library");
     const auto refused = call(dispatcher, 2, "catalogue.artwork",
                               protocol::Json{{"path", protocol::encode_raw_path(other)}});
-    // ADR-0356: any file's cover, as its tags are -- a list holds files
+    // Any file's cover, as its tags are -- a list holds files
     // from anywhere.
     require(refused.result && refused.result->at("image").is_string(),
             "a file neither held nor indexed has its cover read too");
 }
 
-// ADR-0276: a track's lyrics come from where its files are -- here an .lrc
+// A track's lyrics come from where its files are -- here an .lrc
 // beside it -- and only for what is in the library or held to play.
 void lyrics_come_from_beside_the_file(const std::filesystem::path& directory,
                                       const std::filesystem::path& fixtures) {
@@ -351,7 +351,7 @@ void lyrics_come_from_beside_the_file(const std::filesystem::path& directory,
             "a path that is not encoded is refused");
 }
 
-// ADR-0315: the changes of a write told once it is still, together -- a
+// The changes of a write told once it is still, together -- a
 // path or album once -- and at least once a second while it goes on.
 void catalogue_changes_are_told_together() {
     std::mutex mutex;
@@ -401,7 +401,7 @@ void catalogue_changes_are_told_together() {
 }
 
 #ifdef MELODY_ENABLE_LIBRARY_WATCH
-// ADR-0322: the library's folders watched -- a file added is taken in, one
+// The library's folders watched -- a file added is taken in, one
 // read and closed unwritten changes nothing (and so is no loop), one
 // deleted goes; no Refresh.
 void the_library_is_watched(const std::filesystem::path& directory,

@@ -43,8 +43,7 @@ namespace {
     return view->property(property).isValid() ? view->property(property).toInt() : fallback;
 }
 
-// A lone track is an album of its own, its header and cover as any album's
-// (ADR-0250).
+// A lone track is an album of its own, its header and cover as any album's.
 [[nodiscard]] TrackGroupColumns groupColumns(const QTableView* view) {
     return {.album = viewColumn(view, track_album_column_property, track_album_column),
             .date = viewColumn(view, track_date_column_property, track_date_column),
@@ -129,7 +128,7 @@ void paintAlbumArtwork(QueueTableView* view, QPainter* painter) {
                          view->font(), text, false);
 
         // Every album's cover the same size at its top left, beside its
-        // header (ADR-0250) -- or its initials.
+        // header -- or its initials.
         const QRect target{artwork_left + side_cover_left, top + side_cover_top, side_cover_extent,
                            side_cover_extent};
         const auto cover = model->index(row, column).data(track_album_artwork_role).value<QImage>();
@@ -153,7 +152,7 @@ void paintAlbumArtwork(QueueTableView* view, QPainter* painter) {
     }
 }
 
-// ADR-0283: each header's mark at its right end -- pointing down while its
+// Each header's mark at its right end -- pointing down while its
 // group is open, right while it is folded.
 void paintCollapseMarks(QueueTableView* view, QPainter* painter) {
     auto* model = view->model();
@@ -478,7 +477,7 @@ void QueueTableView::rebuildAlbumRowGeometry() {
         }
     }
     row_header->hide();
-    // One track is an album of its own too, with its header (ADR-0250).
+    // One track is an album of its own too, with its header.
     if (!album_grouping_enabled_ || model() == nullptr || model()->rowCount() < 1) {
         updateGeometries();
         return;
@@ -789,7 +788,7 @@ void QueueTableView::mousePressEvent(QMouseEvent* event) {
         if (queue_delegate != nullptr &&
             queue_delegate->isAlbumHeaderHit(index,
                                              event->position().toPoint().y() - item_rect.top())) {
-            // ADR-0283: the mark at its right end folds or unfolds it.
+            // The mark at its right end folds or unfolds it.
             if (event->position().toPoint().x() >= viewport()->width() - collapse_mark_width) {
                 setGroupCollapsed(index.row(), !groupCollapsed(index.row()));
                 event->accept();

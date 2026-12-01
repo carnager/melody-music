@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// ADR-0302 phase 2: the host's copy of a track, for whoever lacks one --
+// The host's copy of a track, for whoever lacks one --
 // sent once by the host, fetched by each listener without it. Kept on disk
 // an hour, within a size for the whole server, and gone with its room.
 

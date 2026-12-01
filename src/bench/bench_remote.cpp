@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0227: the remote engines beside this computer's, as this window shows
+// The remote engines beside this computer's, as this window shows
 // them. The workspace connects them and follows them; here each one's
 // library sits beside this computer's in the source switch.
 
@@ -24,7 +24,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0234: an engine elsewhere took the id it gave. Its library and its
+// An engine elsewhere took the id it gave. Its library and its
 // source tab follow; with its lists, so do their views, and dialogs that
 // offer the libraries by key are made again when next opened.
 void BenchMainWindow::engineRekeyed(EngineLink& engine, const EngineKey& from,
@@ -121,8 +121,7 @@ void BenchMainWindow::engineConnected(EngineLink& engine) {
     auto* link = &engine;
     link->library = new LocalLibraryPanel(*link->catalogue, link->key, source_stack_);
     // Its Folders…: Settings › Engines, which shows the music folders of
-    // the engine holding the library -- the one whose library has a tab
-    // (ADR-0286).
+    // the engine holding the library -- the one whose library has a tab.
     connect(link->library, &LocalLibraryPanel::manageFoldersRequested, this,
             [this] { static_cast<void>(showSettingsDialog(SettingsDialog::Page::engine)); });
     // The first engine elsewhere is after this computer's.
@@ -133,12 +132,12 @@ void BenchMainWindow::engineConnected(EngineLink& engine) {
     source_stack_->addWidget(link->library);
     workspace_.attachLibrary(&link->library->browser());
     refreshLocalRatings();
-    // ADR-0286: the library -- the only one with a tab -- named short, so
+    // The library -- the only one with a tab -- named short, so
     // the sidebar shows it whole; the engine holding it, said on it.
     // Before Playlists, which stays last.
     const auto index = local_source_tabs_->insertTab(playlists_tab_, QStringLiteral("Library"));
     ++playlists_tab_;
-    // The engine's key, which the tab is found and followed by (ADR-0234).
+    // The engine's key, which the tab is found and followed by.
     local_source_tabs_->setTabData(index, link->key.text());
     local_source_tabs_->setTabToolTip(
         index, QStringLiteral("The library on %1 · %2")

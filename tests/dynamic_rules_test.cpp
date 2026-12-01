@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0349: the dynamic playlist rules are the engine's -- listed, saved,
+// The dynamic playlist rules are the engine's -- listed, saved,
 // edited, removed and handed over through the protocol, kept across a
 // restart, and played by the engine itself.
-// ADR-0350: a Last.fm rule too -- what Last.fm suggests, matched in the
+// A Last.fm rule too -- what Last.fm suggests, matched in the
 // library, those not picked the last time first.
-// ADR-0351: the queue says which rule's selection it is, until it is
+// The queue says which rule's selection it is, until it is
 // replaced, edited or the rule removed.
 
 #include "recording_audition.hpp"
@@ -254,7 +254,7 @@ int main(const int argc, char** argv) {
         require(!call(dispatcher, "dynamic.play", Json{{"id", "missing"}}).result,
                 "nor does a rule there is not");
 
-        // ADR-0351: which rule's selection the queue is.
+        // Which rule's selection the queue is.
         engine::register_playback_methods(dispatcher, *player, &catalogue);
         engine::follow_queue_rule(rules, *player);
         const auto origin = [&dispatcher] {
@@ -320,7 +320,7 @@ int main(const int argc, char** argv) {
         static_cast<void>(answer(dispatcher, "playback.pause"));
     }
 
-    // ADR-0351: a restart brings the queue back with its rule -- unless the
+    // A restart brings the queue back with its rule -- unless the
     // rule went meanwhile.
     {
         {
@@ -344,7 +344,7 @@ int main(const int argc, char** argv) {
         require(gone->queue_rule().empty(), "but a rule that is gone is not claimed");
     }
 
-    // ADR-0350: what a Last.fm source picks.
+    // What a Last.fm source picks.
     {
         engine::DynamicPicker picker{*workspace, catalogue, suggest};
         engine::DynamicRule similar{.id = {},

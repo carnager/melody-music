@@ -18,14 +18,14 @@
 
 namespace trackknife::bench {
 
-// ADR-0226: with no engine configured, the workspace runs one of its own --
+// With no engine configured, the workspace runs one of its own --
 // the same melodyd a NAS runs, on this machine's database. It is started
 // detached and outlives the window, which reconnects to it next time, the way
 // an MPD client finds its MPD.
 struct LocalEngine final {
     std::filesystem::path state; // The database directory, Trackknife's own.
     std::filesystem::path socket;
-    // ADR-0286: this user's engine -- Trackknife's own folder, the default
+    // This user's engine -- Trackknife's own folder, the default
     // socket -- which systemd runs on Linux (melodyd.socket). Any other, a
     // test's or a second workspace's, and every one on macOS, is started
     // here, with a melodyd.conf beside its database when not this user's.
@@ -46,7 +46,7 @@ void allowLocalEngine(bool allowed);
 // is not yet -- or again, when it runs without its socket file -- else what
 // to do is said. Any other is started here, as
 // `melodyd` with its socket, folder and file -- every setting is in
-// melodyd.conf (ADR-0286). Waits at most timeout for it to listen.
+// melodyd.conf. Waits at most timeout for it to listen.
 [[nodiscard]] core::Result<std::unique_ptr<protocol::Client>>
 connectLocalEngine(const LocalEngine& engine,
                    std::chrono::milliseconds timeout = std::chrono::seconds{10});
@@ -59,14 +59,14 @@ struct LocalEngineSharing final {
     int stream_port{0}; // the stream port for agents without the files
     QString password;   // empty: open
     QString music_root; // empty: none
-    // The engines elsewhere this one plays for on this computer's speakers
-    // (ADR-0228, ADR-0234): each by address, with its password and where its
+    // The engines elsewhere this one plays for on this computer's speakers:
+    // each by address, with its password and where its
     // music is reachable here.
     struct PlayFor final {
         QString address;
         QString password; // empty: open
         QString music_root;
-        // ADR-0239: kbps of Opus it streams here nearby and away; 0 the
+        // Kbps of Opus it streams here nearby and away; 0 the
         // original files.
         int nearby_kbps{0};
         int away_kbps{128};
@@ -81,7 +81,7 @@ struct LocalEngineSharing final {
     friend bool operator==(const LocalEngineSharing&, const LocalEngineSharing&) = default;
 };
 [[nodiscard]] LocalEngineSharing localEngineSharing();
-// ADR-0286: the config.set changes that share this computer's engine as
+// The config.set changes that share this computer's engine as
 // `now` says -- each key it manages set or taken out -- and take out the
 // [engine] sections of engines `before` played for and `now` does not.
 [[nodiscard]] protocol::Json sharingChanges(const LocalEngineSharing& now,
@@ -102,7 +102,7 @@ struct LocalEngineSharing final {
 
 // Whether a service manager runs it (engine.info's `service`).
 [[nodiscard]] bool localEngineIsService(const LocalEngine& engine);
-// ADR-0286: this user's engine on Linux, running, but started by an older
+// This user's engine on Linux, running, but started by an older
 // Trackknife rather than systemd -- with melodyd.socket there to take over.
 [[nodiscard]] bool localEngineWantsService(const LocalEngine& engine);
 // Stops that engine and starts melodyd.socket, whose engine then answers:

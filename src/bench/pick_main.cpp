@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// melody-pick (ADR-0346): Quick album and Quick track on their own, for a
+// melody-pick: Quick album and Quick track on their own, for a
 // key binding -- the window's picker, looking as it does there, over any
 // engine melody-cli would talk to. What is picked goes to that engine's
 // queue or Up Next, as melody-cli would put it; the window, open or not,
@@ -145,7 +145,7 @@ struct Request final {
 }
 
 int run(int argc, char** argv) {
-    // ADR-0251: the window's size, so the picker matches it.
+    // The window's size, so the picker matches it.
     trackknife::bench::applyInterfaceScale(argc, argv);
     QApplication application(argc, argv);
     // The window's settings, read for its colours; nothing is written.

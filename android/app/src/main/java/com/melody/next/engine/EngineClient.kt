@@ -20,7 +20,7 @@ import java.io.IOException
 sealed interface ConnectionState {
     data object Idle : ConnectionState
     data class Connecting(val endpoint: Endpoint, val lastError: String = "") : ConnectionState
-    /** [notice]: what the engine's version means for working with it (ADR-0260), if anything. */
+    /** [notice]: what the engine's version means for working with it, if anything. */
     data class Connected(val endpoint: Endpoint, val name: String, val notice: String = "") : ConnectionState
     /** Refused -- a wrong password, another protocol -- and not retried until changed. */
     data class Refused(val endpoint: Endpoint, val reason: String) : ConnectionState
@@ -34,13 +34,13 @@ data class LibraryPage(val entries: List<LibraryEntry>, val more: Boolean)
  * hears -- and turns what the user does into requests. Nothing is decided
  * here that the engine decides.
  */
-/** ADR-0297: the protocol level that brought favourites. */
+/** The protocol level that brought favourites. */
 const val FAVORITES_LEVEL = 20
 
 class EngineClient(
     private val scope: CoroutineScope,
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
-    /** ADR-0272: engines on this network, to reach this one the nearer way. */
+    /** Engines on this network, to reach this one the nearer way. */
     private val nearby: Nearby = Nearby(),
 ) {
     private val _connection = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -68,7 +68,7 @@ class EngineClient(
     val problems: SharedFlow<String> = _problems
     /** A rating set on the engine, by any client: this one, the desktop app, a script. */
     val ratings: SharedFlow<RatingChange> = _ratings
-    /** ADR-0233: a list on the engine was written or deleted, by anyone: its id. */
+    /** A list on the engine was written or deleted, by anyone: its id. */
     val listsChanged: SharedFlow<String> = _listsChanged
 
     private val _engineId = MutableStateFlow<String?>(null)
@@ -79,7 +79,7 @@ class EngineClient(
     val engineId: StateFlow<String?> = _engineId
 
     private val _level = MutableStateFlow(0)
-    /** ADR-0260: the engine's protocol level, from engine.info: what it can be asked. */
+    /** The engine's protocol level, from engine.info: what it can be asked. */
     val level: StateFlow<Int> = _level
 
     @Volatile private var control: EngineConnection? = null
@@ -92,7 +92,7 @@ class EngineClient(
 
     /**
      * Connects, and keeps reconnecting until told otherwise -- at `to`, or
-     * where the engine with `id` is found on this network (ADR-0272).
+     * where the engine with `id` is found on this network.
      */
     fun connect(to: Endpoint, id: String? = null) {
         session?.cancel()
@@ -121,7 +121,7 @@ class EngineClient(
 
     /**
      * The phone changed networks: a connection made the nearer way is made
-     * again -- left home, the engine is not there any more (ADR-0272).
+     * again -- left home, the engine is not there any more.
      */
     fun networkChanged() {
         val saved = endpoint ?: return
@@ -146,7 +146,7 @@ class EngineClient(
                     val name = info.optString("name").ifEmpty { via.host }
                     info.optString("id").takeIf { it.isNotEmpty() }?.let { _engineId.value = it }
                     _level.value = info.optInt("level", 0)
-                    // ADR-0260: another protocol is not used, nor asked again
+                    // Another protocol is not used, nor asked again
                     // until the app is; an older engine is, and said so.
                     val verdict = ProtocolVersion.of(info, name)
                     if (verdict.incompatible) {
@@ -194,7 +194,7 @@ class EngineClient(
     }
 
     /**
-     * The engine does not send position -- it moves continuously (ADR-0222).
+     * The engine does not send position -- it moves continuously.
      * The clock here counts on from the last state; this corrects it now and
      * then, and notices a track ending on its own.
      */
@@ -298,7 +298,7 @@ class EngineClient(
         }
     }
 
-    /** ADR-0233: the engine's lists, saved ones first, each by name. */
+    /** The engine's lists, saved ones first, each by name. */
     suspend fun lists(): List<EngineList> =
         call("list.all").optJSONArray("lists").objects().map(EngineList::from)
             .sortedBy { it.name.lowercase() }
@@ -488,7 +488,7 @@ class EngineClient(
     }
 
     /**
-     * ADR-0297: whether a file is a favourite -- in the engine's Favorites
+     * Whether a file is a favourite -- in the engine's Favorites
      * playlist. Null from an engine too old to have them (level 20).
      */
     suspend fun favorite(path: String): Boolean? {

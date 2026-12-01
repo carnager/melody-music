@@ -47,14 +47,14 @@ class QueueTableView final : public QTableView {
     // default height.
     void setAlbumGroupingEnabled(bool enabled);
     // Every row's height measured again: after the default row height
-    // changed -- rows of more lines (ADR-0284).
+    // changed -- rows of more lines.
     void refreshRowGeometry() { rebuildAlbumRowGeometry(); }
     [[nodiscard]] bool albumGroupingEnabled() const noexcept { return album_grouping_enabled_; }
     // A grouped presentation may reserve one ordinary model column as an
     // artwork gutter. Covers are painted across the visible rows of each
     // album without row spans, preserving normal row hit-testing and drops.
     void setAlbumArtworkColumn(int column);
-    // ADR-0283: groups folded to their headers, by their keys (as
+    // Groups folded to their headers, by their keys (as
     // trackGroupKey has them). Their rows stay in the list -- played,
     // selected with the group -- and are not drawn. `changed` hears a group
     // folded or unfolded by a click on its header's mark.

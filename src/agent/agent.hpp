@@ -27,11 +27,11 @@ struct AgentConfig final {
     std::optional<std::filesystem::path> music_root;
     // Asks for streams rather than files: this machine cannot open them.
     bool stream_only{false};
-    // ADR-0239: what a streaming agent asks for, by how it reaches the engine.
+    // What a streaming agent asks for, by how it reaches the engine.
     StreamChoice stream{};
 };
 
-// ADR-0228: an output agent. Connects to an engine, registers, and then plays
+// An output agent. Connects to an engine, registers, and then plays
 // what the engine asks on this machine's audio, reporting its state as it
 // goes. It decides nothing about what plays next: the engine's player does.
 class Agent final {

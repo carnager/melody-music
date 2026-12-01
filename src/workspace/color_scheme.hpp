@@ -9,7 +9,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0247: Trackknife's colours -- the system's, or one of its own two
+// Trackknife's colours -- the system's, or one of its own two
 // schemes, light and dark, the same on every desktop.
 enum class ColorScheme { system, light, dark };
 

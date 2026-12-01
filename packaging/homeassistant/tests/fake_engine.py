@@ -38,7 +38,7 @@ class FakeEngine:
         self.outputs = [
             {"id": "local", "name": "This computer", "online": True, "selected": True},
             {"id": "agent:bedside", "name": "bedside", "online": True, "selected": False},
-            # ADR-0361: renamed and hidden by the user.
+            # Renamed and hidden by the user.
             {"id": "upnp:tv", "name": "Living room TV", "reported_name": "[TV] Samsung 7",
              "hidden": True, "online": True, "selected": False},
         ]
@@ -146,12 +146,12 @@ class FakeEngine:
             self.state["dynamic_rule"] = params["id"]
             self.play("/music/rule.flac", "entry-rule", {"title": "From " + params["id"]})
             rule = next(r for r in self.rules if r["id"] == params["id"])
-            # ADR-0350: a Last.fm rule plays as a job.
+            # A Last.fm rule plays as a job.
             if rule["source"] != "rules":
                 return {"job_id": "job-" + params["id"]}
             return {"playing": "entry-rule", "tracks": 1}
         if method == "outputs.list":
-            # ADR-0361: hidden ones left out, unless asked for all or playing.
+            # Hidden ones left out, unless asked for all or playing.
             every = bool(params.get("all"))
             return {"outputs": [o for o in self.outputs
                                 if every or not o.get("hidden") or o["selected"]]}

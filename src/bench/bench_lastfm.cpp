@@ -101,7 +101,7 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
         QStringLiteral("Files played from elsewhere and streams are not scrobbled. Applies "
                        "to Melody and to every engine below."));
     layout->addWidget(library_only);
-    // ADR-0297: a favourite loved there too, and unloved when it is no more.
+    // A favourite loved there too, and unloved when it is no more.
     auto* love = new QCheckBox(QStringLiteral("Favourite tracks are also loved on Last.fm"), page);
     love->setObjectName(QStringLiteral("lastfm-love-favorites"));
     love->setChecked(QSettings{}.value(QStringLiteral("lastfm/love-favorites"), false).toBool());

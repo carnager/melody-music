@@ -8,7 +8,7 @@
 
 namespace trackknife::protocol {
 
-// ADR-0260: what this build speaks. `protocol_version` changes only when a
+// What this build speaks. `protocol_version` changes only when a
 // release breaks clients; `protocol_level` goes up with every release that
 // adds to the protocol -- the additions of each are listed in
 // docs/protocol-levels.md -- and never down within a protocol.

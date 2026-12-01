@@ -14,7 +14,7 @@
 
 namespace trackknife::bench {
 
-// A rule refreshed into tracks. ADR-0350: the engine picks -- from its
+// A rule refreshed into tracks. The engine picks -- from its
 // library, or what Last.fm suggests that its library has -- and this shows
 // what it picked.
 class DynamicPlaylistService final : public QObject {

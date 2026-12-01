@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody panel plugin (ADR-0291): the playing artist and album, from public
+"""Melody panel plugin: the playing artist and album, from public
 data.
 
 MusicBrainz finds the album playing and who made it -- the artist by name
@@ -15,29 +15,29 @@ together, the panel being run anew for each track -- and a 503, its
 answer to being asked too often, is asked again after the wait it names.
 
 Where the files carry their MusicBrainz ids -- Melody tells a panel every
-tag (ADR-0301) -- they are used, and nothing is searched for by name.
+tag -- they are used, and nothing is searched for by name.
 
 Beneath them, the artist's missing albums: their albums and EPs on
 MusicBrainz -- not compilations, live albums or the like -- that are not
-among the artist's albums in the library, which Melody tells the panel
-(ADR-0301), matched by release group, else by title. For an artist
+among the artist's albums in the library, which Melody tells the panel,
+matched by release group, else by title. For an artist
 MusicBrainz does not know, Discogs's, with a Discogs token. What MusicBrainz
 and Discogs list is kept a day; the library is told anew every time. Where a
 provider tells the artist's albums -- dropwatch's, enabled, for an artist it
-watches (ADR-0365) -- its list is used instead: at hand, where MusicBrainz
+watches -- its list is used instead: at hand, where MusicBrainz
 is asked a page a second.
 Each out already has a Find button that hands it to the Karma plugin's
-Soulseek window, shown while that plugin is enabled (ADR-0363, ADR-0367).
+Soulseek window, shown while that plugin is enabled.
 
 Badges above the missing albums show or hide the albums and the EPs, the
 choice kept in the state folder. Albums are drawn as Melody draws a track's
-row (ADR-0304), with their covers: the Cover Art Archive's for a release
+row, with their covers: the Cover Art Archive's for a release
 group -- else, with a Discogs token, the thumbnail of the Discogs master
 MusicBrainz links that release group to, for the archive's images are kept
 on archive.org, which at times does not answer at all. The panel never
 waits for a cover: it answers with those kept, and those not yet kept are
 fetched side by side by a process of its own, which outlives the run, while
-the answer asks Melody to ask again in a moment (ADR-0312). Covers are kept
+the answer asks Melody to ask again in a moment. Covers are kept
 a week -- and so is knowing there is none; one that could not be fetched is
 tried again after an hour.
 """
@@ -266,7 +266,7 @@ def covers_of(urls):
     """The covers of `urls` kept already, by URL -- never waited for. Those
     not yet kept are fetched by a process of their own, left running after
     this one has answered, and said to be coming (COMING), so the panel asks
-    to be asked again once they may be there (ADR-0312)."""
+    to be asked again once they may be there."""
     found = {}
     wanted = []
     for url in dict.fromkeys(u for u in urls if u):
@@ -593,7 +593,7 @@ def discogs_albums(artist, token):
 
 
 def provided_albums(told):
-    """The artist's albums a provider told -- dropwatch's (ADR-0365) -- as
+    """The artist's albums a provider told -- dropwatch's -- as
     MusicBrainz's are listed here, and whose they are; None when none was."""
     if not isinstance(told, dict) or not isinstance(told.get("albums"), list):
         return None, ""
@@ -634,7 +634,7 @@ def missing_albums(artist_id, artist, owned, settings, told=None):
             {"paragraph": "Every album and EP %s lists is in the library." % source}]
     # Badges for the kinds there are, each with how many -- one as well, so
     # what is missing is counted the same and a hidden kind can be shown
-    # again; pressed, the panel is asked again (ADR-0303) and the choice kept.
+    # again; pressed, the panel is asked again and the choice kept.
     shown = shown_kinds()
     counts = {kind: sum(1 for a in missing if kind_of(a) == kind) for kind, _ in KINDS}
     parts = [{"heading": "Missing albums (%d)" % len(missing)}] + [
@@ -662,7 +662,7 @@ def missing_albums(artist_id, artist, owned, settings, told=None):
         if cover:
             row["cover"] = cover
         # Out already: found on Soulseek in the Karma plugin's window, a
-        # button Melody shows while that plugin is enabled (ADR-0367).
+        # button Melody shows while that plugin is enabled.
         if a["date"] and a["date"][:10] <= today:
             row["buttons"] = [{"text": "Find", "url": find_link(artist, a["title"])}]
         rows.append(row)
@@ -693,7 +693,7 @@ def main():
     show_album = settings.get("album", True) is not False and bool(album)
     tags = playing.get("tags") or {}
     owned = given.get("artist_albums")
-    # Told no albums of the library -- a Melody before ADR-0301 -- it cannot
+    # Told no albums of the library -- an older Melody -- it cannot
     # say which are missing.
     show_missing = settings.get("missing", True) is not False and isinstance(owned, list)
     if not artist:

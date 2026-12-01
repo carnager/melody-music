@@ -241,7 +241,7 @@ void classifiesARealCrossFilesystemTargetWhenAvailable() {
 
 } // namespace
 
-// ADR-0318: an album leaving its folder whole takes its images, CUE sheets
+// An album leaving its folder whole takes its images, CUE sheets
 // and playlists along; one leaving part of its audio behind takes nothing;
 // a CUE sheet naming a renamed file blocks; two covers for one target block.
 void companionsTravelWithTheirAlbum() {
@@ -307,8 +307,7 @@ void companionsTravelWithTheirAlbum() {
     CHECK(part.has_value() && part->ready());
     CHECK(companions_of(*part).empty());
 
-    // The sheet's file renamed: it travels all the same, to be rewritten
-    // (ADR-0320).
+    // The sheet's file renamed: it travels all the same, to be rewritten.
     auto renamed = preflight_output_paths_with_companions(
         plan_of({{"01.flac", "01 - One.flac"}, {"02.flac", "02.flac"}}));
     CHECK(renamed.has_value());
@@ -334,7 +333,7 @@ void companionsTravelWithTheirAlbum() {
     CHECK(companions_of(*staying).empty());
 }
 
-// ADR-0320: a sheet's FILE names renamed, every other byte kept.
+// A sheet's FILE names renamed, every other byte kept.
 void cueSheetsNameTheFilesAsRenamed() {
     using trackknife::operations::rewrite_cue_file_names;
     const std::map<std::string, std::string> renamed{{"01.flac", "01 - One.flac"},

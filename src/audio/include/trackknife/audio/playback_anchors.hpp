@@ -9,7 +9,7 @@ namespace trackknife::audio {
 
 // Where playback is, named so that the answer survives leaving this process.
 //
-// ADR-0220 Phase 0 / ADR-0221: every field here is an identity or a decode
+// Every field here is an identity or a decode
 // target, never a row and never a pointer into a view model. A row is a
 // client-side projection that changes when a list is reordered; these do not.
 // This is the state Phase 2 puts on the wire, so it deliberately holds nothing

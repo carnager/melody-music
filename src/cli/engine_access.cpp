@@ -52,7 +52,7 @@ open(const Endpoint& endpoint, const std::string_view program, std::string& noti
                                            client.error().message,
                                        client.error().code));
     }
-    // ADR-0260: another protocol is not used; an older engine is, and said
+    // Another protocol is not used; an older engine is, and said
     // so.
     if (auto info = (*client)->call("engine.info")) {
         const auto peer = protocol::peer_version(*info);

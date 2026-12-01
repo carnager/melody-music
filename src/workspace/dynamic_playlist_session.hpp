@@ -16,16 +16,16 @@ namespace trackknife::bench {
 
 class LocalListModel;
 
-// Dynamic playlists (ADR-0145): saved definitions -- library rules or a
+// Dynamic playlists: saved definitions -- library rules or a
 // Last.fm source -- refreshed into a list of matching tracks, in the library
-// of the engine chosen, which picks them (ADR-0350). Rules follow that library's changes while
-// open; a snapshot keeps a result stable. The window's Dynamic playlists dialog draws it. ADR-0349:
-// the definitions are the chosen engine's; saving and removing one asks that engine.
+// of the engine chosen, which picks them. Rules follow that library's changes while
+// open; a snapshot keeps a result stable. The window's Dynamic playlists dialog draws it.
+// The definitions are the chosen engine's; saving and removing one asks that engine.
 class DynamicPlaylistSession final : public QObject {
     Q_OBJECT
 
   public:
-    // ADR-0350: what a rule picks, asked of the engine chosen -- from its
+    // What a rule picks, asked of the engine chosen -- from its
     // library, or what Last.fm suggests that its library has.
     using Picker = std::function<void(const EngineKey& engine, DynamicPlaylistDefinition,
                                       core::CancellationToken, DynamicPlaylistService::Progress,
@@ -39,7 +39,7 @@ class DynamicPlaylistSession final : public QObject {
         QString label;
         QString value;
     };
-    // ADR-0349: an engine's rules -- none until it has told them -- and
+    // An engine's rules -- none until it has told them -- and
     // saving or removing one there, answered on this object's thread.
     struct Rules {
         std::function<std::optional<QVector<DynamicPlaylistDefinition>>(const EngineKey&)> of;
@@ -66,7 +66,7 @@ class DynamicPlaylistSession final : public QObject {
     [[nodiscard]] QStringList catalogNames() const;
     [[nodiscard]] int catalogIndex() const { return catalog_index_; }
     [[nodiscard]] bool catalogWritable() const { return catalog_writable_; }
-    // ADR-0258: the definition shown ships with Trackknife: saving it saves
+    // The definition shown ships with Trackknife: saving it saves
     // a copy, and it cannot be removed.
     [[nodiscard]] bool definitionShipped() const;
 

@@ -6,7 +6,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0363: a plugin's few words in the status bar -- as quiet as the
+// A plugin's few words in the status bar -- as quiet as the
 // labels beside them, a count after them in the accent, so that there is
 // something new is seen without a badge shouting it.
 class PluginStatusButton final : public QAbstractButton {

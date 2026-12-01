@@ -14,7 +14,7 @@
 
 namespace trackknife::query {
 
-// ADR-0150: tkq is Trackknife's own library query dialect. The surface is
+// tkq is Trackknife's own library query dialect. The surface is
 // foobar-inspired; this specification is normative and no external
 // compatibility is promised. Persisted queries must carry the exact source
 // together with the dialect identity below.
@@ -93,7 +93,7 @@ struct CompiledTkq {
 
 // Compiles the input as a plain all-word search regardless of any
 // keywords or quotes it contains — the word-search surfaces share the
-// evaluation pipeline without inheriting tkq structure (ADR-0153).
+// evaluation pipeline without inheriting tkq structure.
 [[nodiscard]] core::Result<CompiledTkq> compile_tkq_word_search(std::string_view source,
                                                                 const TkqLimits& limits = {});
 

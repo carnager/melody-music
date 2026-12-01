@@ -88,9 +88,9 @@ void TrackListFindTest::navigatesDuplicateOccurrencesWithoutMutatingOrPlaying() 
 
 void TrackListFindTest::searchesCachedFieldsAndEscapedPaths_data() {
     QTest::addColumn<QString>("query");
-    // ADR-0142: beyond the display projection, arbitrary metadata values
+    // Beyond the display projection, arbitrary metadata values
     // (any provenance, any multiplicity) and the formatted duration match.
-    // ADR-0153: retained probe technicals (codec, rate, depth, channels)
+    // Retained probe technicals (codec, rate, depth, channels)
     // match like MPD rows' audio_format.
     for (const auto* text : {"Björk", "RELEASE", "collective", "2026", "07", "\\xff", "cue title",
                              "hidden GEM", "-6.02 db", "0:07", "wavpack", "44100", "16"})

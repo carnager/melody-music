@@ -24,7 +24,7 @@
 
 namespace trackknife::bench {
 
-// The tagging script editor (ADR-0178): a saved script -- steps that set,
+// The tagging script editor: a saved script -- steps that set,
 // clean, split, number, capture or remove fields -- edited as typed steps
 // or as raw Picard-style source, previewed on the selected files as it
 // changes, saved, imported and exported as native JSON, and added to the

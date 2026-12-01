@@ -23,7 +23,7 @@ namespace trackknife::bench {
 class CatalogueSource;
 class LibraryBrowser;
 
-// ADR-0254: makes, changes and removes library views, each a list of
+// Makes, changes and removes library views, each a list of
 // tkfmt-1 levels, with the library previewed in the view being edited. The
 // shipped views can be looked at and copied, not changed.
 class LibraryViewsDialog final : public QDialog {

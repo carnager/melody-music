@@ -235,7 +235,7 @@ LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot) {
     if (snapshot.facts.album_rating >= 0) {
         row.album_rating = static_cast<unsigned>(snapshot.facts.album_rating);
     }
-    // ADR-0355: the file as it was read, for the row to follow it by.
+    // The file as it was read, for the row to follow it by.
     row.source_revision = snapshot.revision;
     row.probed = true;
     return row;

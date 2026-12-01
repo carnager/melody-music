@@ -15,7 +15,7 @@ import (
 	"unicode"
 )
 
-// ADR-0302: what a melody-together server answers -- plain HTTP, for the web
+// What a melody-together server answers -- plain HTTP, for the web
 // proxy in front of it to give TLS.
 //
 //	GET    /time                          the server's clock, in ms
@@ -50,7 +50,7 @@ import (
 // Each key travels as "Authorization: Bearer KEY"; every answer is JSON.
 
 // What an invite opens in a browser: the room, to listen in there, or the
-// way into Melody (ADR-0302 phase 3). The key is after the #, so the server
+// way into Melody. The key is after the #, so the server
 // never sees it, and the page is the same for every room -- which says
 // nothing of whether there is one.
 //

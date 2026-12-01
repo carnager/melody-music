@@ -16,9 +16,7 @@ namespace trackknife::audio {
 // next. Deliberately narrow: four questions, no mutation, no notion of views,
 // selection or presentation.
 //
-// ADR-0220 Phase 1 calls for a client-facing API so the UI stops being the
-// owner of rows. This is the first slice of the opposite direction -- what the
-// engine needs *from* a list -- and it is what lets the advance rules be
+// What the engine needs *from* a list, which is what lets the advance rules be
 // exercised without constructing a window.
 class PlaybackList {
   public:
@@ -30,7 +28,7 @@ class PlaybackList {
     virtual ~PlaybackList() = default;
 
     [[nodiscard]] virtual int row_count() const = 0;
-    // ADR-0221: an entry may have moved, or left the list entirely; -1 says so.
+    // An entry may have moved, or left the list entirely; -1 says so.
     // The hint makes the unmoved case cheap.
     [[nodiscard]] virtual int row_of_entry(const core::StableId& entry, int hint_row) const = 0;
     [[nodiscard]] virtual TrackSource source_at(int row) const = 0;

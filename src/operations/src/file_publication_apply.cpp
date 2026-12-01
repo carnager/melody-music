@@ -244,7 +244,7 @@ std::size_t FilePublicationApplyResult::cancelled_source_count() const noexcept 
 
 namespace {
 
-// ADR-0320: the sheet a CUE companion travels as -- its FILE names renamed
+// The sheet a CUE companion travels as -- its FILE names renamed
 // as the plan renames the files beside it -- or none where it names none.
 [[nodiscard]] std::optional<std::string> rewritten_cue(const OutputPathPreflight& preflight,
                                                        const std::size_t index) {
@@ -308,7 +308,7 @@ namespace {
 
 namespace {
 
-// ADR-0318: the folders an album left, removed where nothing stayed in them --
+// The folders an album left, removed where nothing stayed in them --
 // rmdir takes only an empty one. Their own folders only: never one above,
 // which may be a library's.
 void remove_left_folders(const FilePublicationApplyResult& result) {
@@ -580,7 +580,7 @@ core::Result<FilePublicationApplyResult> apply_preparation_publications(
         metadata_sources[index] = &metadata_source;
     }
 
-    // ADR-0318: a file that moves writes its tags and embedded cover into
+    // A file that moves writes its tags and embedded cover into
     // its new copy; its folder cover is written in the folder it moves to
     // once every file -- and what travels with them -- is there.
     std::vector<std::optional<metadata::MetadataWritePlanSource>> moving_metadata(
@@ -843,7 +843,7 @@ core::Result<FilePublicationApplyResult> apply_preparation_publications(
                         source_result.source_raw_path, source_result.target_raw_path);
         report(index, source_result.state, true, source_result.issue);
     }
-    // ADR-0318: the folder covers of the files that moved, in their new
+    // The folder covers of the files that moved, in their new
     // folders: once each, kept as the files are, the image they replace --
     // the old cover that travelled along -- kept to undo.
     std::set<std::string> covered;

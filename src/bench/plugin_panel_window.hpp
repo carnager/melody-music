@@ -6,7 +6,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0366: a plugin's panel in a window of its own -- opened when it is
+// A plugin's panel in a window of its own -- opened when it is
 // wanted, not among the side panels -- its size and place kept.
 class PluginPanelWindow final : public QWidget {
     Q_OBJECT

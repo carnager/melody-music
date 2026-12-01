@@ -241,7 +241,7 @@ void roundTripsId3TextEditsPreservingAudio(const std::filesystem::path& fixture_
     CHECK(adapters_ok);
 }
 
-// ADR-0276: lyrics typed in the tagger are one value of many lines. Written,
+// Lyrics typed in the tagger are one value of many lines. Written,
 // they are each format's own lyrics -- ID3 USLT, MP4 \u00a9lyr -- with every
 // line, and read back as lyrics.
 void roundTripsMultiLineLyrics(const std::filesystem::path& fixture_directory) {
@@ -367,7 +367,7 @@ void keepsMp4FreeFormNamesWithColons(const std::filesystem::path& fixture_direct
                         std::optional<std::string>{"Retitled"});
 }
 
-// ADR-0279: files with empty fields, as other taggers leave them, take a
+// Files with empty fields, as other taggers leave them, take a
 // write in every format, and lose only the empties.
 void dropsEmptyFieldsOfFilesWritten(const std::filesystem::path& fixture_directory) {
     TemporaryDirectory directory;
@@ -671,7 +671,7 @@ void writesOnlyTheFramesThatChange(const std::filesystem::path& fixture_director
     }
 }
 
-// ADR-0281: a write that fits is made in place -- the ranges it answers, laid
+// A write that fits is made in place -- the ranges it answers, laid
 // on the file, are byte for byte what the prepared copy would be -- and one
 // that outgrows its room is not.
 void writesInPlaceExactlyAsACopyWould(const std::filesystem::path& fixture_directory) {
@@ -838,7 +838,7 @@ void toleratesId3v1TrailersUnlikeWavPack(const std::filesystem::path& fixture_di
 
 } // namespace
 
-// ADR-0137: APIC replace mutates the frame in place — position, type, and
+// APIC replace mutates the frame in place — position, type, and
 // description survive — remove reorders the ordinals, add lands with the
 // canonical type and its description, and the MPEG audio region stays
 // byte-identical throughout.

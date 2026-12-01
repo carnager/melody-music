@@ -17,7 +17,7 @@
 
 namespace trackknife::persistence {
 
-// ADR-0256: a change to a list, by entry identity. A list is sent whole once,
+// A change to a list, by entry identity. A list is sent whole once,
 // when it is made, and after that only as these.
 struct ListEdit {
     enum class Kind : std::uint8_t {

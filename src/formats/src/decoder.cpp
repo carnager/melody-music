@@ -568,7 +568,7 @@ ReplayGainInfo AudioDecoder::replay_gain() const noexcept {
         return av_dict_get(stream->metadata, key, nullptr, 0) != nullptr ||
                av_dict_get(decoder.format->metadata, key, nullptr, 0) != nullptr;
     };
-    // ADR-0149: Opus loudness lives in RFC 7845 R128 comments — Q7.8 dB
+    // Opus loudness lives in RFC 7845 R128 comments — Q7.8 dB
     // relative to the output gain libopus already applied, referenced to
     // -23 LUFS. When present they own the result; REPLAYGAIN_* remnants
     // on the same file are ignored rather than mixed. No peak exists.

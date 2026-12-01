@@ -33,7 +33,7 @@ struct ReplayGainInfo {
 // RFC 7845 R128 loudness for Opus: R128_TRACK_GAIN/R128_ALBUM_GAIN hold a
 // Q7.8 fixed-point decibel value (signed 16-bit integer, dB = value / 256)
 // relative to the OpusHead output gain and referenced to -23 LUFS.
-// ReplayGain 2.0 normalizes 5 dB higher (ADR-0149).
+// ReplayGain 2.0 normalizes 5 dB higher.
 inline constexpr double opus_r128_reference_shift_db = 5.0;
 // Strict integer parse of the Q7.8 comment value into RFC-referenced
 // decibels; anything but an exact in-range integer is rejected.
@@ -100,7 +100,7 @@ class AudioDecoder final {
     // Fresh container/selected-stream values; does not apply gain to decoded PCM.
     [[nodiscard]] ReplayGainInfo replay_gain() const noexcept;
     // The selected stream decodes as Opus and therefore carries loudness
-    // via RFC 7845 R128 comments rather than REPLAYGAIN_* tags (ADR-0149).
+    // via RFC 7845 R128 comments rather than REPLAYGAIN_* tags.
     [[nodiscard]] bool opus_stream() const noexcept;
     [[nodiscard]] const PcmFormat& output_format() const noexcept;
     [[nodiscard]] std::optional<std::int64_t> duration_samples() const noexcept;

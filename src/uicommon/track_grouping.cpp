@@ -14,7 +14,7 @@ QString trackGroupKey(const QAbstractItemModel& model, const int row,
     if (row < 0 || row >= model.rowCount()) {
         return {};
     }
-    // ADR-0282: a list grouped by an expression says what by.
+    // A list grouped by an expression says what by.
     if (const auto key = model.index(row, 0).data(track_group_key_role); key.isValid()) {
         return key.toString();
     }
@@ -250,7 +250,7 @@ QString formatTrackDuration(const qint64 milliseconds) {
 
 AlbumHeaderText albumHeaderText(const QAbstractItemModel& model, const int first_row,
                                 const int album_column, const int date_column) {
-    // ADR-0282: an expression grouping's header is the view's.
+    // An expression grouping's header is the view's.
     if (const auto title = model.index(first_row, 0).data(track_group_title_role);
         title.isValid()) {
         return {.album = title.toString(),

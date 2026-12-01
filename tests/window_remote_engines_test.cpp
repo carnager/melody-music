@@ -77,7 +77,7 @@ void BenchMainWindowTest::RemoteEngines::settingsListEnginesFoundOnTheNetwork() 
     dialog->reject();
 }
 
-// ADR-0233: this computer's lists first, then the remote engine's -- kept
+// This computer's lists first, then the remote engine's -- kept
 // that way whatever order tabs are opened or dragged in.
 void BenchMainWindowTest::RemoteEngines::tabsAreGroupedByEngine() {
     QTemporaryDir remote_state;
@@ -114,7 +114,7 @@ void BenchMainWindowTest::RemoteEngines::tabsAreGroupedByEngine() {
     }
 }
 
-// ADR-0234: an engine elsewhere not reached yet is known by its address.
+// An engine elsewhere not reached yet is known by its address.
 // Reached, it says who it is: its lists take its id, which is remembered,
 // and a restart finds them under it without asking again.
 void BenchMainWindowTest::RemoteEngines::theRemotesListsTakeItsIdOnceItSaysIt() {
@@ -143,7 +143,7 @@ void BenchMainWindowTest::RemoteEngines::theRemotesListsTakeItsIdOnceItSaysIt() 
         window.persistNow(true);
         window.close();
     }
-    // Kept under the id, not the placeholder (ADR-0259: as the window keeps
+    // Kept under the id, not the placeholder (as the window keeps
     // its tabs).
     {
         const auto kept = TabStore::loadState();
@@ -196,7 +196,7 @@ void BenchMainWindowTest::RemoteEngines::anotherEngineAtTheSameAddressLeavesTheO
     QVERIFY(window.remoteQueueTab() != old_tab);
 }
 
-// ADR-0234: several engines elsewhere, kept as a list in order, each with
+// Several engines elsewhere, kept as a list in order, each with
 // its own password or this computer's, and the id each gave.
 void BenchMainWindowTest::RemoteEngines::remoteEnginesAreKeptAsAList() {
     testing::configureRemoteEngine(QStringLiteral("192.0.2.7:6603"));
@@ -220,7 +220,7 @@ void BenchMainWindowTest::RemoteEngines::remoteEnginesAreKeptAsAList() {
     QVERIFY(loadRemoteEngines().empty());
 }
 
-// ADR-0234: two engines elsewhere at once -- a desktop's library and a
+// Two engines elsewhere at once -- a desktop's library and a
 // NAS's -- each by its own id, with its own library tab and its own lists,
 // grouped after this computer's in the order Settings have them.
 void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
@@ -287,7 +287,7 @@ void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
     saveRemoteEngines({});
 }
 
-// ADR-0234: Settings list the engines elsewhere; the form below edits the
+// Settings list the engines elsewhere; the form below edits the
 // one chosen, Add and Remove change the list, and what is saved is those
 // with an address, in order.
 void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
@@ -308,7 +308,7 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     auto* add = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-add"));
     auto* remove = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-remove"));
     QVERIFY(list && address && folder && reachable && add && remove);
-    // ADR-0286: this computer first, then the engines elsewhere, each with
+    // This computer first, then the engines elsewhere, each with
     // its "holds the library" choice.
     const auto row = [list](const int index) {
         auto* holder = qobject_cast<QRadioButton*>(list->itemWidget(list->item(index)));
@@ -383,7 +383,7 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     saveRemoteEngines({});
 }
 
-// ADR-0286: one password for every engine. One of its own kept from before
+// One password for every engine. One of its own kept from before
 // still works, is said under Advanced, and can go.
 void BenchMainWindowTest::RemoteEngines::anEnginesOwnPasswordIsSaidAndCanGo() {
     QSettings{}.setValue(QLatin1String(SettingsDialog::engine_password_key),
@@ -546,7 +546,7 @@ void BenchMainWindowTest::RemoteEngines::aPasswordGivenLaterReachesTheEngine() {
     QVERIFY(engine.waitForFinished(5'000));
 }
 
-// ADR-0286: the library's tabs are the usual ones; this computer's are
+// The library's tabs are the usual ones; this computer's are
 // marked -- a computer icon, a tooltip saying where its files are -- and kept
 // after them. The sidebar calls this computer's folders by their name.
 void BenchMainWindowTest::RemoteEngines::thisComputersTabsAreMarkedWhenTheLibraryIsElsewhere() {
@@ -587,7 +587,7 @@ void BenchMainWindowTest::RemoteEngines::thisComputersTabsAreMarkedWhenTheLibrar
     saveRemoteEngines({});
 }
 
-// ADR-0227: this computer's engine and a remote one, side by side. Local tabs
+// This computer's engine and a remote one, side by side. Local tabs
 // play here and remote tabs there, never both at once; the remote library
 // fills remote tabs from its own index; and nothing mixes the two.
 // Another client -- a picker, a script -- starts the remote engine while the
@@ -1007,7 +1007,7 @@ void BenchMainWindowTest::RemoteEngines::aRemoteTabRatesOnItsEngine() {
     QCOMPARE(*here, (std::vector<unsigned>{0U, 0U}));
 }
 
-// ADR-0286: with the library on another engine, the tagger's Move offers
+// With the library on another engine, the tagger's Move offers
 // its folders for this computer's files: moved there through the mount --
 // here the same path -- and taken into that engine's library.
 void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() {
@@ -1437,7 +1437,7 @@ void BenchMainWindowTest::RemoteEngines::aRemoteTabGetsTagsAndCoversFromItsEngin
 
     mounted_at({}, {});
 
-    // ADR-0286: the search dialog searches the library on the engine holding
+    // The search dialog searches the library on the engine holding
     // it -- here the remote -- as you type, with artists, albums and tracks
     // apart, and what it finds goes to a tab of it.
     testing::holdLibraryOnTheRemote();

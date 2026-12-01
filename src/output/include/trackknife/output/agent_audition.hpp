@@ -19,7 +19,7 @@
 
 namespace trackknife::output {
 
-// How the engine names its files to an agent (ADR-0228).
+// How the engine names its files to an agent.
 struct AgentPaths final {
     // The engine's music root. A path under it goes to an agent with files as
     // relative, to be joined to the agent's own root; any other path goes as
@@ -34,7 +34,7 @@ struct AgentPaths final {
     std::string stream_token;
 };
 
-// ADR-0228: an output agent as the player sees it -- an audition like any
+// An output agent as the player sees it -- an audition like any
 // other. Each command is a request to the agent; its state is what the agent
 // last reported. It outlives its connection: an agent that drops and comes
 // back is the same output, and while it is gone it reports itself paused, so
@@ -60,7 +60,7 @@ class AgentAudition final : public audio::Audition {
     // what it registered: whether it opens files itself or must stream.
     // `reached` is the engine's address as this agent reached it, which is
     // where it can fetch streams too.
-    // ADR-0274: a speaker that comes back after a drop says which process it
+    // A speaker that comes back after a drop says which process it
     // is and what it plays now. The same process, still holding what it was
     // given -- having played on from its buffer, perhaps into what was
     // armed -- is taken at its word: what the engine knew of it is kept and

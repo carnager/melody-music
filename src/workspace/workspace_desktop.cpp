@@ -48,7 +48,7 @@ void Workspace::startLastFm() {
     lastfm_->execute(QStringLiteral("status"));
 }
 
-// ADR-0220: an interim, and named as one. Scrobbling belongs to whoever owns
+// An interim, and named as one. Scrobbling belongs to whoever owns
 // playback, so its eventual home is the engine -- which would also scrobble
 // with no window open. It lives here for now because the engine knows paths
 // and durations while the tags a scrobble needs are in this process's rows.

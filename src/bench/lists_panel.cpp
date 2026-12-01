@@ -59,7 +59,7 @@ ListsPanel::ListsPanel(QWidget* parent) : QTreeWidget(parent) {
 
 void ListsPanel::present(const std::vector<Group>& groups, const std::vector<Other>& others,
                          const QString& current_id, const QWidget* current_other) {
-    // ADR-0298: one engine's lists, and nothing else -- the library's
+    // One engine's lists, and nothing else -- the library's
     // Playlists -- drawn flat, as the library's rows are.
     if (groups.size() == 1U && others.empty()) {
         presentFlat(groups.front(), current_id);

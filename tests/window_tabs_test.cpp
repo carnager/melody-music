@@ -434,7 +434,7 @@ void BenchMainWindowTest::Tabs::trackListFindActionsFollowActiveTab() {
     QVERIFY(properties_action != nullptr);
     QTRY_VERIFY(properties_action->isEnabled());
     properties_action->trigger();
-    // ADR-0221: opening the tagger no longer replaces the active tab, so the
+    // Opening the tagger no longer replaces the active tab, so the
     // list stays current and its find actions stay available.
     QTRY_VERIFY(window.findChild<MetadataPropertiesDialog*>(
                     QStringLiteral("bench-metadata-properties")) != nullptr);
@@ -503,7 +503,7 @@ void BenchMainWindowTest::Tabs::windowListTabsCloseFromTheirButtons() {
     QCOMPARE(requested.front().front().toInt(), before - 1);
 }
 
-// ADR-0259: the window keeps which lists it has open, and a cache of their
+// The window keeps which lists it has open, and a cache of their
 // rows -- not the lists, which are their engine's. A tab whose engine is
 // away opens from its cache, and one whose cache is gone from its engine.
 void BenchMainWindowTest::Tabs::theWindowKeepsItsTabsNotTheLists() {
@@ -708,7 +708,7 @@ void BenchMainWindowTest::Tabs::persistsPinnedDuplicatedAndDirtyTabs() {
     QCOMPARE(view->model()->rowCount(), 1);
 }
 
-// ADR-0286: a tab's rows are its only copy now: kept with the window's data,
+// A tab's rows are its only copy now: kept with the window's data,
 // and a file that cannot be read set aside and said -- never taken for an
 // empty tab.
 void BenchMainWindowTest::Tabs::theTabStoreKeepsWhatItCannotRead() {

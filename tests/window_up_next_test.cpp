@@ -146,7 +146,7 @@ void BenchMainWindowTest::UpNext::upNextMultiSelectionEdits() {
     QCOMPARE(window.up_next_display_ids_, moved);
 }
 
-// ADR-0294: Up Next under the lists, its height kept; the side panels slide
+// Up Next under the lists, its height kept; the side panels slide
 // in, unless that is turned off.
 void BenchMainWindowTest::UpNext::upNextPanelAnimationAndSettings() {
     QSettings{}.setValue(QStringLiteral("appearance/panel-animations"), false);

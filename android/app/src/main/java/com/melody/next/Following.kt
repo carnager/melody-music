@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * ADR-0234: which engine the phone follows -- whose player, queue, outputs
+ * Which engine the phone follows -- whose player, queue, outputs
  * and notification it shows. The main one until something is played on
  * another, or another starts playing while the followed one is idle.
  */
@@ -18,7 +18,7 @@ class Following<E : Any>(
 
     /**
      * About to play on `target`: it is followed from now on, and -- one
-     * engine plays at a time (ADR-0227) -- the one followed before stops.
+     * engine plays at a time -- the one followed before stops.
      */
     fun playOn(target: E) {
         val before = _followed.value

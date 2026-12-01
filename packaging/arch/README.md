@@ -4,10 +4,10 @@ Each directory here is one AUR package, as published:
 
 | Package | What |
 | --- | --- |
-| `melody-git` | the desktop app, Melody (ADR-0287: Trackknife's `trackknife-git` before) |
+| `melody-git` | the desktop app, Melody (Trackknife's `trackknife-git` before) |
 | `melodyd-git` | the engine (`melodyd-git`) and speakers (`melody-agent-git`) |
 | `melody-cli-git` | `melody-cli`, built without the engine |
-| `melody-watch-git` | `melody-watch`, for a NAS that cannot run the engine (ADR-0232) |
+| `melody-watch-git` | `melody-watch`, for a NAS that cannot run the engine |
 
 They are the AUR repositories' files, kept here so the packaging changes
 with the code. Change a package in both places: here, and in its AUR

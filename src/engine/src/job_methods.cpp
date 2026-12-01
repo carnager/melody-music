@@ -65,7 +65,7 @@ apply_metadata_plan(const metadata::MetadataWritePlan& plan, const std::filesyst
         auto refreshed = catalogue.refresh({result.source_raw_path});
         return refreshed ? core::Result<void>{} : std::unexpected(std::move(refreshed.error()));
     };
-    // ADR-0289: the file a write replaced is let go of once it is written,
+    // The file a write replaced is let go of once it is written,
     // unless a tagger keeps it to undo the write while it is open. A CUE
     // sheet's and a sidecar's always are: no tagger writes them.
     const auto let_go = [&journal](const core::StableId& id) {
@@ -236,7 +236,7 @@ void register_catalogue_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
                 }
                 result["outside"] = std::move(outside);
             }
-            // ADR-0352, level 32: which files could not be read, and why.
+            // Level 32: which files could not be read, and why.
             if (!outcome->unreadable.empty()) {
                 auto unreadable = Json::array();
                 for (const auto& failure : outcome->unreadable) {
@@ -314,7 +314,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                                 .message = "the plan has blocking issues; nothing was written",
                                 .context = {{.key = "param", .value = "plan"}}});
             }
-            // ADR-0289: a tagger keeps what the write replaced, to undo it.
+            // A tagger keeps what the write replaced, to undo it.
             const bool keep_undo = params.value("keep_undo", false);
             return [plan = std::move(*plan), database, &catalogue, keep_undo](
                        const core::CancellationToken& token, const JobRegistry::Reporter& report) {
@@ -474,7 +474,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                         report(wire::encode(progress));
                     },
                     token, operations::FilePublicationApplyOptions{.maximum_parallelism = 2U});
-                // ADR-0289: what the moves replaced let go of, unless a
+                // What the moves replaced let go of, unless a
                 // tagger keeps it to undo them.
                 if (applied && !keep_undo) {
                     for (const auto& source : applied->sources) {
@@ -489,7 +489,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                         }
                     }
                 }
-                // ADR-0266: the sources moves retain, where undo copies are kept.
+                // The sources moves retain, where undo copies are kept.
                 if (auto kept =
                         operations::keep_undo_copies_in_place(metadata_journal, file_journal);
                     !kept) {
@@ -502,7 +502,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                 return Json{{"result", wire::encode(*applied)}};
             };
         });
-    // ADR-0263: writes undone, newest first as given, each followed by the
+    // Writes undone, newest first as given, each followed by the
     // library as the write was.
     jobs.on(
         "operations.undo",
@@ -542,7 +542,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                 const operations::FilePublicationDependentStateCommitter moved_back =
                     [&follow](const operations::FilePublicationCommitResult& result)
                     -> core::Result<void> {
-                    // ADR-0320: a CUE sheet moved back rewritten has no tags.
+                    // A CUE sheet moved back rewritten has no tags.
                     if (result.content !=
                             operations::FilePublicationContentKind::prepared_destination_artifact ||
                         !core::is_audio_path(result.target_raw_path)) {

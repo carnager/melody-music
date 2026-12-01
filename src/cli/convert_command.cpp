@@ -68,7 +68,7 @@ void usage() {
            "    melody-cli convert --to ~/Opus --since 1d\n";
 }
 
-// ADR-0339: Melody's naming layouts, as the window keeps them on this
+// Melody's naming layouts, as the window keeps them on this
 // computer -- the one place they are.
 [[nodiscard]] std::vector<NamingLayout> melody_layouts() {
     const auto path = core::presets_database_path();
@@ -186,7 +186,7 @@ int convert_command(protocol::Client& client, const bool json,
     std::string gain{"none"};
     std::optional<std::int64_t> since;
     bool artwork = true;
-    // ADR-0335: a lossy copy's cover at most this on its longer side; 0 as it is.
+    // A lossy copy's cover at most this on its longer side; 0 as it is.
     std::uint32_t cover_size = 1000U;
     bool replaygain = true;
     bool dry_run = false;

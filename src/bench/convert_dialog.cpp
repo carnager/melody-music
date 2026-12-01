@@ -85,7 +85,7 @@ class EncoderPresetEditor final : public QDialog {
         quality_->setRange(-2, 12);
         form->addRow(QStringLiteral("Quality:"), quality_);
 
-        // ADR-0362: what the preset does to the signal, as the window's own
+        // What the preset does to the signal, as the window's own
         // choices -- FLAC 16/44 is FLAC, downsampled to 44.1 kHz, at 16 bits.
         resample_ = new QComboBox(this);
         resample_->setObjectName(QStringLiteral("bench-preset-editor-resample"));

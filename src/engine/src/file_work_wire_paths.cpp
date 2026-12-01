@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0237, stage 5: moves and renames as they cross the protocol -- the
+// Moves and renames as they cross the protocol -- the
 // reviewed path plan, the engine's look at its filesystem for it, the whole
 // preparation (tags, paths, or both) and what publishing it did -- as exactly
 // as the rest of file_work_wire. Every path and path fragment travels as
@@ -498,7 +498,7 @@ Json encode(const operations::FilePublicationApplyResult& result) {
                 {"publication", name_of(source.publication, publication_kinds)},
                 {"state", name_of(source.state, apply_states)},
                 {"commit", source.commit ? encode_publication_commit(*source.commit) : Json()},
-                // ADR-0278: the tags published are in the file, and are not
+                // The tags published are in the file, and are not
                 // sent: `published_metadata` is no longer part of a result.
                 {"metadata_commit",
                  source.metadata_commit ? encode_commit(*source.metadata_commit) : Json()},
@@ -671,7 +671,7 @@ Json encode(const std::span<const operations::UndoOutcome> outcomes) {
         if (outcome.moved_back) {
             entry["moved_back"] = encode(*outcome.moved_back);
         }
-        // ADR-0278: the tags restored are in the file, and are not sent.
+        // The tags restored are in the file, and are not sent.
         list.push_back(std::move(entry));
     }
     return list;

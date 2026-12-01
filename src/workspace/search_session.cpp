@@ -59,7 +59,7 @@ SearchSession::SearchSession(const CatalogueSource& library, EngineKey library_e
       tab_access_(std::move(tab_access)),
       query_mode_(QSettings{}.value(QStringLiteral("search/query-mode"), false).toBool()),
       saved_status_(QStringLiteral("Loading saved searches…")) {
-    // ADR-0286: one library, searched on the engine holding it -- whichever
+    // One library, searched on the engine holding it -- whichever
     // tab Search is opened from -- and what is found opens in a tab of it.
     scopes_.push_back({QStringLiteral("Library"), library_engine_.text()});
     scopes_.push_back({QStringLiteral("Current tab"), QStringLiteral("tab")});
@@ -216,7 +216,7 @@ void SearchSession::loadSavedSearches(std::optional<persistence::SavedSearch> wr
     catalog_watcher_.setFuture(
         QtConcurrent::run([database = catalogues_->database(), write = std::move(write),
                            remove]() -> core::Result<std::vector<persistence::SavedSearch>> {
-            // ADR-0220: ask the core, do not open its database.
+            // Ask the core, do not open its database.
             auto workspace = engine::Workspace::open(database);
             if (!workspace) {
                 return std::unexpected(workspace.error());
@@ -497,7 +497,7 @@ void SearchSession::startSearch() {
                                shared = std::make_shared<query::CompiledTkq>(std::move(*compiled)),
                                token = cancellation_.token()]() {
                 Outcome outcome;
-                // ADR-0220: ask the core, do not open its database.
+                // Ask the core, do not open its database.
                 auto& catalogue = *handle;
                 auto paths = catalogue.filter_paths(*shared, token);
                 if (!paths) {
@@ -549,7 +549,7 @@ void SearchSession::startSearch() {
                                    });
         std::vector<std::array<std::int64_t, 6>> histories;
         if (needs_history) {
-            // ADR-0220: ask the core, do not open its database.
+            // Ask the core, do not open its database.
             auto& catalogue = *handle;
             std::vector<persistence::LibraryHistorySource> sources;
             for (const auto& row : rows) {
@@ -594,7 +594,7 @@ void SearchSession::startSearch() {
                                      .bits = row.technicals->bits,
                                      .channels = row.technicals->channels}}
                                : std::nullopt);
-            // ADR-0179: tab rows carry their loaded content-identity ratings;
+            // Tab rows carry their loaded content-identity ratings;
             // an unrated row keeps the facts' unrated default.
             if (row.rating > 0U) {
                 facts.rating = row.rating;

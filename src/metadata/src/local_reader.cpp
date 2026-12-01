@@ -280,7 +280,7 @@ core::Result<LocalMetadataRead> read_local_metadata(const std::string& raw_path,
     }
     // Read-only. TagLib opens for writing when it may, and a file opened for
     // writing reads as changed when closed -- to inotify, and so to
-    // melody-watch, which would send it back to be read again (ADR-0232).
+    // melody-watch, which would send it back to be read again.
     TagLib::FileStream stream{raw_path.c_str(), true};
     auto read = read_metadata_from_stream(raw_path, stream, cancellation);
     if (!read) {
@@ -441,7 +441,7 @@ core::Result<CapturedMetadataSources> capture_metadata_sources(
     CapturedMetadataSources captured;
     captured.unreadable = std::move(unreadable);
     captured.sources.reserve(sources.size());
-    // ADR-0139: a CUE track's gains go into its sheet, whose revision is
+    // A CUE track's gains go into its sheet, whose revision is
     // observed where the files are, as the tags are read there.
     std::map<std::string, std::optional<core::LocalSourceRevision>> sheets;
     for (auto& source : sources) {

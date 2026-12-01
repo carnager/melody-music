@@ -13,9 +13,9 @@
 
 namespace trackknife::engine {
 
-// ADR-0362: an encoder preset as Melody holds it -- a built-in or one the
+// An encoder preset as Melody holds it -- a built-in or one the
 // person saved, with its rate and depth -- sent along with a convert.apply
-// the engine makes it with, as a naming layout is (ADR-0339). Decoding
+// the engine makes it with, as a naming layout is. Decoding
 // checks what saving it checks; whether the engine's FFmpeg can make it is
 // asked apart.
 [[nodiscard]] protocol::Json encode_encoder_preset(const convert::EncoderPreset& preset);

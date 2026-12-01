@@ -45,7 +45,7 @@ class BenchMainWindowTest::Settings final : public window_test::Fixture {
     void outputsAreNamedAndShownOnTheEngine();
 };
 
-// ADR-0361: Settings › Engines lists the chosen engine's outputs; one named
+// Settings › Engines lists the chosen engine's outputs; one named
 // there, or unticked, is named or hidden by the engine for every client.
 void BenchMainWindowTest::Settings::outputsAreNamedAndShownOnTheEngine() {
     BenchMainWindow window;
@@ -112,7 +112,7 @@ void BenchMainWindowTest::Settings::outputsAreNamedAndShownOnTheEngine() {
     QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && row() != nullptr && picker() != nullptr &&
                                  picker()->currentData().toString().isEmpty(),
                              10'000);
-    // ADR-0361: moved down, and the engine lists it there.
+    // Moved down, and the engine lists it there.
     if (view->topLevelItemCount() > 1) {
         view->setCurrentItem(row());
         QCOMPARE(view->indexOfTopLevelItem(row()), 0);
@@ -173,7 +173,7 @@ void BenchMainWindowTest::Settings::settingsGroupWhatTheyAreAbout() {
     };
     QCOMPARE(page_of("bench-settings-ratings-in-tags"),
              static_cast<int>(SettingsDialog::Page::ratings));
-    // ADR-0286: Engines -- this computer alone, holding the library, its
+    // Engines -- this computer alone, holding the library, its
     // music folders on the same page.
     QCOMPARE(page_of("bench-settings-library-folders"),
              static_cast<int>(SettingsDialog::Page::engine));
@@ -184,7 +184,7 @@ void BenchMainWindowTest::Settings::settingsGroupWhatTheyAreAbout() {
         dialog->findChild<QRadioButton*>(QStringLiteral("bench-settings-library-holder-0"));
     QVERIFY(holder != nullptr && holder->isChecked());
     QVERIFY(holder->text().startsWith(QStringLiteral("This computer")));
-    // ADR-0322: whether this computer's engine watches its library's
+    // Whether this computer's engine watches its library's
     // folders, as the engine itself says -- on, its default.
     auto* watch = dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-library-watch-box"));
     QVERIFY(watch != nullptr);
@@ -229,7 +229,7 @@ void BenchMainWindowTest::Settings::shortcutSettingsValidateSaveAndCancel() {
     QSettings{}.remove(QStringLiteral("shortcuts"));
 }
 
-// ADR-0286: how this computer's engine is shared was kept in Settings and
+// How this computer's engine is shared was kept in Settings and
 // given as flags at every start; it is the engine's melodyd.conf now, handed
 // over the first time the window meets the engine, and not again.
 void BenchMainWindowTest::Settings::sharingSettingsAreHandedToTheEngineOnce() {
@@ -288,7 +288,7 @@ void BenchMainWindowTest::Settings::sharingSettingsAreHandedToTheEngineOnce() {
     settings.remove(QLatin1String(SettingsDialog::engine_music_root_key));
 }
 
-// ADR-0296: Settings › Engines says where the engine's playlists are --
+// Settings › Engines says where the engine's playlists are --
 // Playlists in its music folder -- and a style chosen there is the engine's.
 void BenchMainWindowTest::Settings::settingsSayAndChooseThePlaylistFolder() {
     QTemporaryDir media;
@@ -343,7 +343,7 @@ void BenchMainWindowTest::Settings::settingsSayAndChooseThePlaylistFolder() {
     }
 }
 
-// ADR-0296, ADR-0298: the library's Playlists tab, its engine's playlists --
+// The library's Playlists tab, its engine's playlists --
 // a file someone dropped in the playlist folder too -- one opened as a tab by
 // choosing it.
 void BenchMainWindowTest::Settings::thePlaylistsTabOpensAPlaylistFile() {
@@ -440,7 +440,7 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
     auto* poll = dialog->findChild<QTimer*>(QStringLiteral("lastfm-auth-poll"));
     auto* deadline = dialog->findChild<QTimer*>(QStringLiteral("lastfm-auth-deadline"));
     QVERIFY(key && begin && cancel && poll && deadline);
-    // ADR-0350: Last.fm dynamic playlists use the account an engine is
+    // Last.fm dynamic playlists use the account an engine is
     // given; there is no key of the window's own to share.
     QVERIFY(!dialog->findChild<QCheckBox*>(QStringLiteral("lastfm-reuse-key")));
     QVERIFY(!dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-lastfm-key")));
@@ -509,7 +509,7 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
     QCOMPARE(submenu->actions()[2]->text(), QStringLiteral("Unlove track"));
 }
 
-// ADR-0220: the account signed in here is handed to an engine, which then
+// The account signed in here is handed to an engine, which then
 // scrobbles what it plays itself -- and this window stops crediting it, or
 // every listen would count twice.
 void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
@@ -568,7 +568,7 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
                   QStringLiteral("/lastfm-v1.json"));
 }
 
-// ADR-0237 stage 2: writing ratings into the files is an option in
+// Writing ratings into the files is an option in
 // Settings, off by default, handed to the engines that keep the ratings.
 void BenchMainWindowTest::Settings::ratingsInTagsIsAnEngineOption() {
     BenchMainWindow window;
@@ -628,7 +628,7 @@ void BenchMainWindowTest::Settings::ratingsInTagsIsAnEngineOption() {
     choose_scale(QStringLiteral("off"));
     QTRY_COMPARE_WITH_TIMEOUT(scale(), std::string{"off"}, 5'000);
 
-    // ADR-0245: the backup tag, named in Settings, is the engine's; an
+    // The backup tag, named in Settings, is the engine's; an
     // official name is written but warned about.
     const auto backup = [&client] {
         auto answer = (*client)->call("ratings.tags");
@@ -755,7 +755,7 @@ void BenchMainWindowTest::Settings::playbackSettingsApplyLiveAndCancel() {
     dialog->reject();
 }
 
-// ADR-0235: the UPnP choice is saved and shown as saved when Settings opens
+// The UPnP choice is saved and shown as saved when Settings opens
 // again -- it was saved, and then shown off.
 void BenchMainWindowTest::Settings::upnpSettingRoundTrip() {
 #if MELODY_ENABLE_UPNP

@@ -39,7 +39,7 @@
 namespace trackknife::bench {
 namespace {
 
-// ADR-0330: pairing as Picard does it. At the right the release's tracks,
+// Pairing as Picard does it. At the right the release's tracks,
 // each with the file on it -- coloured by how well it fits -- or an empty
 // slot; at the left the files on no track, gone from there once placed. A
 // file is dropped on a track, or picked up and its track clicked; dropped
@@ -1057,7 +1057,7 @@ class TrackMatchWidget final : public QWidget {
         }
         connect(unmatch_, &QPushButton::clicked, this,
                 [this] { session_->unmatch(board_->selectedRow()); });
-        // ADR-0261: U leaves the file unmatched, from the keyboard.
+        // U leaves the file unmatched, from the keyboard.
         auto* unmatch_key = new QShortcut(QKeySequence{Qt::Key_U}, board_);
         unmatch_key->setContext(Qt::WidgetWithChildrenShortcut);
         connect(unmatch_key, &QShortcut::activated, this, [this] {

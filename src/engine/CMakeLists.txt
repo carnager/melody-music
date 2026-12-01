@@ -19,7 +19,7 @@ target_link_libraries(
 )
 target_compile_features(trackknife_engine PUBLIC cxx_std_23)
 
-# ADR-0322: the library watched where the engine is -- inotify, so Linux.
+# The library watched where the engine is -- inotify, so Linux.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(trackknife_engine PRIVATE src/library_watch.cpp)
     target_link_libraries(trackknife_engine PUBLIC Trackknife::Watch)

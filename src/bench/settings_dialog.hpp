@@ -41,11 +41,11 @@ struct Plugin;
 
 class OutputProfilesManager;
 
-// The application settings screen (ADR-0112, ADR-0185): a paged dialog —
+// The application settings screen: a paged dialog —
 // General (notifications, appearance), Playback (local
 // buffering and ReplayGain preamps), Naming (the reusable
 // output-layout and move-destination profile managers), ReplayGain
-// (set-once scan preferences), and Covers (the ADR-0184 storage policy
+// (set-once scan preferences), and Covers (the storage policy
 // captured at cover review). Simple values persist
 // through QSettings on Save; profile edits persist immediately through the
 // injected store.
@@ -64,13 +64,13 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     enum class Page : std::uint8_t {
         general,
         playback,
-        // ADR-0286: Engines -- the engines, the library's music folders.
+        // Engines -- the engines, the library's music folders.
         engine,
         file_operations,
         ratings,
         covers,
         metadata_services,
-        // ADR-0288: the plugins found, each enabled here.
+        // The plugins found, each enabled here.
         plugins,
         lastfm,
         shortcuts,
@@ -90,7 +90,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
                             std::function<QWidget*(QWidget*)> output_names = {});
     ~SettingsDialog() override;
     void showPage(Page page);
-    // ADR-0237: the Naming page, with the move destinations of the engine
+    // The Naming page, with the move destinations of the engine
     // `key` names.
     void showDestinationsOf(const QString& key);
     // The Naming page, on its naming layouts.
@@ -100,13 +100,13 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
 
   private:
     void sync();
-    // ADR-0300: a plugin's settings, in a dialog of its own; what it sets
+    // A plugin's settings, in a dialog of its own; what it sets
     // goes into the draft on OK.
     void editPluginSettings(const Plugin& plugin);
     void refreshEngines();
     void refreshEngineRows();
     void refreshFound();
-    // ADR-0286: Advanced for the engine chosen in the list; the music
+    // Advanced for the engine chosen in the list; the music
     // folders of the one holding the library; what is known of an engine
     // ("connected"), by "local" or its address.
     void showChosenEngine();
@@ -148,12 +148,12 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     QGroupBox* folders_box_{nullptr};
     QStackedWidget* library_folders_{nullptr};
     QLabel* folders_missing_{nullptr};
-    // ADR-0296: the library engine's playlist folder, a page per engine.
+    // The library engine's playlist folder, a page per engine.
     QGroupBox* playlists_box_{nullptr};
     QStackedWidget* playlist_folders_{nullptr};
-    // ADR-0322: whether the engine chosen watches its library's folders.
+    // Whether the engine chosen watches its library's folders.
     QStackedWidget* library_watch_{nullptr};
-    // ADR-0361: the chosen engine's outputs, named and shown or not.
+    // The chosen engine's outputs, named and shown or not.
     QGroupBox* outputs_box_{nullptr};
     QStackedWidget* output_names_{nullptr};
     QGroupBox* remote_box_{nullptr};

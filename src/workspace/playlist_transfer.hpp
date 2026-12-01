@@ -11,8 +11,8 @@
 #include <QTimer>
 
 namespace trackknife::bench {
-// Importing an M3U8 playlist into a new list, and exporting a list as one
-// (ADR-0100). One bounded worker; imports publish a complete detached list,
+// Importing an M3U8 playlist into a new list, and exporting a list as one.
+// One bounded worker; imports publish a complete detached list,
 // exports capture the selected local model in short slices before
 // serializing or touching disk. The window's transfer bar draws it.
 class PlaylistTransfer final : public QObject {
@@ -20,7 +20,7 @@ class PlaylistTransfer final : public QObject {
   public:
     explicit PlaylistTransfer(QObject* parent = nullptr);
     ~PlaylistTransfer() override;
-    // ADR-0358: read by `work`, this computer's engine, where the file is.
+    // Read by `work`, this computer's engine, where the file is.
     void importFile(std::string raw_path, std::shared_ptr<engine::RemoteFileWork> work);
     void exportFile(std::string raw_path, LocalListModel* model);
     void cancel();

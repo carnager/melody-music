@@ -134,7 +134,7 @@ std::vector<ConvertJob::Choice> ConvertJob::resampleChoices() {
     for (const auto rate : {44'100, 48'000, 88'200, 96'000, 176'400, 192'000}) {
         choices.push_back({QStringLiteral("%1 kHz").arg(rate / 1000.0), rate});
     }
-    // Downsample-only caps (ADR-0134) are stored as negated rates.
+    // Downsample-only caps are stored as negated rates.
     for (const auto cap : {44'100, 48'000}) {
         choices.push_back(
             {QStringLiteral("Downsample to %1 kHz if higher").arg(cap / 1000.0), -cap});
@@ -287,7 +287,7 @@ void ConvertJob::presetChosen() {
     if (canDeletePreset()) {
         applyJobSettings(preset_id_);
     }
-    // ADR-0362: a preset setting a rate or a depth sets them here; one
+    // A preset setting a rate or a depth sets them here; one
     // setting neither leaves the choices as they were.
     if (const auto preset = selectedPreset()) {
         const auto keep = [](const std::vector<Choice>& choices, const int value,
@@ -330,7 +330,7 @@ ConvertJob::PresetDraft ConvertJob::presetDraft() const {
     } else if (base.bit_rate) {
         draft.bitrate_kbps = static_cast<int>(*base.bit_rate / 1'000);
     }
-    // What the window is set to, which a chosen preset set (ADR-0362).
+    // What the window is set to, which a chosen preset set.
     draft.resample = resample_.toInt();
     draft.bit_depth = bit_depth_.toInt();
     return draft;
@@ -733,7 +733,7 @@ void ConvertJob::refreshPreview() {
     operations::ConvertedPublicationPolicy converted{.target_extension = preset->file_extension,
                                                      .mirror_source_root_raw_path = {}};
     if (mirror_) {
-        // ADR-0154: mirror recreates each source's complete folder path
+        // Mirror recreates each source's complete folder path
         // beneath the destination -- no root inference, no extra knob.
         preview_.push_back(QStringLiteral("Recreating full source paths beneath the destination"));
         converted.mirror_source_root_raw_path = "/";
@@ -843,7 +843,7 @@ void ConvertJob::run() {
                            : gain_ == 2 ? convert::ConversionGainMode::album
                                         : convert::ConversionGainMode::none;
     const auto carry_artwork = embed_artwork_;
-    // ADR-0335: lossy output's cover within the embedded-cover limit.
+    // Lossy output's cover within the embedded-cover limit.
     const auto lossy_artwork_edge = SettingsKeys::artworkPolicy().max_embedded_edge;
     watcher_.setFuture(QtConcurrent::run([scan_items = std::move(scan_items),
                                           fetches = std::move(fetches), preset = *preset,
@@ -851,7 +851,7 @@ void ConvertJob::run() {
                                           target_bit_depth, keep_source_depth, channel_policy,
                                           gain_mode, carry_artwork, lossy_artwork_edge,
                                           completed = completed_, cancellation]() mutable {
-        // ADR-0237 stage 6: files of an engine elsewhere, fetched first
+        // Files of an engine elsewhere, fetched first
         // into a folder of their own and converted from there.
         std::vector<convert::ConvertedItemScan> fetch_failures;
         std::optional<std::filesystem::path> fetched_folder;
@@ -894,7 +894,7 @@ void ConvertJob::run() {
             }
             scan_items = std::move(reachable);
         }
-        // ADR-0340: converted here, by Melody, the folders made first so
+        // Converted here, by Melody, the folders made first so
         // parallel workers never race to make them.
         for (const auto& item : scan_items) {
             std::error_code made;

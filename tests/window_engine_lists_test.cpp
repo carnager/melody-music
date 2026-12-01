@@ -40,7 +40,7 @@ class BenchMainWindowTest::EngineLists final : public window_test::Fixture {
     void aSaveWritesOnlyListsThatChanged();
 };
 
-// ADR-0269: Up Next is the engine's. What another client -- melody-cli, a
+// Up Next is the engine's. What another client -- melody-cli, a
 // rofi script, the phone -- asks for shows in the window's Up Next, and
 // what it clears goes from it.
 void BenchMainWindowTest::EngineLists::upNextFromAnotherClientShows() {
@@ -89,7 +89,7 @@ void BenchMainWindowTest::EngineLists::upNextFromAnotherClientShows() {
     QVERIFY(asked->value("entries", protocol::Json::array()).empty());
 }
 
-// ADR-0286: a tab is the window's; only a saved playlist is on its engine,
+// A tab is the window's; only a saved playlist is on its engine,
 // for the phone and the CLI to see. A tab that is none never reaches it; one
 // saved is written with the tab's own id, and not while it has unsaved edits.
 void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
@@ -199,7 +199,7 @@ void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
     (*engine)->close();
 }
 
-// ADR-0256: a list is sent whole once, in batches the engine takes, and
+// A list is sent whole once, in batches the engine takes, and
 // then as edits; a reconnect sends nothing; playing names the list.
 void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     BenchMainWindow window;
@@ -238,7 +238,7 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
 
     // 8,000 tracks, over two megabytes of list: more than the engine takes
     // in one line, so it arrives in batches. A saved playlist: what is on an
-    // engine (ADR-0286).
+    // engine.
     auto* tab = window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
                                                             .kind = persistence::ListKind::saved,
                                                             .name = "Long",
@@ -310,7 +310,7 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     QCOMPARE(tab->model->rowCount(), 7'999);
     QCOMPARE(entries(id).size(), std::size_t{8'000});
 
-    // ADR-0286: a tab that is no saved playlist plays as long as it is: its
+    // A tab that is no saved playlist plays as long as it is: its
     // queue sent in parts, each within a line, and never a list.
     auto* scratch =
         window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
@@ -345,7 +345,7 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     (*engine)->close();
 }
 
-// ADR-0233: what another client does to a list open here reaches the tab: a
+// What another client does to a list open here reaches the tab: a
 // change is shown, a deletion closes it. A saved list someone else saved
 // since this window read it is not overwritten on Save: the choice is asked.
 void BenchMainWindowTest::EngineLists::anotherClientsListChangesReachTheWindow() {
@@ -361,7 +361,7 @@ void BenchMainWindowTest::EngineLists::anotherClientsListChangesReachTheWindow()
         return got ? got->value("revision", std::uint64_t{0}) : std::uint64_t{0};
     };
 
-    // A saved playlist: what other clients see (ADR-0286).
+    // A saved playlist: what other clients see.
     auto* tab = window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
                                                             .kind = persistence::ListKind::saved,
                                                             .name = "Shared",
@@ -501,7 +501,7 @@ void BenchMainWindowTest::EngineLists::aListChangedWhileClosedIsTakenUpOnOpening
     (*other)->close();
 }
 
-// ADR-0233: a list this window does not have open -- saved from another
+// A list this window does not have open -- saved from another
 // window, the CLI, the phone -- is found under its engine and opened as a
 // tab, without being written back just for having been opened.
 void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
@@ -549,7 +549,7 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     (*other)->close();
 }
 
-// ADR-0259: a list opened from its engine shows what the engine's library
+// A list opened from its engine shows what the engine's library
 // knows of each file -- every tag and the revision -- not only the few names
 // the list was saved with, described after it opens.
 void BenchMainWindowTest::EngineLists::aListFromTheEngineCarriesItsLibraryTags() {
@@ -620,7 +620,7 @@ void BenchMainWindowTest::EngineLists::aListFromTheEngineCarriesItsLibraryTags()
     (*other)->close();
 }
 
-// ADR-0233: a file moved from this window is followed in every list of its
+// A file moved from this window is followed in every list of its
 // engine -- one open in no window included -- and an engine that is away at
 // the time is told when it is back.
 void BenchMainWindowTest::EngineLists::aMoveIsFollowedInListsNotOpenHere() {
@@ -753,7 +753,7 @@ void BenchMainWindowTest::EngineLists::libraryAndFoldersAddToAChosenList() {
              QFile::encodeName(music + QStringLiteral("/album/one.wav")).toStdString());
 }
 
-// ADR-0296: the library's Playlists tab -- its engine's saved lists, open
+// The library's Playlists tab -- its engine's saved lists, open
 // here or not, not a tab never saved -- and a drop of files from a file
 // manager on one not open yet adds to it.
 void BenchMainWindowTest::EngineLists::theListsPanelShowsEveryListAndTakesDrops() {
@@ -839,7 +839,7 @@ void BenchMainWindowTest::EngineLists::theListsPanelShowsEveryListAndTakesDrops(
     QVERIFY(window.findChild<QAction*>(QStringLiteral("action-lists-panel")) == nullptr);
 }
 
-// ADR-0286: a tab that is no saved playlist is the window's alone: never on
+// A tab that is no saved playlist is the window's alone: never on
 // its engine -- not after a reconnect, not on closing -- and nothing is left
 // to remove there.
 void BenchMainWindowTest::EngineLists::aScratchTabNeverReachesItsEngine() {
@@ -940,7 +940,7 @@ void BenchMainWindowTest::EngineLists::aListDeletedElsewhereWhileBeingWrittenSta
     (*engine)->close();
 }
 
-// ADR-0286: what changes in the playing tab reaches the engine's queue as the
+// What changes in the playing tab reaches the engine's queue as the
 // edits it is -- so an entry the engine let go of meanwhile (consumed, say)
 // is not brought back by sending the tab whole.
 void BenchMainWindowTest::EngineLists::aPlayingTabsEditsReachTheQueueAsEdits() {

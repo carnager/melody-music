@@ -375,7 +375,7 @@ void LocalLibraryTest::scanWithinWalksOnlyThosePaths() {
     QCOMPARE(paths, (std::vector<std::string>{kept, added}));
 }
 
-// ADR-0308: a hidden file beside a track -- a sync tool's fragment, macOS's
+// A hidden file beside a track -- a sync tool's fragment, macOS's
 // "._" file -- and anything in a hidden folder below the root is not
 // indexed, by a scan or when named to refresh; a root in a hidden folder
 // itself still is.
@@ -409,7 +409,7 @@ void LocalLibraryTest::hiddenFilesAndFoldersAreNotTheLibrarys() {
     QVERIFY(!core::hidden_below_root("/m/root/a.b/c.mp3", "/m/root"));
 }
 
-// ADR-0232: melody-watch sees a folder moved or deleted as a whole only as
+// melody-watch sees a folder moved or deleted as a whole only as
 // the folder -- its files are not reported one by one -- so the folder's
 // path, gone, drops what was under it. And it compares what is indexed with
 // what the NAS holds through inventory(), a page at a time.
@@ -489,7 +489,7 @@ void LocalLibraryTest::deletedSubfoldersArePrunedEvenByIncompleteScans() {
     QVERIFY(library->scan(cancel.token(), stopped)->cancelled);
     QCOMPARE(library->query(tracks())->entries.size(), 2U);
     // A failed probe makes the traversal incomplete: what is confirmed gone
-    // goes all the same (ADR-0313), what is there stays.
+    // goes all the same, what is there stays.
     {
         std::ofstream corrupt{root / "broken.flac"};
         corrupt << "not audio";
@@ -497,7 +497,7 @@ void LocalLibraryTest::deletedSubfoldersArePrunedEvenByIncompleteScans() {
     persistence::LibraryScanProgress partial;
     const auto incomplete = library->scan({}, partial);
     QVERIFY(incomplete && incomplete->incomplete);
-    // ADR-0352: which file, and why.
+    // Which file, and why.
     QCOMPARE(partial.failed.load(), 1U);
     QCOMPARE(incomplete->unreadable.size(), 1U);
     QCOMPARE(incomplete->unreadable.front().raw_path, (root / "broken.flac").native());
@@ -533,7 +533,7 @@ void LocalLibraryTest::deletedSubfoldersArePrunedEvenByIncompleteScans() {
     QVERIFY(std::filesystem::is_directory(root));
 }
 
-// ADR-0321: a mount table for a test -- "/" on a local disk and, unless
+// A mount table for a test -- "/" on a local disk and, unless
 // `share` is empty, the library folder on a share of its own.
 struct MountTable {
     std::filesystem::path table;
@@ -553,7 +553,7 @@ struct MountTable {
     }
 };
 
-// ADR-0321: a share not mounted leaves its empty mountpoint; its files are
+// A share not mounted leaves its empty mountpoint; its files are
 // kept, unavailable, and come back with it. Mounted again, a file deleted
 // meanwhile goes; and once the folder is no mount at all, but its files are
 // there, a file missing from it goes too.
@@ -605,7 +605,7 @@ void LocalLibraryTest::aShareNotMountedKeepsItsFiles() {
     QCOMPARE(library->paths(tracks())->front(), kept);
 }
 
-// ADR-0313: a share mounted again is often given another device number; its
+// A share mounted again is often given another device number; its
 // files are seen on that one, and one deleted meanwhile is confirmed gone on
 // it -- where nothing of the old device is seen, nothing is.
 void LocalLibraryTest::missingFilesOnARemountedShareArePruned() {
@@ -643,7 +643,7 @@ void LocalLibraryTest::missingFilesOnARemountedShareArePruned() {
 
 // A share mounted again is often given another device number, and on sshfs,
 // or SMB without server inode numbers, its files new inodes; otherwise as
-// they were, they are not read again for it (ADR-0321) -- the rows take
+// they were, they are not read again for it -- the rows take
 // what is observed now and the refresh stays as fast as any other.
 void LocalLibraryTest::aRemountedShareIsNotReadAgain() {
     QTemporaryDir temporary;
@@ -690,7 +690,7 @@ void LocalLibraryTest::aRemountedShareIsNotReadAgain() {
     QCOMPARE(library->query(tracks("First"))->entries.size(), 1U);
 }
 
-// ADR-0322: a watcher's report of a file indexed as it is now -- one read
+// A watcher's report of a file indexed as it is now -- one read
 // and closed unwritten -- reads nothing; one changed since is read.
 void LocalLibraryTest::aWatchersRefreshReadsOnlyWhatChanged() {
     QTemporaryDir temporary;
@@ -815,7 +815,7 @@ void LocalLibraryTest::movesTakeTheLibraryRowAlong() {
     QVERIFY(library->query(tracks())->entries.empty());
 }
 
-// ADR-0150: the scan retains every bounded tag value in the field table
+// The scan retains every bounded tag value in the field table
 // (original bytes beside the normalized form) and the probed technical
 // properties as typed columns; the reindex-once revision prefix backfills
 // rows written before migration 30 on the next Refresh.
@@ -938,7 +938,7 @@ void LocalLibraryTest::scanRetainsFieldRowsAndTechnicals() {
     sqlite3_close(db);
 }
 
-// ADR-0151: preparation runs on a bounded worker pool while the walk
+// Preparation runs on a bounded worker pool while the walk
 // and every commit stay serial; ordering-free counters, incremental
 // rescans, and deletion handling hold across the pipeline.
 void LocalLibraryTest::parallelScanIndexesManyFiles() {
@@ -983,7 +983,7 @@ void LocalLibraryTest::parallelScanIndexesManyFiles() {
 }
 
 void LocalLibraryTest::ratingsFollowContentIdentity() {
-    // ADR-0179: the identity hashes must stay byte-compatible with the Melody
+    // The identity hashes must stay byte-compatible with the Melody
     // server (sha256 over NUL-joined normalized fields, lowercase hex).
     QCOMPARE(persistence::track_rating_hash("Slayer", "Divine Intervention", "Killing Fields", 1),
              std::string{"14bc899daabc68458c8d37c3ea54321e9acff3e66fddde3de11f5fd5118a3572"});
@@ -1037,7 +1037,7 @@ void LocalLibraryTest::ratingsFollowContentIdentity() {
     QCOMPARE(*library->ratings({track_hash, album_hash, std::string(64U, '0')}),
              (std::vector<unsigned>{8U, 6U, 0U}));
 
-    // ADR-0179: ratings are query targets. The pseudo-fields push into SQL,
+    // Ratings are query targets. The pseudo-fields push into SQL,
     // evaluate in expression predicates, and shadow same-named tags.
     const auto filtered_paths = [&](const char* source) {
         const auto compiled = query::compile_tkq(source);
@@ -1098,7 +1098,7 @@ void LocalLibraryTest::scansOnlyOnRefresh() {
     auto library = persistence::LocalLibrary::open(database);
     QVERIFY(library && library->add_root(root.native()));
 
-    // ADR-0226: the catalogue is an engine's, here one on this database.
+    // The catalogue is an engine's, here one on this database.
     testing::TestEngine catalogues_engine;
     QVERIFY2(catalogues_engine.start(std::filesystem::path{database}.parent_path()),
              catalogues_engine.log().constData());
@@ -1130,7 +1130,7 @@ void LocalLibraryTest::scansOnlyOnRefresh() {
     if (cancel) {
         panel.refreshLibrary();
         button->click();
-        // The scan runs in the engine (ADR-0226), and a cancel is a message
+        // The scan runs in the engine, and a cancel is a message
         // that has to reach it: released at the same instant, the held
         // database would let the scan finish first.
         QTest::qWait(400);
@@ -1159,10 +1159,10 @@ void LocalLibraryTest::scansOnlyOnRefresh() {
     panel.stop();
 }
 
-// ADR-0150: the query toggle switches the search field into tkq —
+// The query toggle switches the search field into tkq —
 // structured results in the tree, inline diagnostics for malformed
 // queries (never a silent word search), and Enter committing the
-// filtered result set through the ADR-0140 snapshot-tab path.
+// filtered result set through the snapshot-tab path.
 void LocalLibraryTest::locateLoadsAdditionalTreePages() {
     QTemporaryDir temporary;
     const std::filesystem::path base{temporary.path().toStdString()};
@@ -1187,7 +1187,7 @@ void LocalLibraryTest::locateLoadsAdditionalTreePages() {
     )SQL";
     QCOMPARE(sqlite3_exec(db, insert, nullptr, nullptr, nullptr), SQLITE_OK);
     sqlite3_close(db);
-    // ADR-0226: the catalogue is an engine's, here one on this database.
+    // The catalogue is an engine's, here one on this database.
     testing::TestEngine catalogues_engine;
     QVERIFY2(catalogues_engine.start(std::filesystem::path{database}.parent_path()),
              catalogues_engine.log().constData());
@@ -1234,7 +1234,7 @@ void LocalLibraryTest::cachedSearchTabsLoadCovers() {
     QCoreApplication::setOrganizationName(QStringLiteral("TrackknifeLibraryTests"));
     QCoreApplication::setApplicationName(QStringLiteral("CachedSearchCovers"));
     QSettings{}.clear();
-    // ADR-0226: the window's library is an engine's, on the window's data.
+    // The window's library is an engine's, on the window's data.
     testing::TestEngine engine;
     QVERIFY2(engine.start(), engine.log().constData());
     const auto root = std::filesystem::path{temporary.path().toStdString()} / "music";
@@ -1276,7 +1276,7 @@ void LocalLibraryTest::cachedSearchTabsLoadCovers() {
         auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
         QVERIFY(view);
         auto* model = qobject_cast<LocalListModel*>(view->model());
-        // Open at once, filled as the results come (ADR-0140).
+        // Open at once, filled as the results come.
         QTRY_VERIFY(model && model->rowCount() == 2);
         QVERIFY(model->rows()[0].probed && model->rows()[0].technicals);
         QVERIFY(model->rows()[0].source_revision);
@@ -1326,7 +1326,7 @@ void LocalLibraryTest::dynamicRulesFollowIndexedTagsAndKeepRawPaths() {
     QVERIFY(library && library->add_root(root.native()));
     persistence::LibraryScanProgress progress;
     QVERIFY(library->scan({}, progress));
-    // ADR-0350: as the engine picks, here in this process on this database.
+    // As the engine picks, here in this process on this database.
     DynamicPlaylistDialog dialog{
         {},
         {},
@@ -1352,7 +1352,7 @@ void LocalLibraryTest::dynamicRulesFollowIndexedTagsAndKeepRawPaths() {
                 .tracks = std::move(*rows), .matched = picked->matched, .unmatched = 0U});
         }};
     dialog.setAttribute(Qt::WA_DeleteOnClose, false);
-    // ADR-0226: the catalogue is an engine's, here one on this database.
+    // The catalogue is an engine's, here one on this database.
     testing::TestEngine catalogues_engine;
     QVERIFY2(catalogues_engine.start(std::filesystem::path{database}.parent_path()),
              catalogues_engine.log().constData());
@@ -1424,7 +1424,7 @@ void LocalLibraryTest::databaseSearchOpensCachedRowsWithoutFiles() {
     const auto cancelled = library->cached_tracks({alpha}, cancellation.token());
     QVERIFY(!cancelled && cancelled.error().code == core::ErrorCode::cancelled);
 
-    // ADR-0226: the catalogue is an engine's, here one on this database.
+    // The catalogue is an engine's, here one on this database.
     testing::TestEngine search_catalogues_engine;
     QVERIFY2(search_catalogues_engine.start(std::filesystem::path{database}.parent_path()),
              search_catalogues_engine.log().constData());
@@ -1494,7 +1494,7 @@ void LocalLibraryTest::queryModeFiltersAndCommitsResults() {
     QVERIFY(library->scan({}, progress).has_value());
     QCOMPARE(progress.indexed.load(), 2U);
 
-    // ADR-0226: the catalogue is an engine's, here one on this database.
+    // The catalogue is an engine's, here one on this database.
     testing::TestEngine catalogues_engine;
     QVERIFY2(catalogues_engine.start(std::filesystem::path{database}.parent_path()),
              catalogues_engine.log().constData());
@@ -1553,7 +1553,7 @@ void LocalLibraryTest::localViewBrowsesSearchesAndOpensFiles() {
     QCoreApplication::setOrganizationName(QStringLiteral("TrackknifeLibraryTests"));
     QCoreApplication::setApplicationName(QStringLiteral("LocalLibrary"));
     QSettings{}.clear();
-    // ADR-0226: the window's library is an engine's, on the window's data.
+    // The window's library is an engine's, on the window's data.
     testing::TestEngine engine;
     QVERIFY2(engine.start(), engine.log().constData());
     const auto root = std::filesystem::path{temporary.path().toStdString()} / "music";
@@ -1685,7 +1685,7 @@ void LocalLibraryTest::localViewBrowsesSearchesAndOpensFiles() {
         auto* new_view = qobject_cast<QTableView*>(tabs->currentWidget());
         QVERIFY(new_view && new_view != local_view);
         QTRY_COMPARE(new_view->model()->rowCount(), 2);
-        // ADR-0140: Enter in the search field keeps the full result set as
+        // Enter in the search field keeps the full result set as
         // a new list tab named after the query.
         std::filesystem::rename(root, root.parent_path() / "offline");
         search->setFocus();
@@ -1757,7 +1757,7 @@ void LocalLibraryTest::dragResolvesUnloadedPagesAndRawPaths() {
     QVERIFY(library && library->add_root(root.native()));
     persistence::LibraryScanProgress progress;
     QVERIFY(library->scan({}, progress));
-    // ADR-0226: the catalogue is an engine's, here one on this database.
+    // The catalogue is an engine's, here one on this database.
     testing::TestEngine catalogues_engine;
     QVERIFY2(catalogues_engine.start(std::filesystem::path{base / "lists.sqlite"}.parent_path()),
              catalogues_engine.log().constData());
@@ -1889,7 +1889,7 @@ void LocalLibraryTest::albumCoversLoadAndRefresh() {
     const auto representative = library->artwork_source(album_key);
     QVERIFY(representative && representative->has_value());
     QCOMPARE(**representative, source);
-    // ADR-0226: the catalogue is an engine's, here one on this database.
+    // The catalogue is an engine's, here one on this database.
     testing::TestEngine catalogues_engine;
     QVERIFY2(catalogues_engine.start(std::filesystem::path{base / "lists.sqlite"}.parent_path()),
              catalogues_engine.log().constData());

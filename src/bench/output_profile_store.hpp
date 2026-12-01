@@ -15,8 +15,8 @@
 namespace trackknife::bench {
 
 // The asynchronous persistence seam shared by the tag editor (profile
-// selection) and the Settings screen (profile management). ADR-0185.
-// ADR-0237: the move destinations of one engine -- folders on its machine --
+// selection) and the Settings screen (profile management).
+// The move destinations of one engine -- folders on its machine --
 // and how a folder there is chosen.
 struct DestinationPlace {
     using LoadCompletion =

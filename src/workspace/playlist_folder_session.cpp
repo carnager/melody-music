@@ -40,7 +40,7 @@ void PlaylistFolderSession::load() {
         postBack(self, [self, answer = std::move(answer)]() mutable {
             self->busy_ = false;
             if (!answer && answer.error().code == core::ErrorCode::unsupported) {
-                // ADR-0260: older than level 19, its playlists are its own.
+                // Older than level 19, its playlists are its own.
                 self->status_ = tr("This engine is too old to keep its playlists as files: they "
                                    "are its own until it is updated.");
             } else if (!answer) {

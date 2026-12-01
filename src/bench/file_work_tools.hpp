@@ -21,7 +21,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0237: what the file tools read, measure and probe with -- this
+// What the file tools read, measure and probe with -- this
 // process, or the engine that holds the files. The tools keep their own code
 // and their own screens; only these change. Empty members mean this process.
 using LoudnessScanner = std::function<core::Result<loudness::LoudnessScanResult>(

@@ -4,7 +4,7 @@
     "name": "trackknife",
     "version": 1
   },
-  "note": "ADR-0222. Each case is one framed line and the message it must parse to. Both the C++ and Go implementations run this file; that is what stops them drifting.",
+  "note": "Each case is one framed line and the message it must parse to. Both the C++ and Go implementations run this file; that is what stops them drifting.",
   "cases": [
     {
       "id": "request.minimal",
@@ -119,7 +119,7 @@
           "indexed": 118
         }
       },
-      "rationale": "Job progress is an event stream, so a running job occupies no request slot -- the answer to ADR-0219's cover scan starving the control path."
+      "rationale": "Job progress is an event stream, so a running job occupies no request slot -- so no cover scan starves the control path."
     },
     {
       "id": "reject.embedded-newline",

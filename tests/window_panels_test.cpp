@@ -21,7 +21,7 @@ class BenchMainWindowTest::Panels final : public window_test::Fixture {
     void lyricsPanelLooksAreChosenAndAdjusted();
 };
 
-// ADR-0227: a remote tab's files are on the remote's machine and need not be
+// A remote tab's files are on the remote's machine and need not be
 // reachable from this one, so its tags and covers come from that engine --
 // however its rows got there.
 void BenchMainWindowTest::Panels::narrowWindowKeepsListAndUpNextCompact() {
@@ -50,7 +50,7 @@ void BenchMainWindowTest::Panels::narrowWindowKeepsListAndUpNextCompact() {
     QTest::qWait(600);
 
     // Up Next: a stack of two-line rows, no table headers, under the list
-    // and low enough to leave it its room (ADR-0294).
+    // and low enough to leave it its room.
     QVERIFY(dynamic_cast<UpNextDelegate*>(window.up_next_view_->itemDelegate()) != nullptr);
     QVERIFY(window.up_next_view_->horizontalHeader()->isHidden());
     QVERIFY(window.up_next_view_->verticalHeader()->isHidden());
@@ -107,7 +107,7 @@ void BenchMainWindowTest::Panels::sourcePanelOpensOnALibrary() {
     testing::holdLibraryHere();
 }
 
-// ADR-0292: side panels open together share their room as tabs, and one
+// Side panels open together share their room as tabs, and one
 // closed leaves the others as they were.
 namespace {
 
@@ -122,8 +122,8 @@ void sidePanelPlugin(const QString& folder) {
 
 } // namespace
 
-// ADR-0292: side panels open together share their room as tabs, and one
-// closed leaves the others as they were; ADR-0294: Panels hides them all and
+// Side panels open together share their room as tabs, and one
+// closed leaves the others as they were; Panels hides them all and
 // brings the same back.
 void BenchMainWindowTest::Panels::sidePanelsShareTheirRoomAsTabs() {
     const auto folder = pluginFolders().value(0) + QStringLiteral("/side");
@@ -185,9 +185,9 @@ void BenchMainWindowTest::Panels::sidePanelsShareTheirRoomAsTabs() {
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0292: panels open before stay tabs when the window opens again, and
+// Panels open before stay tabs when the window opens again, and
 // a plugin's made again when Settings are saved joins them; Up Next, under
-// the lists, is none of them (ADR-0294).
+// the lists, is none of them.
 void BenchMainWindowTest::Panels::sidePanelsOpenBeforeAreTabsAgain() {
     const auto folder = pluginFolders().value(0) + QStringLiteral("/side");
     sidePanelPlugin(folder);
@@ -225,7 +225,7 @@ void BenchMainWindowTest::Panels::sidePanelsOpenBeforeAreTabsAgain() {
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0292: one layout -- the sources left, the lists right -- nothing to
+// One layout -- the sources left, the lists right -- nothing to
 // edit or rearrange, and the divider kept where it was left.
 void BenchMainWindowTest::Panels::theSourcesKeepTheirWidth() {
     QSettings{}.remove(QStringLiteral("workspace/sources-width"));
@@ -276,7 +276,7 @@ void BenchMainWindowTest::Panels::theSourcesKeepTheirWidth() {
     QSettings{}.remove(QStringLiteral("workspace/sources-width"));
 }
 
-// ADR-0353: the panel draws in a look chosen from its heading, each look
+// The panel draws in a look chosen from its heading, each look
 // with a font, size and colours of its own, previewed as they change.
 void BenchMainWindowTest::Panels::lyricsPanelLooksAreChosenAndAdjusted() {
     QSettings{}.remove(QStringLiteral("lyrics/look"));
@@ -379,7 +379,7 @@ void BenchMainWindowTest::Panels::lyricsPanelLooksAreChosenAndAdjusted() {
     QSettings{}.remove(QStringLiteral("lyrics/looks"));
 }
 
-// ADR-0276: the line being sung is highlighted, carried on between the
+// The line being sung is highlighted, carried on between the
 // engine's reports while it plays, and a click on a line seeks there.
 void BenchMainWindowTest::Panels::lyricsPanelFollowsThePosition() {
     LyricsPanel panel;
@@ -488,7 +488,7 @@ void BenchMainWindowTest::Panels::lyricsPanelFollowsThePosition() {
     QVERIFY(source->text().isEmpty());
 
     // In the window: a dock, shown with the other side panels -- Panels,
-    // Ctrl+Shift+L, shows and hides them together (ADR-0299).
+    // Ctrl+Shift+L, shows and hides them together.
     QSettings{}.remove(QStringLiteral("panels/shown"));
     QSettings{}.setValue(QStringLiteral("lyrics/visible"), false);
     BenchMainWindow window;

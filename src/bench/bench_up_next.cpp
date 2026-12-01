@@ -35,7 +35,7 @@ namespace trackknife::bench {
 
 void BenchMainWindow::buildUpNext() {
     const auto visible = QSettings{}.value(QStringLiteral("up-next/visible"), false).toBool();
-    // ADR-0294: under the lists, the queue it plays from: not a side panel.
+    // Under the lists, the queue it plays from: not a side panel.
     auto* content = new QWidget(this);
     up_next_section_ = content;
     content->setObjectName(QStringLiteral("bench-up-next"));

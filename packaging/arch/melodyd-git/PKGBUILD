@@ -1,7 +1,7 @@
 # Maintainer: Rasmus Steinke <rasi@xssn.at>
 #
 # Melody's engine, which owns the library and playback, and the speakers that
-# find it on the network. The desktop app is melody-git (ADR-0287), the
+# find it on the network. The desktop app is melody-git, the
 # command line melody-cli-git, each a package of its own so a server builds
 # without the window.
 pkgbase=melodyd-git
@@ -27,7 +27,7 @@ build() {
   cd melody-music
   # No window here: that is melody-git. Warnings-as-errors stays off
   # so packaging never fails on warnings a future compiler invents. UPnP
-  # speakers as outputs (ADR-0235) asked for, not found by chance: without
+  # speakers as outputs asked for, not found by chance: without
   # libupnp the build fails rather than leaving them out.
   cmake --preset release -DCMAKE_INSTALL_PREFIX=/usr \
     -DMELODY_BUILD_UI=OFF -DBUILD_TESTING=OFF -DMELODY_BUILD_BENCHMARKS=OFF \

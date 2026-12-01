@@ -18,7 +18,7 @@
 
 namespace trackknife::bench {
 void BenchMainWindow::showDynamicPlaylists() {
-    // ADR-0286: as Search, the library, on the engine holding it.
+    // As Search, the library, on the engine holding it.
     const auto from = workspace_.libraryKey();
     if (auto* existing = findChild<DynamicPlaylistDialog*>()) {
         // One open on a library since moved is made anew.
@@ -30,7 +30,7 @@ void BenchMainWindow::showDynamicPlaylists() {
         }
         existing->close();
     }
-    // ADR-0350: the engine picks -- from its library, or what Last.fm
+    // The engine picks -- from its library, or what Last.fm
     // suggests that its library has -- and its library names what it
     // picked, through the catalogue source like every other library read.
     DynamicPlaylistDialog::Picker pick =
@@ -80,7 +80,7 @@ void BenchMainWindow::showDynamicPlaylists() {
                        ? QStringLiteral("Library")
                        : QStringLiteral("Library on %1").arg(holder->catalogue->name())});
     }
-    // ADR-0349: the rules are each engine's, asked of it.
+    // The rules are each engine's, asked of it.
     DynamicPlaylistDialog::Rules rules{
         .of = [this](const EngineKey& engine) -> std::optional<QVector<DynamicPlaylistDefinition>> {
             const auto* link = workspace_.link(engine);
@@ -128,7 +128,7 @@ void BenchMainWindow::showDynamicPlaylists() {
     auto layout = defaultTrackViewLayout(ui::TrackViewPresentation::plain_columns);
     applyTrackViewLayout(dialog->view(), layout, layout);
     auto* result_view = dialog->view();
-    // ADR-0282: play counts, where shown, from the engine the results come
+    // Play counts, where shown, from the engine the results come
     // from.
     if (auto* local_model = qobject_cast<LocalListModel*>(result_view->model()))
         connect(local_model, &LocalListModel::historyWanted, dialog, [this, dialog, local_model] {

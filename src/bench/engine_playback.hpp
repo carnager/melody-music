@@ -34,7 +34,7 @@ namespace trackknife::bench {
 
 // The workspace driving an engine's playback.
 //
-// ADR-0220: when an engine is configured, it owns the queue, the modes, the
+// When an engine is configured, it owns the queue, the modes, the
 // order, up-next, gapless, listening and resume. The workspace stops doing all
 // of that and becomes a remote control -- which is what lets it be closed
 // without the music stopping.
@@ -42,7 +42,7 @@ namespace trackknife::bench {
 // It opens its own connection rather than sharing the catalogue's. The engine
 // serves one connection's requests in order, so a transport command behind a
 // library query would wait for it; a second connection costs one socket and
-// removes the whole question. This is the case ADR-0222 names when it says a
+// removes the whole question. This is the case meant when the protocol says a
 // client needing concurrency opens another connection.
 // An album new to an engine's library, as catalogue.albums_added says it.
 struct AlbumArrival {
@@ -104,13 +104,13 @@ class EnginePlayback final : public QObject {
         // Changes whenever the engine's queue, modes or asks change --
         // including when this client was not the one that changed them.
         quint64 queue_revision{0};
-        // ADR-0269: moves whenever the engine's Up Next does; 0 from an
+        // Moves whenever the engine's Up Next does; 0 from an
         // engine that does not say.
         quint64 requests_revision{0};
         // The entry the engine's consume mode last dropped, so this client
         // can drop the same row from the list it came from.
         QString consumed;
-        // ADR-0226: the engine's sink and buffer. The devices are the engine
+        // The engine's sink and buffer. The devices are the engine
         // machine's, which is why they come from here and not from this one.
         struct Device final {
             std::string name;
@@ -131,7 +131,7 @@ class EnginePlayback final : public QObject {
         qint64 buffer_start_threshold_ms{0};
         bool buffer_pending{false};
         quint64 underruns{0};
-        // ADR-0228: what the engine can play on -- its own audio, if it has
+        // What the engine can play on -- its own audio, if it has
         // any, and every output agent it knows -- and which it plays on.
         struct Output final {
             std::string id;
@@ -141,7 +141,7 @@ class EnginePlayback final : public QObject {
             bool selected{false};
             // False for an agent that streams from the engine.
             bool files{true};
-            // ADR-0361: the icon chosen for it, or empty.
+            // The icon chosen for it, or empty.
             std::string icon;
             friend bool operator==(const Output&, const Output&) = default;
         };
@@ -160,16 +160,16 @@ class EnginePlayback final : public QObject {
 
     // Hands the engine a queue without starting anything: an edit to the list
     // that is playing, rather than a new thing to play.
-    // ADR-0253: `list` names the list the queue is played from, for its
+    // `list` names the list the queue is played from, for its
     // continuation; empty when it is no list's.
-    // ADR-0286: the calls that hand the engine `rows` as its queue, played
+    // The calls that hand the engine `rows` as its queue, played
     // from `list` -- in parts within a line for an engine of level 15, each
     // after the first inserted after the last (playback.edit_queue).
     [[nodiscard]] std::vector<std::pair<QString, protocol::Json>>
     queueCalls(const std::vector<LocalTrackRow>& rows,
                const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
                const QString& list) const;
-    // ADR-0286: what of an entry the engine plays by -- its file and the part
+    // What of an entry the engine plays by -- its file and the part
     // of it -- for the queue it holds and a tab's rows to be compared alike.
     [[nodiscard]] static std::size_t queuePrint(const LocalTrackRow& row);
     // The calls that turn the queue the engine holds, `before`, into `rows`
@@ -185,20 +185,20 @@ class EnginePlayback final : public QObject {
                    const std::vector<LocalTrackRow>& rows,
                    const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
                    const QString& list);
-    // ADR-0260: the protocol level the engine said it speaks (0 until it has).
+    // The protocol level the engine said it speaks (0 until it has).
     [[nodiscard]] int engineLevel() const { return engine_level_.load(); }
     void replaceQueue(const std::vector<LocalTrackRow>& rows,
                       const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
                       const QString& list = {});
 
-    // ADR-0253: the lists that continue on this engine, and with what rule,
+    // The lists that continue on this engine, and with what rule,
     // as it tells it. Asked for on connecting and told again whenever any
     // client changes one.
     struct Continuation {
         QString rule_id;
         QString name;
         QString query;
-        // ADR-0258: how the rule selects.
+        // How the rule selects.
         QString group_by{};
         int groups{0};
         int per_group{0};
@@ -209,12 +209,12 @@ class EnginePlayback final : public QObject {
     [[nodiscard]] const QHash<QString, Continuation>& continuations() const noexcept {
         return continuations_;
     }
-    // ADR-0349: continues a list with the engine's rule `rule_id`, or with
+    // Continues a list with the engine's rule `rule_id`, or with
     // nothing ends it.
     void setContinuation(const QString& list, const std::optional<QString>& rule_id);
     void refreshContinuations();
 
-    // ADR-0349: this engine's dynamic playlist rules, the shipped ones first.
+    // This engine's dynamic playlist rules, the shipped ones first.
     // Asked for on connecting and told again whenever any client changes
     // one; empty and not known until the engine has answered.
     [[nodiscard]] const QVector<DynamicPlaylistDefinition>& dynamicRules() const noexcept {
@@ -227,7 +227,7 @@ class EnginePlayback final : public QObject {
     using RuleAnswer = std::function<void(core::Result<DynamicPlaylistDefinition>)>;
     void saveDynamicRule(const DynamicPlaylistDefinition& rule, RuleAnswer answer);
     void deleteDynamicRule(const QString& id, std::function<void(core::Result<void>)> answer);
-    // ADR-0350: what a rule -- saved or not -- picks on this engine: from its
+    // What a rule -- saved or not -- picks on this engine: from its
     // library, or what Last.fm suggests that its library has. Asked as a
     // job, so a slow Last.fm holds up nothing else; cancelling asks the
     // engine to stop. Progress and the answer come on this object's thread.
@@ -243,10 +243,10 @@ class EnginePlayback final : public QObject {
                      std::function<void(core::Result<DynamicPicked>)> answer);
 
     // Hands the engine a queue and starts one of its entries. The rows carry
-    // their own identities (ADR-0221), so the engine's queue and the model
+    // their own identities, so the engine's queue and the model
     // agree about which entry is which without a second mapping.
     // `overrides` is one entry per row, in the same order: the explicit
-    // ReplayGain override where the client has one (ADR-0139/0141), and
+    // ReplayGain override where the client has one, and
     // nothing where the decoder's own tags should apply. The engine opens the
     // file and reads those for itself; what it cannot see is a sidecar value
     // or a CUE sheet's REM lines, which is why they travel.
@@ -254,7 +254,7 @@ class EnginePlayback final : public QObject {
               const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
               const core::StableId& entry, const QString& list = {});
 
-    // ADR-0256: plays `entry` of the engine's own copy of `list`, which
+    // Plays `entry` of the engine's own copy of `list`, which
     // becomes the queue -- nothing of the list is sent. The list's edits must
     // have reached the engine first (EngineListSync::sendNow).
     void playList(const QString& list, const core::StableId& entry);
@@ -279,24 +279,24 @@ class EnginePlayback final : public QObject {
     // agree after a reconnect.
     void setModes(const audio::PlaybackModes& modes);
     void setVolume(int percent);
-    // ADR-0138. `mode` is already resolved to off/track/album -- "auto" is
+    // `mode` is already resolved to off/track/album -- "auto" is
     // this client's policy about its own shuffle, not something to ask the
     // engine to interpret.
     void setReplayGain(audio::ReplayGainMode mode, audio::ReplayGainPreamps preamps);
     // Nullopt is the system default sink.
     void setOutput(const std::optional<std::string>& target);
     void refreshOutputs();
-    // ADR-0228: plays on another of the engine's outputs, taking the music
+    // Plays on another of the engine's outputs, taking the music
     // there where it is.
     void selectOutput(const std::string& id);
     // Any other request -- one whose answer is not a state document: sent in
     // order with the commands, and answered on this object's thread. With no
     // connection it is answered at once, with the error.
-    // `settles`: a write to what the engine plays -- ADR-0256's list edits,
+    // `settles`: a write to what the engine plays -- list edits,
     // which the queue follows -- counted as settling() while on its way, like
     // a command, so a state from before it is not taken for the engine's
     // answer to it.
-    // ADR-0269: an entry as the engine holds it (playback.requests with
+    // An entry as the engine holds it (playback.requests with
     // details), as a row; none when it names no file.
     [[nodiscard]] static std::optional<LocalTrackRow> rowOfEntry(const protocol::Json& entry);
     using Answer = std::function<void(core::Result<protocol::Json>)>;
@@ -319,28 +319,28 @@ class EnginePlayback final : public QObject {
     // The engine refused a command, with its reason -- a track the output
     // could not play, say. Emitted on this object's thread.
     void failed(const QString& message);
-    // ADR-0260: what the engine's version means for working with it -- it is
+    // What the engine's version means for working with it -- it is
     // older, or speaks another protocol and is not used -- said once until
     // it changes. Emitted on this object's thread.
     void versionNotice(const QString& message);
     // A rating was set on this engine, by any client: a track's or an
     // album's, by its rating hash. Emitted on this object's thread.
-    // ADR-0282: a listen of this file was recorded.
+    // A listen of this file was recorded.
     void listened(const std::string& raw_path);
     void ratingChanged(const QString& hash, unsigned rating);
-    // ADR-0302: who listens in the room this engine is in; `role` is "host",
+    // Who listens in the room this engine is in; `role` is "host",
     // "listener" or empty.
     void togetherChanged(const QStringList& listeners, const QString& role);
-    // ADR-0233: a list on this engine was written or deleted, by any client
+    // A list on this engine was written or deleted, by any client
     // -- this one included. Emitted on this object's thread.
     void listChanged(const QString& id, quint64 revision, bool deleted);
     // What changed in its library (catalogue.changed): the paths re-read or
     // dropped, the albums they touched, or everything.
     void catalogueChanged(const std::vector<std::string>& paths,
                           const std::vector<std::string>& albums, bool everything);
-    // The lists that continue changed, by any client (ADR-0253).
+    // The lists that continue changed, by any client.
     void continuationsChanged();
-    // Its dynamic playlist rules changed, by any client (ADR-0349), or were
+    // Its dynamic playlist rules changed, by any client, or were
     // first told.
     void dynamicRulesChanged();
     // Albums new to its library, each once it is whole
@@ -395,14 +395,14 @@ class EnginePlayback final : public QObject {
     QTimer* reconnect_timer_{nullptr};
     QThreadPool pool_;
     // The engine does not broadcast position -- it moves continuously and
-    // would be a storm of events carrying nothing (ADR-0222). A client that
+    // would be a storm of events carrying nothing. A client that
     // wants a live position asks, so this asks while something is playing and
     // stays silent when nothing is.
     QTimer* position_timer_{nullptr};
     mutable std::mutex mutex_;
     // The last versionNotice, so that it is said once.
     std::string version_said_;
-    // ADR-0260: the level the engine said it speaks, on the last connect.
+    // The level the engine said it speaks, on the last connect.
     std::atomic_int engine_level_{0};
     State state_;
     // The engine's sequence of the state adopted last. States come on two

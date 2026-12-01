@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0302: listening together, from a link -- an invite opened in a browser
+// Listening together, from a link -- an invite opened in a browser
 // hands melody://together/join?invite=… to Melody, which asks its engine to
 // join the room.
 

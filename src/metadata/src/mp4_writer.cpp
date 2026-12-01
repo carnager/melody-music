@@ -177,7 +177,7 @@ chunk_offsets(const std::vector<unsigned char>& bytes, const TopLevelBox& table)
     return offsets;
 }
 
-// ADR-0306: the audio index. The audio is proven byte-identical by the box
+// The audio index. The audio is proven byte-identical by the box
 // comparison; but `moov`, which TagLib rewrites, holds each track's table of
 // where its chunks of audio are -- shifted by TagLib when the audio moves,
 // and unchecked by that comparison. Here every chunk offset of the prepared
@@ -282,12 +282,12 @@ chunk_offsets(const std::vector<unsigned char>& bytes, const TopLevelBox& table)
 
 } // namespace
 
-// The qualification proof (ADR-0136), shared with the covr artwork writer
-// (ADR-0137): TagLib rewrites `moov` and may grow or shrink `free`
+// The qualification proof, shared with the covr artwork writer:
+// TagLib rewrites `moov` and may grow or shrink `free`
 // padding, so those two may differ. Everything else — `ftyp`, every
 // `mdat`, and any other top-level box — must be byte-identical and appear
 // in the same order; and `moov`'s audio index must still point at that
-// audio (ADR-0306).
+// audio.
 core::Result<void>
 preservation_detail::verify_mp4_box_preservation(const std::string& source_raw_path,
                                                  const std::string& prepared_raw_path,
@@ -368,7 +368,7 @@ preservation_detail::verify_mp4_box_preservation(const std::string& source_raw_p
 
 namespace {
 
-// ADR-0237 stage 2: the generic mapping names the rating's freeform atom
+// The generic mapping names the rating's freeform atom
 // in capitals; it is named as the FMPS specification spells it, which is
 // what the players that read it look for.
 [[nodiscard]] bool rating_planned(const MetadataWritePlanSource& source_plan) {

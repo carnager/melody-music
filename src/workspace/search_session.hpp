@@ -27,7 +27,7 @@ class QAbstractItemModel;
 
 namespace trackknife::bench {
 
-// ADR-0153: the standalone search. One tkq/word query, several scopes:
+// The standalone search. One tkq/word query, several scopes:
 // this computer's library, another engine's, or a snapshot of the current
 // local tab through the shared row evaluation (probing missing technicals
 // on demand). Saved searches, presets, and what is found put in a tab.
@@ -76,7 +76,7 @@ class SearchSession final : public QObject {
         std::vector<Preset> presets;
     };
 
-    // ADR-0286: the one library, on the engine holding it, and the current
+    // The one library, on the engine holding it, and the current
     // tab.
     SearchSession(const CatalogueSource& library, EngineKey library_engine, TabAccess tab_access,
                   QObject* parent = nullptr);

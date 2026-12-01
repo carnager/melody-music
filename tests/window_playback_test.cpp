@@ -179,7 +179,7 @@ void BenchMainWindowTest::Playback::followPlaybackAndJumpRespectBrowsing() {
     QVERIFY(!QSettings{}.value(QStringLiteral("workspace/follow-playback")).toBool());
 }
 
-// ADR-0226: the buffer is the engine's. The window shows what the engine
+// The buffer is the engine's. The window shows what the engine
 // reports, and a restarted window finds the engine's choice, not its own.
 void BenchMainWindowTest::Playback::playbackBufferProfilesPersistAndExposeDiagnostics() {
     BenchMainWindow window;
@@ -251,7 +251,7 @@ void BenchMainWindowTest::Playback::playbackBufferProfilesPersistAndExposeDiagno
     QTRY_COMPARE(restored.property("trackknife-player-buffer-capacity-ms").toLongLong(), 1'234);
 }
 
-// ADR-0297: the heart by what plays -- into the Favorites playlist of the
+// The heart by what plays -- into the Favorites playlist of the
 // engine playing it, and out again; shown only while something plays.
 void BenchMainWindowTest::Playback::theHeartMakesWhatPlaysAFavourite() {
     QTemporaryDir media;
@@ -336,7 +336,7 @@ void BenchMainWindowTest::Playback::muteRestoresLocalVolumeAcrossBrowsing() {
     QVERIFY(!window.mute_button_->isChecked());
 }
 
-// ADR-0228: an output agent registered with the engine is offered in the
+// An output agent registered with the engine is offered in the
 // speaker menu, and choosing it plays there. A real melody-agent process, on
 // the engine's socket.
 void BenchMainWindowTest::Playback::theDeviceMenuChoosesAnOutputAgent() {
@@ -428,8 +428,7 @@ void BenchMainWindowTest::Playback::theDeviceMenuChoosesAnOutputAgent() {
 // Regression for the runaway auto-advance: the player's "ended" state names a
 // finished *file*, not a finished list, and persists for several transport
 // ticks while the next source loads. Each finished track must advance the
-// list exactly one row, and the last row must stay ended without wrapping
-// (ADR-0023).
+// list exactly one row, and the last row must stay ended without wrapping.
 void BenchMainWindowTest::Playback::localPlaybackModesPersistAndStayLocal() {
     {
         BenchMainWindow window;
@@ -476,7 +475,7 @@ void BenchMainWindowTest::Playback::localPlaybackModesPersistAndStayLocal() {
         QVERIFY(repeat->isChecked());
         QVERIFY(random->isChecked());
         QVERIFY(automatic->isChecked());
-        // ADR-0138: the preamp dialog is reachable from the ReplayGain menu.
+        // The preamp dialog is reachable from the ReplayGain menu.
         QVERIFY(window.findChild<QAction*>(QStringLiteral("action-local-replaygain-preamp")) !=
                 nullptr);
     }
@@ -492,7 +491,7 @@ void BenchMainWindowTest::Playback::localPlaybackModesPersistAndStayLocal() {
     QCOMPARE(single->iconText(), QStringLiteral("1×"));
     QCOMPARE(consume->iconText(), QStringLiteral("C×"));
     QTRY_COMPARE(restored.property("trackknife-player-replaygain").toInt(), 1);
-    // ADR-0325: preamps changed in Settings reach the playing engine; a
+    // Preamps changed in Settings reach the playing engine; a
     // window starting sends none of its own.
     {
         QSettings settings;
@@ -573,7 +572,7 @@ void BenchMainWindowTest::Playback::localPlaybackModesAdvance() {
     view->selectionModel()->setCurrentIndex(
         model->index(0, 1), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     QTest::keyClick(view, Qt::Key_Return);
-    // ADR-0226: the engine plays, so its reported status is what is watched.
+    // The engine plays, so its reported status is what is watched.
     const auto status = [&window] {
         return window.property("trackknife-engine-playback").toString();
     };

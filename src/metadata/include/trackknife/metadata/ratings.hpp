@@ -9,7 +9,7 @@
 
 namespace trackknife::metadata {
 
-// ADR-0237 stage 2: ratings as they are kept in files, against melody's 0-10
+// Ratings as they are kept in files, against melody's 0-10
 // scale (0 unrated; stars are only how it is drawn).
 //
 // FMPS_RATING is the freedesktop rating, 0.0-1.0: the rating over ten, one
@@ -39,7 +39,7 @@ enum class PlainRatingScale : std::uint8_t { off, five, ten, hundred };
 [[nodiscard]] std::string_view plain_rating_scale_name(PlainRatingScale scale);
 [[nodiscard]] std::optional<PlainRatingScale> plain_rating_scale_named(std::string_view name);
 
-// ADR-0245: a second copy of a track's rating, as its plain 0-10 number, in
+// A second copy of a track's rating, as its plain 0-10 number, in
 // a tag the user names -- apart from FMPS_RATING and POPM, which other
 // players rewrite, so the rating survives them. Unrated removes it.
 inline constexpr std::string_view default_rating_backup_tag = "MELODY_RATING";

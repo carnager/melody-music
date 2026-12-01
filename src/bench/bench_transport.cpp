@@ -74,7 +74,7 @@ BenchMainWindow::BenchMainWindow(QWidget* parent) : QMainWindow(parent) {
     resize(1100, 720);
     setAcceptDrops(true);
 
-    // ADR-0226: this window plays nothing itself. The engine owns playback,
+    // This window plays nothing itself. The engine owns playback,
     // and the buffer shown here is the one it reports.
     selected_buffer_profile_ = Workspace::loadPlaybackBufferPreference().profile;
 
@@ -116,7 +116,7 @@ void BenchMainWindow::buildHelpMenu() {
     add(QStringLiteral("action-reference-scripts"), QStringLiteral("Tagging script reference"),
         LanguageReference::scripts);
     help_menu->addSeparator();
-    // ADR-0287: on macOS Qt moves it to the application menu.
+    // On macOS Qt moves it to the application menu.
     auto* about = help_menu->addAction(QStringLiteral("About Melody"));
     about->setObjectName(QStringLiteral("action-about"));
     about->setMenuRole(QAction::AboutRole);
@@ -184,7 +184,7 @@ void BenchMainWindow::refreshHeaderCover(const QString& entry) {
     }
     header_cover_wanted_ = key;
     if (lyrics_panel_ != nullptr) {
-        // ADR-0353: the Sleeve look draws the same cover behind the words.
+        // The Sleeve look draws the same cover behind the words.
         lyrics_panel_->setCover(cover);
     }
     if (cover.isNull()) {
@@ -470,7 +470,7 @@ void BenchMainWindow::buildTransport() {
     });
     setUpNextCount(0);
     header_layout->addWidget(up_next_button_);
-    // ADR-0294: the reading panels -- Lyrics, plugins' -- shown or hidden
+    // The reading panels -- Lyrics, plugins' -- shown or hidden
     // together, those open before coming back.
     panels_button_ = new QToolButton(header);
     panels_button_->setObjectName(QStringLiteral("action-panels"));
@@ -498,7 +498,7 @@ void BenchMainWindow::buildTransport() {
     playback_menu->addAction(previous_action_);
     playback_menu->addAction(next_action_);
     playback_menu->addSeparator();
-    // ADR-0345: where it sounds -- the output button's menu -- as menu
+    // Where it sounds -- the output button's menu -- as menu
     // entries, so the command palette finds them too.
     device_menu_->setTitle(tr("Output"));
     playback_menu->addMenu(device_menu_);
@@ -508,7 +508,7 @@ void BenchMainWindow::buildTransport() {
     playback_menu->addSeparator();
     playback_menu->addAction(favorite_action_);
 
-    // ADR-0144: quiet, opt-in track-change notifications while the
+    // Quiet, opt-in track-change notifications while the
     // window is in the background.
     notifications_action_ = playback_menu->addAction(QStringLiteral("Desktop notifications"));
     notifications_action_->setObjectName(QStringLiteral("action-desktop-notifications"));
@@ -616,7 +616,7 @@ void BenchMainWindow::rebuildDeviceMenu() {
                 QStringLiteral("action-output-%1").arg(QString::fromStdString(speaker.id)));
             action->setCheckable(true);
             action->setChecked(speaker.checked);
-            // ADR-0361: the icon chosen for it, or one for what it is.
+            // The icon chosen for it, or one for what it is.
             action->setIcon(outputIcon(outputIconName(speaker.icon, speaker.local), palette()));
             action->setIconVisibleInMenu(true);
             if (!speaker.tooltip.isEmpty()) {
@@ -830,7 +830,7 @@ void BenchMainWindow::styleStatusBar() {
     local_replaygain_button_->setToolButtonStyle(Qt::ToolButtonTextOnly);
 }
 
-// Separate preamps for tracks with and without loudness data (ADR-0138);
+// Separate preamps for tracks with and without loudness data;
 // both apply only while local ReplayGain is active.
 void BenchMainWindow::showReplayGainPreampDialog() {
     showSettingsDialog(SettingsDialog::Page::playback)->focusReplayGainPreamp();
@@ -1040,7 +1040,7 @@ void BenchMainWindow::refreshTransport() {
         refreshEngineTransport();
         return;
     }
-    // ADR-0226: without an engine nothing plays; this window has no player
+    // Without an engine nothing plays; this window has no player
     // of its own to fall back on.
     refreshPlaybackCursor();
     for (auto* action : {previous_action_, play_pause_action_, stop_action_, next_action_}) {
@@ -1058,7 +1058,7 @@ void BenchMainWindow::refreshTransport() {
     publishMprisState();
 }
 
-// The engine's sink and buffer (ADR-0226). The devices are the engine
+// The engine's sink and buffer. The devices are the engine
 // machine's: for an engine on a NAS they are the NAS's, which is the point.
 void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) {
     const auto outputs = workspace_.takeOutputs(state);
@@ -1101,7 +1101,7 @@ void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) 
 }
 
 // Desktop commands land on the exact transport actions the visible controls
-// use, so MPRIS or Now Playing can never steer past them (ADR-0135, ADR-0275).
+// use, so MPRIS or Now Playing can never steer past them.
 void BenchMainWindow::buildMprisService() {
     mpris_ = createDesktopMediaSession(this);
     const auto trigger = [](QAction* action) {
@@ -1155,7 +1155,7 @@ void BenchMainWindow::buildMprisService() {
         raise();
         activateWindow();
     });
-    // ADR-0144: quiet, opt-in track-change notifications share the MPRIS
+    // Quiet, opt-in track-change notifications share the MPRIS
     // now-playing snapshot.
     notifier_ = new DesktopNotifier(this);
     notifier_->setBackgroundOnly(

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0226: what the engine followed reports, taken in -- its modes, the
+// What the engine followed reports, taken in -- its modes, the
 // rows it consumed and started, its queue -- and said as the window shows
 // it: what plays, where it sounds, and with how much buffer.
 
@@ -93,7 +93,7 @@ void Workspace::configurePlaybackBuffer(const QString& profile, const int capaci
         view_->refreshPlaybackBufferChecks();
         return;
     }
-    // ADR-0226: the engine's buffer, which it keeps. Settings mirror it so
+    // The engine's buffer, which it keeps. Settings mirror it so
     // the dialog shows the engine's value.
     transport_->setBuffer(capacity_ms, start_threshold_ms);
 
@@ -218,7 +218,7 @@ void Workspace::cycleConsume() {
 }
 
 void Workspace::setReplayGain(const QString& mode) {
-    // Chosen here: the playing output plays so (ADR-0325).
+    // Chosen here: the playing output plays so.
     local_replaygain_ = mode;
     saveLocalPlaybackModes();
     syncReplayGain();
@@ -226,7 +226,7 @@ void Workspace::setReplayGain(const QString& mode) {
 }
 
 void Workspace::followEngineState(const EnginePlayback::State& state) {
-    // ADR-0325: the playing output's ReplayGain is what this window shows --
+    // The playing output's ReplayGain is what this window shows --
     // set here, by another client, or kept by the engine for that output.
     // Taken, never pushed back; nor given to any other engine. A report from
     // before this window's own change, still on its way, is none.
@@ -341,7 +341,7 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
             adoptEngineQueue();
         }
     }
-    // ADR-0269: Up Next is the engine's. When it moves -- another client, or
+    // Up Next is the engine's. When it moves -- another client, or
     // a request played -- what the engine holds is shown; this window's own
     // changes come back the same and change nothing.
     if ((!engine_requests_revision_ || state.requests_revision != *engine_requests_revision_) &&
@@ -360,7 +360,7 @@ void Workspace::adoptEngineRequests() {
     const QPointer asked{transport_};
     transport_->request(QStringLiteral("playback.requests"), protocol::Json{{"details", true}},
                         [self, asked, key = playing->key](core::Result<protocol::Json> answer) {
-                            // An engine from before ADR-0269 answers identities only, and is
+                            // An older engine answers identities only, and is
                             // left as it was: this window states its Up Next to it.
                             if (!self || !answer || asked != self->transport_) {
                                 return;
@@ -517,7 +517,7 @@ Workspace::OutputSummary Workspace::takeOutputs(const EnginePlayback::State& sta
             view_->showMessage(QStringLiteral("System audio output changed"), 5'000);
         }
     }
-    // ADR-0228: the chosen agent going away and coming back is worth saying;
+    // The chosen agent going away and coming back is worth saying;
     // the music waits for it either way.
     const auto chosen = [](const std::vector<EnginePlayback::State::Output>& outputs) {
         const auto found = std::ranges::find_if(outputs, &EnginePlayback::State::Output::selected);
@@ -636,7 +636,7 @@ Workspace::OutputSummary Workspace::takeOutputs(const EnginePlayback::State& sta
 
 Workspace::OutputMenu Workspace::outputMenu() const {
     OutputMenu menu;
-    // ADR-0228: which of the engine's outputs plays -- shown once there is a
+    // Which of the engine's outputs plays -- shown once there is a
     // choice, which is when an agent has ever registered.
     menu.speakers_shown =
         std::ranges::any_of(output_choices_, [](const auto& output) { return !output.local; });

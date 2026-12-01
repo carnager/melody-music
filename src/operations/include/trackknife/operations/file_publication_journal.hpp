@@ -67,7 +67,7 @@ struct FilePublicationJournalTransition {
     std::optional<core::Error> failure;
 };
 
-// ADR-0263: the retained source of a completed publication, with the same
+// The retained source of a completed publication, with the same
 // lifecycle as a metadata operation's backup -- retained, undone or
 // released, or left for reconciliation.
 struct FilePublicationBackupRecord {
@@ -77,7 +77,7 @@ struct FilePublicationBackupRecord {
     std::int64_t completed_at_unix_seconds{0};
     std::int64_t updated_at_unix_seconds{0};
     std::optional<core::Error> failure;
-    // ADR-0266: where the retained source is kept, when not beside the
+    // Where the retained source is kept, when not beside the
     // source it was (empty), and its identity there when it is a copy.
     std::string kept_raw_path;
     std::optional<core::LocalSourceRevision> kept_revision;
@@ -91,7 +91,7 @@ using FilePublicationBackupTransition = MetadataOperationBackupTransition;
 file_publication_prepared_path(const std::filesystem::path& target,
                                const core::StableId& journal_id);
 
-// ADR-0263: a publication that writes a new file at the target -- copied to
+// A publication that writes a new file at the target -- copied to
 // another filesystem, or written with its tags -- keeps the source it
 // replaces, renamed beside it, for undo; same-filesystem renames keep the
 // file itself and need nothing.
@@ -138,7 +138,7 @@ class FilePublicationJournal {
     [[nodiscard]] virtual core::Result<void>
     transition_backup(const core::StableId& id,
                       const FilePublicationBackupTransition& transition) = 0;
-    // ADR-0266: a retained source moved where undo copies are kept.
+    // A retained source moved where undo copies are kept.
     [[nodiscard]] virtual core::Result<void>
     relocate_kept(const core::StableId& id, const std::string& raw_path,
                   const core::LocalSourceRevision& revision) {

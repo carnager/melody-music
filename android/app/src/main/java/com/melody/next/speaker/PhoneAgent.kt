@@ -25,7 +25,7 @@ import java.io.IOException
 import java.util.UUID
 
 /**
- * This phone as an output agent (ADR-0228): it connects to the engine, says
+ * This phone as an output agent: it connects to the engine, says
  * who it is, and from then on the connection runs the other way -- the
  * engine asks, this answers, and reports what it is doing so the engine
  * can follow the track to its end.
@@ -46,7 +46,7 @@ class PhoneAgent(
      */
     val reconnecting: MutableStateFlow<Boolean> = MutableStateFlow(false),
     private val giveUpMs: Long = 10 * 60_000,
-    /** ADR-0272: engines on this network, to reach the engine the nearer way. */
+    /** Engines on this network, to reach the engine the nearer way. */
     private val nearby: Nearby = Nearby(),
 ) {
     /**
@@ -92,7 +92,7 @@ class PhoneAgent(
 
     /**
      * The phone changed networks: a connection made the nearer way is made
-     * again -- left home, the engine is not there any more (ADR-0272).
+     * again -- left home, the engine is not there any more.
      */
     fun networkChanged() {
         val wanted = saved ?: return
@@ -156,7 +156,7 @@ class PhoneAgent(
                 if (via.password.isNotEmpty()) {
                     ask(reader, 1, "session.authenticate", JSONObject().put("password", via.password))
                 }
-                // ADR-0274: what this phone plays now, so an engine it comes
+                // What this phone plays now, so an engine it comes
                 // back to after a drop takes it up as it is -- having played
                 // on from what it had -- rather than from where it was.
                 val holding = withContext(playerThread) {
@@ -204,7 +204,7 @@ class PhoneAgent(
             // Gone, cleanly or not -- a network switch usually breaks the
             // connection rather than closing it; on mobile data the phone
             // locking does. What plays goes on from what is buffered --
-            // minutes of it (ADR-0274) -- while the engine is made again,
+            // minutes of it -- while the engine is made again,
             // and is waited for, which keeps the app running to do it.
             if (registered && withContext(playerThread) { audition.playing }) waitForReturn()
             delay(retryMs)
@@ -250,7 +250,7 @@ class PhoneAgent(
     }
 
     /**
-     * ADR-0270: a stream as this phone reaches the engine -- the engine names
+     * A stream as this phone reaches the engine -- the engine names
      * its own address, which behind a proxy is not one this phone can reach,
      * and says http where the proxy speaks TLS.
      */

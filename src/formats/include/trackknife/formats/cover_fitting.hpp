@@ -27,7 +27,7 @@ struct FittedCover {
 // embedded at a megabyte is never sent to a phone whole.
 [[nodiscard]] core::Result<std::vector<std::uint8_t>> fit_cover(std::span<const std::uint8_t> image,
                                                                 int longest_edge);
-// ADR-0317, ADR-0335: a cover as Melody writes it into files -- decoded from
+// A cover as Melody writes it into files -- decoded from
 // JPEG, PNG, WebP, GIF, BMP or TIFF, at most `longest_edge` on its longer side
 // (0: as large as it is), transparency over white, a JPEG at quality 90.
 // Nothing where it is a JPEG that fits: that one is written as it is.

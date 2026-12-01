@@ -49,7 +49,7 @@ void JobRegistry::publish(const protocol::Event& event) {
 void JobRegistry::publish_finished(protocol::Json data, protocol::Json outcome,
                                    const std::uint64_t owner) {
     const std::lock_guard guard{sink_mutex_};
-    // ADR-0327: the outcome -- a cover's bytes, megabytes of them -- is the
+    // The outcome -- a cover's bytes, megabytes of them -- is the
     // asker's. Every other client hears that the job finished, not what it
     // found: broadcast, one cover fetched let every client go past its limit
     // on unread events, and went over the phone's mobile data besides.

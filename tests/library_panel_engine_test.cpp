@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220: the library panel pointed at an engine instead of a database.
+// The library panel pointed at an engine instead of a database.
 // This is the first test of the running application's behaviour changing --
 // everything below it proved the parts, and this proves the setting actually
 // reroutes the panel and that an unreachable engine does not cost the user
@@ -67,14 +67,14 @@ class LibraryPanelEngineTest final : public QObject {
 // Settings go to Qt's test location, never the user's own.
 void LibraryPanelEngineTest::initTestCase() {
     QStandardPaths::setTestModeEnabled(true);
-    // ADR-0287: the engine keeps its state in the test's own folder.
+    // The engine keeps its state in the test's own folder.
     qputenv("MELODY_STATE_DIR",
             QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
 }
 
 void LibraryPanelEngineTest::init() { saveRemoteEngines({}); }
 
-// ADR-0223: the same settings name a TCP engine, with its token. A wrong token
+// The same settings name a TCP engine, with its token. A wrong token
 // has to read as a refusal: "unreachable" would send someone to check the
 // network when the engine is right there saying no.
 void LibraryPanelEngineTest::aTcpEngineIsReachedWithItsToken() {
@@ -117,7 +117,7 @@ void LibraryPanelEngineTest::aTcpEngineIsReachedWithItsToken() {
     (*server)->stop();
 }
 
-// ADR-0227: a client shows a remote library's covers with nothing of it
+// A client shows a remote library's covers with nothing of it
 // mounted: the engine reads the cover on its own machine and sends the image.
 // It does that only for tracks in its library -- it reads files for anyone
 // who can reach it, so it reads nothing else.
@@ -161,7 +161,7 @@ void LibraryPanelEngineTest::theEngineReadsCoversWhereTheFilesAre() {
     QVERIFY(!cover->empty());
     QVERIFY(!ui::artworkThumbnail(*cover).isNull());
 
-    // ADR-0356: the same file, not in the library -- read too, as a list's
+    // The same file, not in the library -- read too, as a list's
     // rows are.
     const auto outside_cover = remote->artwork(outside);
     QVERIFY(outside_cover.has_value() && !outside_cover->empty());
@@ -535,7 +535,7 @@ void LibraryPanelEngineTest::everyPathReachesTheEngineNotTheDatabase() {
     (*server)->stop();
 }
 
-// ADR-0352: a scan that could not read some files says which, and why, on
+// A scan that could not read some files says which, and why, on
 // request -- here from an engine, so the names crossed the protocol.
 void LibraryPanelEngineTest::theFilesAScanCouldNotReadAreShown() {
     QTemporaryDir directory;
@@ -586,7 +586,7 @@ void LibraryPanelEngineTest::theFilesAScanCouldNotReadAreShown() {
     (*server)->stop();
 }
 
-// ADR-0226: there is no other library to fall back on. An engine that is
+// There is no other library to fall back on. An engine that is
 // not there leaves the library unavailable and says so -- and once it is
 // there, the next library action reaches it, without restarting anything.
 void LibraryPanelEngineTest::anUnreachableEngineIsSaidAndThenReached() {
@@ -680,7 +680,7 @@ void LibraryPanelEngineTest::anEngineThatComesUpLaterIsReachedWithoutRefresh() {
     (*server)->stop();
 }
 
-// ADR-0220: a silent fallback is indistinguishable from the engine working,
+// A silent fallback is indistinguishable from the engine working,
 // which is exactly how a broken setup went unnoticed. The panel now states
 // which of the three situations it is in, and keeps stating it.
 void LibraryPanelEngineTest::thePanelSaysWhichLibraryItIsShowing() {

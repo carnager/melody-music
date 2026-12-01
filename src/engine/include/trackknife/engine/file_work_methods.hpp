@@ -22,7 +22,7 @@ namespace trackknife::engine {
 class Player;
 class Workspace;
 
-// ADR-0237: what the engine reads for the file tools, answered at once --
+// What the engine reads for the file tools, answered at once --
 // the long work (measuring, writing) is jobs.
 //
 // metadata.read {paths: [encoded]} answers {files: [...]}, one per path in
@@ -66,7 +66,7 @@ using MoveFollower =
                                                  LocalCatalogue& catalogue,
                                                  const MoveFollower& follow);
 
-// ADR-0289: the writes whose undo copies are kept -- a tagger's, until it
+// The writes whose undo copies are kept -- a tagger's, until it
 // closes, else left by one that never said it had.
 [[nodiscard]] std::vector<operations::UndoRequest>
 kept_undo_copies(const std::filesystem::path& database);
@@ -84,19 +84,19 @@ UndoCopyRelease release_undo_copies(const std::filesystem::path& database,
                                     const core::CancellationToken& cancellation);
 
 // At startup, off the way of clients: the copies `left` from before let go
-// of, and any a crash left half moved put where they are kept (ADR-0266).
+// of, and any a crash left half moved put where they are kept.
 void tidy_undo_copies(const std::filesystem::path& database,
                       const std::vector<operations::UndoRequest>& left,
                       const core::CancellationToken& cancellation);
 
-// ADR-0266: where this engine keeps the files writes replace -- the
+// Where this engine keeps the files writes replace -- the
 // engine_state document "backups.location": its own folder (`undo` beside
 // its database, the default), a folder given, or beside each file (empty).
 [[nodiscard]] std::filesystem::path undo_copy_folder(const Workspace& workspace,
                                                      const std::filesystem::path& database);
 
 // backups.release {operations: [{kind, id}]} -> {released, error}: the
-// undo copies of those writes let go of (ADR-0289).
+// undo copies of those writes let go of.
 // backups.location -> {place: "engine" | "folder" | "beside", folder?, kept_in};
 // backups.set_location {place, folder?} -> the same: kept, and every undo
 // copy there is moved there at once. Paths are encoded raw paths.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-// ADR-0296: a playlist file in an engine's playlist folder, as read and as
+// A playlist file in an engine's playlist folder, as read and as
 // written -- M3U and M3U8, and PLS. Lenient where the strict importer
 // (m3u8.hpp) is not: a folder holds what other players wrote, and a line
 // that cannot be used is passed over and counted, not a reason to refuse

@@ -16,7 +16,7 @@ class QScrollArea;
 
 namespace trackknife::bench {
 
-// ADR-0291: a plugin's side panel, as the Lyrics panel looks: its name and
+// A plugin's side panel, as the Lyrics panel looks: its name and
 // what it is about at the top, then the parts it answered, drawn by Melody --
 // headings, paragraphs, items with their detail beneath and a link, images.
 class PluginPanelView final : public QWidget {
@@ -32,16 +32,16 @@ class PluginPanelView final : public QWidget {
     void showContent(const PluginPanelContent& content, bool keep_place = false);
     // The line under the panel's name: what it was asked about.
     void setSubject(const QString& subject);
-    // ADR-0366: in a window of its own, whose title is its name already.
+    // In a window of its own, whose title is its name already.
     void hideName();
     // Whether it shows an answer -- kept while it is asked again.
     [[nodiscard]] bool hasContent() const noexcept { return has_content_; }
-    // ADR-0303: every input's text as it stands, by its key.
+    // Every input's text as it stands, by its key.
     [[nodiscard]] QJsonObject inputs() const;
 
   signals:
     void refreshRequested();
-    // ADR-0303: a button or a toggle pressed -- its action, or a toggle's
+    // A button or a toggle pressed -- its action, or a toggle's
     // key, and its value ("on" or "off" for a toggle).
     void actionRequested(const QString& action, const QString& value);
 
@@ -56,7 +56,7 @@ class PluginPanelView final : public QWidget {
     QWidget* parts_{nullptr};
     QVBoxLayout* parts_layout_{nullptr};
     bool has_content_{false};
-    // ADR-0303: the inputs shown, and what was typed in them -- kept over an
+    // The inputs shown, and what was typed in them -- kept over an
     // answer that gives the same value as the last, so typing survives the
     // panel being asked again; one the plugin changes takes the plugin's.
     QHash<QString, QLineEdit*> inputs_;

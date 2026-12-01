@@ -2,7 +2,7 @@
 
 #pragma once
 
-// ADR-0228: how an engine and an output agent talk about audio. The engine
+// How an engine and an output agent talk about audio. The engine
 // sends `audition.*` requests; the agent answers them and reports its state
 // as `audition.changed` events. One definition, used by both ends.
 
@@ -26,7 +26,7 @@ struct Source final {
     std::optional<std::string> url;
     formats::AudioSourceSelection selection;
     std::optional<formats::SampleRange> segment;
-    // ADR-0139: gain the engine knows and the file does not carry -- a
+    // Gain the engine knows and the file does not carry -- a
     // sidecar's, a CUE sheet's.
     std::optional<formats::ReplayGainInfo> replay_gain;
 

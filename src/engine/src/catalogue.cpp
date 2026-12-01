@@ -47,7 +47,7 @@ Catalogue::find(const query::CompiledTkq& compiled, const std::string& format,
 
 namespace {
 
-// ADR-0344: each entry formatted with the library's row for its file where
+// Each entry formatted with the library's row for its file where
 // `indexed` has one, else with what the entry says of itself.
 [[nodiscard]] core::Result<std::vector<std::string>>
 format_each(const std::vector<Catalogue::EntryToFormat>& entries,
@@ -242,7 +242,7 @@ LocalCatalogue::rated_tracks(const std::string_view field,
 core::Result<std::vector<unsigned char>>
 LocalCatalogue::artwork(const std::string& raw_path,
                         const core::CancellationToken& cancellation) const {
-    // ADR-0356: any file's, as its tags are (catalogue.read_tracks) -- a
+    // Any file's, as its tags are (catalogue.read_tracks) -- a
     // list holds files from anywhere.
     return formats::load_track_artwork(raw_path, cancellation);
 }

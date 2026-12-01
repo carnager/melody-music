@@ -15,7 +15,7 @@ class MprisPlayerAdaptor;
 // Exports org.mpris.MediaPlayer2.trackknife on the session bus and forwards
 // desktop commands as signals; the owning window binds them to the same
 // transport actions the visible controls use, so MPRIS follows the active
-// authority exactly (ADR-0135). Without a session bus the service is inert.
+// authority exactly. Without a session bus the service is inert.
 class MprisService final : public DesktopMediaSession {
     Q_OBJECT
 

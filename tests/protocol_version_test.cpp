@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0260: a client decides once, from engine.info, whether and how it can
+// A client decides once, from engine.info, whether and how it can
 // work with an engine.
 
 #include "test_checks.hpp"

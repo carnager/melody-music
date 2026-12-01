@@ -238,7 +238,7 @@ bool contained(const std::string& path, const std::string& root) {
 
 std::string revision_key(const core::LocalSourceRevision& revision) {
     // The "2:" prefix versions the indexed representation itself: rows
-    // written before migration 30 (ADR-0150) mismatch once and reindex on
+    // written before migration 30 mismatch once and reindex on
     // the next Refresh, backfilling field rows and technical columns.
     return "2:" + std::to_string(revision.device) + ':' + std::to_string(revision.inode) + ':' +
            std::to_string(revision.size) + ':' +
@@ -247,7 +247,7 @@ std::string revision_key(const core::LocalSourceRevision& revision) {
 }
 
 // The size and modification time in a stored revision: what says a file is
-// as it was. Device and inode are left out (ADR-0321): a share mounted again
+// as it was. Device and inode are left out: a share mounted again
 // is often given another device number, and sshfs -- or SMB without server
 // inode numbers -- gives its files new inodes as well.
 std::optional<std::string_view> revision_data(const std::string_view revision) {
@@ -457,7 +457,7 @@ void record_mounts(sqlite3* db, const std::string& folder, const std::string& ge
 // A successful walk alone is insufficient: an unmounted volume can leave an
 // accessible empty mountpoint. Require an absent path and a surviving folder
 // above it on the mount the file was found on -- the same mount point,
-// filesystem and source (ADR-0321), whatever device number it has now. A
+// filesystem and source, whatever device number it has now. A
 // file of no recorded mount is kept: uncertainty retains the cache.
 bool confirmed_missing(const std::string& raw_path, const std::string& root,
                        const std::vector<Mount>& mounts, const std::vector<Mount>& recorded) {
@@ -604,7 +604,7 @@ std::string album_key(const Tags& tags, const std::string& path) {
            core::escape_raw_path(std::filesystem::path{path}.parent_path().native());
 }
 
-// ADR-0150: technical properties retained from the probe the scan
+// Technical properties retained from the probe the scan
 // already runs, as typed queryable columns.
 struct Technicals {
     std::string codec;
@@ -632,13 +632,13 @@ Technicals technicals_from(const formats::MediaProbe& probe) {
     return result;
 }
 
-// ADR-0150: one bounded row per tag value, original bytes beside the
+// One bounded row per tag value, original bytes beside the
 // normalized form, replaced wholesale inside the caller's transaction.
 constexpr std::size_t maximum_field_names = 4'096U;
 constexpr std::size_t maximum_field_values = 16'384U;
 constexpr std::size_t maximum_field_text_bytes = 4U * 1024U * 1024U;
 
-// ADR-0237 stage 2: what a file says of its rating, and what the library
+// What a file says of its rating, and what the library
 // read of it last time. `popularimeter` is an MP3's POPM byte, kept as the
 // "~popm" field row: no tag of anyone's, only this library's memory of it.
 constexpr std::string_view popularimeter_field = "~popm";
@@ -838,7 +838,7 @@ void bind_tags(Statement& statement, int start, const Tags& tags, const std::str
     statement.text(start, lower(tags.artist + ' ' + tags.album));
 }
 
-// --- ADR-0150: tkq filter planner and candidate evaluation ---
+// --- tkq filter planner and candidate evaluation ---
 
 // One SQL parameter with its binding affinity: value_lower and raw_path
 // are BLOB columns, canonical names are TEXT.
@@ -881,7 +881,7 @@ translate_predicate(const query::TkqPredicate& predicate) {
     const auto canonical = internal::tkq_canonical_field(predicate.field);
     if (canonical == "rating" || canonical == "albumrating" || canonical == "dayssinceadded" ||
         canonical == "albumdayssinceadded") {
-        // ADR-0179: the stored rating joined by content identity; NULL means
+        // The stored rating joined by content identity; NULL means
         // unrated (a zero rating deletes the row, so no value is 0). Days
         // since a track -- or its album's newest -- came into the library
         // read the same way: NULL when that is not known.
@@ -1237,7 +1237,7 @@ core::Result<LocalLibrary> LocalLibrary::open(const std::filesystem::path& path)
         }
         sqlite3_busy_timeout(impl->db, 5000);
         execute(impl->db, "PRAGMA foreign_keys=ON");
-        // ADR-0151: the index is a WAL-mode cache; NORMAL risks only the
+        // The index is a WAL-mode cache; NORMAL risks only the
         // final commit on power loss and removes the per-file fsync that
         // dominated large scans. The journals keep synchronous=FULL.
         execute(impl->db, "PRAGMA synchronous=NORMAL");
@@ -1316,7 +1316,7 @@ namespace {
 
 namespace {
 
-// ADR-0254: the folder view (see LibraryQuery::folders), below.
+// The folder view (see LibraryQuery::folders), below.
 [[nodiscard]] LibraryPage folder_page(sqlite3* db, const LibraryQuery& query);
 [[nodiscard]] std::vector<std::string> folder_paths(sqlite3* db, const std::string& folder);
 
@@ -1523,7 +1523,7 @@ struct FilterRow {
     std::string album_key;
     int disc{0};
     int track{0};
-    // ADR-0179 content keys, so a result can be rated where it is shown.
+    // content keys, so a result can be rated where it is shown.
     std::string rating_hash;
     std::string album_rating_hash;
     TkqRowFacts facts;
@@ -1901,7 +1901,7 @@ collect_filter_matches(sqlite3* db, const query::CompiledTkq& compiled, const Fi
     return entry;
 }
 
-// ADR-0254: a folder's view entries (see LibraryQuery::folders). A folder
+// A folder's view entries (see LibraryQuery::folders). A folder
 // is named by its path, which is what opening it asks for.
 [[nodiscard]] LibraryPage folder_page(sqlite3* db, const LibraryQuery& query) {
     LibraryPage page;
@@ -2422,7 +2422,7 @@ LocalLibrary::artwork_source(const std::string& album_key,
 
 namespace {
 
-// ADR-0151: the expensive per-file preparation (probe, metadata read,
+// The expensive per-file preparation (probe, metadata read,
 // tag/technical extraction) runs on a bounded worker pool; the walk and
 // every database commit stay on the scan thread.
 struct PreparedFile {
@@ -2435,7 +2435,7 @@ struct PreparedFile {
     std::optional<std::uint8_t> popularimeter;
     Technicals technicals;
     bool failed{false};
-    // Why it failed, said to a person (ADR-0352).
+    // Why it failed, said to a person.
     std::string reason;
 };
 
@@ -2706,7 +2706,7 @@ class PreparationPipeline {
     return std::clamp<std::size_t>(hardware == 0U ? 2U : hardware / 2U, 2U, 8U);
 }
 
-// ADR-0355: a file read as a scan reads it, as the snapshot the index would
+// A file read as a scan reads it, as the snapshot the index would
 // give once it stored it -- its tags, technicals and revision. No rating or
 // date added: only the index keeps those.
 LibraryTrackSnapshot unindexed_snapshot(const PreparedFile& prepared) {
@@ -2874,8 +2874,8 @@ core::Result<std::size_t> LocalLibrary::refresh(const std::vector<std::string>& 
                     ++refreshed;
                     continue;
                 }
-                // Not a track: a folder, perhaps, moved or deleted whole
-                // (ADR-0232). Its tracks go -- if the folder it was in is
+                // Not a track: a folder, perhaps, moved or deleted whole.
+                // Its tracks go -- if the folder it was in is
                 // still there, so an unmounted share is not taken for an
                 // empty one -- and if it is really gone, not merely a path
                 // this machine cannot reach.
@@ -2900,7 +2900,7 @@ core::Result<std::size_t> LocalLibrary::refresh(const std::vector<std::string>& 
             }
             const auto revision = revision_key(*before);
             if (changed_only) {
-                // ADR-0322: indexed as it is now -- a file read and closed
+                // Indexed as it is now -- a file read and closed
                 // unwritten, or one a scan read already -- is not read again;
                 // one stored unavailable is there after all.
                 Statement stored{db, "SELECT revision,field_index_complete,rating_hash,available "
@@ -3018,7 +3018,7 @@ core::Result<LibraryScanResult> LocalLibrary::scan(const core::CancellationToken
         auto* db = implementation_->db;
         const auto generation = core::StableId::random().to_string();
         LibraryScanResult result;
-        // ADR-0352: every unreadable file counted, the first ones named.
+        // Every unreadable file counted, the first ones named.
         const auto unreadable = [&progress, &result](const std::string& raw_path,
                                                      std::string reason) {
             ++progress.failed;
@@ -3193,7 +3193,7 @@ core::Result<LibraryScanResult> LocalLibrary::scan(const core::CancellationToken
                     complete = false;
                     break;
                 }
-                // ADR-0308: nothing in a hidden folder below the root -- a
+                // Nothing in a hidden folder below the root -- a
                 // trash, a sync tool's state.
                 if (std::filesystem::is_directory(status) &&
                     path.filename().native().starts_with('.')) {
@@ -3379,7 +3379,7 @@ core::Result<void> refresh_library_source(sqlite3* db, const std::string& source
             remove.blob(1, target);
             remove.next();
         }
-        // ADR-0150: field rows reference the track row, and the rename below
+        // Field rows reference the track row, and the rename below
         // would strand them (enforced foreign keys reject an updated parent
         // key with surviving children). Carry a move's rows across in memory;
         // a tag commit rebuilds them from the fresh document afterwards.

@@ -51,7 +51,7 @@ VOLUME /state
 # the music, 5353/udp to be found by name: with host networking, as the
 # compose file uses, they need no mapping.
 EXPOSE 6603 6604
-# ADR-0286: the settings, in the state folder; melody-cli config reads the
+# The settings, in the state folder; melody-cli config reads the
 # same (docker exec melodyd melody-cli config password ...).
 ENV MELODYD_CONFIG=/state/melodyd.conf
 # Options on top of the file, as flags.

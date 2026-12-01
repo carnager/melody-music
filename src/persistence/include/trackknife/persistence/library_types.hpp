@@ -18,7 +18,7 @@
 
 namespace trackknife::persistence {
 
-// ADR-0237 stage 2: the engine_state key naming the scale plain RATING tags
+// The engine_state key naming the scale plain RATING tags
 // are read on ("off", "5", "10", "100"), which indexing reads.
 inline constexpr std::string_view plain_rating_scale_state_key = "ratings.rating-scale";
 
@@ -34,10 +34,10 @@ struct LibraryHistorySource {
     std::string album_hash;
 };
 
-// ADR-0254: `group` is a level of a library view.
+// `group` is a level of a library view.
 enum class LibraryEntryKind { artist, album, track, group };
 
-// ADR-0254: one level of a library view -- a tkfmt-1 expression in the
+// One level of a library view -- a tkfmt-1 expression in the
 // tree-level host, which may use $each, and how its nodes are ordered: by
 // `sort` when given, else by label.
 struct LibraryViewLevel {
@@ -72,13 +72,13 @@ struct LibraryQuery {
     // In no order at all: a random artist, album or tracks, as many as the
     // limit asks for. Outranks newest_first.
     bool random{false};
-    // ADR-0254: browsing a view. Its levels, the labels opened so far -- as
+    // Browsing a view. Its levels, the labels opened so far -- as
     // many as there are levels lists that node's tracks -- and a tkq-1 query
     // narrowing it first. `kind` and the fields above are ignored then.
     std::vector<LibraryViewLevel> view;
     std::vector<std::string> view_path;
     std::string view_filter;
-    // ADR-0254: browsing the index by folder -- the library's roots, or what
+    // Browsing the index by folder -- the library's roots, or what
     // is in `folder`: its folders that hold tracks, then its own tracks. A
     // folder of one album and no folders below is that album's entry. Its
     // paths are everything below it.
@@ -98,7 +98,7 @@ struct LibraryEntry {
     std::size_t available{0};
     int track_number{0};
     std::size_t albums{0};
-    // ADR-0179: the entry's content-identity rating key (track or album hash)
+    // The entry's content-identity rating key (track or album hash)
     // and its stored 0-10 rating; empty/0 for artists and unrated entries.
     std::string rating_hash{};
     unsigned rating{0};
@@ -116,7 +116,7 @@ struct LibraryEntry {
     // A track's length, an album's total; -1 when any of it is unknown, as
     // for an artist. What a client queues needs it to show a duration.
     std::int64_t duration_ms{-1};
-    // ADR-0254: a view's node -- a group, or an album standing for one -- by
+    // A view's node -- a group, or an album standing for one -- by
     // the label its level gave it, which is what opening it adds to the path.
     std::string view_value{};
     // The query listing that node, filled in by the client that browses it:
@@ -129,7 +129,7 @@ struct LibraryEntry {
 struct LibraryPage {
     std::vector<LibraryEntry> entries;
     bool more{false};
-    // ADR-0273: a view's query that named a file answered with the way to
+    // A view's query that named a file answered with the way to
     // it -- its node at each level, from the top -- rather than a node's
     // children. Said, so an engine that does not know the question is not
     // read as having answered it.
@@ -140,11 +140,11 @@ struct LibraryPage {
 struct LibraryTrackSnapshot {
     std::string raw_path;
     TkqRowFacts facts;
-    // The file as it was when its tags were indexed (ADR-0259).
+    // The file as it was when its tags were indexed.
     std::optional<core::LocalSourceRevision> revision;
 };
 
-// ADR-0254: an indexed track as a view groups it -- the entry the tree shows,
+// An indexed track as a view groups it -- the entry the tree shows,
 // its album, and every fact its levels can read.
 struct LibraryViewTrack {
     LibraryEntry entry;
@@ -158,7 +158,7 @@ struct LibraryScanProgress {
     std::atomic<std::size_t> failed{0};
 };
 
-// ADR-0232: one indexed file as the index last saw it, for a watcher on the
+// One indexed file as the index last saw it, for a watcher on the
 // files' own machine to compare with what is there now.
 struct LibraryInventoryEntry {
     std::string raw_path;
@@ -183,7 +183,7 @@ struct LibraryFolder {
     std::vector<LibraryEntry> tracks;
 };
 
-// ADR-0352: a file a scan could not read, and why, in words for a person.
+// A file a scan could not read, and why, in words for a person.
 struct LibraryScanFailure {
     std::string raw_path;
     std::string reason;
@@ -192,7 +192,7 @@ struct LibraryScanFailure {
 };
 
 struct LibraryScanResult {
-    // ADR-0352: at most this many unreadable files are named; the rest are
+    // At most this many unreadable files are named; the rest are
     // counted in the progress's `failed` only.
     static constexpr std::size_t unreadable_named = 1000;
 

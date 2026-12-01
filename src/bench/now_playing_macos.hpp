@@ -10,7 +10,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0275: the macOS desktop session. Publishes the snapshot to
+// The macOS desktop session. Publishes the snapshot to
 // MPNowPlayingInfoCenter -- Control Center, the lock screen, the menu bar --
 // and takes MPRemoteCommandCenter's commands: the keyboard's media keys,
 // AirPods and other Bluetooth headsets, and Control Center's buttons.

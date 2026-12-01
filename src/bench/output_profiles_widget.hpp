@@ -17,7 +17,7 @@ class QTreeWidget;
 
 namespace trackknife::bench {
 
-// ADR-0185/0264: the naming-layout and move-destination managers, two tabs
+// The naming-layout and move-destination managers, two tabs
 // of the Settings screen's File operations page, added to `tabs`. Every
 // engine's destinations in one list, under each engine's name;
 // store-backed CRUD; emits profilesChanged so open tag editors can refresh

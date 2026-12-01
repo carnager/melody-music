@@ -24,7 +24,7 @@ namespace trackknife::bench {
 
 namespace {
 
-// ADR-0221: entry identities address a slot, so they must be distinct within
+// Entry identities address a slot, so they must be distinct within
 // one list. Rows arrive here by copy -- duplicating a selection, or copying
 // between tabs -- and a copy carries its source's identity. Stamping incoming
 // collisions keeps the invariant at the insertion boundary, mirroring what
@@ -586,7 +586,7 @@ bool LocalListModel::applyMetadata(const std::string& raw_path, const int hint_r
     if (row < 0) {
         return false;
     }
-    // ADR-0221: a probe refreshes what a row says about its track, not which
+    // A probe refreshes what a row says about its track, not which
     // entry it is. The identity is preserved alongside the other fields that
     // outlive a probe, or anything anchored to this row -- playback position,
     // the request return point -- would stop resolving the moment enrichment
@@ -891,7 +891,7 @@ LocalListModel::applyCommittedRelocation(const std::string& source_raw_path,
     };
     auto candidates = retainedRows();
     // A row the engine described again after the write already names the
-    // published file (ADR-0268): it is the same row, and follows.
+    // published file: it is the same row, and follows.
     const auto identifies = [&](const LocalTrackRow& row) {
         return row.source_revision == previous_revision ||
                row.source_revision == published_revision;
@@ -1047,12 +1047,12 @@ QVariant LocalListModel::data(const QModelIndex& index, const int role) const {
         return {};
     }
     const auto& row = rows_[static_cast<std::size_t>(index.row())];
-    // ADR-0282: the view's expression columns, and its groups.
+    // The view's expression columns, and its groups.
     if (index.column() >= local_column_count &&
         (role == Qt::DisplayRole || role == Qt::TextAlignmentRole)) {
         return viewData(index, role);
     }
-    // ADR-0283: as the view's style expressions say -- the row's, and an
+    // As the view's style expressions say -- the row's, and an
     // expression cell's own over it.
     if ((role == Qt::ForegroundRole || role == Qt::FontRole) && list_view_ != nullptr) {
         if (auto styled = viewStyle(index, role); styled.isValid()) {
@@ -1068,7 +1068,7 @@ QVariant LocalListModel::data(const QModelIndex& index, const int role) const {
          role == ui::track_group_details_role)) {
         return viewData(index, role);
     }
-    // ADR-0285: a built-in column showing an expression of its own.
+    // A built-in column showing an expression of its own.
     if ((role == Qt::DisplayRole || role == Qt::TextAlignmentRole) &&
         index.column() < local_column_count && showsOwnExpression(index.column())) {
         return viewData(index, role);
@@ -1103,7 +1103,7 @@ QVariant LocalListModel::data(const QModelIndex& index, const int role) const {
         return missing_.contains(row.raw_path);
     case ui::track_album_group_start_role: {
         const auto row_index = static_cast<std::size_t>(index.row());
-        // A lone track is an album of its own (ADR-0250).
+        // A lone track is an album of its own.
         return row_index == 0U || !same_album(rows_[row_index - 1U], row);
     }
     default:
@@ -1156,7 +1156,7 @@ QVariant LocalListModel::headerData(const int section, const Qt::Orientation ori
         const auto found = std::ranges::find(columns, id, &lists::ViewColumn::id);
         return found == columns.end() ? QString{} : QString::fromStdString(found->title);
     }
-    // ADR-0285: a built-in column under a header of the view's.
+    // A built-in column under a header of the view's.
     if (list_view_ != nullptr) {
         const auto id = columnId(section).toStdString();
         const auto& columns = list_view_->view().columns;

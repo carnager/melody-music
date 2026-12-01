@@ -18,7 +18,7 @@ services:
     restart: unless-stopped
     # The owner of the state directory below; match your own user.
     user: "1000:1000"
-    # The settings are ./state/melodyd.conf (ADR-0286). Without a password
+    # The settings are ./state/melodyd.conf. Without a password
     # the engine stays off the network; give it the one all your engines
     # share, then restart it:
     #   docker exec melodyd melody-cli config password 'a long sentence'
@@ -31,7 +31,7 @@ services:
       # The library, database and saved queue: keep this.
       - ./state:/state
       # The music. Read-only here, so tags cannot be edited: the engine does
-      # that (ADR-0237); drop :ro to let it.
+      # that; drop :ro to let it.
       - /mnt/music:/music:ro
       # Speakers on this machine, optional: its PipeWire, handed in. Without
       # it the engine plays on agents only.

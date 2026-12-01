@@ -13,7 +13,7 @@
 
 namespace trackknife::agent {
 
-// ADR-0239: how an agent reaches its engine, and so what it asks streamed.
+// How an agent reaches its engine, and so what it asks streamed.
 enum class Route { nearby, away };
 
 // What an agent without the files asks for on each route. Empty: the

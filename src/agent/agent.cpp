@@ -192,7 +192,7 @@ core::Result<int> Agent::register_with_engine() {
         ::close(descriptor);
         return std::unexpected(std::move(error));
     };
-    // ADR-0223: the password first, when there is one, like any client.
+    // The password first, when there is one, like any client.
     if (!config_.server.token.empty()) {
         auto admitted =
             ask(descriptor, 1, "session.authenticate", Json{{"password", config_.server.token}});
@@ -205,7 +205,7 @@ core::Result<int> Agent::register_with_engine() {
                       {"files", !config_.stream_only},
                       {"protocol", 1}};
     stream_note_.clear();
-    // ADR-0239: the original nearby, Opus when the engine is far away --
+    // The original nearby, Opus when the engine is far away --
     // decided from this connection, so again on every reconnect.
     if (config_.stream_only) {
         const auto route = route_of(descriptor);

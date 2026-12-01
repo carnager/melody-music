@@ -36,7 +36,7 @@ ScriptSession::ScriptSession(std::shared_ptr<const metadata::StagedMetadataSelec
             });
         }
     }
-    // ADR-0178 field filters complete each comma-separated name from the
+    // field filters complete each comma-separated name from the
     // selection's present fields plus the standard conventional and
     // MusicBrainz catalog; any custom name stays freely typable.
     fields_candidates_ = target_field_candidates_;
@@ -1023,7 +1023,7 @@ void ScriptSession::importRuleScript(const QString& source, const bool append) {
     invalidatePreview();
     emit stepsChanged(static_cast<int>(actions_.size()) - 1);
     // The Raw tab shows what the paste became, in Trackknife's own terms: the
-    // Picard source was only ever an import (ADR-0241).
+    // Picard source was only ever an import.
     refreshRawFromActions();
     catalog_status_ = QStringLiteral("Unsaved · generated %1 typed rules from the pasted script. "
                                      "Review, preview, then click Save to keep them.")

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0237: what the file tools are given -- the engine that does the work,
+// What the file tools are given -- the engine that does the work,
 // the stores their choices are kept in -- and how this workspace follows
 // what they changed. The window's tag editor, ReplayGain and converter
 // are opened with it.
@@ -54,8 +54,8 @@ Workspace::ConvertOpening Workspace::convertItems(LocalListModel& list, const En
     const auto* engine_link = link(engine);
     const auto remote = !engine.isLocal() && engine_link != nullptr;
     // A remote tab's files are converted where this computer has them --
-    // through the mount -- and otherwise fetched from their engine first
-    // (ADR-0237 stage 6), as the phone downloads them.
+    // through the mount -- and otherwise fetched from their engine first,
+    // as the phone downloads them.
     const auto work = remote && engine_link->does_file_work ? engine_link->file_work : nullptr;
     const auto mount = remote ? mountOf(*engine_link) : RemoteMount{};
     for (const auto row_index : rows) {
@@ -128,7 +128,7 @@ ConvertProfilesLoader Workspace::convertProfiles() {
             return;
         }
         // The naming layouts are Melody's; the destinations, this computer's
-        // engine's (ADR-0359), where the converted files land.
+        // engine's, where the converted files land.
         persistence_service->loadOutputProfiles(
             [self, completion = std::move(completion)](
                 std::vector<persistence::SavedOutputLayoutProfile> layouts,
@@ -204,7 +204,7 @@ std::shared_ptr<engine::RemoteFileWork> Workspace::fileWorkOf(const EngineKey& e
 
 Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> work) {
     auto* const persistence_service = persistence_;
-    // ADR-0237: the engine holding the files does all the work on them. One
+    // The engine holding the files does all the work on them. One
     // elsewhere moves files to its own destinations, and its moves are
     // followed here through its mount.
     const auto* work_link = linkOfWork(work.get());
@@ -215,7 +215,7 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
     const auto unavailable = QStringLiteral("Melody persistence is unavailable");
     TaggerOpening opening{
         .services = TaggerServices{
-            // ADR-0289: the tagger keeps what its writes replace, to undo
+            // The tagger keeps what its writes replace, to undo
             // them while it is open.
             .plan_applier_factory = engineMetadataPlanApplierFactory(work, true),
             .apply_observer = metadataApplyObserver(),
@@ -370,7 +370,7 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
                         static_cast<void>(work->release_undo_copies(requests));
                     }));
                 },
-            // ADR-0362: converted where the files are, with Melody's preset.
+            // Converted where the files are, with Melody's preset.
             .convert = [work](std::vector<std::string> paths, convert::EncoderPreset preset,
                               std::function<void(std::size_t, std::size_t)> report,
                               const core::CancellationToken& cancellation)
@@ -502,7 +502,7 @@ Workspace::selectionSourceReader(LocalListModel* source_model,
         if (!row.artist.empty()) {
             label = QStringLiteral("%1 — %2").arg(displayText(row.artist), label);
         }
-        // ADR-0139: CUE-bound occurrences capture their sheet identity
+        // CUE-bound occurrences capture their sheet identity
         // and revision so ReplayGain drafts can resolve to a sheet
         // rewrite instead of blocked whole-file tags.
         auto cue_binding = [&row]() -> std::optional<metadata::StagedCueSheetBinding> {
@@ -523,7 +523,7 @@ Workspace::selectionSourceReader(LocalListModel* source_model,
         }();
         const auto logical = row.logical_reference.has_value() || row.segment ||
                              row.selection.stream_index || row.selection.subsong_index;
-        // ADR-0141: non-CUE logical occurrences carry their in-file
+        // non-CUE logical occurrences carry their in-file
         // identity so loudness drafts can resolve to the sidecar.
         auto logical_identity =
             logical ? std::optional{metadata::StagedLogicalIdentity{
@@ -534,11 +534,11 @@ Workspace::selectionSourceReader(LocalListModel* source_model,
                           .end_sample = row.segment ? row.segment->end_sample : std::nullopt,
                       }}
                     : std::nullopt;
-        // ADR-0257: the file is read in the background, what the row holds
+        // The file is read in the background, what the row holds
         // shown meanwhile -- always, whatever the row knows of the file. Its
         // revision and tags are of the file as it was when the row learned
         // them, and the file may have changed since, through another tagger
-        // or another window (ADR-0268): the draft must start from the file.
+        // or another window: the draft must start from the file.
         const auto to_read = row.probed && !logical;
         return MetadataPropertiesSource{
             .source =
@@ -629,8 +629,8 @@ Workspace::engineArtworkPlanApplierFactory(std::shared_ptr<engine::RemoteFileWor
                               const operations::ArtworkApplyProgressCallback& progress,
                               const core::CancellationToken& cancellation)
                 -> core::Result<operations::ArtworkApplyResult> {
-                // ADR-0237: the engine writes the pictures and journals them; the
-                // open tabs follow from what it answers (ADR-0259: there is no
+                // The engine writes the pictures and journals them; the
+                // open tabs follow from what it answers (there is no
                 // copy of the lists here to follow too).
                 return work->artwork_apply(plan, progress, cancellation, keep_undo);
             }};
@@ -646,7 +646,7 @@ Workspace::engineMetadataPlanApplierFactory(std::shared_ptr<engine::RemoteFileWo
                               const operations::MetadataApplyProgressCallback& progress,
                               const core::CancellationToken& cancellation)
                 -> core::Result<operations::MetadataApplyResult> {
-                // ADR-0237: the engine writes, journals, and refreshes its
+                // The engine writes, journals, and refreshes its
                 // library in the same commit.
                 return work->apply(plan, progress, cancellation, keep_undo);
             }};
@@ -686,9 +686,9 @@ FilePublicationPlanApplierFactory Workspace::enginePublicationPlanApplierFactory
                 const operations::FilePublicationApplyProgressCallback& progress,
                 const core::CancellationToken& cancellation) mutable
                 -> core::Result<operations::FilePublicationApplyResult> {
-                // ADR-0237: the engine moves the files, and its lists, queue
+                // The engine moves the files, and its lists, queue
                 // and library follow in the same commit; the open tabs follow
-                // from what it answers (ADR-0259: there is no copy of the
+                // from what it answers (there is no copy of the
                 // lists here to follow too).
                 auto applied = work->publish(plan, progress, cancellation, keep_undo);
                 if (!applied) {
@@ -765,7 +765,7 @@ void Workspace::applyEngineRelocation(const EngineKey& engine,
             playback_.anchors.source.raw_path = here->target_raw_path;
         }
     }
-    // ADR-0286: the moved entries go to the engine as updates -- what each
+    // The moved entries go to the engine as updates -- what each
     // plays has changed under the same identity.
     engine_requests_.reset();
     syncEngineQueue();
@@ -882,7 +882,7 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
                     completion({}, {}, unavailable);
                     return;
                 }
-                // The naming layouts are Melody's (ADR-0339); the
+                // The naming layouts are Melody's; the
                 // destinations, the engine's.
                 persistence_service->loadOutputProfiles(
                     [load_destinations, completion = std::move(completion)](
@@ -929,7 +929,7 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
     };
 }
 
-// ADR-0359: this computer's move destinations were kept in Melody's presets;
+// This computer's move destinations were kept in Melody's presets;
 // its engine keeps them now, as every engine keeps its own. Moved once, when
 // the engine is first reached: each one it has not by name is saved there,
 // then let go of here.
@@ -979,7 +979,7 @@ void Workspace::applyCommittedMetadata(const operations::MetadataCommitResult& r
     // Cached misses and previous covers must not survive either path.
     invalidateArtwork(result.source_raw_path);
     refreshLocalLibrary();
-    // ADR-0278: an engine names what it wrote and leaves the tags in the
+    // An engine names what it wrote and leaves the tags in the
     // file; the rows read them again from there.
     if (result.document == metadata::MetadataDocument{}) {
         readRowsAgain(result.source_raw_path);
@@ -1094,7 +1094,7 @@ void Workspace::applyCommittedRelocation(const operations::FilePublicationCommit
     }
     // The engine's queue names files by path. Identities are unchanged by a
     // move, but what each plays is not: the sync sends the moved entries as
-    // updates (ADR-0286).
+    // updates.
     engine_requests_.reset();
     syncEngineQueue();
     syncEngineRequests();

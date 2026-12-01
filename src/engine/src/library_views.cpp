@@ -484,7 +484,7 @@ LibraryViews::grouped_page(const persistence::LocalLibrary& library, const Libra
     if (node == nullptr) {
         return page;
     }
-    // ADR-0273: where a file is -- its node at each level below this one,
+    // Where a file is -- its node at each level below this one,
     // the first it is under, as the levels order them -- for a client to
     // open the way to it. Not there (filtered out, or not in the library):
     // no way, and still an answer.

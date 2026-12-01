@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# ADR-0286: melodyd run by a service manager -- the socket handed over as
+# melodyd run by a service manager -- the socket handed over as
 # systemd does -- and its melodyd.conf over the protocol: read, changed as
 # melodyd reads it, and a restart asked for.
 

@@ -29,7 +29,7 @@ namespace {
 
 constexpr int manifest_schema = 1;
 constexpr int input_schema = 1;
-// ADR-0295: a trigger runs at most a week apart, and for at most six hours
+// A trigger runs at most a week apart, and for at most six hours
 // -- a whole library converted.
 constexpr int max_trigger_minutes = 7 * 24 * 60;
 constexpr int max_trigger_seconds = 6 * 3600;
@@ -82,7 +82,7 @@ constexpr int max_trigger_seconds = 6 * 3600;
 }
 
 // Each setting read with its every key, or why one cannot be.
-// ADR-0295: a plugin's triggers, each key checked.
+// A plugin's triggers, each key checked.
 [[nodiscard]] std::optional<QString> readTriggers(const QJsonArray& entries, Plugin& plugin) {
     static const QStringList keys{QStringLiteral("id"),     QStringLiteral("label"),
                                   QStringLiteral("on"),     QStringLiteral("every"),
@@ -188,7 +188,7 @@ constexpr int max_trigger_seconds = 6 * 3600;
     return std::nullopt;
 }
 
-// ADR-0363: a plugin's status entries, each key checked; after its panels
+// A plugin's status entries, each key checked; after its panels
 // and settings, which they may name.
 [[nodiscard]] std::optional<QString> readStatuses(const QJsonValue& listed, Plugin& plugin) {
     if (listed.isUndefined()) {
@@ -359,7 +359,7 @@ constexpr int max_trigger_seconds = 6 * 3600;
     return std::nullopt;
 }
 
-// ADR-0364: an icon named relative to the plugin's folder and within it, an
+// An icon named relative to the plugin's folder and within it, an
 // SVG, as an absolute path; empty for anything else. Whether it is there is
 // seen when it is drawn: a missing one leaves the label.
 [[nodiscard]] QString iconIn(const QString& folder, const QJsonValue& value) {
@@ -547,7 +547,7 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
             }
         }
         if (entry.contains(QStringLiteral("provided"))) {
-            // ADR-0365: what a provider finds for it -- the artist's albums.
+            // What a provider finds for it -- the artist's albums.
             const auto asked = entry.value(QStringLiteral("provided"));
             if (!asked.isArray()) {
                 return fail(QStringLiteral("panel \"%1\": \"provided\" is a list").arg(panel.id));
@@ -819,7 +819,7 @@ std::optional<PluginList> parsePluginList(const QByteArray& json, QString* probl
 
 namespace {
 
-// A link is a web page's -- or, ADR-0302, one of Melody's own, a vote at a
+// A link is a web page's -- or one of Melody's own, a vote at a
 // listening party: nothing else is opened from a plugin.
 [[nodiscard]] bool openableUrl(const QString& url) {
     return url.startsWith(QStringLiteral("https://")) ||
@@ -869,7 +869,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
     }
     PluginPanelContent content;
     content.title = object.value(QStringLiteral("title")).toString().trimmed();
-    // ADR-0312: whole seconds, not so soon that it is asked without pause.
+    // Whole seconds, not so soon that it is asked without pause.
     if (const auto again = object.value(QStringLiteral("again_after")); !again.isUndefined()) {
         const auto seconds = again.toDouble(-1.0);
         if (!again.isDouble() || seconds != static_cast<int>(seconds) || seconds < 1.0 ||
@@ -881,7 +881,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
     }
     using Kind = PluginPanelContent::Part::Kind;
     using Role = PluginPanelContent::Role;
-    // ADR-0304: a button's role, normal when it names none.
+    // A button's role, normal when it names none.
     const auto role_of = [](const QJsonObject& button) -> std::optional<Role> {
         const auto role = button.value(QStringLiteral("role")).toString();
         if (role.isEmpty() || role == QStringLiteral("normal")) {
@@ -945,7 +945,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                     QStringLiteral("an image is a file's absolute path: %1").arg(read.image));
             }
         } else if (part.contains(QStringLiteral("link"))) {
-            // ADR-0291: a link alone, drawn as a small button among its
+            // A link alone, drawn as a small button among its
             // neighbours; `detail` says what it is about.
             read.kind = Kind::link;
             read.text = part.value(QStringLiteral("link")).toString();
@@ -956,7 +956,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 return fail(QStringLiteral("a link needs its url: %1").arg(read.text));
             }
         } else if (part.contains(QStringLiteral("input"))) {
-            // ADR-0303: a field to type in, its text told with every action.
+            // A field to type in, its text told with every action.
             read.kind = Kind::input;
             read.key = part.value(QStringLiteral("input")).toString();
             read.text = part.value(QStringLiteral("label")).toString();
@@ -996,11 +996,11 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
             if (!role) {
                 return fail(QStringLiteral("a button's role is primary, normal or quiet"));
             }
-            // `primary: true`, as ADR-0303 had it, is the primary role.
+            // `primary: true`, the older form, is the primary role.
             read.role = read.on && *role == Role::normal ? Role::primary : *role;
             read.on = read.role == Role::primary;
         } else if (part.contains(QStringLiteral("track"))) {
-            // ADR-0304: a track's row, its title over its artist, as Melody's.
+            // A track's row, its title over its artist, as Melody's.
             read.kind = Kind::track;
             read.text = part.value(QStringLiteral("track")).toString();
             read.artist = part.value(QStringLiteral("artist")).toString();
@@ -1013,7 +1013,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                        QStringLiteral("url"),     QStringLiteral("playing"),
                        QStringLiteral("buttons"), QStringLiteral("progress")};
             if (part.contains(QStringLiteral("progress"))) {
-                // ADR-0364: a whole number, 0 to 100.
+                // A whole number, 0 to 100.
                 const auto progress = part.value(QStringLiteral("progress")).toDouble(-1.0);
                 if (progress < 0.0 || progress > 100.0 || progress != std::floor(progress)) {
                     return fail(QStringLiteral("a track's progress is a whole number, 0 to 100"));
@@ -1040,7 +1040,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                     "a status's button is {text, action or url, value?, on?, role?}"));
             }
         } else if (part.contains(QStringLiteral("filters"))) {
-            // ADR-0304: badges that say what the list beneath shows.
+            // Badges that say what the list beneath shows.
             read.kind = Kind::filters;
             allowed = {QStringLiteral("filters")};
             if (!part.value(QStringLiteral("filters")).isArray() ||

@@ -33,7 +33,7 @@ namespace trackknife::engine {
 // where these rules came from.
 class Recorder final {
   public:
-    // `listened` hears the file of each listen recorded (ADR-0282), so what
+    // `listened` hears the file of each listen recorded, so what
     // shows its history can show it again.
     using Listened = std::function<void(const std::string& raw_path)>;
     Recorder(Player& player, Workspace& workspace,

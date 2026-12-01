@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0362: Convert as the tagger's first Apply action. The engine holding
+// Convert as the tagger's first Apply action. The engine holding
 // the files converts them with an encoder preset of Melody's, each beside
 // the file it is made from; the editor then holds what was made, the draft
 // carried onto it, and the rest of Apply is done to that.

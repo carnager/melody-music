@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0254: a library view groups real, tagged files by its levels'
+// A library view groups real, tagged files by its levels'
 // expressions -- in the engine, the same answered locally and over the wire.
 
 #include "test_checks.hpp"
@@ -153,7 +153,7 @@ void a_view_groups(const engine::Catalogue& catalogue, const std::string_view si
     auto gone = catalogue.query(view(genres, {"Polka"}));
     require(gone.has_value() && gone->entries.empty(), say("a node that is gone is empty"));
 
-    // ADR-0273: a file named, the way to it -- its node at each level, the
+    // A file named, the way to it -- its node at each level, the
     // first genre it is under -- said to be that, not a node's children.
     auto to_file = view(genres);
     to_file.raw_path = tracks->entries[0].key;

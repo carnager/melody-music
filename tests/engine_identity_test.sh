@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# ADR-0234: an engine is the same engine after a restart -- the id it gives
+# An engine is the same engine after a restart -- the id it gives
 # in engine.info is kept in its state directory.
 
 set -euo pipefail

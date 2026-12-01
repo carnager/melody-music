@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0233: the lists as a pane beside the tracks -- every engine's, open
+// The lists as a pane beside the tracks -- every engine's, open
 // here or not -- instead of as a tab bar.
 
 #include "bench/bench_main_window.hpp"
@@ -33,8 +33,8 @@
 namespace trackknife::bench {
 
 void BenchMainWindow::buildListsPanel() {
-    // ADR-0233: every engine's lists, open here or not -- what the library's
-    // Playlists show (ADR-0296), and what saves and closes them.
+    // Every engine's lists, open here or not -- what the library's
+    // Playlists show, and what saves and closes them.
     lists_catalog_ = new ListsCatalog(workspace_, this);
     connect(lists_catalog_, &ListsCatalog::changed, this, &BenchMainWindow::refreshListsPanel);
     connect(lists_catalog_, &ListsCatalog::closeWanted, this, [this](const QString& id) {
@@ -83,7 +83,7 @@ void BenchMainWindow::presentListsPanel() {
         const QSignalBlocker blocker{lists_catalog_};
         lists_catalog_->present();
     }
-    // ADR-0296: the library's playlists -- its engine's saved lists only, a
+    // The library's playlists -- its engine's saved lists only, a
     // tab not saved is not a playlist -- headed Playlists.
     std::vector<ListsPanel::Group> shown;
     for (const auto& group : lists_catalog_->groups()) {

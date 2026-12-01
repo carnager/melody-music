@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0288: plugin actions in the context menus -- the tracks chosen handed
+// Plugin actions in the context menus -- the tracks chosen handed
 // to a plugin's program, its result a notification or the clipboard.
 
 #include "bench/bench_main_window.hpp"
@@ -102,7 +102,7 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
                     showMessage(QStringLiteral("%1 failed: %2").arg(label, outcome.text), 10'000);
                     return;
                 }
-                // ADR-0288: rows in a window of their own.
+                // Rows in a window of their own.
                 if (result == PluginAction::Result::list) {
                     QString problem;
                     const auto list = parsePluginList(outcome.text.toUtf8(), &problem);
@@ -206,7 +206,7 @@ void BenchMainWindow::buildPluginPanels() {
     plugin_panels_.clear();
     delete plugin_window_entries_.data();
     plugin_window_entries_ = new QObject(this);
-    // ADR-0366: the windows' entries in Workspace, after its own.
+    // The windows' entries in Workspace, after its own.
     QMenu* workspace = nullptr;
     if (auto* search = findChild<QAction*>(QStringLiteral("action-search-dialog"))) {
         for (auto* menu : menuBar()->findChildren<QMenu*>()) {
@@ -226,7 +226,7 @@ void BenchMainWindow::buildPluginPanels() {
             PluginPanelView* view = nullptr;
             auto* raw = slot.get();
             if (panel.window) {
-                // ADR-0366: a window of its own, opened from Workspace, its
+                // A window of its own, opened from Workspace, its
                 // status or a link -- never with the side panels.
                 auto* window = new PluginPanelWindow(
                     panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
@@ -271,7 +271,7 @@ void BenchMainWindow::buildPluginPanels() {
                 watchSidePanel(dock);
             }
             slot->view = view;
-            // ADR-0312: asked again about the same when its answer asked,
+            // Asked again about the same when its answer asked,
             // if it still shows and nothing else is being asked.
             slot->again = new QTimer(view);
             slot->again->setSingleShot(true);
@@ -282,7 +282,7 @@ void BenchMainWindow::buildPluginPanels() {
                 ++raw->agains;
                 askPluginPanel(*raw);
             });
-            // ADR-0303: pressed, asked again -- told what was pressed.
+            // Pressed, asked again -- told what was pressed.
             connect(view, &PluginPanelView::actionRequested, this,
                     [this, raw](const QString& action, const QString& value) {
                         raw->action = PluginPanelAction{
@@ -311,7 +311,7 @@ void BenchMainWindow::buildPluginPanels() {
                     raw->asked.reset();
                 }
             });
-            // ADR-0299: enabled, its panel is there -- shown with the rest.
+            // Enabled, its panel is there -- shown with the rest.
             dock->setVisible(open.contains(dock->objectName()) || panelsShown());
             plugin_panels_.push_back(std::move(slot));
         }
@@ -394,7 +394,7 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
             slot.view->showMessage(QStringLiteral("Nothing is playing"));
             return;
         }
-        // ADR-0303: a panel of controls is asked with nothing playing too.
+        // A panel of controls is asked with nothing playing too.
         auto* context = new QObject(this);
         slot.run = context;
         auto told = pluginPlaying(state);
@@ -443,7 +443,7 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
             }
             showPluginPanelSubject(*raw, told.track);
         }
-        // ADR-0301: and what the library says of it -- its tags, and the
+        // And what the library says of it -- its tags, and the
         // artist's albums for a panel that asks.
         auto library = workspace_.pluginLibraryOf(told.track.path, raw->panel.artist_albums);
         if (!library) {
@@ -464,7 +464,7 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
 }
 
 void BenchMainWindow::showPluginPanelSubject(PluginPanelDock& slot, const PluginTrack& playing) {
-    // ADR-0304: a panel asked with nothing playing too -- a listening room
+    // A panel asked with nothing playing too -- a listening room
     // -- is not about the track, and does not say it.
     if (slot.panel.always) {
         slot.view->setSubject({});
@@ -481,7 +481,7 @@ void BenchMainWindow::showPluginPanelSubject(PluginPanelDock& slot, const Plugin
 void BenchMainWindow::runPluginPanelWith(PluginPanelDock& slot, QObject* context,
                                          PluginPlaying told, PluginPanelLibrary library) {
     auto* raw = &slot;
-    // ADR-0365: a panel told the artist's albums a provider lists -- asked
+    // A panel told the artist's albums a provider lists -- asked
     // first, each in turn until one knows the artist; once for what plays.
     if (slot.panel.discography) {
         const auto entry = slot.asked.value_or(QString{});
@@ -573,7 +573,7 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
     }
     slot.run = nullptr;
     context->deleteLater();
-    // ADR-0363: a press answered -- what the plugin keeps in the status bar
+    // A press answered -- what the plugin keeps in the status bar
     // may have changed with it: releases read, a download started.
     if (std::exchange(slot.pressed, false)) {
         for (auto& status : plugin_statuses_) {
@@ -594,7 +594,7 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
             QStringLiteral("%1 answered what cannot be shown: %2").arg(slot.plugin.title, problem));
         return;
     }
-    // ADR-0367: a button to a panel not there -- its plugin not enabled --
+    // A button to a panel not there -- its plugin not enabled --
     // is not shown.
     leaveOutPanelsNotThere(*content, [this](const QString& plugin, const QString& panel) {
         return std::ranges::any_of(plugin_panels_, [&](const auto& other) {
@@ -602,7 +602,7 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
         });
     });
     slot.view->showContent(*content, slot.keep_place);
-    // ADR-0312: asked again about the same, while it shows, as it asked --
+    // Asked again about the same, while it shows, as it asked --
     // a few times running at most, so a plugin cannot keep it asking.
     constexpr int most_agains = 10;
     if (content->again_after && slot.agains < most_agains && !slot.again.isNull()) {

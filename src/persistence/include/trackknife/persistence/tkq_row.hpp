@@ -18,7 +18,7 @@
 
 namespace trackknife::persistence {
 
-// ADR-0153: everything tkq evaluation needs to know about one row,
+// Everything tkq evaluation needs to know about one row,
 // independent of where the row lives — the library planner's candidate
 // scan and tab-scoped searches share these semantics exactly.
 struct TkqRowFacts {
@@ -39,7 +39,7 @@ struct TkqRowFacts {
     std::int64_t bits{0};
     std::int64_t channels{0};
     std::int64_t duration_ms{-1};
-    // ADR-0179: stored 0-10 ratings joined by content identity; -1 when
+    // Stored 0-10 ratings joined by content identity; -1 when
     // unrated. Like the technicals, the `rating`/`albumrating` pseudo-fields
     // shadow same-named file tags.
     std::int64_t rating{-1};
@@ -89,7 +89,7 @@ tkq_format(const titleformat::Program& program, const TkqRowFacts& facts,
            const std::map<std::string, std::string>& host = {},
            const core::CancellationToken& cancellation = {});
 
-// ADR-0254: a tree-level program, once for every value its $each fields
+// A tree-level program, once for every value its $each fields
 // select -- one label per branch, in order. A program without $each gives
 // one.
 [[nodiscard]] core::Result<std::vector<std::string>>

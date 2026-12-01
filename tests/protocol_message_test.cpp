@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0222: the golden corpus, run against the C++ codec. The same file is
+// The golden corpus, run against the C++ codec. The same file is
 // meant to be run by the Go implementation, which is what stops the two
 // drifting; a case added here is a case both must satisfy.
 

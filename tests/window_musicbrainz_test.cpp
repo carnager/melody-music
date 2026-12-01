@@ -83,7 +83,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzMatchingHandlesUnequalCounts()
         QVERIFY(matchRow(board, 0)->text().isEmpty());
     } else {
         QVERIFY(matchTrack(matchRow(board, 2)).contains(QStringLiteral("No tags")));
-        // ADR-0330: the file on no track, put on the second track; the one
+        // The file on no track, put on the second track; the one
         // there goes back to the unmatched files.
         matchClickOnto(board, 2, 1);
         QTRY_COMPARE(matchRow(board, 1)->text(), QStringLiteral("file-2.flac"));
@@ -92,7 +92,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzMatchingHandlesUnequalCounts()
     }
     QCOMPARE(matchTrack(matchRow(board, 1)), QStringLiteral("2.1 · Disc 2"));
     if (file_count > 3) {
-        // ADR-0330: the files on no track are listed beside the tracks.
+        // The files on no track are listed beside the tracks.
         QTRY_VERIFY(matchLoose(board)->verticalScrollBar()->maximum() > 0);
     }
     QVERIFY(!accepted);
@@ -139,7 +139,7 @@ std::vector<musicbrainz::LocalTrackDescriptor> twoFiles(const std::int64_t lengt
 
 } // namespace
 
-// ADR-0324: on the board a file goes onto a track by being dropped there or
+// On the board a file goes onto a track by being dropped there or
 // by a click on it and then on the track; a disc without files takes those
 // of another in one go; a pairing whose lengths disagree is marked.
 void BenchMainWindowTest::MusicBrainz::theMatchingBoardPairsByDropClickAndDisc() {
@@ -159,7 +159,7 @@ void BenchMainWindowTest::MusicBrainz::theMatchingBoardPairsByDropClickAndDisc()
     QCOMPARE(board->count(), 6);
     QCOMPARE(board->item(0)->text(), QStringLiteral("Disc 1 · CD"));
 
-    // ADR-0330: a row is the track at the left, its file at the right.
+    // A row is the track at the left, its file at the right.
     const auto file_side = [board](const int row) {
         const auto rect = board->visualItemRect(matchRow(board, row));
         return QPoint{rect.right() - 60, rect.center().y()};
@@ -188,7 +188,7 @@ void BenchMainWindowTest::MusicBrainz::theMatchingBoardPairsByDropClickAndDisc()
     QTRY_COMPARE(matchRow(board, 2)->text(), QStringLiteral("1.flac"));
     QVERIFY(matchRow(board, 0)->text().isEmpty());
     // Disc 2's track is 20 s longer than this file: likely the wrong one,
-    // and the line above says so (ADR-0330).
+    // and the line above says so.
     QVERIFY(matchRow(board, 2)->toolTip().contains(QStringLiteral("20 s shorter")));
     QVERIFY(matchRow(board, 2)->toolTip().contains(QStringLiteral("Likely the wrong track")));
     const auto labels = widget->findChildren<QLabel*>();
@@ -203,7 +203,7 @@ void BenchMainWindowTest::MusicBrainz::theMatchingBoardPairsByDropClickAndDisc()
     QTRY_COMPARE(matchRow(board, 3)->text(), QStringLiteral("2.flac"));
     QVERIFY(matchRow(board, 1)->text().isEmpty());
 
-    // ADR-0330: a file dragged from its track to the unmatched files is on
+    // A file dragged from its track to the unmatched files is on
     // none; put back on its track by a click on it, then on the track.
     {
         auto* loose = matchLoose(board);
@@ -240,7 +240,7 @@ void BenchMainWindowTest::MusicBrainz::theMatchingBoardPairsByDropClickAndDisc()
     QVERIFY(matchRow(board, 2)->text().isEmpty());
 }
 
-// ADR-0324: one Identify, two albums of the same release -- its discs
+// One Identify, two albums of the same release -- its discs
 // repeating each other, the files split by their tags -- the second pairs
 // with the disc the first left.
 void BenchMainWindowTest::MusicBrainz::aSecondAlbumTakesTheDiscTheFirstLeft() {
@@ -268,7 +268,7 @@ void BenchMainWindowTest::MusicBrainz::aSecondAlbumTakesTheDiscTheFirstLeft() {
 // The desktop says dark only after the window is up, and the scheme's
 // palette comes later: the status bar's painted icons -- album shuffle --
 // are painted again in its colours, not left in the light palette's dark.
-// ADR-0311: Identify… from the Edit menu and a list's Tools: the tag editor
+// Identify… from the Edit menu and a list's Tools: the tag editor
 // on the selected tracks, or with none selected the whole list, Identify
 // open in it once the files are read.
 void BenchMainWindowTest::MusicBrainz::identifyOpensTheTagEditorWithIdentify() {
@@ -347,7 +347,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion_da
 
 void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() {
     QFETCH(bool, untagged);
-    // Its covers are another test's (ADR-0316).
+    // Its covers are another test's.
     QSettings{}.setValue(QStringLiteral("identify/fetch-covers"), false);
     const auto field = [](std::string name, std::vector<std::string> values) {
         return metadata::MetadataField{
@@ -492,7 +492,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
                 .toString()
                 .contains(QStringLiteral("1999-09-09")));
     // The version chosen is previewed beneath it: its pairing, to change
-    // there; Apply stages it (ADR-0311).
+    // there; Apply stages it.
     QTRY_VERIFY(dialog->findChild<QListWidget*>(QStringLiteral("bench-musicbrainz-match-board")) !=
                 nullptr);
     auto* stage_matches = use;
@@ -552,7 +552,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
         up->click();
         up->click();
         QCOMPARE(matchRowCount(board), 3);
-        // ADR-0330: the file on no track, put back on the empty track.
+        // The file on no track, put back on the empty track.
         matchClickOnto(board, 2, 0);
         QTRY_COMPARE(matchRowCount(board), 2);
         QVERIFY(matchRow(board, 0)->text().endsWith(QStringLiteral("2-first.flac")));
@@ -572,7 +572,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
     QTRY_VERIFY_WITH_TIMEOUT(grid_model->patches().patch_count() > 0U, 5'000);
     QTRY_VERIFY(status->text().contains(QStringLiteral("MusicBrainz")));
     // Tagged, searched by its tags as it opened too, and its best version
-    // previewed: its track list (ADR-0311).
+    // previewed: its track list.
     QCOMPARE(fetches, untagged ? 2 : 4);
     if (untagged) {
         const auto title = grid_model->fieldColumn(QStringLiteral("Title"));
@@ -601,7 +601,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
     delete properties;
 }
 
-// ADR-0310: the release the files are tagged with, looked up as Identify
+// The release the files are tagged with, looked up as Identify
 // opens; and a release named by its link where the album is typed, looked
 // up rather than searched for -- each with its album's other versions
 // beneath it, to change to; an album's link lists them all.
@@ -799,11 +799,11 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyLooksUpNamedReleases()
     delete properties;
 }
 
-// ADR-0311: several albums chosen are identified one at a time -- each its
+// Several albums chosen are identified one at a time -- each its
 // own search, versions and matching -- beside a list of them; those ahead
 // looked up meanwhile; each one's pairing chosen, or the album skipped, and
 // the next shown; Apply stages every album chosen.
-// ADR-0360: with a Discogs token, Identify asks Discogs after MusicBrainz and
+// With a Discogs token, Identify asks Discogs after MusicBrainz and
 // lists its releases after MusicBrainz's; a Discogs release previewed is
 // loaded from Discogs and stages its own ids, never MusicBrainz's; its link
 // typed is looked up there.
@@ -1383,7 +1383,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzStagesFromCachedSearchMetadata
     properties.show();
     MetadataGridModel* grid = nullptr;
     QTRY_VERIFY((grid = properties.findChild<MetadataGridModel*>()) != nullptr);
-    // ADR-0257: shown on the cached tags first, then on the file's own.
+    // Shown on the cached tags first, then on the file's own.
     QTRY_VERIFY(grid->selection().source(0).source_revision);
     const auto preview =
         metadata::metadata_proposal_preview(grid->selection(), grid->patches(), proposals, 0.5);
@@ -1394,7 +1394,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzStagesFromCachedSearchMetadata
     QCOMPARE(grid->patches().patch_count(), 0U);
 }
 
-// ADR-0316: with Fetch covers ticked, each album Identify applies has its
+// With Fetch covers ticked, each album Identify applies has its
 // release's front cover from the Cover Art Archive staged, as Fetch cover…
 // stages one chosen: each album's for its own files.
 void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplied() {
@@ -1464,8 +1464,8 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
             .arg(id, QLatin1String{title}, QLatin1String{group})
             .toUtf8();
     };
-    // ADR-0326: Beta has nothing in the archive; its links name a Bandcamp
-    // album page, whose cover is fetched instead. ADR-0332: Alpha's release
+    // Beta has nothing in the archive; its links name a Bandcamp
+    // album page, whose cover is fetched instead. Alpha's release
     // has nothing either, and no Bandcamp page; another release of its album
     // has a cover, which the archive gives for the release group.
     const auto listing = [] { return QByteArray{R"json({"images": []})json"}; };

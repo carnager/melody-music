@@ -24,12 +24,12 @@ namespace trackknife::bench {
 
 class EnginePlayback;
 
-// ADR-0233: every list this window has open, on the engine that owns its
+// Every list this window has open, on the engine that owns its
 // files -- a remote tab's on the remote engine, the rest on this computer's --
 // and kept in step with it, so the phone, the CLI and other windows share
 // them.
 //
-// ADR-0256: a list is sent whole once, when it is made, and after that as
+// A list is sent whole once, when it is made, and after that as
 // edits. For each list the sync keeps what the engine acknowledged -- its
 // revision and its entries, each with a fingerprint -- and sends the edits
 // that turn that into what the window shows, in batches well under the
@@ -53,7 +53,7 @@ class EngineListSync final : public QObject {
   public:
     explicit EngineListSync(QObject* parent = nullptr);
 
-    // ADR-0234: the connection an engine's lists go to; null, it has none
+    // The connection an engine's lists go to; null, it has none
     // (no longer, or not yet).
     void setEngine(const EngineKey& key, EnginePlayback* playback);
     // An engine known by one key is known by another from now: the remote
@@ -67,7 +67,7 @@ class EngineListSync final : public QObject {
     // changed since the last save. A list not among them was closed.
     void update(const std::vector<persistence::ListDocumentWrite>& documents,
                 const ItemsOf& items_of);
-    // ADR-0256: one list, sent now rather than at the next save, and `then`
+    // One list, sent now rather than at the next save, and `then`
     // told once the engine holds it as the window shows it -- true -- or that
     // it will not -- false: no engine, an engine too old for edits, unsaved
     // edits of a saved list, a conflict. What plays the list waits for this.
@@ -94,7 +94,7 @@ class EngineListSync final : public QObject {
     void opened(const protocol::Json& answer, const EngineKey& engine);
 
     // A list entry as the engine stores it, and back: the wire form of
-    // ADR-0233's item with ADR-0256's additions.
+    // A list item as it travels.
     [[nodiscard]] static protocol::Json itemJson(const persistence::EngineListItem& item);
     [[nodiscard]] static std::optional<persistence::EngineListItem>
     itemFromJson(const protocol::Json& value);
@@ -156,7 +156,7 @@ class EngineListSync final : public QObject {
         bool compared{false};
         bool comparing{false};
         int outstanding{0};
-        // Too old for list.edit: lists go whole, as before ADR-0256.
+        // Too old for list.edit: lists go whole.
         bool whole_only{false};
     };
     // Why a fetch was made, which decides what its answer does.

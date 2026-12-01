@@ -45,7 +45,7 @@ namespace {
 // control path carries no binary -- covers are uploaded in parts, a list
 // travels as its edits -- but a tagger's write plan names every file it
 // changes and each change: 124 files with their MusicBrainz tags were 1.3 MB,
-// past the megabyte this once was (ADR-0328). An admitted client may send a
+// past the megabyte this once was. An admitted client may send a
 // plan of thousands of files; one that has not authenticated, a megabyte,
 // and is let go past it. An admitted client past its limit is answered and
 // stays connected.
@@ -141,13 +141,13 @@ struct Server::Connection final {
     // False once the connection is closing: nothing more is queued, and the
     // writer sends what is already queued and stops.
     std::atomic_bool open{true};
-    // ADR-0223: whether this peer may do anything, including hear events.
-    // ADR-0327: which connection a job's outcome is for, unique across every
+    // Whether this peer may do anything, including hear events.
+    // Which connection a job's outcome is for, unique across every
     // server of the engine.
     const std::uint64_t id = next_connection_id();
     // True from the start on a unix socket, earned on TCP.
     std::atomic_bool authenticated{false};
-    // ADR-0228: a connection this side opened and serves -- an agent's, to
+    // A connection this side opened and serves -- an agent's, to
     // the engine that drives it. Its peer closing is that engine gone, not a
     // client that has finished asking and still listens.
     bool ends_at_eof{false};
@@ -227,7 +227,7 @@ struct Server::Connection final {
         }
     }
 
-    // ADR-0228: once everything queued has been sent, stops writing so the
+    // Once everything queued has been sent, stops writing so the
     // socket can be handed to an agent handler without an event landing on
     // it behind that handler's back.
     void hand_off() {
@@ -376,7 +376,7 @@ core::Result<std::unique_ptr<Server>> Server::listen_tcp(const std::string& host
                                                          const std::uint16_t port,
                                                          protocol::Dispatcher& dispatcher,
                                                          std::string password) {
-    // ADR-0223, second amendment: a TCP listener always has a password. Open,
+    // A TCP listener always has a password. Open,
     // anyone who could reach the port controlled the engine and could fetch
     // any file it can read.
     if (password.empty()) {
@@ -579,8 +579,8 @@ void Server::accept_loop() {
         auto connection = std::make_shared<Connection>();
         connection->descriptor = accepted;
         // A unix peer got here through the filesystem's permissions. A TCP
-        // peer must give the password, which a TCP listener always has
-        // (ADR-0223), and soon.
+        // peer must give the password, which a TCP listener always has,
+        // and soon.
         connection->authenticated.store(token_.empty());
         if (!token_.empty()) {
             receive_timeout(accepted, authentication_seconds);
@@ -633,7 +633,7 @@ void Server::serve(Connection& connection_ref) {
                 request = std::move(requests.front());
                 requests.pop_front();
             }
-            // ADR-0327: a job started by this request reports its outcome
+            // A job started by this request reports its outcome
             // to this connection.
             const RequesterScope asking{connection->id};
             connection->write_line(encode_answer(dispatcher_->dispatch(request)));
@@ -799,7 +799,7 @@ void Server::serve(Connection& connection_ref) {
                     continue;
                 }
                 if (request->method == "agent.register" && agent_handler_) {
-                    // ADR-0228: an output agent. What it asked before is
+                    // An output agent. What it asked before is
                     // answered first; then the connection turns round and
                     // belongs to whoever drives the agent. Nothing more is
                     // read here: the agent waits for this answer before it
@@ -925,7 +925,7 @@ void Server::broadcast(const std::string& line) {
     }
     bool lost = false;
     for (const auto& connection : targets) {
-        // ADR-0223: an unauthenticated peer does not hear what is playing.
+        // An unauthenticated peer does not hear what is playing.
         if (!connection->authenticated.load()) {
             continue;
         }

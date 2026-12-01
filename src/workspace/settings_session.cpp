@@ -23,7 +23,7 @@
 namespace trackknife::bench {
 namespace {
 
-// ADR-0239: what is streamed to this computer's speakers, as kbps of Opus;
+// What is streamed to this computer's speakers, as kbps of Opus;
 // 0 the original files, -1 (where offered) by the route.
 [[nodiscard]] QString rateLabel(const int kbps) {
     if (kbps < 0) {
@@ -90,7 +90,7 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
     read(QLatin1String(SettingsKeys::rating_backup_tag_key),
          QString::fromLatin1(metadata::default_rating_backup_tag));
     read(QLatin1String(SettingsKeys::engine_password_key), QString{});
-    // ADR-0286: which engine holds the library, as Settings had it.
+    // Which engine holds the library, as Settings had it.
     values_.insert(QLatin1String(SettingsKeys::library_engine_key), bench::libraryEngine());
     read(QLatin1String(SettingsKeys::engine_upnp_key), false);
     read(QLatin1String(SettingsKeys::engine_share_key), false);
@@ -118,7 +118,7 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
     read(QLatin1String(SettingsKeys::acoustid_client_key), QString{});
     read(QLatin1String(SettingsKeys::discogs_token_key), QString{});
 
-    // ADR-0234: engines on other machines, each connected at once beside
+    // Engines on other machines, each connected at once beside
     // this computer's. One to fill in when there are none.
     engines_ = loadRemoteEngines();
     if (engines_.empty()) {
@@ -208,7 +208,7 @@ std::vector<SettingsSession::Choice> SettingsSession::colorSchemes() {
             {QStringLiteral("Dark"), QStringLiteral("dark")}};
 }
 
-// ADR-0251: on top of the desktop's own scaling, which applies by itself.
+// On top of the desktop's own scaling, which applies by itself.
 std::vector<SettingsSession::Choice> SettingsSession::interfaceScales() {
     std::vector<Choice> choices;
     for (const auto scale : bench::interfaceScales()) {
@@ -228,7 +228,7 @@ std::vector<SettingsSession::Choice> SettingsSession::ratingScales() {
 }
 
 std::vector<SettingsSession::Choice> SettingsSession::fetchSources() {
-    // ADR-0326: Bandcamp where the archive has no front cover.
+    // Bandcamp where the archive has no front cover.
     return {{QStringLiteral("Cover Art Archive, then Bandcamp"),
              QStringLiteral("coverartarchive+bandcamp")},
             {QStringLiteral("Cover Art Archive only"), QStringLiteral("coverartarchive")}};
@@ -425,7 +425,7 @@ std::optional<SettingsSession::Page> SettingsSession::save() {
         return values_.value(key).toString().trimmed();
     };
     for (auto entry = values_.cbegin(); entry != values_.cend(); ++entry) {
-        // ADR-0288: a plugin's secret is kept apart, readable by its owner
+        // A plugin's secret is kept apart, readable by its owner
         // alone, never with the settings.
         if (isPluginSecretKey(entry.key())) {
             savePluginSecret(entry.key(), entry.value().toString());
@@ -438,7 +438,7 @@ std::optional<SettingsSession::Page> SettingsSession::save() {
                             SettingsKeys::artwork_folder_image_name_key}) {
         settings.setValue(QLatin1String(key), trimmed(QLatin1String(key)));
     }
-    // ADR-0234: the engines elsewhere, those with an address.
+    // The engines elsewhere, those with an address.
     std::vector<RemoteEngineSetting> kept;
     for (const auto& entry : engines_) {
         if (!entry.address.isEmpty()) {

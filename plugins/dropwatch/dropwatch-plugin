@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody's dropwatch plugin (ADR-0364, ADR-0365): your dropwatch's news in
+"""Melody's dropwatch plugin: your dropwatch's news in
 Melody.
 
 dropwatch (https://github.com/carnager/dropwatch) watches artists on
@@ -9,8 +9,8 @@ MusicBrainz and says what they release. Here:
 - "releases" fills the New releases panel: what the artists it watches
   released, the unread first, of the kinds chosen; one read, or all. Each
   out already has a Find button handing it to the Karma plugin's Soulseek
-  window -- shown by Melody while that plugin is enabled (ADR-0367).
-- "status" says in Melody's status bar how many are unread (ADR-0363).
+  window -- shown by Melody while that plugin is enabled.
+- "status" says in Melody's status bar how many are unread.
 - "discography" is a provider: told what plays, it answers the artist's
   albums and EPs as dropwatch lists them -- at hand, where MusicBrainz is
   asked a page a second -- for a panel that is told them, as About is, to
@@ -20,7 +20,7 @@ MusicBrainz and says what they release. Here:
 
 Each release is drawn as Melody draws an album, its cover from the Cover Art
 Archive, fetched by a process of its own, never waited for: the panel asks
-Melody to ask again while they come (ADR-0312), and keeps them a week.
+Melody to ask again while they come, and keeps them a week.
 dropwatch's address and its API token (dropwatch: settings -> Account) are
 this plugin's settings in Melody.
 """
@@ -254,7 +254,7 @@ def release_row(release, covers):
     group = release.get("releaseId") or ""
     buttons = []
     # Out already: a Find button to the Karma plugin's Soulseek window, which
-    # Melody shows while that plugin is enabled (ADR-0367).
+    # Melody shows while that plugin is enabled.
     if not upcoming:
         buttons.append({"text": "Find", "url": find_link(release.get("artistName"),
                                                          release.get("title"))})

@@ -73,7 +73,7 @@ class AnimatedPanelDock final : public QDockWidget {
             return;
         if (visible == wanted_ && animation_.state() == QAbstractAnimation::Running)
             return;
-        // ADR-0292: opened beside another side panel, it joins it as a tab;
+        // Opened beside another side panel, it joins it as a tab;
         // tabbed with another open, it is a tab coming or going -- the room
         // the others have stays as it is.
         const bool joined = visible && !isVisible() && joinAnOpenPanel();

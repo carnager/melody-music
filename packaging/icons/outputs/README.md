@@ -1,6 +1,6 @@
 # Output icons
 
-ADR-0361: the icons an output can be given, named as the protocol names
+The icons an output can be given, named as the protocol names
 them (`outputs.configure {icon}`). Each is a Lucide icon (lucide-static
 1.70.0), copied unchanged and renamed:
 

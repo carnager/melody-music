@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0361: an output named as the user names it, and one hidden from the
+// An output named as the user names it, and one hidden from the
 // outputs clients list -- unless it is the one playing. Kept by the engine
 // across a restart. No audio is needed: agents not yet connected are
 // listed, offline, as after a restart.
@@ -175,7 +175,7 @@ int main() {
             CHECK(listed(dispatcher).count("agent:porch") == 1U);
             CHECK(listed(dispatcher)["agent:porch"].value("hidden", false));
 
-            // ADR-0361: put in the user's order, and given an icon.
+            // Put in the user's order, and given an icon.
             CHECK(ordered(dispatcher, true) ==
                   (std::vector<std::string>{"agent:kitchen", "agent:porch"}));
             CHECK(!call(dispatcher, "outputs.arrange",

@@ -161,7 +161,7 @@ decode_base64_file(const std::filesystem::path& path) {
 }
 
 // The first `stco` table's entries in `bytes`: where its count is, and how
-// many. ADR-0306's tests change them in place.
+// many. The chunk-offset tests change them in place.
 struct ChunkTable {
     std::size_t count_at{0U};
     std::size_t count{0U};
@@ -202,7 +202,7 @@ void write_bytes(const std::filesystem::path& path, const std::vector<unsigned c
                  static_cast<std::streamsize>(bytes.size()));
 }
 
-// ADR-0306: the audio index. Many real files have `moov` before `mdat`
+// The audio index. Many real files have `moov` before `mdat`
 // ("fast start"), so a tag that grows `moov` moves the audio, and TagLib
 // must shift every chunk offset by as much. The audio stays byte-identical
 // either way; only this proves it can still be found.
@@ -278,7 +278,7 @@ void verifiesTheAudioIndex(const std::filesystem::path& fixture_directory) {
     CHECK(!detail::verify_mp4_box_preservation(source.native(), damaged.native(), {}).has_value());
 }
 
-// ADR-0136: standard atoms, an exact freeform addition, the combined trkn
+// Standard atoms, an exact freeform addition, the combined trkn
 // total, and a pre-existing covr atom must all survive a prepared-copy tag
 // write while ftyp/mdat stay byte-identical and the PCM is unchanged.
 void roundTripsAtomEditsPreservingBoxes(const std::filesystem::path& fixture_directory) {
@@ -404,7 +404,7 @@ void roundTripsAtomEditsPreservingBoxes(const std::filesystem::path& fixture_dir
     CHECK(!trackknife::metadata::is_qualified_text_adapter("taglib-properties-v1"));
 }
 
-// ADR-0137: covr replace/remove/add through the qualified prepared-copy
+// Covr replace/remove/add through the qualified prepared-copy
 // writer — untyped front-cover items, unrelated entries preserved by
 // fingerprint, ftyp/mdat byte-identical, text and PCM unchanged.
 void roundTripsCovrArtworkEdits(const std::filesystem::path& fixture_directory) {

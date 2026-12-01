@@ -13,7 +13,7 @@
 
 namespace trackknife::metadata {
 
-// ADR-0276: one line of lyrics, with the moment it is sung when the lyrics
+// One line of lyrics, with the moment it is sung when the lyrics
 // are synced.
 struct LyricsLine {
     std::optional<std::int64_t> time_ms;

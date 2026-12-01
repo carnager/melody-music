@@ -18,7 +18,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0317: a cover as Melody writes it -- formats::fit_cover_for_writing,
+// A cover as Melody writes it -- formats::fit_cover_for_writing,
 // the one fitting there is: a JPEG at most `max_edge` on its longer side (0:
 // as large as it is), transparency over white; a JPEG that fits as it is.
 [[nodiscard]] core::Result<QByteArray> coverJpeg(const QByteArray& encoded, std::uint32_t max_edge);
@@ -32,7 +32,7 @@ struct FittedArtwork {
 fitArtworkBytes(const std::vector<unsigned char>& encoded, std::uint32_t max_edge,
                 const core::CancellationToken& cancellation = {});
 
-// ADR-0237: the same resize for an engine's files -- the cover read through
+// The same resize for an engine's files -- the cover read through
 // the engine, resized here, and handed to the engine (`stage`) to be written.
 [[nodiscard]] operations::ArtworkImageFitter engineArtworkFitter(
     operations::ArtworkFileAccess access,

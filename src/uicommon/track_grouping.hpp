@@ -36,7 +36,7 @@ inline constexpr int album_cover_extent = 22;
 // A cover beside its album's rows: at most this, inside this padding.
 inline constexpr int maximum_side_artwork_extent = 160;
 inline constexpr int side_artwork_padding = 6;
-// Covers beside the rows (ADR-0250): every album's
+// Covers beside the rows: every album's
 // the same size at its top left, beside its header, in a gutter this wide,
 // and the numbers in a narrow column just before the titles.
 inline constexpr int side_cover_extent = 44;
@@ -115,7 +115,7 @@ struct TrackCellContext {
     // Whether a column is hidden now.
     std::function<bool(int)> hidden;
     // The groups are albums: their headers say album and date, and the
-    // artist where it is the album's (ADR-0282: not under an expression
+    // artist where it is the album's (not under an expression
     // grouping).
     bool album_rules{true};
 };

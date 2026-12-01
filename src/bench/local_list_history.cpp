@@ -15,7 +15,7 @@ QVariant LocalListModel::listeningHistoryData(const QModelIndex& index, const in
     const auto& row = rows_[static_cast<std::size_t>(index.row())];
     if (!row.history_loaded)
         return role == Qt::ToolTipRole ? tr("Asking this list's engine…") : QStringLiteral("…");
-    // ADR-0282: lists::history_field_names order -- play count, then the
+    // lists::history_field_names order -- play count, then the
     // last listen in milliseconds; below zero where the engine cannot say.
     const auto count = row.history ? (*row.history)[0] : -1;
     const auto time = row.history ? (*row.history)[1] : -1;

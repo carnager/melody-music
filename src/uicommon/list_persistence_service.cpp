@@ -118,7 +118,7 @@ template <typename Callable> void invokeBlocking(QObject* receiver, Callable&& c
 
 struct ListPersistenceService::State {
     std::filesystem::path database_path;
-    // ADR-0220: the engine owns the database; this service owns the thread it
+    // The engine owns the database; this service owns the thread it
     // is reached on and the callback surface the widgets above expect.
     std::optional<engine::Workspace> workspace;
     QString initialization_error;

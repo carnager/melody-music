@@ -332,7 +332,7 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
         }
         source.observed_media_revision = inventory->media_revision;
         source.adapter_name = inventory->embedded_adapter_name;
-        // ADR-0343: renumbered by the client, it is the file inspected.
+        // Renumbered by the client, it is the file inspected.
         if (core::same_file(source.raw_media_path, *source.expected_media_revision,
                             inventory->media_revision)) {
             source.expected_media_revision = inventory->media_revision;
@@ -591,7 +591,7 @@ revalidate_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents
 }
 
 bool is_qualified_artwork_adapter(const std::string_view adapter_name) {
-    // ADR-0337: and Opus and Vorbis comments whose covers TagLib all reads.
+    // And Opus and Vorbis comments whose covers TagLib all reads.
     return !text_adapter_for_artwork(adapter_name).empty();
 }
 

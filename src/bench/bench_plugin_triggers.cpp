@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0295: plugins' triggers -- programs run on the library's news, every
+// plugins' triggers -- programs run on the library's news, every
 // so often, when Melody starts, or from Workspace › Run.
 
 #include "bench/bench_main_window.hpp"

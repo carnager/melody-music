@@ -1,7 +1,7 @@
 # Maintainer: Rasmus Steinke <rasi@xssn.at>
 #
 # Melody, the desktop app on Melody's engine: the library, playback, tagging,
-# conversion and ReplayGain. Trackknife until ADR-0287 renamed it; its
+# conversion and ReplayGain. Once Trackknife; its
 # settings and data move once, at its first start.
 pkgname=melody-git
 pkgver=r706.g9c3faa82

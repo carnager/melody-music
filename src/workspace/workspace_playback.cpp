@@ -53,8 +53,8 @@ projected_replay_gain(const LocalTrackRow& row, const metadata::FieldProvenance 
     return info;
 }
 
-// The explicit playback override, in persistence-precedence order
-// (ADR-0139/0141): fresh sidecar values first, then a CUE track's
+// The explicit playback override, in persistence-precedence order:
+// fresh sidecar values first, then a CUE track's
 // sheet-carried REM values; otherwise the decoder's own tags apply.
 [[nodiscard]] std::optional<formats::ReplayGainInfo>
 local_replay_gain_override(const LocalTrackRow& row) {
@@ -183,7 +183,7 @@ audio::ReplayGainMode Workspace::resolvedReplayGain() const {
 }
 
 void Workspace::syncReplayGain() {
-    // ADR-0325: an engine keeps each output's ReplayGain. Set here, it is
+    // An engine keeps each output's ReplayGain. Set here, it is
     // the playing one's -- never every engine this window reaches, which
     // overwrote what other outputs, and other clients, had set.
     const auto mode = resolvedReplayGain();
@@ -210,7 +210,7 @@ void Workspace::applyLocalPlaybackModes() {
     // ReplayGain goes with the modes only where this window's "auto" makes
     // it follow shuffling, and the playing output plays otherwise. Anything
     // else -- a connection made, the window started -- sends none: the
-    // output keeps its own (ADR-0325).
+    // output keeps its own.
     if (local_replaygain_ == QStringLiteral("auto") && engine_replay_gain_ &&
         *engine_replay_gain_ != resolvedReplayGain()) {
         syncReplayGain();
@@ -227,7 +227,7 @@ void Workspace::syncEngineRequests() {
     if (!playingOnEngine() || playing == nullptr) {
         return;
     }
-    // ADR-0269: not before the engine's own Up Next is known -- what another
+    // Not before the engine's own Up Next is known -- what another
     // client asked for while this window was away is not overwritten.
     if (!engine_requests_known_) {
         return;
@@ -252,7 +252,7 @@ void Workspace::syncEngineRequests() {
 
 namespace {
 
-// ADR-0286: a queue as the window knows the engine holds it.
+// A queue as the window knows the engine holds it.
 [[nodiscard]] std::vector<persistence::ListEntryPrint>
 queue_prints(const std::vector<LocalTrackRow>& rows) {
     std::vector<persistence::ListEntryPrint> prints;
@@ -290,7 +290,7 @@ void Workspace::syncEngineQueue() {
     // A queue asked for before this edit answers with what the edit changed:
     // taken up, it would bring a removed row back.
     ++engine_queue_asked_;
-    // ADR-0256: the list is edited, now rather than at the next save, and
+    // The list is edited, now rather than at the next save, and
     // the engine's queue played from it follows in the same request. The
     // engine follows identity, so the playing entry survives its row moving
     // -- or going.
@@ -301,7 +301,7 @@ void Workspace::syncEngineQueue() {
         if (on_engine || playing == nullptr || playback == nullptr || playback != transport_) {
             return;
         }
-        // Not on the engine as shown: its rows are the queue. ADR-0286: sent
+        // Not on the engine as shown: its rows are the queue. Sent
         // as the edits from what the engine holds -- only what changed, and
         // an entry it no longer holds (consumed meanwhile) not brought back;
         // whole, in parts, when that is not known or the engine is older.
@@ -405,7 +405,7 @@ void Workspace::reattachToEngine() {
     }
 
     // The list it came from is usually still open: identities are persisted
-    // with the document (ADR-0221), so the entry the engine names is findable
+    // with the document, so the entry the engine names is findable
     // without inventing a tab.
     for (const auto& tab : list_tabs_) {
         const auto row = tab->model->rowOfEntry(*playing, -1);
@@ -484,7 +484,7 @@ void Workspace::followPlayback(EnginePlayback* playback, const bool stop_other) 
     if (playback == nullptr || playback == transport_) {
         return;
     }
-    // ADR-0227: one engine plays at a time. Starting on one stops the other,
+    // One engine plays at a time. Starting on one stops the other,
     // in that order, so an output agent the two share is released first.
     bool stopping = false;
     if (stop_other && transport_ != nullptr && transport_->active() &&
@@ -587,7 +587,7 @@ int Workspace::resolvePlaybackRow(const ListTab* tab) const {
 }
 
 void Workspace::playRow(ListTab& tab, const int row) {
-    // ADR-0227: a tab plays on the engine whose files it lists.
+    // A tab plays on the engine whose files it lists.
     auto* target = playbackOf(EngineKey::of(tab.document));
     if (target == nullptr || !target->active()) {
         view_->showMessage(!EngineKey::of(tab.document).isLocal()
@@ -605,7 +605,7 @@ void Workspace::playRow(ListTab& tab, const int row) {
     }
     // The engine owns the queue, so it plays the whole list rather than one
     // track: skipping, shuffling and gapless are its decisions, and it cannot
-    // make them from a single entry. ADR-0256: the list is on the engine
+    // make them from a single entry. The list is on the engine
     // already, so it is named, not sent -- once the edits the engine has not
     // had yet have reached it.
     const auto id = tab.document.id;
@@ -621,7 +621,7 @@ void Workspace::playRow(ListTab& tab, const int row) {
             return;
         }
         // Not on the engine as it is shown here -- a saved list's unsaved
-        // edits, an engine from before ADR-0256 -- so its rows are the queue.
+        // edits, an engine without list.edit -- so its rows are the queue.
         const auto& shown = playing->model->rows();
         std::vector<std::optional<formats::ReplayGainInfo>> overrides;
         overrides.reserve(shown.size());

@@ -23,7 +23,7 @@ EnginePlayback::EnginePlayback(const CatalogueSource& catalogues, QObject* paren
     }
     endpoint_ = *catalogues.endpoint();
     if (catalogues.startsOwnEngine()) {
-        // ADR-0226: an engine this workspace started is started again if it
+        // An engine this workspace started is started again if it
         // stops, rather than waited for -- nothing else is going to.
         revive_ = [&catalogues] { return catalogues.reviveLocalEngine(); };
     }
@@ -70,7 +70,7 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
         return nullptr;
     }
     auto client = std::move(*connected);
-    // ADR-0260: decided once, on connecting. An engine of another protocol
+    // Decided once, on connecting. An engine of another protocol
     // is not used; one that is older is, and said so.
     if (auto info = client->call("engine.info")) {
         const auto peer = protocol::peer_version(*info);
@@ -122,7 +122,7 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
             }
             return;
         }
-        // ADR-0302: the room this engine listens in -- who is there.
+        // The room this engine listens in -- who is there.
         if (event.name == "together.changed") {
             QStringList listeners;
             for (const auto& name : event.data.value("listeners", protocol::Json::array())) {
@@ -553,7 +553,7 @@ void EnginePlayback::adopt(const protocol::Json& payload) {
                        : QString{};
     state_.path.clear();
     if (payload.contains("path") && payload.at("path").is_string()) {
-        // A raw path is bytes, so it travels base64 (ADR-0222). Decoded here
+        // A raw path is bytes, so it travels base64. Decoded here
         // rather than at every use, and a path this client cannot represent
         // is left empty rather than shown mangled.
         if (auto decoded = protocol::decode_raw_path(payload.at("path").get<std::string>())) {
@@ -838,7 +838,7 @@ protocol::Json EnginePlayback::entryJson(const LocalTrackRow& row,
                                          const std::optional<formats::ReplayGainInfo>& gain) {
     protocol::Json item = protocol::Json::object();
     item["path"] = protocol::encode_raw_path(row.raw_path);
-    // ADR-0221: the row's own identity, so the engine's queue and this
+    // The row's own identity, so the engine's queue and this
     // model agree about which entry is which with no second mapping.
     item["entry"] = row.entry_id.to_string();
     // What a scrobble names for a file outside the engine's library.
@@ -918,7 +918,7 @@ void EnginePlayback::setRequests(const std::vector<LocalTrackRow>& rows,
 
 namespace {
 
-// ADR-0286: a queue entry as list.edit's items have it -- the group's fields
+// A queue entry as list.edit's items have it -- the group's fields
 // on the item itself -- for playback.edit_queue.
 [[nodiscard]] protocol::Json listItemOf(protocol::Json entry) {
     if (const auto group = entry.find("group"); group != entry.end() && group->is_object()) {
@@ -954,7 +954,7 @@ EnginePlayback::queueCalls(const std::vector<LocalTrackRow>& rows,
         }
         return params;
     };
-    // ADR-0286: in parts, each within a line: the first replaces the queue,
+    // In parts, each within a line: the first replaces the queue,
     // each after it is inserted after the last entry so far.
     auto part = protocol::Json::array();
     std::size_t bytes = 0U;

@@ -54,7 +54,7 @@ std::vector<std::string> Workspace::rootsOf(const EngineLink& engine) const {
     return roots;
 }
 
-// ADR-0234: a path as one engine has it, as another has it. This computer
+// A path as one engine has it, as another has it. This computer
 // reaches a remote's music through its mount (RemoteMount); between two
 // remotes the way is through this computer's view of both. Empty when the
 // file is not reachable there.
@@ -142,7 +142,7 @@ void Workspace::renewOutdatedLocalEngine() {
         engine_renewal_pending_ = false;
         return;
     }
-    // ADR-0286: what this computer's engine is owed. Started by an older
+    // What this computer's engine is owed. Started by an older
     // Trackknife, it is handed over to systemd, once; outdated, restarted;
     // and its sharing settings, kept in Settings until now, are handed to it
     // as melodyd.conf settings, once -- unless there are none to hand over.
@@ -210,11 +210,11 @@ void Workspace::renewOutdatedLocalEngine() {
 }
 
 void Workspace::settingsSaved(const LocalEngineSharing& before) {
-    // ADR-0247: the colours chosen, at once, in every window.
+    // The colours chosen, at once, in every window.
     ColorSchemes::instance().applyChosen();
-    // ADR-0237: the AcoustID key is the engines'; a changed one is handed to
+    // The AcoustID key is the engines'; a changed one is handed to
     // each engine that does file work (an emptied one makes them forget it).
-    // Stage 2: so is whether ratings also go into the files. ADR-0360: and
+    // Stage 2: so is whether ratings also go into the files. And
     // the Discogs token.
     const QSettings chosen;
     const auto key = chosen.value(QLatin1String(SettingsKeys::acoustid_client_key))
@@ -254,9 +254,9 @@ void Workspace::settingsSaved(const LocalEngineSharing& before) {
                 }));
         }
     }
-    // ADR-0234: engines added, removed or pointed elsewhere, at once.
+    // Engines added, removed or pointed elsewhere, at once.
     syncRemoteEngines();
-    // ADR-0286: how this computer's engine is shared is its melodyd.conf;
+    // How this computer's engine is shared is its melodyd.conf;
     // a change is handed to it, and it restarts to use it.
     if (const auto now = localEngineSharing();
         now != before && localCatalogue() && localCatalogue()->startsOwnEngine()) {

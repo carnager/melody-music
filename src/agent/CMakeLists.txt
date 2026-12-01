@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
-# ADR-0228: melody-agent, an output a melodyd plays on.
+# melody-agent, an output a melodyd plays on.
 add_library(trackknife_agent ${MELODY_LIBRARY_TYPE} agent.cpp guests.cpp speaker_arbiter.cpp stream_route.cpp)
 add_library(Trackknife::Agent ALIAS trackknife_agent)
 target_include_directories(trackknife_agent PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")

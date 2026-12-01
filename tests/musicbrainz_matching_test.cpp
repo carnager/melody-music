@@ -382,7 +382,7 @@ void manualMappingValidatesIdentityAndAllowsUntaggedFiles() {
     CHECK(align_release_tracks(local, release, cancellation.token()).tracks.empty());
 }
 
-// ADR-0261: an alignment says how it paired and how well, and only a
+// An alignment says how it paired and how well, and only a
 // numbered or ordered pairing with every length and title close is clear.
 void clearMatchesNeedNoOne() {
     auto release = two_disc_release();
@@ -438,7 +438,7 @@ void clearMatchesNeedNoOne() {
     CHECK(!is_clear_match(align_release_tracks(one_short, release), one_short.size()));
 }
 
-// ADR-0261: a selection's albums -- by release id, else tags across disc
+// A selection's albums -- by release id, else tags across disc
 // folders, else folder.
 void selectionsGroupIntoAlbums() {
     const auto in = [](std::string path, std::string id, std::string album_artist,
@@ -481,7 +481,7 @@ void selectionsGroupIntoAlbums() {
           !is_disc_folder("CD 2 bonus") && !is_disc_folder("2"));
 }
 
-// ADR-0360: a Discogs release proposes its own ids, never MusicBrainz's.
+// A Discogs release proposes its own ids, never MusicBrainz's.
 void discogsReleasesProposeTheirOwnIds() {
     auto release = two_disc_release();
     release.source = ReleaseSource::discogs;
@@ -522,7 +522,7 @@ void discogsReleasesProposeTheirOwnIds() {
 
 } // namespace
 
-// ADR-0330: a pair coloured as Picard does: green when length and title
+// A pair coloured as Picard does: green when length and title
 // agree, orange where one is off a little or nothing is known, red when the
 // length is far off or the titles are not alike.
 void pairsAreRatedByLengthAndTitle() {

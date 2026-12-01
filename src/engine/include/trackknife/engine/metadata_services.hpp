@@ -15,9 +15,9 @@
 
 namespace trackknife::engine {
 
-// ADR-0237: the tagger's online lookups, made by the engine that holds the
+// The tagger's online lookups, made by the engine that holds the
 // files -- MusicBrainz and the Cover Art Archive, AcoustID with the key the
-// engine keeps, and (ADR-0360) Discogs with the token it keeps. The client still reads the answers;
+// engine keeps, and Discogs with the token it keeps. The client still reads the answers;
 // the engine fetches, paces and caches them, and fingerprints its own files.
 //
 // Fetches reach only MusicBrainz's web service, the Cover Art Archive,
@@ -45,7 +45,7 @@ class MetadataServices final {
 
     [[nodiscard]] core::Result<void> set_acoustid_key(const std::string& key);
     [[nodiscard]] bool has_acoustid_key();
-    // ADR-0360: sent with every request to Discogs' interface; an empty one
+    // Sent with every request to Discogs' interface; an empty one
     // forgets it.
     [[nodiscard]] core::Result<void> set_discogs_token(const std::string& token);
     [[nodiscard]] bool has_discogs_token();
@@ -53,7 +53,7 @@ class MetadataServices final {
     // Whether a URL is one fetch() will reach.
     [[nodiscard]] static bool fetchable(std::string_view url);
 
-    // ADR-0261: what fetch() does with MusicBrainz's answer `status` to
+    // What fetch() does with MusicBrainz's answer `status` to
     // attempt `attempt` (0 the first), which asked to wait
     // `retry_after_seconds` (0: it did not say): take it, wait that many
     // seconds and ask again, or give up -- twice asked again at most, and
@@ -67,7 +67,7 @@ class MetadataServices final {
     };
     [[nodiscard]] static Throttle throttle(long status, std::int64_t retry_after_seconds,
                                            int attempt);
-    // ADR-0329: a service that did not answer (`answered` false: a timeout,
+    // A service that did not answer (`answered` false: a timeout,
     // a connection refused or dropped) or failed on its side (500, 502, 504)
     // is asked again after a pause -- twice, then given up on. `attempt`
     // counts the failures so far.

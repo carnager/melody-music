@@ -444,7 +444,7 @@ preflight_output_paths(const OutputPathPlan& plan, const core::CancellationToken
 
 namespace {
 
-// ADR-0318: what travels with an album's audio.
+// What travels with an album's audio.
 [[nodiscard]] bool companion_name(const std::string& name) {
     if (name.empty() || name.front() == '.') {
         return false;

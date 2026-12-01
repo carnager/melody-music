@@ -96,7 +96,7 @@ Outputs::Outputs(Player& player, output::AgentPaths paths, Workspace* workspace,
                  std::string own_name)
     : player_(&player), own_name_(std::move(own_name)), paths_(std::move(paths)),
       workspace_(workspace), sink_(std::move(sink)) {
-    // ADR-0325: what each output was last set to.
+    // What each output was last set to.
     if (workspace_ != nullptr) {
         if (auto stored = workspace_->load_engine_state(settings_key); stored && *stored) {
             const auto parsed = Json::parse(**stored, nullptr, false);
@@ -120,7 +120,7 @@ Outputs::Outputs(Player& player, output::AgentPaths paths, Workspace* workspace,
             }
         }
     }
-    // ADR-0361: names given and outputs hidden.
+    // Names given and outputs hidden.
     if (workspace_ != nullptr) {
         if (auto stored = workspace_->load_engine_state(custom_key); stored && *stored) {
             const auto parsed = Json::parse(**stored, nullptr, false);
@@ -414,12 +414,12 @@ void Outputs::admit(const Json& params, const int descriptor) {
         static_cast<void>(select(std::string{agent_prefix} + name));
         return;
     }
-    // ADR-0325: an agent started again starts at its own volume; the one
+    // An agent started again starts at its own volume; the one
     // playing is given back what it was set to.
     if (selected) {
         recall(std::string{agent_prefix} + name);
     }
-    // ADR-0274: back having played on from its buffer, and still on what the
+    // Back having played on from its buffer, and still on what the
     // engine plays: taken as it is, not wound back to where it dropped.
     if (selected && kept && player_->keep_output(agent->snapshot().raw_path)) {
         announce();
@@ -516,7 +516,7 @@ core::Result<void> Outputs::select(const std::string& id) {
         std::cerr << "melodyd: selected output " << id
                   << " but could not move playback yet: " << moved.error().message << '\n';
     }
-    // ADR-0325: as loud, and with the gain, it was last set to.
+    // As loud, and with the gain, it was last set to.
     recall(id);
     announce();
     return {};
@@ -625,13 +625,13 @@ void Outputs::announce() {
     if (!sink_) {
         return;
     }
-    // ADR-0361: as clients are shown them -- hidden ones left out.
+    // As clients are shown them -- hidden ones left out.
     sink_(protocol::Event{.name = "outputs.changed",
                           .data = Json{{"outputs", described(visible(false))}}});
 }
 
 void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs) {
-    // ADR-0361: `all` lists hidden outputs too, for whoever names and hides
+    // `all` lists hidden outputs too, for whoever names and hides
     // them; otherwise they are left out, unless one is playing.
     dispatcher.on("outputs.list", [&outputs](const Json& params) -> core::Result<Json> {
         const auto all = params.is_object() && params.value("all", false);
@@ -691,7 +691,7 @@ void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs)
         }
         return Json::object();
     });
-    // ADR-0361: the outputs in the user's order, first to last.
+    // The outputs in the user's order, first to last.
     dispatcher.on("outputs.arrange", [&outputs](const Json& params) -> core::Result<Json> {
         const auto ids = params.find("ids");
         if (ids == params.end() || !ids->is_array() || ids->size() > 1'000U ||

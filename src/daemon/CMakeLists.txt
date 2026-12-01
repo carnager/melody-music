@@ -2,7 +2,7 @@
 
 find_package(Threads REQUIRED)
 
-# ADR-0286: melodyd.conf and the command line, apart so it can be tested.
+# melodyd.conf and the command line, apart so it can be tested.
 add_library(trackknife_daemon_settings ${MELODY_LIBRARY_TYPE} settings.cpp)
 target_include_directories(trackknife_daemon_settings PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The skeleton a new melodyd.conf starts from, built in -- melody-cli config
@@ -32,7 +32,7 @@ target_link_libraries(
     PRIVATE trackknife_daemon_settings Trackknife::Agent Trackknife::Engine Trackknife::Protocol Trackknife::Core Threads::Threads
             trackknife_project_options trackknife_project_warnings
 )
-# ADR-0220: melodyd is the Go daemon's name until the Phase 6 migration is
+# melodyd is the Go daemon's name until the Phase 6 migration is
 # proven. Both must be installable side by side until then.
 set_target_properties(trackknife_engine_daemon PROPERTIES OUTPUT_NAME melodyd)
 
@@ -42,7 +42,7 @@ install(TARGETS trackknife_engine_daemon RUNTIME DESTINATION ${CMAKE_INSTALL_BIN
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/systemd/melodyd.service
               ${PROJECT_SOURCE_DIR}/packaging/systemd/melodyd.socket
         DESTINATION lib/systemd/user COMPONENT engine)
-# ADR-0286: the socket enabled for every user, so the engine is there on the
+# The socket enabled for every user, so the engine is there on the
 # first connection without anyone starting it. Disabled per user with
 # systemctl --user mask melodyd.socket.
 install(CODE [[
@@ -50,6 +50,6 @@ install(CODE [[
     file(MAKE_DIRECTORY "${wants}")
     file(CREATE_LINK ../melodyd.socket "${wants}/melodyd.socket" SYMBOLIC)
 ]] COMPONENT engine)
-# ADR-0260: the release engine.info reports, for logs and bug reports.
+# The release engine.info reports, for logs and bug reports.
 target_compile_definitions(trackknife_engine_daemon PRIVATE
     MELODY_RELEASE="${PROJECT_VERSION}")

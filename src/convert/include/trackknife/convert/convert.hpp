@@ -19,7 +19,7 @@ namespace trackknife::convert {
 enum class ConversionChannelPolicy : std::uint8_t { keep, mono, stereo };
 enum class ConversionGainMode : std::uint8_t { none, track, album };
 
-// One encoded cover image to embed into the converted output (ADR-0131).
+// One encoded cover image to embed into the converted output.
 // Bytes are exact PNG/JPEG data; picture_type uses the shared FLAC/ID3v2
 // numbering (3 = front cover).
 struct ConversionArtwork {
@@ -46,7 +46,7 @@ struct AudioConversionRequest {
     // way the encoder's supported-rate constraint applies afterwards, so
     // Opus maps any request into its 48 kHz family.
     std::optional<int> target_sample_rate;
-    // Downsample-only cap (ADR-0134): sources above are resampled to the
+    // Downsample-only cap: sources above are resampled to the
     // cap, sources at or below keep their rate. Mutually exclusive with
     // target_sample_rate; the encoder constraint still applies afterwards.
     std::optional<int> sample_rate_cap;
@@ -55,12 +55,12 @@ struct AudioConversionRequest {
     // encoders like Opus have no stored depth and ignore it. Quantizing to
     // 16-bit engages high-passed triangular dither in the resampler.
     std::optional<int> target_bit_depth;
-    // Keep-source depth (ADR-0134): the probed stored format chooses the
+    // Keep-source depth: the probed stored format chooses the
     // depth — at most 16 stored bits keeps 16, everything else (including
     // float and unknown) keeps 24, the pipeline's maximum. Mutually
     // exclusive with target_bit_depth.
     bool keep_source_bit_depth{false};
-    // Explicit channel and permanent-gain policies (ADR-0173). FFmpeg's
+    // Explicit channel and permanent-gain policies. FFmpeg's
     // channel-layout-aware resampler performs mono/stereo mixing. Gain is
     // applied to float PCM before resampling; album falls back to track and a
     // matching peak prevents amplification above full scale.

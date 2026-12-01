@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
-# ADR-0237: what an engine without Qt needs -- building an AcoustID request,
-# and (ADR-0360) telling Discogs' interface and images.
+# What an engine without Qt needs -- building an AcoustID request,
+# and telling Discogs' interface and images.
 add_library(trackknife_musicbrainz_core ${MELODY_LIBRARY_TYPE} src/acoustid_request.cpp src/bandcamp.cpp
                                               src/discogs_request.cpp
                                               include/trackknife/musicbrainz/acoustid.hpp

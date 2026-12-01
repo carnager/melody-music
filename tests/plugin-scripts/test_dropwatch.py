@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The official dropwatch plugin against a fake dropwatch (ADR-0364): New
+"""The official dropwatch plugin against a fake dropwatch: New
 releases, the unread first, the kinds chosen, one read and all; the status;
-the playing artist's albums, provided for About to tell what is missing
-(ADR-0365); and Find handed on to the Karma plugin.
+the playing artist's albums, provided for About to tell what is missing;
+and Find handed on to the Karma plugin.
 
     python3 -m unittest discover -s tests/plugin-scripts
 """
@@ -173,7 +173,7 @@ class DropwatchPluginTest(unittest.TestCase):
         self.assertEqual(urllib.parse.parse_qs(link.query),
                          {"action": ["search"], "value": ["DEAFCULT Collapsing Empires"]})
         # Find always there -- Melody leaves it out while Karma is not
-        # enabled (ADR-0367) -- Read under the pointer only.
+        # enabled -- Read under the pointer only.
         self.assertNotIn("role", find)
         self.assertEqual((read["action"], read["value"], read["role"]), ("read", "2", "quiet"))
         # Read, it can still be found; there is no reading it again.

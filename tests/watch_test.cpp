@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0232: melody-watch's parts -- the folder mapping, the catch-up
+// melody-watch's parts -- the folder mapping, the catch-up
 // comparison, and watching a real tree with inotify.
 
 #include "test_checks.hpp"

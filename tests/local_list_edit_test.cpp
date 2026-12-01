@@ -60,7 +60,7 @@ class LocalListEditTest final : public QObject {
     void thePlayingEntryIsFoundByIdentity();
 };
 
-// ADR-0221/0226: the window's anchor names the entry the engine is playing.
+// The window's anchor names the entry the engine is playing.
 // What plays next is the engine's decision; what the window must get right
 // is finding that entry again after its list is reordered or edited.
 void LocalListEditTest::thePlayingEntryIsFoundByIdentity() {
@@ -91,7 +91,7 @@ void LocalListEditTest::thePlayingEntryIsFoundByIdentity() {
     QCOMPARE(playback.resolveRow(list), -1);
 }
 
-// ADR-0221: a probe refreshes what a row says about its track. It must not
+// A probe refreshes what a row says about its track. It must not
 // change which entry the row is, or anything anchored to it -- playback
 // position, the request return point -- silently stops resolving the moment
 // background enrichment completes.
@@ -129,7 +129,7 @@ void LocalListEditTest::probingPreservesEntryIdentity() {
     QVERIFY(expanded[1].entry_id != original);
 }
 
-// ADR-0221: an entry identity addresses a slot in the list. It must be unique
+// An entry identity addresses a slot in the list. It must be unique
 // within the model however rows arrive, and must travel with its row when the
 // list is reordered, because ordering is no longer what identifies an entry.
 void LocalListEditTest::entryIdentitiesStayDistinctAndSurviveReordering() {

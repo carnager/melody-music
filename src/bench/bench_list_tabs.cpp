@@ -205,7 +205,7 @@ void BenchMainWindow::chooseWorkspaceRestore(const QString& path) {
 }
 
 int BenchMainWindow::engineRank(const QWidget* view) const {
-    // ADR-0286: the library's tabs first -- the usual ones -- then the
+    // The library's tabs first -- the usual ones -- then the
     // others' in the order the engines are, this computer's among them.
     const auto engine = engineOfView(view);
     if (workspace_.holdsLibrary(engine)) {
@@ -224,7 +224,7 @@ void BenchMainWindow::keepTabGroupsTogether() {
         return;
     }
     regrouping_tabs_ = true;
-    // ADR-0234: each engine's tabs together -- ADR-0286: the library's
+    // Each engine's tabs together -- the library's
     // first -- and within each group as they were left.
     // A tab dragged into another group goes back to its own.
     int next = 0;
@@ -482,7 +482,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
                workspace_.dropOnList(std::move(dragged), *target, insertion_row, true);
     });
 
-    // ADR-0233, ADR-0234: at the end of its engine's group.
+    // At the end of its engine's group.
     int insert_at = tabs_->count();
     const auto rank = engineRank(view);
     for (int other = 0; other < tabs_->count(); ++other) {
@@ -493,7 +493,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     }
     const auto index = tabs_->insertTab(insert_at, view, displayText(document.name));
     if (!EngineKey::of(document).isLocal()) {
-        // ADR-0227: which engine a tab plays on is visible, not remembered.
+        // Which engine a tab plays on is visible, not remembered.
         tabs_->setTabIcon(index, QIcon::fromTheme(QStringLiteral("network-server"),
                                                   style()->standardIcon(QStyle::SP_DriveNetIcon)));
         tabs_->setTabToolTip(index, tr("Plays on the remote engine"));
@@ -512,7 +512,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
                 if (moved_tab == nullptr) {
                     return;
                 }
-                // ADR-0282: the order is the view's, so every tab of it.
+                // The order is the view's, so every tab of it.
                 rearrangeListView(*moved_tab, captureTrackViewLayout(*moved_tab));
                 refreshTrackViewActions();
             });
@@ -530,7 +530,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
                 resized_tab->preserved_view_layout.clear();
                 schedulePersist();
             });
-    // ADR-0283: a group folded or unfolded is kept with the tab.
+    // A group folded or unfolded is kept with the tab.
     static_cast<ui::QueueTableView*>(view)->setCollapseCallback([this, id] {
         if (auto* folded_tab = tabForDocument(id)) {
             folded_tab->view_layout = captureTrackViewLayout(*folded_tab);
@@ -539,12 +539,12 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
             schedulePersist();
         }
     });
-    // ADR-0282: a column's header sorts the list by it; an expression
+    // A column's header sorts the list by it; an expression
     // grouping's groups, once known, are drawn.
     view->horizontalHeader()->setSectionsClickable(true);
     connect(view->horizontalHeader(), &QHeaderView::sectionClicked, this,
             [this, view](const int logical) { sortListByColumn(view, logical); });
-    // ADR-0282: a view reading listening history has it fetched from the
+    // A view reading listening history has it fetched from the
     // list's engine.
     connect(raw_tab->model, &LocalListModel::historyWanted, this, [this, id] {
         if (auto* wanting = tabForDocument(id)) {
@@ -570,7 +570,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
 }
 
 void BenchMainWindow::openSearchDialog() {
-    // ADR-0286: the library, on the engine holding it, whichever tab it is
+    // The library, on the engine holding it, whichever tab it is
     // opened from. One open on a library since moved is made anew.
     const auto library = workspace_.libraryKey();
     const auto* catalogues = catalogueOf(library);
@@ -589,8 +589,8 @@ void BenchMainWindow::openSearchDialog() {
         search_dialog_->focusInput();
         return;
     }
-    // ADR-0153: database scope reads the library; tab scope snapshots the
-    // current tab's rows, which their engine filled (ADR-0355).
+    // Database scope reads the library; tab scope snapshots the
+    // current tab's rows, which their engine filled.
     search_dialog_ = new SearchDialog(
         *catalogues, library,
         [this]() -> std::optional<SearchDialog::TabSnapshot> {
@@ -665,7 +665,7 @@ void BenchMainWindow::refreshActiveContext() {
                            : static_cast<QWidget*>(library_missing_);
         const bool arriving = source_stack_->currentWidget() != source;
         source_stack_->setCurrentWidget(source);
-        // ADR-0296: the library's playlists, asked for when they come into
+        // The library's playlists, asked for when they come into
         // sight or the library moved; changes come on their own.
         if (source == playlists_panel_ &&
             (arriving || !(playlists_engine_ == workspace_.libraryKey()))) {
@@ -781,7 +781,7 @@ void BenchMainWindow::applyLocalLibraryVisibility() {
     const auto current = local_source_tabs_->currentIndex();
     const bool shown = localLibraryShown();
     local_source_tabs_->setTabVisible(library_tab, shown);
-    // ADR-0286: one library -- of the engines elsewhere, only the one that
+    // One library -- of the engines elsewhere, only the one that
     // holds it has a library tab.
     const auto library = libraryEngine();
     for (int index = 0; index < local_source_tabs_->count(); ++index) {
@@ -1184,7 +1184,7 @@ void BenchMainWindow::showTrackContextMenu(QTableView* view, const QPoint& posit
     tools->addAction(convert_action_);
 
     auto* source_tab = static_cast<ListTab*>(view->property("bench-tab-pointer").value<void*>());
-    // ADR-0288: the tracks chosen, for a plugin's action.
+    // The tracks chosen, for a plugin's action.
     if (source_tab != nullptr) {
         std::vector<PluginTrack> chosen;
         for (const auto& index : view->selectionModel()->selectedRows()) {

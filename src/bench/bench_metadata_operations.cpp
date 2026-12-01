@@ -122,7 +122,7 @@ void BenchMainWindow::showReplayGainForView(QTableView* view) {
     if (!model || !view->selectionModel()) {
         return;
     }
-    // ADR-0237: the engine holding the files measures and writes them, at its
+    // The engine holding the files measures and writes them, at its
     // own paths -- the same dialog, doing the same work, somewhere else.
     auto work = requireFileWork(view, tr("Measuring ReplayGain"));
     if (!work) {
@@ -160,7 +160,7 @@ std::shared_ptr<engine::RemoteFileWork> BenchMainWindow::requireFileWork(QTableV
 }
 
 void BenchMainWindow::openForScreenshot(const QString& name) {
-    // ADR-0363: a link as a panel opens it -- a plugin's panel, asked.
+    // A link as a panel opens it -- a plugin's panel, asked.
     if (name.startsWith(QStringLiteral("melody://"))) {
         openLink(name, true);
         return;
@@ -225,7 +225,7 @@ void BenchMainWindow::showMetadataForView(QTableView* view) {
     if (!model || !view->selectionModel()) {
         return;
     }
-    // ADR-0237: the engine holding the files reads, probes and writes them at
+    // The engine holding the files reads, probes and writes them at
     // its own paths.
     auto work = requireFileWork(view, tr("Editing tags"));
     if (!work) {
@@ -308,7 +308,7 @@ BenchMainWindow::openMetadataProperties(const std::size_t selected_row_count,
                     settings->showDestinationsOf(work_engine.text());
                 }
             });
-    // ADR-0221: the tagger is a window, not a tab. Every tab is a list of
+    // The tagger is a window, not a tab. Every tab is a list of
     // playable tracks; this is an editing surface holding staged, uncommitted
     // state with its own commit/cancel lifecycle, and tabs get closed
     // casually. As a window it keeps its own file list in its splitter, several

@@ -22,14 +22,14 @@ namespace trackknife::engine {
 // touches a non-thread-safe transport must marshal.
 using EventSink = std::function<void(const protocol::Event&)>;
 
-// ADR-0327: an event with something only one connection is to hear -- a job's
+// An event with something only one connection is to hear -- a job's
 // outcome, for the client that started it. Every client is given `everyone`;
 // the connection `recipient` names is given `for_recipient` instead, as it
 // would be an answer to its own request.
 using AddressedSink = std::function<void(const protocol::Event& everyone, std::uint64_t recipient,
                                          const protocol::Event& for_recipient)>;
 
-// ADR-0327: the connection whose request this thread is handling, or 0. A
+// The connection whose request this thread is handling, or 0. A
 // server sets it around each request it dispatches; what answers later, on
 // its own -- a job's thread -- takes it with it.
 [[nodiscard]] std::uint64_t current_requester() noexcept;
@@ -46,10 +46,10 @@ class RequesterScope final {
     std::uint64_t previous_;
 };
 
-// ADR-0220 and ADR-0222: a long operation is a job, not a slow handler. It is
+// A long operation is a job, not a slow handler. It is
 // submitted, answers immediately with an identity, reports through events, and
 // can be cancelled -- so a scan can never occupy the control path while it
-// runs. That is the direct answer to ADR-0219, where a cover scan starved
+// runs. That is the direct answer to a cover scan that starved
 // everything else.
 //
 // The engine owns the thread here, unlike the synchronous calls on Catalogue
@@ -65,7 +65,7 @@ class JobRegistry final {
     using Work = std::function<protocol::Json(const core::CancellationToken&, const Reporter&)>;
 
     // `addressed`, where there is one, carries a job's outcome to the client
-    // that started it only (ADR-0327); without it every client hears it.
+    // that started it only; without it every client hears it.
     explicit JobRegistry(EventSink sink, AddressedSink addressed = {});
     JobRegistry(const JobRegistry&) = delete;
     JobRegistry(JobRegistry&&) = delete;

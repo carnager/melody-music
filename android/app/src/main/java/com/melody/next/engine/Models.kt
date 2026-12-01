@@ -6,7 +6,7 @@ import java.util.Base64
 import java.util.UUID
 
 /**
- * Paths and keys are bytes, so they travel base64 (ADR-0222) and stay that
+ * Paths and keys are bytes, so they travel base64 and stay that
  * way here: the phone never opens a file, it only hands a path back. Decoded
  * only to be shown.
  */
@@ -233,7 +233,7 @@ data class Output(
 /** A track's or an album's rating, 0-10, by the key the library rates it under. */
 data class RatingChange(val hash: String, val rating: Int)
 
-/** ADR-0286: one of the engine's saved playlists; tabs are each window's own. */
+/** One of the engine's saved playlists; tabs are each window's own. */
 data class EngineList(
     val id: String,
     val name: String,

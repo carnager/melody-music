@@ -142,7 +142,7 @@ decode_snapshots(const Json& joined) {
             }
             snapshot.facts.history = facts;
         }
-        // ADR-0355: the file as it was read, for a list to follow it by.
+        // The file as it was read, for a list to follow it by.
         if (const auto revision = value.find("revision");
             revision != value.end() && revision->is_array() && revision->size() == 5U &&
             std::ranges::all_of(*revision,
@@ -375,7 +375,7 @@ RemoteCatalogue::scan(const core::CancellationToken& cancellation,
     progress.visited.store(outcome->value("visited", std::size_t{0}));
     progress.indexed.store(outcome->value("indexed", std::size_t{0}));
     progress.failed.store(outcome->value("failed", std::size_t{0}));
-    // ADR-0352: an engine before level 32 names none; one entry it cannot
+    // An engine before level 32 names none; one entry it cannot
     // decode is passed over rather than failing the scan that happened.
     std::vector<persistence::LibraryScanFailure> unreadable;
     if (const auto named = outcome->find("unreadable");

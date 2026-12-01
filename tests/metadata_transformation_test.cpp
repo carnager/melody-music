@@ -171,7 +171,7 @@ void exactAddCopySplitAndJoinPreserveOrderedState() {
 
 // A rating another player wrote becomes FMPS_RATING on the scale it was kept
 // on, read as the engine reads such tags; what cannot be placed changes
-// nothing (ADR-0244).
+// nothing.
 void ratingsConvertIntoTheRatingTag() {
     using namespace trackknife::metadata;
     const std::array<std::string_view, 2> preferred{"Rating", "FMPS_RATING"};

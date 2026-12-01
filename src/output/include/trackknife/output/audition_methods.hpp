@@ -10,7 +10,7 @@
 
 namespace trackknife::output {
 
-// ADR-0228: the agent's side. Serves `audition.*` on this machine's audio.
+// The agent's side. Serves `audition.*` on this machine's audio.
 // Relative paths are under `music_root`; an agent without one plays absolute
 // paths and streams only.
 void register_audition_methods(protocol::Dispatcher& dispatcher,

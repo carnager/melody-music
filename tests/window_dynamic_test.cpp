@@ -174,7 +174,7 @@ void BenchMainWindowTest::Dynamic::dynamicPlaylistsReadTheLibraryChosen() {
     QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"),
                                       music + QStringLiteral("/art.flac")));
 
-    // ADR-0286: the remote holds the library.
+    // The remote holds the library.
     testing::holdLibraryOnTheRemote();
     BenchMainWindow window;
     window.show();
@@ -223,7 +223,7 @@ void BenchMainWindowTest::Dynamic::dynamicPlaylistsReadTheLibraryChosen() {
     testing::holdLibraryHere();
 }
 
-// ADR-0350: the window does not pick -- not from the library, not from
+// The window does not pick -- not from the library, not from
 // Last.fm. It asks the engine with the rule as written, shows its progress,
 // and shows what it picked; matching Last.fm's suggestions and preferring
 // tracks not picked the last time are the engine's (dynamic-rules).
@@ -362,7 +362,7 @@ void BenchMainWindowTest::Dynamic::dynamicPlaylistCatalogAndEditor() {
     auto* status = dialog->findChild<QLabel*>(QStringLiteral("dynamic-status"));
     QTRY_VERIFY(status->text().startsWith(QStringLiteral("0 tracks")));
     QVERIFY(!dialog->findChild<QPushButton*>(QStringLiteral("dynamic-open"))->isEnabled());
-    // ADR-0350: a Last.fm rule is the engine's to pick too; this one has no
+    // A Last.fm rule is the engine's to pick too; this one has no
     // Last.fm account, and says so.
     auto* source = dialog->findChild<QComboBox*>(QStringLiteral("dynamic-source"));
     source->setCurrentIndex(source->findData(QStringLiteral("loved")));

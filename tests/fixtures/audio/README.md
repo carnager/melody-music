@@ -396,12 +396,12 @@ ffmpeg -f lavfi -i "sine=frequency=997:sample_rate=48000:duration=0.6" \
 
 The binary SHA-256 is
 `eefe0e497467a1fbed30f2a73e1c2003185b8c6ead20fff237e11429f8bb690f`.
-ADR-0149 tests scan it to assert R128 Q7.8 proposals and write
+tests scan it to assert R128 Q7.8 proposals and write
 `R128_TRACK_GAIN`/`R128_ALBUM_GAIN` comments onto materialized copies to
 assert the decoder's -23 to -18 LUFS reference lift.
 
 `empty-field-flac.b64` is `tagged-tone-flac.b64` with one Vorbis comment
-whose value is empty, as other taggers leave them (ADR-0279). TagLib cannot
+whose value is empty, as other taggers leave them. TagLib cannot
 write an empty comment, so it was made with metaflac:
 
 ```sh

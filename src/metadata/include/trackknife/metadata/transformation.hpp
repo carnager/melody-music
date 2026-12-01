@@ -205,7 +205,7 @@ struct MetadataCaptureValuesAction {
 };
 
 // Takes a rating another player left in `source_field`, kept on `scale`,
-// into Trackknife's own rating tag (ADR-0244): converted as the engine
+// into Trackknife's own rating tag: converted as the engine
 // converts such tags when it reads them, so 4 of 5 stars -- or 3.5 -- become
 // 0.8 and 0.7. The target is always FMPS_RATING, which each format's writer
 // maps to its own spelling and, in MP3, a popularimeter. A missing,

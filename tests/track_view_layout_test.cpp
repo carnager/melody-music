@@ -27,10 +27,10 @@ void TrackViewLayoutTest::roundTripsPresentationAndColumns() {
                     {.id = QStringLiteral("artist"), .width = 190, .visible = true},
                     {.id = QStringLiteral("title"), .width = 280, .visible = true},
                     {.id = QStringLiteral("date"), .width = 72, .visible = false},
-                    // ADR-0282: an expression column's id is its view's own.
+                    // An expression column's id is its view's own.
                     {.id = QStringLiteral("expression-1"), .width = 140, .visible = true}},
         .view = QStringLiteral("view-1"),
-        // ADR-0283: folded groups by key, an album's with its separators.
+        // Folded groups by key, an album's with its separators.
         .collapsed = {QStringLiteral("Artist") + QChar::Null + QStringLiteral("Album"),
                       QStringLiteral("Label")},
     };
@@ -45,7 +45,7 @@ void TrackViewLayoutTest::roundTripsPresentationAndColumns() {
 }
 
 void TrackViewLayoutTest::appendsNewlyRegisteredColumnsHidden() {
-    // ADR-0179: a layout saved before a column was registered migrates by
+    // A layout saved before a column was registered migrates by
     // appending the new column hidden instead of falling back wholesale.
     QString error;
     const auto decoded = deserializeTrackViewLayout(

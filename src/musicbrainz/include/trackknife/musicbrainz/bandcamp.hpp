@@ -9,7 +9,7 @@
 
 namespace trackknife::musicbrainz {
 
-// ADR-0326: Bandcamp as a cover source -- found through a release's
+// Bandcamp as a cover source -- found through a release's
 // MusicBrainz links, never by searching. Qt-free: an engine fetches only
 // what these allow.
 

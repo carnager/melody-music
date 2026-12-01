@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0254: the library panel shows a chosen view, grouped by the engine it
+// The library panel shows a chosen view, grouped by the engine it
 // browses: the dropdown chooses it, rows open level by level, a group's
 // files are the group's, a query narrows it, the editor's views appear in
 // every panel, and Go to album goes back to the artist tree.
@@ -108,7 +108,7 @@ class LibraryViewsPanelTest final : public QObject {
 
 void LibraryViewsPanelTest::initTestCase() {
     QStandardPaths::setTestModeEnabled(true);
-    // ADR-0287: the engine keeps its state in the test's own folder.
+    // The engine keeps its state in the test's own folder.
     qputenv("MELODY_STATE_DIR",
             QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
 }
@@ -294,7 +294,7 @@ void LibraryViewsPanelTest::thePanelShowsAView() {
         [&resolved](std::vector<std::string> paths) { resolved = std::move(paths); });
     QTRY_COMPARE(resolved.size(), std::size_t{3});
 
-    // ADR-0273: locating finds the file in the layout shown, and keeps it.
+    // Locating finds the file in the layout shown, and keeps it.
     // In Folders, its folder under the root.
     panel.locatePath(jazz_and_rock, true);
     QTRY_COMPARE(tree->currentIndex().data().toString(), QStringLiteral("one"));

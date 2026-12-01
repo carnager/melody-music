@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0288: plugins as actions -- their manifest, what they are told, how
+// Plugins as actions -- their manifest, what they are told, how
 // they are run, and that they stay off until enabled.
 
 #include "trackknife/query/tkq.hpp"
@@ -342,7 +342,7 @@ void PluginsTest::theExamplePluginReads() {
     QCOMPARE(sites->actions.size(), std::size_t{5U});
     QCOMPARE(sites->actions.back().label, QStringLiteral("AllMusic"));
 
-    // ADR-0291: the official About panel reads, and answers what Melody
+    // The official About panel reads, and answers what Melody
     // draws of the artist and the album -- from what it keeps, so asking
     // nothing of the network here.
     const QString about = QStringLiteral(MELODY_SOURCE_DIR "/plugins/about");
@@ -423,7 +423,7 @@ void PluginsTest::theExamplePluginReads() {
                part.text == QStringLiteral("Group from Berkeley, United States") &&
                part.detail == QStringLiteral("since 1983");
     }));
-    // The album beneath, as Melody draws what plays (ADR-0304): its name
+    // The album beneath, as Melody draws what plays: its name
     // over when, what, on which label.
     const auto heading = std::ranges::find_if(drawn->parts, [](const auto& part) {
         return part.kind == PluginPanelContent::Part::Kind::heading &&
@@ -475,7 +475,7 @@ void PluginsTest::theExamplePluginReads() {
     QVERIFY(std::ranges::none_of(album_drawn->parts, [](const auto& part) {
         return part.text.contains(QStringLiteral("Berkeley"));
     }));
-    // ADR-0301: the missing albums -- MusicBrainz's albums and EPs, kept a
+    // The missing albums -- MusicBrainz's albums and EPs, kept a
     // day, that are not among the artist's albums Melody says the library
     // has: matched by release group, and by title, case and punctuation
     // aside.
@@ -629,7 +629,7 @@ void PluginsTest::theExamplePluginReads() {
                        part.text == QStringLiteral("Trial by Fire");
             });
         };
-        // ADR-0312: never waited for -- answered without it, asking to be
+        // Never waited for -- answered without it, asking to be
         // asked again while it comes.
         const auto first = ask();
         QVERIFY2(first.succeeded, qPrintable(first.text));
@@ -676,7 +676,7 @@ void PluginsTest::theExamplePluginReads() {
     QCOMPARE(shown_after(ep), (QStringList{QStringLiteral("ep:off")}));
     QCOMPARE(shown_after(ep),
              (QStringList{QStringLiteral("ep:on"), QStringLiteral("Trial by Fire")}));
-    // ADR-0367: a missing album out already has a Find button handing it to
+    // A missing album out already has a Find button handing it to
     // the Karma plugin's Soulseek window -- shown while Karma is enabled.
     {
         const auto input = QJsonDocument::fromJson(missing_input(std::nullopt)).object();
@@ -702,7 +702,7 @@ void PluginsTest::theExamplePluginReads() {
                  QStringLiteral("melody://panel/karma/search?action=search&value=Testament%20"
                                 "Trial%20by%20Fire"));
     }
-    // ADR-0365: told the artist's albums by a provider -- dropwatch -- it
+    // Told the artist's albums by a provider -- dropwatch -- it
     // takes its list, not MusicBrainz's, and works out what is missing
     // against the library all the same.
     {
@@ -745,7 +745,7 @@ void PluginsTest::theExamplePluginReads() {
     qunsetenv("https_proxy");
 }
 
-// ADR-0301: a panel saying so is told the playing artist's albums in the
+// A panel saying so is told the playing artist's albums in the
 // library, found by a query of the tags, made of the tracks found.
 void PluginsTest::panelsAreToldTheLibrary() {
     const auto with = [](const QString& panel) {
@@ -863,7 +863,7 @@ void PluginsTest::panelsAreToldTheLibrary() {
     QVERIFY(!untold.contains(QStringLiteral("artist_albums")));
 }
 
-// ADR-0303: a panel's controls -- fields, toggles, buttons, an item's
+// A panel's controls -- fields, toggles, buttons, an item's
 // buttons -- read or refused, and what was pressed told with its next run.
 void PluginsTest::panelsHaveControls() {
     QString problem;
@@ -924,7 +924,7 @@ void PluginsTest::panelsHaveControls() {
         QStringLiteral("x"));
 }
 
-// ADR-0304: parts drawn as Melody draws its own -- a track's row, a status
+// Parts drawn as Melody draws its own -- a track's row, a status
 // line, people -- and buttons by their role.
 void PluginsTest::panelsHaveMelodysOwnParts() {
     QString problem;
@@ -968,7 +968,7 @@ void PluginsTest::panelsHaveMelodysOwnParts() {
             parts[4].buttons[1].value == QStringLiteral("ep"));
     QVERIFY(parts[5].role == Role::primary && parts[5].on);
     QVERIFY(parts[6].role == Role::quiet && !parts[6].on);
-    // ADR-0303's `primary: true` is the primary role.
+    // The older `primary: true` is the primary role.
     QVERIFY(parts[7].role == Role::primary);
     for (
         const auto* broken :
@@ -1046,7 +1046,7 @@ void PluginsTest::settingsAreReadKeptAndHandedOn() {
         QStringLiteral("/plugins/watch"), &problem);
     QVERIFY2(plugin.has_value(), qPrintable(problem));
     QCOMPARE(plugin->settings.size(), 5U);
-    // ADR-0300: an optional feature's setting, and a page about it.
+    // An optional feature's setting, and a page about it.
     QCOMPARE(plugin->settings[4].needs, QStringLiteral("verbose"));
     QCOMPARE(plugin->settings[4].link, QStringLiteral("https://example.org/watch"));
     QVERIFY(plugin->settings[0].needs.isEmpty() && plugin->settings[0].link.isEmpty());
@@ -1131,7 +1131,7 @@ void PluginsTest::settingsAreReadKeptAndHandedOn() {
     QSettings{}.remove(QStringLiteral("plugins"));
 }
 
-// ADR-0291: a panel in a manifest, the answer it gives, and what it is told.
+// A panel in a manifest, the answer it gives, and what it is told.
 void PluginsTest::panelsAreReadAndTheirAnswersToo() {
     QString problem;
     const auto plugin = parsePluginManifest(
@@ -1191,7 +1191,7 @@ void PluginsTest::panelsAreReadAndTheirAnswersToo() {
         QVERIFY(!problem.isEmpty());
     }
 
-    // ADR-0312: asked to be asked again, after whole seconds, 1 to 60.
+    // Asked to be asked again, after whole seconds, 1 to 60.
     {
         QString why;
         const auto again =
@@ -1233,7 +1233,7 @@ void PluginsTest::panelsAreReadAndTheirAnswersToo() {
     QVERIFY(nothing.object().value(QStringLiteral("playing")).isNull());
 }
 
-// ADR-0293: a lyrics provider in a manifest, what it is told and what it
+// A lyrics provider in a manifest, what it is told and what it
 // answers -- and the official one, answering from what it keeps.
 void PluginsTest::providersAreReadAndTheirLyricsToo() {
     QString problem;
@@ -1332,9 +1332,9 @@ void PluginsTest::providersAreReadAndTheirLyricsToo() {
     QCOMPARE((*lyrics)->source, QStringLiteral("LRCLIB"));
 }
 
-// ADR-0295: a trigger runs on the library's news, every so often, at start
+// A trigger runs on the library's news, every so often, at start
 // or by hand -- read with every key checked, and told what started it.
-// ADR-0363: a status entry read, every key checked; its answer -- words,
+// A status entry read, every key checked; its answer -- words,
 // a count, a detail -- read or refused; what its run is told.
 void PluginsTest::statusesAreReadAndTheirAnswersToo() {
     QString problem;
@@ -1441,7 +1441,7 @@ void PluginsTest::statusesAreReadAndTheirAnswersToo() {
     QSettings{}.remove(QStringLiteral("plugins"));
 }
 
-// ADR-0364: a plugin's icon, and a panel's own, an SVG within its folder; a
+// A plugin's icon, and a panel's own, an SVG within its folder; a
 // track's row, how far it has come.
 void PluginsTest::iconsAndProgressAreRead() {
     QString problem;
@@ -1524,7 +1524,7 @@ void PluginsTest::officialPluginsReadWithTheirIcons() {
     }
 }
 
-// ADR-0365: a provider of the artist's albums, and a panel told them --
+// A provider of the artist's albums, and a panel told them --
 // About, from dropwatch.
 void PluginsTest::aDiscographyIsProvidedToAPanel() {
     QString problem;
@@ -1539,7 +1539,7 @@ void PluginsTest::aDiscographyIsProvidedToAPanel() {
     QCOMPARE(plugin->providers.front().provides, QStringLiteral("discography"));
     QVERIFY(plugin->panels.front().discography);
     QVERIFY(!plugin->panels.back().discography);
-    // ADR-0366: a side panel unless it says it is a window of its own.
+    // A side panel unless it says it is a window of its own.
     QVERIFY(!plugin->panels.front().window);
     const auto windowed = parsePluginManifest(
         R"({"schema": 1, "name": "W", "panels": [{"id": "p", "label": "P", "run": ["x"],
@@ -1624,7 +1624,7 @@ void PluginsTest::aDiscographyIsProvidedToAPanel() {
     QVERIFY(!told(plugin->panels.front()).contains(QStringLiteral("discography")));
 }
 
-// ADR-0367: a button opening another plugin's panel shows while that
+// A button opening another plugin's panel shows while that
 // panel is there; any other button, always.
 void PluginsTest::buttonsToPanelsNotThereAreLeftOut() {
     QString problem;
@@ -1710,7 +1710,7 @@ void PluginsTest::triggersAreReadAndTold() {
     QVERIFY(refused(
         QStringLiteral(R"({"id": "x", "on": "every", "every": "nothing", "run": ["./x"]})")));
     QVERIFY(refused(QStringLiteral(R"({"id": "x", "on": "start"})")));
-    // ADR-0302: a trigger may copy what it prints; a list is an action's.
+    // A trigger may copy what it prints; a list is an action's.
     QVERIFY(
         refused(QStringLiteral(R"({"id": "x", "on": "start", "run": ["./x"], "result": "list"})")));
     QVERIFY(refused(QStringLiteral(R"({"id": "x", "on": "start", "run": ["./x"], "timeout": 0})")));
@@ -1752,7 +1752,7 @@ void PluginsTest::triggersAreReadAndTold() {
 
 // The official Scripts plugin: the command set for a trigger, run with sh,
 // told what started it; for new albums once each, {} its folder.
-// ADR-0302, ADR-0303: the official Listen together plugin is one panel --
+// The official Listen together plugin is one panel --
 // a room's name and password to start or join one; in a room, the party,
 // the queue with a vote for each suggestion, what played, who listens --
 // asking the engine through melody-cli, here a stand-in that writes down

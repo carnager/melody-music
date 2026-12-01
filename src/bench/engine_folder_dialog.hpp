@@ -24,7 +24,7 @@ class QPushButton;
 
 namespace trackknife::bench {
 
-// ADR-0237: choosing a folder on an engine's machine -- a move destination
+// Choosing a folder on an engine's machine -- a move destination
 // there, its playlist folder, its undo copies. The file dialog only knows
 // this computer's disk, so for an engine elsewhere its folders are listed by
 // the engine (folders.list) and browsed here: a place to start -- home, a

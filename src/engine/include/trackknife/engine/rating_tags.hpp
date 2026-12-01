@@ -22,7 +22,7 @@ namespace trackknife::engine {
 
 class Workspace;
 
-// ADR-0237 stage 2: ratings written into the files they rate, when the
+// Ratings written into the files they rate, when the
 // engine is asked to -- an option, off until turned on. The engine's database
 // stays where ratings live and every client reads them there; this is a copy
 // in the files for other players, where each format's players look: the
@@ -61,7 +61,7 @@ class RatingTags final {
     [[nodiscard]] metadata::PlainRatingScale plain_scale() const;
     [[nodiscard]] core::Result<void> set_plain_scale(metadata::PlainRatingScale scale);
 
-    // ADR-0245: the tag a second copy of each rating goes into, as its plain
+    // The tag a second copy of each rating goes into, as its plain
     // 0-10 number, while ratings are written; empty, none. Kept across
     // restarts. Named or renamed while on, every rated track is written once;
     // a tag left behind by a rename stays in the files.

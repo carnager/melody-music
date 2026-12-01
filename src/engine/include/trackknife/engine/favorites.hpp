@@ -13,7 +13,7 @@ class LocalCatalogue;
 class Player;
 class Workspace;
 
-// ADR-0297: the favourite tracks, a saved playlist named Favorites -- made
+// The favourite tracks, a saved playlist named Favorites -- made
 // with the first, a file in the playlist folder as every saved list is.
 //
 //   favorites.toggle {path?, favorite?}    -> {favorite, list}

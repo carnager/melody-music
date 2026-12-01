@@ -17,7 +17,7 @@ namespace trackknife::audio {
 // agent's audition reports the same shape.
 struct LocalAuditionSnapshot;
 
-// ADR-0228: what the engine's player plays on. The player decides what plays
+// What the engine's player plays on. The player decides what plays
 // -- queue, order, gapless, consume, requests -- and an audition carries it
 // out. This machine's audio service is one; an output agent reached over the
 // network is another, and the player cannot tell them apart.

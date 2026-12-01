@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Made by CMake from packaging/melodyd.conf: the skeleton a new melodyd.conf
-// starts from (ADR-0286).
+// starts from.
 
 #pragma once
 

@@ -625,7 +625,7 @@ void playbackOrderVisitsOccurrencesAndWraps() {
     CHECK(order.adjacent(1, false).has_value());
 }
 
-// ADR-0149: Opus loudness reads RFC 7845 R128 comments — Q7.8 integers
+// Opus loudness reads RFC 7845 R128 comments — Q7.8 integers
 // referenced to -23 LUFS — lifted 5 dB onto the ReplayGain 2.0 scale,
 // preferred over REPLAYGAIN_* remnants, with strict integer parsing.
 void opusR128TagsLiftToReplayGainReference(const std::filesystem::path& fixtures,
@@ -809,7 +809,7 @@ void replayGainUsesRealTagsAndChangesAtGaplessBoundary(const std::filesystem::pa
     info.track_gain_db = std::numeric_limits<double>::quiet_NaN();
     CHECK(audio::replay_gain_multiplier(info, audio::ReplayGainMode::track) == 1.0F);
 
-    // ADR-0138 preamps: with-data stacks on the gain before the peak limit,
+    // preamps: with-data stacks on the gain before the peak limit,
     // without-data applies alone, and off bypasses both.
     const audio::ReplayGainPreamps preamps{.with_gain_db = 3.0F, .without_gain_db = -6.0F};
     formats::ReplayGainInfo preamped;
@@ -835,7 +835,7 @@ void replayGainUsesRealTagsAndChangesAtGaplessBoundary(const std::filesystem::pa
     }
 }
 
-// ADR-0139: a caller-supplied ReplayGain override outranks the physical
+// A caller-supplied ReplayGain override outranks the physical
 // file's tags, both at open and across a gapless takeover.
 void replayGainOverrideOutranksTagsAcrossTakeover(const std::filesystem::path& fixtures,
                                                   const std::filesystem::path& root) {

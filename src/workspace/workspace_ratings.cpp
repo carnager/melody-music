@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0179: ratings live with the engine whose library holds the track, so
+// Ratings live with the engine whose library holds the track, so
 // each engine's lists read and store theirs there -- one at a time, off the
 // UI thread, through the engine's catalogue.
 

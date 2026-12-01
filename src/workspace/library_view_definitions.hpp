@@ -12,7 +12,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0254: a library view as the window keeps it -- its levels, which the
+// A library view as the window keeps it -- its levels, which the
 // engine groups by. The shipped ones are written here and cannot be changed;
 // the user's own live in Settings.
 struct LibraryViewDefinition {

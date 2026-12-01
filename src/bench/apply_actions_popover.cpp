@@ -83,7 +83,7 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     };
     int row = 0;
 
-    // ADR-0362: converted first, beside the originals; the rest is done to
+    // Converted first, beside the originals; the rest is done to
     // what was made. The presets are those of the Convert window.
     convert_ = new QCheckBox(QStringLiteral("Convert"), this);
     convert_->setObjectName(QStringLiteral("bench-actions-convert"));
@@ -148,7 +148,7 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     manage->addStretch(1);
     grid->addLayout(manage, row++, 1);
 
-    // Measured when applying, and written with the rest (ADR-0262).
+    // Measured when applying, and written with the rest.
     replaygain_ = new QCheckBox(QStringLiteral("ReplayGain"), this);
     replaygain_->setObjectName(QStringLiteral("bench-actions-replaygain"));
     connect(replaygain_, &QCheckBox::clicked, &session, &TaggerSession::chooseReplayGain);

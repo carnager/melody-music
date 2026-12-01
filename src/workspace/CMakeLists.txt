@@ -196,7 +196,7 @@ target_link_libraries(
 )
 target_include_directories(trackknife_workspace PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
-# ADR-0275: on macOS the desktop sees playback through Now Playing, and the
+# On macOS the desktop sees playback through Now Playing, and the
 # media keys and headsets reach it through the remote command center.
 if(APPLE)
     target_sources(

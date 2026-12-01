@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// ADR-0271: the protocol as a WebSocket on the stream port, as a phone behind
+// The protocol as a WebSocket on the stream port, as a phone behind
 // an HTTP proxy meets it -- the handshake, the password asked as on TCP,
 // one message a line, pings answered, a broken frame refused.
 

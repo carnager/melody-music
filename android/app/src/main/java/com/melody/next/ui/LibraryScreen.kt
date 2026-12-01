@@ -383,7 +383,7 @@ fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: (() -> Un
     combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
 
-/** ADR-0233: the engine's lists -- saved ones first, working ones said to be. */
+/** The engine's lists -- saved ones first, working ones said to be. */
 @Composable
 private fun ListsPage(vm: MainViewModel) {
     val tones = LocalTones.current
@@ -396,7 +396,7 @@ private fun ListsPage(vm: MainViewModel) {
         Centered("No lists yet. Lists saved in Melody show here.")
         return
     }
-    // ADR-0234: each engine's lists under its name, the main one's first;
+    // Each engine's lists under its name, the main one's first;
     // named only when there is more than one.
     val named = groups.size > 1
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 12.dp)) {

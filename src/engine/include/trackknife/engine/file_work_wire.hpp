@@ -27,7 +27,7 @@
 
 namespace trackknife::engine::wire {
 
-// ADR-0237: file work runs in the engine, and what it reads, measures and
+// File work runs in the engine, and what it reads, measures and
 // writes crosses protocol v1 unchanged. Each encoding here is exact -- a value
 // decoded is equal to the value encoded -- because the preview a client shows
 // is the contract the engine later holds a write to. Raw paths travel as
@@ -86,7 +86,7 @@ using protocol::Json;
 [[nodiscard]] core::Result<operations::MetadataApplyProgress>
 decode_apply_progress(const Json& value);
 
-// ADR-0237 stage 4: artwork. Images are named by path, revision and content
+// artwork. Images are named by path, revision and content
 // fingerprint, never carried as bytes in these.
 [[nodiscard]] Json encode(const metadata::ArtworkImageFile& image);
 [[nodiscard]] core::Result<metadata::ArtworkImageFile> decode_image_file(const Json& value);
@@ -113,7 +113,7 @@ decode_artwork_apply_result(const Json& value);
 [[nodiscard]] core::Result<operations::ArtworkApplyProgress>
 decode_artwork_apply_progress(const Json& value);
 
-// ADR-0237 stage 5: moves and renames. The path plan is built by the client
+// Moves and renames. The path plan is built by the client
 // from the saved layout and destination; the engine observes its filesystem
 // for it (the preflight) and publishes a reviewed preparation -- tags, paths,
 // or both at once.
@@ -137,7 +137,7 @@ decode_publication_apply_result(const Json& value);
 [[nodiscard]] core::Result<operations::FilePublicationApplyProgress>
 decode_publication_apply_progress(const Json& value);
 
-// ADR-0263: writes to undo, {kind: "metadata"|"publication", id}, and how
+// Writes to undo, {kind: "metadata"|"publication", id}, and how
 // each went, {kind, id, from, to} or {kind, id, issue}.
 [[nodiscard]] Json encode(std::span<const operations::UndoRequest> requests);
 [[nodiscard]] core::Result<std::vector<operations::UndoRequest>>

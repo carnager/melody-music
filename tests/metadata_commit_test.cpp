@@ -711,7 +711,7 @@ void recovers_publication_interrupted_before_journal_transition(
     CHECK(std::filesystem::exists(record.backup_raw_path));
 }
 
-// ADR-0248: where the filesystem refuses a hard link (SMB, FAT, some FUSE
+// Where the filesystem refuses a hard link (SMB, FAT, some FUSE
 // mounts), the backup is a verified copy with an identity of its own, and
 // commit, rollback, undo and retention all recognise it by that identity.
 void commits_with_copied_backup_where_links_are_refused(
@@ -787,7 +787,7 @@ void commits_with_copied_backup_where_links_are_refused(
             CHECK(result.published_revision == *backup);
             return {};
         });
-    { // ADR-0266: undo works without an exchange
+    { // Undo works without an exchange
         if (!undone) {
             std::cerr << undone.error().message << '\n';
         }
@@ -811,7 +811,7 @@ void commits_with_copied_backup_where_links_are_refused(
     operations::use_copied_metadata_backups_for_testing(false);
 }
 
-// ADR-0280: where hard links are refused -- SMB -- the original itself is
+// Where hard links are refused -- SMB -- the original itself is
 // moved to be the backup: nothing copied, the same file, rolled back, undone
 // and released as any backup.
 void commits_with_moved_backup_where_links_are_refused(
@@ -893,7 +893,7 @@ void commits_with_moved_backup_where_links_are_refused(
     operations::use_moved_metadata_backups_for_testing(false);
 }
 
-// ADR-0280: a crash between moving the original to be the backup and renaming
+// A crash between moving the original to be the backup and renaming
 // the new file into its place: nothing at the file's name. Recovery puts the
 // original back, and the new file goes.
 void recovers_a_commit_interrupted_after_moving_the_original(
@@ -945,7 +945,7 @@ void recovers_a_commit_interrupted_after_moving_the_original(
     CHECK(!std::filesystem::exists(record.prepared_raw_path));
 }
 
-// ADR-0281: a file with room for its tags -- padded by a first write -- is
+// A file with room for its tags -- padded by a first write -- is
 // written in place: the same file, the same length, the replaced bytes its
 // backup. Rolled back and undone byte for byte.
 void commits_in_place_where_the_tags_fit(const std::filesystem::path& fixture_directory) {
@@ -1024,7 +1024,7 @@ void commits_in_place_where_the_tags_fit(const std::filesystem::path& fixture_di
     CHECK(!std::filesystem::exists(committed->backup_raw_path));
 }
 
-// ADR-0281: a crash part way through writing in place -- some new bytes,
+// A crash part way through writing in place -- some new bytes,
 // some old -- is rolled back from the kept bytes: the file as it was.
 void recovers_a_write_interrupted_in_place(const std::filesystem::path& fixture_directory) {
     TemporaryDirectory directory;
@@ -1215,7 +1215,7 @@ void recovers_copied_backups_interrupted_around_journaling(
     CHECK(!std::filesystem::exists(record.backup_raw_path));
 }
 
-// ADR-0249: a file this process renamed into place is the same file when only
+// A file this process renamed into place is the same file when only
 // its inode number changed -- but only on a filesystem whose renames do that,
 // which is asked of the filesystem itself.
 void renamed_files_keep_their_identity_where_renames_renumber(
@@ -1429,7 +1429,7 @@ void script_written_rating_verifies_over_an_existing_one(
     }
 }
 
-// ADR-0137: the commit journal's projected-inventory fingerprint must
+// The commit journal's projected-inventory fingerprint must
 // match what the covr writer actually produces — untyped front-cover
 // items — and undo restores the exact original bytes.
 void commits_and_undoes_mp4_covr_artwork(const std::filesystem::path& fixture_directory) {
@@ -1493,7 +1493,7 @@ void commits_and_undoes_mp4_covr_artwork(const std::filesystem::path& fixture_di
     CHECK(undone.has_value() && read_bytes(source) == original_bytes);
 }
 
-// ADR-0337: a cover added to an Opus or Vorbis file is committed through
+// A cover added to an Opus or Vorbis file is committed through
 // the journal like FLAC's, and undone byte for byte.
 void commits_and_undoes_ogg_artwork(const std::filesystem::path& fixture_directory,
                                     const std::string_view fixture, const std::string& adapter) {
@@ -1905,7 +1905,7 @@ void undoes_text_edits_in_every_writable_container(const std::filesystem::path& 
         const auto undone = operations::undo_metadata_operation(
             committed->journal_id, *journal,
             [](const operations::MetadataCommitResult&) -> core::Result<void> { return {}; });
-        // Undo needs RENAME_EXCHANGE; NFS says so instead (ADR-0111).
+        // Undo needs RENAME_EXCHANGE; NFS says so instead.
         CHECK(undone.has_value());
         if (!undone) {
             std::cerr << name << ": " << undone.error().message << '\n';
@@ -1995,7 +1995,7 @@ void undoes_completed_metadata_and_recovers_interrupted_undo(
                       .failure = std::nullopt,
                   })
               .has_value());
-    // ADR-0266: stopped half way -- the kept original moved beside the
+    // Stopped half way -- the kept original moved beside the
     // file, the written file set aside, the original not yet in place.
     const auto& interrupted = **recovery_record;
     const auto beside = [&interrupted](const char* what) {
@@ -2028,7 +2028,7 @@ void undoes_completed_metadata_and_recovers_interrupted_undo(
     CHECK(!std::filesystem::exists(beside("restore")) && !std::filesystem::exists(beside("aside")));
 }
 
-// ADR-0266: undo copies kept where the engine is told -- the album's folder
+// Undo copies kept where the engine is told -- the album's folder
 // holds only its files before, after and once undone; on the same
 // filesystem and on another (a copy, as for a library on a NAS); and a
 // failed write rolls back from there too.
@@ -2149,7 +2149,7 @@ void keeps_undo_copies_where_asked(const std::filesystem::path& fixture_director
     }
 }
 
-// ADR-0266: a backup kept beside its file, moved where undo copies are kept
+// A backup kept beside its file, moved where undo copies are kept
 // -- renamed, or copied to another filesystem -- and undone from there.
 void moves_backups_kept_beside_files(const std::filesystem::path& fixture_directory) {
     std::vector<std::filesystem::path> roots{std::filesystem::temp_directory_path()};
@@ -3110,7 +3110,7 @@ void combined_apply_reuses_directories_created_by_a_rolled_back_member(
                         std::vector<std::string>{"Second committed title"});
 }
 
-// ADR-0139: a ready CUE sheet plan publishes the REM rewrite atomically,
+// A ready CUE sheet plan publishes the REM rewrite atomically,
 // reports canonical applied values, and refuses a changed sheet.
 void commits_cue_replay_gain_sheets_atomically() {
     using namespace trackknife;
@@ -3205,7 +3205,7 @@ void commits_cue_replay_gain_sheets_atomically() {
                        "    INDEX 01 00:01:00\n");
     }
 
-    // ADR-0145: the operation is journaled to completion with a retained
+    // The operation is journaled to completion with a retained
     // undoable byte pre-image beside the sheet.
     const auto incomplete = journal->load_incomplete();
     CHECK(incomplete.has_value() && incomplete->empty());
@@ -3251,7 +3251,7 @@ void commits_cue_replay_gain_sheets_atomically() {
     }
 }
 
-// ADR-0141/0145: a ready sidecar plan merges beside the audio file
+// A ready sidecar plan merges beside the audio file
 // (journaled over an existing sidecar, direct on creation), later
 // merges keep unrelated values, emptied sidecars become empty
 // journaled documents, and a changed audio file is refused.
@@ -3307,7 +3307,7 @@ void commits_loudness_sidecars_atomically() {
         CHECK(result.content_kind == operations::MetadataOperationContentKind::loudness_sidecar);
         return {};
     };
-    // Creation of a missing sidecar stays outside the journal (ADR-0145).
+    // Creation of a missing sidecar stays outside the journal.
     const auto first =
         operations::commit_loudness_sidecar(plan_with({field("replaygaintrackgain", "-3.46 dB"),
                                                        field("replaygaintrackpeak", "0.994629")},
@@ -3332,7 +3332,7 @@ void commits_loudness_sidecars_atomically() {
               (*stored)->entries.front().track_peak == 0.994629 &&
               (*stored)->entries.front().start_sample == 0 &&
               (*stored)->entries.front().end_sample == 44'100);
-        // ADR-0148: the plan's peak kind reaches the stored entry.
+        // The plan's peak kind reaches the stored entry.
         CHECK((*stored)->entries.size() == 1U && (*stored)->entries.front().true_peak);
     }
 
@@ -3351,12 +3351,12 @@ void commits_loudness_sidecars_atomically() {
         CHECK((*stored)->entries.size() == 1U &&
               (*stored)->entries.front().track_gain_db == -3.46 &&
               (*stored)->entries.front().album_gain_db == -5.53);
-        // ADR-0148: a merge that writes no peak leaves the recorded
+        // A merge that writes no peak leaves the recorded
         // kind of the existing peaks alone.
         CHECK((*stored)->entries.size() == 1U && (*stored)->entries.front().true_peak);
     }
 
-    // ADR-0145: the merge over the existing sidecar is journaled with a
+    // The merge over the existing sidecar is journaled with a
     // retained undoable backup.
     const auto merge_backups = journal->load_backups();
     CHECK(merge_backups.has_value() && merge_backups->size() == 1U);
@@ -3364,7 +3364,7 @@ void commits_loudness_sidecars_atomically() {
           merge_backups->front().operation.content_kind ==
               operations::MetadataOperationContentKind::loudness_sidecar);
 
-    // ADR-0148: removing the last peak also removes the kind.
+    // Removing the last peak also removes the kind.
     const auto peakless = operations::commit_loudness_sidecar(
         plan_with({field("replaygaintrackpeak", std::nullopt)}), *journal, dependent);
     CHECK(peakless.has_value());
@@ -3377,7 +3377,7 @@ void commits_loudness_sidecars_atomically() {
     }
 
     // Removing every value publishes an empty-entries document instead
-    // of deleting (ADR-0145); the mutation stays journaled and undoable.
+    // of deleting; the mutation stays journaled and undoable.
     const auto removed =
         operations::commit_loudness_sidecar(plan_with({field("replaygaintrackgain", std::nullopt),
                                                        field("replaygaintrackpeak", std::nullopt),
@@ -3400,7 +3400,7 @@ void commits_loudness_sidecars_atomically() {
     CHECK(!stale && stale.error().code == core::ErrorCode::conflict);
 }
 
-// ADR-0143: end to end with the production reader — ReplayGain staged
+// End to end with the production reader — ReplayGain staged
 // on a real WAV (no qualified writer) diverts through the plan into a
 // committed whole-file sidecar entry, touching no audio bytes.
 void diverted_unwritable_loudness_reaches_the_sidecar() {
@@ -3490,7 +3490,7 @@ void diverted_unwritable_loudness_reaches_the_sidecar() {
     CHECK(after && *after == baseline->source_revision);
 }
 
-// ADR-0145: an interrupted CUE publication (crash after rename, before
+// An interrupted CUE publication (crash after rename, before
 // the journal transitions) rolls forward through the carrier verifier,
 // and sidecar prepublication debris rolls back cleanly.
 void recovers_interrupted_carrier_publications() {
@@ -3933,7 +3933,7 @@ void folder_cover_policy_publication_and_recovery(const std::filesystem::path& f
     CHECK(!operations::plan_artwork_storage({intent, second}, policy));
 }
 
-// ADR-0248: on a filesystem without hard links or directory-entry exchange
+// On a filesystem without hard links or directory-entry exchange
 // (SMB), a folder image is created by checked rename and replaced by plain
 // rename over a verified backup copy, which recovery and undo recognise.
 void folder_cover_without_hard_links(const std::filesystem::path& fixtures) {
@@ -3987,7 +3987,7 @@ void folder_cover_without_hard_links(const std::filesystem::path& fixtures) {
         CHECK(read_bytes(replaced->backup_raw_path) == read_bytes(donor));
         const auto undone = operations::undo_metadata_operation(replaced->journal_id, *journal,
                                                                 successful_dependent_commit);
-        { // ADR-0266: undo works without an exchange
+        { // Undo works without an exchange
             CHECK(undone.has_value());
             CHECK(read_bytes(cover) == read_bytes(donor));
         }
@@ -4177,7 +4177,7 @@ int main(const int argc, char** argv) {
         folder_cover_policy_publication_and_recovery(fixture_directory);
         folder_cover_without_hard_links(fixture_directory);
         {
-            // ADR-0266: the same, with undo copies kept in a folder of their own.
+            // The same, with undo copies kept in a folder of their own.
             const auto undo_folder = std::filesystem::temp_directory_path() /
                                      ("trackknife-undo-" + core::StableId::random().to_string());
             operations::set_undo_copy_folder(undo_folder);

@@ -26,7 +26,7 @@ using protocol::Json;
         .code = core::ErrorCode::invalid_argument, .message = std::move(message), .context = {}};
 }
 
-// A CUE track's tags as a list shows them (ADR-0356): the sheet's words where
+// A CUE track's tags as a list shows them: the sheet's words where
 // it has them, the audio file's own where it has not, and the gains the
 // sheet holds.
 [[nodiscard]] metadata::MetadataDocument
@@ -89,7 +89,7 @@ struct Gathered {
             break;
         }
         if (item.cue) {
-            // ADR-0139: a sheet's track takes its gains in the sheet, read
+            // A sheet's track takes its gains in the sheet, read
             // here, where it is (its revision observed as the files are read).
             const auto& cue_path = item.cue->raw_cue_path;
             auto found_sheet = sheets.find(cue_path);
@@ -160,7 +160,7 @@ struct Gathered {
             gathered.audio.emplace_back();
             continue;
         }
-        // ADR-0141: a stream, subsong or range of a file takes its gains in
+        // A stream, subsong or range of a file takes its gains in
         // the file's sidecar, keyed by where in the file it is.
         metadata::MetadataDocument baseline;
         std::optional<core::LocalSourceRevision> revision;

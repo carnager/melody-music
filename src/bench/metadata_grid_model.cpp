@@ -815,7 +815,7 @@ core::Result<std::pair<std::size_t, std::size_t>>
 MetadataGridModel::adoptReadSelection(metadata::StagedMetadataSelection read,
                                       const std::span<const std::size_t> written,
                                       const std::span<const std::size_t> moved) {
-    // ADR-0261: the drafts of files written are in them now.
+    // The drafts of files written are in them now.
     auto kept = patches_;
     for (const auto& patch : patches_.patches()) {
         if (std::ranges::find(written, patch.item_index) == written.end()) {
@@ -872,7 +872,7 @@ MetadataAggregateModel::MetadataAggregateModel(MetadataGridModel* grid_model, QO
             [this](const QModelIndex& top_left, const QModelIndex& bottom_right,
                    const QList<int>&) { gridDataChanged(top_left, bottom_right); });
     connect(grid_model_, &QAbstractItemModel::modelReset, this, [this] {
-        // A selection read anew (ADR-0257): its fields are not the old ones,
+        // A selection read anew: its fields are not the old ones,
         // so what is known of them starts again, for the same rows chosen.
         beginResetModel();
         uniform_drafts_.clear();
