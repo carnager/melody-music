@@ -1,6 +1,6 @@
 # Protocol levels
 
-ADR-0260: `engine.info` answers `protocol` and `level`. The protocol is 1
+`engine.info` answers `protocol` and `level`. The protocol is 1
 for all of 1.x; the level goes up with every release that adds to it, and
 each level's additions are listed here, newest first. A client compares the
 engine's level with its own: an engine at its level or newer is used, an
@@ -12,7 +12,7 @@ client keeps a path for what an older engine lacked.
 
 ### Level 38 (2026-11-29)
 
-ADR-0362: the tagger's Convert, by the engine holding the files.
+The tagger's Convert, by the engine holding the files.
 
 - The `convert.apply` job takes `encoder`, in place of `preset`: the
   encoder preset itself, as the asker holds it -- `{id, name, codec,
@@ -29,7 +29,7 @@ ADR-0362: the tagger's Convert, by the engine holding the files.
 
 ### Level 37 (2026-11-28)
 
-ADR-0361: outputs named, hidden, ordered and given icons by the user.
+Outputs named, hidden, ordered and given icons by the user.
 
 - `outputs.list` and `outputs.changed` give each output's `name` as the
   user named it, `reported_name` as it calls itself, and `hidden`. A hidden
@@ -50,7 +50,7 @@ ADR-0361: outputs named, hidden, ordered and given icons by the user.
 
 ### Level 36 (2026-11-18)
 
-ADR-0358: an imported playlist is read by this computer's engine.
+An imported playlist is read by this computer's engine.
 
 - `playlists.read {path}` answers `{entries: [{path, title,
   duration_ms?}]}`: an M3U8 file's entries, in order, repeats and missing
@@ -58,7 +58,7 @@ ADR-0358: an imported playlist is read by this computer's engine.
 
 ### Level 35 (2026-11-18)
 
-ADR-0357: one ReplayGain round, in the engine, for every client.
+One ReplayGain round, in the engine, for every client.
 
 - `replaygain.apply` takes `{items, grouping?, expression?, true_peak?,
   sidecar?, preview?}`: an item is an encoded path or `{path, cue?: {sheet,
@@ -73,7 +73,7 @@ ADR-0357: one ReplayGain round, in the engine, for every client.
 
 ### Level 34 (2026-11-18)
 
-ADR-0356: files and folders opened in a window are walked and read by this
+Files and folders opened in a window are walked and read by this
 computer's engine.
 
 - `files.open {paths}` answers `{items, issues: [{path, reason}],
@@ -85,7 +85,7 @@ computer's engine.
 
 ### Level 33 (2026-11-18)
 
-ADR-0355: every tab fills its rows from its engine.
+Every tab fills its rows from its engine.
 
 - `catalogue.read_tracks {paths}` answers as `catalogue.cached_tracks`
   does, in the order asked: an indexed track from the index, any other
@@ -96,7 +96,7 @@ ADR-0355: every tab fills its rows from its engine.
 
 ### Level 32 (2026-11-11)
 
-ADR-0352: a scan names the files it could not read.
+A scan names the files it could not read.
 
 - The `catalogue.scan` job's outcome carries `unreadable: [{path, reason}]`
   -- the first 1000 files it could not read, paths encoded, each with why.
@@ -108,7 +108,7 @@ ADR-0352: a scan names the files it could not read.
 
 ### Level 31 (2026-11-11)
 
-ADR-0351: the queue knows which dynamic playlist it is.
+The queue knows which dynamic playlist it is.
 
 - `playback.state` and `playback.changed` carry `dynamic_rule`: the id of
   the rule whose selection `dynamic.play` made the queue, or null. Kept
@@ -118,7 +118,7 @@ ADR-0351: the queue knows which dynamic playlist it is.
 
 ### Level 30 (2026-11-10)
 
-ADR-0350: Last.fm dynamic playlists are the engine's.
+Last.fm dynamic playlists are the engine's.
 
 - The job `dynamic.pick {rule}`: what a rule, saved or not, picks from the
   engine's library -- for a Last.fm rule, what Last.fm suggests that the
@@ -131,7 +131,7 @@ ADR-0350: Last.fm dynamic playlists are the engine's.
 
 ### Level 29 (2026-11-10)
 
-ADR-0349: the dynamic playlist rules are the engine's.
+The dynamic playlist rules are the engine's.
 
 - `dynamic.rules` answers `{rules}`, the shipped ones first. A rule is
   `{id, name, shipped, source, query, artist, track, user, tag, limit,
@@ -144,7 +144,7 @@ ADR-0349: the dynamic playlist rules are the engine's.
 - `dynamic.delete {id}`; a list continuing with the rule ends.
 - `dynamic.adopt {rules}` answers `{adopted}`: the rules whose ids the
   engine does not know yet are kept, the others left as they are. Removed
-  2026-11-17 with the hand-over it served (ADR-0349 amendment).
+  2026-11-17 with the hand-over it served.
 - `dynamic.play {id}`: the queue replaced with the rule's selection from the
   engine's library, of no list, playing from its first track; answers
   `{playing, tracks}`. A Last.fm rule, or one that finds nothing, is
@@ -155,7 +155,7 @@ ADR-0349: the dynamic playlist rules are the engine's.
 
 ### Level 28 (2026-10-28)
 
-ADR-0344: the queue, Up Next and a list, shown as lines.
+The queue, Up Next and a list, shown as lines.
 
 - `playback.queue`, `playback.requests` and `list.get` take `format`, a
   tkfmt-1 expression: each entry (each item) then has `text`, formatted
@@ -164,22 +164,22 @@ ADR-0344: the queue, Up Next and a list, shown as lines.
   itself. `playback.requests` with a format answers the entries in full,
   as with `details`. An older engine ignores `format`.
 - `playback.queue` answers `list`: the identity of the list the queue plays
-  from (ADR-0253), or null.
+  from, or null.
 
 ### Level 27 (2026-10-27)
 
-ADR-0339: naming layouts are Melody's.
+Naming layouts are Melody's.
 
 - `layouts.list` and `layouts.put` are gone: an engine keeps no naming
   layouts.
 - The `convert.apply` job's `layout` is the layout itself, `{name?,
   directory, basename}` -- two expressions -- not a name.
-- ADR-0340: the `convert.files` job of level 26 is gone.
+- The `convert.files` job of level 26 is gone.
 
 ### Level 26 (2026-10-26)
 
-ADR-0336: conversions by the engine on the asker's computer. Gone at level
-27 (ADR-0340): Melody converts in its own process.
+Conversions by the engine on the asker's computer. Gone at level
+27: Melody converts in its own process.
 
 - The `convert.files` job `{items: [{item_index, source, selection, range?,
   destination, metadata}], options: {preset: {id, version, display_name,
@@ -195,7 +195,7 @@ ADR-0336: conversions by the engine on the asker's computer. Gone at level
 
 ### Level 25 (2026-10-26)
 
-ADR-0335: the covers of lossy conversions fitted.
+The covers of lossy conversions fitted.
 
 - The `convert.apply` job takes `artwork_edge` (default 1000): the cover a
   lossy output carries is at most that on its longer side, a JPEG where it
@@ -226,7 +226,7 @@ Scrobbling only the library's tracks.
 
 ### Level 22 (2026-10-20)
 
-ADR-0302 phase 4: a listening party.
+A listening party.
 
 - `together.party {party}` -> the state: the host makes its room a party,
   or ends it.
@@ -240,7 +240,7 @@ ADR-0302 phase 4: a listening party.
 
 ### Level 21 (2026-10-20)
 
-ADR-0302: listening together, through a melody-together server.
+Listening together, through a melody-together server.
 
 - `together.host {server, password}` -> `{invite}`: a room on the server,
   made with its password; this engine its host, telling the room what it
@@ -262,7 +262,7 @@ The folder chooser for an engine elsewhere.
   `roots`, the library's music folders: where browsing starts.
 - `folders.make {path, name}` -> `{path}`: a new folder there; one already
   there is a conflict, a name with a slash refused.
-- ADR-0297: `favorites.toggle {path?, favorite?}` -> `{favorite, list}`: the
+- `favorites.toggle {path?, favorite?}` -> `{favorite, list}`: the
   track at `path` (the one playing when absent) into the saved playlist
   Favorites -- made with the first -- or out of it; `favorite` says which,
   else it turns over. `favorites.state {paths}` -> `{favorites: [bool],
@@ -270,7 +270,7 @@ The folder chooser for an engine elsewhere.
 
 ### Level 19 (2026-10-19)
 
-ADR-0296: the saved playlists are the files in the engine's playlist folder.
+The saved playlists are the files in the engine's playlist folder.
 
 - `playlists.folder {}` -> `{folder, default, chosen, style}`: the folder its
   playlists are in (null without one), the default -- Playlists in the first
@@ -314,7 +314,7 @@ Conversion where the files are, as `melody-cli convert` asks it.
 
 ### Level 16 (2026-10-17)
 
-ADR-0289: undo copies only for a tagger, while it is open.
+Undo copies only for a tagger, while it is open.
 
 - `metadata.apply`, `artwork.apply` and `preparation.apply` take `keep_undo`
   (default false): kept, what the write replaced can be undone; without it,
@@ -327,7 +327,7 @@ ADR-0289: undo copies only for a tagger, while it is open.
 
 ### Level 15 (2026-10-16)
 
-ADR-0286: tabs are Melody's; only saved playlists live on the engine.
+Tabs are Melody's; only saved playlists live on the engine.
 
 - `list.save` makes saved lists (`kind` defaults to `saved`); `kind:
   "working"`, there and in `list.edit`, is refused as `unsupported`.
@@ -353,9 +353,9 @@ ADR-0286: tabs are Melody's; only saved playlists live on the engine.
 ### Level 14 (2026-10-16)
 
 - `engine.info` says whether a service manager runs the engine: `service`,
-  true when systemd handed it its socket or runs its unit (ADR-0286). An
+  true when systemd handed it its socket or runs its unit. An
   older engine leaves it out, which reads as false.
-- The engine's own `melodyd.conf` (ADR-0286): `config.get {}` answers `{path,
+- The engine's own `melodyd.conf`: `config.get {}` answers `{path,
   exists, settings, secrets, engines: [{name, settings, secrets}],
   from_flags}` -- a password is never sent, only named among `secrets` --
   and `config.set {changes: [{key, value, engine?}]}` sets each, a null
@@ -380,13 +380,12 @@ ADR-0286: tabs are Melody's; only saved playlists live on the engine.
 
 - A track's description -- `list.describe`'s `library` -- says when it, and
   its album's newest track, came into the library: `added`, `album_added`
-  (Unix seconds, 0 when not known), for a list to show and sort by
-  (ADR-0283). An older engine says neither, and they read as not known.
+  (Unix seconds, 0 when not known), for a list to show and sort by. An older engine says neither, and they read as not known.
 
 ### Level 11 (2026-10-14)
 
 - The `catalogue.listened` event `{path}`: a listen was recorded for that
-  file, so play counts and last-played times shown of it follow (ADR-0282).
+  file, so play counts and last-played times shown of it follow.
   An older engine records them without saying so.
 
 ### Level 10 (2026-10-11)
@@ -396,14 +395,14 @@ ADR-0286: tabs are Melody's; only saved playlists live on the engine.
   `document`, nor a publication its `published_metadata`. Every file's tags
   made the result of a large Apply megabytes, past the 4 MiB a connection
   holds for its events, and the client was let go ("the engine closed the
-  connection"). A client wanting the tags reads the files (ADR-0278). An
+  connection"). A client wanting the tags reads the files. An
   older client expecting them reads none and keeps the rows it had.
 
 ### Level 9 (2026-10-10)
 
 - `catalogue.lyrics {path}` answers a track's lyrics, read where the files
   are: `{lyrics: {source, synced, lines: [{time_ms?, text}]}}`, or
-  `{lyrics: null}` when it has none (ADR-0276). An older engine does not
+  `{lyrics: null}` when it has none. An older engine does not
   know the method.
 
 ### Level 8 (2026-10-06)
@@ -411,14 +410,14 @@ ADR-0286: tabs are Melody's; only saved playlists live on the engine.
 - `agent.register` takes `report`: what the agent plays now, as its
   `audition.changed` reports say it. The same `instance` back after a drop,
   still on what the engine plays (or what it armed), is taken as it is --
-  nothing loaded again (ADR-0274). An older engine takes it up where it
+  nothing loaded again. An older engine takes it up where it
   dropped.
 
 ### Level 7 (2026-10-05)
 
 - A view's `catalogue.query` that names a file (`path`) answers the way to
   it -- its node at each level below `view_path` -- with `located: true`,
-  for a client to locate a file in the view shown (ADR-0273). An older
+  for a client to locate a file in the view shown. An older
   engine answers the node's children and no `located`.
 
 ### Level 6 (2026-10-05)
@@ -426,46 +425,46 @@ ADR-0286: tabs are Melody's; only saved playlists live on the engine.
 - The protocol as a WebSocket at `/protocol` on the stream port (`--http`),
   for a client behind an HTTP proxy: one message in each text message, both
   ways, the password asked as on TCP; refused where the engine has no TCP
-  listener with a password (ADR-0271).
+  listener with a password.
 
 ### Level 5 (2026-10-05)
 
 - Playback states carry `requests_revision`, which moves whenever Up Next
   does -- added, reordered, played, cleared -- and `playback.requests
   {details: true}` answers the entries themselves with that revision, not
-  only their identities (ADR-0269). Without `details` it answers as before.
+  only their identities. Without `details` it answers as before.
 
 ### Level 4 (2026-10-04)
 
 - The `catalogue.changed` event `{paths, albums, everything}`: what changed
   in the library -- the paths re-read or dropped, the album keys they
   touched (a cover written names the albums of its folder), or after a scan
-  or a change of folders, everything (ADR-0268). An older engine says
+  or a change of folders, everything. An older engine says
   nothing; its clients see changes when they ask again.
 - `files.missing {paths}` answering `{missing}`: which of these files are
-  not there, looked for on the engine's machine (ADR-0268).
+  not there, looked for on the engine's machine.
 
 ### Level 3 (2026-10-04)
 
 - `backups.location` and `backups.set_location {place: "engine"|"folder"|
   "beside", folder?}`, answering `{place, folder?, kept_in}`: where the
   engine keeps the files writes replace, moving every undo copy there when
-  it changes (ADR-0266). An older engine keeps them beside each file.
+  it changes. An older engine keeps them beside each file.
 - Undo and a failed write's rollback no longer need an atomic exchange, so
-  both work on NFS and SMB (ADR-0266).
+  both work on NFS and SMB.
 
 ### Level 2 (2026-10-04)
 
 - The `operations.undo` job: `{operations: [{kind: "metadata"|"publication",
   id}]}`, undone in the order given, answering `[{kind, id, from, to}]` or
-  `[{kind, id, issue}]` for each (ADR-0263).
+  `[{kind, id, issue}]` for each.
 - A publication that writes a new file keeps the source it replaced, and
   backups are kept within the retention policy rather than released at the
-  engine's start (ADR-0263): the journal ids `metadata.apply` and
+  engine's start: the journal ids `metadata.apply` and
   `preparation.apply` answer can be undone.
 - `backups.retention` and `backups.set_retention {max_age_days?,
   max_writes?, max_gigabytes?}`: how long the files writes replaced are
-  kept for undo; a lower limit lets go of the rest at once (ADR-0263).
+  kept for undo; a lower limit lets go of the rest at once.
 
 ### Level 1 (2026-10-03)
 
@@ -474,10 +473,9 @@ among the latest of it
 
 - `list.describe {id, entries}`, `list.draft {of}`, `list.commit {id,
   force?}`, `list.from_query {query, name, words?}` and the `draft_of` and
-  `draft_base` of list summaries (ADR-0259);
-- `catalogue.select` and the selection fields of a list's continuation
-  (ADR-0258);
-- `engine.info` answering `level` and `release` (ADR-0260).
+  `draft_base` of list summaries;
+- `catalogue.select` and the selection fields of a list's continuation;
+- `engine.info` answering `level` and `release`.
 
 ### Level 0
 

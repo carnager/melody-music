@@ -3,17 +3,16 @@
 > **Written for the two-authority model.** Where this says MPD tab, server
 > library or active authority, read: another engine's tab or library. Tabs
 > now belong to engines, several may be open side by side, and there is no
-> authority switch ([ADR-0234](adr/0234-engines-are-connections.md)); the MPD
-> client is gone ([ADR-0224](adr/0224-retire-the-mpd-backend.md)). The layout
+> authority switch; the MPD
+> client is gone. The layout
 > rules, performance budgets and UI-thread prohibitions still apply. Current
-> state: [unified engine](unified-engine.md).
+> state: [architecture](architecture.md).
 
 ## Application scope
 
-The sources are a flat one-click tab bar (ADR-0130): **Library | Playlists**
-(ADR-0298) -- the library of the engine holding it, with indexed
+The sources are a flat one-click tab bar: **Library | Playlists** -- the library of the engine holding it, with indexed
 artist/album browsing and album/track search, and that engine's saved
-playlists, the files in its playlist folder (ADR-0296). Files from this
+playlists, the files in its playlist folder. Files from this
 computer come in through File › Open files… and Open folder…, dropped from a
 file manager, or on the command line; the folder browser of ADR-0115 is
 retired. See [local-library.md](local-library.md).
@@ -63,13 +62,12 @@ The initial workspace is intentionally conventional:
 
 - Library navigation starts on the left with one default domain: **MPD**
   browses server folders, artists, albums, playlists, and advertised
-  dimensions. Local-file navigation and preparation now live in Trackbench
-  (ADR-0025). Per ADR-0120, MPD search lives above the library content in
+  dimensions. Local-file navigation and preparation now live in Trackbench. MPD search lives above the library content in
   Sources, matching the local library. A nonempty query shows results in place
   of the browse tree; clearing it restores that tree. Search never replaces the
   active queue/list tab. Committed `Shift+Enter` search-result tabs existed only
-  in the retired standalone shell (ADR-0071) and remain follow-up work.
-- Per ADR-0122, MPD and local live search share an expandable **Albums / Tracks**
+  in the retired standalone shell and remain follow-up work.
+- MPD and local live search share an expandable **Albums / Tracks**
   tree, library row renderer, spacing, artwork size, and extended selection.
   Album titles have an artist subtitle; track titles include their track number.
   An artist's row has their initials on a quiet grey tile -- or, with
@@ -116,7 +114,7 @@ The initial workspace is intentionally conventional:
   and server-round-trip edits with `stored_playlist`
   idle refresh; multi-row reorder and restoring open playlist tabs across
   restart remain follow-ups.
-- **Melody decision** (ADR-0298): lists show as a tab bar grouped by
+- **Melody decision**: lists show as a tab bar grouped by
   engine. The library's saved playlists are its Playlists source tab:
   choosing one shows it, dropping library rows or files on one adds them
   (opening it first if needed), and its menu opens, closes, saves, renames
@@ -168,7 +166,7 @@ The initial workspace is intentionally conventional:
 Sharing one tab container does not merge list semantics. The live MPD queue
 is server-authoritative. MPD stored playlists are server collections. Scratch
 and named Melody lists are working memory of server references — persisted
-lists drop or migrate local-only rows (ADR-0025) — and they never become a
+lists drop or migrate local-only rows — and they never become a
 second playback queue. Each tab identifies its kind and dirty/offline state.
 
 Local audition inside the client is superseded by ADR-0025: local playback is
@@ -200,7 +198,7 @@ stays in the library panel and does not occupy a tab. Committed search tabs
 remain follow-up work in the unified workspace. Opening local files creates or
 reuses a local tab without destroying the current work surface.
 
-Per ADR-0123, local lists offer **Undo/Redo** for removal and rearrangement in
+Local lists offer **Undo/Redo** for removal and rearrangement in
 Edit and the row menu. With a local track view focused, use **Ctrl+Z** to undo
 and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Restored tracks are selected; edits
 persist normally and do not restart playback. Search text and tag drafts retain
@@ -211,9 +209,9 @@ expansion clear affected history in this first slice.
 ## Panel and layout system
 
 Use `QMainWindow`, toolbars, tab containers, and model/view track tables.
-**Melody decision** (ADR-0292): one layout -- the sources left, the lists
+**Melody decision**: one layout -- the sources left, the lists
 right, the divider kept where it was left. Up Next is a section under the
-lists, its height kept (ADR-0294). The side panels -- Lyrics, a plugin's --
+lists, its height kept. The side panels -- Lyrics, a plugin's --
 are docks beside it; open together on one side they share it as tabs, the
 last opened in front, and Panels in the header hides or brings them all.
 There is no layout editor: ADR-0026's composed layouts are gone.
@@ -409,7 +407,7 @@ Source-specific columns such as queue index appear only when available.
 - Opening or activating a local folder/file feeds a Trackbench working list
   with explicit local-source badges; nothing Trackbench does makes that item
   an MPD-library member. Resolving a mapped MPD item to its local counterpart
-  is a deferred cross-tool convenience (ADR-0025), not a client feature.
+  is a deferred cross-tool convenience, not a client feature.
 - Multi-value facet expansion uses the explicit bounded behavior described in
   `title-formatting.md`.
 - Selecting an MPD tree node only selects it; disclosure and explicit actions
@@ -568,7 +566,7 @@ Fast also means low interaction cost:
 
 ## Creating tabs from selected tracks
 
-**Melody decision (ADR-0167):** Local track menus offer **Copy to list →
+**Melody decision:** Local track menus offer **Copy to list →
 New tab…** and **Move to list → New tab…**, with a name prompt. Dropping local
 tracks on empty tab-strip space creates and selects a persistent **Selection**
 tab immediately. Drop on an existing local tab to append there. Dragging moves
@@ -576,7 +574,7 @@ by default; hold **Ctrl** to copy. These actions transfer list occurrences,
 not files on disk; MPD and metadata tabs reject local track drops.
 
 Local and MPD library trees share row metrics, indentation, icon sizing, and
-animated expansion (ADR-0168). Artist subtitles display **1 album** / **N albums**.
+animated expansion. Artist subtitles display **1 album** / **N albums**.
 Local counts come from the background indexed query; MPD counts arrive through
 a background grouped tag query, without fetching every track or opening branches.
 
@@ -597,7 +595,7 @@ Neither navigation action changes playback or the sticky Active marker.
 
 Settings → Shortcuts lists every action with a default key, and every
 workspace command with or without one, so Convert, ReplayGain and the rest
-can be given a key. The command palette offers every menu entry (ADR-0345). Save applies and persists them; Cancel leaves
+can be given a key. The command palette offers every menu entry. Save applies and persists them; Cancel leaves
 current bindings alone. Restore defaults edits the form until Save. Empty
 bindings disable a shortcut. Duplicate and chord-prefix conflicts are
 rejected; `Ctrl+L` is an ordinary binding like the others.
@@ -614,7 +612,7 @@ These are application shortcuts, not desktop-wide hotkeys.
 | Cursor follows playback | Ctrl+Shift+J |
 | Find in list / Search | Ctrl+F / Ctrl+Shift+F |
 | Open files / Open folder | Ctrl+O / Ctrl+Shift+O |
-| Open list (any engine's lists, ADR-0233) | Ctrl+Alt+O |
+| Open list (any engine's lists) | Ctrl+Alt+O |
 | New / Duplicate / Close tab | Ctrl+N / Ctrl+Shift+D / Ctrl+W |
 | Rename / Save list | F2 / Ctrl+S |
 | Edit tags / Settings | Alt+Return / Ctrl+, |

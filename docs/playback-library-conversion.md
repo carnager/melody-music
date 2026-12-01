@@ -1,14 +1,14 @@
 # Playback, server library, working lists, conversion, and verification
 
 > **Partly historical.** Playback, the queue, Up Next, history and scrobbling
-> now belong to the engine that plays ([ADR-0220](adr/0220-unified-engine-and-remote-agents.md)),
-> and the MPD server library is gone ([ADR-0224](adr/0224-retire-the-mpd-backend.md)).
+> now belong to the engine that plays,
+> and the MPD server library is gone.
 > The working-list, conversion and verification sections still describe what
-> Melody does. Current state: [unified engine](unified-engine.md).
+> Melody does. Current state: [architecture](architecture.md).
 
 Current local engine output uses PipeWire on Linux and CoreAudio on macOS. Both
 adapters consume the same bounded PCM ring and playback worker; see
-[ADR-0255](adr/0255-coreaudio-output-on-macos.md) for the macOS adapter.
+ADR-0255 for the macOS adapter.
 
 ADR-0058 unifies the authorities in Trackbench. ADR-0115 adds the optional
 [local library](local-library.md): chosen folders, background indexing,
@@ -32,7 +32,7 @@ through FFmpeg and PipeWire. The two never merge into one queue, transport
 timeline, or backend-neutral progression coordinator. MPD may be controlled by
 multiple clients and Melody may expose multiple server-managed agents; a
 private local queue cannot honestly own or interleave that state. The process
-boundary enforces the separation (ADR-0025), so inside Trackbench local
+boundary enforces the separation, so inside Trackbench local
 playback is first-class — its own transport and real list progression — not an
 audition mode.
 
@@ -95,7 +95,7 @@ Activation waits for streaming. Quiescing deactivates, waits for paused,
 flushes queued converter/device data, and waits for an in-flight callback to
 leave the source. End-of-source drain separately waits for PipeWire's drained
 event. ADR-0021's dedicated player worker — its contract carries over intact
-into Trackbench (ADR-0025) — schedules bounded decoder production and
+into Trackbench — schedules bounded decoder production and
 serializes source replacement, transport, seek, PipeWire transitions, drain,
 and cancellation. Buffer capacity and start threshold are expressed as
 durations and converted to frames at the decoded source rate. Its immutable
@@ -164,7 +164,7 @@ at least that practical breadth on Linux.
 
 The architecture must distinguish container, codec, and logical tracks. Never
 infer capability from extension alone. See the multi-dimensional support table
-in `feature-matrix.md`.
+in the old feature matrix.
 
 Internet streams (MP3/AAC/Vorbis/FLAC/Opus and HLS) are later core candidates.
 Stream metadata changes over time and must not be treated as stable file tags.
@@ -193,7 +193,7 @@ Each connection profile may map relative MPD URIs below one raw local root. The
 mapping is containment-checked and revalidated before any use. Its eventual
 purpose is opening the explicit local counterpart in Trackbench for tagging,
 scanning, organization, or conversion—a cross-tool convenience deferred until
-both tools stand alone (ADR-0025). It never creates a Melody library tree,
+both tools stand alone. It never creates a Melody library tree,
 and the client itself offers no local file operations. Remote URLs, traversal,
 non-lossless names, and unavailable paths simply remain remote-only.
 
@@ -226,7 +226,7 @@ construction:
 
 Trackbench reuses the same track table, transport row, job center, and command
 palette components over its tabbed local lists; the two applications share one
-visual and interaction language (ADR-0025).
+visual and interaction language.
 
 Advanced users can define columns (name, compatible format expression,
 alignment, width, sort expression) and grouping. Faceted views allow chains such
@@ -295,7 +295,7 @@ distinguishable.
 
 ### Import/export
 
-**Melody decision — implemented M3U8 profile (ADR-0128):** File → Import
+**Melody decision — implemented M3U8 profile:** File → Import
 M3U8 playlist creates a new local list from either authority. Relative paths use
 the playlist directory; order, duplicates, and unavailable files survive import
 and workspace restart. UTF-8/BOM, CRLF, plain file paths, local percent-escaped
@@ -337,7 +337,7 @@ but they are not playback queues; only the live MPD queue drives server
 playback. Trackbench's tabbed lists hold local files and are its playback
 queues: its player owns real list progression behind its own transport, and
 because Trackbench speaks no MPD protocol it cannot stage MPD items, hand
-progression to the server, or touch MPD transport at all (ADR-0025).
+progression to the server, or touch MPD transport at all.
 
 ## Autoplaylists and saved views
 
@@ -347,27 +347,27 @@ metadata or statistics invalidates affected membership incrementally.
 
 ## Playback statistics
 
-**Melody decision — Melody support (ADR-0209):** servers advertising
+**Melody decision — Melody support:** servers advertising
 `melody_stats` also offer Columns → Play count / Last played on server queue/list
 tabs. Melody collects these independently of Last.fm and Trackbench. They update
 when the server reports a qualified listen. Server and local history are separate;
 stock MPD has no client-emulated counts. Melody's metadata-based identity survives
 moves/rescans with unchanged tags, but retagging identity fields detaches history.
 
-**Melody decision — implemented collection (ADR-0207):** local playback
+**Melody decision — implemented collection:** local playback
 stores a play count and last-played time after advancing through half a track
 or four minutes, whichever is less, for tracks longer than 30 seconds. This
 works without Last.fm or tags. App-managed metadata edits and moves preserve
 history; distinct logical tracks remain separate. External changes are not
 automatically reconciled. In a local list, right-click a column header and enable
-**Columns → Play count / Last played** to display stored history (ADR-0208).
+**Columns → Play count / Last played** to display stored history.
 These columns update in the background; unplayed tracks show `0` / `Never`,
 while unavailable history shows a dash with an explanation. ADR-0215 adds
 explicit `HISTORY(...)` library predicates in both authorities; see
-[query syntax](query-language.md#listening-history-adr-0215). See [ADR-0207](adr/0207-local-playback-listen-collection.md)
+[query syntax](query-language.md#listening-history-adr-0215). See ADR-0207
 for counting, identity, and failure semantics.
 
-**Melody decision — paused resume (ADR-0210):** Settings → Playback offers
+**Melody decision — paused resume:** Settings → Playback offers
 opt-in restoration of the local list track and position on startup, paused and
 without opening an audio output until Play. Checkpoints are saved every five
 seconds and on orderly close. Missing, changed, or mismatched sources are not
@@ -376,8 +376,8 @@ authorities; closed-list normal playback remains unsupported. Melody owns its
 independent server restart resume; connecting
 Trackbench never seeks or pauses server playback. Stock MPD is left unchanged.
 
-**Melody decision — one-shot album shuffle (ADR-0212):** Edit → Shuffle albums
-reorders a whole local list, with Undo, or any Melody list (ADR-0213).
+**Melody decision — one-shot album shuffle:** Edit → Shuffle albums
+reorders a whole local list, with Undo, or any Melody list.
 It groups exact album artist (artist fallback), album, and date; unknown albums
 remain independent entries. Within each album, existing order and duplicates
 are preserved. The playing occurrence is not restarted. Turn Random off to
@@ -393,7 +393,7 @@ than path alone, survive Trackbench file operations, and are importable/
 exportable. Define when a “play” counts (time/percentage thresholds) and when a
 skip counts. Never write statistics into audio tags without explicit opt-in.
 
-Ratings are implemented (ADR-0179): an integer 0-10 shown as five stars in
+Ratings are implemented: an integer 0-10 shown as five stars in
 half-star steps. Local track and album ratings live in the `local_ratings`
 table keyed by sha256 content-identity hashes byte-compatible with the Melody
 server, so they survive rescans, renames, and moves, and a future server
@@ -446,7 +446,7 @@ encoder preset, including backend versions; human-readable interchange remains
 future work. External command-line encoders may be supported through a safe
 argument-array template—never shell-string interpolation—and a capability probe.
 
-Per ADR-0054, one-output-per-track conversion reuses Trackbench's versioned
+One-output-per-track conversion reuses Trackbench's versioned
 relative-directory/basename output layouts and separate explicit raw-path
 destination roots. The converter owns the extension selected by its container
 and may override either profile for one job without mutating the shared
@@ -456,7 +456,7 @@ not necessarily preserve a one-source-item/one-relative-path relationship.
 ### Destination modes
 
 - One output per logical track.
-- Mirror the complete source directory structure relative to `/` (ADR-0154).
+- Mirror the complete source directory structure relative to `/`.
 - Generate directories and names from a useful preset or `tkfmt-1` expression.
 - Grouped multi-track output when the target container supports chapters/tracks;
   otherwise an audio file plus cue where meaningful.
@@ -475,7 +475,7 @@ files, never pre-existing destinations.
 
 A publication destination may be a directory that happens to be an MPD
 `music_root`; to Trackbench, which speaks no MPD protocol, it is plain
-filesystem output (ADR-0025). The user selects copy, move, or converted
+filesystem output. The user selects copy, move, or converted
 publication. Trackbench generates and previews contained relative paths,
 checks conflicts and source revisions, stages data, verifies every output, and
 publishes it atomically. Requesting an explicit MPD database update afterwards,
@@ -487,7 +487,7 @@ partial failure.
 A transactional Melody upload/import protocol does not currently exist and is
 not required by this workflow. If Melody later advertises one, an upload
 destination would need protocol awareness Trackbench does not have; like other
-cross-tool conveniences it is deferred (ADR-0025), and it must not silently
+cross-tool conveniences it is deferred, and it must not silently
 change the behavior promised for stock MPD.
 
 ### Metadata transfer
@@ -539,7 +539,7 @@ redacted on request.
 
 ## Local playback options
 
-**Album shuffle** (ADR-0214) is a playback mode in the status bar, Playback menu,
+**Album shuffle** is a playback mode in the status bar, Playback menu,
 and command palette for both local lists and capable Melody servers. Unlike
 Edit → Shuffle albums, it never rearranges the list. It finishes the current
 album in existing list order, then chooses the next album randomly. Repeat
@@ -566,4 +566,4 @@ Random enabled and Album otherwise. Album falls back to Track when album gain
 is missing. Missing gain plays unchanged. Available matching peak metadata
 reduces gain to prevent sample clipping; without a peak this protection is not
 known. Settings take effect as buffered audio drains. See
-[ADR-0119](adr/0119-local-playback-modes-and-replaygain.md) for boundary behavior.
+ADR-0119 for boundary behavior.

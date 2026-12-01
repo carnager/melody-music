@@ -1,6 +1,6 @@
 # tkq-1: the library query language
 
-Decided by [ADR-0150](adr/0150-tkq-query-dialect.md). This document is
+ This document is
 the normative specification for dialect `tkq`, version 1. The surface
 is foobar2000-inspired, but no external compatibility is promised and
 foreign queries are not expected to run — the same stance ADR-0008
@@ -14,8 +14,7 @@ persisted.
 
 ## Evaluation scope
 
-Library scope evaluates the cached local index without filesystem scans
-(ADR-0116); rows written before migration 30 carry field rows and technical
+Library scope evaluates the cached local index without filesystem scans; rows written before migration 30 carry field rows and technical
 columns only after their next explicit Refresh. Current tab evaluates captured
 occurrences; technical queries may probe missing technicals through the existing
 worker, while history queries never require a filesystem probe. Server scopes
@@ -108,7 +107,7 @@ the scan's probe: `codec` (text operators), `samplerate`,
 `bitspersample`, `channels`, `length_ms` (numeric operators;
 `PRESENT`/`MISSING` test whether the probe knew the value).
 
-`rating` and `albumrating` (ADR-0179) resolve to the stored 0-10
+`rating` and `albumrating` resolve to the stored 0-10
 content-identity ratings — `rating GREATER 7`, `albumrating EQUAL 10`,
 `rating PRESENT`/`MISSING` for rated/unrated. Both are also available
 to embedded expressions as `$info(rating)`/`$info(albumrating)`. Like
@@ -121,7 +120,7 @@ per the operator (`MISSING` means the expression produced empty text).
 
 ## Server library scope
 
-### Listening history (ADR-0215)
+### Listening history
 
 Library, Server, and Current tab scope support explicit `HISTORY(...)` operands. Enable
 **Query** in Search. These also work in saved searches and dynamic playlist
@@ -159,7 +158,7 @@ unplayed. Melody must advertise `melody_history_filters`; Current tab additional
 requires `melody_list_search`, which evaluates the named list or stashed unnamed
 queue on the server. Stock MPD/older Melody report unsupported scope explicitly.
 
-### History ordering (ADR-0216)
+### History ordering
 
 Use `SORT HISTORY(name)` for ascending numeric order, or
 `SORT DESCENDING HISTORY(name)` for descending order. All six statistics above
@@ -231,7 +230,7 @@ in ADR-0163; see [Saved searches](local-library.md#saved-searches).
 
 ## Index completeness
 
-Database queries require complete indexed field evidence (ADR-0166). Older
+Database queries require complete indexed field evidence. Older
 indexes that may have truncated tags report a Refresh requirement instead of
 treating omitted values as missing. Refresh runs only on explicit request; rerun
 the query afterwards. Field indexing now uses overall per-file bounds of 4096

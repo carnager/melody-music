@@ -9,9 +9,9 @@ numbers below. The three priorities are not complete.
 1. **Listening history, resume, album shuffle:** local playback now collects
    qualified listens through the persistence worker, with source identity
    preserved across app-managed publications and durable event deduplication
-   (ADR-0207, schema 40). Optional local Play count / Last played columns load
-   asynchronously (ADR-0208). Melody now collects its own statistics; capability-gated
-   server columns and stats invalidation are supported (ADR-0209), separately from
+   (schema 40). Optional local Play count / Last played columns load
+   asynchronously. Melody now collects its own statistics; capability-gated
+   server columns and stats invalidation are supported, separately from
    local history. ADR-0210 adds opt-in paused local list resume and hardens
    Melody's server-owned resume. ADR-0211 extends paused resume to interrupted
    Up Next requests in both authorities. ADR-0212 adds one-shot album-preserving
@@ -21,12 +21,11 @@ numbers below. The three priorities are not complete.
    History sorting, current-tab history scope, and calendar-relative operators
    remain open.
 2. **Command discovery and staged-operation UX:** the curated command palette
-   is available with Ctrl+Shift+P, with Settings retaining shortcut editing
-   (ADR-0205). Parameter choices such as device names and numeric ratings are
+   is available with Ctrl+Shift+P, with Settings retaining shortcut editing. Parameter choices such as device names and numeric ratings are
    deliberately excluded. Broader staged-operation UX refinements remain open.
 3. **Autoplaylists and library views:** the existing dynamic-rule editor now
    refreshes after local scans and committed index changes, with coalescing and
-   stale-query suppression (ADR-0206). Persistent live tabs, preservation of
+   stale-query suppression. Persistent live tabs, preservation of
    playing occurrences during membership changes, and custom grouping remain
    open. Opened snapshots retain their existing semantics.
 
@@ -74,7 +73,7 @@ reports an already saved folder cover; retry recognizes identical bytes. Save
 folder covers before Rename/Move: this wave blocks combining those actions
 instead of silently bypassing folder publication. Container writers remain
 embedded-only. Full details and migration boundaries are in
-[`docs/adr/0184-policy-driven-front-covers.md`](../adr/0184-policy-driven-front-covers.md).
+`docs/adr/0184-policy-driven-front-covers.md`.
 
 ---
 
@@ -135,7 +134,7 @@ index at startup.
   local and server tracks, independently of scrobbling enable. Loved-track
   dynamic playlists use the next explicit refresh and existing library matching.
 
-See [the guide](../lastfm.md) and [ADR-0197](../adr/0197-authority-owned-lastfm.md)
+See [the guide](../lastfm.md) and ADR-0197
 for authentication, private-file persistence, conservative playback accounting,
 retry semantics, and account-switch behavior. Fixture tests cover authorization,
 UTF-8/form encoding, Love/loved state, offline restore/retry, playback thresholds,
@@ -178,7 +177,7 @@ the active playback context, not an unrelated browsed playlist or inactive queue
   Single/Repeat, shuffle, edited return contexts, persistence, stale revisions,
   local gapless handoffs, and closing the source tab during requests.
 
-See [the guide](../up-next.md) and [ADR-0196](../adr/0196-up-next-request-queue.md)
+See [the guide](../up-next.md) and ADR-0196
 for implementation boundaries and the limited stock-MPD fallback. Validation:
 seven targeted Trackbench suites passed, including real local audio and workspace
 integration; Melody's `go test ./...` passed. Both development binaries built.
@@ -267,7 +266,7 @@ the immediate workflow still reads and writes mapped files on the client.
 
 Kept short: the reasoning lives in the ADRs, the detail in the commits.
 
-**Lists live on the server (ADR-0191, supersedes 0181/0188's client-owned
+**Lists live on the server (supersedes 0181/0188's client-owned
 tabs).** A working tab is an ordinary MPD stored playlist carrying a
 Melody `scratch` flag, which only decides presentation: scratch lists in
 the tab strip, curated playlists in the sidebar. Created with
@@ -277,18 +276,18 @@ client-owned documents are dropped at startup, as agreed. This replaced a
 design where the client held its own copy of a list, which made a stock
 client's `mpc add` invisible and then overwrote it.
 
-**Committed searches are lists (ADR-0192, supersedes ADR-0140's search
+**Committed searches are lists (supersedes ADR-0140's search
 tabs).** Search hits are written to the server as a working list named
 after the query; re-running the query replaces that list. One kind of
 MPD-side tab remains.
 
-**Tabs are destinations (ADR-0190).** The library's direct actions name
+**Tabs are destinations.** The library's direct actions name
 the visible tab (Add to X / Replace X); "Send to tab" reaches any other
 tab with Add / Insert next / Replace, plus "New list…". Working tabs
 accept drops from every server-track surface, and an unexpanded library
 branch is fetched before the drop completes.
 
-**Playback contexts (ADR-0187, melody `melody_context`).** Playing a list
+**Playback contexts (melody `melody_context`).** Playing a list
 materializes it into the single queue and stashes what it displaced, with
 per-playlist resume. Stock clients only ever see an ordinary queue. The
 Queue tab shows the stashed list while another plays, and edits aimed at
@@ -319,7 +318,7 @@ conditions now resolve from those columns in both query paths.
 
 ### Cover Apply regression follow-up
 
-- Fixed unrelated malformed recovery records blocking every cover save (ADR-0193).
+- Fixed unrelated malformed recovery records blocking every cover save.
   Source-scoped admission preserves and reports the damaged record, still blocks
   its source, and permits unrelated media and folder-image publication.
 - Added a real-FLAC regression with missing journal child rows in an existing
@@ -331,7 +330,7 @@ conditions now resolve from those columns in both query paths.
 ### Tag editor file-list cleanup
 
 - Replaced the hidden-view/sidebar-mirror arrangement with one file-list widget
-  per editor, hosted directly in the sidebar (ADR-0194). Metadata and selection
+  per editor, hosted directly in the sidebar. Metadata and selection
   models are editor-owned; closing an editor releases its hosted widget.
 - Retained padded checkbox selection and relative filenames. UI regressions
   cover two editors with independent selections, tab switching, widget counts,

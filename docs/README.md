@@ -19,66 +19,27 @@
 The more technical documents below describe how the features work and where
 their limits are.
 
-## Current state
-
-Updated on 2026-11-18, through ADR-0359: database schema 58, protocol 1 at
-level 36 ([protocol levels](protocol-levels.md)).
-
-**The unified engine is in place.** `melodyd` owns the library and playback
-and speaks protocol v1 over a socket or TCP. Melody, the Android app and
-`melody-cli` are its clients, and audio comes out through outputs: the
-engine's own speakers, agents on other machines and phones, and optional UPnP
-renderers. File work -- tagging, ReplayGain, conversion, moves -- is the
-engine's too, on its own machine. This supersedes the two-authority model in
-older ADRs; [architecture.md](architecture.md) describes the system as it is.
-[The migration plan](unified-engine.md) says how far along each phase is;
-[melody.md](melody.md) says how to run it.
-
-Every decision is in the [ADR index](adr/README.md), newest first, with its
-status and the later decisions that changed it.
-
-The application is built as `melody` from `src/bench` (ADR-0287). Older
-development documents call it **Trackknife**, and before that **Trackbench**. Its library and playback belong
-to its engines ([unified engine](unified-engine.md)); the MPD client it used
-to contain was retired in [ADR-0224](adr/0224-retire-the-mpd-backend.md).
-
-Milestones M5–M10 (tagging, MusicBrainz, ReplayGain, conversion, hardening)
-are complete, and so is M11, the unified engine, as ADR-0259 has it. What 1.0
-still needs is in the [roadmap](roadmap.md#toward-10). The [feature matrix](feature-matrix.md)
-lists what works and its restrictions. The [roadmap](roadmap.md) lists the
-remaining work.
-
-Documents written for the older two-authority model -- an MPD side and a local
-side in one window -- say so at the top, with what still holds.
-
 ## Working on the code
 
-Start with [AGENTS.md](../AGENTS.md) for repository rules, then read:
+[AGENTS.md](../AGENTS.md) has the rules and how a change is checked,
+[architecture.md](architecture.md) how the system is built, and
+[decisions.md](decisions.md) the rules the code does not explain by itself.
 
-1. [Product scope](product.md) and [compatibility](compatibility.md);
-   [milestones](../MILESTONES.md) for the 1.0 criteria.
-2. The relevant feature document from the list below.
-3. [Architecture](architecture.md) and the related [design decisions](adr/README.md).
-   A new ADR goes in `docs/adr/`; then `python3 scripts/adr_index.py` updates
-   the index.
-
-A development build and test run:
+A development build and its checks:
 
 ```sh
 cmake --preset dev
 cmake --build --preset dev
-QT_QPA_PLATFORM=offscreen ctest --preset dev
-cmake --build build/dev --target format-check
-bash scripts/check_spdx.sh
+scripts/check.py
 ```
 
 Run these from the repository root. Sanitizer and static-analysis presets are
-also available in [CMakePresets.json](../CMakePresets.json).
+in [CMakePresets.json](../CMakePresets.json).
 
 ## Feature references
 
 - [Up Next](up-next.md): temporary requests with automatic return to normal
-  playback, held by the engine that plays; [design](adr/0196-up-next-request-queue.md).
+  playback, held by the engine that plays.
 - [Workspace](ui-workspace.md): tabs, views, controls, and performance requirements.
 - [Local library](local-library.md): indexing, offline folders, refresh, and searches.
 - [Metadata and files](metadata-and-files.md): tag drafts, artwork, rename/move, and recovery.
@@ -92,17 +53,14 @@ also available in [CMakePresets.json](../CMakePresets.json).
 - [Listening together](together.md): a room friends listen in at once, through melody-together.
 - [Tagging scripts](tagging-scripts.md): a tagging script as text, one
   `$`-statement per step.
-- [Open decisions](open-decisions.md): questions that still need a decision.
 - [Release checklist](release-checklist.md): packaging, legal, accessibility,
   stress, backup/restore, and end-to-end acceptance gates.
-- [Roadmap](roadmap.md): remaining prioritized work and what 1.0 still needs,
-  updated through ADR-0269.
+- [Roadmap](roadmap.md): remaining prioritized work and what 1.0 still needs.
 - [Sources](sources.md): references used when designing and checking behavior.
 
-[History](history/README.md) keeps retired and dated documents -- the MPD
-client, the M3 and M10 validation notes; they, and older ADRs, record work at
-that point in time. Use the feature matrix for current status;
-an old test result or screenshot doesn't establish what the current app supports.
+[History](history/README.md) keeps retired and dated documents. Some older ones
+here still call the application Trackbench or Trackknife, describe an MPD side it
+no longer has, and cite decision records (ADR-0123) that are in git.
 
 In specifications, **Melody decision** means behavior chosen for this app,
 **Compatibility requirement** means behavior it must match elsewhere,

@@ -99,8 +99,7 @@ Change the query and press **Update** to replace the selected definition;
 **Rename…** changes its name and **Delete…** removes it. Names must be unique.
 A search can be saved even when it has no results. **Open results in tab**
 creates a snapshot; these tabs do not update automatically. Database-search tabs
-use cached tags and technicals directly, without rereading every audio file
-(ADR-0164). The same applies to Enter in the sidebar search. Automatically
+use cached tags and technicals directly, without rereading every audio file. The same applies to Enter in the sidebar search. Automatically
 updating playlists are not implemented yet.
 
 ## Indexing and consistency
@@ -111,7 +110,7 @@ is a cache of file metadata; it does not become the authority for tags.
 
 A scan walks and commits on one thread while a bounded worker pool
 (half the cores, two to eight) prepares changed files in parallel —
-probe, metadata read, tag and technical extraction (ADR-0151); a
+probe, metadata read, tag and technical extraction; a
 separate worker serves queries and folder configuration. The scan
 compares device/inode/size/mtime revisions, prepares only changed
 files, and verifies the revision again under a short per-file database
@@ -120,12 +119,11 @@ connection uses WAL with synchronous=NORMAL. The database is a cache;
 Refresh can rebuild metadata lost after a power failure.
 Only plausible audio extensions are probed; directory and file symlinks are
 skipped, and so are hidden files and folders below a library folder -- a sync
-tool's fragments, macOS's `._` files, a trash (ADR-0308). Scans stop after one million visited entries and report incompleteness.
+tool's fragments, macOS's `._` files, a trash. Scans stop after one million visited entries and report incompleteness.
 Cancellation retains previously indexed entries; an incomplete traversal
-retains every entry whose file is there, and removes those confirmed missing
-(ADR-0313).
+retains every entry whose file is there, and removes those confirmed missing.
 
-Migration 35 adds track and album ratings (ADR-0179): the `local_ratings`
+Migration 35 adds track and album ratings: the `local_ratings`
 table stores an integer 0-10 keyed by sha256 content-identity hashes, and each track row carries its
 precomputed track and album hash so queries join stored ratings into track
 rows and album aggregates. Because identity follows tags rather than paths,
@@ -141,8 +139,8 @@ are cancelled on view changes and bounded to 16 MiB encoded input, 16 million
 source pixels, and 10,000 sibling entries. Images are not stored in SQLite.
 
 A scan removes confirmed missing files from the index, so deleted albums
-disappear even inside an online network mount (ADR-0126) -- also when some
-other file could not be read (ADR-0313). Cleanup requires an absent path and an
+disappear even inside an online network mount -- also when some
+other file could not be read. Cleanup requires an absent path and an
 existing parent directory on the recorded filesystem, or on the one the scan
 saw that filesystem's other files move to -- a share mounted again under
 another device number; uncertain paths retain unavailable entries.
@@ -155,7 +153,7 @@ folders appear after the next Refresh. Only changed files normally need metadata
 indexes incomplete because previous limits silently dropped some tags. After
 upgrading, run **Refresh** once to rebuild those records, then rerun saved
 searches; existing result tabs remain snapshots. Full-field queries report an
-incomplete index until Refresh finishes successfully (ADR-0166).
+incomplete index until Refresh finishes successfully.
 Refreshing the view preserves expanded and selected entries.
 
 Metadata and relocation commits update matching index entries in the same
@@ -217,10 +215,9 @@ row is immediate after the first grouping.
 The index catalogs physical audio files. Search-result tabs retain those physical
 file rows without probing or chapter/subsong expansion. Expansion still happens
 when importing a source through the file-intake workflow; separate indexed searches of those logical titles and
-external cue-sheet titles are not included. Structured tkq filters (ADR-0150)
+external cue-sheet titles are not included. Structured tkq filters
 evaluate over the migration-30 field table and technical columns. Schema 33
-requires complete field evidence, with explicit Refresh repairing older rows. Saved searches are available in the standalone Search dialog
-(ADR-0163); autoplaylists and an artwork grid remain future work.
+requires complete field evidence, with explicit Refresh repairing older rows. Saved searches are available in the standalone Search dialog; autoplaylists and an artwork grid remain future work.
 Album cover thumbnails are available in the current tree and search results.
 
 Device checks protect against an unmounted volume exposing a mountpoint on a

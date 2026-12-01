@@ -14,7 +14,7 @@ tell each engine to use it.
    **This computer**, and for any server with **Another engine…**. Each engine
    keeps its own copy of the session and its own queue of scrobbles waiting to
    be sent, in `lastfm.json` in its state directory. The account also lets
-   the engine run Last.fm dynamic playlists (ADR-0350).
+   the engine run Last.fm dynamic playlists.
 
 While Melody waits for your approval, **Cancel** stops asking. It doesn't
 undo an approval Last.fm already has. Waiting gives up after five minutes.
@@ -58,4 +58,4 @@ engines that use the account. The library matching and 500-suggestion
 boundary of [dynamic playlists](dynamic-playlists.md) apply; there is no
 automatic refresh or manual rewriting of the result.
 
-Implementation decisions and validation: [ADR-0197](adr/0197-authority-owned-lastfm.md).
+Implementation decisions and validation: ADR-0197.

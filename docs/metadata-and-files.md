@@ -4,13 +4,13 @@
 > here -- tags, artwork, MusicBrainz, moves, recovery -- is still done by
 > Melody, on files it can reach: this computer's, or an engine's through a
 > mount. Where it says Local Queue authority or MPD Queue, read: any list, and
-> the MPD client that no longer exists ([ADR-0224](adr/0224-retire-the-mpd-backend.md)).
+> the MPD client that no longer exists.
 > After a move, every engine holding the file is told (`list.relocate`,
-> [ADR-0233](adr/0233-lists-live-in-the-engine.md)).
+> ADR-0233).
 
 ## Application scope
 
-This document specifies Trackbench's Local Queue authority. Per ADR-0058, all
+This document specifies Trackbench's Local Queue authority. All
 tagging, artwork, MusicBrainz, file rename/move/copy, ReplayGain, and conversion
 work remains structurally limited to local-file rows. Trackbench's MPD Queue
 authority does not mutate server queue rows as local files. Explicit mapped-file
@@ -25,11 +25,10 @@ No intermediate local queue tab is created. The editor reads the actual mapped
 files in the background and uses the same preview and safe
 Apply workflow as local editing. Missing files produce an error; no local list
 is created. Melody does not yet supply these reads or perform these writes.
-See [ADR-0203](adr/0203-direct-mapped-tag-editor.md).
 
 ## Publication while playing or editing
 
-**Melody decision (ADR-0121):** Saving tags or artwork updates queue rows
+**Melody decision:** Saving tags or artwork updates queue rows
 without losing the playing occurrence or automatic advancement. Embedding
 artwork within Properties advances the pending tag draft's revision through
 that verified commit, preserving MusicBrainz edits and undo/redo. Apply still
@@ -45,17 +44,17 @@ checkbox or press Space to toggle a file; filename clicks and Shift/Ctrl retain
 normal list selection. This controls new edits; Apply still saves all staged
 changes, including changes already staged on files subsequently unchecked.
 
-**Melody decision (ADR-0157):** Properties can filter field names and show
+**Melody decision:** Properties can filter field names and show
 only fields changed in the selected files. **Show files** collapses the file
 selector while preserving its scope. Bold field names supplement draft colors;
 the review bar reports visible/changed counts. Filters only affect presentation:
 **Apply includes hidden edits**. Adding a field clears filters to reveal it.
 
-**Melody decision (ADR-0158):** Identify works with manually entered artist
+**Melody decision:** Identify works with manually entered artist
 or album text even when files have no tags. Search no longer requires the
 selected file count to equal a release's track count. **Match this version…**
 opens two aligned panes: local filenames on the left and MusicBrainz tracks
-on the right (ADR-0162). Drag files within the left pane or use **Move file
+on the right. Drag files within the left pane or use **Move file
 up/down** / **Alt+Up/Down**; MusicBrainz rows stay in album order. Each left
 row pairs with the right row beside it. Arrow/track-number markers, paired-row
 tint, linked selection, and synchronized scrolling make that relationship
@@ -102,7 +101,7 @@ encoder, container, bitrate—are read-only decoder/container information, not
 ordinary editable tags. Playback statistics and Trackbench-only annotations
 also have distinct provenance.
 
-**Trackbench decision (ADRs 0033, 0043–0047, and 0066, M5 baseline):** the
+**Trackbench decision (M5 baseline):** the
 Qt-free document and conservative TagLib property reader are implemented.
 ADR-0066 supersedes separator-derived aliasing: only an explicit adapter table
 creates a semantic field, while every unrecognized exposed property retains a
@@ -195,7 +194,7 @@ A playable item may receive metadata from the file/container, an external cue,
 a sidecar, Trackbench's persisted annotations, a stream, and a playlist
 snapshot. Preserve provenance rather than flattening immediately.
 
-**Trackbench decision (ADR-0033):** effective-value precedence is:
+**Trackbench decision:** effective-value precedence is:
 
 1. explicit user sidecar override;
 2. metadata belonging to the logical segment/cue track;
@@ -203,7 +202,7 @@ snapshot. Preserve provenance rather than flattening immediately.
 4. current Trackbench-only annotation/statistic for its namespace;
 5. cached playlist snapshot when the source cannot be read.
 
-Per ADR-0066, FFmpeg's generic `track`, `disc`, and `album_artist` probe keys
+FFmpeg's generic `track`, `disc`, and `album_artist` probe keys
 are explicit stream projections of semantic fields, not proof of native tag
 identity. When TagLib already exposes the corresponding embedded semantic
 property, the secondary projection is omitted; the same rule removes affected
@@ -215,7 +214,7 @@ the source of an effective value and choose the write target.
 
 ## Editing covers
 
-**Trackbench decision (ADR-0184):** The Fields pane shows a compact front-cover
+**Trackbench decision:** The Fields pane shows a compact front-cover
 thumbnail. Drop or paste an image, use Fetch cover, or choose a file from its
 context menu to stage the selected files' front cover. Open Artwork for detailed
 roles, per-file rows, archive browsing, and problems. Cover settings opens the
@@ -223,14 +222,14 @@ Covers settings page.
 
 Settings → Covers chooses embedding, a folder image, or both. The folder name's
 extension follows the image written (`.jpg` or `.png`). Separate longest-edge
-limits for the embedded cover and the folder image (ADR-0225, default none)
+limits for the embedded cover and the folder image (default none)
 scale a larger new cover down to JPEG, or PNG when it has transparency, each
 from the original. A cover within its limit is written without recompression. Apply
 reviews exact folder destinations and create/replace decisions before Save.
 Existing images retain recovery backups; different images targeting one shared
 folder are blocked. Folder-only front additions do not require embedded-write
 support. Remove affects embedded fronts only; external images are not deleted.
-Save folder covers before moving files away from them; a file Rename or Move leaves where it is gets its folder cover with its tags. An album moved whole takes its images, CUE sheets and playlists along -- a sheet rewritten to name its files as renamed (ADR-0320) -- and its emptied folder goes (ADR-0318). Folder and media writes have
+Save folder covers before moving files away from them; a file Rename or Move leaves where it is gets its folder cover with its tags. An album moved whole takes its images, CUE sheets and playlists along -- a sheet rewritten to name its files as renamed -- and its emptied folder goes. Folder and media writes have
 separate journals: a later media failure explicitly reports an already saved
 folder image, and retry safely recognizes identical bytes. Conversion retains
 its separate artwork preference.
@@ -260,7 +259,7 @@ batch. Feedback reports those outcomes. For physical tag/artwork saves, use
 **Retry failed / stopped files** to retry only unfinished files. Previously saved
 files are skipped. Changed source files and unresolved recovery records remain
 blocked; reopen changed files to review them again. This retry control does not
-yet cover rename/move, CUE sheets, or loudness sidecars (ADR-0161).
+yet cover rename/move, CUE sheets, or loudness sidecars.
 External image deletion and embedded artwork mutation in unqualified containers
 remain outside this workflow. ADR-0184 permits journaled creation/replacement of
 the one policy-selected folder image, independently of embedded writers.
@@ -298,14 +297,14 @@ provides:
 - reload/discard and external-change conflict handling;
 - a complete preview before writing.
 
-**Trackbench decision (ADR-0170):** the Fields toolbar saves bounded named
+**Trackbench decision:** the Fields toolbar saves bounded named
 layouts from selected or currently visible fields. A chosen layout filters the
 presentation immediately and supplies preferred field order when the next tag
 selection opens. The active layout and its ordered canonical field names use a
 versioned workspace record. Layouts never remove fields from the underlying
 selection: Apply and undo still include hidden drafts.
 
-**Trackbench decision (ADR-0034, M5 read-only grid baseline):** Properties is
+**Trackbench decision (M5 read-only grid baseline):** Properties is
 now a non-modal workspace reachable from Edit, the track context menu, and
 `Alt+Return`. It preserves every selected occurrence as a row and shows a
 preferred-first sparse union of ordinary, arbitrary, and MusicBrainz fields as
@@ -317,7 +316,7 @@ is dispatched after the dialog shell opens, and the Qt model creates no
 persistent per-cell objects. That baseline was deliberately read-only and had
 no edit trigger or Apply action.
 
-**Trackbench decision (ADR-0035, M5 draft baseline):** Properties now layers a
+**Trackbench decision (M5 draft baseline):** Properties now layers a
 bounded sparse in-memory draft over that immutable selection. Keyboard or
 double-click editing stages one exact scalar value; repeated values are shown
 with an explicit replacement prompt and are never parsed from joined display
@@ -328,7 +327,7 @@ projects complete Draft result states in the background. Closing a dirty
 workspace requires discard.
 There is still no Apply or file-write path.
 
-**Trackbench decision (ADR-0036, M5 aggregate baseline):** Properties now opens
+**Trackbench decision (M5 aggregate baseline):** Properties now opens
 on the compact Fields/Original/Draft projection. Common Original values remain
 exact, while mixed, partial, and missing states stay explicit. Editing Draft
 stages one value across the complete selection; Delete removes the field and
@@ -337,7 +336,7 @@ and the exact values inspector. Both projections share the same bounded patch
 set and undo history. Known uniform bulk intent is shown directly; ADR-0041
 projects exact aggregate results after individual exceptions.
 
-**Trackbench decision (ADR-0037, M5 ordered-value baseline):** `Edit values…`
+**Trackbench decision (M5 ordered-value baseline):** `Edit values…`
 and `Ctrl+Enter` open a non-blocking structured editor for the current bulk
 field or individual track cell. One row is one exact value; add/remove/reorder
 preserve order, duplicates, delimiter characters, and explicit empty strings.
@@ -345,7 +344,7 @@ Zero rows cannot be accepted because field removal remains the separate Delete
 operation. Accepted vectors enter the same bounded patch and undo history as
 scalar edits, with no file-write path.
 
-**Trackbench decision (ADR-0038, M5 selection-driven Properties):** the separate
+**Trackbench decision (M5 selection-driven Properties):** the separate
 Fields and Tracks modes are superseded by one vertical split. A read-only,
 multi-select file list sits above Field/Original/Draft, and its selected rows
 are the only individual/bulk edit scope. One row exposes exact Original and
@@ -355,7 +354,7 @@ the UI thread. Scalar edits, exact ordered values, removal, revert, undo/redo,
 and discard continue to share one bounded sparse draft; there is still no
 Apply or write path.
 
-**Trackbench decision (ADR-0039, M5 dynamic field vocabulary):** `Add field…`
+**Trackbench decision (M5 dynamic field vocabulary):** `Add field…`
 and Insert accept an arbitrary field name, append a missing row to the current
 session vocabulary, and focus its Draft cell. Canonical duplicates select the
 existing row. The operation shares immutable per-occurrence baselines instead
@@ -365,7 +364,7 @@ Delete stage explicit removal across the selected files; for a newly added
 field, removal cancels its staged additions. Removed rows remain visible for
 partial scopes, revert, and undo.
 
-**Trackbench decision (ADR-0040, M5 field-name completion):** `Add field…`
+**Trackbench decision (M5 field-name completion):** `Add field…`
 offers at most 12 deterministically ranked names from fields present in the
 selection, workspace-recent additions, a conventional catalog, and the initial
 MusicBrainz identity/sort-name set. Matching ignores ordinary field separators
@@ -374,7 +373,7 @@ duplicates prefer the spelling already visible in the selection. The popup is
 only a shortcut: arbitrary names remain valid, and catalog membership implies
 no write capability.
 
-**Trackbench decision (ADR-0041, M5 complete Draft projection):** the Draft
+**Trackbench decision (M5 complete Draft projection):** the Draft
 column is a complete projection of the current selected files plus their sparse
 patches. A 40 ms debounce dispatches one cancellable worker over an immutable
 copy-on-write snapshot; generations reject obsolete scope/edit results. Sparse
@@ -383,7 +382,7 @@ without materializing the item-by-field matrix. Pending non-uniform rows remain
 labelled as preparing. This is still an in-memory result preview, not a
 revalidated file-write plan or Apply capability.
 
-**Trackbench decision (ADR-0042, M5 revalidated write-plan preview):**
+**Trackbench decision (M5 revalidated write-plan preview):**
 `Preview write plan…` snapshots the complete draft and rereads every distinct
 staged raw source once on a cancellable worker. The Qt-free plan compares
 captured and observed revisions, retains every exact logical occurrence intent,
@@ -394,14 +393,14 @@ Its virtualized table shows Fresh original beside Planned result for every
 intent. ADR-0047 now adds Apply only when the complete immutable plan is ready;
 blocked previews remain inspection-only.
 
-**Trackbench decision (ADRs 0043–0047, M5 native-FLAC transaction baseline):**
+**Trackbench decision (M5 native-FLAC transaction baseline):**
 one compatible physical source can be materialized as an exclusive
 preservation-verified sibling and committed by the Qt-free operations layer.
 The executor locks and revalidates the direct single-link file, journals the
 complete immutable plan and raw sibling paths through reversible SQLite
 migration 6, preserves owner/mode/bounded Linux extended attributes, creates an
 exact hard-link backup (a verified copy with its own journaled identity where
-the filesystem refuses hard links, ADR-0248), atomically renames the prepared file over the source,
+the filesystem refuses hard links), atomically renames the prepared file over the source,
 and rereads its revision, document, and every planned field. Completion also
 requires an idempotent all-or-nothing callback to refresh every affected
 logical occurrence. Failure restores the recorded original identity; startup
@@ -439,7 +438,7 @@ Server items live in Trackbench's MPD Queue authority, which displays their
 metadata but offers no in-place file-write actions. Trackbench edits only
 sources opened under its Local Queue authority; the MPD context menus' Edit
 tags/ReplayGain/Convert actions satisfy that rule by materializing the mapped
-selection into a local tab first and opening the dialog there (ADR-0180) —
+selection into a local tab first and opening the dialog there —
 reachability through a mount is still not an eligibility rule for mutation.
 
 Edits are staged in memory. A staged document must record the source revision
@@ -482,7 +481,7 @@ formatting: functions and optional-section brackets do not apply. `%%` ignores
 a captured portion, and filename mode can traverse parent directories when the
 pattern includes separators.
 
-**Trackbench decision (ADR-0068):** `tkcapture-1` is a distinct versioned,
+**Trackbench decision:** `tkcapture-1` is a distinct versioned,
 whole-input grammar. `%field%` captures an exact value, repeated fields append
 ordered values, `%%` captures and discards a portion, and a backslash quotes the
 next Unicode scalar. Captures may be empty so present-empty remains distinct
@@ -532,7 +531,7 @@ shows the original and final document plus optionally each intermediate step.
 Do not serialize executable host-language code; persist declarative action data
 and formatting source.
 
-**Melody decision (ADR-0178):** the structured script editor implements
+**Melody decision:** the structured script editor implements
 field allowlists and blocklists as typed, reusable actions. Names are entered as
 a comma-separated list and matched through canonical logical field identity.
 Each name completes from the selection's present fields plus the standard
@@ -541,9 +540,9 @@ duplicates; any custom name remains freely typable.
 The ordinary transformation preview lists every removal before **Add to draft**;
 Apply remains the only file-writing step. Database schema 34 and native JSON
 preserve these actions exactly, and the Raw script tab writes them as
-`$deletefields(...)` and `$keepfields(...)` (ADR-0241).
+`$deletefields(...)` and `$keepfields(...)`.
 
-**Trackbench decision (ADRs 0048–0053 and 0064–0066, M5 transformation
+**Trackbench decision (M5 transformation
 slices):** schema 1 chains are Qt-free ordered declarative data evaluated
 against the selected items' current staged draft. The first actions set exact
 values, remove a field, trim/lowercase/uppercase each existing value without
@@ -565,7 +564,7 @@ format capability checks, and Apply remain mandatory. Reversible SQLite
 migrations 9–11 store at most 256 non-empty, exact-name chains in normalized
 ordered action/value rows with stable schema codes. Properties loads, saves,
 updates, saves-as-new, and deletes them through the serialized persistence
-worker. Its **Apply & Scripts** tab (ADR-0183) lists every definition with a
+worker. Its **Apply & Scripts** tab lists every definition with a
 persistent checkbox and opens the selected row in the editor. Checked chains
 run in displayed name/stable-ID order after manual draft edits and before fresh
 write-plan revalidation. Their results are applied to a temporary draft copy,
@@ -573,7 +572,7 @@ so the final immutable plan contains the complete tagging operation while the
 visible draft and undo history remain manual and repeated previews cannot
 compound additive actions. Explicit one-off transformation preview/staging and
 the final explicit Apply boundary remain available.
-Per ADR-0052, Properties is a temporary protected `Tags · N tracks` workspace
+Properties is a temporary protected `Tags · N tracks` workspace
 tab rather than a separately sized top-level window. Its transformation preview
 shows Field/Old/New at the top level and retains affected-file plus producing-
 step diagnostics as an expandable child beneath each exact changed cell.
@@ -581,7 +580,7 @@ Transformation target fields reuse ranked completion over names actually
 present in the selected tags. Separator-insensitive ranking is discovery only:
 distinct semantic and freeform results retain distinct mutation addresses.
 Arbitrary new target names remain valid.
-Per ADR-0053, remove-matching and replace-matching compare complete values by
+Remove-matching and replace-matching compare complete values by
 case-sensitive valid-UTF-8 byte equality, with no normalization, substring,
 glob, regular-expression, or locale behavior. Remove deletes every match and
 makes the field missing when none remain; replace expands every match to a
@@ -611,12 +610,12 @@ across true/false branches collapse into one conditional value rule, while a
 self-prefix cleanup guarded by the same field remains a no-op when absent and
 becomes a normal keep-first rule. Picard's `comment:` default-comment target
 maps visibly to Trackbench's conventional `COMMENT`; wildcard deletion remains
-unsupported. Per ADR-0066, translated `$unset` and `$delete` actions address
+unsupported. Translated `$unset` and `$delete` actions address
 the exact adapter-exposed native name, with format-defined case handling and no
 separator aliasing. A hand-authored **Remove field** action remains semantic.
 Migration 19 persists exact-native removal and carries the same address through
 the operation journal. ADR-0068 adds the separate `tkcapture-1` multi-target
-action and schema 20 saved-chain representation. Per ADR-0070, the editor also
+action and schema 20 saved-chain representation. The editor also
 projects the typed actions into a deterministic **Raw script** tab; per
 ADR-0241 that text is the native script -- one `$`-statement per step, full
 `tkfmt-1` in values and conditions -- covering every action kind
@@ -651,7 +650,7 @@ For Vorbis-comment containers, `METADATA_BLOCK_PICTURE` is the preferred
 interoperable embedded representation. FLAC uses native picture blocks; ID3 uses
 APIC; MP4 uses `covr`. Exact mappings belong to adapter specs/tests.
 
-**Trackbench decision (ADR-0076):** the first read-only artwork boundary
+**Trackbench decision:** the first read-only artwork boundary
 inventories every native FLAC picture block and only exact caller-configured
 sibling basenames. Default external fallback order covers `cover`, `folder`,
 `Folder`, and `front` JPEG/PNG names without globbing, recursion, case folding,
@@ -664,7 +663,7 @@ changing, or oversized files produce typed issues. Encoded bytes are inspected
 transiently and never persisted. This read boundary alone qualifies no picture
 write; export, copy, and every non-FLAC embedded mapping remain unqualified.
 
-**Trackbench decision (ADR-0077):** Properties places **Fields** and
+**Trackbench decision:** Properties places **Fields** and
 **Artwork** beneath the same file selector; the selected rows remain the sole
 scope for either section. Artwork inventory begins only while its section is
 active, collapses repeated logical occurrences by exact raw media path, and
@@ -677,7 +676,7 @@ complete typed ADR-0076 evidence without decoding pixels. The presentation is
 session-only: no inventory row or encoded image is stored in SQLite. ADR-0080
 supersedes the read-only control state for qualified native FLAC sources.
 
-**Trackbench decision (ADR-0078):** the first immutable artwork write plan
+**Trackbench decision:** the first immutable artwork write plan
 addresses one exact native-FLAC embedded picture by captured media revision,
 native ordinal, and original SHA-256. Equal logical intents collapse by raw
 media path; revision disagreements, conflicting intents, physical aliases,
@@ -692,7 +691,7 @@ No encoded image is retained or stored in SQLite. ADR-0079 supplies the journal
 extension and recovery verifier, and ADR-0080 now publishes this plan from
 Properties.
 
-**Trackbench decision (ADR-0079):** reversible migration 23 gives the existing
+**Trackbench decision:** reversible migration 23 gives the existing
 metadata-operation journal a text-versus-embedded-artwork content kind and one
 compact artwork evidence row. It records the reviewed ordinal, item counts,
 target/replacement SHA-256 identities, and versioned SHA-256 digests of the
@@ -705,7 +704,7 @@ inventory before replaying the idempotent all-occurrence metadata refresh; undo
 proves the complete original inventory. ADR-0080 now qualifies bounded review
 and Apply.
 
-**Trackbench decision (ADR-0080):** Properties enables **Replace…** and
+**Trackbench decision:** Properties enables **Replace…** and
 **Remove** only for selected embedded rows from revision-matching native-FLAC
 sources with the durable mutation service available. The shared file selector
 expands each selected target to every matching logical occurrence; external
@@ -721,7 +720,7 @@ prepared-copy adapter now rewrites only the selected native FLAC picture block
 and streams every other block plus compressed audio byte-for-byte; TagLib does
 not save the whole file and cannot normalize unrelated metadata.
 
-**Trackbench decision (ADR-0081):** **Add…** applies one selected PNG/JPEG and
+**Trackbench decision:** **Add…** applies one selected PNG/JPEG and
 canonical role to every revision-matching native-FLAC source in the Properties
 file scope. Fresh validation derives an append ordinal and rejects duplicate
 encoded SHA-256 content. Schema 24 represents Add with a null original target,
@@ -739,7 +738,7 @@ unavailable.
 
 ## Filesystem rename, copy, and move
 
-**Trackbench decision (ADRs 0054–0055 and 0069):** rename/move belongs to the
+**Trackbench decision:** rename/move belongs to the
 same typed preparation plan as optional tag persistence and qualified ReplayGain storage.
 The tagging workspace will expose independent Save tags, Rename files, Move
 files, and ReplayGain choices only as each operation gains a real immutable
@@ -780,14 +779,14 @@ and lexical conflicts, and performs no I/O. Symlink/mount resolution,
 permissions, exact filesystem limits, and publication capability require a
 fresh later preflight and are not implied by a ready pure plan.
 
-**Trackbench decision (ADR-0169):** saved layouts may instead select
+**Trackbench decision:** saved layouts may instead select
 `portable-v1`. It additionally replaces ASCII controls and Windows-forbidden
 punctuation, trailing dots/spaces, and reserved device stems. It deliberately
 does not normalize or transliterate Unicode. The choice is stored with the
 layout and shown in the live preview; persisted `linux-v1` behavior is
 unchanged.
 
-**Trackbench decision (ADR-0056):** the fresh preflight now walks every existing
+**Trackbench decision:** the fresh preflight now walks every existing
 path component from `/` without following symlinks, requires an unchanged
 single-link regular source, rejects newly occupied targets and unusable
 parents, tightens component/path limits from the target filesystem, and lists
@@ -797,7 +796,7 @@ Migration 14 persists fixed prepared-target, published-target, dependent-state,
 source-removed, complete, rollback, and reconciliation boundaries. This is
 recovery structure rather than mutation authority.
 
-**Trackbench decision (ADR-0057):** the first executor slice now qualifies
+**Trackbench decision:** the first executor slice now qualifies
 same-filesystem path-only publication. It repeats descriptor-relative source,
 target, device, access, and missing-directory checks; journals before `mkdirat`;
 publishes only with `renameat2(RENAME_NOREPLACE)`; syncs both directory entries;
@@ -810,7 +809,7 @@ unsupported because ordinary rename cannot retain the no-replace guarantee.
 ADR-0057 itself does not define the concrete dependent-state schema, undo,
 cross-filesystem copy, bounded batch execution, or UI choices.
 
-**Trackbench decision (ADR-0059):** migration 15 and the serialized list
+**Trackbench decision:** migration 15 and the serialized list
 repository now supply the concrete all-occurrence path callback. Every exact
 local source occurrence must carry the captured previous revision; the one
 transaction advances all duplicate/logical rows to the target and published
@@ -823,7 +822,7 @@ and retains its current-row anchor. Later ADRs add same-filesystem undo,
 cross-filesystem verified copy, active-playback reconciliation, batching, and
 workspace choices over this callback.
 
-**Trackbench decision (ADR-0060):** a same-filesystem undo is a second durable
+**Trackbench decision:** a same-filesystem undo is a second durable
 publication record linked to its completed forward operation. It locks and
 revalidates the exact published target, requires the original parent and an
 absent original name, journals before a no-replace reverse rename, syncs and
@@ -834,7 +833,7 @@ back attempts may retry, while a completed reversal makes repeated undo a
 verified no-op. Directories created for the forward target are never removed.
 ADR-0067 exposes this qualified undo through preparation-operation history.
 
-**Trackbench decision (ADR-0061):** cross-filesystem path-only Move now copies
+**Trackbench decision:** cross-filesystem path-only Move now copies
 through the exact journal-derived target sibling with a bounded buffer,
 preserves and verifies ownership, permissions, timestamps, and bounded Linux
 extended attributes, syncs the candidate, and compares every byte with the
@@ -847,7 +846,7 @@ Unexpected identities or content remain visible for reconciliation. Cross-
 filesystem undo remains unavailable; ADR-0063 adds batching and ADR-0067 adds
 workspace controls.
 
-**Trackbench decision (ADR-0062):** local audition captures exact revisions for
+**Trackbench decision:** local audition captures exact revisions for
 the current decoder and its prepared gapless continuation. The file-publication
 callback serializes an exact source-to-target re-key on the audio worker without
 reopening the decoder, flushing PCM, seeking, or reconnecting PipeWire. Already
@@ -858,7 +857,7 @@ and is inversely compensated if that transaction fails, allowing the executor's
 filesystem rollback to restore one coherent source state. Cross-filesystem
 undo remains unavailable; ADR-0067 adds workspace controls.
 
-**Trackbench decision (ADR-0063):** one entirely ready filesystem review now
+**Trackbench decision:** one entirely ready filesystem review now
 enters a bounded 1–8-worker Apply job and returns ordered results for every
 physical source, including explicit no-change, failure, and cancellation
 states. Each admitted source receives a fresh single-source preflight before
@@ -871,7 +870,7 @@ Progress delivery and completed counts are serialized, cancellation stops new
 admission, and in-flight executors reach their journaled safe boundary.
 ADR-0067 adds workspace controls; cross-filesystem undo remains unavailable.
 
-**Trackbench decision (ADRs 0067, 0069, and 0074):** Properties retains tag effects,
+**Trackbench decision:** Properties retains tag effects,
 pure paths, and live filesystem preflight in one immutable preparation review.
 It materializes the final manual-plus-automatic metadata draft only when Save
 tags participates. Rename and Move
@@ -890,7 +889,7 @@ operations, and offers linked same-filesystem undo only for byte-preserving
 publication when no non-rolled-back reversal exists. Cross-filesystem moves and
 changed artifacts remain visible but truthfully non-undoable.
 
-**Trackbench decision (ADR-0073):** file-publication topology and content intent
+**Trackbench decision:** file-publication topology and content intent
 are orthogonal durable evidence. Reversible migration 21 distinguishes an
 exact byte-preserving path operation from a verified changed destination
 artifact. The latter always prepares an executor-owned sibling in the target
@@ -904,7 +903,7 @@ than adopted or deleted. The real native-FLAC writer proves this single-source
 path directly at a changed destination. ADR-0074 composes that core into
 bounded Apply and startup recovery; path-only behavior is unchanged.
 
-**Trackbench decision (ADR-0074):** one ready preparation batch may contain
+**Trackbench decision:** one ready preparation batch may contain
 metadata-only, path-only, combined metadata/path, and no-change physical
 sources. Metadata and path work pair only on an exact raw source path and
 captured revision. Combined native-FLAC work prepares and verifies the changed
@@ -917,7 +916,7 @@ a duplicate metadata document in the file journal. Visible rows receive both
 the target path and published metadata. Changed artifacts have no current undo
 surface.
 
-**Trackbench decision (ADR-0083, M5 direct apply):** the immutable preparation
+**Trackbench decision (M5 direct apply):** the immutable preparation
 plan is no longer presented in a routine review dialog, and Apply progress no
 longer opens a modal window. **Apply** plans, preflights, and — when every
 enabled effect is ready — immediately runs the same bounded Apply job, with a
@@ -930,7 +929,7 @@ shows each selected track's resulting path as the expressions change. The
 revalidation, preflight, journal, recovery, and history contracts of ADRs
 0042–0082 are unchanged; ADR-0085 later extends the same contract to artwork.
 
-**Trackbench decision (ADR-0084, M5 silent recovery):** the Preparation
+**Trackbench decision (M5 silent recovery):** the Preparation
 operations history/undo window is removed. Journaled crash recovery still runs
 at every startup, but silently; only operations recovery could neither finish
 nor safely roll back appear — exactly once each — in the compact ADR-0083
@@ -943,7 +942,7 @@ green text, changed values in orange, removed fields in struck-through red,
 across both the per-file grid and the Field/Original/Draft rows, with no
 background painting.
 
-**Trackbench decision (ADR-0085, M5 artwork thumbnails and direct apply):**
+**Trackbench decision (M5 artwork thumbnails and direct apply):**
 the Artwork tab presents pictures, not plumbing. Every inventory row leads
 with a thumbnail decoded in the existing background job from transient
 revision-qualified rereads; columns compress to File/Role/Image/Source with
@@ -956,7 +955,7 @@ its modal progress dialog for the same pattern, and blocked, stopped, or
 failed work opens the compact ADR-0083 feedback window. The inventory core,
 write plans, journaled commits, and recovery are unchanged.
 
-**Trackbench decision (ADR-0086, M5 provider boundary):** metadata providers
+**Trackbench decision (M5 provider boundary):** metadata providers
 are Qt-free observation-only functions over the draft-effective selection
 that return typed proposals: ordered replacement field values (identifiers
 travel as ordinary fields), artwork references, provider provenance, and
@@ -971,7 +970,7 @@ TOTALTRACKS only for an exactly contiguous 1..N run per album group. M6
 MusicBrainz implements the same contract; candidate ranking and comparison
 surfaces are its UI work.
 
-**Trackbench decision (ADR-0087, M5 paired totals identities):** the
+**Trackbench decision (M5 paired totals identities):** the
 TRACKTOTAL/TOTALTRACKS and DISCTOTAL/TOTALDISCS spellings are one
 explicitly enumerated Picard-style identity, not an inferred alias.
 Canonicalization merges them, so every canonical-keyed surface — grid rows,
@@ -984,7 +983,7 @@ both, with verification pinned to the primary the reread surfaces.
 ADR-0066's "similarity never creates an alias" contract is otherwise
 unchanged.
 
-**Trackbench decision (ADR-0075):** a revision-qualified metadata source cache
+**Trackbench decision:** a revision-qualified metadata source cache
 is durable correctness state, not an audio-file backup and not permanent path
 ownership. When no persisted local occurrence owns a relocation target, its
 historical cache is atomically removed and replaced by the current source cache
@@ -1043,7 +1042,7 @@ but is not a substitute for path safety.
   statistics, sidecars, and active local-playback references as one logical
   transaction. If a destination happens to be an MPD music root, a database
   update is a separate explicit command in the MPD authority; it is never part
-  of or inferred by the local publication transaction (ADR-0058).
+  of or inferred by the local publication transaction.
 - If the persistence update fails after filesystem success, keep a
   reconciliation record; do not pretend the operation rolled back when it did
   not.
@@ -1103,7 +1102,7 @@ revision-gated merges, stale entries dropped wholesale. General
 metadata/artwork payloads, file-operation following, and export/cleanup
 remain open extensions of the same schema.
 
-Trackbench maintains no local library database for now (ADR-0058); a future
+Trackbench maintains no local library database for now; a future
 local index may cache the same data for speed but is not the only copy when the
 user expects portable persistence.
 

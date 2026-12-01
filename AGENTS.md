@@ -1,137 +1,59 @@
-# Instructions for coding agents
+# Working on Melody
 
-## Read first
+**Melody** is a music player and library tool in the spirit of foobar2000 --
+not a clone: `melodyd` is the engine that owns a library and plays it;
+`melody` (the window), `melody-cli` and the Android app are its clients. The
+application was called Trackbench, then Trackknife; the names live on inside
+(`trackknife::`, `src/bench`) and change only where you work anyway.
 
-Before changing code, read:
+Read [docs/architecture.md](docs/architecture.md) once, and look in
+[docs/decisions.md](docs/decisions.md) before changing a format, stored data,
+the protocol or how files are written. Feature documents are listed in
+[docs/README.md](docs/README.md); read one when you work on its feature.
 
-1. [ADR-0220](docs/adr/0220-unified-engine-and-remote-agents.md) and
-   [`docs/unified-engine.md`](docs/unified-engine.md) — the accepted direction
-   and its phases. **This supersedes the two-authority model described in older
-   ADRs and `MILESTONES.md`.** [`docs/architecture.md`](docs/architecture.md)
-   describes the system as it is now.
-2. [ADR-0221](docs/adr/0221-entry-and-track-identity.md) if the work touches
-   lists, queues, playback position, ratings or listening history.
-3. `MILESTONES.md` for the 1.0 criteria; its milestones up to M11 are done.
-4. `docs/product.md`.
-5. `docs/compatibility.md`.
-6. The feature-specific document linked from `docs/README.md`.
-7. `docs/architecture.md`.
+## Rules
 
-Do not invent missing product decisions silently. Record consequential
-decisions as an ADR under `docs/adr/`, then run `python3 scripts/adr_index.py`
-to update the index (`docs/adr/README.md`).
+- **The UI asks; the engine answers.** `src/bench`, `src/workspace` and
+  `src/uicommon` read no files and open no engine's database. Converting is
+  the one exception.
+- **One implementation.** No local-versus-remote branches: a tab names the
+  engine its list came from, and every engine is reached the same way.
+- **Music files are precious.** Every write is planned, previewed, checked
+  again, journaled and undoable; unknown tags and container data survive it.
+- Nothing is released and everyone runs the latest: no compatibility code. The
+  database has one schema and one upgrade step from the version before.
+- Long work is asynchronous, cancellable and on bounded pools; the UI thread
+  never waits on a disk, the network or a database.
+- `tkfmt-1` and `tkq-1` expressions people saved never change meaning.
+- Paths are raw bytes; only what is shown is text.
+- The core is free of Qt. C++23, `GPL-3.0-only` with an SPDX line in new files;
+  a new dependency must be GPLv3-compatible.
+- Use the simplest change that is structurally right. Delete what it leaves
+  unused.
 
-## Product identity
+## Checking a change
 
-**Melody** is the product: the desktop application, its engine `melodyd` and
-the programs around it (ADR-0287). The accepted direction (ADR-0220) makes
-the core into `melodyd`: one engine process owning catalogue, mutation and
-playback, reachable over a protocol that works remotely, with audio produced
-by output agents. The desktop application is a client of that engine and
-may be closed without stopping playback.
+`scripts/check.py` builds, runs the tests, and checks the formatting and
+clang-tidy of what changed: about half a minute. Check once, on what will be
+pushed, and fast-forward main to it.
 
-Trackknife (the application's name until ADR-0287) and Trackbench before it
-are retired as product names. Remaining internal uses (the `trackknife::`
-namespace and include paths, `trackknife_*` targets, `BenchMainWindow`,
-`bench-*` object names, `src/bench`) are renamed opportunistically, not as a
-phase of their own.
+- Cosmetic (wording, layout, icons, docs): `scripts/check.py --no-tests`, and
+  no new test. A window test that breaks on such a change and checks nothing
+  else is deleted, not repaired.
+- Contained: `scripts/check.py -R <tests it touches>`.
+- Engine, file writing, database, protocol: all of `scripts/check.py`.
 
-Melody is a spiritual successor to foobar2000, not a visual clone and not
-an attempt to run foobar2000 components. Preserve the ideas that make
-foobar2000 valuable: powerful metadata operations, predictable automation,
-broad format support, gapless playback, ReplayGain, speed, and user ownership.
-Replace dated, modal, or obscure interaction patterns with a modern and
-coherent UI.
+Everything else -- clang, macOS, sanitizers, the whole tree under clang-tidy --
+is checked at night (`.github/workflows/nightly.yml`), and an issue is opened
+when it fails. Do not wait for CI.
 
-## One implementation, not two
+Write a test for logic that can be wrong and for what could lose data: parsing,
+planning, writing, storage, protocol, playback order. Test real files for a
+container. Prefer a test of the session or model over one through the window.
 
-The two-authority model — authority-bound tabs, an active-tab authority switch,
-and every feature built once per authority — has been removed (ADR-0224 retired
-the MPD client; ADRs 0355–0358 made every tab and file tool go through its
-engine). It was the tax ADR-0220 exists to end, and the ADR trail from 0210 to
-0214 records paying it repeatedly. Do not bring it back.
+## Writing things down
 
-- **Do not add authority-gated feature code.** No new `supportsCommand()`-style
-  branching, no new `*Mpd*`-suffixed parallel to a local method, no new
-  duplicated list/history/shuffle/resume path. A feature is implemented once.
-- **Local versus remote is a connection, not a branch.** There is no
-  local-versus-remote axis, only which engine a tab's list came from, with the
-  same operations on every one. The client holds several connections open at
-  once — a desktop library and a NAS engine side by side — and this
-  computer's engine is reached like any other. Do not add an `isLocal()`
-  branch to a feature.
-- **Tabs are tabs.** A tab is a set of track references, an order, and a view
-  layout, distinguished only by how the set was produced and whether it
-  re-evaluates. Search results are not a special kind of tab. The tagger is the
-  one exception and stays a separate window (ADR-0221 rationale in
-  `docs/unified-engine.md`, Phase 1).
-- **The UI asks; the core answers.** The UI tells the core what to do and the
-  core owns the database, looks things up, and returns what was asked for.
-  Nothing in `src/bench`, `src/workspace` or `src/uicommon` reads files --
-  tags, audio, covers, folders, CUE sheets, playlists -- or opens a
-  `LocalLibrary` or a `ListRepository` (ADR-0356); it asks the engine the
-  files belong to. Converting is the one exception (ADR-0340).
-  `ui::ListPersistenceService` opens only Melody's own presets database
-  (`presets.sqlite`, ADR-0339), never an engine's.
-
-## Non-negotiable behavior
-
-- The project owns the versioned `tkfmt-1` formatting-expression language
-  defined in `docs/title-formatting.md` and ADR-0008. Foobar2000 and MusicBrainz
-  Picard scripts are not compatibility targets.
-- Formatting is deterministic and side-effect-free. It is shared by library
-  trees, track/queue views, and conversion/file naming; mutation remains in
-  previewed operation plans.
-- Persisted language behavior may change only through an explicit dialect
-  version, never by silently reinterpreting an existing expression.
-- Every decodable format must be ReplayGain-scannable. Results are embedded
-  when the format has a safe, interoperable mapping and otherwise stored in a
-  sidecar/library record. Never imply that analysis requires writable tags.
-- Destructive metadata and filesystem operations require a complete preview,
-  conflict detection, explicit commit, cancellation, and a recoverable journal
-  or undo story.
-- Long operations must be asynchronous, cancellable, progress-reporting, and
-  parallel where the underlying codec/container libraries permit it.
-- Ship and preserve the polished default workspace defined in
-  `docs/ui-workspace.md`; customization is layered over it, not required setup.
-- Library, playlist, and queue presentations share the declarative track-view
-  engine and `tkfmt-1` formatting while retaining distinct semantics.
-- Treat the performance budgets and UI-thread prohibitions in
-  `docs/ui-workspace.md` as acceptance criteria.
-- Preserve unknown metadata and container data whenever a file is rewritten.
-- The media library, playlists, playback queue, and statistics must follow a
-  successful move/rename as one logical transaction.
-
-## Engineering expectations
-
-- Keep the core independent from the GUI toolkit. UI code consumes typed core
-  services; it does not parse tags, decode audio, or mutate files itself.
-- Prefer deterministic pure functions for parsing, formatting, query planning,
-  path generation, and tag transformations.
-- Put language tests in a dedicated repository-owned corpus. Each case records
-  its dialect, input context, source, expected output, and rationale.
-- Test real files for each supported container. Synthetic metadata-only tests
-  do not prove safe round trips.
-- Do not claim foobar2000 or Picard script compatibility. Their public
-  documentation and open implementations may inform independent design, but
-  Melody behavior is defined by its own specification and tests.
-- Melody source is `GPL-3.0-only`. Add the matching SPDX identifier to new
-  original source files and do not add dependencies without checking GPLv3
-  compatibility and preserving their notices.
-- Treat paths as raw OS paths internally; do not assume valid UTF-8. Presentation
-  layers may use a lossless escaped representation.
-- Use bounded worker pools. Do not create one thread per track.
-- Make database migrations explicit, transactional, and reversible during
-  development.
-
-## Documentation discipline
-
-Use these labels when behavior is not yet proven:
-
-- **Compatibility requirement**: Melody must match the reference.
-- **Melody decision**: desired behavior intentionally chosen for this app.
-- **Proposal**: likely direction, not committed.
-- **Unknown**: requires research or a product decision.
-
-When implementing an item, update its status in `docs/feature-matrix.md` and add
-tests before marking it complete.
+The code and its comments say how; the commit message says why. The feature's
+document under `docs/` changes when what a user sees does. `docs/decisions.md`
+gets an entry only for a choice that is hard to reverse or easy to undo by
+mistake. There are no ADRs.

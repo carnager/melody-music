@@ -49,7 +49,7 @@ Pending local requests are stored on the workspace persistence worker, including
 raw path bytes, logical source ranges, and metadata. Restore never starts audio
 by itself. With Settings → Playback → Restore local track and position enabled,
 an interrupted request is restored paused at its saved position, after validating
-the file revision (ADR-0211). Otherwise it remains pending for replay from the
+the file revision. Otherwise it remains pending for replay from the
 beginning. Changed or missing files produce an error instead of playing a replacement.
 A saved normal-list anchor is used only if its list and source still match;
 otherwise no unrelated list is chosen. Closing a local source tab during a
@@ -65,5 +65,5 @@ survive restart.
 
 The request queue is bounded to 500 pending tracks. Auto-DJ remains a separate
 TODO: it will replenish normal playback while manual requests take precedence.
-See [ADR-0196](adr/0196-up-next-request-queue.md) for the design and implementation
+See ADR-0196 for the design and implementation
 boundaries.

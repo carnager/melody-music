@@ -40,7 +40,7 @@ melody-cli config name myserver
 ```
 
 That writes `~/.config/melody/melodyd.conf`, started from a commented
-skeleton of every setting (ADR-0286); `melody-cli config --edit` opens it,
+skeleton of every setting; `melody-cli config --edit` opens it,
 and takes it only when melodyd would. A setting is `key = value`, the
 options below without their `--`.
 
@@ -73,7 +73,7 @@ listening on `127.0.0.1`. `melodyd --help` lists everything.
 ### The phone through a web proxy
 
 A phone away from home that does not run the VPN can reach an engine through
-a web server that does (ADR-0271). The engine's stream port serves the
+a web server that does. The engine's stream port serves the
 protocol as a WebSocket at `/protocol` beside its streams, so an ordinary
 HTTPS site in front of that port carries both -- with Caddy:
 
@@ -89,7 +89,7 @@ password (`--password-file`) for this, as for its TCP port.
 
 At home the app finds the engine on the network by the id it announces and
 connects to it there directly, streams too, and goes back through the proxy
-when the phone leaves (ADR-0272).
+when the phone leaves.
 
 ## A NAS that can't run the engine
 
@@ -166,7 +166,7 @@ wants its password: `--password`, `$MELODY_PASSWORD`, or kept in a file with
 `--password-file FILE` or `$MELODY_PASSWORD_FILE`, as melodyd reads its own.
 `melody-cli help` lists every command, `melody-cli help COMMAND` says one in
 full; bash and zsh complete commands, their words, and the speakers, lists,
-layouts and engines the engine names (ADR-0342).
+layouts and engines the engine names.
 
 ```sh
 melody-cli status
@@ -220,7 +220,7 @@ the list that plays, or replaces that list and plays it (`melody-rofi tracks
 --engine gemenon` for a particular engine).
 
 `melody-pick` does the same without rofi -- on macOS too -- with the
-window's own Quick album picker, in a window of its own (ADR-0346):
+window's own Quick album picker, in a window of its own:
 `melody-pick` for albums, `melody-pick tracks` for tracks, and `melody-cli`'s
 engine options (`--engine gemenon`, `--server HOST:PORT`, `--local`). Enter
 adds, Shift+Enter replaces and plays, Ctrl+Enter plays next,
@@ -275,7 +275,7 @@ and uploads nothing.
   directory. Deleting that folder is safe.
 - **"… speaks protocol 2; this Melody speaks protocol 1"**, or **"…'s
   melodyd is older than this Melody"**: the engine and the client are
-  of releases too far apart (ADR-0260). Update the side the message names.
+  of releases too far apart. Update the side the message names.
   Within 1.x any client works with any engine, without what an older engine
   lacks.
 

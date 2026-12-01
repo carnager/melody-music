@@ -1,19 +1,19 @@
 # Compatibility and inspiration
 
 Updated on 2026-09-27. Melody is one application, a client of engines
-(`melodyd`, ADR-0220): each engine owns its library, lists and playback, and
+(`melodyd`): each engine owns its library, lists and playback, and
 Melody, the phone and `melody-cli` talk to it over protocol v1. The
-two-authority model -- an MPD side and a local side in one window, ADR-0058 --
-is retired, and with it the MPD client (ADR-0224).
+two-authority model -- an MPD side and a local side in one window --
+is retired, and with it the MPD client.
 
 ## Protocols
 
-**Melody decision:** the engines' own protocol, v1 (ADR-0222, ADR-0223),
+**Melody decision:** the engines' own protocol, v1,
 is the only one Melody and its clients speak. It is JSON lines over a unix
 socket or TCP; a TCP peer must give a password. It is versioned by the
 `protocol` number in `engine.info`, and a field added to a document is ignored
-by a client that does not know it, so older clients keep working (ADR-0236's
-`sequence` is such a field).
+by a client that does not know it. A client refuses an engine below its own
+[protocol level](protocol-levels.md).
 
 **MPD** is not a compatibility target of Melody any more: it does not
 speak MPD, and a library that used to be an MPD server is now an engine on
@@ -58,7 +58,7 @@ Consequences:
 ## Search and query syntax
 
 Foobar-style query syntax is not a compatibility requirement. Queries are
-`tkq-1` (ADR-0150): Melody's own versioned dialect with a foobar-inspired
+`tkq-1`: Melody's own versioned dialect with a foobar-inspired
 keyword surface, specified in [query-language.md](query-language.md). The
 engine evaluates them, for every client. Persisted queries follow the same
 contract as formatting expressions: exact source, dialect, dialect version and
@@ -85,7 +85,7 @@ implementation details.
 
 The ADR-0065 paste importer helps migrate a small documented cleanup subset by
 translating it into Melody's versioned models. It does not make the
-external language or source text canonical. Per ADR-0066, imported deletion
+external language or source text canonical. Imported deletion
 targets the exact native field name; Melody does not read a legacy or
 custom spelling as an alias of a conventional field.
 
@@ -104,7 +104,7 @@ and never lets one stand in for the other:
 
 A path is data, not identity. When a move or rename succeeds, the library,
 lists, queue and statistics follow it as one logical change, on every engine
-that holds the file (`list.relocate`, ADR-0233).
+that holds the file (`list.relocate`).
 
 Metadata precedence is:
 

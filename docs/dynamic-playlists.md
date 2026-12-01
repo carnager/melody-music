@@ -6,7 +6,7 @@ phone, melody-cli and Home Assistant included -- and what a rule finds
 plays on that engine. Rules belong to one engine, as lists do: a rule made
 on the home server is not on the laptop's own engine. The first time Melody
 reaches an engine it hands over the rules it kept itself before, so each
-engine starts with the same set (ADR-0349).
+engine starts with the same set.
 
 Choose **Library rules**, enter a name and a `tkq-1` rule, then **Refresh**:
 
@@ -102,7 +102,7 @@ History rules may also order results, for example
 `ALL SORT DESCENDING HISTORY(playcount)`. Turn off **Shuffle results on refresh**
 to retain query ordering. See [history ordering](query-language.md#history-ordering-adr-0216).
 
-Last.fm rules are run by the engine too (ADR-0350). It asks Last.fm with the
+Last.fm rules are run by the engine too. It asks Last.fm with the
 account it was given: sign in under **Settings → Last.fm** and use the account
 on the engine (see [Last.fm accounts](lastfm.md)) -- the same step that makes
 it scrobble. Choose similar tracks, a user's loved/top tracks, or a tag.
@@ -144,7 +144,7 @@ data:
 Last.fm rules are offered too; the engine plays one once Last.fm has
 answered, which can take a few seconds.
 
-The engine remembers which rule the queue is (ADR-0351), until the queue is
+The engine remembers which rule the queue is, until the queue is
 replaced or edited, or the rule removed; pausing, skipping and renaming the
 rule keep it. Home Assistant shows it as the player's `dynamic_playlist_id`
 attribute (and the rule's name as `dynamic_playlist`), so a room button can

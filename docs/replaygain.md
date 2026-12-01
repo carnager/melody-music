@@ -3,12 +3,11 @@
 > **Older in wording.** Analysis and writing are still done by Melody;
 > playback gain is applied by the engine that plays, on whichever output it
 > plays. The Trackbench/Melody split and MPD's ReplayGain mode described
-> below are retired ([ADR-0220](adr/0220-unified-engine-and-remote-agents.md),
-> [ADR-0224](adr/0224-retire-the-mpd-backend.md)).
+> below are retired (> ADR-0224).
 
 ## Application scope
 
-Per ADR-0025, ReplayGain analysis, tag/sidecar storage, and local playback
+ReplayGain analysis, tag/sidecar storage, and local playback
 gain application belong to Trackbench, the standalone local-file workstation
 (milestone M7). Melody, the MPD/Melody client, does none of this itself:
 it only exposes MPD's advertised `replay_gain_mode`/`replay_gain_status`
@@ -18,7 +17,7 @@ describes Trackbench unless stated otherwise.
 ## Product contract
 
 **Tools → ReplayGain…** opens directly from local selections and mapped
-MPD/Melody selections, without creating a second list (ADR-0219). Choose the scan
+MPD/Melody selections, without creating a second list. Choose the scan
 mode, use **Preview groups** to check album boundaries without writing anything,
 then **Scan and write tags**. Storage/peak options, phase-labelled progress and
 Stop are in the same dialog. Audio samples remain unchanged. Stopping before
@@ -36,8 +35,7 @@ storing are separate capabilities:
   sidecar and cached in the library when embedding is impossible or disabled.
 
 For cached physical list rows without captured revisions, starting ReplayGain
-first reads the current native metadata and revision on a background worker
-(ADR-0165). Existing captured revisions still undergo conflict detection.
+first reads the current native metadata and revision on a background worker. Existing captured revisions still undergo conflict detection.
 Opening the search tab itself does not trigger this preparation.
 
 A normal scan writes metadata only. It never changes encoded audio samples.
@@ -83,7 +81,7 @@ documented extensions/sidecars without breaking other players.
 foobar2000's modern scanner uses ITU-R BS.1770/EBU-R128-style analysis but a
 ReplayGain-compatible target of `-18 LUFS`, rather than broadcast R128's
 `-23 LUFS`. Trackbench uses libebur128's validated BS.1770 implementation at
-`-18 LUFS` for interoperable ReplayGain gains (ADR-0097).
+`-18 LUFS` for interoperable ReplayGain gains.
 
 Conceptually:
 
@@ -105,7 +103,7 @@ never mixed into an album record with BS.1770 results.
 ### High sample rates
 
 Trackbench analyzes at the decoder's native sample rate, including material
-above 48 kHz (ADR-0097). It performs no hidden resampling, and the loudness
+above 48 kHz. It performs no hidden resampling, and the loudness
 result is independent of the audio output device configuration.
 
 ### Peaks and true peaks
@@ -119,7 +117,7 @@ calculate standards-compliant true peak. The UI must not label a sample peak as
 true peak. For lossy codecs, decoder variation can affect peak estimates; record
 decoder provenance where reproducibility matters.
 
-Implemented policy (ADR-0148): every scan measures both peaks; the persisted
+Implemented policy: every scan measures both peaks; the persisted
 "True peak as ReplayGain peak" option decides which one the
 `REPLAYGAIN_*_PEAK` proposals carry (sample peak by default). Sidecar entries
 record the choice through an optional `peak_kind` member and the CSV export
@@ -196,7 +194,7 @@ Decode and tag-write phases should be separate by default. This enables review,
 prevents many tiny concurrent rewrites on slow media, and makes “quiet mode” an
 explicit preset rather than the only workflow.
 
-**Trackbench decision (ADR-0054):** ReplayGain appears as an independent
+**Trackbench decision:** ReplayGain appears as an independent
 checkable operation in the shared preparation workspace once the M7 scanner and
 storage paths are qualified. It remains typed cancellable analysis rather than
 a transformation-script action. Album/group boundaries are shown before
@@ -219,7 +217,7 @@ Proposed precedence:
 3. current library-only result;
 4. playlist snapshot only as an offline fallback.
 
-Implemented for CUE logical tracks (ADR-0139): the sheet's foobar2000-
+Implemented for CUE logical tracks: the sheet's foobar2000-
 convention `REM REPLAYGAIN_*` lines are the authoritative per-track and
 album values. The Properties scan persists into the sheet through the
 write plan (revision-gated atomic byte-preserving rewrite), and local
@@ -227,7 +225,7 @@ playback passes the sheet values as an explicit override that outranks
 the physical file's whole-file tags, including across gapless
 takeovers.
 
-Implemented for the remaining logical tracks (ADR-0141): container
+Implemented for the remaining logical tracks: container
 chapters, codec subsongs, and segments persist into the versioned
 `<file>.tkmeta` loudness sidecar beside the source, keyed by decoder
 selection + sample range and staleness-checked against the audio
@@ -235,12 +233,12 @@ file's size+mtime. Probing projects fresh sidecar values onto rows at
 sidecar provenance — the highest effective precedence — and the
 playback override consumes them ahead of CUE and embedded values.
 
-Implemented for unwritable formats (ADR-0143): whole-file tracks whose
+Implemented for unwritable formats: whole-file tracks whose
 adapter cannot take a safe tag write (WAV, AIFF, APE, …) divert their
 conventional ReplayGain into the same sidecar as a whole-file entry
 during planning; other staged fields keep the visible writer block.
 
-Implemented as an explicit policy (ADR-0146): the persisted "Store in
+Implemented as an explicit policy: the persisted "Store in
 sidecar only" checkbox makes the sidecar the loudness target for every
 non-CUE local source, writable or not — the "never modify audio files"
 preference. CUE tracks keep their sheet in every mode.
@@ -338,7 +336,7 @@ processing preferences above remain optional DSP expansion.
 
 ## Conversion and permanent gain
 
-**Implemented safety policy (ADR-0218):** Permanent volume adjustment starts
+**Implemented safety policy:** Permanent volume adjustment starts
 off in every conversion dialog and whenever a preset is selected. Enabling it
 shows a warning and requires confirmation before conversion. It uses existing
 gain values to change the output audio samples, not to write gain tags; source
@@ -363,7 +361,7 @@ must update dependent tags consistently.
 
 ## Result and review UI
 
-### Implemented logical-source scan boundary (ADR-0124)
+### Implemented logical-source scan boundary
 
 Properties preserves each local row's explicit stream/subsong selection and
 optional sample range through scan construction, including rescanning a subset
@@ -373,8 +371,8 @@ Results remain visible drafts regardless of embedded write capability.
 
 **Melody decision:** Conventional ReplayGain and R128 gain fields on a
 logical source cannot pass the ordinary whole-file metadata write plan. CUE
-tracks route to `REM REPLAYGAIN_*` (ADR-0139); chapters, subsongs, and arbitrary
-segments route to the versioned loudness sidecar (ADR-0141). Both carriers are
+tracks route to `REM REPLAYGAIN_*`; chapters, subsongs, and arbitrary
+segments route to the versioned loudness sidecar. Both carriers are
 revision-gated, journaled when replacing existing data, projected with
 provenance, and consumed by local playback.
 

@@ -1,20 +1,14 @@
 # Architecture
 
-How Melody is built today (2026-11-18, through ADR-0359). The direction it
-follows is [ADR-0220](adr/0220-unified-engine-and-remote-agents.md); how the
-code got here is in [the unified engine plan](unified-engine.md) and the
-[ADR index](adr/README.md). The two-authority design this document used to
-describe -- an MPD side and a local side in one window -- is gone
-([ADR-0224](adr/0224-retire-the-mpd-backend.md)); its version of this
-document is in the repository history.
+How Melody is built today. The rules behind it that the code does not explain
+by itself are in [decisions.md](decisions.md).
 
 ## System shape
 
 One engine process, `melodyd`, owns a library and everything done to it: the
 catalogue, lists, ratings and history, playback, and every read and write of
 its files. Everything else is a client of one or more engines over protocol v1
--- a Unix socket on the same machine, TCP with a password from elsewhere
-([ADR-0223](adr/0223-tcp-transport-and-authentication.md)).
+-- a Unix socket on the same machine, TCP with a password from elsewhere.
 
 ```text
  melody (window)   melody-cli   melody-pick   Android app   melody-watch
@@ -34,50 +28,36 @@ its files. Everything else is a client of one or more engines over protocol v1
   (`~/.local/share/melody/engine` by default). It plays on its own speakers
   and on outputs elsewhere, and keeps playing when every client is closed.
 - **melody** (`src/bench`, `src/workspace`, `src/uicommon`): the desktop
-  window, Qt Widgets. It starts this computer's engine when none is running
-  ([ADR-0226](adr/0226-trackknife-runs-its-own-engine.md)) and holds a
-  connection to every engine configured
-  ([ADR-0234](adr/0234-engines-are-connections.md)).
-- **melody-cli** (`src/cli`) and **melody-pick** (`src/bench/pick_main.cpp`,
-  [ADR-0346](adr/0346-melody-pick.md)): command-line and key-binding
-  clients.
-- **melody-agent** (`src/agent`): an output on another machine
-  ([ADR-0228](adr/0228-output-agents-on-protocol-v1.md)); engines find
-  agents and each other on the network
-  ([ADR-0229](adr/0229-engines-find-each-other.md)).
+  window, Qt Widgets. It starts this computer's engine when none is running and holds a
+  connection to every engine configured.
+- **melody-cli** (`src/cli`) and **melody-pick** (`src/bench/pick_main.cpp`):
+  command-line and key-binding clients.
+- **melody-agent** (`src/agent`): an output on another machine; engines find
+  agents and each other on the network.
 - **melody-watch** (`src/watch`): tells an engine which files changed on a
-  NAS it reads over a mount ([ADR-0232](adr/0232-melody-watch.md)).
+  NAS it reads over a mount.
 - **The Android app** (`android/`, Kotlin): a client, with Opus streams and
-  offline albums ([ADR-0230](adr/0230-opus-streams-and-download-tickets.md),
-  [ADR-0231](adr/0231-android-client.md)).
+  offline albums.
 
 ## The rules
 
 - **The UI asks; the core answers.** Nothing in `src/bench`, `src/workspace`
   or `src/uicommon` opens the engine's database, reads tags, decodes audio,
-  walks folders or reads covers. The window reads no files
-  ([ADR-0356](adr/0356-the-window-reads-no-files.md)): it asks the engine the
+  walks folders or reads covers. The window reads no files: it asks the engine the
   files belong to. Converting is the one exception: the window converts in
-  its own process, because what it makes lands on its own computer
-  ([ADR-0340](adr/0340-melody-converts.md)).
+  its own process, because what it makes lands on its own computer.
 - **One implementation, not two.** There is no local-versus-remote branch: a
-  tab names the engine its list came from
-  ([ADR-0221](adr/0221-entry-and-track-identity.md),
-  [ADR-0233](adr/0233-lists-live-in-the-engine.md)), and every tab is filled,
-  given covers and worked on by that engine in the same way
-  ([ADR-0355](adr/0355-every-tab-fills-its-rows-from-its-engine.md)). This
+  tab names the engine its list came from, and every tab is filled,
+  given covers and worked on by that engine in the same way. This
   computer's engine is one engine among others, reached the same way.
 - **Work happens where the files are.** Tagging, artwork, ReplayGain, moves
-  and undo are done by the engine holding the files, on its machine
-  ([ADR-0237](adr/0237-file-work-in-the-engine.md)). A client previews; the
-  engine revalidates, writes, journals and follows the change in its library
+  and undo are done by the engine holding the files, on its machine. A
+  client previews; the engine revalidates, writes, journals and follows the change in its library
   and lists.
 - **Everyone runs the latest.** A client uses an engine at its own protocol
   level or newer and refuses an older one
-  ([ADR-0260](adr/0260-protocol-version-and-compatibility.md),
-  [protocol levels](protocol-levels.md)). The database has one schema and
-  one automatic upgrade step from the version before
-  ([ADR-0354](adr/0354-one-schema-no-migrations.md)); a user never runs a
+  ([protocol levels](protocol-levels.md)). The database has one schema and
+  one automatic upgrade step from the version before; a user never runs a
   command after an update.
 
 ## The engine
@@ -91,28 +71,23 @@ configuration methods.
   own; `RemoteCatalogue` is the same interface over the protocol, which the
   window uses for every engine, this computer's included.
 - **Workspace** (`workspace.hpp`): the lists -- each a set of entries in an
-  order -- their edits ([ADR-0256](adr/0256-lists-travel-as-edits.md)),
-  playlists as files in the playlist folder
-  ([ADR-0296](adr/0296-playlists-are-files.md)), favourites, dynamic
+  order -- their edits,
+  playlists as files in the playlist folder, favourites, dynamic
   playlists.
 - **Player and outputs** (`player.hpp`, `outputs.hpp`): one playback state
-  machine, numbered states
-  ([ADR-0236](adr/0236-playback-states-are-numbered.md)), Up Next
-  ([ADR-0196](adr/0196-up-next-request-queue.md)), and outputs: the
+  machine, numbered states, Up Next, and outputs: the
   engine's own speakers through PipeWire, agents, UPnP renderers, streams.
 - **File work** (`file_work_methods.hpp`, `job_methods.hpp`): reads
   (`metadata.read`, `files.open`, `playlists.read`, `media.probe`), loudness
   scans, and the journaled writes -- `metadata.apply`, `artwork.apply`,
   `preparation.apply` (moves and renames), `operations.undo` -- plus the
-  whole ReplayGain round, `replaygain.apply`
-  ([ADR-0357](adr/0357-one-replaygain-round-in-the-engine.md)).
+  whole ReplayGain round, `replaygain.apply`.
 - **Jobs** (`job_registry.hpp`): long work runs as a job a client submits,
   watches (`job.progress`) and may cancel.
 - **Server** (`server.hpp`): protocol v1 -- newline-delimited JSON requests,
   answers and events -- on a socket and on TCP, and the HTTP stream port.
 - **Events**: every change to a library or list is told to every client
-  connected, which follows it in place
-  ([ADR-0268](adr/0268-the-library-follows-its-files.md)).
+  connected, which follows it in place.
 
 ## The window
 
@@ -130,10 +105,9 @@ over, Qt-based but without widgets; `src/uicommon` holds shared presentation.
   dialogs in `src/bench`. Their reads and writes go through the engine's
   `RemoteFileWork` (`src/engine/include/trackknife/engine/remote_file_work.hpp`).
 - **Library panel** (`library_browser`): the library of the engine chosen as
-  the library ([ADR-0286](adr/0286-one-library.md)), through its catalogue.
+  the library, through its catalogue.
 - **Presets** -- naming layouts, conversion profiles, tagging scripts -- are
-  Melody's, in `presets.sqlite` on this computer
-  ([ADR-0339](adr/0339-presets-are-melodys.md)); an engine is handed the
+  Melody's, in `presets.sqlite` on this computer; an engine is handed the
   ones it needs.
 
 ## Shared libraries
@@ -156,8 +130,8 @@ noted, by clients.
 | `persistence` | SQLite: the library index, lists, history, journals; the one schema. |
 | `lists` | List ordering and duplicates, M3U8 reading and writing. |
 | `query` | The `tkq-1` search language and its evaluation. |
-| `titleformat` | The `tkfmt-1` formatting language ([title-formatting.md](title-formatting.md), [ADR-0008](adr/0008-trackknife-format-expression-language.md)). |
-| `musicbrainz` | MusicBrainz lookups and matching, AcoustID. |
+| `titleformat` | The `tkfmt-1` formatting language ([title-formatting.md](title-formatting.md)). |
+| `musicbrainz` | MusicBrainz lookups and matching, AcoustID; its requests Qt-free, its client the window's, with Qt. |
 | `watch` | Filesystem watching, for the engine and melody-watch. |
 
 ## Mutation
@@ -172,8 +146,7 @@ draft -> plan -> preview -> (engine) revalidate -> journal -> write
 
 Plans are immutable once previewed. The engine refuses a plan whose files
 changed since it was made, writes each file whole beside the old one and
-swaps it in, keeps what it replaced for undo while a tagger is open
-([ADR-0263](adr/0263-undo-what-was-written.md)), and recovers an interrupted
+swaps it in, keeps what it replaced for undo while a tagger is open, and recovers an interrupted
 write when it next starts. Destructive work is never done without a complete
 preview, cancellation, and a journal.
 
@@ -192,8 +165,7 @@ preview, cancellation, and a journal.
 
 ## Where to read more
 
-- [unified-engine.md](unified-engine.md): the phases of the move to one
-  engine and where each stands.
+
 - [melody.md](melody.md): running engines, agents, the phone and the CLI.
 - [protocol-levels.md](protocol-levels.md): what each protocol level added.
 - [local-library.md](local-library.md), [metadata-and-files.md](metadata-and-files.md),
