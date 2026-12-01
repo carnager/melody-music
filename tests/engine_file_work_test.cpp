@@ -1640,11 +1640,15 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
             "a file's technicals through the engine are its technicals here");
     require(!remote.probe((directory / "absent.flac").string(), {}), "and a missing file has none");
 
-    const std::vector<loudness::LoudnessScanItem> items{{.item_index = 0,
-                                                         .raw_path = flac,
-                                                         .selection = {},
-                                                         .range = std::nullopt,
-                                                         .album_key = std::nullopt}};
+    // Many, for the job to be running still when its progress is listened to.
+    std::vector<loudness::LoudnessScanItem> items;
+    for (std::size_t index = 0; index < 64U; ++index) {
+        items.push_back({.item_index = index,
+                         .raw_path = flac,
+                         .selection = {},
+                         .range = std::nullopt,
+                         .album_key = std::nullopt});
+    }
     std::size_t reported = 0;
     const auto measured =
         remote.scan(items, {.measure_true_peak = false, .maximum_parallelism = 1},

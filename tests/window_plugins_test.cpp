@@ -400,8 +400,8 @@ esac
         for (auto* button :
              track->findChildren<QToolButton*>(QStringLiteral("bench-plugin-panel-item-button"))) {
             // Beneath the words -- no room beside them -- always.
-            QCOMPARE(button->isVisibleTo(dock), button->property("role").toString().isEmpty() ||
-                                                    track->property("beneath").toBool());
+            QTRY_COMPARE(button->isVisibleTo(dock), button->property("role").toString().isEmpty() ||
+                                                        track->property("beneath").toBool());
         }
     }
     auto* status = dock->findChild<QWidget*>(QStringLiteral("bench-plugin-panel-status"));

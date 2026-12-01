@@ -728,7 +728,6 @@ void commits_with_copied_backup_where_links_are_refused(
         operations::use_copied_metadata_backups_for_testing(false);
         return;
     }
-    const auto original = *plan->observed_revision;
 
     // A dependent-state failure rolls back from the copy: the original
     // bytes return under the copy's identity, and nothing is left behind.
@@ -795,7 +794,8 @@ void commits_with_copied_backup_where_links_are_refused(
         CHECK(read_bytes(source) == original_bytes);
         CHECK(!std::filesystem::exists(committed->backup_raw_path));
         const auto restored = core::observe_local_source_revision(source.native());
-        CHECK(restored.has_value() && *restored == *backup && *restored != original);
+        CHECK(restored.has_value() && *restored == *backup &&
+              *restored != committed->previous_revision);
     }
 
     // A copied backup is released by its own identity.

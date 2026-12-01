@@ -1659,9 +1659,20 @@ void runPluginStatus(const Plugin& plugin, const PluginStatus& status, QByteArra
 
 namespace {
 
+// Gone with its context -- the window closing -- it tells no one: QProcess
+// ends its program as it is destroyed and says so, when what would be told
+// is gone already.
+class PluginProcess final : public QProcess {
+  public:
+    using QProcess::QProcess;
+    PluginProcess(const PluginProcess&) = delete;
+    PluginProcess& operator=(const PluginProcess&) = delete;
+    ~PluginProcess() override { disconnect(); }
+};
+
 void runPluginProgram(const Plugin& plugin, const QStringList& run, const int timeout_seconds,
                       QByteArray input, QObject* context, std::function<void(PluginOutcome)> done) {
-    auto* process = new QProcess(context);
+    auto* process = new PluginProcess(context);
     process->setWorkingDirectory(plugin.folder);
     auto program = run.front();
     if (program.startsWith(QStringLiteral("./"))) {
