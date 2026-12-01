@@ -227,6 +227,13 @@ const SyntaxNode& SyntaxTree::node(const NodeId id) const {
     return nodes_.at(static_cast<std::size_t>(id));
 }
 
+std::string_view SyntaxTree::sourceText(const SourceSpan span) const {
+    if (span.begin > span.end || span.end > source_.size()) {
+        throw std::out_of_range("format-expression source span is outside the source");
+    }
+    return std::string_view{source_}.substr(span.begin, span.length());
+}
+
 bool ParseOutput::isValid() const noexcept {
     return std::ranges::none_of(diagnostics, [](const Diagnostic& diagnostic) {
         return diagnostic.severity == DiagnosticSeverity::error;

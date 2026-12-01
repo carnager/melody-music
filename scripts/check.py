@@ -48,7 +48,8 @@ def run(title, command):
 
 
 def tidy(sources):
-    """clang-tidy over the dev build's commands, less what only GCC takes."""
+    """clang-tidy, and clang's own warnings, over the dev build's commands
+    less what only GCC takes."""
     wanted = {str(source) for source in sources if source.suffix == ".cpp"}
     entries = []
     for entry in json.loads((BUILD / "compile_commands.json").read_text()):
@@ -73,7 +74,7 @@ def tidy(sources):
         pathlib.Path(folder, "compile_commands.json").write_text(json.dumps(entries))
 
         def check(entry):
-            return subprocess.run([*NICE, "clang-tidy", "--quiet", "-p", folder, entry["file"]],
+            return subprocess.run([*NICE, "clang-tidy", "--quiet", "--checks=clang-diagnostic-*", "-p", folder, entry["file"]],
                                   cwd=ROOT, capture_output=True, text=True)
 
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:

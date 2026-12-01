@@ -88,7 +88,6 @@ constexpr auto remembered_convert_key = "properties/actions/convert";
 constexpr auto remembered_convert_preset_key = "properties/actions/convert-preset";
 
 constexpr auto properties_geometry_key = "workspace/metadata-properties-geometry-v1";
-constexpr auto properties_window_key = "workspace/metadata-properties-window-v1";
 constexpr auto properties_metadata_splitter_key =
     "workspace/metadata-properties-metadata-splitter-v1";
 constexpr auto properties_field_layouts_key = "workspace/metadata-field-layouts-v1";
