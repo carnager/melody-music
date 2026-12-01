@@ -8,8 +8,8 @@
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/lists/list_view.hpp"
 #include "trackknife/metadata/document.hpp"
-#include "trackknife/persistence/list_repository.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "uicommon/track_row_roles.hpp"
 
 #include <QAbstractTableModel>

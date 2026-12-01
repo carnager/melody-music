@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_convert STATIC
+    trackknife_convert ${MELODY_LIBRARY_TYPE}
     src/artwork.cpp
     src/convert.cpp
     src/preset.cpp

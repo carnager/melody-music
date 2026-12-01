@@ -2,7 +2,7 @@
 
 # ADR-0237: what an engine without Qt needs -- building an AcoustID request,
 # and (ADR-0360) telling Discogs' interface and images.
-add_library(trackknife_musicbrainz_core STATIC src/acoustid_request.cpp src/bandcamp.cpp
+add_library(trackknife_musicbrainz_core ${MELODY_LIBRARY_TYPE} src/acoustid_request.cpp src/bandcamp.cpp
                                               src/discogs_request.cpp
                                               include/trackknife/musicbrainz/acoustid.hpp
                                               include/trackknife/musicbrainz/bandcamp.hpp
@@ -25,7 +25,7 @@ if(NOT MELODY_BUILD_UI)
 endif()
 
 qt_add_library(
-    trackknife_musicbrainz STATIC
+    trackknife_musicbrainz ${MELODY_LIBRARY_TYPE}
     src/album_groups.cpp
     src/matching.cpp
     src/proposal_bridge.cpp

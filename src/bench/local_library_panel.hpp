@@ -6,7 +6,7 @@
 
 #include "bench/catalogue_source.hpp"
 #include "bench/local_list_model.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "workspace/library_browser.hpp"
 
 #include <QPointer>

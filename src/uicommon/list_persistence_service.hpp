@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 
 #include <QByteArray>
 #include <QObject>

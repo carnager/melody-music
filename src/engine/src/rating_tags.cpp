@@ -10,7 +10,7 @@
 #include "trackknife/metadata/staged_selection.hpp"
 #include "trackknife/metadata/write_plan.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "trackknife/persistence/operation_journal.hpp"
 
 #include <array>

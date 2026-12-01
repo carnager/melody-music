@@ -340,7 +340,7 @@ add_test(
 add_executable(trackknife_list_repository_tests list_repository_test.cpp)
 target_link_libraries(
     trackknife_list_repository_tests
-    PRIVATE Trackknife::Persistence melody_cli_presets trackknife_project_options
+    PRIVATE PkgConfig::SQLITE3 Trackknife::Persistence melody_cli_presets trackknife_project_options
             trackknife_project_warnings
 )
 target_compile_definitions(
@@ -442,7 +442,7 @@ set_tests_properties(file-publication-apply PROPERTIES TIMEOUT 30)
 add_executable(trackknife_metadata_commit_tests metadata_commit_test.cpp)
 target_link_libraries(
     trackknife_metadata_commit_tests
-    PRIVATE Trackknife::Operations Trackknife::Persistence Threads::Threads PkgConfig::TAGLIB
+    PRIVATE PkgConfig::SQLITE3 Trackknife::Operations Trackknife::Persistence Threads::Threads PkgConfig::TAGLIB
             trackknife_project_options trackknife_project_warnings
 )
 add_test(
@@ -1241,12 +1241,23 @@ melody_isolate_tests()
 # The window's tests parse Qt and the standard library once, precompiled
 # (cmake/pch/ui.hpp), as the window's own code does -- not beside the
 # force-included qtry_narrowing.hpp, which would come before it.
-if(MELODY_QTRY_KEEPS_ITS_TYPES)
+# One precompiled header for all of them: each of its own took 23 s and 600 MB.
+if(MELODY_BUILD_UI AND MELODY_QTRY_KEEPS_ITS_TYPES AND NOT MELODY_ENABLE_CLANG_TIDY)
     get_property(test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test_pch.cpp" CONTENT "int main() {}\n")
+    add_executable(trackknife_test_pch "${CMAKE_CURRENT_BINARY_DIR}/test_pch.cpp")
+    target_link_libraries(trackknife_test_pch PRIVATE Trackknife::BenchUi Qt6::Test
+        trackknife_project_options trackknife_project_warnings)
+    melody_precompile_ui_headers(trackknife_test_pch)
     foreach(target IN LISTS test_targets)
         get_target_property(linked ${target} LINK_LIBRARIES)
-        if(linked MATCHES "Trackknife::(BenchUi|Workspace)")
-            melody_precompile_ui_headers(${target})
+        if(linked MATCHES "Trackknife::BenchUi")
+            get_target_property(kind ${target} TYPE)
+            if(kind STREQUAL "EXECUTABLE")
+                target_precompile_headers(${target} REUSE_FROM trackknife_test_pch)
+            else()
+                melody_precompile_ui_headers(${target})
+            endif()
         endif()
     endforeach()
 endif()

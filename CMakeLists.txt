@@ -45,9 +45,7 @@ option(MELODY_BUILD_WATCH "Build the Linux inotify melody-watch utility"
 # libraries, so a package of just the CLI builds in seconds.
 option(MELODY_CLI_ONLY "Build only melody-cli, without the media libraries" OFF)
 
-# Linking is most of an incremental Debug build: about a hundred test binaries
-# each link the libraries whole, and lld does each about nine times faster
-# than GNU ld. Debug only -- release packages are built with GCC's -flto,
+# lld links about nine times faster than GNU ld. Debug only -- release packages are built with GCC's -flto,
 # whose objects lld cannot link -- and only where lld is installed.
 set(MELODY_LINKER AUTO CACHE STRING "Linker: AUTO uses lld for Debug builds where found")
 set_property(CACHE MELODY_LINKER PROPERTY STRINGS AUTO LLD DEFAULT)
@@ -77,6 +75,18 @@ if(MELODY_COMPILER_CACHE STREQUAL "AUTO" AND NOT DEFINED CMAKE_CXX_COMPILER_LAUN
         endif()
         message(STATUS "Compiling through ${MELODY_CACHE_PROGRAM}")
     endif()
+endif()
+
+# Development builds: Melody's own libraries shared, so that a change links
+# the one library it is in, not a hundred test programs holding all of them.
+option(MELODY_SHARED_LIBRARIES "Build Melody's libraries shared (for development)" OFF)
+if(MELODY_SHARED_LIBRARIES)
+    set(MELODY_LIBRARY_TYPE SHARED)
+    # A program is not linked again because a library it uses was.
+    set(CMAKE_LINK_DEPENDS_NO_SHARED ON)
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+else()
+    set(MELODY_LIBRARY_TYPE STATIC)
 endif()
 
 # Qt, nlohmann::json and the standard library, which every UI file parses

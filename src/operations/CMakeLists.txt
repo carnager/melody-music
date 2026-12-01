@@ -3,7 +3,7 @@
 find_package(Threads REQUIRED)
 
 add_library(
-    trackknife_operations STATIC
+    trackknife_operations ${MELODY_LIBRARY_TYPE}
     src/folder_image.cpp
     src/artwork_apply.cpp
     src/artwork_export.cpp

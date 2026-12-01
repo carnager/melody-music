@@ -4,7 +4,7 @@
 
 #include "bench/engine_key.hpp"
 #include "trackknife/persistence/list_edits.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "trackknife/protocol/message.hpp"
 
 #include <QObject>

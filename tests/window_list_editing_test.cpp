@@ -2,6 +2,7 @@
 
 // The window test: editing lists: reordering, undo and history.
 
+#include "trackknife/persistence/list_repository.hpp"
 #include "window_test.hpp"
 
 namespace trackknife::bench {

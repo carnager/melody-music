@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_audio STATIC
+    trackknife_audio ${MELODY_LIBRARY_TYPE}
     src/album_grouping.cpp
     src/local_audition.cpp
     src/local_playback.cpp

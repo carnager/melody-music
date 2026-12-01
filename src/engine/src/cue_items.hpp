@@ -4,7 +4,7 @@
 
 #include "trackknife/formats/cue_sheet.hpp"
 #include "trackknife/metadata/document.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 
 namespace trackknife::engine::detail {
 

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_query STATIC
+    trackknife_query ${MELODY_LIBRARY_TYPE}
     src/search_presets.cpp
     src/tkq_lexer.cpp
     src/tkq_parser.cpp

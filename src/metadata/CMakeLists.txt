@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_metadata STATIC
+    trackknife_metadata ${MELODY_LIBRARY_TYPE}
     src/artwork_composition.cpp
     src/artwork.cpp
     src/artwork_write_plan.cpp

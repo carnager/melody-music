@@ -3,8 +3,8 @@
 #pragma once
 
 #include "trackknife/engine/job_registry.hpp"
-#include "trackknife/persistence/list_repository.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
 namespace trackknife::engine {

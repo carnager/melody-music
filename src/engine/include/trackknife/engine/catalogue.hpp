@@ -7,7 +7,7 @@
 #include "trackknife/engine/dynamic_selection.hpp"
 #include "trackknife/engine/library_views.hpp"
 #include "trackknife/metadata/lyrics.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "trackknife/query/tkq.hpp"
 
 #include <cstdint>
@@ -313,7 +313,7 @@ class LocalCatalogue final : public Catalogue {
     // track with its rating and its file's indexed values under `field`.
     [[nodiscard]] core::Result<std::vector<std::string>>
     rated_paths(const std::string& track_hash) const;
-    [[nodiscard]] core::Result<std::vector<persistence::LocalLibrary::RatedTrack>>
+    [[nodiscard]] core::Result<std::vector<persistence::RatedTrack>>
     rated_tracks(std::string_view field, const core::CancellationToken& cancellation = {}) const;
     [[nodiscard]] core::Result<std::size_t> import_indexed_tag_ratings();
 

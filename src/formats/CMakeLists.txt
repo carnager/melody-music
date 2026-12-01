@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_formats STATIC
+    trackknife_formats ${MELODY_LIBRARY_TYPE}
     src/artwork.cpp
     src/cover_fitting.cpp
     src/cue_sheet.cpp

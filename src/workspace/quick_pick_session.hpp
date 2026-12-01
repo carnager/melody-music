@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "workspace/library_browser.hpp"
 
 #include <QFutureWatcher>

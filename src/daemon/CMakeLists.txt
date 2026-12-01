@@ -3,7 +3,7 @@
 find_package(Threads REQUIRED)
 
 # ADR-0286: melodyd.conf and the command line, apart so it can be tested.
-add_library(trackknife_daemon_settings STATIC settings.cpp)
+add_library(trackknife_daemon_settings ${MELODY_LIBRARY_TYPE} settings.cpp)
 target_include_directories(trackknife_daemon_settings PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # The skeleton a new melodyd.conf starts from, built in -- melody-cli config
 # and melodyd's config.set have it wherever they run -- and installed to read.

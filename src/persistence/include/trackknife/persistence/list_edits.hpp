@@ -3,7 +3,7 @@
 
 #include "trackknife/core/result.hpp"
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 
 #include <cstddef>
 #include <cstdint>

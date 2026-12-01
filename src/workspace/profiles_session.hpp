@@ -4,7 +4,7 @@
 
 #include "bench/output_profile_store.hpp"
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 
 #include <QObject>
 #include <QString>

@@ -6,7 +6,7 @@
 
 #include "bench/local_list_model.hpp"
 #include "trackknife/formats/cue_sheet.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 
 #include <QIcon>
 #include <QObject>

@@ -6,7 +6,7 @@
 
 #include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "uicommon/library_tree_view.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/startup.hpp"

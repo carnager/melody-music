@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 qt_add_library(
-    trackknife_bench_ui STATIC
+    trackknife_bench_ui ${MELODY_LIBRARY_TYPE}
     about_dialog.cpp
     about_dialog.hpp
     apply_actions_popover.cpp
@@ -161,8 +161,9 @@ execute_process(
     OUTPUT_VARIABLE melody_commit
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
 )
-target_compile_definitions(trackknife_bench_ui PRIVATE MELODY_RELEASE="${PROJECT_VERSION}"
-                                                       MELODY_COMMIT="${melody_commit}")
+# On the one file that says it: on the library, each commit compiled all of it.
+set_source_files_properties(about_dialog.cpp PROPERTIES COMPILE_DEFINITIONS
+    "MELODY_RELEASE=\"${PROJECT_VERSION}\";MELODY_COMMIT=\"${melody_commit}\"")
 
 qt_add_executable(trackknife main.cpp)
 target_link_libraries(

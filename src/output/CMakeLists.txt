@@ -5,7 +5,7 @@
 # Only the audio side and the protocol: an agent links this, not the engine's
 # database and catalogue.
 add_library(
-    trackknife_output STATIC
+    trackknife_output ${MELODY_LIBRARY_TYPE}
     src/agent_audition.cpp
     src/audition_methods.cpp
     src/audition_wire.cpp

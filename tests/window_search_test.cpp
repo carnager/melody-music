@@ -5,6 +5,8 @@
 #include "window_test.hpp"
 
 #include "trackknife/core/engine_state.hpp"
+#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/local_library.hpp"
 
 namespace trackknife::bench {
 

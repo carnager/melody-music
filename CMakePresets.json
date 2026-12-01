@@ -16,6 +16,7 @@
         "BUILD_TESTING": "ON",
         "MELODY_BUILD_BENCHMARKS": "ON",
         "MELODY_BUILD_UI": "ON",
+        "MELODY_SHARED_LIBRARIES": "ON",
         "MELODY_WARNINGS_AS_ERRORS": "ON"
       }
     },

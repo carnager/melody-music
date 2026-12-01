@@ -2,7 +2,7 @@
 #include "bench/dynamic_playlist_service.hpp"
 #include "bench/bench_main_window_helpers.hpp"
 #include "trackknife/engine/catalogue.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>

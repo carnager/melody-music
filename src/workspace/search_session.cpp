@@ -7,7 +7,7 @@
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/formats/probe.hpp"
 #include "trackknife/metadata/document.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "trackknife/persistence/tkq_row.hpp"
 #include "uicommon/track_row_roles.hpp"
 

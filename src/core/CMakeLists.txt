@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_core STATIC
+    trackknife_core ${MELODY_LIBRARY_TYPE}
     src/atomic_rename.cpp
     src/config_file.cpp
     src/engine_state.cpp

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/job_methods.hpp"
+#include "trackknife/persistence/local_library.hpp"
 
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/engine/file_work_wire.hpp"

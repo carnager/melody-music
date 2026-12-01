@@ -10,7 +10,7 @@
 # their include paths already point; they move when those are renamed.
 
 qt_add_library(
-    trackknife_workspace STATIC
+    trackknife_workspace ${MELODY_LIBRARY_TYPE}
     workspace.cpp
     workspace.hpp
     workspace_connections.cpp

@@ -5,7 +5,7 @@
 #include "window_test.hpp"
 
 #include "trackknife/core/engine_state.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
 #include "workspace/startup.hpp"
