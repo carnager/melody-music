@@ -288,8 +288,6 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
     if (auto answer = client->call("playback.state")) {
         adopt(*answer);
     }
-    // An engine from before output agents has no list; it plays on its own
-    // audio, which is what an empty list means here.
     if (auto answer = client->call("outputs.list")) {
         adoptOutputs(*answer);
     }

@@ -759,7 +759,6 @@ void Workspace::applyEngineRelocation(const EngineKey& engine,
                 row.source_revision = here->target_revision;
             }
         });
-        persistUpNext();
         view_->refreshUpNext();
         if (playback_.anchors.source.raw_path == here->source_raw_path) {
             playback_.anchors.source.raw_path = here->target_raw_path;
@@ -1087,7 +1086,6 @@ void Workspace::applyCommittedRelocation(const operations::FilePublicationCommit
         }
     };
     playback_.requests.updateSources(update_request);
-    persistUpNext();
     view_->refreshUpNext();
     if (playback_.anchors.source.raw_path == result.source_raw_path) {
         playback_.anchors.source.raw_path = result.target_raw_path;

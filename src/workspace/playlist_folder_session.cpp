@@ -39,11 +39,7 @@ void PlaylistFolderSession::load() {
         auto answer = work->playlist_folder();
         postBack(self, [self, answer = std::move(answer)]() mutable {
             self->busy_ = false;
-            if (!answer && answer.error().code == core::ErrorCode::unsupported) {
-                // Older than level 19, its playlists are its own.
-                self->status_ = tr("This engine is too old to keep its playlists as files: they "
-                                   "are its own until it is updated.");
-            } else if (!answer) {
+            if (!answer) {
                 self->status_ = tr("Could not ask the engine · %1")
                                     .arg(QString::fromStdString(answer.error().message));
             } else {

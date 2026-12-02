@@ -1150,7 +1150,7 @@ void BenchMainWindowTest::RemoteEngines::remoteUpNextKeepsItsIdentityAcrossARest
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->up_next_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
         {
             auto catalogue = window.remoteCatalogue()->open();
@@ -1181,17 +1181,15 @@ void BenchMainWindowTest::RemoteEngines::remoteUpNextKeepsItsIdentityAcrossARest
             window.workspace_->playback_.requests.pending().front().source.entry_id.to_string();
         // The engine holds it by the window's identity.
         QTRY_VERIFY(engine_requests() == std::vector<std::string>{asked_id});
-        window.workspace_->persistUpNext();
-        QTest::qWait(300);
     }
 
-    // Trackknife restarted: the same Up Next, on the same engine, by the same
-    // identity -- so the engine and the window still agree what it is.
+    // Melody restarted: the engine's Up Next, by the same identity -- the
+    // window keeps no copy of its own, so the engine and the window agree.
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    QCOMPARE(window.workspace_->playback_.requests.pending().size(), std::size_t{1});
+    QTRY_COMPARE(window.workspace_->playback_.requests.pending().size(), std::size_t{1});
     QCOMPARE(window.workspace_->playback_.requests.pending().front().source.entry_id.to_string(),
              asked_id);
     QVERIFY(window.workspace_->up_next_engine_ == window.remoteEngine()->key);

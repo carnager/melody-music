@@ -19,7 +19,7 @@ class BenchMainWindowTest::UpNext final : public window_test::Fixture {
     void libraryDragsIntoUpNextWithCovers();
     void upNextPreservesNormalPlayback_data();
     void upNextPreservesNormalPlayback();
-    void upNextEditingAndPersistence();
+    void upNextEditing();
     void upNextPanelAnimationAndSettings();
     void upNextMultiSelectionEdits();
     void deleteInUpNextTakesItsTrackNotTheLists();
@@ -34,7 +34,7 @@ void BenchMainWindowTest::UpNext::libraryDragsIntoUpNextWithCovers() {
                                       music + QStringLiteral("/art.flac")));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     {
         auto catalogue = window.localCatalogue()->open();
         QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
@@ -96,7 +96,7 @@ void BenchMainWindowTest::UpNext::libraryDragsIntoUpNextWithCovers() {
 void BenchMainWindowTest::UpNext::upNextMultiSelectionEdits() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.workspace_->up_next_restored_ && !window.workspace_->list_tabs_.empty());
+    QTRY_VERIFY(window.workspace_->lists_restored_ && !window.workspace_->list_tabs_.empty());
     window.tabs_->setCurrentWidget(window.workspace_->list_tabs_.front()->view);
     LocalTrackRow row;
     row.raw_path = "/tmp/request.flac";
@@ -157,7 +157,7 @@ void BenchMainWindowTest::UpNext::upNextPanelAnimationAndSettings() {
     BenchMainWindow window;
     window.resize(1320, 760);
     window.show();
-    QTRY_VERIFY(window.workspace_->up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
 
     // Up Next: a section under the lists, not a side panel.
     auto* section = window.up_next_section_;
@@ -297,7 +297,7 @@ void BenchMainWindowTest::UpNext::upNextPanelAnimationAndSettings() {
     QSettings{}.remove(QStringLiteral("up-next"));
 }
 
-void BenchMainWindowTest::UpNext::upNextEditingAndPersistence() {
+void BenchMainWindowTest::UpNext::upNextEditing() {
     audio::RequestQueue<std::string> queue;
     QVERIFY(queue.insert({"A", "A"}, 0));
     const auto first = queue.pending()[0];
@@ -319,7 +319,7 @@ void BenchMainWindowTest::UpNext::upNextEditingAndPersistence() {
     QVERIFY(!queue.active());
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.workspace_->up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     window.tabs_->setCurrentIndex(0);
     LocalTrackRow row;
     row.raw_path = std::string{"/tmp/raw-"} + char(0xff) + ".flac";
@@ -336,20 +336,6 @@ void BenchMainWindowTest::UpNext::upNextEditingAndPersistence() {
     }
     window.workspace_->editUpNext(1, 0);
     QCOMPARE(window.workspace_->playback_.requests.pending().size(), 1U);
-    bool saved = false;
-    window.workspace_->persistence_->loadUiState(QStringLiteral("playback/up-next/v1"),
-                                                 [&](QByteArray payload, QString error) {
-                                                     QVERIFY(error.isEmpty());
-                                                     QVERIFY(payload.contains("Request"));
-                                                     saved = true;
-                                                 });
-    QTRY_VERIFY(saved);
-    window.workspace_->playback_.requests.clear();
-    window.workspace_->up_next_restored_ = false;
-    window.workspace_->restoreUpNext();
-    QTRY_VERIFY(window.workspace_->up_next_restored_);
-    QCOMPARE(window.workspace_->playback_.requests.pending().size(), 1U);
-    QCOMPARE(window.workspace_->playback_.requests.pending()[0].source.raw_path, row.raw_path);
 }
 
 void BenchMainWindowTest::UpNext::upNextPreservesNormalPlayback_data() {
@@ -371,7 +357,7 @@ void BenchMainWindowTest::UpNext::upNextPreservesNormalPlayback() {
     write_wave(x, wave_sample_rate);
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.workspace_->up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     window.workspace_->openLocalPaths(
         {QFile::encodeName(a).toStdString(), QFile::encodeName(b).toStdString()});
     QTRY_VERIFY(window.currentListTab() != nullptr &&

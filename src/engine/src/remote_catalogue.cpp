@@ -609,12 +609,6 @@ core::Result<DynamicSelected> RemoteCatalogue::select(const DynamicSelection& se
                                                          {"per_group", selection.per_group},
                                                          {"exclude", std::move(excluded)}});
     if (!answer) {
-        if (answer.error().code == core::ErrorCode::unsupported) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::unsupported,
-                .message = "this engine is too old for dynamic playlist rules; update melodyd",
-                .context = {}});
-        }
         return std::unexpected(std::move(answer.error()));
     }
     auto paths = decode_paths(*answer, "paths");

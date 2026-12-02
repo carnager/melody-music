@@ -360,21 +360,16 @@ void BenchMainWindow::presentInterruptedOperations() {
         return;
     }
     constexpr auto acknowledged_key = "workspace/acknowledged-interrupted-operations-v2";
-    constexpr auto legacy_acknowledged_key = "workspace/acknowledged-interrupted-operations-v1";
     QSettings settings;
-    const auto legacy_acknowledgement_exists =
-        settings.contains(QLatin1String{legacy_acknowledged_key});
     auto acknowledged_list = settings.value(QLatin1String{acknowledged_key})
                                  .toString()
                                  .split(QChar{','}, Qt::SkipEmptyParts);
     QSet<QString> acknowledged{acknowledged_list.begin(), acknowledged_list.end()};
     std::vector<PreparationFeedbackRow> rows;
-    const auto collect = [&acknowledged, &rows, legacy_acknowledgement_exists](
-                             const core::StableId& id, const std::string& raw_path,
-                             QString detail) {
+    const auto collect = [&acknowledged, &rows](const core::StableId& id,
+                                                const std::string& raw_path, QString detail) {
         const auto key = QString::fromStdString(id.to_string());
-        if (acknowledged.contains(key) || legacy_acknowledgement_exists) {
-            acknowledged.insert(key);
+        if (acknowledged.contains(key)) {
             return;
         }
         acknowledged.insert(key);
@@ -393,9 +388,6 @@ void BenchMainWindow::presentInterruptedOperations() {
     acknowledged_list = acknowledged.values();
     acknowledged_list.sort(Qt::CaseInsensitive);
     settings.setValue(QLatin1String{acknowledged_key}, acknowledged_list.join(QChar{','}));
-    if (legacy_acknowledgement_exists) {
-        settings.remove(QLatin1String{legacy_acknowledged_key});
-    }
     settings.sync();
     if (rows.empty()) {
         return;

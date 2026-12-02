@@ -130,7 +130,8 @@ void Workspace::restoreFromTabStore() {
 }
 
 void Workspace::restoredWorkspace(const QString& error) {
-    restoreUpNext();
+    // Empty until the engine says what waits: Up Next is the engine's.
+    view_->refreshUpNext();
     // After the lists, because the entry the engine names is looked for in
     // them before a tab is invented for it.
     reattachToEngine();

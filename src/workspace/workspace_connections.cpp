@@ -166,7 +166,6 @@ void Workspace::adoptEngineIdentity(EngineLink& engine) {
     }
     if (up_next_engine_ == from) {
         up_next_engine_ = to;
-        persistUpNext();
     }
     if (output_choices_engine_ == from) {
         output_choices_engine_ = to;
@@ -873,8 +872,7 @@ void Workspace::flushEngineRelocations() {
                 if (auto* relocated = link(key); relocated != nullptr) {
                     relocated->relocating = false;
                 }
-                // An engine that predates lists has nothing to follow: done.
-                if (!answer && answer.error().code != core::ErrorCode::unsupported) {
+                if (!answer) {
                     return;
                 }
                 for (auto& move : pending_relocations_) {

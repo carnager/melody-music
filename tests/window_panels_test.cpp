@@ -28,7 +28,7 @@ void BenchMainWindowTest::Panels::narrowWindowKeepsListAndUpNextCompact() {
     BenchMainWindow window;
     window.resize(1'600, 1'000);
     window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     std::vector<LocalTrackRow> rows;

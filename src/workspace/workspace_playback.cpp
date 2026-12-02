@@ -618,7 +618,7 @@ void Workspace::playRow(ListTab& tab, const int row) {
             return;
         }
         // Not on the engine as it is shown here -- a saved list's unsaved
-        // edits, an engine without list.edit -- so its rows are the queue.
+        // edits, a conflict -- so its rows are the queue.
         const auto& shown = playing->model->rows();
         std::vector<std::optional<formats::ReplayGainInfo>> overrides;
         overrides.reserve(shown.size());

@@ -192,9 +192,7 @@ void LastFmSettingsSession::setLibraryOnly(const bool on) {
                                           std::chrono::seconds{3});
             (*client)->close();
             if (!answer) {
-                return answer.error().code == core::ErrorCode::unsupported
-                           ? QStringLiteral("Cannot scrobble the library only (engine too old)")
-                           : QString::fromStdString(answer.error().message);
+                return QString::fromStdString(answer.error().message);
             }
             return QString{};
         }));
@@ -295,7 +293,7 @@ void LastFmSettingsSession::ask(const int row) {
             (*client)->call("lastfm.status", protocol::Json::object(), std::chrono::seconds{3});
         (*client)->close();
         if (!answer) {
-            return {QStringLiteral("Cannot scrobble (engine too old)"), {}};
+            return {QString::fromStdString(answer.error().message), {}};
         }
         const auto user = answer->value("user", protocol::Json{});
         if (!user.is_string() || !answer->value("enabled", false)) {

@@ -152,9 +152,7 @@ void OutputNamesSession::sendNext() {
         } else {
             auto set = (*client)->call(method, params, std::chrono::seconds{5});
             if (!set) {
-                error = set.error().code == core::ErrorCode::unsupported
-                            ? tr("This engine is too old to name, hide or order outputs; update it")
-                            : QString::fromStdString(set.error().message);
+                error = QString::fromStdString(set.error().message);
             }
             (*client)->close();
         }

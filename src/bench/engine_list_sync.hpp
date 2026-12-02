@@ -69,7 +69,7 @@ class EngineListSync final : public QObject {
                 const ItemsOf& items_of);
     // One list, sent now rather than at the next save, and `then`
     // told once the engine holds it as the window shows it -- true -- or that
-    // it will not -- false: no engine, an engine too old for edits, unsaved
+    // it will not -- false: no engine, unsaved
     // edits of a saved list, a conflict. What plays the list waits for this.
     void sendNow(const persistence::ListDocumentWrite& document, const ItemsOf& items_of,
                  std::function<void(bool)> then);
@@ -156,8 +156,6 @@ class EngineListSync final : public QObject {
         bool compared{false};
         bool comparing{false};
         int outstanding{0};
-        // Too old for list.edit: lists go whole.
-        bool whole_only{false};
     };
     // Why a fetch was made, which decides what its answer does.
     enum class Fetch : std::uint8_t {
@@ -186,8 +184,6 @@ class EngineListSync final : public QObject {
                 const std::vector<persistence::EngineListItem>& items);
     void edit(const std::string& id, Known& known,
               const std::vector<persistence::EngineListItem>& items);
-    void sendWhole(const std::string& id, Known& known,
-                   const std::vector<persistence::EngineListItem>& items);
     // A write's answer: `applied` takes a success into what is acknowledged.
     void written(const std::string& id, const core::Result<protocol::Json>& answer,
                  const std::function<void(Known&, const protocol::Json&)>& applied);

@@ -59,10 +59,6 @@ using protocol::Json;
 
 [[nodiscard]] std::string id_text(const Json& answer) { return answer.value("id", std::string{}); }
 
-// What an engine without list.edit takes in one line, less room for the
-// rest of the request.
-constexpr std::size_t old_engine_line_bytes = (1U << 20U) - 4096U;
-
 } // namespace
 
 Json EngineListSync::itemJson(const EngineListItem& item) {
@@ -495,9 +491,7 @@ void EngineListSync::sync(const std::string& id) {
     }
     // Held, not borrowed: a save while this is on its way replaces them.
     const auto items = known.items;
-    if (stateFor(known.engine).whole_only) {
-        sendWhole(id, known, *items);
-    } else if (!known.acked) {
+    if (!known.acked) {
         create(id, known, *items);
     } else {
         edit(id, known, *items);
@@ -680,56 +674,6 @@ void EngineListSync::edit(const std::string& id, Known& known,
             true);
 }
 
-void EngineListSync::sendWhole(const std::string& id, Known& known,
-                               const std::vector<EngineListItem>& items) {
-    // An engine without list.edit: the whole list, as then. What does not
-    // fit in its line is refused, and said so, rather than looping.
-    auto rendered = Json::array();
-    std::size_t bytes = 0;
-    for (const auto& item : items) {
-        rendered.push_back(itemJson(item));
-        bytes += rendered.back().dump().size() + 1U;
-    }
-    // Such an engine drops a line past its limit without a word, and the
-    // window would reconnect and send it again for good: a list that long
-    // stays in the window until the engine is updated.
-    if (bytes > old_engine_line_bytes) {
-        qWarning("A list of %zu entries is too long for an engine without list.edit; "
-                 "it is kept in this window until that engine is updated",
-                 items.size());
-        settle(known, false);
-        return;
-    }
-    Json params{{"id", id},
-                {"name", protocol::displayable_text(known.name)},
-                {"kind", known.working ? "working" : "saved"},
-                {"items", std::move(rendered)}};
-    if (!known.working && known.acked && !known.overwrite) {
-        params["revision"] = known.acked->revision;
-    }
-    known.in_flight = true;
-    ++in_flight_;
-    const QPointer self{this};
-    engineFor(known.engine)
-        ->request(
-            QStringLiteral("list.save"), std::move(params),
-            [self, id, sent = prints_of(items), name = known.name,
-             working = known.working](core::Result<Json> answer) {
-                if (!self) {
-                    return;
-                }
-                self->written(
-                    id, answer, [&sent, &name, working](Known& list, const Json& summary) {
-                        list.acked = Acked{.revision = summary.value("revision", std::uint64_t{0}),
-                                           .name = name,
-                                           .working = working,
-                                           .entries = sent};
-                        list.missing = false;
-                    });
-            },
-            true);
-}
-
 void EngineListSync::written(const std::string& id, const core::Result<Json>& answer,
                              const std::function<void(Known&, const Json&)>& applied) {
     --in_flight_;
@@ -770,14 +714,6 @@ void EngineListSync::written(const std::string& id, const core::Result<Json>& an
         known.missing = false;
         sync(id);
         return;
-    case core::ErrorCode::unsupported:
-        // An engine from before list.edit.
-        if (!stateFor(known.engine).whole_only) {
-            stateFor(known.engine).whole_only = true;
-            sync(id);
-            return;
-        }
-        break;
     default:
         break;
     }
@@ -1028,10 +964,9 @@ void EngineListSync::flushRemovals(const EngineKey& key) {
                             }
                             --self->in_flight_;
                             self->removing_.erase(pending);
-                            // Gone, or an engine too old to have lists: done.
-                            // Anything else is tried again on reconnecting.
-                            if (answer || answer.error().code == core::ErrorCode::not_found ||
-                                answer.error().code == core::ErrorCode::unsupported) {
+                            // Gone: done. Anything else is tried again on
+                            // reconnecting.
+                            if (answer || answer.error().code == core::ErrorCode::not_found) {
                                 self->removals_.erase(pending);
                                 self->storeRemovals();
                             }

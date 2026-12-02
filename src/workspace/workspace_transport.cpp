@@ -303,11 +303,9 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
             if (match != pending.end()) {
                 playback_.requests.started(*match);
                 engine_requests_.reset();
-                persistUpNext();
                 view_->refreshUpNext();
             } else if (playback_.requests.active()) {
                 playback_.requests.finished();
-                persistUpNext();
                 view_->refreshUpNext();
             }
         }
@@ -410,7 +408,6 @@ void Workspace::adoptEngineRequests() {
                             if (!stated.isEmpty()) {
                                 self->up_next_engine_ = key;
                             }
-                            self->persistUpNext();
                             self->view_->refreshUpNext();
                         });
 }

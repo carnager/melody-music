@@ -839,13 +839,6 @@ RemoteFileWork::stage(const std::span<const unsigned char> bytes) {
                                      {"bytes", encoded(from, length)},
                                      {"last", last}});
         if (!answer) {
-            if (answer.error().code == core::ErrorCode::unsupported && from == 0U) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::unsupported,
-                    .message = "this engine takes images of at most 384 KiB; update melodyd, "
-                               "or set a largest cover size in Settings",
-                    .context = {}});
-            }
             return std::unexpected(std::move(answer.error()));
         }
         if (last) {

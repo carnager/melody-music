@@ -220,7 +220,6 @@ class Workspace final : public QObject {
     std::optional<ListTab> detached_playback_;
     LocalListModel* up_next_local_model_{nullptr};
     std::vector<std::uint64_t> up_next_display_ids_;
-    bool up_next_restored_{false};
     std::uint64_t up_next_local_revision_{0};
     // The playback service. The mode actions, transport
     // buttons and up-next view above are its views.
@@ -680,8 +679,6 @@ class Workspace final : public QObject {
     // Its rows, covers and the engine's requests brought up to date; true
     // when the rows were replaced.
     bool syncUpNextModel();
-    void persistUpNext();
-    void restoreUpNext();
 
     // What things are called, as every window says it (workspace_texts.cpp).
     [[nodiscard]] QString emptyListTitle(const EngineKey& engine) const;

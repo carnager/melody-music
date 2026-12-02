@@ -105,11 +105,8 @@ void BenchMainWindow::toggleFavorite() {
         [this, entry = favorite_entry_, artist, title](core::Result<protocol::Json> answer) {
             favorite_action_->setEnabled(!favorite_entry_.isEmpty());
             if (!answer) {
-                showMessage(answer.error().code == core::ErrorCode::unsupported
-                                ? QStringLiteral("This engine is too old for favourites: update "
-                                                 "melodyd")
-                                : QStringLiteral("Not changed: %1")
-                                      .arg(QString::fromStdString(answer.error().message)),
+                showMessage(QStringLiteral("Not changed: %1")
+                                .arg(QString::fromStdString(answer.error().message)),
                             6'000);
                 return;
             }
