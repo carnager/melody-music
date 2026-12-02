@@ -1066,6 +1066,19 @@ void LocalLibraryTest::ratingsFollowContentIdentity() {
     QCOMPARE(library->ratings({track_hash})->front(), 0U);
     QCOMPARE(filtered_paths("rating MISSING"), std::vector<std::string>{path});
     QCOMPARE(filtered_paths("rating PRESENT"), std::vector<std::string>{});
+
+    // Retagged -- by Melody or another program -- a track and its album take
+    // their ratings to the identities their new tags give them.
+    QVERIFY(library->set_rating(track_hash, false, 5U));
+    QCOMPARE(fixture(root, "rated.flac", "First song (live)", "Test album (deluxe)"), path);
+    persistence::LibraryScanProgress retagged;
+    QVERIFY(library->scan({}, retagged));
+    const auto new_track =
+        persistence::track_rating_hash("Björk", "Test album (deluxe)", "First song (live)", 3);
+    const auto new_album = persistence::album_rating_hash("Björk", "Test album (deluxe)", "2026");
+    QCOMPARE(library->query(tracks())->entries.front().rating_hash, new_track);
+    QCOMPARE(*library->ratings({new_track, new_album, track_hash, album_hash}),
+             (std::vector<unsigned>{5U, 6U, 0U, 0U}));
 }
 
 // Settings in a directory of the test's own: the engine a case starts is

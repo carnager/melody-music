@@ -57,7 +57,7 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 - **Providers and scripts only propose.** Edits go through the visible draft; Apply writes what the grid shows and runs nothing hidden.
 - **Rename or move without Save tags uses the tags in the files**, not the unsaved edits.
 - **A rating is 0-10, 0 meaning unrated and stored as nothing.** Stars are only drawing; half stars must survive.
-- **Ratings are keyed by a hash of tags, not by path**: album artist, album, title and track number; albums by artist, album and year. Changing the hash or its fallbacks loses every stored rating. Retagging those fields detaches a rating.
+- **Ratings are keyed by a hash of tags, not by path**: album artist, album, title and track number; albums by artist, album and year. Changing the hash or its fallbacks loses every stored rating. A retagged file takes its ratings to its new identity when the library reads it again; the old identity keeps them while another file still has it.
 - **The library's rating is the authority; tags are copies.** Writing is opt-in as `FMPS_RATING` (plus `POPM` in MP3, with a fixed byte table other players share). A rating in a file wins only when it changed since it was last read, so clearing one is not undone by an old tag.
 - **The backup rating tag is written and never read**, so two tags never disagree.
 - **Ogg covers are written only if every stored cover can be read back**, because an older `COVERART` would be lost.

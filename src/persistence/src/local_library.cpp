@@ -749,6 +749,58 @@ void import_file_rating(sqlite3* db, const std::string& raw_path, const std::str
     upsert.next();
 }
 
+// A track or album whose identity changed -- retagged, here or by another
+// program -- takes its rating along, unless the new identity has one of its
+// own. The old identity keeps its rating while another file still has it:
+// an album retagged one file at a time, or a second copy of a track.
+void carry_rating(sqlite3* db, const bool album, const std::string& from, const std::string& to) {
+    if (from.empty() || to.empty() || from == to) {
+        return;
+    }
+    Statement rated{db, "SELECT type,rating FROM local_ratings WHERE hash=?"};
+    rated.text(1, from);
+    if (!rated.next()) {
+        return;
+    }
+    Statement carry{db, "INSERT INTO local_ratings(hash,type,rating,updated_at) "
+                        "VALUES(?,?,?,datetime('now')) ON CONFLICT(hash) DO NOTHING"};
+    carry.text(1, to);
+    carry.text(2, rated.bytes(0));
+    carry.number(3, rated.number(1));
+    carry.next();
+    Statement shared{db, album ? "SELECT 1 FROM local_library_tracks WHERE album_rating_hash=?"
+                               : "SELECT 1 FROM local_library_tracks WHERE rating_hash=?"};
+    shared.text(1, from);
+    if (!shared.next()) {
+        Statement drop{db, "DELETE FROM local_ratings WHERE hash=?"};
+        drop.text(1, from);
+        drop.next();
+    }
+}
+
+// The identities a stored file had, before it is stored again.
+struct StoredIdentity {
+    std::string track_hash;
+    std::string album_hash;
+};
+std::optional<StoredIdentity> stored_identity(sqlite3* db, const std::string& raw_path) {
+    Statement row{db, "SELECT rating_hash,album_rating_hash FROM local_library_tracks "
+                      "WHERE raw_path=?"};
+    row.blob(1, raw_path);
+    if (!row.next()) {
+        return std::nullopt;
+    }
+    return StoredIdentity{.track_hash = row.bytes(0), .album_hash = row.bytes(1)};
+}
+
+void carry_ratings(sqlite3* db, const std::optional<StoredIdentity>& before,
+                   const RatingIdentity& now) {
+    if (before) {
+        carry_rating(db, false, before->track_hash, now.track_hash);
+        carry_rating(db, true, before->album_hash, now.album_hash);
+    }
+}
+
 void write_field_rows(sqlite3* db, const std::string& raw_path,
                       const metadata::MetadataDocument& document,
                       const std::optional<std::uint8_t> popularimeter = std::nullopt) {
@@ -2528,11 +2580,8 @@ CommitOutcome commit_prepared_file(sqlite3* db, const PreparedFile& prepared,
         return CommitOutcome::root_lost;
     }
     const auto identity = rating_identity(prepared.document, prepared.raw_path);
-    const bool known = [&] {
-        Statement row{db, "SELECT 1 FROM local_library_tracks WHERE raw_path=?"};
-        row.blob(1, prepared.raw_path);
-        return row.next();
-    }();
+    const auto before = stored_identity(db, prepared.raw_path);
+    const bool known = before.has_value();
     Statement upsert{db,
                      "INSERT INTO "
                      "local_library_tracks(raw_path,root,revision,title,artist,album,album_key,"
@@ -2567,6 +2616,7 @@ CommitOutcome commit_prepared_file(sqlite3* db, const PreparedFile& prepared,
     upsert.number(22, first_scan ? prepared.before.modification_time_seconds
                                  : static_cast<std::int64_t>(std::time(nullptr)));
     upsert.next();
+    carry_ratings(db, before, identity);
     import_file_rating(db, prepared.raw_path, identity.track_hash,
                        file_evidence(prepared.document, prepared.popularimeter), known);
     write_field_rows(db, prepared.raw_path, prepared.document, prepared.popularimeter);
@@ -3420,12 +3470,14 @@ core::Result<void> refresh_library_source(sqlite3* db, const std::string& source
             // The rating identity follows tags; a pure move keeps it, while a
             // committed tag change recomputes it from the fresh document.
             const auto identity = rating_identity(*document, target);
+            const auto before = stored_identity(db, target);
             Statement hashes{db, "UPDATE local_library_tracks SET rating_hash=?,"
                                  "album_rating_hash=? WHERE raw_path=?"};
             hashes.text(1, identity.track_hash);
             hashes.text(2, identity.album_hash);
             hashes.blob(3, target);
             hashes.next();
+            carry_ratings(db, before, identity);
             write_field_rows(db, target, *document);
         } else if (!retained.empty()) {
             Statement insert{db, "INSERT OR IGNORE INTO local_library_fields"
