@@ -3,6 +3,7 @@
 // The window test: the settings dialog, shortcuts, backup and restore.
 
 #include "window_test.hpp"
+#include "workspace/desktop_presence.hpp"
 
 #include "bench/file_scope_view.hpp"
 #include "bench/output_names_widget.hpp"
@@ -421,12 +422,13 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
     QVERIFY(silent.listen(QHostAddress::LocalHost));
     QTemporaryDir state;
     QVERIFY(state.isValid());
-    delete window.workspace_->lastfm_;
-    window.workspace_->lastfm_ =
+    delete window.workspace_->desktop_->lastfm_;
+    window.workspace_->desktop_->lastfm_ =
         new LastFmService(state.filePath(QStringLiteral("lastfm.json")), &window,
                           QUrl(QStringLiteral("http://127.0.0.1:%1/").arg(silent.serverPort())));
     const auto reply = [&window](const QString& op, const QByteArray& json) {
-        emit window.workspace_->lastfm_->completed(op, QJsonDocument::fromJson(json).object(), {});
+        emit window.workspace_->desktop_->lastfm_->completed(
+            op, QJsonDocument::fromJson(json).object(), {});
     };
     auto* dialog = window.showSettingsDialog(SettingsDialog::Page::lastfm);
     auto* status = dialog->findChild<QLabel*>(QStringLiteral("lastfm-status"));
@@ -558,9 +560,9 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     playing.status = QStringLiteral("playing");
     playing.position_ms = 1'000;
     playing.duration_ms = 200'000;
-    window.workspace_->lastfm_sample_time_ = -1'000'000;
-    window.workspace_->sampleLastFm(playing);
-    QCOMPARE(window.findChild<trackknife::bench::Workspace*>()
+    window.workspace_->desktop_->lastfm_sample_time_ = -1'000'000;
+    window.workspace_->desktop_->sampleLastFm(playing);
+    QCOMPARE(window.findChild<trackknife::bench::DesktopPresence*>()
                  ->property("trackknife-lastfm-sample")
                  .toString(),
              QStringLiteral("engine"));

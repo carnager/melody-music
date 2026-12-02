@@ -2,6 +2,7 @@
 #include "bench/bench_main_window.hpp"
 #include "bench/lastfm_service.hpp"
 #include "trackknife/audio/local_audition.hpp"
+#include "workspace/desktop_presence.hpp"
 #include "workspace/lastfm_settings_session.hpp"
 #include "workspace/workspace.hpp"
 #include <QCheckBox>
@@ -213,7 +214,7 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     return page;
 }
 void BenchMainWindow::addLastFmActions(QMenu* menu, QTableView* view) {
-    if (!workspace_->lastfm_ || !view->selectionModel())
+    if (!workspace_->desktop_->lastfm_ || !view->selectionModel())
         return;
     QString artist, title;
     const auto rows = view->selectionModel()->selectedRows();
@@ -233,8 +234,9 @@ void BenchMainWindow::addLastFmActions(QMenu* menu, QTableView* view) {
         auto* action =
             submenu->addAction(op == QStringLiteral("love") ? QStringLiteral("Love track")
                                                             : QStringLiteral("Unlove track"));
-        connect(action, &QAction::triggered, this,
-                [this, op, artist, title] { workspace_->lastfm_->execute(op, {artist, title}); });
+        connect(action, &QAction::triggered, this, [this, op, artist, title] {
+            workspace_->desktop_->lastfm_->execute(op, {artist, title});
+        });
     }
     auto receive = [info, artist, title](const QString& op, const QJsonObject& state,
                                          const QString& error) {
@@ -248,9 +250,9 @@ void BenchMainWindow::addLastFmActions(QMenu* menu, QTableView* view) {
             info->setText(state.value("loved").toBool() ? QStringLiteral("♥ Loved on Last.fm")
                                                         : QStringLiteral("Not loved on Last.fm"));
     };
-    connect(workspace_->lastfm_, &LastFmService::completed, submenu, receive);
+    connect(workspace_->desktop_->lastfm_, &LastFmService::completed, submenu, receive);
     connect(submenu, &QMenu::aboutToShow, submenu, [this, artist, title] {
-        workspace_->lastfm_->execute(QStringLiteral("info"), {artist, title});
+        workspace_->desktop_->lastfm_->execute(QStringLiteral("info"), {artist, title});
     });
 }
 } // namespace trackknife::bench

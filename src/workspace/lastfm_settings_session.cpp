@@ -3,6 +3,7 @@
 #include "workspace/lastfm_settings_session.hpp"
 
 #include "bench/lastfm_service.hpp"
+#include "workspace/desktop_presence.hpp"
 #include "workspace/workspace.hpp"
 
 #include <QDesktopServices>
@@ -48,8 +49,9 @@ LastFmSettingsSession::LastFmSettingsSession(Workspace& work, QObject* parent)
         status_ = QStringLiteral("Authorization timed out. Connect again to retry.");
         emit changed();
     });
-    if (work_.lastfm_ != nullptr) {
-        connect(work_.lastfm_, &LastFmService::completed, this, &LastFmSettingsSession::received);
+    if (work_.desktop_->lastfm_ != nullptr) {
+        connect(work_.desktop_->lastfm_, &LastFmService::completed, this,
+                &LastFmSettingsSession::received);
     }
     connect(&refresh_, &QTimer::timeout, this, [this] {
         if (!waiting_) {
@@ -106,11 +108,11 @@ bool LastFmSettingsSession::inUse(const int row) const {
         return false;
     }
     const auto& user = engines_[static_cast<std::size_t>(row)].user;
-    return !user.isEmpty() && user == work_.lastfm_user_;
+    return !user.isEmpty() && user == work_.desktop_->lastfm_user_;
 }
 
 void LastFmSettingsSession::send(const QString& op, const QStringList& args) {
-    if (work_.lastfm_ == nullptr) {
+    if (work_.desktop_->lastfm_ == nullptr) {
         return;
     }
     if (op == QStringLiteral("begin") || op == QStringLiteral("finish")) {
@@ -120,7 +122,7 @@ void LastFmSettingsSession::send(const QString& op, const QStringList& args) {
         status_ = QStringLiteral("Working…");
         emit changed();
     }
-    work_.lastfm_->execute(op, args);
+    work_.desktop_->lastfm_->execute(op, args);
 }
 
 void LastFmSettingsSession::setWaiting(const bool active) {
@@ -310,7 +312,7 @@ void LastFmSettingsSession::ask(const int row) {
 }
 
 void LastFmSettingsSession::useAccount(const int row) {
-    if (row < 0 || row >= static_cast<int>(engines_.size()) || work_.lastfm_ == nullptr) {
+    if (row < 0 || row >= static_cast<int>(engines_.size()) || work_.desktop_->lastfm_ == nullptr) {
         return;
     }
     const auto id = engines_[static_cast<std::size_t>(row)].id;
@@ -319,7 +321,7 @@ void LastFmSettingsSession::useAccount(const int row) {
     // The session, from this window's own sign-in, then to the engine.
     auto connection = std::make_shared<QMetaObject::Connection>();
     *connection =
-        connect(work_.lastfm_, &LastFmService::completed, this,
+        connect(work_.desktop_->lastfm_, &LastFmService::completed, this,
                 [this, endpoint, id, connection](const QString& op, const QJsonObject& session,
                                                  const QString& error) {
                     if (op != QStringLiteral("session")) {
@@ -341,7 +343,7 @@ void LastFmSettingsSession::useAccount(const int row) {
                         watcher->deleteLater();
                         const auto said = watcher->result();
                         const bool handed = said.startsWith(QStringLiteral("Scrobbling as "));
-                        setEngineState(id, said, work_.lastfm_user_, handed);
+                        setEngineState(id, said, work_.desktop_->lastfm_user_, handed);
                         // The engines this window plays on may scrobble now: it
                         // stops crediting them itself.
                         for (const auto& engine : work_.engines_) {
@@ -366,7 +368,7 @@ void LastFmSettingsSession::useAccount(const int row) {
                             .arg(QString::fromStdString(answer->value("user", std::string{})));
                     }));
                 });
-    work_.lastfm_->execute(QStringLiteral("session"));
+    work_.desktop_->lastfm_->execute(QStringLiteral("session"));
 }
 
 QString LastFmSettingsSession::addEngine(const QString& address, const QString& password) {

@@ -11,12 +11,13 @@
 
 qt_add_library(
     trackknife_workspace ${MELODY_LIBRARY_TYPE}
+    desktop_presence.cpp
+    desktop_presence.hpp
     workspace.cpp
     workspace.hpp
     workspace_types.hpp
     workspace_connections.cpp
     workspace_continuation.cpp
-    workspace_desktop.cpp
     workspace_drops.cpp
     workspace_engines.cpp
     workspace_file_work.cpp

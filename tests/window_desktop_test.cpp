@@ -3,6 +3,7 @@
 // The window test: the desktop: notifications, MPRIS, keeping the computer awake.
 
 #include "window_test.hpp"
+#include "workspace/desktop_presence.hpp"
 
 #include "uicommon/library_tree_view.hpp"
 #include "workspace/artwork_session.hpp"
@@ -50,7 +51,7 @@ void BenchMainWindowTest::Desktop::theDesktopNamesWhatPlaysAfterARestart() {
     engine.status = QStringLiteral("playing");
     engine.entry = entry;
     engine.path = QStringLiteral("/music/Someone/Album/01 file name.flac");
-    const auto state = window.workspace_->desktopStateOf(engine);
+    const auto state = window.workspace_->desktop_->desktopStateOf(engine);
     QCOMPARE(state.title, QStringLiteral("The Title"));
     QCOMPARE(state.artist, QStringLiteral("Someone"));
     QCOMPARE(state.album, QStringLiteral("Album"));
@@ -239,22 +240,22 @@ void BenchMainWindowTest::Desktop::aNotificationWaitsForItsCover() {
 void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {
     BenchMainWindow window;
     auto& workspace = *window.workspace_;
-    workspace.setLoopStatus(QStringLiteral("Track"));
-    QCOMPARE(workspace.loopStatus(), QStringLiteral("Track"));
+    workspace.desktop_->setLoopStatus(QStringLiteral("Track"));
+    QCOMPARE(workspace.desktop_->loopStatus(), QStringLiteral("Track"));
     QVERIFY(workspace.modeTexts().repeat.checked && workspace.modeTexts().single.checked);
-    workspace.setLoopStatus(QStringLiteral("Playlist"));
-    QCOMPARE(workspace.loopStatus(), QStringLiteral("Playlist"));
+    workspace.desktop_->setLoopStatus(QStringLiteral("Playlist"));
+    QCOMPARE(workspace.desktop_->loopStatus(), QStringLiteral("Playlist"));
     QVERIFY(!workspace.modeTexts().single.checked);
-    workspace.setLoopStatus(QStringLiteral("None"));
-    QCOMPARE(workspace.loopStatus(), QStringLiteral("None"));
+    workspace.desktop_->setLoopStatus(QStringLiteral("None"));
+    QCOMPARE(workspace.desktop_->loopStatus(), QStringLiteral("None"));
     QVERIFY(!workspace.modeTexts().repeat.checked);
     workspace.setAlbumRandom(true);
-    QVERIFY(workspace.shuffled());
-    workspace.setShuffled(false);
-    QVERIFY(!workspace.shuffled() && !workspace.modeTexts().album_random.checked);
-    workspace.setShuffled(true);
-    QVERIFY(workspace.shuffled() && workspace.modeTexts().random.checked);
-    workspace.setShuffled(false);
+    QVERIFY(workspace.desktop_->shuffled());
+    workspace.desktop_->setShuffled(false);
+    QVERIFY(!workspace.desktop_->shuffled() && !workspace.modeTexts().album_random.checked);
+    workspace.desktop_->setShuffled(true);
+    QVERIFY(workspace.desktop_->shuffled() && workspace.modeTexts().random.checked);
+    workspace.desktop_->setShuffled(false);
 
     // The cover: a file per album, the last one gone when the album changes.
     QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
@@ -275,11 +276,13 @@ void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {
     QImage blue{40, 40, QImage::Format_RGB32};
     blue.fill(Qt::blue);
     tab.model->setArtwork(tab.model->groupKey(1), blue);
-    const auto first = workspace.desktopCoverPath(tab.model->rows()[0], EngineKey::local());
+    const auto first =
+        workspace.desktop_->desktopCoverPath(tab.model->rows()[0], EngineKey::local());
     QVERIFY(!first.isEmpty() && QFileInfo::exists(first));
     QCOMPARE(QImage{first}.pixelColor(0, 0), QColor{Qt::red});
-    QCOMPARE(workspace.desktopCoverPath(tab.model->rows()[0], EngineKey::local()), first);
-    const auto second = workspace.desktopCoverPath(tab.model->rows()[1], EngineKey::local());
+    QCOMPARE(workspace.desktop_->desktopCoverPath(tab.model->rows()[0], EngineKey::local()), first);
+    const auto second =
+        workspace.desktop_->desktopCoverPath(tab.model->rows()[1], EngineKey::local());
     QVERIFY(second != first && QFileInfo::exists(second));
     QVERIFY(!QFileInfo::exists(first));
     QFile::remove(second);

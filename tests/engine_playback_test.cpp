@@ -33,6 +33,7 @@
 #include "trackknife/protocol/message.hpp"
 #include "trackknife/protocol/version.hpp"
 #include "uicommon/track_row_roles.hpp"
+#include "workspace/desktop_presence.hpp"
 #include "workspace/workspace.hpp"
 
 #include <QAction>
@@ -921,7 +922,7 @@ void EnginePlaybackTest::listeningIsCreditedWhileTheEnginePlays() {
     // The tags travel with the sample, not just the path: a scrobble without
     // an artist and a title is not a scrobble.
     const auto credited = [&window, &title] {
-        const auto sample = window.findChild<trackknife::bench::Workspace*>()
+        const auto sample = window.findChild<trackknife::bench::DesktopPresence*>()
                                 ->property("trackknife-lastfm-sample")
                                 .toString();
         return sample.contains(title) && !sample.startsWith(QLatin1Char('|'));

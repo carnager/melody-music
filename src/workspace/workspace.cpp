@@ -2,6 +2,8 @@
 
 #include "workspace/workspace.hpp"
 
+#include "workspace/desktop_presence.hpp"
+
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/core/environment.hpp"
 #include "trackknife/persistence/list_types.hpp"
@@ -27,7 +29,7 @@ constexpr int persist_debounce_ms = 1'000;
 
 } // namespace
 
-Workspace::Workspace(QObject* parent) : QObject(parent) {
+Workspace::Workspace(QObject* parent) : QObject(parent), desktop_(new DesktopPresence(*this)) {
     catalogue_work_.setMaxThreadCount(1);
     // This computer's engine is always the first link, connected
     // or not; remotes follow when configured.

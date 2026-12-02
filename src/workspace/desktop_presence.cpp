@@ -3,9 +3,10 @@
 // What plays, told to the desktop -- MPRIS and track-change notifications --
 // and to Last.fm.
 
-#include "workspace/workspace.hpp"
+#include "workspace/desktop_presence.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "workspace/workspace.hpp"
 #include "workspace/workspace_view.hpp"
 
 #include <QCryptographicHash>
@@ -20,16 +21,19 @@
 
 namespace trackknife::bench {
 
-void Workspace::startLastFm() {
+DesktopPresence::DesktopPresence(Workspace& workspace)
+    : QObject(&workspace), workspace_(workspace) {}
+
+void DesktopPresence::startLastFm() {
     lastfm_ = new LastFmService(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                                     QStringLiteral("/lastfm-v1.json"),
                                 this);
     lastfm_clock_.start();
     auto feedback = [this](const QString& op, const QJsonObject&, const QString& error) {
         if (!error.isEmpty() && op != QStringLiteral("info") && op != QStringLiteral("status"))
-            view_->showMessage(error, 7000);
+            workspace_.view()->showMessage(error, 7000);
         else if (op == QStringLiteral("love") || op == QStringLiteral("unlove"))
-            view_->showMessage(
+            workspace_.view()->showMessage(
                 QStringLiteral("Last.fm updated. Refresh loved-track playlists to see the change."),
                 5000);
     };
@@ -54,14 +58,14 @@ void Workspace::startLastFm() {
 // and durations while the tags a scrobble needs are in this process's rows.
 // The accounting itself is core::ListenAccounting either way, so the move
 // when it comes is of the network client, not of the rules.
-void Workspace::sampleLastFm(const EnginePlayback::State& state) {
+void DesktopPresence::sampleLastFm(const EnginePlayback::State& state) {
     if (!lastfm_ || lastfm_clock_.elapsed() - lastfm_sample_time_ < 500) {
         return;
     }
     lastfm_sample_time_ = lastfm_clock_.elapsed();
     // An engine with its own Last.fm session scrobbles what it plays; this
     // window crediting it too would count every listen twice.
-    if (transport_ != nullptr && transport_->scrobblesItself()) {
+    if (workspace_.transport_ != nullptr && workspace_.transport_->scrobblesItself()) {
         setProperty("trackknife-lastfm-sample", QStringLiteral("engine"));
         return;
     }
@@ -69,7 +73,7 @@ void Workspace::sampleLastFm(const EnginePlayback::State& state) {
     // Next, or another list. Looked for only in the first, a track from Up
     // Next was credited with no artist and no title.
     LocalTrackRow track;
-    if (const auto* row = playingRow(state.entry)) {
+    if (const auto* row = workspace_.playingRow(state.entry)) {
         track = *row;
     }
     // Whether the library has it, asked of the engine playing it, off this
@@ -80,8 +84,8 @@ void Workspace::sampleLastFm(const EnginePlayback::State& state) {
     } else if (state.entry != lastfm_library_entry_) {
         lastfm_library_entry_ = state.entry;
         lastfm_in_library_ = false;
-        const auto* link = linkOf(transport_);
-        auto* source = link != nullptr ? catalogueOf(link->key) : nullptr;
+        const auto* link = workspace_.linkOf(workspace_.transport_);
+        auto* source = link != nullptr ? workspace_.catalogueOf(link->key) : nullptr;
         const auto raw_path =
             !track.raw_path.empty() ? track.raw_path : state.path.toLocal8Bit().toStdString();
         if (source != nullptr && !raw_path.empty() && !state.entry.isEmpty()) {
@@ -126,49 +130,51 @@ void Workspace::sampleLastFm(const EnginePlayback::State& state) {
          {"monotonic", lastfm_sample_time_}});
 }
 
-QString Workspace::loopStatus() const {
-    if (!playback_.modes.repeat) {
+QString DesktopPresence::loopStatus() const {
+    if (!workspace_.playback_.modes.repeat) {
         return QStringLiteral("None");
     }
-    return playback_.modes.single == audio::ModeState::on ? QStringLiteral("Track")
-                                                          : QStringLiteral("Playlist");
+    return workspace_.playback_.modes.single == audio::ModeState::on ? QStringLiteral("Track")
+                                                                     : QStringLiteral("Playlist");
 }
 
-void Workspace::setLoopStatus(const QString& status) {
+void DesktopPresence::setLoopStatus(const QString& status) {
     const bool track = status == QStringLiteral("Track");
-    playback_.modes.repeat = track || status == QStringLiteral("Playlist");
+    workspace_.playback_.modes.repeat = track || status == QStringLiteral("Playlist");
     // Single on is what loops the track; set for "Track", taken off for the
     // others -- a one-shot single, stopping after the current, is left as is.
     if (track) {
-        playback_.modes.single = audio::ModeState::on;
-    } else if (playback_.modes.single == audio::ModeState::on) {
-        playback_.modes.single = audio::ModeState::off;
+        workspace_.playback_.modes.single = audio::ModeState::on;
+    } else if (workspace_.playback_.modes.single == audio::ModeState::on) {
+        workspace_.playback_.modes.single = audio::ModeState::off;
     }
-    applyLocalPlaybackModes();
+    workspace_.applyLocalPlaybackModes();
 }
 
-bool Workspace::shuffled() const { return playback_.modes.random || playback_.modes.album_random; }
+bool DesktopPresence::shuffled() const {
+    return workspace_.playback_.modes.random || workspace_.playback_.modes.album_random;
+}
 
-void Workspace::setShuffled(const bool shuffled) {
+void DesktopPresence::setShuffled(const bool shuffled) {
     if (shuffled == this->shuffled()) {
         return;
     }
     // Shuffled from the desktop is track shuffle; album shuffle, chosen
     // here, stays what it is until the desktop turns shuffling off.
-    playback_.modes.random = shuffled;
+    workspace_.playback_.modes.random = shuffled;
     if (!shuffled) {
-        playback_.modes.album_random = false;
+        workspace_.playback_.modes.album_random = false;
     }
-    applyLocalPlaybackModes();
+    workspace_.applyLocalPlaybackModes();
 }
 
-QString Workspace::desktopCoverPath(const LocalTrackRow& track, const EngineKey& engine) {
+QString DesktopPresence::desktopCoverPath(const LocalTrackRow& track, const EngineKey& engine) {
     const auto key = LocalListModel::groupKeyOf(track);
     if (key == desktop_cover_key_ && !desktop_cover_path_.isEmpty() &&
         QFileInfo::exists(desktop_cover_path_)) {
         return desktop_cover_path_;
     }
-    const auto cover = coverFor(track, engine);
+    const auto cover = workspace_.coverFor(track, engine);
     if (cover.isNull()) {
         return {};
     }
@@ -196,7 +202,7 @@ QString Workspace::desktopCoverPath(const LocalTrackRow& track, const EngineKey&
     return path;
 }
 
-MprisPlaybackState Workspace::desktopStateOf(const EnginePlayback::State& engine) {
+MprisPlaybackState DesktopPresence::desktopStateOf(const EnginePlayback::State& engine) {
     // What the desktop sees is what the engine is doing. Reading the local
     // player here would publish an idle player while music plays, so media
     // keys and the notification would describe nothing.
@@ -213,7 +219,7 @@ MprisPlaybackState Workspace::desktopStateOf(const EnginePlayback::State& engine
         // played from, Up Next and every other open list. The list played
         // from alone is unknown after a restart until something plays, and
         // the desktop then saw only a file name.
-        const auto* track = playingRow(engine.entry);
+        const auto* track = workspace_.playingRow(engine.entry);
         desktop_track_unknown_ = track == nullptr;
         if (track != nullptr) {
             if (!track->title.empty()) {
@@ -221,13 +227,15 @@ MprisPlaybackState Workspace::desktopStateOf(const EnginePlayback::State& engine
             }
             state.artist = displayText(track->artist);
             state.album = displayText(track->album);
-            const auto* playing = transport_ != nullptr ? linkOf(transport_) : nullptr;
+            const auto* playing = workspace_.transport_ != nullptr
+                                      ? workspace_.linkOf(workspace_.transport_)
+                                      : nullptr;
             state.art_path =
                 desktopCoverPath(*track, playing != nullptr ? playing->key : EngineKey::local());
             // Asked for just now, or on its way: worth a moment's wait.
             const auto key = LocalListModel::groupKeyOf(*track);
             desktop_cover_waiting_ =
-                state.art_path.isEmpty() && covers_.pending(key) ? key : QString{};
+                state.art_path.isEmpty() && workspace_.covers_.pending(key) ? key : QString{};
         } else {
             desktop_cover_waiting_.clear();
         }
@@ -247,20 +255,20 @@ MprisPlaybackState Workspace::desktopStateOf(const EnginePlayback::State& engine
     return state;
 }
 
-void Workspace::publishDesktopState() {
-    if (mpris_ == nullptr && notifier_ == nullptr) {
+void DesktopPresence::publishDesktopState() {
+    if (mpris_ == nullptr && workspace_.notifier_ == nullptr) {
         return;
     }
     MprisPlaybackState state;
-    if (playingOnEngine()) {
-        state = desktopStateOf(transport_->state());
+    if (workspace_.playingOnEngine()) {
+        state = desktopStateOf(workspace_.transport_->state());
     }
     state.loop_status = loopStatus();
     state.shuffle = shuffled();
     if (mpris_ != nullptr) {
         mpris_->publish(state);
     }
-    if (notifier_ == nullptr) {
+    if (workspace_.notifier_ == nullptr) {
         return;
     }
     // A new track this window cannot name yet -- the engine's queue on its
@@ -268,7 +276,7 @@ void Workspace::publishDesktopState() {
     // a moment, rather than going out as a file name with no cover. Looked at
     // again every little while, and at once when the cover comes.
     constexpr qint64 wait_ms = 1'500;
-    const bool waiting = notifier_->isNewTrack(state) &&
+    const bool waiting = workspace_.notifier_->isNewTrack(state) &&
                          (desktop_track_unknown_ || !desktop_cover_waiting_.isEmpty()) &&
                          notification_cover_given_up_ != state.track_key;
     if (waiting) {
@@ -293,94 +301,13 @@ void Workspace::publishDesktopState() {
         notification_wait_->stop();
     }
     notification_waiting_track_.clear();
-    if (notifier_->publish(state, QGuiApplication::focusWindow() != nullptr)) {
+    if (workspace_.notifier_->publish(state, QGuiApplication::focusWindow() != nullptr)) {
         setProperty("trackknife-notifications-sent",
-                    static_cast<qulonglong>(notifier_->sentCount()));
-        setProperty("trackknife-notification-summary", notifier_->lastSummary());
-        setProperty("trackknife-notification-body", notifier_->lastBody());
-        setProperty("trackknife-notification-image", notifier_->lastImage());
+                    static_cast<qulonglong>(workspace_.notifier_->sentCount()));
+        setProperty("trackknife-notification-summary", workspace_.notifier_->lastSummary());
+        setProperty("trackknife-notification-body", workspace_.notifier_->lastBody());
+        setProperty("trackknife-notification-image", workspace_.notifier_->lastImage());
     }
-}
-
-std::optional<QFuture<Workspace::LyricsAnswer>>
-Workspace::lyricsOfPlaying(const EnginePlayback::State& state) {
-    if (!playingOnEngine() || state.entry.isEmpty()) {
-        return std::nullopt;
-    }
-    const auto* link = linkOf(transport_);
-    auto* source = link != nullptr ? catalogueOf(link->key) : nullptr;
-    if (source == nullptr) {
-        return std::nullopt;
-    }
-    // The row's bytes where a list has it; the state's path is text.
-    const auto* track = playingRow(state.entry);
-    auto raw_path = track != nullptr ? track->raw_path : state.path.toLocal8Bit().toStdString();
-    if (raw_path.empty()) {
-        return std::nullopt;
-    }
-    std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
-    return QtConcurrent::run([catalogue = std::move(catalogue), raw_path = std::move(raw_path)] {
-        return catalogue->lyrics(raw_path);
-    });
-}
-
-std::optional<QFuture<PluginPanelLibrary>> Workspace::pluginLibraryOf(const std::string& raw_path,
-                                                                      const bool artist_albums) {
-    const auto* link = linkOf(transport_);
-    auto* source = link != nullptr ? catalogueOf(link->key) : nullptr;
-    if (!playingOnEngine() || source == nullptr || raw_path.empty()) {
-        return std::nullopt;
-    }
-    std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
-    return QtConcurrent::run([catalogue = std::move(catalogue), raw_path, artist_albums] {
-        // As many as an artist has, and not a whole library's "Various
-        // Artists" read for a panel.
-        constexpr std::size_t most_tracks = 2'000;
-        const auto tagsOf = [](persistence::LibraryTrackSnapshot& snapshot) {
-            PluginTags tags;
-            for (auto& [name, values] : snapshot.facts.fields) {
-                auto& kept = tags[name];
-                for (auto& value : values) {
-                    kept.push_back(std::move(value.first));
-                }
-            }
-            return tags;
-        };
-        PluginPanelLibrary told;
-        auto playing = catalogue->cached_tracks({raw_path});
-        if (!playing || playing->empty()) {
-            return told;
-        }
-        told.tags = tagsOf(playing->front());
-        if (!artist_albums) {
-            return told;
-        }
-        told.artist_tracks.emplace();
-        const auto query = pluginArtistQuery(told.tags);
-        if (query.isEmpty()) {
-            return told;
-        }
-        const auto compiled = query::compile_tkq(query.toStdString());
-        if (!compiled) {
-            return told;
-        }
-        auto paths = catalogue->filter_paths(*compiled);
-        if (!paths) {
-            return told;
-        }
-        if (paths->size() > most_tracks) {
-            paths->resize(most_tracks);
-        }
-        auto tracks = catalogue->cached_tracks(*paths);
-        if (!tracks) {
-            return told;
-        }
-        for (auto& track : *tracks) {
-            told.artist_tracks->push_back(
-                PluginLibraryTrack{.path = track.raw_path, .tags = tagsOf(track)});
-        }
-        return told;
-    });
 }
 
 } // namespace trackknife::bench

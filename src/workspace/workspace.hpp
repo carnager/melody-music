@@ -70,6 +70,7 @@ class LibraryBrowser;
 enum class LocalLibraryAction;
 class TabStore;
 class WorkspaceView;
+class DesktopPresence;
 
 // A stored list's rows, as a tab shows them: what was cached with each is
 // taken for what the file says until it is read again.
@@ -112,24 +113,9 @@ class Workspace final : public QObject {
     std::map<const LibraryBrowser*, std::deque<core::StableId>> pending_searches_;
     std::vector<std::unique_ptr<ListTab>> list_tabs_;
     QHash<QString, QByteArray> restored_track_view_layouts_;
-    DesktopMediaSession* mpris_{nullptr};
-    // The cover file given to the desktop, and which album it is.
-    QString desktop_cover_key_;
-    // A new track's cover still being fetched, by group key, and the track
-    // whose notification waits for it -- briefly: a notification without its
-    // cover, for an album no open list had shown yet (queued from
-    // melody-cli, say), looked broken.
-    QString desktop_cover_waiting_;
-    // The engine plays an entry no list here holds yet: its queue is on its
-    // way (another client -- melody-cli -- queued it).
-    bool desktop_track_unknown_{false};
-    QString notification_waiting_track_;
-    // Waited for long enough: this track's notification goes as it is.
-    QString notification_cover_given_up_;
-    QTimer* notification_wait_{nullptr};
-    QElapsedTimer notification_waited_;
-    QString desktop_cover_path_;
     DesktopNotifier* notifier_{nullptr};
+    // What the desktop and Last.fm are told of what plays.
+    DesktopPresence* desktop_{nullptr};
     ui::ListPersistenceService* persistence_{nullptr};
     std::filesystem::path database_path_;
     // This computer's first.
@@ -225,15 +211,6 @@ class Workspace final : public QObject {
     // buttons and up-next view above are its views.
     LocalPlaybackService playback_;
     bool consuming_row_{false};
-    LastFmService* lastfm_{};
-    QElapsedTimer lastfm_clock_;
-    qint64 lastfm_sample_time_{-1000};
-    QString lastfm_user_;
-    // Whether the playing entry's file is in its engine's library, for
-    // scrobbling only the library's tracks; asked once per entry.
-    bool lastfm_library_only_{false};
-    QString lastfm_library_entry_;
-    bool lastfm_in_library_{false};
     // Shows what `engine`'s tabs continue with as it says, and hands it the
     // window's old rules once it has told its own.
     void followContinuations(EngineLink& engine);
@@ -859,27 +836,6 @@ class Workspace final : public QObject {
     void librarySearchCommitted(LibraryBrowser& browser, const QString& query,
                                 std::vector<LocalTrackRow> rows);
     [[nodiscard]] int insertionForNext(const ListTab& target);
-
-    // Last.fm, signed in as this window's account: listens credited from
-    // what the engine followed reports, unless it scrobbles itself.
-    void startLastFm();
-    void sampleLastFm(const EnginePlayback::State& state);
-    // What plays, as MPRIS and the track-change notification show it.
-    // What the desktop -- media keys, the notification -- is told of what an
-    // engine reports.
-    [[nodiscard]] MprisPlaybackState desktopStateOf(const EnginePlayback::State& engine);
-    void publishDesktopState();
-    // The play order as MPRIS names it: repeat and single together loop the
-    // track ("Track"), repeat alone the list ("Playlist"), else "None"; and
-    // shuffled is random or album random. Set from the desktop, the modes
-    // follow and every engine is told.
-    [[nodiscard]] QString loopStatus() const;
-    void setLoopStatus(const QString& status);
-    [[nodiscard]] bool shuffled() const;
-    void setShuffled(bool shuffled);
-    // The playing album's cover as a file the desktop can read -- written
-    // once per album into the cache, the last one removed -- or empty.
-    [[nodiscard]] QString desktopCoverPath(const LocalTrackRow& track, const EngineKey& engine);
 
     // Files into lists: discovered from paths and folders (CUE sheets
     // expanded), probed for their tags a batch at a time, and -- for a list

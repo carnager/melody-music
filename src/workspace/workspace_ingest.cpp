@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "workspace/desktop_presence.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
@@ -296,9 +297,9 @@ void Workspace::coverLoaded(const QString& key, const QImage& image) {
         view_->artworkLoaded(key);
     }
     // The cover a notification waits for: it goes now, with it.
-    if (key == desktop_cover_waiting_) {
-        desktop_cover_waiting_.clear();
-        publishDesktopState();
+    if (key == desktop_->desktop_cover_waiting_) {
+        desktop_->desktop_cover_waiting_.clear();
+        desktop_->publishDesktopState();
     }
 }
 

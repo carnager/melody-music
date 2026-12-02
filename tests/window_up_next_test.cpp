@@ -3,6 +3,7 @@
 // The window test: Up Next.
 
 #include "window_test.hpp"
+#include "workspace/desktop_presence.hpp"
 
 #include "trackknife/core/engine_state.hpp"
 #include "uicommon/library_tree_view.hpp"
@@ -385,7 +386,7 @@ void BenchMainWindowTest::UpNext::upNextPreservesNormalPlayback() {
     QVERIFY(now_playing != nullptr);
     QTRY_COMPARE(now_playing->text(), QStringLiteral("X"));
     // And it is credited as what it is.
-    QTRY_VERIFY(window.findChild<trackknife::bench::Workspace*>()
+    QTRY_VERIFY(window.findChild<trackknife::bench::DesktopPresence*>()
                     ->property("trackknife-lastfm-sample")
                     .toString()
                     .contains(QStringLiteral("|X|")));

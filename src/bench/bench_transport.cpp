@@ -6,6 +6,7 @@
 #include "bench/desktop_notifier.hpp"
 #include "bench/lyrics_panel.hpp"
 #include "bench/output_icons.hpp"
+#include "workspace/desktop_presence.hpp"
 #include "workspace/workspace.hpp"
 #include <QDockWidget>
 
@@ -85,7 +86,7 @@ BenchMainWindow::BenchMainWindow(QWidget* parent)
     buildPluginPanels();
     buildPluginStatuses();
     buildPluginTriggers();
-    workspace_->startLastFm();
+    workspace_->desktop_->startLastFm();
     buildHelpMenu();
     buildShortcuts();
     initializePersistence();
@@ -968,7 +969,7 @@ void BenchMainWindow::refreshPlaybackCursor(const bool jump) {
 
 void BenchMainWindow::refreshEngineTransport() {
     const auto state = workspace_->transport_->state();
-    workspace_->sampleLastFm(state);
+    workspace_->desktop_->sampleLastFm(state);
     const auto playing = state.status == QStringLiteral("playing");
     const auto stopped = state.status == QStringLiteral("stopped");
 
@@ -1034,7 +1035,7 @@ void BenchMainWindow::refreshEngineTransport() {
                 static_cast<double>(state.replay_gain_preamps.with_gain_db));
     setProperty("trackknife-player-rg-preamp-without",
                 static_cast<double>(state.replay_gain_preamps.without_gain_db));
-    workspace_->publishDesktopState();
+    workspace_->desktop_->publishDesktopState();
     refreshPlaybackCursor();
 }
 
@@ -1058,7 +1059,7 @@ void BenchMainWindow::refreshTransport() {
     setWindowTitle(QStringLiteral("Melody"));
     now_playing_context_->clear();
     setProperty("trackknife-engine-playback", QStringLiteral("unavailable"));
-    workspace_->publishDesktopState();
+    workspace_->desktop_->publishDesktopState();
 }
 
 // The engine's sink and buffer. The devices are the engine
@@ -1106,37 +1107,39 @@ void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) 
 // Desktop commands land on the exact transport actions the visible controls
 // use, so MPRIS or Now Playing can never steer past them.
 void BenchMainWindow::buildMprisService() {
-    workspace_->mpris_ = createDesktopMediaSession(this);
+    workspace_->desktop_->mpris_ = createDesktopMediaSession(this);
     const auto trigger = [](QAction* action) {
         if (action != nullptr && action->isEnabled()) {
             action->trigger();
         }
     };
-    connect(workspace_->mpris_, &DesktopMediaSession::playPauseRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::playPauseRequested, this,
             [this, trigger] { trigger(play_pause_action_); });
-    connect(workspace_->mpris_, &DesktopMediaSession::playRequested, this, [this, trigger] {
-        if (workspace_->mpris_->currentState().status != QStringLiteral("Playing")) {
-            trigger(play_pause_action_);
-        }
-    });
-    connect(workspace_->mpris_, &DesktopMediaSession::pauseRequested, this, [this, trigger] {
-        if (workspace_->mpris_->currentState().status == QStringLiteral("Playing")) {
-            trigger(play_pause_action_);
-        }
-    });
-    connect(workspace_->mpris_, &DesktopMediaSession::stopRequested, this,
+    connect(
+        workspace_->desktop_->mpris_, &DesktopMediaSession::playRequested, this, [this, trigger] {
+            if (workspace_->desktop_->mpris_->currentState().status != QStringLiteral("Playing")) {
+                trigger(play_pause_action_);
+            }
+        });
+    connect(
+        workspace_->desktop_->mpris_, &DesktopMediaSession::pauseRequested, this, [this, trigger] {
+            if (workspace_->desktop_->mpris_->currentState().status == QStringLiteral("Playing")) {
+                trigger(play_pause_action_);
+            }
+        });
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::stopRequested, this,
             [this, trigger] { trigger(stop_action_); });
-    connect(workspace_->mpris_, &DesktopMediaSession::nextRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::nextRequested, this,
             [this, trigger] { trigger(next_action_); });
-    connect(workspace_->mpris_, &DesktopMediaSession::previousRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::previousRequested, this,
             [this, trigger] { trigger(previous_action_); });
-    connect(workspace_->mpris_, &DesktopMediaSession::positionRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::positionRequested, this,
             [this](const qlonglong position_ms) {
                 if (seek_ != nullptr && seek_->isEnabled()) {
                     seekToMs(position_ms);
                 }
             });
-    connect(workspace_->mpris_, &DesktopMediaSession::volumeRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::volumeRequested, this,
             [this](const int volume_percent) {
                 if (volume_ != nullptr && volume_->isEnabled()) {
                     volume_->setValue(volume_percent);
@@ -1144,19 +1147,19 @@ void BenchMainWindow::buildMprisService() {
             });
     // The order set from the desktop: the modes follow, and the controls and
     // MPRIS with them.
-    connect(workspace_->mpris_, &DesktopMediaSession::loopStatusRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::loopStatusRequested, this,
             [this](const QString& status) {
-                workspace_->setLoopStatus(status);
+                workspace_->desktop_->setLoopStatus(status);
                 refreshLocalPlaybackControls();
-                workspace_->publishDesktopState();
+                workspace_->desktop_->publishDesktopState();
             });
-    connect(workspace_->mpris_, &DesktopMediaSession::shuffleRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::shuffleRequested, this,
             [this](const bool shuffle) {
-                workspace_->setShuffled(shuffle);
+                workspace_->desktop_->setShuffled(shuffle);
                 refreshLocalPlaybackControls();
-                workspace_->publishDesktopState();
+                workspace_->desktop_->publishDesktopState();
             });
-    connect(workspace_->mpris_, &DesktopMediaSession::raiseRequested, this, [this] {
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::raiseRequested, this, [this] {
         showNormal();
         raise();
         activateWindow();

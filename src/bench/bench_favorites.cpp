@@ -5,6 +5,7 @@
 
 #include "bench/bench_main_window.hpp"
 #include "bench/lastfm_service.hpp"
+#include "workspace/desktop_presence.hpp"
 #include "workspace/workspace.hpp"
 
 #include <QAction>
@@ -118,10 +119,10 @@ void BenchMainWindow::toggleFavorite() {
                                  : QStringLiteral("Taken out of Favorites"),
                         3'000);
             // Loved on Last.fm too, when asked and signed in.
-            auto* lastfm = workspace_->lastfm_;
+            auto* lastfm = workspace_->desktop_->lastfm_;
             if (lastfm != nullptr && !artist.isEmpty() && !title.isEmpty() &&
                 QSettings{}.value(QStringLiteral("lastfm/love-favorites"), false).toBool() &&
-                !workspace_->lastfm_user_.isEmpty()) {
+                !workspace_->desktop_->lastfm_user_.isEmpty()) {
                 lastfm->execute(favorite ? QStringLiteral("love") : QStringLiteral("unlove"),
                                 {artist, title});
             }
