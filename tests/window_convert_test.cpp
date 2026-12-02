@@ -600,18 +600,18 @@ void BenchMainWindowTest::Convert::theTaggerConvertsBesideBeforeTheRest() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto flac = *convert::find_encoder_preset("flac");
     flac.id = core::StableId::random().to_string();
     flac.display_name = "FLAC 16/44";
     flac.sample_rate_cap = 44'100;
     flac.target_bit_depth = 16;
     bool saved = false;
-    window.persistence_->saveEncoderPreset(
+    window.workspace_->persistence_->saveEncoderPreset(
         persistence::SavedEncoderPreset{.id = *core::StableId::parse(flac.id), .preset = flac},
         [&saved](const QString& error) { saved = error.isEmpty(); });
     QTRY_VERIFY(saved);
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QTRY_COMPARE(tabs->count(), 1);
     auto* view = qobject_cast<QTableView*>(tabs->currentWidget());

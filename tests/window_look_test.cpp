@@ -38,8 +38,8 @@ void BenchMainWindowTest::Look::headerShowsThePlayingAlbumsCover() {
                                       media.filePath(QStringLiteral("art.flac"))));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
-    window.openLocalPaths({QFile::encodeName(media.path()).toStdString()});
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.workspace_->openLocalPaths({QFile::encodeName(media.path()).toStdString()});
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     QTRY_COMPARE(tab->model->rowCount(), 1);
@@ -243,7 +243,7 @@ void BenchMainWindowTest::Look::listTabsMeasureTheSameUnderEveryStyle() {
 void BenchMainWindowTest::Look::aboutShowsTheMascotAndTheRelease() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QCOMPARE(window.windowTitle(), QStringLiteral("Melody"));
     auto* about = window.findChild<QAction*>(QStringLiteral("action-about"));
     QVERIFY(about != nullptr);

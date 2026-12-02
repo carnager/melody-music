@@ -9,6 +9,7 @@
 #include "uicommon/list_persistence_service.hpp"
 #include "uicommon/local_files_mime_data.hpp"
 #include "uicommon/queue_table_view.hpp"
+#include "workspace/workspace.hpp"
 #include <QDockWidget>
 #include <QFrame>
 #include <QHeaderView>
@@ -70,7 +71,7 @@ void BenchMainWindow::buildUpNext() {
     layout->addLayout(heading);
     up_next_view_ = new ui::QueueTableView(content);
     up_next_view_->setObjectName(QStringLiteral("up-next-tracks"));
-    up_next_view_->setModel(up_next_local_model_);
+    up_next_view_->setModel(workspace_->up_next_local_model_);
     // Edit › Remove selected follows Up Next's choice too.
     connect(up_next_view_->selectionModel(), &QItemSelectionModel::selectionChanged, this,
             &BenchMainWindow::refreshSelectionActions);
@@ -80,7 +81,7 @@ void BenchMainWindow::buildUpNext() {
 
     // A stack of tracks, not a table: one column, drawn two lines high with
     // cover, title, artist and length.
-    for (int col = 0; col < up_next_local_model_->columnCount(); ++col)
+    for (int col = 0; col < workspace_->up_next_local_model_->columnCount(); ++col)
         up_next_view_->setColumnHidden(col, col != local_title_column);
     up_next_view_->setItemDelegate(
         new UpNextDelegate(local_artist_column, local_length_column, up_next_view_));
@@ -116,7 +117,7 @@ void BenchMainWindow::buildUpNext() {
         });
     const auto playRequest = [this](const QModelIndex& index) {
         if (index.isValid())
-            workspace_.playUpNextRow(index.row());
+            workspace_->playUpNextRow(index.row());
     };
     up_next_view_->setActivateCallback(playRequest);
     layout->addWidget(up_next_view_, 1);
@@ -147,10 +148,10 @@ void BenchMainWindow::buildUpNext() {
     moveDown->setObjectName(QStringLiteral("up-next-move-down"));
     actions->addSeparator();
     auto* clearAction = button(QStringLiteral("Clear pending tracks"), QStringLiteral("edit-clear"),
-                               [this] { editUpNext(0); });
+                               [this] { workspace_->editUpNext(0); });
     clearAction->setObjectName(QStringLiteral("up-next-clear"));
     auto* undo = button(QStringLiteral("Undo"), QStringLiteral("edit-undo"),
-                        [this] { workspace_.undoUpNext(); });
+                        [this] { workspace_->undoUpNext(); });
     undo->setObjectName(QStringLiteral("up-next-undo"));
     // Its buttons always shown: the way back gives up width first.
     actions->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
@@ -165,7 +166,7 @@ void BenchMainWindow::buildUpNext() {
     resume->setAutoRaise(true);
     footer_layout->addWidget(resume);
     layout->addWidget(footer);
-    connect(resume, &QToolButton::clicked, &workspace_, &Workspace::returnToList);
+    connect(resume, &QToolButton::clicked, workspace_.get(), &Workspace::returnToList);
     // Delete is Edit › Remove selected's, which takes Up Next's tracks while
     // the keyboard is here: a second action on the same key made Qt fire
     // neither.
@@ -278,7 +279,7 @@ bool BenchMainWindow::enqueueLibraryDrop(const ui::LocalFilesMimeData& files, co
     for (const auto& entry : carried) {
         dragged.entries.push_back(entry.value<persistence::LibraryEntry>());
     }
-    return workspace_.dropOnUpNext(std::move(dragged), position);
+    return workspace_->dropOnUpNext(std::move(dragged), position);
 }
 
 void BenchMainWindow::refreshUpNext() {
@@ -286,15 +287,17 @@ void BenchMainWindow::refreshUpNext() {
         return;
     std::vector<std::uint64_t> selectedIds;
     for (const auto& index : up_next_view_->selectionModel()->selectedRows())
-        if (index.row() >= 0 && index.row() < static_cast<int>(up_next_display_ids_.size()))
-            selectedIds.push_back(up_next_display_ids_[static_cast<std::size_t>(index.row())]);
-    const auto heading = workspace_.upNextHeading();
+        if (index.row() >= 0 &&
+            index.row() < static_cast<int>(workspace_->up_next_display_ids_.size()))
+            selectedIds.push_back(
+                workspace_->up_next_display_ids_[static_cast<std::size_t>(index.row())]);
+    const auto heading = workspace_->upNextHeading();
     if (auto* undo = up_next_section_->findChild<QAction*>(QStringLiteral("up-next-undo")))
         undo->setEnabled(heading.can_undo);
     auto* resume = up_next_section_->findChild<QToolButton*>(QStringLiteral("up-next-return"));
-    auto* model = up_next_local_model_;
+    auto* model = workspace_->up_next_local_model_;
     up_next_view_->setEnabled(true);
-    const bool replaced = workspace_.syncUpNextModel();
+    const bool replaced = workspace_->syncUpNextModel();
     up_next_status_->setText(heading.status);
     up_next_status_->setToolTip(heading.status_tooltip);
     if (resume != nullptr) {
@@ -311,8 +314,9 @@ void BenchMainWindow::refreshUpNext() {
     if (replaced) {
         auto* selection = up_next_view_->selectionModel();
         const QSignalBlocker blocker(selection);
-        for (std::size_t i = 0; i < up_next_display_ids_.size(); ++i)
-            if (std::ranges::find(selectedIds, up_next_display_ids_[i]) != selectedIds.end()) {
+        for (std::size_t i = 0; i < workspace_->up_next_display_ids_.size(); ++i)
+            if (std::ranges::find(selectedIds, workspace_->up_next_display_ids_[i]) !=
+                selectedIds.end()) {
                 const auto index = model->index(static_cast<int>(i), ui::track_title_column);
                 selection->select(index, QItemSelectionModel::Select | QItemSelectionModel::Rows);
                 if (!selection->currentIndex().isValid())
@@ -365,20 +369,20 @@ void BenchMainWindow::enqueueUpNext(QTableView* source, bool prepend, int positi
                   [](const auto& a, const auto& b) { return a.row() < b.row(); });
         for (const auto& index : indices)
             rows.push_back(local->rows().at(static_cast<std::size_t>(index.row())));
-        enqueueLocalRequests(std::move(rows), position >= 0 ? position : (prepend ? 0 : -1),
-                             engineOfView(source));
+        workspace_->enqueueLocalRequests(
+            std::move(rows), position >= 0 ? position : (prepend ? 0 : -1), engineOfView(source));
     }
     refreshUpNext();
 }
 
 // operation: remove, move up, move down, or drag to an insertion boundary.
 void BenchMainWindow::editUpNextSelection(int operation, int destination) {
-    const auto count = static_cast<int>(up_next_display_ids_.size());
+    const auto count = static_cast<int>(workspace_->up_next_display_ids_.size());
     std::vector<bool> selected(static_cast<std::size_t>(count), false);
     for (const auto& index : up_next_view_->selectionModel()->selectedRows())
         if (index.row() >= 0 && index.row() < count)
             selected[static_cast<std::size_t>(index.row())] = true;
-    workspace_.editUpNextRows(std::move(selected), operation, destination);
+    workspace_->editUpNextRows(std::move(selected), operation, destination);
 }
 
 } // namespace trackknife::bench

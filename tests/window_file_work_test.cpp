@@ -72,9 +72,9 @@ void BenchMainWindowTest::FileWork::aFileAlreadyWhereRenamingPutsItGetsItsCover(
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.persistence_->saveOutputLayoutProfile(
+    window.workspace_->persistence_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -89,7 +89,7 @@ void BenchMainWindowTest::FileWork::aFileAlreadyWhereRenamingPutsItGetsItsCover(
         },
         [&layout_saved](const QString& error) { layout_saved = error.isEmpty(); });
     QTRY_VERIFY(layout_saved);
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -193,9 +193,9 @@ void BenchMainWindowTest::FileWork::aMovedAlbumGetsItsFolderCoverWhereItMoved() 
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.persistence_->saveOutputLayoutProfile(
+    window.workspace_->persistence_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -210,7 +210,7 @@ void BenchMainWindowTest::FileWork::aMovedAlbumGetsItsFolderCoverWhereItMoved() 
         },
         [&layout_saved](const QString& error) { layout_saved = error.isEmpty(); });
     QTRY_VERIFY(layout_saved);
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -309,9 +309,9 @@ void BenchMainWindowTest::FileWork::aCoverWrittenWithAMoveShowsInItsTab() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.persistence_->saveOutputLayoutProfile(
+    window.workspace_->persistence_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -326,7 +326,7 @@ void BenchMainWindowTest::FileWork::aCoverWrittenWithAMoveShowsInItsTab() {
         },
         [&layout_saved](const QString& error) { layout_saved = error.isEmpty(); });
     QTRY_VERIFY(layout_saved);
-    window.openLocalPaths({QFile::encodeName(source_path).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(source_path).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -337,7 +337,7 @@ void BenchMainWindowTest::FileWork::aCoverWrittenWithAMoveShowsInItsTab() {
     QTRY_VERIFY_WITH_TIMEOUT(list_model->rows().front().probed, 5'000);
     // Looked for, and none: the miss is cached.
     const auto key = list_model->groupKey(0);
-    QTRY_VERIFY_WITH_TIMEOUT(window.workspace_.covers_.cached(key).has_value(), 10'000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.workspace_->covers_.cached(key).has_value(), 10'000);
     QVERIFY(!list_model->hasArtwork(key));
 
     view->selectionModel()->select(list_model->index(0, 0),
@@ -387,9 +387,9 @@ void BenchMainWindowTest::FileWork::metadataRenameMovesTheFileAndItsRow() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.persistence_->saveOutputLayoutProfile(
+    window.workspace_->persistence_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -404,7 +404,7 @@ void BenchMainWindowTest::FileWork::metadataRenameMovesTheFileAndItsRow() {
         },
         [&layout_saved](const QString& error) { layout_saved = error.isEmpty(); });
     QTRY_VERIFY(layout_saved);
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr);
@@ -477,8 +477,8 @@ void BenchMainWindowTest::FileWork::applyReadsAgainAFileChangedElsewhere() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
-    window.openLocalPaths({raw_path});
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -606,7 +606,7 @@ void BenchMainWindowTest::FileWork::fileWorkWithoutAnEngineSaysWhy() {
     QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), path));
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(path).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(path).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -1154,7 +1154,7 @@ void BenchMainWindowTest::FileWork::theLibraryMenuMovesTheLibrary() {
                          QLatin1String(SettingsDialog::library_engine_local));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* sources = window.findChild<QTabBar*>(QStringLiteral("bench-local-source-tabs"));
     QVERIFY(sources != nullptr);
     QVERIFY(sources->isTabVisible(0));
@@ -1507,7 +1507,7 @@ void BenchMainWindowTest::FileWork::actionsLinksOpenTheirOwnSettings() {
     QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), path));
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(path).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(path).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QTRY_COMPARE(tabs->count(), 1);
     auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
@@ -1555,7 +1555,7 @@ void BenchMainWindowTest::FileWork::actionsLinksOpenTheirOwnSettings() {
 void BenchMainWindowTest::FileWork::namingLayoutsAreMelodys() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     const auto kept = [] {
         std::vector<std::string> found;
@@ -1570,7 +1570,7 @@ void BenchMainWindowTest::FileWork::namingLayoutsAreMelodys() {
     };
     const auto id = core::StableId::random();
     bool saved = false;
-    window.buildOutputProfileStore().save_layout(
+    window.workspace_->buildOutputProfileStore().save_layout(
         persistence::SavedOutputLayoutProfile{
             .id = id,
             .profile = operations::OutputLayoutProfile{.schema_version = 1U,
@@ -1590,7 +1590,7 @@ void BenchMainWindowTest::FileWork::namingLayoutsAreMelodys() {
     QVERIFY(!(*client)->call("layouts.list").has_value());
     (*client)->close();
     bool removed = false;
-    window.buildOutputProfileStore().remove_layout(
+    window.workspace_->buildOutputProfileStore().remove_layout(
         id, [&removed](const QString& error) { removed = error.isEmpty(); });
     QTRY_VERIFY(removed);
     QTRY_VERIFY_WITH_TIMEOUT(!std::ranges::contains(kept(), std::string{"Mine"}), 5'000);
@@ -1641,13 +1641,13 @@ void BenchMainWindowTest::FileWork::thisComputersDestinationsAreItsEngines() {
     };
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     QTRY_VERIFY_WITH_TIMEOUT(std::ranges::contains(in_engine(), std::string{"Archive"}), 5'000);
     QTRY_VERIFY_WITH_TIMEOUT(in_presets().empty(), 5'000);
 
     bool saved = false;
-    window.buildOutputProfileStore().save_destination(
+    window.workspace_->buildOutputProfileStore().save_destination(
         persistence::SavedDestinationProfile{
             .id = core::StableId::random(),
             .profile =
@@ -2215,21 +2215,21 @@ void BenchMainWindowTest::FileWork::combinedPublicationStartupRecoversMetadataAn
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         persistence::ListItem item;
         item.source_reference = source_raw;
         item.source_revision = source_read->source_revision;
-        auto* tab =
-            window.addListTab(persistence::ListDocument{.id = tab_id,
-                                                        .kind = persistence::ListKind::scratch,
-                                                        .name = "Combined recovery",
-                                                        .pinned = false,
-                                                        .dirty = false,
-                                                        .items = {item},
-                                                        .engine = {}},
-                              true);
+        auto* tab = window.workspace_->addList(
+            persistence::ListDocument{.id = tab_id,
+                                      .kind = persistence::ListKind::scratch,
+                                      .name = "Combined recovery",
+                                      .pinned = false,
+                                      .dirty = false,
+                                      .items = {item},
+                                      .engine = {}},
+            true);
         QVERIFY(tab != nullptr);
-        window.persistNow(true);
+        window.workspace_->persistNow(true);
         QVERIFY(window.close());
     }
     {
@@ -2284,10 +2284,10 @@ void BenchMainWindowTest::FileWork::combinedPublicationStartupRecoversMetadataAn
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(!window.property("trackknife-metadata-operation-running").toBool(),
                              5'000);
-    auto* tab = window.tabForDocument(QString::fromStdString(tab_id.to_string()));
+    auto* tab = window.workspace_->tabForDocument(QString::fromStdString(tab_id.to_string()));
     QVERIFY(tab != nullptr);
     auto* list_model = tab->model;
     QVERIFY(list_model != nullptr);

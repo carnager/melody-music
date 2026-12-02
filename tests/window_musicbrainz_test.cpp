@@ -283,8 +283,8 @@ void BenchMainWindowTest::MusicBrainz::identifyOpensTheTagEditorWithIdentify() {
     BenchMainWindow window;
     window.setProperty("trackknife-identify-hold-lookup", true);
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
-    window.openLocalPaths(paths);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.workspace_->openLocalPaths(paths);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QTRY_COMPARE(tabs->count(), 1);
     auto* view = qobject_cast<QTableView*>(tabs->currentWidget());

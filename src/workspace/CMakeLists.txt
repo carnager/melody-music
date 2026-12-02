@@ -13,6 +13,7 @@ qt_add_library(
     trackknife_workspace ${MELODY_LIBRARY_TYPE}
     workspace.cpp
     workspace.hpp
+    workspace_types.hpp
     workspace_connections.cpp
     workspace_continuation.cpp
     workspace_desktop.cpp

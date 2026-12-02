@@ -28,7 +28,7 @@ void BenchMainWindowTest::Panels::narrowWindowKeepsListAndUpNextCompact() {
     BenchMainWindow window;
     window.resize(1'600, 1'000);
     window.show();
-    QTRY_VERIFY(window.lists_restored_ && window.up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->up_next_restored_);
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     std::vector<LocalTrackRow> rows;
@@ -41,7 +41,7 @@ void BenchMainWindowTest::Panels::narrowWindowKeepsListAndUpNextCompact() {
         rows.push_back(std::move(row));
     }
     tab->model->appendRows(rows);
-    window.enqueueLocalRequests({rows[3], rows[7]});
+    window.workspace_->enqueueLocalRequests({rows[3], rows[7]});
     // Narrowed while Up Next slides open: the columns are too wide for a
     // moment, then fit again.
     window.findChild<QAction*>(QStringLiteral("action-show-up-next"))->trigger();
@@ -68,7 +68,7 @@ void BenchMainWindowTest::Panels::sourcePanelOpensOnALibrary() {
         // Nothing chosen yet: the library -- the first tab, Playlists last.
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         QCOMPARE(window.local_source_tabs_->currentIndex(), 0);
         QCOMPARE(window.local_source_tabs_->tabText(0), QStringLiteral("Library"));
         QCOMPARE(window.playlists_tab_, window.local_source_tabs_->count() - 1);
@@ -79,7 +79,7 @@ void BenchMainWindowTest::Panels::sourcePanelOpensOnALibrary() {
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         QCOMPARE(window.local_source_tabs_->currentIndex(), window.playlists_tab_);
         emit window.local_source_tabs_->tabBarClicked(0);
     }
@@ -88,7 +88,7 @@ void BenchMainWindowTest::Panels::sourcePanelOpensOnALibrary() {
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         QCOMPARE(window.local_source_tabs_->currentIndex(), 0);
     }
 
@@ -100,7 +100,7 @@ void BenchMainWindowTest::Panels::sourcePanelOpensOnALibrary() {
     testing::holdLibraryOnTheRemote();
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_COMPARE(
         window.local_source_tabs_->tabData(window.local_source_tabs_->currentIndex()).toString(),
         window.remoteEngine()->key.text());

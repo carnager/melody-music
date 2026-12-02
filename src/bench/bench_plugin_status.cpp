@@ -5,6 +5,7 @@
 // plugin's panel, and files into a list.
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
 #include "bench/plugin_panel_view.hpp"
@@ -198,7 +199,7 @@ bool BenchMainWindow::openPluginLink(const QUrl& url, const bool inside) {
         return true;
     }
     const auto count = raw_paths.size();
-    if (!workspace_.openLocalPathsInList(name, std::move(raw_paths))) {
+    if (!workspace_->openLocalPathsInList(name, std::move(raw_paths))) {
         showMessage(QStringLiteral("The lists are still being opened: try again in a moment"),
                     6'000);
         return true;

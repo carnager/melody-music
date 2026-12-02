@@ -5,6 +5,7 @@
 // join the room.
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
 #include "bench/desktop_notifier.hpp"
@@ -32,7 +33,7 @@ bool BenchMainWindow::openLink(const QString& link, const bool inside) {
         (url.path() == QStringLiteral("/vote") || url.path() == QStringLiteral("/remove"))) {
         bool number = false;
         const auto id = QUrlQuery{url}.queryItemValue(QStringLiteral("id")).toULongLong(&number);
-        auto* engine = transport_;
+        auto* engine = workspace_->transport_;
         if (!number || engine == nullptr || !engine->active()) {
             return true;
         }
@@ -65,7 +66,7 @@ bool BenchMainWindow::openLink(const QString& link, const bool inside) {
     if (name.isEmpty()) {
         name = qEnvironmentVariable("USER", QStringLiteral("a friend"));
     }
-    auto* engine = transport_;
+    auto* engine = workspace_->transport_;
     if (engine == nullptr) {
         showMessage(QStringLiteral("No engine to listen with"), 10'000);
         return true;
@@ -82,18 +83,18 @@ bool BenchMainWindow::openLink(const QString& link, const bool inside) {
         return true;
     }
     showMessage(QStringLiteral("Joining the listening room…"), 0);
-    engine->request(QStringLiteral("together.join"),
-                    protocol::Json{{"invite", invite.toStdString()}, {"name", name.toStdString()}},
-                    [this](const core::Result<protocol::Json>& joined) {
-                        const auto said =
-                            joined ? QStringLiteral("Listening along with your friends")
-                                   : QStringLiteral("Could not join the listening room: %1")
-                                         .arg(QString::fromStdString(joined.error().message));
-                        showMessage(said, 10'000);
-                        if (notifier_ != nullptr) {
-                            notifier_->announce(QStringLiteral("Listen together"), said);
-                        }
-                    });
+    engine->request(
+        QStringLiteral("together.join"),
+        protocol::Json{{"invite", invite.toStdString()}, {"name", name.toStdString()}},
+        [this](const core::Result<protocol::Json>& joined) {
+            const auto said = joined ? QStringLiteral("Listening along with your friends")
+                                     : QStringLiteral("Could not join the listening room: %1")
+                                           .arg(QString::fromStdString(joined.error().message));
+            showMessage(said, 10'000);
+            if (workspace_->notifier_ != nullptr) {
+                workspace_->notifier_->announce(QStringLiteral("Listen together"), said);
+            }
+        });
     return true;
 }
 

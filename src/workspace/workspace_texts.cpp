@@ -34,7 +34,7 @@ bool Workspace::holdsLibrary(const EngineKey& engine) const {
     return false;
 }
 
-const Workspace::EngineLink* Workspace::libraryElsewhere() const {
+const EngineLink* Workspace::libraryElsewhere() const {
     for (const auto& link : engines_) {
         if (!link->key.isLocal() && holdsLibrary(link->key)) {
             return link.get();

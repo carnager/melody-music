@@ -50,7 +50,7 @@ class BenchMainWindowTest::Settings final : public window_test::Fixture {
 void BenchMainWindowTest::Settings::outputsAreNamedAndShownOnTheEngine() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dialog = window.showSettingsDialog(SettingsDialog::Page::engine);
     QVERIFY(dialog != nullptr);
     auto* box = dialog->findChild<QGroupBox*>(QStringLiteral("bench-settings-outputs"));
@@ -133,7 +133,7 @@ void BenchMainWindowTest::Settings::outputsAreNamedAndShownOnTheEngine() {
 void BenchMainWindowTest::Settings::settingsGroupWhatTheyAreAbout() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dialog = window.showSettingsDialog(SettingsDialog::Page::replaygain);
     QVERIFY(dialog != nullptr);
     auto* pages = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-pages"));
@@ -262,7 +262,7 @@ void BenchMainWindowTest::Settings::sharingSettingsAreHandedToTheEngineOnce() {
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         QTRY_VERIFY_WITH_TIMEOUT(
             settings.value(QLatin1String(SettingsDialog::engine_settings_in_config_key), false)
                 .toBool(),
@@ -279,7 +279,7 @@ void BenchMainWindowTest::Settings::sharingSettingsAreHandedToTheEngineOnce() {
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
         QTest::qWait(1'000);
         const auto holders = lockHolders(engine->state / "engine.lock");
@@ -361,7 +361,7 @@ void BenchMainWindowTest::Settings::thePlaylistsTabOpensAPlaylistFile() {
     }
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     QVERIFY(window.localCatalogue()->open()->add_root(QFile::encodeName(music).toStdString()));
 
@@ -383,9 +383,9 @@ void BenchMainWindowTest::Settings::thePlaylistsTabOpensAPlaylistFile() {
                                  return items.isEmpty() ? nullptr : items.front();
                              }()) != nullptr,
                              15'000);
-    const auto before = window.list_tabs_.size();
+    const auto before = window.workspace_->list_tabs_.size();
     playlists->setCurrentItem(found);
-    QTRY_COMPARE(window.list_tabs_.size(), before + 1);
+    QTRY_COMPARE(window.workspace_->list_tabs_.size(), before + 1);
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     QTRY_COMPARE(tab->model->rowCount(), 1);
@@ -421,12 +421,12 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
     QVERIFY(silent.listen(QHostAddress::LocalHost));
     QTemporaryDir state;
     QVERIFY(state.isValid());
-    delete window.lastfm_;
-    window.lastfm_ =
+    delete window.workspace_->lastfm_;
+    window.workspace_->lastfm_ =
         new LastFmService(state.filePath(QStringLiteral("lastfm.json")), &window,
                           QUrl(QStringLiteral("http://127.0.0.1:%1/").arg(silent.serverPort())));
     const auto reply = [&window](const QString& op, const QByteArray& json) {
-        emit window.lastfm_->completed(op, QJsonDocument::fromJson(json).object(), {});
+        emit window.workspace_->lastfm_->completed(op, QJsonDocument::fromJson(json).object(), {});
     };
     auto* dialog = window.showSettingsDialog(SettingsDialog::Page::lastfm);
     auto* status = dialog->findChild<QLabel*>(QStringLiteral("lastfm-status"));
@@ -529,7 +529,7 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     }
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
     QVERIFY(!window.localPlayback()->scrobblesItself());
 
@@ -558,8 +558,8 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     playing.status = QStringLiteral("playing");
     playing.position_ms = 1'000;
     playing.duration_ms = 200'000;
-    window.lastfm_sample_time_ = -1'000'000;
-    window.sampleLastFmFromEngine(playing);
+    window.workspace_->lastfm_sample_time_ = -1'000'000;
+    window.workspace_->sampleLastFm(playing);
     QCOMPARE(window.findChild<trackknife::bench::Workspace*>()
                  ->property("trackknife-lastfm-sample")
                  .toString(),
@@ -573,7 +573,7 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
 void BenchMainWindowTest::Settings::ratingsInTagsIsAnEngineOption() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     auto client = protocol::Client::connect(protocol::Endpoint{
         .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
@@ -824,7 +824,7 @@ void BenchMainWindowTest::Settings::aRestoreTakesBackOnlyWhatIsTicked() {
         window.show();
         auto* open_tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QTRY_COMPARE(open_tabs->count(), 1);
-        window.workspace_.backupWorkspace(backup);
+        window.workspace_->backupWorkspace(backup);
         QTRY_VERIFY(QFile::exists(backup + QStringLiteral(".settings.ini")));
         QVERIFY(QFile::exists(backup));
         QVERIFY(QDir{backup + QStringLiteral(".tabs")}.exists());

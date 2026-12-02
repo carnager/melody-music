@@ -2,6 +2,7 @@
 
 #include "bench/bench_main_window.hpp"
 #include "bench/remote_mount.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/convert_dialog.hpp"
@@ -71,7 +72,7 @@ void BenchMainWindow::showConvertForView(QTableView* view) {
     if (rows.empty()) {
         return;
     }
-    auto opening = workspace_.convertItems(*model, engineOfView(view), std::move(rows));
+    auto opening = workspace_->convertItems(*model, engineOfView(view), std::move(rows));
     if (opening.unreachable > 0U) {
         statusBar()->showMessage(
             QStringLiteral("%1 of %2 tracks are not reachable on this computer and were left "
@@ -87,21 +88,21 @@ void BenchMainWindow::showConvertForView(QTableView* view) {
 }
 
 void BenchMainWindow::openConvertItems(std::vector<ConvertDialogItem> items) {
-    auto* dialog = new ConvertDialog(std::move(items), workspace_.convertProfiles(),
-                                     workspace_.convertPresets(), this);
+    auto* dialog = new ConvertDialog(std::move(items), workspace_->convertProfiles(),
+                                     workspace_->convertPresets(), this);
     connect(dialog, &ConvertDialog::filesConverted, this,
-            [this] { workspace_.refreshLocalLibrary(); });
+            [this] { workspace_->refreshLocalLibrary(); });
     dialog->show();
 }
 
 // Observable for tests: what engines could not settle. Shown when some of
 // it is new.
 void BenchMainWindow::engineInterruptionsChanged(const bool reported_now) {
-    const auto moves =
-        std::ranges::count_if(engine_interruptions_, [](const auto& known) { return known.move; });
+    const auto moves = std::ranges::count_if(workspace_->engine_interruptions_,
+                                             [](const auto& known) { return known.move; });
     setProperty("trackknife-file-reconciliation-count", static_cast<qulonglong>(moves));
     setProperty("trackknife-metadata-reconciliation-count",
-                static_cast<qulonglong>(engine_interruptions_.size()) -
+                static_cast<qulonglong>(workspace_->engine_interruptions_.size()) -
                     static_cast<qulonglong>(moves));
     if (reported_now) {
         presentInterruptedOperations();
@@ -109,7 +110,7 @@ void BenchMainWindow::engineInterruptionsChanged(const bool reported_now) {
 }
 
 std::shared_ptr<engine::RemoteFileWork> BenchMainWindow::fileWorkOf(QTableView* view) const {
-    return workspace_.fileWorkOf(engineOfView(view));
+    return workspace_->fileWorkOf(engineOfView(view));
 }
 
 void BenchMainWindow::showReplayGainDialog() {
@@ -140,8 +141,8 @@ void BenchMainWindow::showReplayGainForView(QTableView* view) {
     }
     const auto count = selected_rows.size();
     auto* dialog =
-        new ReplayGainDialog(count, workspace_.replayGainItems(model, std::move(selected_rows)),
-                             std::move(work), metadataApplyObserver(), this);
+        new ReplayGainDialog(count, workspace_->replayGainItems(model, std::move(selected_rows)),
+                             std::move(work), workspace_->metadataApplyObserver(), this);
     // Observable for tests and diagnostics: which did the work.
     dialog->setProperty("trackknife-file-work", QStringLiteral("engine"));
     dialog->show();
@@ -153,7 +154,7 @@ std::shared_ptr<engine::RemoteFileWork> BenchMainWindow::requireFileWork(QTableV
     if (!work) {
         statusBar()->showMessage(
             tr("%1 is done by the engine on %2, which is not available right now")
-                .arg(what, engineName(engineOfView(view))),
+                .arg(what, workspace_->engineName(engineOfView(view))),
             10'000);
     }
     return work;
@@ -243,7 +244,8 @@ void BenchMainWindow::showMetadataForView(QTableView* view) {
     }
     const auto selected_row_count = selected_rows.size();
     openMetadataProperties(selected_row_count,
-                           selectionSourceReader(model, std::move(selected_rows)), std::move(work));
+                           workspace_->selectionSourceReader(model, std::move(selected_rows)),
+                           std::move(work));
 }
 
 void BenchMainWindow::showIdentify() {
@@ -272,7 +274,7 @@ void BenchMainWindow::showIdentify() {
     }
     const auto count = rows.size();
     if (auto* properties = openMetadataProperties(
-            count, selectionSourceReader(model, std::move(rows)), std::move(work))) {
+            count, workspace_->selectionSourceReader(model, std::move(rows)), std::move(work))) {
         properties->setProperty("trackknife-identify-hold-lookup",
                                 property("trackknife-identify-hold-lookup"));
         properties->identifyOnceRead();
@@ -283,7 +285,7 @@ MetadataPropertiesDialog*
 BenchMainWindow::openMetadataProperties(const std::size_t selected_row_count,
                                         MetadataPropertiesSourceReader reader,
                                         std::shared_ptr<engine::RemoteFileWork> work) {
-    auto opening = workspace_.taggerServices(std::move(work));
+    auto opening = workspace_->taggerServices(std::move(work));
     const auto work_engine = opening.engine;
     auto* properties =
         new MetadataPropertiesDialog(selected_row_count, std::move(reader),
@@ -326,8 +328,8 @@ BenchMainWindow::openMetadataProperties(const std::size_t selected_row_count,
     properties->setAttribute(Qt::WA_DeleteOnClose);
     connect(properties, &QObject::destroyed, this, [this] {
         QTimer::singleShot(0, this, [this] {
-            if (list_tabs_.empty()) {
-                addListTab(
+            if (workspace_->list_tabs_.empty()) {
+                workspace_->addList(
                     persistence::ListDocument{
                         .id = core::StableId::random(),
                         .kind = persistence::ListKind::scratch,
@@ -354,7 +356,7 @@ BenchMainWindow::openMetadataProperties(const std::size_t selected_row_count,
 // journal ids are remembered so a known incident does not reopen the window on
 // every start.
 void BenchMainWindow::presentInterruptedOperations() {
-    if (engine_interruptions_.empty()) {
+    if (workspace_->engine_interruptions_.empty()) {
         return;
     }
     constexpr auto acknowledged_key = "workspace/acknowledged-interrupted-operations-v2";
@@ -381,7 +383,7 @@ void BenchMainWindow::presentInterruptedOperations() {
             .detail = std::move(detail),
         });
     };
-    for (const auto& interruption : engine_interruptions_) {
+    for (const auto& interruption : workspace_->engine_interruptions_) {
         collect(interruption.id, interruption.raw_path, interruption.detail);
     }
     // Keep acknowledgements even when a transient database/open error omits an

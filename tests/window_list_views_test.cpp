@@ -41,7 +41,7 @@ class BenchMainWindowTest::ListViews final : public window_test::Fixture {
 void BenchMainWindowTest::ListViews::localListeningColumnsLoadRefreshAndRespectAuthority() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* tab = window.currentListTab();
     QVERIFY(tab);
     QTemporaryDir music;
@@ -112,7 +112,7 @@ void BenchMainWindowTest::ListViews::localListeningColumnsLoadRefreshAndRespectA
 void BenchMainWindowTest::ListViews::theTrackLayoutMenuListsEveryListView() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* menu = window.findChild<QMenu*>(QStringLiteral("menu-track-list-layout"));
     QVERIFY(menu != nullptr);
     const auto listed = [&window] {
@@ -151,20 +151,21 @@ void BenchMainWindowTest::ListViews::theTrackLayoutMenuListsEveryListView() {
 void BenchMainWindowTest::ListViews::newListsStartInTheViewChosenForThem() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* use = window.findChild<QAction*>(QStringLiteral("action-new-lists-view"));
     QVERIFY(use != nullptr && use->isCheckable());
     const auto plain = ui::trackViewPresentationId(ui::TrackViewPresentation::plain_columns);
     QVERIFY(plain != default_list_view_id);
     const auto add = [&window] {
-        return window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                           .kind = persistence::ListKind::scratch,
-                                                           .name = "New",
-                                                           .pinned = false,
-                                                           .dirty = false,
-                                                           .items = {},
-                                                           .engine = {}},
-                                 true);
+        return window.workspace_->addList(
+            persistence::ListDocument{.id = core::StableId::random(),
+                                      .kind = persistence::ListKind::scratch,
+                                      .name = "New",
+                                      .pinned = false,
+                                      .dirty = false,
+                                      .items = {},
+                                      .engine = {}},
+            true);
     };
     QCOMPARE(add()->view_layout.view, default_list_view_id);
     QVERIFY(use->isChecked());
@@ -239,7 +240,7 @@ void BenchMainWindowTest::ListViews::trackViewLayoutMatchesGroupedQueueAndPersis
         QVERIFY(!view->wordWrap());
         QCOMPARE(view->textElideMode(), Qt::ElideRight);
         QTRY_COMPARE(view->horizontalHeader()->length(), view->viewport()->width());
-        window.openLocalPaths({first_raw, second_raw});
+        window.workspace_->openLocalPaths({first_raw, second_raw});
         QTRY_COMPARE(view->model()->rowCount(), 2);
         QCOMPARE(view->verticalHeader()->sectionResizeMode(0), QHeaderView::Fixed);
         QTRY_VERIFY(view->rowHeight(0) > view->rowHeight(1));
@@ -581,7 +582,7 @@ void BenchMainWindowTest::ListViews::listViewsReadListeningHistory() {
     QTRY_COMPARE(model->index(0, column).data().toString(), QStringLiteral("7 plays"));
 
     // A listen recorded: asked again, and the engine's answer shown.
-    window.workspace_.adoptListen(EngineKey::local(), played.raw_path);
+    window.workspace_->adoptListen(EngineKey::local(), played.raw_path);
     QTRY_COMPARE(model->index(0, column).data().toString(), QStringLiteral("none"));
     QVERIFY(window.close());
 }

@@ -212,7 +212,7 @@ void BenchMainWindowTest::Search::quickTrackFindsATrackByItsTitle() {
                                       music + QStringLiteral("/art.flac")));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     {
         auto catalogue = window.localCatalogue()->open();
         QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
@@ -252,7 +252,7 @@ void BenchMainWindowTest::Search::quickAlbumShiftEnterReplacesAndPlays() {
     write_wave(music + QStringLiteral("/long.wav"), wave_sample_rate * 60U);
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_ && window.playingOnEngine());
+    QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->playingOnEngine());
     {
         auto catalogue = window.localCatalogue()->open();
         QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
@@ -289,7 +289,7 @@ void BenchMainWindowTest::Search::quickAlbumFindsByWordsAndPutsItAway() {
                                       music + QStringLiteral("/art.flac")));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_ && window.up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->up_next_restored_);
     persistence::LibraryEntry album;
     {
         auto catalogue = window.localCatalogue()->open();
@@ -336,13 +336,13 @@ void BenchMainWindowTest::Search::quickAlbumFindsByWordsAndPutsItAway() {
     QTRY_VERIFY(chosen.isNull() || !chosen->isVisible());
 
     // Ctrl+Shift+Enter: onto the end of Up Next instead.
-    const auto waiting = window.playback_.requests.pending().size();
+    const auto waiting = window.workspace_->playback_.requests.pending().size();
     popup = open();
     QVERIFY(popup != nullptr);
     QTest::keyClicks(popup->input(), words);
     QTRY_COMPARE(popup->results()->count(), 1);
     QTest::keyClick(popup->input(), Qt::Key_Return, Qt::ControlModifier | Qt::ShiftModifier);
-    QTRY_COMPARE(window.playback_.requests.pending().size(), waiting + 1U);
+    QTRY_COMPARE(window.workspace_->playback_.requests.pending().size(), waiting + 1U);
     QCOMPARE(tab->model->rowCount(), 1);
 
     // Another year finds nothing, and says so.
@@ -364,7 +364,7 @@ void BenchMainWindowTest::Search::everyCommandTakesAKeyAndCtrlLSearchesTheLibrar
     BenchMainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowActive(&window));
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
 
     // From Playlists, which has no search, to the library's.
     window.local_source_tabs_->setCurrentIndex(window.playlists_tab_);
@@ -396,7 +396,7 @@ void BenchMainWindowTest::Search::everyCommandTakesAKeyAndCtrlLSearchesTheLibrar
 void BenchMainWindowTest::Search::aKeptSearchOpensAtOnce() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* browser = window.findChild<LibraryBrowser*>();
     QVERIFY(browser != nullptr);
     const auto tabs_before = window.tabs_->count();
@@ -405,7 +405,7 @@ void BenchMainWindowTest::Search::aKeptSearchOpensAtOnce() {
     QCOMPARE(window.tabs_->count(), tabs_before + 1);
     auto* view = qobject_cast<QTableView*>(window.tabs_->currentWidget());
     QVERIFY(view != nullptr);
-    auto* tab = window.tabForDocument(view->property("bench-document-id").toString());
+    auto* tab = window.workspace_->tabForDocument(view->property("bench-document-id").toString());
     QVERIFY(tab != nullptr && tab->model->rowCount() == 0);
     QCOMPARE(window.tabs_->tabText(window.tabs_->currentIndex()), QStringLiteral("Search: ALL"));
     QVERIFY(static_cast<ui::QueueTableView*>(view)->emptyTitle().contains(QStringLiteral("ALL")));
@@ -417,12 +417,13 @@ void BenchMainWindowTest::Search::aKeptSearchOpensAtOnce() {
     QCOMPARE(window.tabs_->count(), tabs_before + 1);
     QCOMPARE(tab->model->rowCount(), 1);
     QCOMPARE(static_cast<ui::QueueTableView*>(view)->emptyTitle(),
-             window.emptyListTitle(EngineKey::of(tab->document)));
+             window.workspace_->emptyListTitle(EngineKey::of(tab->document)));
 
     emit browser->searchStarted(QStringLiteral("nothing like it"));
-    auto* empty = window.tabForDocument(qobject_cast<QTableView*>(window.tabs_->currentWidget())
-                                            ->property("bench-document-id")
-                                            .toString());
+    auto* empty =
+        window.workspace_->tabForDocument(qobject_cast<QTableView*>(window.tabs_->currentWidget())
+                                              ->property("bench-document-id")
+                                              .toString());
     QVERIFY(empty != nullptr && empty != tab);
     emit browser->searchFailed(QStringLiteral("nothing like it"),
                                QStringLiteral("Nothing matches"));
@@ -446,7 +447,7 @@ void BenchMainWindowTest::Search::quickAlbumSearchesTheLibraryChosen() {
     testing::holdLibraryOnTheRemote();
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
     std::string album;
     {
@@ -460,7 +461,7 @@ void BenchMainWindowTest::Search::quickAlbumSearchesTheLibraryChosen() {
         QVERIFY(page && page->entries.size() == 1U);
         album = page->entries.front().album;
     }
-    for (auto& candidate : window.list_tabs_) {
+    for (auto& candidate : window.workspace_->list_tabs_) {
         if (EngineKey::of(candidate->document).isLocal()) {
             window.tabs_->setCurrentWidget(candidate->view);
             break;
@@ -618,7 +619,7 @@ void BenchMainWindowTest::Search::searchDialogFiltersTabAndOpensResults() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(
+    window.workspace_->openLocalPaths(
         {QFile::encodeName(flac_path).toStdString(), QFile::encodeName(opus_path).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
@@ -697,7 +698,7 @@ void BenchMainWindowTest::Search::searchResultTabLoadsCovers() {
     window.show();
     // A local tab from a different folder keeps the window in local context
     // without priming the shared artwork cache for the indexed album.
-    window.openLocalPaths({QFile::encodeName(opus_path).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(opus_path).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);

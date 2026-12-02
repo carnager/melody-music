@@ -287,11 +287,11 @@ void BenchMainWindowTest::ListEditing::crossTabMoveUndoIsOneTransaction() {
                                 target_view->property("bench-document-id").toString(), true, -1));
     QCOMPARE(source->rowCount(), 1);
     QCOMPARE(target->rowCount(), 3);
-    QVERIFY(window.canReplayCrossTabMove(true));
+    QVERIFY(window.workspace_->canReplayCrossTabMove(true));
     window.replayListEdit(true);
     QCOMPARE(source->rows(), (std::vector<LocalTrackRow>{first, second}));
     QCOMPARE(target->rows(), (std::vector<LocalTrackRow>{first, second}));
-    QVERIFY(window.canReplayCrossTabMove(false));
+    QVERIFY(window.workspace_->canReplayCrossTabMove(false));
     window.replayListEdit(false);
     QCOMPARE(source->rows(), (std::vector<LocalTrackRow>{second}));
     QCOMPARE(target->rows(), (std::vector<LocalTrackRow>{first, second, first}));
@@ -331,13 +331,13 @@ void BenchMainWindowTest::ListEditing::localListUndoActionsRespectAuthorityAndTe
     // Undo follows the list on screen: another list has its own (empty)
     // history, and undoing there never reaches back into this one.
     auto* other =
-        window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                    .kind = persistence::ListKind::scratch,
-                                                    .name = "Other",
-                                                    .pinned = false,
-                                                    .dirty = false,
-                                                    .items = {}},
-                          true);
+        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                             .kind = persistence::ListKind::scratch,
+                                                             .name = "Other",
+                                                             .pinned = false,
+                                                             .dirty = false,
+                                                             .items = {}},
+                                   true);
     QVERIFY(other != nullptr);
     QCOMPARE(tabs->currentWidget(), other->view);
     QVERIFY(!undo->isEnabled());
@@ -402,13 +402,13 @@ void BenchMainWindowTest::ListEditing::localListOrderingActionsRespectAuthorityA
     QCOMPARE(model->rowCount(), 3);
     // Ordering actions follow the list on screen, and an empty one offers none.
     auto* other =
-        window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                    .kind = persistence::ListKind::scratch,
-                                                    .name = "Other",
-                                                    .pinned = false,
-                                                    .dirty = false,
-                                                    .items = {}},
-                          true);
+        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                             .kind = persistence::ListKind::scratch,
+                                                             .name = "Other",
+                                                             .pinned = false,
+                                                             .dirty = false,
+                                                             .items = {}},
+                                   true);
     QVERIFY(other != nullptr);
     QCOMPARE(tabs->currentWidget(), other->view);
     QVERIFY(!sort_menu->isEnabled());

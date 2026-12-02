@@ -45,7 +45,7 @@ class BenchMainWindowTest::Tagger final : public window_test::Fixture {
 void BenchMainWindowTest::Tagger::settingsChooseWhereUndoCopiesAreKept() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     auto* dialog = window.showSettingsDialog(SettingsDialog::Page::undo);
     QVERIFY(dialog != nullptr);
@@ -197,7 +197,7 @@ void BenchMainWindowTest::Tagger::propertiesFileListLivesInTheTaggerWindow() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(
+    window.workspace_->openLocalPaths(
         {std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())}});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
@@ -302,7 +302,7 @@ void BenchMainWindowTest::Tagger::metadataReadyPlanAppliesAndRefreshesHistory() 
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr);
@@ -379,7 +379,7 @@ void BenchMainWindowTest::Tagger::aTaggerUndoesItsWriteUntilClosed() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -1198,7 +1198,7 @@ void BenchMainWindowTest::Tagger::richMetadataValuesAndIdentitiesSurviveListRest
     {
         BenchMainWindow window;
         window.show();
-        window.openLocalPaths({raw_path});
+        window.workspace_->openLocalPaths({raw_path});
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);

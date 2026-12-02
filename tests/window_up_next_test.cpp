@@ -34,7 +34,7 @@ void BenchMainWindowTest::UpNext::libraryDragsIntoUpNextWithCovers() {
                                       music + QStringLiteral("/art.flac")));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_ && window.up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->up_next_restored_);
     {
         auto catalogue = window.localCatalogue()->open();
         QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
@@ -63,8 +63,8 @@ void BenchMainWindowTest::UpNext::libraryDragsIntoUpNextWithCovers() {
     QDropEvent drop{QPointF{10, 10}, Qt::CopyAction, mime.get(), Qt::LeftButton, Qt::NoModifier};
     QApplication::sendEvent(viewport, &drop);
     QVERIFY(drop.isAccepted());
-    QTRY_COMPARE(window.playback_.requests.pending().size(), std::size_t{1});
-    const auto queued = window.playback_.requests.pending().front().source;
+    QTRY_COMPARE(window.workspace_->playback_.requests.pending().size(), std::size_t{1});
+    const auto queued = window.workspace_->playback_.requests.pending().front().source;
     QCOMPARE(queued.title, std::string{"Fixture Tone"});
 
     // And onto the header's Up Next button: queued at the end.
@@ -77,18 +77,18 @@ void BenchMainWindowTest::UpNext::libraryDragsIntoUpNextWithCovers() {
         QDropEvent onto{QPointF{5, 5}, Qt::CopyAction, mime.get(), Qt::LeftButton, Qt::NoModifier};
         QApplication::sendEvent(button, &onto);
         QVERIFY(onto.isAccepted());
-        QTRY_COMPARE(window.playback_.requests.pending().size(), std::size_t{2});
+        QTRY_COMPARE(window.workspace_->playback_.requests.pending().size(), std::size_t{2});
     }
 
     // No tab holds its album, yet Up Next and the header find its cover.
     const auto key = LocalListModel::groupKeyOf(queued);
-    for (const auto& tab : window.list_tabs_) {
+    for (const auto& tab : window.workspace_->list_tabs_) {
         tab->model->setArtwork(key, {});
     }
-    window.covers_.forget(key);
-    window.up_next_local_model_->setArtwork(key, {});
+    window.workspace_->covers_.forget(key);
+    window.workspace_->up_next_local_model_->setArtwork(key, {});
     window.refreshUpNext();
-    QTRY_VERIFY(window.up_next_local_model_->hasArtwork(key));
+    QTRY_VERIFY(window.workspace_->up_next_local_model_->hasArtwork(key));
     window.refreshHeaderCover(QString::fromStdString(queued.entry_id.to_string()));
     QTRY_COMPARE(window.header_cover_key_, key);
 }
@@ -96,13 +96,13 @@ void BenchMainWindowTest::UpNext::libraryDragsIntoUpNextWithCovers() {
 void BenchMainWindowTest::UpNext::upNextMultiSelectionEdits() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.up_next_restored_ && !window.list_tabs_.empty());
-    window.tabs_->setCurrentWidget(window.list_tabs_.front()->view);
+    QTRY_VERIFY(window.workspace_->up_next_restored_ && !window.workspace_->list_tabs_.empty());
+    window.tabs_->setCurrentWidget(window.workspace_->list_tabs_.front()->view);
     LocalTrackRow row;
     row.raw_path = "/tmp/request.flac";
     row.title = "Duplicate request";
-    window.enqueueLocalRequests({row, row, row, row, row});
-    const auto original = window.up_next_display_ids_;
+    window.workspace_->enqueueLocalRequests({row, row, row, row, row});
+    const auto original = window.workspace_->up_next_display_ids_;
     QCOMPARE(original.size(), std::size_t{5});
     // The header's pill counts what waits.
     auto* count = window.findChild<QLabel*>(QStringLiteral("bench-up-next-count"));
@@ -126,24 +126,24 @@ void BenchMainWindowTest::UpNext::upNextMultiSelectionEdits() {
     };
     select({1, 3});
     window.editUpNextSelection(4, 5);
-    QCOMPARE(window.up_next_display_ids_,
+    QCOMPARE(window.workspace_->up_next_display_ids_,
              (std::vector<std::uint64_t>{original[0], original[2], original[4], original[1],
                                          original[3]}));
     QCOMPARE(view->selectionModel()->selectedRows().size(), 2);
     window.editUpNextSelection(2);
-    QCOMPARE(window.up_next_display_ids_,
+    QCOMPARE(window.workspace_->up_next_display_ids_,
              (std::vector<std::uint64_t>{original[0], original[2], original[1], original[3],
                                          original[4]}));
-    const auto moved = window.up_next_display_ids_;
+    const auto moved = window.workspace_->up_next_display_ids_;
     window.editUpNextSelection(1);
-    QCOMPARE(window.playback_.requests.pending().size(), std::size_t{3});
-    QVERIFY(window.playback_.requests.undo());
+    QCOMPARE(window.workspace_->playback_.requests.pending().size(), std::size_t{3});
+    QVERIFY(window.workspace_->playback_.requests.undo());
     window.refreshUpNext();
-    QCOMPARE(window.up_next_display_ids_, moved);
-    const auto revision = window.playback_.requests.revision();
-    QVERIFY(!window.playback_.requests.retain({original[0], original[0]}));
-    QCOMPARE(window.playback_.requests.revision(), revision);
-    QCOMPARE(window.up_next_display_ids_, moved);
+    QCOMPARE(window.workspace_->up_next_display_ids_, moved);
+    const auto revision = window.workspace_->playback_.requests.revision();
+    QVERIFY(!window.workspace_->playback_.requests.retain({original[0], original[0]}));
+    QCOMPARE(window.workspace_->playback_.requests.revision(), revision);
+    QCOMPARE(window.workspace_->up_next_display_ids_, moved);
 }
 
 // Up Next under the lists, its height kept; the side panels slide
@@ -157,7 +157,7 @@ void BenchMainWindowTest::UpNext::upNextPanelAnimationAndSettings() {
     BenchMainWindow window;
     window.resize(1320, 760);
     window.show();
-    QTRY_VERIFY(window.up_next_restored_);
+    QTRY_VERIFY(window.workspace_->up_next_restored_);
 
     // Up Next: a section under the lists, not a side panel.
     auto* section = window.up_next_section_;
@@ -319,13 +319,13 @@ void BenchMainWindowTest::UpNext::upNextEditingAndPersistence() {
     QVERIFY(!queue.active());
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.up_next_restored_);
+    QTRY_VERIFY(window.workspace_->up_next_restored_);
     window.tabs_->setCurrentIndex(0);
     LocalTrackRow row;
     row.raw_path = std::string{"/tmp/raw-"} + char(0xff) + ".flac";
     row.title = "Request";
-    window.enqueueLocalRequests({row, row});
-    QCOMPARE(window.playback_.requests.pending().size(), 2U);
+    window.workspace_->enqueueLocalRequests({row, row});
+    QCOMPARE(window.workspace_->playback_.requests.pending().size(), 2U);
     QVERIFY(!window.up_next_view_->albumGroupingEnabled());
     if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
         !directory.isEmpty()) {
@@ -334,22 +334,22 @@ void BenchMainWindowTest::UpNext::upNextEditingAndPersistence() {
         QTest::qWait(250);
         QVERIFY(window.grab().save(directory + QStringLiteral("/up-next.png")));
     }
-    window.editUpNext(1, 0);
-    QCOMPARE(window.playback_.requests.pending().size(), 1U);
+    window.workspace_->editUpNext(1, 0);
+    QCOMPARE(window.workspace_->playback_.requests.pending().size(), 1U);
     bool saved = false;
-    window.persistence_->loadUiState(QStringLiteral("playback/up-next/v1"),
-                                     [&](QByteArray payload, QString error) {
-                                         QVERIFY(error.isEmpty());
-                                         QVERIFY(payload.contains("Request"));
-                                         saved = true;
-                                     });
+    window.workspace_->persistence_->loadUiState(QStringLiteral("playback/up-next/v1"),
+                                                 [&](QByteArray payload, QString error) {
+                                                     QVERIFY(error.isEmpty());
+                                                     QVERIFY(payload.contains("Request"));
+                                                     saved = true;
+                                                 });
     QTRY_VERIFY(saved);
-    window.playback_.requests.clear();
-    window.up_next_restored_ = false;
-    window.restoreUpNext();
-    QTRY_VERIFY(window.up_next_restored_);
-    QCOMPARE(window.playback_.requests.pending().size(), 1U);
-    QCOMPARE(window.playback_.requests.pending()[0].source.raw_path, row.raw_path);
+    window.workspace_->playback_.requests.clear();
+    window.workspace_->up_next_restored_ = false;
+    window.workspace_->restoreUpNext();
+    QTRY_VERIFY(window.workspace_->up_next_restored_);
+    QCOMPARE(window.workspace_->playback_.requests.pending().size(), 1U);
+    QCOMPARE(window.workspace_->playback_.requests.pending()[0].source.raw_path, row.raw_path);
 }
 
 void BenchMainWindowTest::UpNext::upNextPreservesNormalPlayback_data() {
@@ -371,25 +371,27 @@ void BenchMainWindowTest::UpNext::upNextPreservesNormalPlayback() {
     write_wave(x, wave_sample_rate);
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.up_next_restored_);
-    window.openLocalPaths({QFile::encodeName(a).toStdString(), QFile::encodeName(b).toStdString()});
+    QTRY_VERIFY(window.workspace_->up_next_restored_);
+    window.workspace_->openLocalPaths(
+        {QFile::encodeName(a).toStdString(), QFile::encodeName(b).toStdString()});
     QTRY_VERIFY(window.currentListTab() != nullptr &&
                 window.currentListTab()->model->rowCount() == 2);
-    QTRY_VERIFY(window.playingOnEngine());
-    window.playback_.modes.consume = consume ? audio::ModeState::on : audio::ModeState::off;
-    window.applyLocalPlaybackModes();
+    QTRY_VERIFY(window.workspace_->playingOnEngine());
+    window.workspace_->playback_.modes.consume =
+        consume ? audio::ModeState::on : audio::ModeState::off;
+    window.workspace_->applyLocalPlaybackModes();
     auto* tab = window.currentListTab();
-    window.playRow(*tab, 0);
+    window.workspace_->playRow(*tab, 0);
     QTRY_COMPARE(window.property("trackknife-engine-playback").toString(),
                  QStringLiteral("playing"));
     LocalTrackRow request;
     request.raw_path = QFile::encodeName(b).toStdString();
     request.title = "X";
-    window.enqueueLocalRequests({request, request});
-    const auto first = window.playback_.requests.pending()[0].id;
-    const auto second = window.playback_.requests.pending()[1].id;
-    QTRY_VERIFY_WITH_TIMEOUT(window.playback_.requests.active() &&
-                                 window.playback_.requests.active()->id == first,
+    window.workspace_->enqueueLocalRequests({request, request});
+    const auto first = window.workspace_->playback_.requests.pending()[0].id;
+    const auto second = window.workspace_->playback_.requests.pending()[1].id;
+    QTRY_VERIFY_WITH_TIMEOUT(window.workspace_->playback_.requests.active() &&
+                                 window.workspace_->playback_.requests.active()->id == first,
                              5000);
     // The header names what Up Next is playing by its tags, though the entry
     // is in no open list -- not by its file name.
@@ -402,15 +404,16 @@ void BenchMainWindowTest::UpNext::upNextPreservesNormalPlayback() {
                     .toString()
                     .contains(QStringLiteral("|X|")));
     QCOMPARE(tab->model->rowCount(), consume ? 1 : 2);
-    QTRY_VERIFY_WITH_TIMEOUT(window.playback_.requests.active() &&
-                                 window.playback_.requests.active()->id == second,
+    QTRY_VERIFY_WITH_TIMEOUT(window.workspace_->playback_.requests.active() &&
+                                 window.workspace_->playback_.requests.active()->id == second,
                              5000);
-    QTRY_VERIFY_WITH_TIMEOUT(!window.playback_.requests.active() &&
-                                 row_of(window.tabForDocument(window.playback_.anchors.document),
-                                        window.playback_.anchors.current) == (consume ? 0 : 1),
-                             4000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        !window.workspace_->playback_.requests.active() &&
+            row_of(window.workspace_->tabForDocument(window.workspace_->playback_.anchors.document),
+                   window.workspace_->playback_.anchors.current) == (consume ? 0 : 1),
+        4000);
     QCOMPARE(tab->model->rowCount(), consume ? 1 : 2);
-    QVERIFY(window.playback_.requests.pending().empty());
+    QVERIFY(window.workspace_->playback_.requests.pending().empty());
 }
 
 // Delete takes what is chosen where the keyboard is: in Up Next, its track,
@@ -433,15 +436,15 @@ void BenchMainWindowTest::UpNext::deleteInUpNextTakesItsTrackNotTheLists() {
     view->clearSelection();
 
     row.title = "Asked for";
-    window.enqueueLocalRequests({row, row});
-    QCOMPARE(window.up_next_display_ids_.size(), std::size_t{2});
+    window.workspace_->enqueueLocalRequests({row, row});
+    QCOMPARE(window.workspace_->up_next_display_ids_.size(), std::size_t{2});
     window.findChild<QAction*>(QStringLiteral("action-show-up-next"))->trigger();
     QTRY_VERIFY(window.up_next_view_->isVisible());
     window.up_next_view_->setCurrentIndex(window.up_next_view_->model()->index(0, 0));
     window.up_next_view_->setFocus();
     QTRY_VERIFY(window.up_next_view_->hasFocus());
     QTest::keyClick(window.up_next_view_, Qt::Key_Delete);
-    QTRY_COMPARE(window.up_next_display_ids_.size(), std::size_t{1});
+    QTRY_COMPARE(window.workspace_->up_next_display_ids_.size(), std::size_t{1});
     QCOMPARE(model->rowCount(), 3);
 
     // In the list, the list's row.
@@ -449,7 +452,7 @@ void BenchMainWindowTest::UpNext::deleteInUpNextTakesItsTrackNotTheLists() {
     view->setFocus();
     QTest::keyClick(view, Qt::Key_Delete);
     QCOMPARE(model->rowCount(), 2);
-    QCOMPARE(window.up_next_display_ids_.size(), std::size_t{1});
+    QCOMPARE(window.workspace_->up_next_display_ids_.size(), std::size_t{1});
 }
 
 } // namespace trackknife::bench

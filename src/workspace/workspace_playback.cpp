@@ -707,7 +707,7 @@ const LocalTrackRow* Workspace::playingRow(const QString& entry) {
     return nullptr;
 }
 
-Workspace::EngineLink* Workspace::linkOf(const EnginePlayback* playback) const {
+EngineLink* Workspace::linkOf(const EnginePlayback* playback) const {
     if (playback == nullptr) {
         return nullptr;
     }
@@ -716,7 +716,7 @@ Workspace::EngineLink* Workspace::linkOf(const EnginePlayback* playback) const {
     return found != engines_.end() ? found->get() : nullptr;
 }
 
-Workspace::ListTab* Workspace::remoteQueueTab() {
+ListTab* Workspace::remoteQueueTab() {
     auto* remote = remoteEngine();
     return remote != nullptr ? engineTab(*remote) : nullptr;
 }
@@ -724,7 +724,7 @@ Workspace::ListTab* Workspace::remoteQueueTab() {
 // What an engine plays when no list holds it -- another client's queue, say
 // -- is shown in a list of its own, the same for every engine: made the first
 // time and followed from then on, never taking the place of another list.
-Workspace::ListTab* Workspace::playingTab(const EngineKey& engine) {
+ListTab* Workspace::playingTab(const EngineKey& engine) {
     const auto name = utf8Bytes(QStringLiteral("Playing on %1").arg(engineName(engine)));
     for (const auto& tab : list_tabs_) {
         if (EngineKey::of(tab->document) == engine && tab->document.name == name) {
@@ -743,7 +743,7 @@ Workspace::ListTab* Workspace::playingTab(const EngineKey& engine) {
     return tab;
 }
 
-Workspace::ListTab* Workspace::engineTab(EngineLink& engine) {
+ListTab* Workspace::engineTab(EngineLink& engine) {
     // Its own, by its key: a list of an engine the address led to before
     // is not its tab.
     for (const auto& tab : list_tabs_) {

@@ -14,6 +14,7 @@
 #include "bench/remote_engines.hpp"
 #include "bench/search_dialog.hpp"
 #include "uicommon/queue_table_view.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QComboBox>
 #include <QSettings>
@@ -42,7 +43,7 @@ void BenchMainWindow::engineRekeyed(EngineLink& engine, const EngineKey& from,
     if (!lists_follow) {
         return;
     }
-    for (auto& tab : list_tabs_) {
+    for (auto& tab : workspace_->list_tabs_) {
         if (EngineKey::of(tab->document) == to) {
             markViewEngine(tab->view, to);
         }
@@ -56,7 +57,7 @@ void BenchMainWindow::engineRekeyed(EngineLink& engine, const EngineKey& from,
 }
 
 LocalLibraryPanel* BenchMainWindow::libraryOf(const EngineKey& key) const {
-    const auto* engine = link(key);
+    const auto* engine = workspace_->link(key);
     return engine != nullptr ? engine->library : nullptr;
 }
 
@@ -108,7 +109,7 @@ void BenchMainWindow::engineAttached(EngineLink& engine) {
                            .arg(engine.catalogue->name(), engine.catalogue->describe()));
         }
     }
-    for (auto& tab : list_tabs_) {
+    for (auto& tab : workspace_->list_tabs_) {
         if (EngineKey::of(tab->document) == engine.key) {
             refreshTabChrome(*tab);
             refreshEmptyMessage(*tab);
@@ -125,13 +126,13 @@ void BenchMainWindow::engineConnected(EngineLink& engine) {
     connect(link->library, &LocalLibraryPanel::manageFoldersRequested, this,
             [this] { static_cast<void>(showSettingsDialog(SettingsDialog::Page::engine)); });
     // The first engine elsewhere is after this computer's.
-    const auto position = engines_.size() - 1;
+    const auto position = workspace_->engines_.size() - 1;
     link->library->setObjectName(position == 1
                                      ? QStringLiteral("bench-remote-library")
                                      : QStringLiteral("bench-remote-library-%1").arg(position));
     source_stack_->addWidget(link->library);
-    workspace_.attachLibrary(&link->library->browser());
-    refreshLocalRatings();
+    workspace_->attachLibrary(&link->library->browser());
+    workspace_->refreshRatings();
     // The library -- the only one with a tab -- named short, so
     // the sidebar shows it whole; the engine holding it, said on it.
     // Before Playlists, which stays last.
@@ -146,7 +147,7 @@ void BenchMainWindow::engineConnected(EngineLink& engine) {
     applyLocalLibraryVisibility();
     selectPreferredSource();
 
-    link->library->setListTargets([this, link] { return listTargets(link->key); });
+    link->library->setListTargets([this, link] { return workspace_->listTargets(link->key); });
     addLibraryPluginActions(link->library, link->key);
 }
 

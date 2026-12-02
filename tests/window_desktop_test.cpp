@@ -34,7 +34,7 @@ class BenchMainWindowTest::Desktop final : public window_test::Fixture {
 void BenchMainWindowTest::Desktop::theDesktopNamesWhatPlaysAfterARestart() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     LocalTrackRow row;
@@ -45,12 +45,12 @@ void BenchMainWindowTest::Desktop::theDesktopNamesWhatPlaysAfterARestart() {
     tab->model->appendRows({row});
     const auto entry = QString::fromStdString(tab->model->rows().front().entry_id.to_string());
     // Restarted: playing, but from no list this window knows of.
-    window.workspace_.playback_.anchors = {};
+    window.workspace_->playback_.anchors = {};
     EnginePlayback::State engine;
     engine.status = QStringLiteral("playing");
     engine.entry = entry;
     engine.path = QStringLiteral("/music/Someone/Album/01 file name.flac");
-    const auto state = window.workspace_.desktopStateOf(engine);
+    const auto state = window.workspace_->desktopStateOf(engine);
     QCOMPARE(state.title, QStringLiteral("The Title"));
     QCOMPARE(state.artist, QStringLiteral("Someone"));
     QCOMPARE(state.album, QStringLiteral("Album"));
@@ -198,13 +198,13 @@ void BenchMainWindowTest::Desktop::aNotificationWaitsForItsCover() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    QVERIFY(window.notifier_ != nullptr);
-    window.notifier_->setEnabled(true);
-    window.notifier_->setBackgroundOnly(false);
+    QVERIFY(window.workspace_->notifier_ != nullptr);
+    window.workspace_->notifier_->setEnabled(true);
+    window.workspace_->notifier_->setBackgroundOnly(false);
     QStringList sent;
-    window.notifier_->setSendOverride(
+    window.workspace_->notifier_->setSendOverride(
         [&sent](const QString& summary, const QString&) { sent << summary; });
 
     auto other = protocol::Client::connect(protocol::Endpoint{
@@ -228,8 +228,9 @@ void BenchMainWindowTest::Desktop::aNotificationWaitsForItsCover() {
     QTRY_VERIFY_WITH_TIMEOUT(!sent.isEmpty(), 10'000);
     QCOMPARE(sent.size(), 1);
     QCOMPARE(sent.front(), QStringLiteral("With a cover"));
-    QVERIFY2(!window.notifier_->lastImage().isEmpty(), "the notification shows the cover");
-    QVERIFY(QFileInfo::exists(window.notifier_->lastImage()));
+    QVERIFY2(!window.workspace_->notifier_->lastImage().isEmpty(),
+             "the notification shows the cover");
+    QVERIFY(QFileInfo::exists(window.workspace_->notifier_->lastImage()));
 }
 
 // MPRIS's play order is the workspace's modes -- repeat and single
@@ -237,7 +238,7 @@ void BenchMainWindowTest::Desktop::aNotificationWaitsForItsCover() {
 // ways; and the playing album's cover is a file, written once per album.
 void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {
     BenchMainWindow window;
-    auto& workspace = window.workspace_;
+    auto& workspace = *window.workspace_;
     workspace.setLoopStatus(QStringLiteral("Track"));
     QCOMPARE(workspace.loopStatus(), QStringLiteral("Track"));
     QVERIFY(workspace.modeTexts().repeat.checked && workspace.modeTexts().single.checked);
@@ -256,8 +257,8 @@ void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {
     workspace.setShuffled(false);
 
     // The cover: a file per album, the last one gone when the album changes.
-    QTRY_VERIFY(!window.list_tabs_.empty());
-    auto& tab = *window.list_tabs_.front();
+    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
+    auto& tab = *window.workspace_->list_tabs_.front();
     const auto row = [](const char* album) {
         LocalTrackRow track;
         track.raw_path = std::string{"/covers/"} + album + ".flac";

@@ -4,6 +4,7 @@
 // to a plugin's program, its result a notification or the clipboard.
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
 #include "bench/local_library_panel.hpp"
@@ -70,8 +71,8 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
         return;
     }
     std::vector<std::string> music_folders;
-    PluginEngine told{.name = workspace_.engineName(engine), .address = {}, .here = true};
-    if (const auto* link = workspace_.link(engine)) {
+    PluginEngine told{.name = workspace_->engineName(engine), .address = {}, .here = true};
+    if (const auto* link = workspace_->link(engine)) {
         if (link->browser) {
             music_folders = link->browser->rootPaths();
         }
@@ -123,8 +124,8 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
                 if (copy && !outcome.text.isEmpty()) {
                     QGuiApplication::clipboard()->setText(outcome.text);
                 }
-                if (notify && notifier_ != nullptr && !outcome.text.isEmpty()) {
-                    notifier_->announce(title, outcome.text);
+                if (notify && workspace_->notifier_ != nullptr && !outcome.text.isEmpty()) {
+                    workspace_->notifier_->announce(title, outcome.text);
                 }
                 showMessage(outcome.text.isEmpty() ? QStringLiteral("%1: done").arg(label)
                             : copy ? QStringLiteral("%1: %2 (copied)").arg(label, outcome.text)
@@ -420,47 +421,48 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
     // yet -- an album another client started is in none until its queue has
     // come -- and told no tags, the plugin would say the track has none.
     // Where the engine does not answer, the list's row is what there is.
-    if (transport_ == nullptr || !transport_->active()) {
+    if (workspace_->transport_ == nullptr || !workspace_->transport_->active()) {
         runPluginPanelWith(*raw, context, std::move(told));
         return;
     }
-    transport_->nowPlaying([this, raw, guard = QPointer<QObject>{context}, entry,
-                            told = std::move(told)](std::optional<LocalTrackRow> engine) mutable {
-        // Asked again since, or gone: this answer is not wanted.
-        if (guard.isNull() || raw->run != guard.data()) {
-            return;
-        }
-        if (engine && QString::fromStdString(engine->entry_id.to_string()) == entry) {
-            told.track = PluginTrack{.path = std::move(engine->raw_path),
-                                     .title = std::move(engine->title),
-                                     .artist = std::move(engine->artist),
-                                     .album = std::move(engine->album),
-                                     .album_artist = std::move(engine->album_artist),
-                                     .date = std::move(engine->date),
-                                     .track_number = std::move(engine->track_number)};
-            if (engine->duration_ms) {
-                told.duration_ms = engine->duration_ms;
+    workspace_->transport_->nowPlaying(
+        [this, raw, guard = QPointer<QObject>{context}, entry,
+         told = std::move(told)](std::optional<LocalTrackRow> engine) mutable {
+            // Asked again since, or gone: this answer is not wanted.
+            if (guard.isNull() || raw->run != guard.data()) {
+                return;
             }
-            showPluginPanelSubject(*raw, told.track);
-        }
-        // And what the library says of it -- its tags, and the
-        // artist's albums for a panel that asks.
-        auto library = workspace_.pluginLibraryOf(told.track.path, raw->panel.artist_albums);
-        if (!library) {
-            runPluginPanelWith(*raw, guard.data(), std::move(told));
-            return;
-        }
-        auto* watcher = new QFutureWatcher<PluginPanelLibrary>(guard.data());
-        connect(watcher, &QFutureWatcher<PluginPanelLibrary>::finished, guard.data(),
-                [this, raw, guard, watcher, told = std::move(told)]() mutable {
-                    watcher->deleteLater();
-                    if (guard.isNull() || raw->run != guard.data()) {
-                        return;
-                    }
-                    runPluginPanelWith(*raw, guard.data(), std::move(told), watcher->result());
-                });
-        watcher->setFuture(*library);
-    });
+            if (engine && QString::fromStdString(engine->entry_id.to_string()) == entry) {
+                told.track = PluginTrack{.path = std::move(engine->raw_path),
+                                         .title = std::move(engine->title),
+                                         .artist = std::move(engine->artist),
+                                         .album = std::move(engine->album),
+                                         .album_artist = std::move(engine->album_artist),
+                                         .date = std::move(engine->date),
+                                         .track_number = std::move(engine->track_number)};
+                if (engine->duration_ms) {
+                    told.duration_ms = engine->duration_ms;
+                }
+                showPluginPanelSubject(*raw, told.track);
+            }
+            // And what the library says of it -- its tags, and the
+            // artist's albums for a panel that asks.
+            auto library = workspace_->pluginLibraryOf(told.track.path, raw->panel.artist_albums);
+            if (!library) {
+                runPluginPanelWith(*raw, guard.data(), std::move(told));
+                return;
+            }
+            auto* watcher = new QFutureWatcher<PluginPanelLibrary>(guard.data());
+            connect(watcher, &QFutureWatcher<PluginPanelLibrary>::finished, guard.data(),
+                    [this, raw, guard, watcher, told = std::move(told)]() mutable {
+                        watcher->deleteLater();
+                        if (guard.isNull() || raw->run != guard.data()) {
+                            return;
+                        }
+                        runPluginPanelWith(*raw, guard.data(), std::move(told), watcher->result());
+                    });
+            watcher->setFuture(*library);
+        });
 }
 
 void BenchMainWindow::showPluginPanelSubject(PluginPanelDock& slot, const PluginTrack& playing) {
@@ -624,7 +626,7 @@ BenchMainWindow::PluginPlaying BenchMainWindow::pluginPlaying(const EnginePlayba
     if (state.duration_ms > 0) {
         told.duration_ms = state.duration_ms;
     }
-    if (const auto* row = state.entry.isEmpty() ? nullptr : playingRow(state.entry)) {
+    if (const auto* row = state.entry.isEmpty() ? nullptr : workspace_->playingRow(state.entry)) {
         told.track.path = row->raw_path;
         told.track.title = row->title;
         told.track.artist = row->artist;
@@ -636,8 +638,8 @@ BenchMainWindow::PluginPlaying BenchMainWindow::pluginPlaying(const EnginePlayba
             told.duration_ms = row->duration_ms;
         }
     }
-    if (const auto* link = linkOf(transport_)) {
-        told.engine.name = workspace_.engineName(link->key);
+    if (const auto* link = workspace_->linkOf(workspace_->transport_)) {
+        told.engine.name = workspace_->engineName(link->key);
         told.engine.here = link->key.isLocal();
         told.engine.address = told.engine.here ? QString{} : link->setting.address;
         if (link->browser) {

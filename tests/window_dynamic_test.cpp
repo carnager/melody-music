@@ -117,8 +117,8 @@ void BenchMainWindowTest::Dynamic::dynamicResultSelectionSurvivesRefresh() {
 void BenchMainWindowTest::Dynamic::dynamicResultActionsUseTheirOwnSources() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
-    window.tabs_->setCurrentWidget(window.list_tabs_.front()->view);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.tabs_->setCurrentWidget(window.workspace_->list_tabs_.front()->view);
     window.showDynamicPlaylists();
     auto* dialog = window.findChild<DynamicPlaylistDialog*>();
     QVERIFY(dialog);
@@ -134,8 +134,8 @@ void BenchMainWindowTest::Dynamic::dynamicResultActionsUseTheirOwnSources() {
     window.addUpNextActions(&menu, view);
     QVERIFY(!menu.actions().empty());
     menu.actions().front()->trigger();
-    QCOMPARE(window.playback_.requests.pending().size(), 1U);
-    QCOMPARE(window.playback_.requests.pending().front().source.raw_path, row.raw_path);
+    QCOMPARE(window.workspace_->playback_.requests.pending().size(), 1U);
+    QCOMPARE(window.workspace_->playback_.requests.pending().front().source.raw_path, row.raw_path);
     auto* target = window.currentListTab();
     QVERIFY(target);
     const auto count = target->model->rowCount();
@@ -147,16 +147,16 @@ void BenchMainWindowTest::Dynamic::dynamicResultActionsUseTheirOwnSources() {
     LocalTrackRow other = row;
     other.raw_path = "/dynamic/other.flac";
     target->model->replaceRows({row, other, row});
-    window.playback_.anchors.document = document_identity(id);
-    window.playback_.row = 2;
-    window.playback_.anchors.source = target->model->source(2);
+    window.workspace_->playback_.anchors.document = document_identity(id);
+    window.workspace_->playback_.row = 2;
+    window.workspace_->playback_.anchors.source = target->model->source(2);
     dialog->setProperty("playback-context", id);
     model->replaceRows({row, row, other});
     emit dialog->resultsChanged();
     QVERIFY(!model->index(0, 0).data(ui::track_current_role).toBool());
     QVERIFY(model->index(1, 0).data(ui::track_current_role).toBool());
-    const auto reader =
-        window.selectionSourceReader(model, {QPersistentModelIndex{model->index(0, 0)}});
+    const auto reader = window.workspace_->selectionSourceReader(
+        model, {QPersistentModelIndex{model->index(0, 0)}});
     model->replaceRows({});
     QVERIFY(reader(0));
     QCOMPARE(reader(0)->source.raw_path, row.raw_path);
@@ -178,7 +178,7 @@ void BenchMainWindowTest::Dynamic::dynamicPlaylistsReadTheLibraryChosen() {
     testing::holdLibraryOnTheRemote();
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
     {
         auto catalogue = window.remoteCatalogue()->open();
@@ -186,13 +186,13 @@ void BenchMainWindowTest::Dynamic::dynamicPlaylistsReadTheLibraryChosen() {
         persistence::LibraryScanProgress progress;
         QVERIFY(catalogue->scan({}, progress).has_value());
     }
-    auto* remote_tab = window.remoteQueueTab();
+    auto* remote_tab = window.workspace_->remoteQueueTab();
     QVERIFY(remote_tab != nullptr);
 
     // Opened from a tab of this computer's, it reads the library all the
     // same: the one library, on the engine holding it.
-    if (!window.list_tabs_.empty()) {
-        for (auto& candidate : window.list_tabs_) {
+    if (!window.workspace_->list_tabs_.empty()) {
+        for (auto& candidate : window.workspace_->list_tabs_) {
             if (EngineKey::of(candidate->document).isLocal()) {
                 window.tabs_->setCurrentWidget(candidate->view);
                 break;
@@ -213,11 +213,11 @@ void BenchMainWindowTest::Dynamic::dynamicPlaylistsReadTheLibraryChosen() {
     QCOMPARE(dialog->tracks().front().raw_path, remote_path);
 
     // What it finds opens on the remote's engine.
-    const auto before = window.list_tabs_.size();
+    const auto before = window.workspace_->list_tabs_.size();
     dialog->findChild<QPushButton*>(QStringLiteral("dynamic-open"))->click();
-    QTRY_COMPARE(window.list_tabs_.size(), before + 1);
-    QVERIFY(!EngineKey::of(window.list_tabs_.back()->document).isLocal());
-    QCOMPARE(window.list_tabs_.back()->model->rows().front().raw_path, remote_path);
+    QTRY_COMPARE(window.workspace_->list_tabs_.size(), before + 1);
+    QVERIFY(!EngineKey::of(window.workspace_->list_tabs_.back()->document).isLocal());
+    QCOMPARE(window.workspace_->list_tabs_.back()->model->rows().front().raw_path, remote_path);
 
     dialog->close();
     testing::holdLibraryHere();

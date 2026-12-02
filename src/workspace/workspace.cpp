@@ -142,7 +142,7 @@ void Workspace::restoredWorkspace(const QString& error) {
     view_->workspaceRestored(error.isEmpty());
 }
 
-Workspace::EngineLink* Workspace::link(const EngineKey& key) const {
+EngineLink* Workspace::link(const EngineKey& key) const {
     const auto found = std::ranges::find(engines_, key, [](const auto& each) { return each->key; });
     return found != engines_.end() ? found->get() : nullptr;
 }
@@ -157,14 +157,14 @@ CatalogueSource* Workspace::catalogueOf(const EngineKey& key) const {
     return engine != nullptr ? engine->catalogue.get() : nullptr;
 }
 
-Workspace::ListTab* Workspace::tabForDocument(const core::StableId& document_id) {
+ListTab* Workspace::tabForDocument(const core::StableId& document_id) {
     if (document_id.is_nil()) {
         return nullptr;
     }
     return tabForDocument(QString::fromStdString(document_id.to_string()));
 }
 
-Workspace::ListTab* Workspace::tabForDocument(const QString& document_id) {
+ListTab* Workspace::tabForDocument(const QString& document_id) {
     for (const auto& tab : list_tabs_) {
         if (QString::fromStdString(tab->document.id.to_string()) == document_id) {
             return tab.get();

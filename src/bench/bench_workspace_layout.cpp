@@ -11,6 +11,7 @@
 #include "workspace/output_names_session.hpp"
 #include "workspace/playlist_folder_session.hpp"
 #include "workspace/undo_location_session.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/engine_launcher.hpp"
 #include "bench/local_library_panel.hpp"
@@ -111,7 +112,7 @@ void BenchMainWindow::buildWorkspace() {
     });
     connect(tabs_->tabBar(), &QTabBar::tabMoved, this, [this](const int, const int) {
         keepTabGroupsTogether();
-        schedulePersist();
+        workspace_->schedulePersist();
     });
     static_cast<PlaybackTabWidget*>(tabs_)->tabs_changed = [this] { refreshListsPanel(); };
     // The tracks, and beside them the lists when they are shown as a pane.
@@ -195,7 +196,9 @@ void BenchMainWindow::buildWorkspace() {
             return dropOnPanelList(drop, engine, id);
         });
     connect(playlists_view_, &ListsPanel::listChosen, this,
-            [this](const EngineKey& engine, const QString& id) { openEngineList(engine, id); });
+            [this](const EngineKey& engine, const QString& id) {
+                workspace_->openEngineList(engine, id);
+            });
     connect(playlists_view_, &QWidget::customContextMenuRequested, this,
             [this](const QPoint& position) { showListsMenu(playlists_view_, position); });
     playlists_layout->addWidget(playlists_view_, 1);
@@ -352,10 +355,10 @@ void BenchMainWindow::buildWorkspace() {
     addToolBar(Qt::BottomToolBarArea, list_edit_bar_);
     list_edit_bar_->hide();
     connect(list_edit_bar_, &LocalListEditBar::edited, this, [this](LocalListModel* model) {
-        for (const auto& tab : list_tabs_)
+        for (const auto& tab : workspace_->list_tabs_)
             if (tab->model == model) {
-                markTabDirty(*tab);
-                syncArtwork(*tab);
+                workspace_->markTabDirty(*tab);
+                workspace_->syncArtwork(*tab);
                 break;
             }
         refreshSelectionStatus();
@@ -610,9 +613,9 @@ void BenchMainWindow::placeSources() {
 void trackknife::bench::BenchMainWindow::openQuickPick(const QuickPickKind kind) {
     // The library, on the engine holding it, whichever tab is in
     // front -- as search asks it.
-    const auto engine = workspace_.libraryKey();
+    const auto engine = workspace_->libraryKey();
     auto* library = libraryOf(engine);
-    const auto* source = catalogueOf(engine);
+    const auto* source = workspace_->catalogueOf(engine);
     if (library == nullptr || source == nullptr) {
         showMessage(QStringLiteral("The library's engine is not connected"), 4'000);
         return;
@@ -680,7 +683,7 @@ void trackknife::bench::BenchMainWindow::showCommandPalette() {
 
 // Settings saved -- by its dialog, or a choice the menus make of it.
 void trackknife::bench::BenchMainWindow::applySavedSettings(const LocalEngineSharing& before) {
-    workspace_.settingsSaved(before);
+    workspace_->settingsSaved(before);
     // A plugin enabled or turned off brings or takes its panels.
     buildPluginPanels();
     buildPluginStatuses();
@@ -691,7 +694,7 @@ void trackknife::bench::BenchMainWindow::applySavedSettings(const LocalEngineSha
     }
     // Which engine holds the library decides how tabs are
     // marked and ordered.
-    for (const auto& tab : list_tabs_) {
+    for (const auto& tab : workspace_->list_tabs_) {
         refreshTabChrome(*tab);
         refreshEmptyMessage(*tab);
     }
@@ -720,11 +723,11 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
     // Engines page shows the one holding the library. The same folders its
     // library's Folders… opens.
     std::function<QWidget*(QWidget*)> library_folders;
-    if (std::ranges::any_of(engines_,
+    if (std::ranges::any_of(workspace_->engines_,
                             [](const auto& engine) { return engine->library != nullptr; })) {
         library_folders = [this](QWidget* parent) -> QWidget* {
             auto* pages = new QWidget(parent);
-            for (const auto& engine : engines_) {
+            for (const auto& engine : workspace_->engines_) {
                 if (engine->library == nullptr) {
                     continue;
                 }
@@ -744,20 +747,20 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
     // Where each engine's playlists are, a page each as its music
     // folders are: the Engines page shows the one holding the library.
     std::function<QWidget*(QWidget*)> playlist_folders;
-    if (std::ranges::any_of(engines_,
+    if (std::ranges::any_of(workspace_->engines_,
                             [](const auto& engine) { return engine->file_work != nullptr; })) {
         playlist_folders = [this](QWidget* parent) -> QWidget* {
             auto* pages = new QWidget(parent);
-            for (const auto& engine : engines_) {
+            for (const auto& engine : workspace_->engines_) {
                 if (engine->file_work == nullptr) {
                     continue;
                 }
-                const auto name =
-                    engine->key.isLocal() ? tr("This computer") : engineName(engine->key);
+                const auto name = engine->key.isLocal() ? tr("This computer")
+                                                        : workspace_->engineName(engine->key);
                 auto* session = new PlaylistFolderSession(
                     engine->file_work,
                     engine->key.isLocal() ? EngineFolderLister{}
-                                          : workspace_.engineFolderLister(engine->file_work),
+                                          : workspace_->engineFolderLister(engine->file_work),
                     pages);
                 auto* shown = new PlaylistFolderWidget(*session, name, pages);
                 session->setParent(shown);
@@ -771,7 +774,7 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
     }
     // Where each engine keeps its undo copies, asked of it.
     std::function<QWidget*(QWidget*)> undo_locations;
-    if (std::ranges::any_of(engines_,
+    if (std::ranges::any_of(workspace_->engines_,
                             [](const auto& engine) { return engine->file_work != nullptr; })) {
         undo_locations = [this](QWidget* parent) -> QWidget* {
             auto* widget = new QWidget(parent);
@@ -787,17 +790,17 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             row->addStretch(1);
             layout->addLayout(row);
             auto* places = new QStackedWidget(widget);
-            for (const auto& engine : engines_) {
+            for (const auto& engine : workspace_->engines_) {
                 if (engine->file_work == nullptr) {
                     continue;
                 }
-                const auto name =
-                    engine->key.isLocal() ? tr("This computer") : engineName(engine->key);
+                const auto name = engine->key.isLocal() ? tr("This computer")
+                                                        : workspace_->engineName(engine->key);
                 picker->addItem(name, engine->key.text());
                 auto* session = new UndoLocationSession(
                     engine->file_work,
                     engine->key.isLocal() ? EngineFolderLister{}
-                                          : workspace_.engineFolderLister(engine->file_work),
+                                          : workspace_->engineFolderLister(engine->file_work),
                     places);
                 places->addWidget(new UndoLocationWidget(*session, name, places));
             }
@@ -813,7 +816,7 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
     // it; the Engines page shows the one chosen there.
     std::function<QWidget*(QWidget*)> library_watch = [this](QWidget* parent) -> QWidget* {
         auto* pages = new QWidget(parent);
-        for (const auto& engine : engines_) {
+        for (const auto& engine : workspace_->engines_) {
             if (engine->catalogue == nullptr || !engine->catalogue->endpoint()) {
                 continue;
             }
@@ -853,7 +856,7 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
     // the Engines page shows the one chosen there.
     std::function<QWidget*(QWidget*)> output_names = [this](QWidget* parent) -> QWidget* {
         auto* pages = new QWidget(parent);
-        for (const auto& engine : engines_) {
+        for (const auto& engine : workspace_->engines_) {
             if (engine->catalogue == nullptr || !engine->catalogue->endpoint()) {
                 continue;
             }
@@ -868,7 +871,7 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
         return pages;
     };
     auto* dialog = new SettingsDialog(
-        this, buildOutputProfileStore(), std::move(library_folders),
+        this, workspace_->buildOutputProfileStore(), std::move(library_folders),
         [this](QWidget* parent) { return buildLastFmSettings(parent); }, configurable_shortcuts_,
         std::move(undo_locations), std::move(playlist_folders), std::move(library_watch),
         std::move(output_names));

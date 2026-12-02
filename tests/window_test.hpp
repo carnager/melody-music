@@ -53,6 +53,7 @@
 #include "workspace/playlist_folder_session.hpp"
 #include "workspace/settings_session.hpp"
 #include "workspace/tab_store.hpp"
+#include "workspace/workspace.hpp"
 
 #include <signal.h>
 
@@ -190,7 +191,7 @@ namespace window_test {
 // Playback anchors are entry identities now, so the white-box
 // assertions below resolve them to a row instead of reading .row() off a
 // persistent index. Same question, asked explicitly. Templated because
-// BenchMainWindow::ListTab is private to the window and its friend test class.
+// ListTab is private to the window and its friend test class.
 template <typename Tab> int row_of(const Tab* tab, const core::StableId& entry) {
     return tab == nullptr ? -1 : tab->model->rowOfEntry(entry, -1);
 }

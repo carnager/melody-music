@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "workspace/workspace.hpp"
+#include "workspace/workspace_types.hpp"
 
 #include "uicommon/track_view_layout.hpp"
 
@@ -40,21 +40,20 @@ class WorkspaceView {
 
     // The lists as the window shows them. A list added is drawn, and shown
     // at once when `select`; the list on show is the current one.
-    virtual void listAdded(Workspace::ListTab& tab, bool select) = 0;
-    virtual void showList(Workspace::ListTab& tab) = 0;
-    [[nodiscard]] virtual Workspace::ListTab* currentList() = 0;
-    [[nodiscard]] virtual std::vector<Workspace::ListTab*> listsInOrder() = 0;
+    virtual void listAdded(ListTab& tab, bool select) = 0;
+    virtual void showList(ListTab& tab) = 0;
+    [[nodiscard]] virtual ListTab* currentList() = 0;
+    [[nodiscard]] virtual std::vector<ListTab*> listsInOrder() = 0;
     // The row a list's cursor is on, or -1.
-    [[nodiscard]] virtual int currentRow(const Workspace::ListTab& tab) = 0;
+    [[nodiscard]] virtual int currentRow(const ListTab& tab) = 0;
     // How a list's columns are arranged now, to be saved with it.
-    [[nodiscard]] virtual ui::TrackViewLayout
-    captureTrackViewLayout(const Workspace::ListTab& tab) const = 0;
+    [[nodiscard]] virtual ui::TrackViewLayout captureTrackViewLayout(const ListTab& tab) const = 0;
     // Who owns a list's model: it has to outlive what shows it.
     [[nodiscard]] virtual QObject* modelParent() = 0;
     // A list's name, kind or state changed.
-    virtual void refreshTabChrome(Workspace::ListTab& tab) = 0;
+    virtual void refreshTabChrome(ListTab& tab) = 0;
     // What an empty list says changed (ListTab::notice).
-    virtual void refreshEmptyMessage(Workspace::ListTab& tab) = 0;
+    virtual void refreshEmptyMessage(ListTab& tab) = 0;
     // The list edits that can be undone or redone changed.
     virtual void refreshListHistoryActions() = 0;
     // What is selected changed, or what it is.
@@ -72,13 +71,12 @@ class WorkspaceView {
     // -- and one attached, now answering, is named as it says; one about to
     // be let go of is no longer shown, and when it is gone what was chosen
     // among them is chosen again. Settings' engines were connected again.
-    virtual void engineConnected(Workspace::EngineLink& engine) = 0;
-    virtual void engineAttached(Workspace::EngineLink& engine) = 0;
+    virtual void engineConnected(EngineLink& engine) = 0;
+    virtual void engineAttached(EngineLink& engine) = 0;
     // It took the id it gave in place of `from`, and its lists
     // with it when `lists_follow`.
-    virtual void engineRekeyed(Workspace::EngineLink& engine, const EngineKey& from,
-                               bool lists_follow) = 0;
-    virtual void engineRemoving(Workspace::EngineLink& engine) = 0;
+    virtual void engineRekeyed(EngineLink& engine, const EngineKey& from, bool lists_follow) = 0;
+    virtual void engineRemoving(EngineLink& engine) = 0;
     virtual void engineRemoved() = 0;
     virtual void enginesSynced() = 0;
     // An engine's lists changed, or who has which.

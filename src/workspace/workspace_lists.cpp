@@ -127,13 +127,13 @@ Workspace::prepareLists(std::vector<persistence::ListDocument> documents) {
     return prepared;
 }
 
-Workspace::ListTab* Workspace::addList(persistence::ListDocument document, const bool select) {
+ListTab* Workspace::addList(persistence::ListDocument document, const bool select) {
     auto rows = rowsOfDocument(document);
     document.items = {};
     return addList(PreparedList{.document = std::move(document), .rows = std::move(rows)}, select);
 }
 
-Workspace::ListTab* Workspace::addList(PreparedList prepared, const bool select) {
+ListTab* Workspace::addList(PreparedList prepared, const bool select) {
     auto* model = new LocalListModel(view_->modelParent());
     model->replaceRows(std::move(prepared.rows));
     auto tab = std::make_unique<ListTab>();
@@ -368,7 +368,7 @@ persistence::ListDocument Workspace::headerOf(const ListTab& tab) {
                                      .engine = tab.document.engine};
 }
 
-Workspace::ListTab::Saved Workspace::savedStateOf(const ListTab& tab) {
+ListTab::Saved Workspace::savedStateOf(const ListTab& tab) {
     return ListTab::Saved{.revision = tab.model->contentRevision(),
                           .name = tab.document.name,
                           .kind = tab.document.kind,
@@ -955,7 +955,7 @@ Workspace::HistoryTexts Workspace::historyTexts(const ListTab* tab) {
     return texts;
 }
 
-Workspace::ListTab* Workspace::createList(const QString& name) {
+ListTab* Workspace::createList(const QString& name) {
     if (name.trimmed().isEmpty()) {
         return nullptr;
     }
@@ -973,7 +973,7 @@ Workspace::ListTab* Workspace::createList(const QString& name) {
     return tab;
 }
 
-Workspace::ListTab* Workspace::duplicateList(const ListTab& tab) {
+ListTab* Workspace::duplicateList(const ListTab& tab) {
     auto duplicate = documentOf(tab);
     duplicate.id = core::StableId::random();
     duplicate.name = utf8Bytes(QStringLiteral("%1 copy").arg(displayText(tab.document.name)));
@@ -1016,11 +1016,10 @@ void Workspace::renameList(ListTab& tab, const QString& name) {
     markTabDirty(tab);
 }
 
-Workspace::ListTab* Workspace::transferRowsToNewList(ListTab* source_tab,
-                                                     LocalListModel* source_model,
-                                                     const EngineKey& from, const bool dynamic,
-                                                     std::vector<int> rows, const bool move,
-                                                     const QString& name) {
+ListTab* Workspace::transferRowsToNewList(ListTab* source_tab, LocalListModel* source_model,
+                                          const EngineKey& from, const bool dynamic,
+                                          std::vector<int> rows, const bool move,
+                                          const QString& name) {
     if (source_model == nullptr || (!dynamic && source_tab == nullptr) || (dynamic && move) ||
         rows.empty() || std::ranges::any_of(rows, [source_model](const int row) {
             return row < 0 || row >= source_model->rowCount();
@@ -1043,9 +1042,8 @@ Workspace::ListTab* Workspace::transferRowsToNewList(ListTab* source_tab,
     return tabForDocument(id);
 }
 
-Workspace::ListTab* Workspace::openDynamicResult(const QString& name,
-                                                 std::vector<LocalTrackRow> rows,
-                                                 const EngineKey& engine, const bool show) {
+ListTab* Workspace::openDynamicResult(const QString& name, std::vector<LocalTrackRow> rows,
+                                      const EngineKey& engine, const bool show) {
     auto* destination = addList(persistence::ListDocument{.id = core::StableId::random(),
                                                           .kind = persistence::ListKind::scratch,
                                                           .name = utf8Bytes(name),

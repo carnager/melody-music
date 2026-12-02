@@ -45,7 +45,7 @@ void BenchMainWindowTest::Tabs::doubleClickOnEmptyTabBarMakesAList() {
     window.resize(1200, 700);
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
-    QTRY_VERIFY(!window.list_tabs_.empty());
+    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     auto* bar = tabs->tabBar();
@@ -82,9 +82,9 @@ void BenchMainWindowTest::Tabs::doubleClickOnEmptyTabBarMakesAList() {
 void BenchMainWindowTest::Tabs::activePlaybackTabRemainsMarkedWhileBrowsing() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(!window.list_tabs_.empty());
-    auto& local = *window.list_tabs_.front();
-    window.setActiveLocalList(QString::fromStdString(local.document.id.to_string()));
+    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
+    auto& local = *window.workspace_->list_tabs_.front();
+    window.workspace_->setActiveLocalList(QString::fromStdString(local.document.id.to_string()));
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     const auto index = tabs->indexOf(local.view);
@@ -96,16 +96,16 @@ void BenchMainWindowTest::Tabs::activePlaybackTabRemainsMarkedWhileBrowsing() {
     window.refreshUpNext();
     QVERIFY(tabs->tabBar()->tabData(index).toBool());
     window.stop_action_->trigger();
-    window.playback_.anchors.document = core::StableId{};
+    window.workspace_->playback_.anchors.document = core::StableId{};
     window.refreshTransport();
     QVERIFY(tabs->tabBar()->tabData(index).toBool());
     auto other = local.document;
     other.id = core::StableId::random();
     other.name = "Another list";
-    auto* next = window.addListTab(std::move(other), true);
+    auto* next = window.workspace_->addList(std::move(other), true);
     QVERIFY(next != nullptr);
     QVERIFY(tabs->tabBar()->tabData(index).toBool());
-    window.setActiveLocalList(QString::fromStdString(next->document.id.to_string()));
+    window.workspace_->setActiveLocalList(QString::fromStdString(next->document.id.to_string()));
     QVERIFY(!tabs->tabBar()->tabData(index).toBool());
     QVERIFY(tabs->tabBar()->tabData(tabs->indexOf(next->view)).toBool());
 }
@@ -115,16 +115,17 @@ void BenchMainWindowTest::Tabs::closingATabReturnsToThePreviousOne() {
     window.show();
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
-    QTRY_VERIFY(!window.list_tabs_.empty());
-    auto* origin = window.list_tabs_.front()->view;
+    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
+    auto* origin = window.workspace_->list_tabs_.front()->view;
     const auto make = [&window](const char* name) {
-        return window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                           .kind = persistence::ListKind::scratch,
-                                                           .name = name,
-                                                           .pinned = false,
-                                                           .dirty = false,
-                                                           .items = {}},
-                                 true);
+        return window.workspace_->addList(
+            persistence::ListDocument{.id = core::StableId::random(),
+                                      .kind = persistence::ListKind::scratch,
+                                      .name = name,
+                                      .pinned = false,
+                                      .dirty = false,
+                                      .items = {}},
+            true);
     };
     auto* first = make("First");
     auto* second = make("Second");
@@ -146,8 +147,8 @@ void BenchMainWindowTest::Tabs::selectionActionsFollowTheActiveTab() {
     window.show();
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
-    QTRY_VERIFY(!window.list_tabs_.empty());
-    auto& origin = *window.list_tabs_.front();
+    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
+    auto& origin = *window.workspace_->list_tabs_.front();
     LocalTrackRow row;
     row.raw_path = "/one.flac";
     row.title = "One";
@@ -157,13 +158,13 @@ void BenchMainWindowTest::Tabs::selectionActionsFollowTheActiveTab() {
     QCOMPARE(window.activeTrackView(), origin.view);
 
     auto* other =
-        window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                    .kind = persistence::ListKind::scratch,
-                                                    .name = "Other",
-                                                    .pinned = false,
-                                                    .dirty = false,
-                                                    .items = {}},
-                          true);
+        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                             .kind = persistence::ListKind::scratch,
+                                                             .name = "Other",
+                                                             .pinned = false,
+                                                             .dirty = false,
+                                                             .items = {}},
+                                   true);
     QVERIFY(other != nullptr);
     QCOMPARE(tabs->currentWidget(), other->view);
     QCOMPARE(window.activeTrackView(), other->view);
@@ -261,7 +262,7 @@ void BenchMainWindowTest::Tabs::filesDroppedOnTheTabBarMakeATab() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     const auto before = tabs->count();
     const auto drop_files = [&](const QString& path, const QPoint position) {
@@ -287,7 +288,7 @@ void BenchMainWindowTest::Tabs::filesDroppedOnTheTabBarMakeATab() {
     QTRY_COMPARE(made->model->rowCount(), 2);
 
     // Onto a tab: into that one, no new tab.
-    auto* first = window.list_tabs_.front().get();
+    auto* first = window.workspace_->list_tabs_.front().get();
     const auto first_rows = first->model->rowCount();
     QVERIFY(drop_files(single, tabs->tabBar()->tabRect(tabs->indexOf(first->view)).center()));
     QCOMPARE(tabs->count(), before + 1);
@@ -397,13 +398,13 @@ void BenchMainWindowTest::Tabs::trackListFindActionsFollowActiveTab() {
     // Find follows the tab on screen: another list is searched on its own,
     // and the first list's cursor is left where it was.
     auto* other =
-        window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                    .kind = persistence::ListKind::scratch,
-                                                    .name = "Other",
-                                                    .pinned = false,
-                                                    .dirty = false,
-                                                    .items = {}},
-                          true);
+        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                             .kind = persistence::ListKind::scratch,
+                                                             .name = "Other",
+                                                             .pinned = false,
+                                                             .dirty = false,
+                                                             .items = {}},
+                                   true);
     QVERIFY(other != nullptr);
     QCOMPARE(tabs->currentWidget(), other->view);
     QVERIFY(bar->isHidden());
@@ -472,14 +473,14 @@ void BenchMainWindowTest::Tabs::windowListTabsCloseFromTheirButtons() {
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     // The restored lists first: restoring is done off the window's thread.
-    QTRY_VERIFY(window.lists_restored_);
-    window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                .kind = persistence::ListKind::scratch,
-                                                .name = "Second",
-                                                .pinned = false,
-                                                .dirty = false,
-                                                .items = {}},
-                      true);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                         .kind = persistence::ListKind::scratch,
+                                                         .name = "Second",
+                                                         .pinned = false,
+                                                         .dirty = false,
+                                                         .items = {}},
+                               true);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_VERIFY(tabs->count() >= 2);
@@ -518,31 +519,32 @@ void BenchMainWindowTest::Tabs::theWindowKeepsItsTabsNotTheLists() {
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         persistence::ListItem item;
         item.source_reference = raw_path;
         item.duration_ms = 100;
         item.fields.push_back({.name = "title", .value = "Seeded"});
-        auto* kept =
-            window.addListTab(persistence::ListDocument{.id = kept_id,
-                                                        .kind = persistence::ListKind::saved,
-                                                        .name = "Kept",
-                                                        .pinned = true,
-                                                        .dirty = false,
-                                                        .items = {item},
-                                                        .engine = {}},
-                              false);
+        auto* kept = window.workspace_->addList(
+            persistence::ListDocument{.id = kept_id,
+                                      .kind = persistence::ListKind::saved,
+                                      .name = "Kept",
+                                      .pinned = true,
+                                      .dirty = false,
+                                      .items = {item},
+                                      .engine = {}},
+            false);
         QVERIFY(kept != nullptr);
         QCOMPARE(kept->model->rows().front().title, std::string{"Seeded"});
-        QVERIFY(window.addListTab(persistence::ListDocument{.id = scratch_id,
-                                                            .kind = persistence::ListKind::scratch,
-                                                            .name = "Scratch",
-                                                            .pinned = false,
-                                                            .dirty = false,
-                                                            .items = {},
-                                                            .engine = {}},
-                                  false) != nullptr);
-        window.persistNow(true);
+        QVERIFY(window.workspace_->addList(
+                    persistence::ListDocument{.id = scratch_id,
+                                              .kind = persistence::ListKind::scratch,
+                                              .name = "Scratch",
+                                              .pinned = false,
+                                              .dirty = false,
+                                              .items = {},
+                                              .engine = {}},
+                    false) != nullptr);
+        window.workspace_->persistNow(true);
         QVERIFY(TabStore::hasState());
         // A saved list is its engine's.
         auto other = protocol::Client::connect(protocol::Endpoint{
@@ -557,22 +559,22 @@ void BenchMainWindowTest::Tabs::theWindowKeepsItsTabsNotTheLists() {
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
-        auto* kept = window.tabForDocument(QString::fromStdString(kept_id.to_string()));
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        auto* kept = window.workspace_->tabForDocument(QString::fromStdString(kept_id.to_string()));
         QVERIFY(kept != nullptr);
         QCOMPARE(kept->document.name, std::string{"Kept"});
         QVERIFY(kept->document.pinned);
         QCOMPARE(kept->model->rowCount(), 1);
         // Shown last, shown first.
         window.tabs_->setCurrentWidget(kept->view);
-        QTRY_VERIFY(!window.list_sync_->busy());
-        window.persistNow(true);
+        QTRY_VERIFY(!window.workspace_->list_sync_->busy());
+        window.workspace_->persistNow(true);
         QVERIFY(window.close());
     }
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         QCOMPARE(window.currentListTab()->document.id, kept_id);
         QVERIFY(window.close());
     }
@@ -581,8 +583,8 @@ void BenchMainWindowTest::Tabs::theWindowKeepsItsTabsNotTheLists() {
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
-        auto* kept = window.tabForDocument(QString::fromStdString(kept_id.to_string()));
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        auto* kept = window.workspace_->tabForDocument(QString::fromStdString(kept_id.to_string()));
         QVERIFY(kept != nullptr);
         QCOMPARE(kept->model->rowCount(), 1);
         QCOMPARE(kept->model->rows().front().title, std::string{"Seeded"});
@@ -595,8 +597,8 @@ void BenchMainWindowTest::Tabs::theWindowKeepsItsTabsNotTheLists() {
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
-        auto* kept = window.tabForDocument(QString::fromStdString(kept_id.to_string()));
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        auto* kept = window.workspace_->tabForDocument(QString::fromStdString(kept_id.to_string()));
         QVERIFY(kept != nullptr);
         QCOMPARE(kept->document.name, std::string{"Kept"});
         QTRY_COMPARE_WITH_TIMEOUT(kept->model->rowCount(), 1, 5'000);
@@ -632,7 +634,7 @@ void BenchMainWindowTest::Tabs::persistsPinnedDuplicatedAndDirtyTabs() {
         QCOMPARE(close->shortcut(), QKeySequence(QStringLiteral("Ctrl+W")));
         QTRY_COMPARE(tabs->count(), 1);
 
-        window.openLocalPaths({raw_path});
+        window.workspace_->openLocalPaths({raw_path});
         auto* source = qobject_cast<QTableView*>(tabs->currentWidget());
         QVERIFY(source != nullptr);
         QTRY_COMPARE(source->model()->rowCount(), 1);
@@ -671,7 +673,7 @@ void BenchMainWindowTest::Tabs::persistsPinnedDuplicatedAndDirtyTabs() {
 
         // A later edit makes the explicitly saved list dirty again. Closing
         // must offer discard and honor both answers.
-        window.openLocalPaths({raw_path});
+        window.workspace_->openLocalPaths({raw_path});
         QTRY_COMPARE(copied->model()->rowCount(), 2);
         QTRY_VERIFY(tabs->tabText(copied_index).endsWith(QStringLiteral(" *")));
         QTimer::singleShot(0, [] {

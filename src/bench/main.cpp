@@ -9,6 +9,7 @@
 #include "workspace/color_scheme.hpp"
 #include "workspace/interface_scale.hpp"
 #include "workspace/startup.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QApplication>
 #include <QDateTime>
@@ -70,7 +71,7 @@ void openGiven(trackknife::bench::BenchMainWindow& window, std::vector<std::stri
         }
     }
     if (!paths.empty()) {
-        window.openLocalPaths(std::move(paths));
+        window.workspace().openLocalPaths(std::move(paths));
     }
 }
 

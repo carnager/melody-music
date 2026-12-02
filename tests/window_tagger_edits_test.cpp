@@ -1053,7 +1053,7 @@ void BenchMainWindowTest::TaggerEdits::
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({rich_raw, ordinary_raw});
+    window.workspace_->openLocalPaths({rich_raw, ordinary_raw});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr);

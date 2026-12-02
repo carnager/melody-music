@@ -33,6 +33,7 @@
 #include "trackknife/protocol/message.hpp"
 #include "trackknife/protocol/version.hpp"
 #include "uicommon/track_row_roles.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QAction>
 #include <QComboBox>
@@ -256,7 +257,7 @@ void EnginePlaybackTest::playingATrackDrivesTheEnginesPlayer() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
 
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
@@ -327,7 +328,7 @@ void EnginePlaybackTest::aFailureToPlaySaysWhy() {
     {
         BenchMainWindow window;
         window.show();
-        window.openLocalPaths({raw_path});
+        window.workspace().openLocalPaths({raw_path});
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);
@@ -380,7 +381,7 @@ void EnginePlaybackTest::transportControlsDriveTheEngine() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(raw_paths);
+    window.workspace().openLocalPaths(raw_paths);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -463,7 +464,7 @@ void EnginePlaybackTest::modesAndReplayGainReachTheEngine() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(
+    window.workspace().openLocalPaths(
         {std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())}});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
@@ -564,7 +565,7 @@ void EnginePlaybackTest::jumpToPlayingFindsTheEnginesTrack() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -627,7 +628,7 @@ void EnginePlaybackTest::editingThePlayingListReachesTheEngine() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(raw_paths);
+    window.workspace().openLocalPaths(raw_paths);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -687,7 +688,7 @@ void EnginePlaybackTest::aQueueChangedElsewhereReachesTheList() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_paths[0], raw_paths[1]});
+    window.workspace().openLocalPaths({raw_paths[0], raw_paths[1]});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -749,7 +750,7 @@ void EnginePlaybackTest::aSameSizeReplacementElsewhereReachesTheList() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_paths[0], raw_paths[1]});
+    window.workspace().openLocalPaths({raw_paths[0], raw_paths[1]});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -841,7 +842,7 @@ void EnginePlaybackTest::consumeDropsTheRowFromTheList() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(raw_paths);
+    window.workspace().openLocalPaths(raw_paths);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -901,7 +902,7 @@ void EnginePlaybackTest::listeningIsCreditedWhileTheEnginePlays() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -957,7 +958,7 @@ void EnginePlaybackTest::theDesktopSeesWhatTheEnginePlays() {
     auto* mpris = window.findChild<DesktopMediaSession*>();
     QVERIFY(mpris != nullptr);
 
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -1010,7 +1011,7 @@ void EnginePlaybackTest::upNextDecidesWhatTheEnginePlaysNext() {
     BenchMainWindow window;
     window.show();
     // Two in the playing list, one that never enters it.
-    window.openLocalPaths({raw_paths[0], raw_paths[1]});
+    window.workspace().openLocalPaths({raw_paths[0], raw_paths[1]});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -1078,7 +1079,7 @@ void EnginePlaybackTest::aNewWindowShowsTheEnginesSavedAsks() {
     {
         BenchMainWindow window;
         window.show();
-        window.openLocalPaths(raw_paths);
+        window.workspace().openLocalPaths(raw_paths);
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);
@@ -1140,7 +1141,7 @@ void EnginePlaybackTest::aNewWindowAttachesToWhatTheEngineIsPlaying() {
     {
         BenchMainWindow window;
         window.show();
-        window.openLocalPaths({raw_path});
+        window.workspace().openLocalPaths({raw_path});
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);
@@ -1258,7 +1259,7 @@ void EnginePlaybackTest::withoutAnEngineNothingChanges() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -1356,7 +1357,7 @@ void EnginePlaybackTest::aListContinuesWithADynamicPlaylist() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);

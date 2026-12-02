@@ -101,16 +101,17 @@ echo "shared:${relative:-$album}"
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
-    QVERIFY(window.notifier_ != nullptr);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QVERIFY(window.workspace_->notifier_ != nullptr);
     QStringList notified;
-    window.notifier_->setSendOverride([&notified](const QString& summary, const QString& body) {
-        notified << summary + ": " + body;
-    });
-    window.openLocalPaths({raw(file)});
-    Workspace::ListTab* tab = nullptr;
-    QTRY_VERIFY((tab = [&window]() -> Workspace::ListTab* {
-                    for (auto& candidate : window.list_tabs_) {
+    window.workspace_->notifier_->setSendOverride(
+        [&notified](const QString& summary, const QString& body) {
+            notified << summary + ": " + body;
+        });
+    window.workspace_->openLocalPaths({raw(file)});
+    ListTab* tab = nullptr;
+    QTRY_VERIFY((tab = [&window]() -> ListTab* {
+                    for (auto& candidate : window.workspace_->list_tabs_) {
                         if (candidate->model->rowCount() == 1) {
                             return candidate.get();
                         }
@@ -346,7 +347,7 @@ esac
     BenchMainWindow window;
     window.resize(1400, 900);
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-together-room"));
     QVERIFY(dock != nullptr);
     if (dock->isHidden()) {
@@ -451,7 +452,7 @@ printf '{"title": "did %s", "parts": [{"input": "room", "label": "Room"},
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-controls-p"));
     QVERIFY(dock != nullptr);
     if (dock->isHidden()) {
@@ -544,7 +545,7 @@ fi
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-coming-p"));
     QVERIFY(dock != nullptr);
     if (dock->isHidden()) {
@@ -603,7 +604,7 @@ void BenchMainWindowTest::Plugins::aRoomPanelIsAskedAgainAsTheRoomChanges() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     for (const auto* name : {"room", "plain"}) {
         auto* dock = window.findChild<QDockWidget*>(
             QStringLiteral("bench-plugin-panel-%1-p").arg(QLatin1String(name)));
@@ -641,7 +642,7 @@ void BenchMainWindowTest::Plugins::aRoomPanelIsAskedAgainAsTheRoomChanges() {
 void BenchMainWindowTest::Plugins::aTogetherLinkAsksTheEngineToJoin() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().playback != nullptr &&
                                  window.localEngine().playback->active(),
                              10'000);
@@ -707,7 +708,7 @@ void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     auto* panel = window.localLibrary();
     QVERIFY(panel != nullptr);
@@ -1247,13 +1248,13 @@ void BenchMainWindowTest::Plugins::manyPluginActionsGoInASubmenu() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     const auto encoded = QFile::encodeName(file);
-    window.openLocalPaths(
+    window.workspace_->openLocalPaths(
         {std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())}});
-    Workspace::ListTab* tab = nullptr;
-    QTRY_VERIFY((tab = [&window]() -> Workspace::ListTab* {
-                    for (auto& candidate : window.list_tabs_) {
+    ListTab* tab = nullptr;
+    QTRY_VERIFY((tab = [&window]() -> ListTab* {
+                    for (auto& candidate : window.workspace_->list_tabs_) {
                         if (candidate->model->rowCount() == 1) {
                             return candidate.get();
                         }
@@ -1414,7 +1415,7 @@ printf '{"title": "About %s", "parts": []}' "$artist"
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-about-artist"));
     QVERIFY(dock != nullptr);
@@ -1505,7 +1506,7 @@ printf '{"title": "%s: %s", "parts": []}' "${source:-none}" "$title"
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-about-artist"));
     QVERIFY(dock != nullptr);
@@ -1589,7 +1590,7 @@ printf '{"title": "Searched %s", "parts": []}' "$value"
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     window.transport_timer_->stop();
     // No side panel, and nothing asked while it is closed.
     QVERIFY(window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-seek-search")) ==
@@ -1681,7 +1682,7 @@ void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     window.transport_timer_->stop();
     auto* drawn = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-drawn-p"));
     auto* plain = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-plain-p"));
@@ -1847,7 +1848,7 @@ printf '{"title": "Releases", "parts": [{"button": "Mark read", "action": "read"
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     window.transport_timer_->stop();
     auto* status =
         window.findChild<PluginStatusButton*>(QStringLiteral("bench-plugin-status-news-new"));
@@ -1932,7 +1933,7 @@ printf '{"title": "Find", "parts": [{"text": "asked"}]}'
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     window.transport_timer_->stop();
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-fetch-find"));
     QVERIFY(dock != nullptr);
@@ -1975,8 +1976,8 @@ printf '{"title": "Find", "parts": [{"text": "asked"}]}'
     add.setQuery(query);
     QVERIFY(window.openLink(add.toString(QUrl::FullyEncoded)));
     QTest::qWait(300);
-    const auto downloads = [&window]() -> Workspace::ListTab* {
-        for (auto& tab : window.list_tabs_) {
+    const auto downloads = [&window]() -> ListTab* {
+        for (auto& tab : window.workspace_->list_tabs_) {
             if (tab->document.name == "Downloads") {
                 return tab.get();
             }

@@ -5,6 +5,7 @@
 #include "bench/lyrics_panel.hpp"
 #include "trackknife/metadata/lyrics.hpp"
 #include "workspace/plugins.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QDebug>
 #include <QFutureWatcher>
@@ -102,7 +103,7 @@ void BenchMainWindow::togglePanels() {
 // Every seek from this window -- the slider, the desktop, a lyric line --
 // reaches the Lyrics panel at once, before the engine reports it.
 void BenchMainWindow::seekToMs(const qint64 position_ms) {
-    workspace_.seekToMs(position_ms);
+    workspace_->seekToMs(position_ms);
     if (lyrics_panel_ != nullptr) {
         lyrics_panel_->seekTo(position_ms);
     }
@@ -122,7 +123,7 @@ void BenchMainWindow::refreshLyrics(const EnginePlayback::State& state) {
         auto* asking = lyrics_provider_run_.data();
         lyrics_provider_run_ = nullptr;
         delete asking;
-        auto future = entry.isEmpty() ? std::nullopt : workspace_.lyricsOfPlaying(state);
+        auto future = entry.isEmpty() ? std::nullopt : workspace_->lyricsOfPlaying(state);
         if (!future) {
             lyrics_panel_->showMessage(QStringLiteral("Nothing is playing"));
         } else {

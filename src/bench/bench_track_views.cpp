@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/list_view_apply.hpp"
@@ -239,7 +240,7 @@ void BenchMainWindow::chooseListView(const QString& id) {
         return found != definition->columns.end() && found->width > 0;
     });
     applyTrackViewLayout(*tab, Workspace::trackViewLayoutFor(*definition, widths));
-    schedulePersist();
+    workspace_->schedulePersist();
 }
 
 void BenchMainWindow::rearrangeListView(ListTab& tab, const ui::TrackViewLayout& captured) {
@@ -268,7 +269,7 @@ void BenchMainWindow::rearrangeListView(ListTab& tab, const ui::TrackViewLayout&
     tab.preserved_view_layout.clear();
     if (arranged == definition->columns) {
         tab.view_layout = captured;
-        schedulePersist();
+        workspace_->schedulePersist();
         return;
     }
     if (definition->builtin) {
@@ -284,7 +285,7 @@ void BenchMainWindow::rearrangeListView(ListTab& tab, const ui::TrackViewLayout&
         auto layout = captured;
         layout.view = *copy;
         applyTrackViewLayout(tab, layout);
-        schedulePersist();
+        workspace_->schedulePersist();
         return;
     }
     auto custom = customListViews();
@@ -303,11 +304,11 @@ void BenchMainWindow::rearrangeListView(ListTab& tab, const ui::TrackViewLayout&
         statusBar()->showMessage(QString::fromStdString(saved.error().message), 7'000);
         applyTrackViewLayout(tab, tab.view_layout);
     }
-    schedulePersist();
+    workspace_->schedulePersist();
 }
 
 void BenchMainWindow::redrawListViews() {
-    for (auto& tab : list_tabs_) {
+    for (auto& tab : workspace_->list_tabs_) {
         applyTrackViewLayout(*tab, tab->view_layout);
     }
 }
@@ -334,7 +335,7 @@ void BenchMainWindow::setTrackColumnVisible(const QString& column_id, const bool
 
 void BenchMainWindow::sortListByColumn(QTableView* view, const int logical) {
     ListTab* tab = nullptr;
-    for (auto& candidate : list_tabs_) {
+    for (auto& candidate : workspace_->list_tabs_) {
         if (candidate->view == view) {
             tab = candidate.get();
         }
@@ -371,7 +372,7 @@ void BenchMainWindow::sortListByColumn(QTableView* view, const int logical) {
     })
         .then(this, [this, document, id, descending, revision, label,
                      title](core::Result<std::vector<int>> order) {
-            auto* sorted = tabForDocument(document);
+            auto* sorted = workspace_->tabForDocument(document);
             if (sorted == nullptr) {
                 return;
             }
@@ -392,8 +393,8 @@ void BenchMainWindow::sortListByColumn(QTableView* view, const int logical) {
             sorted->sorted_by = id;
             sorted->sorted_descending = descending;
             sorted->sorted_revision = sorted->model->contentRevision();
-            markTabDirty(*sorted);
-            syncArtwork(*sorted);
+            workspace_->markTabDirty(*sorted);
+            workspace_->syncArtwork(*sorted);
             refreshSelectionStatus();
         });
 }
@@ -406,7 +407,7 @@ void BenchMainWindow::resetTrackViewLayout() {
     tab->view_layout_persistence_protected = false;
     tab->preserved_view_layout.clear();
     applyTrackViewLayout(*tab, Workspace::newListTrackViewLayout());
-    schedulePersist();
+    workspace_->schedulePersist();
 }
 
 void BenchMainWindow::copyTrackViewLayoutToAllTabs() {
@@ -415,12 +416,12 @@ void BenchMainWindow::copyTrackViewLayoutToAllTabs() {
         return;
     }
     const auto layout = captureTrackViewLayout(*source);
-    for (auto& tab : list_tabs_) {
+    for (auto& tab : workspace_->list_tabs_) {
         tab->view_layout_persistence_protected = false;
         tab->preserved_view_layout.clear();
         applyTrackViewLayout(*tab, layout);
     }
-    schedulePersist();
+    workspace_->schedulePersist();
 }
 
 void BenchMainWindow::rebuildListViewActions() {
@@ -586,7 +587,7 @@ void BenchMainWindow::editListView(const bool make_new) {
         auto* preview = dialog->previewModel();
         connect(preview, &LocalListModel::historyWanted, dialog,
                 [this, preview, engine = EngineKey::of(tab->document)] {
-                    workspace_.loadListHistory(*preview, engine);
+                    workspace_->loadListHistory(*preview, engine);
                 });
     }
     const auto document = tab != nullptr ? std::optional{tab->document.id} : std::nullopt;
@@ -607,10 +608,10 @@ void BenchMainWindow::editListView(const bool make_new) {
             return;
         }
         // The list it was opened from is drawn by it.
-        if (auto* edited_tab = document ? tabForDocument(*document) : nullptr) {
+        if (auto* edited_tab = document ? workspace_->tabForDocument(*document) : nullptr) {
             applyTrackViewLayout(
                 *edited_tab, Workspace::trackViewLayoutFor(view, edited_tab->view_layout.columns));
-            schedulePersist();
+            workspace_->schedulePersist();
         }
     });
     connect(dialog, &ListViewDialog::removed, this, [this](const QString& id) {
@@ -621,7 +622,7 @@ void BenchMainWindow::editListView(const bool make_new) {
         }
         std::erase_if(*custom, [&id](const auto& view) { return view.id == id.toStdString(); });
         // Its lists are drawn as albums again.
-        for (auto& listed : list_tabs_) {
+        for (auto& listed : workspace_->list_tabs_) {
             if (listed->view_layout.view == id) {
                 listed->view_layout.view = default_list_view_id;
             }
@@ -629,7 +630,7 @@ void BenchMainWindow::editListView(const bool make_new) {
         if (auto saved = saveCustomListViews(*custom); !saved) {
             statusBar()->showMessage(QString::fromStdString(saved.error().message), 7'000);
         }
-        schedulePersist();
+        workspace_->schedulePersist();
     });
     dialog->open();
 }
@@ -700,7 +701,7 @@ void BenchMainWindow::refreshSelectionStatus() {
             locate->setEnabled(locatable);
         }
     }
-    const auto summary = workspace_.selectionSummary(viewed ? tab : nullptr, rows);
+    const auto summary = workspace_->selectionSummary(viewed ? tab : nullptr, rows);
     selection_status_->setText(summary.text);
     selection_status_->setToolTip(summary.tooltip);
 }

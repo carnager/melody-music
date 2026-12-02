@@ -53,7 +53,7 @@ void BenchMainWindowTest::Artwork::localArtworkSurvivesInvalidation() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(flac).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(flac).toStdString()});
     QTableView* view = nullptr;
     LocalListModel* model = nullptr;
     QTRY_VERIFY([&] {
@@ -77,7 +77,7 @@ void BenchMainWindowTest::Artwork::localArtworkSurvivesInvalidation() {
     };
     QTRY_VERIFY(!artwork().isNull());
 
-    window.invalidateArtwork(model->rows().front().raw_path);
+    window.workspace_->invalidateArtwork(model->rows().front().raw_path);
     QTRY_VERIFY(!artwork().isNull());
 }
 

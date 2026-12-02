@@ -497,7 +497,7 @@ void BenchMainWindowTest::ReplayGain::contextReplayGainScansAndApplies() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(
+    window.workspace_->openLocalPaths(
         {QFile::encodeName(first).toStdString(), QFile::encodeName(second).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
@@ -595,7 +595,7 @@ void BenchMainWindowTest::ReplayGain::contextReplayGainWritesCueSheets() {
     }
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(input).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(input).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -653,7 +653,7 @@ void BenchMainWindowTest::ReplayGain::replayGainScanPreservesLogicalSources() {
     }
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(input).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(input).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);

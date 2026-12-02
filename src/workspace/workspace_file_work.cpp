@@ -653,7 +653,7 @@ Workspace::engineMetadataPlanApplierFactory(std::shared_ptr<engine::RemoteFileWo
     };
 }
 
-const Workspace::EngineLink* Workspace::linkOfWork(const engine::RemoteFileWork* const work) const {
+const EngineLink* Workspace::linkOfWork(const engine::RemoteFileWork* const work) const {
     for (const auto& candidate : engines_) {
         if (candidate->file_work.get() == work) {
             return candidate.get();
