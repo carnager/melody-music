@@ -401,6 +401,16 @@ void listenAccountingCreditsRealListeningOnly() {
     for (int second = 0; second <= 30; ++second)
         credits += observe("three", 30, second, true) ? 1 : 0;
     CHECK(credits == 2); // Clips of thirty seconds or less never count.
+    for (int second = 0; second < 240; ++second)
+        credits += observe("long", 1000, second, true) ? 1 : 0;
+    CHECK(credits == 2);
+    credits += observe("long", 1000, 240, true) ? 1 : 0;
+    CHECK(credits == 3); // Four minutes heard count, however long the track.
+    for (int n = 0; n < 20; ++n)
+        credits += observe("coarse", 40, (n / 5) * 5, true) ? 1 : 0;
+    CHECK(credits == 3);
+    credits += observe("coarse", 40, 20, true) ? 1 : 0;
+    CHECK(credits == 4); // A position reported in steps counts all the same.
 }
 
 // A file written in place keeps its size and inode, so its time is all that

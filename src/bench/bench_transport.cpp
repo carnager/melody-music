@@ -973,7 +973,6 @@ void BenchMainWindow::refreshPlaybackCursor(const bool jump) {
 
 void BenchMainWindow::refreshEngineTransport() {
     const auto state = workspace_->transport_->state();
-    workspace_->desktop_->sampleLastFm(state);
     const auto playing = state.status == QStringLiteral("playing");
     const auto stopped = state.status == QStringLiteral("stopped");
 

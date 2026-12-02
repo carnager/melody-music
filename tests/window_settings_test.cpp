@@ -473,11 +473,12 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
           QByteArray(R"({"credentials_saved":true,"authorization_pending":true})"));
     QVERIFY(poll->isActive());
     reply(QStringLiteral("finish"),
-          QByteArray(
-              R"({"credentials_saved":true,"connected":true,"user":"listener","enabled":true})"));
+          QByteArray(R"({"credentials_saved":true,"connected":true,"user":"listener"})"));
     QVERIFY(!poll->isActive());
     QVERIFY(!session->waiting());
-    QVERIFY(dialog->findChild<QCheckBox*>(QStringLiteral("lastfm-enabled"))->isChecked());
+    QVERIFY(status->text().contains(QStringLiteral("Connected as listener")));
+    // Engines scrobble; the window has no switch of its own for it.
+    QVERIFY(!dialog->findChild<QCheckBox*>(QStringLiteral("lastfm-enabled")));
     session->setWaiting(true);
     poll->start();
     cancel->click();
@@ -512,8 +513,7 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
 }
 
 // The account signed in here is handed to an engine, which then
-// scrobbles what it plays itself -- and this window stops crediting it, or
-// every listen would count twice.
+// scrobbles what it plays.
 void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     {
         const auto path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
@@ -525,15 +525,13 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
                                              {"key", QString(32, QLatin1Char('k'))},
                                              {"secret", QString(32, QLatin1Char('s'))},
                                              {"session", "session-key"},
-                                             {"user", "listener"},
-                                             {"enabled", true}}}
+                                             {"user", "listener"}}}
                        .toJson());
     }
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
-    QVERIFY(!window.localPlayback()->scrobblesItself());
 
     QWidget host;
     auto* page = window.buildLastFmSettings(&host);
@@ -543,7 +541,6 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     QTRY_COMPARE(state->text(), QStringLiteral("Not scrobbling"));
     use->click();
     QTRY_COMPARE(state->text(), QStringLiteral("Scrobbling as listener"));
-    QTRY_VERIFY(window.localPlayback()->scrobblesItself());
     // The engine has this account now: handing it over again would do nothing.
     QTRY_COMPARE(use->text(), QStringLiteral("In use"));
     QVERIFY(!use->isEnabled());
@@ -554,18 +551,6 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
         auto* again_use = again->findChild<QPushButton*>(QStringLiteral("lastfm-engine-local-use"));
         QTRY_COMPARE(again_use->text(), QStringLiteral("In use"));
     }
-
-    // The window no longer credits what that engine plays.
-    EnginePlayback::State playing;
-    playing.status = QStringLiteral("playing");
-    playing.position_ms = 1'000;
-    playing.duration_ms = 200'000;
-    window.workspace_->desktop_->lastfm_sample_time_ = -1'000'000;
-    window.workspace_->desktop_->sampleLastFm(playing);
-    QCOMPARE(window.findChild<trackknife::bench::DesktopPresence*>()
-                 ->property("trackknife-lastfm-sample")
-                 .toString(),
-             QStringLiteral("engine"));
     QFile::remove(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                   QStringLiteral("/lastfm-v1.json"));
 }

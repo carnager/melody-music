@@ -38,10 +38,9 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     auto* layout = new QVBoxLayout(page);
     auto* note = new QLabel(
         QStringLiteral("Sign in here once. Hand the account to an engine below and it scrobbles "
-                       "what it plays itself, with Melody closed, and plays Last.fm dynamic "
-                       "playlists -- similar, loved, top or tag tracks; until then, playback is "
-                       "scrobbled while Melody is open. Account actions take effect "
-                       "immediately."),
+                       "what it plays, with Melody closed too, and plays Last.fm dynamic "
+                       "playlists -- similar, loved, top or tag tracks. Account actions take "
+                       "effect immediately."),
         page);
     note->setWordWrap(true);
     note->setForegroundRole(QPalette::PlaceholderText);
@@ -55,7 +54,7 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
                        "Choose an application name such as Melody; "
                        "no callback URL is needed for desktop authorization.\n"
                        "2. Paste the API key and shared secret here once.\n"
-                       "3. Connect to enable scrobbling, then approve access in your browser. "
+                       "3. Connect, then approve access in your browser. "
                        "This page connects automatically once you approve."),
         credentials);
     instructions->setWordWrap(true);
@@ -89,19 +88,16 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     begin->setObjectName(QStringLiteral("lastfm-authorize"));
     auto* cancel = new QPushButton(QStringLiteral("Cancel"), page);
     cancel->setObjectName(QStringLiteral("lastfm-cancel"));
-    auto* disconnect = new QPushButton(QStringLiteral("Disconnect / clear pending"), page);
+    auto* disconnect = new QPushButton(QStringLiteral("Disconnect"), page);
     buttons->addWidget(begin);
     buttons->addWidget(cancel);
     buttons->addWidget(disconnect);
     layout->addLayout(buttons);
-    auto* enabled = new QCheckBox(QStringLiteral("Scrobble playback to Last.fm"), page);
-    enabled->setObjectName(QStringLiteral("lastfm-enabled"));
-    layout->addWidget(enabled);
     auto* library_only = new QCheckBox(QStringLiteral("Only scrobble tracks in the library"), page);
     library_only->setObjectName(QStringLiteral("lastfm-library-only"));
     library_only->setToolTip(
         QStringLiteral("Files played from elsewhere and streams are not scrobbled. Applies "
-                       "to Melody and to every engine below."));
+                       "to every engine below."));
     layout->addWidget(library_only);
     // A favourite loved there too, and unloved when it is no more.
     auto* love = new QCheckBox(QStringLiteral("Favourite tracks are also loved on Last.fm"), page);
@@ -125,8 +121,7 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     layout->addWidget(engines);
     layout->addStretch();
 
-    const auto sync = [session, key, secret, credentials, begin, cancel, enabled, library_only,
-                       status] {
+    const auto sync = [session, key, secret, credentials, begin, cancel, library_only, status] {
         const auto show = [](QLineEdit* field, const QString& text) {
             if (field->text() != text) {
                 const QSignalBlocker blocker{field};
@@ -140,11 +135,6 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
         begin->setProperty("credentials-saved", session->credentialsSaved());
         begin->setEnabled(session->canConnect());
         cancel->setVisible(session->waiting());
-        {
-            const QSignalBlocker blocker{enabled};
-            enabled->setChecked(session->scrobbling());
-        }
-        enabled->setEnabled(session->connected());
         {
             const QSignalBlocker blocker{library_only};
             library_only->setChecked(session->libraryOnly());
@@ -187,7 +177,6 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     connect(begin, &QPushButton::clicked, session, &LastFmSettingsSession::connectAccount);
     connect(cancel, &QPushButton::clicked, session, &LastFmSettingsSession::stopWaiting);
     connect(disconnect, &QPushButton::clicked, session, &LastFmSettingsSession::disconnectAccount);
-    connect(enabled, &QCheckBox::toggled, session, &LastFmSettingsSession::setScrobbling);
     connect(library_only, &QCheckBox::toggled, session, &LastFmSettingsSession::setLibraryOnly);
     connect(another, &QPushButton::clicked, this, [this, engines, session] {
         bool accepted = false;

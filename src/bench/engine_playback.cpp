@@ -291,10 +291,6 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
     if (auto answer = client->call("outputs.list")) {
         adoptOutputs(*answer);
     }
-    engine_scrobbles_.store(false);
-    if (auto answer = client->call("lastfm.status")) {
-        engine_scrobbles_.store(answer->value("enabled", false));
-    }
     return client;
 }
 
@@ -650,21 +646,6 @@ void EnginePlayback::adoptOutputs(const protocol::Json& payload) {
     }
     const std::lock_guard guard{mutex_};
     state_.outputs = std::move(outputs);
-}
-
-void EnginePlayback::refreshScrobbling() {
-    if (!client_) {
-        return;
-    }
-    const QPointer self{this};
-    static_cast<void>(QtConcurrent::run(&pool_, [self, this] {
-        if (!self || client_ == nullptr) {
-            return;
-        }
-        if (auto answer = client_->call("lastfm.status")) {
-            engine_scrobbles_.store(answer->value("enabled", false));
-        }
-    }));
 }
 
 void EnginePlayback::selectOutput(const std::string& id) {

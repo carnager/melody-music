@@ -165,11 +165,6 @@ void LastFmSettingsSession::disconnectAccount() {
     send(QStringLiteral("disconnect"));
 }
 
-void LastFmSettingsSession::setScrobbling(const bool on) {
-    scrobbling_ = on;
-    send(QStringLiteral("enable"), {on ? QStringLiteral("1") : QStringLiteral("0")});
-}
-
 void LastFmSettingsSession::setLibraryOnly(const bool on) {
     library_only_ = on;
     send(QStringLiteral("library-only"), {on ? QStringLiteral("1") : QStringLiteral("0")});
@@ -205,7 +200,7 @@ void LastFmSettingsSession::received(const QString& op, const QJsonObject& state
                                      const QString& error) {
     static const QStringList answered{QStringLiteral("status"), QStringLiteral("begin"),
                                       QStringLiteral("finish"), QStringLiteral("disconnect"),
-                                      QStringLiteral("enable"), QStringLiteral("library-only")};
+                                      QStringLiteral("library-only")};
     if (!answered.contains(op)) {
         return;
     }
@@ -230,7 +225,6 @@ void LastFmSettingsSession::received(const QString& op, const QJsonObject& state
         emit changed();
         return;
     }
-    scrobbling_ = state.value("enabled").toBool();
     library_only_ = state.value("library_only").toBool();
     connected_ = state.value("connected").toBool();
     if (op == QStringLiteral("finish") && state.value("authorization_pending").toBool()) {
@@ -245,12 +239,10 @@ void LastFmSettingsSession::received(const QString& op, const QJsonObject& state
     if (op == QStringLiteral("begin")) {
         secret_.clear();
     }
-    status_ =
-        QStringLiteral("%1 · %2 pending\n%3")
-            .arg(connected_ ? QStringLiteral("Connected as %1").arg(state.value("user").toString())
-                            : QStringLiteral("Not connected"))
-            .arg(state.value("pending").toInt())
-            .arg(state.value("message").toString());
+    status_ = QStringLiteral("%1\n%2").arg(
+        connected_ ? QStringLiteral("Connected as %1").arg(state.value("user").toString())
+                   : QStringLiteral("Not connected"),
+        state.value("message").toString());
     if (op == QStringLiteral("begin")) {
         status_ = QStringLiteral("Waiting for browser approval…");
         poll_.start();
@@ -344,13 +336,6 @@ void LastFmSettingsSession::useAccount(const int row) {
                         const auto said = watcher->result();
                         const bool handed = said.startsWith(QStringLiteral("Scrobbling as "));
                         setEngineState(id, said, work_.desktop_->lastfm_user_, handed);
-                        // The engines this window plays on may scrobble now: it
-                        // stops crediting them itself.
-                        for (const auto& engine : work_.engines_) {
-                            if (engine->playback != nullptr) {
-                                engine->playback->refreshScrobbling();
-                            }
-                        }
                     });
                     watcher->setFuture(QtConcurrent::run([endpoint, params] {
                         auto client = protocol::Client::connect(endpoint);

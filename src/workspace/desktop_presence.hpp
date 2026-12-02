@@ -2,8 +2,9 @@
 #pragma once
 
 // What plays, told to the desktop -- media keys and the track-change
-// notification, through MPRIS -- and to Last.fm, for an engine that does not
-// scrobble itself. Part of a Workspace, which it reads what plays from.
+// notification, through MPRIS -- and the window's Last.fm sign-in, which
+// engines are handed to scrobble with. Part of a Workspace, which it reads
+// what plays from.
 
 #include "bench/desktop_media_session.hpp"
 #include "bench/engine_key.hpp"
@@ -27,10 +28,9 @@ class DesktopPresence final : public QObject {
   public:
     explicit DesktopPresence(Workspace& workspace);
 
-    // Last.fm, signed in as this window's account: listens credited from
-    // what the engine followed reports, unless it scrobbles itself.
+    // Last.fm, signed in as this window's account: for loving tracks and
+    // for handing to engines, which scrobble what they play.
     void startLastFm();
-    void sampleLastFm(const EnginePlayback::State& state);
     // What plays, as MPRIS and the track-change notification show it.
     // What the desktop -- media keys, the notification -- is told of what an
     // engine reports.
@@ -66,14 +66,7 @@ class DesktopPresence final : public QObject {
     QElapsedTimer notification_waited_;
     QString desktop_cover_path_;
     LastFmService* lastfm_{};
-    QElapsedTimer lastfm_clock_;
-    qint64 lastfm_sample_time_{-1000};
     QString lastfm_user_;
-    // Whether the playing entry's file is in its engine's library, for
-    // scrobbling only the library's tracks; asked once per entry.
-    bool lastfm_library_only_{false};
-    QString lastfm_library_entry_;
-    bool lastfm_in_library_{false};
 
   private:
     Workspace& workspace_;

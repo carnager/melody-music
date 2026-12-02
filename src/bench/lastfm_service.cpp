@@ -1,21 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "lastfm_service.hpp"
 #include <QCryptographicHash>
-#include <QDateTime>
 #include <QDir>
-#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QPointer>
 #include <QSaveFile>
-#include <QTimer>
 #include <QUrlQuery>
-#include <algorithm>
 #include <deque>
 #include <functional>
 
@@ -36,7 +30,6 @@ class Worker final : public QObject {
                                        : std::move(endpoint)) {}
     void init() {
         network_ = new QNetworkAccessManager(this);
-        clock_.start();
         QFile file(path_);
         if (file.exists()) {
             if (file.open(QIODevice::ReadOnly)) {
@@ -50,16 +43,11 @@ class Worker final : public QObject {
                 message_ = "Cannot read Last.fm state file";
             }
         }
-        auto* timer = new QTimer(this);
-        connect(timer, &QTimer::timeout, this, [this] { flush(); });
-        timer->start(1000);
     }
     QJsonObject status() const {
         return {{"connected", !state_.value("session").toString().isEmpty()},
                 {"user", state_.value("user")},
-                {"enabled", state_.value("enabled").toBool()},
                 {"library_only", state_.value("library_only").toBool()},
-                {"pending", state_.value("pending").toArray().size()},
                 {"message", message_},
                 {"credentials_saved", state_.value("key").toString().size() == 32 &&
                                           state_.value("secret").toString().size() == 32},
@@ -84,7 +72,7 @@ class Worker final : public QObject {
             result[it.key()] = it.value();
         done_(op, result, error);
     }
-    using Callback = std::function<void(QJsonObject, int, bool)>;
+    using Callback = std::function<void(QJsonObject, int)>;
     void call(const QString& method, QMap<QString, QString> params, Callback callback) {
         busy_ = true;
         params["method"] = method;
@@ -132,9 +120,7 @@ class Worker final : public QObject {
                         code = -1;
                     reply->deleteLater();
                     busy_ = false;
-                    callback(object, code,
-                             code == -1 || code == 11 || code == 16 || code == 29 || code == 429 ||
-                                 code >= 500);
+                    callback(object, code);
                     if (!commands_.empty()) {
                         auto command = std::move(commands_.front());
                         commands_.pop_front();
@@ -178,24 +164,7 @@ class Worker final : public QObject {
             if (library_only.toBool())
                 state_["library_only"] = true;
             token_.clear();
-            listen_.reset();
-            now_playing_ = {};
-            message_ = "Disconnected; pending scrobbles cleared";
-            finish(op, {}, save() ? QString{} : QStringLiteral("Could not save Last.fm state"));
-            return;
-        }
-        if (op == "enable") {
-            if (args.size() != 1 || (args[0] != "0" && args[0] != "1")) {
-                fail("Invalid enable value");
-                return;
-            }
-            if (args[0] == "1" && state_.value("session").toString().isEmpty()) {
-                fail("Connect Last.fm first");
-                return;
-            }
-            state_["enabled"] = args[0] == "1";
-            listen_.reset();
-            now_playing_ = {};
+            message_ = "Disconnected";
             finish(op, {}, save() ? QString{} : QStringLiteral("Could not save Last.fm state"));
             return;
         }
@@ -257,7 +226,7 @@ class Worker final : public QObject {
             fail("Unknown Last.fm operation");
             return;
         }
-        call(method, params, [this, op, args](QJsonObject response, int code, bool) {
+        call(method, params, [this, op, args](QJsonObject response, int code) {
             if (op == "finish" && code == 14) {
                 finish(op, {{"authorization_pending", true}});
                 return;
@@ -285,22 +254,10 @@ class Worker final : public QObject {
                     finish(op, {}, "Last.fm returned no session");
                     return;
                 }
-                if (state_.value("user").toString().isEmpty())
-                    state_["enabled"] = true;
-                if (state_.value("user") != session.value("name"))
-                    state_["pending"] = QJsonArray{};
-                if (!state_.value("user").toString().isEmpty() &&
-                    state_.value("user") != session.value("name"))
-                    state_["enabled"] = false;
-                listen_.reset();
-                started_ = 0;
-                now_playing_ = {};
                 state_["session"] = session.value("key");
                 state_["user"] = session.value("name");
                 token_.clear();
-                retry_ = 0;
                 message_ = "Connected";
-                auth_failed_ = false;
             } else {
                 extra["artist"] = args[0];
                 extra["title"] = args[1];
@@ -321,120 +278,14 @@ class Worker final : public QObject {
                                           : QStringLiteral("Could not save Last.fm state"));
         });
     }
-    void observe(const QJsonObject& sample) {
-        if (blocked_ || !state_.value("enabled").toBool() ||
-            state_.value("session").toString().isEmpty()) {
-            listen_.reset();
-            return;
-        }
-        // A track outside the library, when only the library's count, is
-        // nothing playing: no "now playing" and no listen. Until the library
-        // has answered it is not known to be in it.
-        const bool valid =
-            !sample.value("artist").toString().isEmpty() &&
-            !sample.value("title").toString().isEmpty() &&
-            (!state_.value("library_only").toBool() || sample.value("library").toBool());
-        const bool eligible = listen_.observe(
-            valid ? sample.value("identity").toString().toStdString() : std::string{},
-            sample.value("duration").toDouble(), sample.value("position").toDouble(),
-            sample.value("playing").toBool(), sample.value("monotonic").toInteger());
-        if (listen_.changed()) {
-            started_ = 0;
-            now_playing_ = {};
-        }
-        if (started_ == 0 && valid && sample.value("playing").toBool()) {
-            started_ = QDateTime::currentSecsSinceEpoch();
-            now_playing_ = sample;
-        }
-        if (eligible) {
-            auto pending = state_.value("pending").toArray();
-            if (pending.size() >= 1000) {
-                message_ = "Scrobble outbox is full";
-                return;
-            }
-            auto item = sample;
-            item["timestamp"] = started_;
-            pending.append(item);
-            state_["pending"] = pending;
-            durable_ = save();
-            if (!durable_)
-                message_ = "Could not save pending scrobble";
-        }
-    }
-    void flush() {
-        if (busy_ || blocked_ || auth_failed_ || !state_.value("enabled").toBool() ||
-            state_.value("session").toString().isEmpty() || clock_.elapsed() < retry_)
-            return;
-        if (!durable_) {
-            durable_ = save();
-            if (!durable_)
-                return;
-        }
-        auto pending = state_.value("pending").toArray();
-        const bool now = !now_playing_.isEmpty();
-        if (!now && pending.isEmpty())
-            return;
-        const auto item =
-            now ? std::exchange(now_playing_, QJsonObject{}) : pending.first().toObject();
-        QMap<QString, QString> params{
-            {"artist", item.value("artist").toString()},
-            {"track", item.value("title").toString()},
-            {"album", item.value("album").toString()},
-            {"duration", QString::number(static_cast<int>(item.value("duration").toDouble()))}};
-        if (!now)
-            params["timestamp"] = QString::number(item.value("timestamp").toInteger());
-        call(now ? "track.updateNowPlaying" : "track.scrobble", params,
-             [this, now](QJsonObject response, int code, bool retry) {
-                 if (now)
-                     return;
-                 if (code == 9) {
-                     auth_failed_ = true;
-                     message_ = "Last.fm session expired; reconnect";
-                     return;
-                 }
-                 if (retry) {
-                     failures_ = std::min(failures_ + 1, 8);
-                     retry_ = clock_.elapsed() + (1 << failures_) * 1000;
-                     message_ = "Last.fm unavailable; scrobble queued";
-                     return;
-                 }
-                 const auto attributes =
-                     response.value("scrobbles").toObject().value("@attr").toObject();
-                 const auto count = [&](const QString& key) {
-                     const auto value = attributes.value(key);
-                     return value.isString() ? value.toString().toInt() : value.toInt();
-                 };
-                 if (code == 0 && count("accepted") + count("ignored") != 1) {
-                     retry_ = clock_.elapsed() + 60000;
-                     message_ = "Invalid scrobble acknowledgement";
-                     return;
-                 }
-                 auto queue = state_.value("pending").toArray();
-                 if (!queue.isEmpty())
-                     queue.removeFirst();
-                 state_["pending"] = queue;
-                 failures_ = 0;
-                 message_ = code == 0 ? QStringLiteral("Scrobble submitted")
-                                      : QStringLiteral("Scrobble rejected (code %1)").arg(code);
-                 if (count("ignored") > 0)
-                     message_ = "Last.fm ignored the scrobble (metadata or timestamp)";
-                 if (!save())
-                     message_ = "Could not save scrobble acknowledgement";
-             });
-    }
 
   private:
     QString path_, token_, message_;
-    QJsonObject state_, now_playing_;
+    QJsonObject state_;
     std::function<void(QString, QJsonObject, QString)> done_;
     QUrl endpoint_;
     QNetworkAccessManager* network_{};
-    QElapsedTimer clock_;
-    LastFmListen listen_;
-    qint64 started_{}, retry_{};
-    int failures_{};
-    bool busy_{}, blocked_{}, auth_failed_{};
-    bool durable_{true};
+    bool busy_{}, blocked_{};
     std::deque<std::pair<QString, QStringList>> commands_;
 };
 } // namespace
@@ -462,11 +313,5 @@ void LastFmService::execute(const QString& op, const QStringList& args) {
     auto* worker = static_cast<Worker*>(worker_);
     QMetaObject::invokeMethod(
         worker, [worker, op, args] { worker->execute(op, args); }, Qt::QueuedConnection);
-}
-void LastFmService::observe(QJsonObject sample) {
-    auto* worker = static_cast<Worker*>(worker_);
-    QMetaObject::invokeMethod(
-        worker, [worker, sample = std::move(sample)] { worker->observe(sample); },
-        Qt::QueuedConnection);
 }
 } // namespace trackknife::bench

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // What plays, told to the desktop -- MPRIS and track-change notifications --
-// and to Last.fm.
+// and the window's Last.fm sign-in.
 
 #include "workspace/desktop_presence.hpp"
 
@@ -17,7 +17,6 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QTimer>
-#include <QtConcurrent/QtConcurrentRun>
 
 namespace trackknife::bench {
 
@@ -28,7 +27,6 @@ void DesktopPresence::startLastFm() {
     lastfm_ = new LastFmService(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                                     QStringLiteral("/lastfm-v1.json"),
                                 this);
-    lastfm_clock_.start();
     auto feedback = [this](const QString& op, const QJsonObject&, const QString& error) {
         if (!error.isEmpty() && op != QStringLiteral("info") && op != QStringLiteral("status"))
             workspace_.view()->showMessage(error, 7000);
@@ -45,89 +43,8 @@ void DesktopPresence::startLastFm() {
                 if (state.contains(QStringLiteral("user"))) {
                     lastfm_user_ = state.value(QStringLiteral("user")).toString();
                 }
-                if (state.contains(QStringLiteral("library_only"))) {
-                    lastfm_library_only_ = state.value(QStringLiteral("library_only")).toBool();
-                }
             });
     lastfm_->execute(QStringLiteral("status"));
-}
-
-// An interim, and named as one. Scrobbling belongs to whoever owns
-// playback, so its eventual home is the engine -- which would also scrobble
-// with no window open. It lives here for now because the engine knows paths
-// and durations while the tags a scrobble needs are in this process's rows.
-// The accounting itself is core::ListenAccounting either way, so the move
-// when it comes is of the network client, not of the rules.
-void DesktopPresence::sampleLastFm(const EnginePlayback::State& state) {
-    if (!lastfm_ || lastfm_clock_.elapsed() - lastfm_sample_time_ < 500) {
-        return;
-    }
-    lastfm_sample_time_ = lastfm_clock_.elapsed();
-    // An engine with its own Last.fm session scrobbles what it plays; this
-    // window crediting it too would count every listen twice.
-    if (workspace_.transport_ != nullptr && workspace_.transport_->scrobblesItself()) {
-        setProperty("trackknife-lastfm-sample", QStringLiteral("engine"));
-        return;
-    }
-    // Wherever this window holds the entry: the list it was played from, Up
-    // Next, or another list. Looked for only in the first, a track from Up
-    // Next was credited with no artist and no title.
-    LocalTrackRow track;
-    if (const auto* row = workspace_.playingRow(state.entry)) {
-        track = *row;
-    }
-    // Whether the library has it, asked of the engine playing it, off this
-    // thread, when only the library's tracks are scrobbled: an answer before
-    // the first half-minute of the track is all a listen needs.
-    if (!lastfm_library_only_) {
-        lastfm_library_entry_.clear();
-    } else if (state.entry != lastfm_library_entry_) {
-        lastfm_library_entry_ = state.entry;
-        lastfm_in_library_ = false;
-        const auto* link = workspace_.linkOf(workspace_.transport_);
-        auto* source = link != nullptr ? workspace_.catalogueOf(link->key) : nullptr;
-        const auto raw_path =
-            !track.raw_path.empty() ? track.raw_path : state.path.toLocal8Bit().toStdString();
-        if (source != nullptr && !raw_path.empty() && !state.entry.isEmpty()) {
-            QtConcurrent::run([catalogue = std::shared_ptr{source->openDeferred()}, raw_path] {
-                return catalogue->cached_tracks({raw_path});
-            })
-                .then(
-                    this,
-                    [this, entry = state.entry](
-                        const core::Result<std::vector<persistence::LibraryTrackSnapshot>>& known) {
-                        if (entry != lastfm_library_entry_) {
-                            return;
-                        }
-                        lastfm_in_library_ = known && !known->empty();
-                        // Not asked, rather than not in it: asked again.
-                        if (!known && known.error().code != core::ErrorCode::conflict) {
-                            lastfm_library_entry_.clear();
-                        }
-                    });
-        }
-    }
-    // Observable for offscreen tests and diagnostics: "is anything being
-    // credited, and for which track" is otherwise only answerable by watching
-    // the network.
-    setProperty("trackknife-lastfm-sample",
-                QStringLiteral("%1|%2|%3")
-                    .arg(QString::fromStdString(track.artist), QString::fromStdString(track.title),
-                         state.status == QStringLiteral("playing") ? QStringLiteral("playing")
-                                                                   : state.status));
-    lastfm_->observe(
-        {// The engine's playback instance, so the same track played twice is
-         // two listens rather than one long one.
-         {"identity", state.instance == 0U ? QString{} : QString::number(state.instance)},
-         {"artist", QString::fromStdString(track.artist)},
-         {"title", QString::fromStdString(track.title)},
-         {"album", QString::fromStdString(track.album)},
-         {"library", lastfm_in_library_},
-         {"duration",
-          state.duration_ms > 0 ? static_cast<double>(state.duration_ms) / 1000.0 : 0.0},
-         {"position", static_cast<double>(state.position_ms) / 1000.0},
-         {"playing", state.status == QStringLiteral("playing")},
-         {"monotonic", lastfm_sample_time_}});
 }
 
 QString DesktopPresence::loopStatus() const {
