@@ -4,9 +4,7 @@ Choose **File → Dynamic playlists**. It works on the library engine's
 rules: the engine keeps them, so every client sees the same ones -- the
 phone, melody-cli and Home Assistant included -- and what a rule finds
 plays on that engine. Rules belong to one engine, as lists do: a rule made
-on the home server is not on the laptop's own engine. The first time Melody
-reaches an engine it hands over the rules it kept itself before, so each
-engine starts with the same set.
+on the home server is not on the laptop's own engine.
 
 Choose **Library rules**, enter a name and a `tkq-1` rule, then **Refresh**:
 
@@ -48,11 +46,10 @@ These are always in the list and can be continued with like any other:
 | Not heard in a year | 100 tracks not played for a year or never, shuffled |
 
 They cannot be changed or removed. Edit one and choose **Save as copy** to
-keep your own version. Definitions saved by Melody's earlier MPD backend
-are moved into the one list on start.
+keep your own version.
 
 **Save definition** keeps the rule/source. Saved rules refresh when selected and remain current while the
-window is open. Local rules update after library scans, rating edits, and
+window is open. Library rules update after library scans, rating edits, and
 committed tag/path changes. Changes arriving during a query trigger a fresh
 evaluation. **Stop** cancels the current work and automatic refresh.
 **Open snapshot in new tab** creates an ordinary playlist you can play or edit;
@@ -61,7 +58,7 @@ snapshot tabs show one line per track, without album grouping. Refresh never
 replaces your playing queue.
 
 Results support row/multi-selection, keyboard navigation, Enter/double-click
-playback, ratings, Go to artist/album, local or explicitly mapped file tools,
+playback, ratings, Go to artist/album, the file tools,
 Last.fm, Up Next, and copying/dragging into ordinary lists. Up Next shortcuts
 act on the result selection, not the tab behind the editor. Outward drag is
 copy-only; dropping into or manually reordering/removing dynamic results is
@@ -95,12 +92,11 @@ stay.
 Editing a rule updates every list that continues with it at once, and
 removing the rule ends their continuation -- the engine looks the rule up
 by its id as the list ends. Last.fm sources are not offered: a list
-continues as a track starts, and cannot wait for Last.fm to answer. See
-ADR-0253 and ADR-0258.
+continues as a track starts, and cannot wait for Last.fm to answer.
 
 History rules may also order results, for example
 `ALL SORT DESCENDING HISTORY(playcount)`. Turn off **Shuffle results on refresh**
-to retain query ordering. See [history ordering](query-language.md#history-ordering-adr-0216).
+to retain query ordering. See [history ordering](query-language.md#history-ordering).
 
 Last.fm rules are run by the engine too. It asks Last.fm with the
 account it was given: sign in under **Settings → Last.fm** and use the account

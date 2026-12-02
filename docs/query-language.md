@@ -1,10 +1,8 @@
 # tkq-1: the library query language
 
- This document is
-the normative specification for dialect `tkq`, version 1. The surface
-is foobar2000-inspired, but no external compatibility is promised and
-foreign queries are not expected to run — the same stance ADR-0008
-took for `tkfmt-1`. Queries and formatting remain different languages
+This document is the normative specification for dialect `tkq`, version 1.
+The surface is foobar2000-inspired, but no external compatibility is promised
+and foreign queries are not expected to run, as for `tkfmt-1`. Queries and formatting remain different languages
 with separate parsers; a query may embed `tkfmt-1` where noted.
 
 Persisted queries always store the exact original source together with
@@ -14,11 +12,11 @@ persisted.
 
 ## Evaluation scope
 
-Library scope evaluates the cached local index without filesystem scans; rows written before migration 30 carry field rows and technical
-columns only after their next explicit Refresh. Current tab evaluates captured
-occurrences; technical queries may probe missing technicals through the existing
-worker, while history queries never require a filesystem probe. Server scopes
-use capability-gated protocol translation and server-owned library/history.
+Search has two scopes. **Library** runs on the engine chosen as the library
+(`catalogue.query`), over its index and never the filesystem. **Current tab**
+runs in the window over the rows the tab holds, in their order, duplicates
+included; when the query uses `HISTORY(...)`, the window asks the engine for
+those rows' history facts rather than reading anything itself.
 
 ## Grammar
 
@@ -27,7 +25,7 @@ Explore, Favourites, Listening, Audio properties, and Library maintenance contai
 25 presets. Choose a preset, enter its value if requested, then inspect or edit
 the generated query in the input field. **Save as…** keeps your adjusted query
 separately from the built-ins. The selected scope is preserved; unsupported
-server presets are hidden. This is not a general visual query builder.
+presets are hidden. This is not a general visual query builder.
 
 ```text
 query       = "ALL" | simple-words | expression [ sort-clause ]
@@ -118,11 +116,9 @@ the technical pseudo-fields, they shadow same-named file tags; a
 fields and technicals; the resulting text is lowercased and compared
 per the operator (`MISSING` means the expression produced empty text).
 
-## Server library scope
+## Listening history
 
-### Listening history
-
-Library, Server, and Current tab scope support explicit `HISTORY(...)` operands. Enable
+Both scopes support explicit `HISTORY(...)` operands. Enable
 **Query** in Search. These also work in saved searches and dynamic playlist
 rules. Ordinary bare fields still refer to file metadata, not listening history.
 
@@ -136,7 +132,7 @@ rules. Ordinary bare fields still refer to file metadata, not listening history.
 Use GREATER, LESS, EQUAL, PRESENT, or MISSING; HAS and IS are rejected. Missing
 timestamps/ages never satisfy numeric comparisons. Album statistics cover the
 whole indexed album before other predicates are applied. Unnamed albums are
-single-track groups. Local and server statistics are independent.
+single-track groups. Each engine keeps the history of what it played.
 
 ```
 HISTORY(albumplaycount) EQUAL 0
@@ -145,18 +141,14 @@ HISTORY(albumplaycount) EQUAL 0 OR HISTORY(albumdayssinceplayed) GREATER 180
 ```
 
 The last example includes never-played albums and albums last played over 180
-complete days ago; it does not mean six calendar months. Local queries use
-revision-qualified whole-file index identities, without rescanning files;
-logical/subsong listens are not attributed to their containing whole file.
-Current-tab searches preserve duplicate occurrences. Local queries read a
-consistent history snapshot qualified by the tab's source revisions, including
-logical tracks and files outside the index, without filesystem probes. Album
-aggregates include the whole indexed album and any additional distinct sources
-in the tab; duplicate occurrences never inflate the aggregate. Unqualified local
-rows report that a source revision is required rather than pretending to be
-unplayed. Melody must advertise `melody_history_filters`; Current tab additionally
-requires `melody_list_search`, which evaluates the named list or stashed unnamed
-queue on the server. Stock MPD/older Melody report unsupported scope explicitly.
+complete days ago; it does not mean six calendar months. History is keyed by
+the file and its revision, without rescanning files; a CUE track's or
+subsong's listens are not attributed to the whole file that contains it.
+Current-tab searches read one consistent history snapshot for the tab's rows,
+including logical tracks and files outside the index. Album aggregates include
+the whole indexed album and any additional distinct sources in the tab;
+duplicate occurrences never inflate the aggregate. A row without a source
+revision reports that one is required rather than pretending to be unplayed.
 
 ### History ordering
 
@@ -174,29 +166,7 @@ HISTORY(playcount) EQUAL 0 SORT HISTORY(albumplaycount)
 
 This orders search results, not the source list. Open results to obtain a
 separate ordered list. Existing `SORT BY` remains tkfmt-1; `%playcount%` is still
-a metadata tag, not a history accessor. Melody history ordering requires the
-separately advertised `melody_history_sort` capability.
-
-### Metadata translation
-
-The Search dialog runs the same dialect against a connected Melody server
-that advertises `searchalbums`: supported queries translate mechanically to
-the server's filter grammar (word search, tag HAS/IS terms, numeric
-comparisons on `rating`, `albumrating`, `samplerate`, `bitspersample`,
-`channels`, and `length_ms` in whole seconds, `rating PRESENT`, and simple
-single-`%field%` sorts). Results open as a committed MPD search tab;
-MusicBrainz field names translate to the server's underscore spellings
-automatically.
-
-Against a server that also advertises `filtergrammar` (Melody grammar
-level 2), the whole boolean surface translates: `OR` and `NOT` trees,
-`PRESENT`/`MISSING` on ordinary tags (the MPD empty-value forms; rating
-fields negate their numeric form), and `GREATER`/`LESS`/`EQUAL` on
-ordinary tags including `date` by leading integer. Older servers join
-terms with AND only, so those constructs report "not supported by this
-server" there instead of running with changed meaning. tkfmt expression
-predicates never run server-side, and `PRESENT`/`MISSING` on the
-probe-derived technical pseudo-fields stays local-only.
+a metadata tag, not a history accessor.
 
 ## Bounds
 
@@ -221,18 +191,17 @@ tiebreak.
 
 Recorded so the spec stays honest: time operators
 (`AFTER`/`BEFORE`/`SINCE`/`DURING`, `DURING LAST n <unit>`), calendar-relative
-history comparisons; diacritic folding; regular
-expressions; path-targeted operators; autoplaylists,
-and the query builder UI (separate Area 2 packages).
+history comparisons; diacritic folding; regular expressions;
+path-targeted operators; a visual query builder.
 
-Saved query/word definitions with explicit dialects and scope are implemented
-in ADR-0163; see [Saved searches](local-library.md#saved-searches).
+Saved searches keep their source, dialect and scope; see
+[Saved searches](local-library.md#saved-searches).
 
 ## Index completeness
 
-Database queries require complete indexed field evidence. Older
-indexes that may have truncated tags report a Refresh requirement instead of
-treating omitted values as missing. Refresh runs only on explicit request; rerun
+Database queries require complete indexed field evidence. A file whose
+fields are not completely indexed makes the query report a Refresh
+requirement instead of treating omitted values as missing. Refresh runs only on explicit request; rerun
 the query afterwards. Field indexing now uses overall per-file bounds of 4096
 field names, 16384 values, and 4 MiB of name/value text, with explicit failure
 instead of silent truncation.

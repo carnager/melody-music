@@ -213,5 +213,5 @@ lists, queue editing, transport and output choice. Playback must be gapless,
 and tagging, MusicBrainz matching, ReplayGain and conversion must be
 dependable with their documented formats.
 
-Plugins, an MPD bridge and a terminal client are not prerequisites for
+An MPD bridge and a terminal client are not prerequisites for
 releasing the player and file tools.

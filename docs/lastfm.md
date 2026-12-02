@@ -21,7 +21,9 @@ undo an approval Last.fm already has. Waiting gives up after five minutes.
 
 The credentials are saved privately on this computer. **Disconnect / clear
 pending** removes them. Untick **Scrobble playback to Last.fm** if you only want
-Love and Unlove. An engine too old to scrobble says so next to its name.
+Love and Unlove. While Melody is open and signed in, it scrobbles itself what
+an engine without the account plays; an engine with its own session
+scrobbles alone, so no listen counts twice.
 
 Tick **Only scrobble tracks in the library** to leave out everything the
 playing engine's library does not index: files opened from elsewhere, and
@@ -29,7 +31,7 @@ streams. Such a track is not sent as "now playing" either. The choice is
 told to Melody's own scrobbling and to every engine listed on the page at
 once, and handed over with the account; an engine shows ", library only"
 after the account it scrobbles as. An engine that cannot be reached keeps
-what it had, and one too old for the choice says so. Tracks are matched
+what it had. Tracks are matched
 by file: a copy of a library track somewhere else is not the library's.
 Disconnecting keeps the choice.
 
@@ -57,5 +59,3 @@ key of the account it was given, so a Last.fm dynamic playlist works on the
 engines that use the account. The library matching and 500-suggestion
 boundary of [dynamic playlists](dynamic-playlists.md) apply; there is no
 automatic refresh or manual rewriting of the result.
-
-Implementation decisions and validation: ADR-0197.

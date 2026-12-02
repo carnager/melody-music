@@ -5,10 +5,12 @@
 - [Installation](install.md) and [setup](setup.md).
 - [Engines, agents and the phone](melody.md): how they connect, a headless
   `melodyd`, and `melody-cli`.
-- [Local library](local-library.md#using-the-library): add folders, browse albums,
+- [The library](local-library.md#using-the-library): add folders, browse albums,
   search, and save searches.
-- [Last.fm accounts and scrobbling](lastfm.md): independent local/server accounts and Love/Unlove.
-- [Dynamic playlists](dynamic-playlists.md): rules and Last.fm sources, on either library.
+- [Last.fm accounts and scrobbling](lastfm.md): one account, used by the
+  engines you choose, and Love/Unlove.
+- [Dynamic playlists](dynamic-playlists.md): rules and Last.fm sources, kept
+  and run by the library engine.
 - [Search syntax](query-language.md): field filters such as
   `bitspersample EQUAL 24` and `REPLAYGAIN_ALBUM_GAIN MISSING`.
 - [Formatting syntax](formatting.md): fields, functions and examples; the full
@@ -38,15 +40,20 @@ in [CMakePresets.json](../CMakePresets.json).
 
 ## Feature references
 
+- [Product definition](product.md): who Melody is for and what it must do.
+- [Compatibility](compatibility.md): what Melody matches elsewhere, and what
+  it deliberately does not.
+- [Protocol levels](protocol-levels.md): what each protocol level added.
 - [Up Next](up-next.md): temporary requests with automatic return to normal
   playback, held by the engine that plays.
 - [Workspace](ui-workspace.md): tabs, views, controls, and performance requirements.
-- [Local library](local-library.md): indexing, offline folders, refresh, and searches.
-- [Metadata and files](metadata-and-files.md): tag drafts, artwork, rename/move, and recovery.
+- [The library](local-library.md): indexing, offline folders, refresh, and searches.
+- [Metadata and files](metadata-and-files.md): the tag editor, artwork,
+  MusicBrainz, rename/move, and how files are written and undone.
 - [ReplayGain](replaygain.md): measurement, storage, and playback gain.
-- [Playback and conversion](playback-library-conversion.md): working lists,
-  conversion, and planned collection tools; its playback parts are partly
-  historical.
+- [Playback and conversion](playback-library-conversion.md): what the engine
+  does when it plays, list editing and M3U8, history and ratings, conversion,
+  and the rules planned collection tools must keep.
 - [Query language](query-language.md): the `tkq-1` grammar and evaluation rules.
 - [Title formatting](title-formatting.md): the `tkfmt-1` language specification.
 - [Plugins](plugins.md): context-menu actions run by programs of your own.
@@ -55,12 +62,13 @@ in [CMakePresets.json](../CMakePresets.json).
   `$`-statement per step.
 - [Release checklist](release-checklist.md): packaging, legal, accessibility,
   stress, backup/restore, and end-to-end acceptance gates.
+- [Release measurements](release-measurements.md): timings on a large NAS
+  library, kept for 1.0.
 - [Roadmap](roadmap.md): remaining prioritized work and what 1.0 still needs.
 - [Sources](sources.md): references used when designing and checking behavior.
 
-[History](history/README.md) keeps retired and dated documents. Some older ones
-here still call the application Trackbench or Trackknife, describe an MPD side it
-no longer has, and cite decision records (ADR-0123) that are in git.
+[History](history/README.md) keeps retired and dated documents; they describe
+Melody as it was then, including the MPD client it no longer has.
 
 In specifications, **Melody decision** means behavior chosen for this app,
 **Compatibility requirement** means behavior it must match elsewhere,

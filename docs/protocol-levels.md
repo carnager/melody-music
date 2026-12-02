@@ -468,7 +468,7 @@ Tabs are Melody's; only saved playlists live on the engine.
 
 ### Level 1 (2026-10-03)
 
-The protocol as it stood when levels began: everything through ADR-0259,
+The protocol as it stood when levels began,
 among the latest of it
 
 - `list.describe {id, entries}`, `list.draft {of}`, `list.commit {id,

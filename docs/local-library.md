@@ -1,9 +1,9 @@
-# Local music library
+# The music library
 
 Each engine has a library: an index of the folders you chose for it. The
-sidebar has a **Library** tab per engine -- this computer's, and each engine
-listed under Settings. You can still open files through **Folders** without
-adding them to a library.
+sidebar's **Library** shows the library of one engine, the one chosen under
+**Workspace › Library engine** -- this computer's or another; Search and
+dynamic playlists work on the same one.
 
 Press **Refresh** to scan for changes. Starting the app, searching, or opening
 results uses the existing index and does not start a scan.
@@ -14,7 +14,7 @@ results uses the existing index and does not start a scan.
 2. Open **Folders…**, add one or more music folders, then press **Refresh** to
    scan them in the background. The footer shows progress; **Stop** cancels the scan.
 3. Click an artist to browse albums, and an album to browse files. Enter toggles
-   branches; on a track it appends the selection to the current local list.
+   branches; on a track it appends the selection to the current list.
 4. Type in the search field to see separate **Albums** and **Tracks** results.
    Album matches use artist/album text; track matches also use titles. Each
    search word must match, ignoring Unicode letter case. Punctuation is literal.
@@ -30,7 +30,7 @@ Append, insert-next, and replace/play are also available as inline row buttons.
 Insert next follows the playing row in that list, otherwise the selected row or
 the beginning of an unselected list.
 
-Right-click a local track and choose **Locate artist** or **Locate album** to
+Right-click a track and choose **Locate artist** or **Locate album** to
 open its indexed entry in the Library sidebar. The same two commands are in
 **Edit** and so in the command palette, where they act on the open list's
 current track. Navigation uses the exact file
@@ -70,10 +70,10 @@ For example:
 | FLAC files without an album tag | `codec IS flac AND album MISSING` |
 
 Keywords such as `EQUAL`, `MISSING`, and `AND` must be uppercase. Technical
-values come from the last scan. If a query reports an incomplete index after
-an upgrade, press **Refresh**, wait for it to finish, then run the query again.
+values come from the last scan. If a query reports an incomplete index,
+press **Refresh**, wait for it to finish, then run the query again.
 
-Press **Enter** in the sidebar search to keep its results in a local tab. The
+Press **Enter** in the sidebar search to keep its results in a tab. The
 tab uses cached metadata; cover images load separately. Right-click a result
 and choose **Edit tags…** or **ReplayGain…** when you want to work on the files.
 Those operations read the files they need before preparing changes.
@@ -90,9 +90,9 @@ Choosing a built-in does not update a saved search. Use **Save as…** to keep y
 own version. Missing ReplayGain presets check cached tags, not sidecar analysis.
 
 Open **Workspace → Search…** (**Ctrl+Shift+F**), enter a word search or enable
-**Query** for a `tkq-1` expression, choose **Library database** or **Current tab**,
+**Query** for a `tkq-1` expression, choose **Library** or **Current tab**,
 and press **Save as…**. Selecting its name in **Saved searches…** restores the
-query, mode, and scope and evaluates it again. Current tab means the local tab
+query, mode, and scope and evaluates it again. Current tab means the tab
 active at that moment. Library queries use the cached index without scanning.
 
 Change the query and press **Update** to replace the selected definition;
@@ -104,7 +104,7 @@ updating playlists are not implemented yet.
 
 ## Indexing and consistency
 
-Migration 28 adds library roots and file records to the existing SQLite store.
+The library is the engine's: roots and file records in its `lists.sqlite`.
 Paths remain raw BLOBs and are escaped losslessly for presentation. The index
 is a cache of file metadata; it does not become the authority for tags.
 
@@ -112,8 +112,8 @@ A scan walks and commits on one thread while a bounded worker pool
 (half the cores, two to eight) prepares changed files in parallel —
 probe, metadata read, tag and technical extraction; a
 separate worker serves queries and folder configuration. The scan
-compares device/inode/size/mtime revisions, prepares only changed
-files, and verifies the revision again under a short per-file database
+compares size and modification time -- not device or inode, which a share
+mounted again or sshfs changes -- prepares only changed files, and verifies the revision again under a short per-file database
 write transaction; commits may land in any order. The library
 connection uses WAL with synchronous=NORMAL. The database is a cache;
 Refresh can rebuild metadata lost after a power failure.
@@ -123,20 +123,21 @@ tool's fragments, macOS's `._` files, a trash. Scans stop after one million visi
 Cancellation retains previously indexed entries; an incomplete traversal
 retains every entry whose file is there, and removes those confirmed missing.
 
-Migration 35 adds track and album ratings: the `local_ratings`
-table stores an integer 0-10 keyed by sha256 content-identity hashes, and each track row carries its
-precomputed track and album hash so queries join stored ratings into track
-rows and album aggregates. Because identity follows tags rather than paths,
-ratings survive rescans, renames, and moves without relocation bookkeeping; a
-committed tag change to the identity fields recomputes the row's hashes and
-detaches the old rating. Rate a track or album from its tree context menu, or
-from a list row's Rate menus; the optional Rating column shows stars. Ratings
-never touch file tags.
+Track and album ratings live in the `local_ratings` table, an integer 0-10
+keyed by sha256 hashes of tags, and each track row carries its precomputed
+track and album hash so queries join stored ratings into track rows and album
+aggregates. Because identity follows tags rather than paths, ratings survive
+rescans, renames and moves without relocation bookkeeping. When the library
+stores a file again -- after Melody's own write or a rescan of another
+program's edit -- and its identity fields changed, the track's and the album's
+ratings move to the new identity unless it has its own; the old identity keeps
+them while another file still has it. Rate a track or album from its tree
+context menu, or from a list row's Rate menus; the optional Rating column
+shows stars. Writing ratings into the files is opt-in in Settings.
 
-A separate artwork worker shares the local-list thumbnail reader, with a
-256-entry cache of 128-pixel thumbnails and missing-image results. Artwork reads
-are cancelled on view changes and bounded to 16 MiB encoded input, 16 million
-source pixels, and 10,000 sibling entries. Images are not stored in SQLite.
+Covers come from the engine through the window's one cover loader, the same
+one the lists use, which caches thumbnails and missing-image results. Reads are
+cancelled on view changes. Images are not stored in SQLite.
 
 A scan removes confirmed missing files from the index, so deleted albums
 disappear even inside an online network mount -- also when some
@@ -149,30 +150,27 @@ later reconnection restores them after an explicit refresh. Scans run only when
 you press **Refresh**;
 startup displays cached entries, and adding folders or completing operations
 does not start a scan. External changes, newly converted files, and reconnected
-folders appear after the next Refresh. Only changed files normally need metadata probing. Schema 33 marks older field
-indexes incomplete because previous limits silently dropped some tags. After
-upgrading, run **Refresh** once to rebuild those records, then rerun saved
-searches; existing result tabs remain snapshots. Full-field queries report an
-incomplete index until Refresh finishes successfully.
+folders appear after the next Refresh. Only changed files normally need
+metadata probing. A file whose fields could not be indexed completely makes
+full-field queries report an incomplete index until a Refresh succeeds.
 Refreshing the view preserves expanded and selected entries.
 
 Metadata and relocation commits update matching index entries in the same
 transaction as persisted list/cache changes. A move between indexed roots
 changes ownership; a move outside all roots removes the index entry. Failed
-transactions and idempotent recovery follow the existing operation journal.
+transactions and recovery follow the operation journal.
 These committed changes reload the displayed index without scanning files.
 
 MusicBrainz release IDs identify albums when present. Otherwise album artist,
 album title, and parent directory identify an album. Tree labels are evaluated
-off the UI thread using shipped `tkfmt-1` expressions. Opened files use the
-existing declarative track-view engine, metadata reader, and local transport.
+by the engine using shipped `tkfmt-1` expressions.
 
 ## Library views
 
 The dropdown above the search chooses how the library is grouped. **Artist ›
 Album** is the usual tree, and **Recently added** lists albums newest first.
 **Folders** browses the library's folders from its roots down, as the
-engine indexed them, so it also works for a remote engine. A folder that
+engine indexed them, whichever machine it is on. A folder that
 holds one album and no folders shows as that album.
 The other views group by tag: **Genre › Artist › Album**, **Year › Album**,
 **Decade › Artist › Album** and **Album**. A track with several genres
@@ -206,7 +204,7 @@ search shows its results as usual. An album row in a view stands for what
 the view shows of it, so adding "One" under Jazz adds only its jazz tracks.
 **Go to album** and **Go to artist** return to the Artist › Album tree.
 
-The engine groups the library, so a view works the same on a remote engine.
+The engine groups the library, so a view works the same on every engine.
 It keeps the result until the library or its ratings change, so opening a
 row is immediate after the first grouping.
 
@@ -214,10 +212,10 @@ row is immediate after the first grouping.
 
 The index catalogs physical audio files. Search-result tabs retain those physical
 file rows without probing or chapter/subsong expansion. Expansion still happens
-when importing a source through the file-intake workflow; separate indexed searches of those logical titles and
-external cue-sheet titles are not included. Structured tkq filters
-evaluate over the migration-30 field table and technical columns. Schema 33
-requires complete field evidence, with explicit Refresh repairing older rows. Saved searches are available in the standalone Search dialog; autoplaylists and an artwork grid remain future work.
+when a file is opened into a list; CUE, chapter and subsong titles are not
+indexed as tracks of their own. Structured `tkq-1` filters evaluate over the
+field table and technical columns and require complete field evidence.
+Autoplaylists and an album-cover grid remain future work.
 Album cover thumbnails are available in the current tree and search results.
 
 Device checks protect against an unmounted volume exposing a mountpoint on a
@@ -231,7 +229,6 @@ metadata/path updates. They also cover album counts, cached search tabs,
 artwork, and navigation through paged results. The related window tests (`window-*`)
 and `queue-table-view` suites check the workspace behavior.
 
-Older test runs and sanitizer results are recorded in ADRs 0115–0118 and 0126.
 These tests do not establish scan-time budgets for large collections or slow
 network mounts.
 

@@ -1,6 +1,5 @@
 # Roadmap
 
-
 This page lists the work still to do. An item here
 is not a release promise.
 
@@ -10,12 +9,13 @@ come before adding more features to it.
 ## Where things are
 
 The engine is in place. `melodyd` owns the library, the lists and
-playback; Melody, the Android app and `melody-cli` are its clients; sound
-comes out of output agents. Melody holds a connection to every engine you
+playback; Melody, the Android app and `melody-cli` are its clients; it
+plays on its own speakers, on output agents and on UPnP renderers. Melody holds a connection to every engine you
 list, each with its own library and lists, and keeps no lists of
-its own. The MPD client is gone. File work -- tagging,
+its own. File work -- tagging,
 ReplayGain, conversion, moves -- is done by the engine whose files they are,
-on its machine; what a write replaced can be undone. What shows a library follows its changes as they happen.
+on its machine; what a write replaced can be undone while the tag editor
+that made it is open. What shows a library follows its changes as they happen.
 
 ## Toward 1.0
 
@@ -85,9 +85,9 @@ New options must keep the converter's output checks and collision checks.
 ## 4. Tagging and artwork across formats
 
 Text editing supports FLAC, WavPack, MP3, Vorbis, Opus and MP4/M4A; artwork
-editing supports FLAC, MP3 and MP4/M4A.
+editing all of them but WavPack.
 
-- [ ] Artwork editing in more containers, Ogg first.
+- [ ] Artwork editing in WavPack.
 - [ ] An ALAC fixture for MP4 text-writing tests.
 - [ ] Deleting external cover files through a reviewed file operation.
 - [ ] More text writers, each backed by real-file tests showing that audio,
@@ -133,8 +133,8 @@ same for the media keys, Bluetooth headsets and Control Center.
 - [ ] Notifications on macOS need `Melody.app`: build or package the
   bundle.
 - [ ] A long Apply as one engine job the window can reattach to, so a
-  closed lid or a dropped connection does not stop it (ADR-0277 holds off
-  idle sleep meanwhile).
+  closed lid or a dropped connection does not stop it. Until then the window
+  holds off idle sleep while it works.
 
 Lyrics from the files -- an `.lrc` beside them or their tags -- show in a
 panel that follows the song.
@@ -148,19 +148,15 @@ panel that follows the song.
 These are requirements or proposals on record, not commitments for the next
 release.
 
-- **Workspace:** a command palette, and job, diagnostic and queue-inspector
-  panels.
+- **Workspace:** job, diagnostic and queue-inspector panels.
 - **Metadata and paths:** further versioned sanitization policies, richer
-  typed matching, `TOTALTRACKS` when numbering, and moving companion files with
-  reviewed cleanup of empty folders.
-- **File undo:** offered beyond Identify albums… -- from the tag editor, and
-  for a move made on its own.
+  typed matching, `TOTALTRACKS` when numbering.
 - **Infrastructure:** secure credential storage, larger library, network and
   device test runs.
-- **Later:** release packaging, plugins, CD ripping.
+- **Later:** release packaging, CD ripping.
 
 ## Keeping this page
 
-Keep current support and its limits in the feature matrix. Take an item off
-this page when it is done rather than leaving it ticked. ADRs and the dated
-milestone notes remain the history of how decisions were made.
+Take an item off this page when it is done rather than leaving it ticked,
+and say what now works in the feature's own document. A rule that came with
+it and is easy to break goes in [decisions.md](decisions.md).
