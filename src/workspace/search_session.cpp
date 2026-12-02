@@ -141,7 +141,11 @@ bool SearchSession::databaseScope() const {
 
 EngineKey SearchSession::scopeEngine() const {
     const auto& scope = scopes_[static_cast<std::size_t>(scope_)].value;
-    return scope == QStringLiteral("tab") ? EngineKey::local() : EngineKey::fromText(scope);
+    if (scope != QStringLiteral("tab")) {
+        return EngineKey::fromText(scope);
+    }
+    const auto snapshot = tab_access_ ? tab_access_() : std::nullopt;
+    return snapshot ? snapshot->engine : EngineKey::local();
 }
 
 std::shared_ptr<engine::Catalogue> SearchSession::scopeCatalogue() const {
@@ -524,7 +528,7 @@ void SearchSession::startSearch() {
     }
     auto snapshot = tab_access_ ? tab_access_() : std::nullopt;
     if (!snapshot) {
-        status_ = QStringLiteral("No local tab is active.");
+        status_ = QStringLiteral("No list is open.");
         results_.clear();
         result_rows_.clear();
         result_paths_.clear();
@@ -533,7 +537,7 @@ void SearchSession::startSearch() {
         return;
     }
     searching_ = true;
-    watcher_.setFuture(QtConcurrent::run([handle = std::shared_ptr{catalogues_->openDeferred()},
+    watcher_.setFuture(QtConcurrent::run([handle = std::move(snapshot->catalogue),
                                           rows = std::move(snapshot->rows),
                                           shared = std::make_shared<query::CompiledTkq>(
                                               std::move(*compiled)),
@@ -549,7 +553,11 @@ void SearchSession::startSearch() {
                                    });
         std::vector<std::array<std::int64_t, 6>> histories;
         if (needs_history) {
-            // Ask the core, do not open its database.
+            // Asked of the engine whose files the rows are.
+            if (!handle) {
+                outcome.error = QStringLiteral("The list's engine is not reached.");
+                return outcome;
+            }
             auto& catalogue = *handle;
             std::vector<persistence::LibraryHistorySource> sources;
             for (const auto& row : rows) {

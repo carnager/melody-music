@@ -602,8 +602,15 @@ void BenchMainWindow::openSearchDialog() {
             if (tab == nullptr) {
                 return std::nullopt;
             }
-            return SearchDialog::TabSnapshot{QString::fromUtf8(tab->document.name),
-                                             tab->model->rows()};
+            const auto engine = EngineKey::of(tab->document);
+            auto* source = workspace_->catalogueOf(engine);
+            return SearchDialog::TabSnapshot{
+                .title = QString::fromUtf8(tab->document.name),
+                .rows = tab->model->rows(),
+                .engine = engine,
+                .catalogue = source != nullptr
+                                 ? std::shared_ptr<engine::Catalogue>{source->openDeferred()}
+                                 : nullptr};
         },
         this);
     search_dialog_->setAttribute(Qt::WA_DeleteOnClose);

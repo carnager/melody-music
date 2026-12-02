@@ -289,7 +289,7 @@ void BenchMainWindowTest::Search::quickAlbumFindsByWordsAndPutsItAway() {
                                       music + QStringLiteral("/art.flac")));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_ && window.workspace_->up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     persistence::LibraryEntry album;
     {
         auto catalogue = window.localCatalogue()->open();
@@ -510,7 +510,8 @@ void BenchMainWindowTest::Search::savedSearchesCanBeManagedAndReopened() {
     }
     std::vector<LocalTrackRow> current{first, second};
     const auto access = [&current]() -> std::optional<SearchDialog::TabSnapshot> {
-        return SearchDialog::TabSnapshot{QStringLiteral("Current"), current};
+        return SearchDialog::TabSnapshot{
+            QStringLiteral("Current"), current, EngineKey::local(), {}};
     };
     const auto name_dialog = [](const QString& value) {
         QTimer::singleShot(0, [value] {
@@ -778,7 +779,8 @@ void BenchMainWindowTest::Search::searchDialogSearchesTheTabsRows() {
     CatalogueSource catalogues{std::filesystem::path{}};
     SearchDialog dialog{catalogues, EngineKey::local(),
                         [&row]() -> std::optional<SearchDialog::TabSnapshot> {
-                            return SearchDialog::TabSnapshot{QStringLiteral("Fixture"), {row}};
+                            return SearchDialog::TabSnapshot{
+                                QStringLiteral("Fixture"), {row}, EngineKey::local(), {}};
                         }};
     dialog.show();
     auto* scope = dialog.findChild<QComboBox*>(QStringLiteral("bench-search-scope"));

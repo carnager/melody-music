@@ -39,6 +39,9 @@ class SearchSession final : public QObject {
     struct TabSnapshot {
         QString title;
         std::vector<LocalTrackRow> rows;
+        // The engine whose files the rows are, which keeps their history.
+        EngineKey engine;
+        std::shared_ptr<engine::Catalogue> catalogue;
     };
     using TabAccess = std::function<std::optional<TabSnapshot>()>;
 

@@ -45,7 +45,11 @@ void BenchMainWindowTest::ListEditing::currentTabHistoryPreservesOccurrences() {
     CatalogueSource catalogues{database};
     SearchDialog dialog(
         catalogues, EngineKey::local(), [&]() -> std::optional<SearchDialog::TabSnapshot> {
-            return SearchDialog::TabSnapshot{QStringLiteral("Current"), {played, unplayed, played}};
+            return SearchDialog::TabSnapshot{
+                .title = QStringLiteral("Current"),
+                .rows = {played, unplayed, played},
+                .engine = EngineKey::local(),
+                .catalogue = std::shared_ptr<engine::Catalogue>{catalogues.openDeferred()}};
         });
     dialog.show();
     dialog.findChild<QComboBox*>(QStringLiteral("bench-search-scope"))->setCurrentIndex(1);
