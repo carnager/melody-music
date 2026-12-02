@@ -71,6 +71,7 @@ enum class LocalLibraryAction;
 class TabStore;
 class WorkspaceView;
 class DesktopPresence;
+class OutputChoices;
 
 // A stored list's rows, as a tab shows them: what was cached with each is
 // taken for what the file says until it is read again.
@@ -721,9 +722,6 @@ class Workspace final : public QObject {
     void next();
     void stop();
     void setVolume(int percent);
-    void selectOutput(const std::string& id);
-    void setOutputDevice(const std::optional<std::string>& target);
-    void refreshOutputs();
     void setRepeat(bool on);
     void setRandom(bool on);
     void setAlbumRandom(bool on);
@@ -761,65 +759,10 @@ class Workspace final : public QObject {
     // an engine; empty where the library does not have the file.
     [[nodiscard]] std::optional<QFuture<PluginPanelLibrary>>
     pluginLibraryOf(const std::string& raw_path, bool artist_albums);
-    // Where it sounds. Taken from each state -- saying
-    // what changed since the last -- and offered as a menu of the engine's
-    // speakers and the chosen one's devices.
-    struct OutputSummary {
-        // Empty when there is no choice to show: the engine's own default.
-        QString shown;
-        QString tooltip;
-        QString description;
-        QString selected_output;
-        bool menu_changed{false};
-    };
-    struct OutputMenu {
-        struct Speaker {
-            std::string id;
-            QString label;
-            QString tooltip;
-            bool checked{false};
-            // The icon chosen for it, or empty; and whether it is
-            // an engine's own audio, which has an icon of its own.
-            std::string icon;
-            bool local{false};
-        };
-        struct Device {
-            std::optional<std::string> target;
-            QString label;
-            bool checked{false};
-            bool enabled{true};
-        };
-        bool speakers_shown{false};
-        std::vector<Speaker> speakers;
-        QString devices_heading;
-        std::vector<Device> devices;
-    };
-    [[nodiscard]] OutputSummary takeOutputs(const EnginePlayback::State& state);
-    [[nodiscard]] OutputMenu outputMenu() const;
-    [[nodiscard]] QString outputLabel(const EnginePlayback::State::Output& output) const;
-    // The engine's playback buffer, by profile; Settings mirror it.
-    struct PlaybackBufferPreference {
-        QString profile;
-        audio::PlaybackBufferDurationConfig config;
-    };
-    [[nodiscard]] static QString bufferProfileLabel(const QString& profile);
-    [[nodiscard]] static PlaybackBufferPreference loadPlaybackBufferPreference();
-    void configurePlaybackBuffer(const QString& profile, int capacity_ms, int start_threshold_ms);
     // Settings changed: the buffer and ReplayGain preamps told to the engine.
     void reloadPlaybackPreferences();
-    QString selected_buffer_profile_{QStringLiteral("balanced")};
-    std::vector<std::pair<std::string, std::string>> device_choices_;
-    std::optional<std::string> selected_device_;
-    std::optional<std::string> default_device_;
-    bool selected_device_available_{true};
-    // The engine's outputs, as last reported.
-    std::vector<EnginePlayback::State::Output> output_choices_;
-    // Whether those are an engine elsewhere's, which names its own audio
-    // differently.
-    EngineKey output_choices_engine_{EngineKey::local()};
-    // Whether an engine state has been seen, so the first one does not read
-    // as the output changing.
-    bool engine_output_seen_{false};
+    // Where it sounds, and with how much buffer.
+    std::unique_ptr<OutputChoices> outputs_;
 
     // A library's requests handled: its entries into lists and Up Next,
     // searches kept as lists, ratings read again when it stores one.

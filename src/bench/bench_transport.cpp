@@ -7,6 +7,7 @@
 #include "bench/lyrics_panel.hpp"
 #include "bench/output_icons.hpp"
 #include "workspace/desktop_presence.hpp"
+#include "workspace/output_choices.hpp"
 #include "workspace/workspace.hpp"
 #include <QDockWidget>
 
@@ -79,7 +80,8 @@ BenchMainWindow::BenchMainWindow(QWidget* parent)
 
     // This window plays nothing itself. The engine owns playback,
     // and the buffer shown here is the one it reports.
-    workspace_->selected_buffer_profile_ = Workspace::loadPlaybackBufferPreference().profile;
+    workspace_->outputs_->selected_buffer_profile_ =
+        OutputChoices::loadPlaybackBufferPreference().profile;
 
     buildWorkspace();
     buildTransport();
@@ -545,8 +547,9 @@ void BenchMainWindow::buildTransport() {
                                .arg(config.start_threshold.count()));
         buffer_group_->addAction(action);
         connect(action, &QAction::triggered, this, [this, profile, config] {
-            workspace_->configurePlaybackBuffer(profile, static_cast<int>(config.capacity.count()),
-                                                static_cast<int>(config.start_threshold.count()));
+            workspace_->outputs_->configurePlaybackBuffer(
+                profile, static_cast<int>(config.capacity.count()),
+                static_cast<int>(config.start_threshold.count()));
         });
     };
     add_buffer_preset(QStringLiteral("Responsive"), audio::PlaybackBufferPreset::responsive);
@@ -573,7 +576,8 @@ void BenchMainWindow::refreshPlaybackBufferChecks() {
         return;
     }
     for (auto* action : buffer_group_->actions()) {
-        action->setChecked(action->data().toString() == workspace_->selected_buffer_profile_);
+        action->setChecked(action->data().toString() ==
+                           workspace_->outputs_->selected_buffer_profile_);
     }
 }
 
@@ -608,7 +612,7 @@ void BenchMainWindow::rebuildDeviceMenu() {
         device_menu_->addAction(heading);
     };
 
-    const auto menu = workspace_->outputMenu();
+    const auto menu = workspace_->outputs_->outputMenu();
     if (menu.speakers_shown) {
         add_heading(QStringLiteral("Speakers"));
         auto* outputs = new QActionGroup(device_menu_);
@@ -627,7 +631,7 @@ void BenchMainWindow::rebuildDeviceMenu() {
             }
             outputs->addAction(action);
             connect(action, &QAction::triggered, this,
-                    [this, id = speaker.id] { workspace_->selectOutput(id); });
+                    [this, id = speaker.id] { workspace_->outputs_->selectOutput(id); });
         }
         device_menu_->addSeparator();
         add_heading(menu.devices_heading);
@@ -639,12 +643,12 @@ void BenchMainWindow::rebuildDeviceMenu() {
         action->setEnabled(device.enabled);
         device_group_->addAction(action);
         connect(action, &QAction::triggered, this,
-                [this, target = device.target] { workspace_->setOutputDevice(target); });
+                [this, target = device.target] { workspace_->outputs_->setOutputDevice(target); });
     }
     device_menu_->addSeparator();
     auto* refresh = device_menu_->addAction(QStringLiteral("Refresh audio devices"));
     refresh->setObjectName(QStringLiteral("action-refresh-audio-devices"));
-    connect(refresh, &QAction::triggered, workspace_.get(), &Workspace::refreshOutputs);
+    connect(refresh, &QAction::triggered, this, [this] { workspace_->outputs_->refreshOutputs(); });
 }
 
 // The mode buttons' icons in the palette's colours; single and consume keep
@@ -1065,7 +1069,7 @@ void BenchMainWindow::refreshTransport() {
 // The engine's sink and buffer. The devices are the engine
 // machine's: for an engine on a NAS they are the NAS's, which is the point.
 void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) {
-    const auto outputs = workspace_->takeOutputs(state);
+    const auto outputs = workspace_->outputs_->takeOutputs(state);
     if (outputs.menu_changed) {
         rebuildDeviceMenu();
     }

@@ -7,6 +7,7 @@
 
 #include "uicommon/debug_log.hpp"
 #include "workspace/library_browser.hpp"
+#include "workspace/output_choices.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
@@ -167,8 +168,8 @@ void Workspace::adoptEngineIdentity(EngineLink& engine) {
     if (up_next_engine_ == from) {
         up_next_engine_ = to;
     }
-    if (output_choices_engine_ == from) {
-        output_choices_engine_ = to;
+    if (outputs_->output_choices_engine_ == from) {
+        outputs_->output_choices_engine_ = to;
     }
     view_->engineRekeyed(*remote, from, true);
     schedulePersist();
