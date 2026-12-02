@@ -246,10 +246,9 @@ class EnginePlayback final : public QObject {
     // their own identities, so the engine's queue and the model
     // agree about which entry is which without a second mapping.
     // `overrides` is one entry per row, in the same order: the explicit
-    // ReplayGain override where the client has one, and
-    // nothing where the decoder's own tags should apply. The engine opens the
-    // file and reads those for itself; what it cannot see is a sidecar value
-    // or a CUE sheet's REM lines, which is why they travel.
+    // ReplayGain override where the client has one -- a CUE sheet's REM
+    // lines -- and nothing otherwise. The engine reads the file's tags and its
+    // sidecar for itself.
     void play(const std::vector<LocalTrackRow>& rows,
               const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
               const core::StableId& entry, const QString& list = {});

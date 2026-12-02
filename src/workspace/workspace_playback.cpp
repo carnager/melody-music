@@ -53,14 +53,11 @@ projected_replay_gain(const LocalTrackRow& row, const metadata::FieldProvenance 
     return info;
 }
 
-// The explicit playback override, in persistence-precedence order:
-// fresh sidecar values first, then a CUE track's
-// sheet-carried REM values; otherwise the decoder's own tags apply.
+// The playback override only the window knows: a CUE track's sheet-carried
+// REM values. The engine reads the file's own tags and its `.tkmeta` sidecar
+// for itself.
 [[nodiscard]] std::optional<formats::ReplayGainInfo>
 local_replay_gain_override(const LocalTrackRow& row) {
-    if (auto sidecar = projected_replay_gain(row, metadata::FieldProvenance::sidecar)) {
-        return sidecar;
-    }
     if (row.logical_reference && row.logical_reference->starts_with("cue-v1")) {
         return projected_replay_gain(row, metadata::FieldProvenance::segment);
     }

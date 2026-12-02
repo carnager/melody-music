@@ -3,12 +3,47 @@
 #include "trackknife/engine/player.hpp"
 
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/metadata/loudness_sidecar.hpp"
 
 #include <algorithm>
 #include <set>
 #include <utility>
 
 namespace trackknife::engine {
+
+namespace {
+
+// The gain an entry plays at, when the decoder's own tags are not it. A
+// `.tkmeta` sidecar beside the file comes first -- it is where Melody puts
+// gains a file cannot or should not carry, and only the engine can see it.
+// Then what the client sent: a CUE sheet's REM lines. A sidecar written for
+// another state of the file is stale and ignored.
+[[nodiscard]] std::optional<formats::ReplayGainInfo> gain_of(const QueueEntry& entry) {
+    const auto& source = entry.source;
+    const auto sidecar = metadata::read_loudness_sidecar(source.raw_path);
+    if (!sidecar || !*sidecar) {
+        return entry.replay_gain;
+    }
+    const auto revision = core::observe_local_source_revision(source.raw_path);
+    if (!revision || !(*sidecar)->matches(*revision)) {
+        return entry.replay_gain;
+    }
+    const auto start = source.segment ? std::optional{source.segment->start_sample} : std::nullopt;
+    const auto end = source.segment ? source.segment->end_sample : std::nullopt;
+    for (const auto& held : (*sidecar)->entries) {
+        if (held.stream_index == source.selection.stream_index &&
+            held.subsong_index == source.selection.subsong_index && held.start_sample == start &&
+            held.end_sample == end && (held.track_gain_db || held.album_gain_db)) {
+            return formats::ReplayGainInfo{.track_gain_db = held.track_gain_db,
+                                           .track_peak = held.track_peak,
+                                           .album_gain_db = held.album_gain_db,
+                                           .album_peak = held.album_peak};
+        }
+    }
+    return entry.replay_gain;
+}
+
+} // namespace
 
 // The engine's queue, seen the way the advance rules need it.
 class Player::QueueView final : public audio::PlaybackList {
@@ -211,7 +246,7 @@ core::Result<void> Player::take_up_locked(const std::int64_t position_ms, const 
     advanced_from_.reset();
     auto restored = audition_->restore_paused(
         entry->source.raw_path, revision.value_or(core::LocalSourceRevision{}),
-        entry->source.selection, entry->source.segment, position_ms, entry->replay_gain);
+        entry->source.selection, entry->source.segment, position_ms, gain_of(*entry));
     if (!restored) {
         // An output that cannot take it up yet -- an agent not connected --
         // keeps the place, so it resumes there when it can.
@@ -331,13 +366,12 @@ core::Result<void> Player::start_entry_locked(QueueEntry entry, const bool from_
     restored_position_.reset();
     // A segment is optional, and the audition service spells the two cases as
     // separate calls rather than an optional parameter.
-    auto started =
-        entry.source.segment
-            ? audition_->load_selected_segment_and_play(entry.source.raw_path,
-                                                        entry.source.selection,
-                                                        *entry.source.segment, entry.replay_gain)
-            : audition_->load_selected_and_play(entry.source.raw_path, entry.source.selection,
-                                                entry.replay_gain);
+    auto started = entry.source.segment
+                       ? audition_->load_selected_segment_and_play(
+                             entry.source.raw_path, entry.source.selection, *entry.source.segment,
+                             gain_of(entry))
+                       : audition_->load_selected_and_play(entry.source.raw_path,
+                                                           entry.source.selection, gain_of(entry));
     if (!started) {
         return std::unexpected(std::move(started.error()));
     }
@@ -449,9 +483,9 @@ void Player::refresh_gapless_locked() {
         entry.source.segment
             ? audition_->queue_gapless_next_selected_segment(
                   entry.source.raw_path, entry.source.selection, *entry.source.segment,
-                  entry.replay_gain, 0U)
+                  gain_of(entry), 0U)
             : audition_->queue_gapless_next_selected(entry.source.raw_path, entry.source.selection,
-                                                     entry.replay_gain, 0U);
+                                                     gain_of(entry), 0U);
     // A rejected continuation is not an error: the formats may differ, and the
     // engine simply plays the next track the ordinary way.
     gapless_entry_ = queued ? std::optional{entry.entry_id} : std::nullopt;
@@ -1061,7 +1095,7 @@ bool Player::restore(Persisted state) {
     // make noise unasked is not a restore, it is a surprise.
     auto restored =
         audition_->restore_paused(entry.source.raw_path, *state.revision, entry.source.selection,
-                                  entry.source.segment, state.position_ms, entry.replay_gain);
+                                  entry.source.segment, state.position_ms, gain_of(entry));
     if (!restored) {
         // No output yet, or one that cannot take it: the place waits for the
         // output that can, as resume_output() and set_output() expect.

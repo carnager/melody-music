@@ -8,11 +8,13 @@
 #include "recording_audition.hpp"
 #include "test_checks.hpp"
 #include "trackknife/audio/audition.hpp"
+#include "trackknife/core/local_sources.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/playback_store.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/recorder.hpp"
 #include "trackknife/engine/workspace.hpp"
+#include "trackknife/metadata/loudness_sidecar.hpp"
 #include "trackknife/protocol/message.hpp"
 
 #include <chrono>
@@ -1318,6 +1320,46 @@ void clearing_the_queue_ends_what_plays() {
     require(player->set_output(nullptr).has_value(), "choosing no output succeeds");
 }
 
+// A file's gains in its `.tkmeta` sidecar play, whoever filled the row: the
+// engine reads the sidecar itself, ahead of what a client sent, and not once
+// the file has changed since the sidecar was written.
+void a_sidecar_gain_is_the_engines_to_read(const std::filesystem::path& directory) {
+    namespace metadata = trackknife::metadata;
+    const auto audio = directory / "sidecar.wav";
+    std::ofstream{audio, std::ios::binary} << "not really audio";
+    const auto revision = core::observe_local_source_revision(audio.string());
+    require(revision.has_value(), "the file is there");
+    metadata::LoudnessSidecarEntry whole;
+    whole.track_gain_db = -4.25;
+    whole.track_peak = 0.5;
+    metadata::LoudnessSidecar sidecar;
+    sidecar.source_size = revision->size;
+    sidecar.source_modified_seconds = revision->modification_time_seconds;
+    sidecar.source_modified_nanoseconds = revision->modification_time_nanoseconds;
+    sidecar.entries.push_back(whole);
+    const auto text = metadata::serialize_loudness_sidecar(sidecar);
+    require(text.has_value(), "a sidecar is written");
+    std::ofstream{metadata::loudness_sidecar_path(audio.string()), std::ios::binary} << *text;
+
+    auto sent = entry(audio.string());
+    sent.replay_gain = trackknife::formats::ReplayGainInfo{};
+    sent.replay_gain->track_gain_db = 2.0;
+    auto player = engine::Player::create_without_audio();
+    player->replace_queue({sent});
+    RecordingAudition output;
+    require(player->set_output(&output).has_value(), "an output is chosen");
+    require(player->play_entry(sent.entry_id).has_value(), "it plays");
+    require(output.gain() && output.gain()->track_gain_db == -4.25,
+            "at the sidecar's gain, not the one sent");
+    require(output.gain()->track_peak == 0.5, "with its peak");
+
+    std::ofstream{audio, std::ios::binary | std::ios::app} << "changed";
+    require(player->play_entry(sent.entry_id).has_value(), "it plays again");
+    require(output.gain() && output.gain()->track_gain_db == 2.0,
+            "a stale sidecar gives way to what was sent");
+    require(player->set_output(nullptr).has_value(), "choosing no output succeeds");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "usage: engine_player_test <audio-fixture-dir>\n";
@@ -1352,6 +1394,7 @@ int main(int argc, char** argv) {
     a_failure_to_play_says_why();
     clearing_the_queue_ends_what_plays();
     a_listen_is_stored(directory, audio);
+    a_sidecar_gain_is_the_engines_to_read(directory);
 
     auto player = engine::Player::create();
     if (!player) {
@@ -1387,6 +1430,6 @@ int main(int argc, char** argv) {
     changes_are_pushed_without_asking(**player);
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);
-    std::cout << "engine player: 25 scenarios\n";
+    std::cout << "engine player: 26 scenarios\n";
     return EXIT_SUCCESS;
 }

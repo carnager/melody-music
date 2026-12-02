@@ -41,8 +41,9 @@ class RecordingAudition final : public audio::Audition {
     }
     [[nodiscard]] core::Result<void>
     load_selected_and_play(std::string raw_path, trackknife::formats::AudioSourceSelection,
-                           std::optional<trackknife::formats::ReplayGainInfo>) override {
+                           std::optional<trackknife::formats::ReplayGainInfo> gain) override {
         const std::lock_guard guard{mutex_};
+        gain_ = gain;
         if (deferred_) {
             pending_ = std::move(raw_path);
             return {};
@@ -140,6 +141,12 @@ class RecordingAudition final : public audio::Audition {
         return {};
     }
 
+    // The ReplayGain override the last track was started with.
+    [[nodiscard]] std::optional<trackknife::formats::ReplayGainInfo> gain() const {
+        const std::lock_guard guard{mutex_};
+        return gain_;
+    }
+
     void advance_to(const std::int64_t position_ms) {
         const std::lock_guard guard{mutex_};
         position_ms_ = position_ms;
@@ -196,6 +203,7 @@ class RecordingAudition final : public audio::Audition {
     std::uint64_t instance_{0U};
     audio::LocalAuditionState state_{audio::LocalAuditionState::empty};
     std::string loaded_;
+    std::optional<trackknife::formats::ReplayGainInfo> gain_;
     std::int64_t position_ms_{0};
     audio::ReplayGainMode gain_mode_{audio::ReplayGainMode::off};
     std::optional<std::string> target_;

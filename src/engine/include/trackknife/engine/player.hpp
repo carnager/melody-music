@@ -44,10 +44,9 @@ struct QueueEntry final {
     // The track's title, as the client knows it -- with the group's artist,
     // what a scrobble names for a file the engine's library does not have.
     std::string title;
-    // The explicit playback override, when the client has one.
-    // The decoder's own tags apply otherwise and need not be sent -- the
-    // engine opens the file and reads them for itself. What it cannot know is
-    // a sidecar value or a CUE sheet's REM lines, which is what this carries.
+    // The explicit playback override, when the client has one: a CUE sheet's
+    // REM lines, which the engine does not read. The file's own tags and its
+    // `.tkmeta` sidecar the engine reads for itself, and a fresh sidecar wins.
     std::optional<formats::ReplayGainInfo> replay_gain;
 
     friend bool operator==(const QueueEntry&, const QueueEntry&) = default;
