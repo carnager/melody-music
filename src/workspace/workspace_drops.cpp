@@ -5,6 +5,8 @@
 
 #include "workspace/workspace.hpp"
 
+#include "workspace/file_opening.hpp"
+
 #include "bench/bench_main_window_helpers.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/workspace_view.hpp"
@@ -42,9 +44,9 @@ void Workspace::addDroppedPaths(const QString& id, const EngineKey& files_engine
     // where it can.
     // This computer's -- from a file manager, say: found here, folders and
     // CUE sheets opened, then each as the list's engine reaches it
-    // (finishDiscovery).
+    // (FileOpening::finish).
     if (files_engine.isLocal()) {
-        startDiscovery(std::move(paths), id, row);
+        opening_->open(std::move(paths), id, row);
         return;
     }
     // From another engine's library: as this list's engine sees those files,
@@ -60,7 +62,7 @@ void Workspace::addDroppedPaths(const QString& id, const EngineKey& files_engine
     if (!into.isLocal()) {
         insertRemotePaths(*destination, std::move(paths), row);
     } else {
-        startDiscovery(std::move(paths), id, row);
+        opening_->open(std::move(paths), id, row);
     }
 }
 
@@ -76,7 +78,7 @@ bool Workspace::dropOnList(Dragged dragged, ListTab& target, const int insertion
         return transferRows(dragged.from_tab, dragged.from_model, dragged.engine, dragged.dynamic,
                             dragged.rows, id, !copy && !dragged.dynamic, insertion_row);
     }
-    if (!dragged.isFiles() || discovery_running_) {
+    if (!dragged.isFiles() || opening_->running()) {
         return false;
     }
     // The row dropped before, kept while the files are found.

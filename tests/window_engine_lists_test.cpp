@@ -3,6 +3,7 @@
 // The window test: lists kept on the engine and changed by other clients.
 
 #include "window_test.hpp"
+#include "workspace/file_opening.hpp"
 
 #include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"
@@ -733,7 +734,7 @@ void BenchMainWindowTest::EngineLists::libraryAndFoldersAddToAChosenList() {
     emit window.localLibrary()->browser().addToListRequested(page->entries, chosen_id);
     QTRY_COMPARE(chosen->model->rowCount(), 1);
     QCOMPARE(current->model->rowCount(), before);
-    QTRY_VERIFY(!window.workspace_->discovery_running_);
+    QTRY_VERIFY(!window.workspace_->opening_->running());
 
     // Or into a new list, called what it was named.
     const auto tabs_before = window.workspace_->list_tabs_.size();
@@ -743,7 +744,7 @@ void BenchMainWindowTest::EngineLists::libraryAndFoldersAddToAChosenList() {
     QCOMPARE(picked->document.name, std::string{"Picked"});
     QTRY_COMPARE(picked->model->rowCount(), 1);
     QCOMPARE(chosen->model->rowCount(), 1);
-    QTRY_VERIFY(!window.workspace_->discovery_running_);
+    QTRY_VERIFY(!window.workspace_->opening_->running());
 
     // The folder, dragged from a file manager onto the list on screen.
     auto mime = std::make_unique<QMimeData>();
@@ -842,7 +843,7 @@ void BenchMainWindowTest::EngineLists::theListsPanelShowsEveryListAndTakesDrops(
     QVERIFY(drop.isAccepted());
     QTRY_VERIFY(window.workspace_->tabForDocument(target) != nullptr);
     QTRY_COMPARE(window.workspace_->tabForDocument(target)->model->rowCount(), 1);
-    QTRY_VERIFY(!window.workspace_->discovery_running_);
+    QTRY_VERIFY(!window.workspace_->opening_->running());
     // Lists are tabs only: no pane to show them in instead.
     QVERIFY(window.findChild<QAction*>(QStringLiteral("action-lists-panel")) == nullptr);
 }

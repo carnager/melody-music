@@ -3,6 +3,7 @@
 // The window test: engines elsewhere: their tabs, passwords and libraries.
 
 #include "window_test.hpp"
+#include "workspace/file_opening.hpp"
 
 #include "trackknife/core/engine_state.hpp"
 #include "uicommon/library_tree_view.hpp"
@@ -1614,7 +1615,7 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesDroppedOnARemoteTab()
     QCOMPARE(local->document.name, std::string{"On this computer"});
     QTRY_COMPARE(local->model->rowCount(), 1);
     QCOMPARE(QString::fromStdString(local->model->rows().front().raw_path), here);
-    QTRY_VERIFY(!window.workspace_->discovery_running_);
+    QTRY_VERIFY(!window.workspace_->opening_->running());
     testing::holdLibraryHere();
 }
 

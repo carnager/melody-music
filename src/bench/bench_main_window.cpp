@@ -3,6 +3,7 @@
 #include "bench/bench_main_window.hpp"
 #include "bench/bench_main_window_helpers.hpp"
 #include "uicommon/local_files_mime_data.hpp"
+#include "workspace/file_opening.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/local_list_edit_bar.hpp"
@@ -54,10 +55,7 @@ void BenchMainWindow::stopBackgroundWork() {
     }
     workspace_->work_cancellation_.request_cancellation();
     workspace_->covers_.stop();
-    if (workspace_->discovery_watcher_.isRunning()) {
-        workspace_->discovery_watcher_.waitForFinished();
-    }
-    workspace_->discovery_running_ = false;
+    workspace_->opening_->finishNow();
     if (transport_timer_ != nullptr) {
         transport_timer_->stop();
     }

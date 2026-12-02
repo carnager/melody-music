@@ -10,6 +10,8 @@
 #include "workspace/output_choices.hpp"
 #include "workspace/workspace.hpp"
 
+#include "workspace/file_opening.hpp"
+
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/post_back.hpp"
 #include "bench/remote_engines.hpp"
@@ -741,7 +743,7 @@ void Workspace::watchFileWork(EngineLink& link) {
                          }
                          // What was opened before this computer's engine
                          // was reached.
-                         workspace->startNextDiscovery();
+                         workspace->opening_->openNext();
                      });
         }));
     };

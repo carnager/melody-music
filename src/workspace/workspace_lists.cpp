@@ -2,6 +2,8 @@
 
 #include "workspace/workspace.hpp"
 
+#include "workspace/file_opening.hpp"
+
 #include "bench/bench_main_window_helpers.hpp"
 #include "trackknife/engine/track_description.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
@@ -601,7 +603,7 @@ void Workspace::openLocalPaths(std::vector<std::string> raw_paths) {
     }
     // Files on this computer go into the list on screen -- one of another
     // engine's taking those it reaches, the rest going into a list of this
-    // computer's (finishDiscovery) -- else the first local one, else a new one.
+    // computer's (FileOpening::finish) -- else the first local one, else a new one.
     auto* tab = view_->currentList();
     if (tab == nullptr) {
         const auto local = std::ranges::find_if(list_tabs_, [](const auto& candidate) {
@@ -619,7 +621,7 @@ void Workspace::openLocalPaths(std::vector<std::string> raw_paths) {
                             true);
         view_->showList(*tab);
     }
-    startDiscovery(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
+    opening_->open(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
 }
 
 bool Workspace::openLocalPathsInList(const QString& name, std::vector<std::string> raw_paths) {
@@ -644,7 +646,7 @@ bool Workspace::openLocalPathsInList(const QString& name, std::vector<std::strin
                                                         .engine = {}},
                               true);
     view_->showList(*tab);
-    startDiscovery(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
+    opening_->open(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
     return true;
 }
 

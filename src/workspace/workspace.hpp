@@ -72,6 +72,7 @@ class TabStore;
 class WorkspaceView;
 class DesktopPresence;
 class OutputChoices;
+class FileOpening;
 
 // A stored list's rows, as a tab shows them: what was cached with each is
 // taken for what the file says until it is read again.
@@ -169,14 +170,8 @@ class Workspace final : public QObject {
     std::unique_ptr<TabStore> tab_store_;
     // The tab that was shown when the window last closed.
     std::optional<core::StableId> restored_active_;
-    QFutureWatcher<DiscoveryOutcome> discovery_watcher_;
-    QString discovery_target_document_;
-    int discovery_insertion_row_{-1};
-    QPersistentModelIndex discovery_insertion_anchor_;
-    bool discovery_anchored_{false};
-    bool discovery_replace_and_play_{false};
-    bool discovery_running_{false};
-    std::deque<PendingDiscovery> pending_discoveries_;
+    // Files and folders being opened into lists.
+    FileOpening* opening_{nullptr};
     // Tabs being described, and those taken up again meanwhile.
     QSet<QString> describing_;
     std::set<std::string> rows_to_read_;
@@ -780,11 +775,8 @@ class Workspace final : public QObject {
                                 std::vector<LocalTrackRow> rows);
     [[nodiscard]] int insertionForNext(const ListTab& target);
 
-    // Files into lists: discovered from paths and folders (CUE sheets
-    // expanded), probed for their tags a batch at a time, and -- for a list
-    // on an engine elsewhere -- filled in from that engine's index.
-    void startDiscovery(std::vector<std::string> raw_paths, QString target_document_id,
-                        int insertion_row, bool replace_and_play = false);
+    // A list's rows that are bare paths, filled in by the engine the tab is
+    // of: probed for their tags a batch at a time, from its index or the file.
     void enqueueUnprobedRows(ListTab& tab);
     // Rows of an engine's list the engine's library can describe,
     // filled in from it a part at a time, top first.
@@ -805,9 +797,6 @@ class Workspace final : public QObject {
     void invalidateArtwork(const std::set<std::string>& raw_paths);
 
   private:
-    void finishDiscovery();
-    // The next of what was opened, once this computer's engine is reached.
-    void startNextDiscovery();
     void coverLoaded(const QString& key, const QImage& image);
 
     WorkspaceView* view_{nullptr};

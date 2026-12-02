@@ -13,6 +13,8 @@ qt_add_library(
     trackknife_workspace ${MELODY_LIBRARY_TYPE}
     desktop_presence.cpp
     desktop_presence.hpp
+    file_opening.cpp
+    file_opening.hpp
     output_choices.cpp
     output_choices.hpp
     workspace.cpp

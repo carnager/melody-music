@@ -3,6 +3,7 @@
 #include "workspace/workspace.hpp"
 
 #include "workspace/desktop_presence.hpp"
+#include "workspace/file_opening.hpp"
 #include "workspace/output_choices.hpp"
 
 #include "trackknife/core/engine_state.hpp"
@@ -31,7 +32,7 @@ constexpr int persist_debounce_ms = 1'000;
 } // namespace
 
 Workspace::Workspace(QObject* parent)
-    : QObject(parent), desktop_(new DesktopPresence(*this)),
+    : QObject(parent), desktop_(new DesktopPresence(*this)), opening_(new FileOpening(*this)),
       outputs_(std::make_unique<OutputChoices>(*this)) {
     catalogue_work_.setMaxThreadCount(1);
     // This computer's engine is always the first link, connected
