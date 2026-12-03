@@ -17,7 +17,7 @@ class QPushButton;
 
 namespace trackknife::ui {
 
-// ADR-0345: a command as the palette offers it -- an action and the menus it
+// A command as the palette offers it -- an action and the menus it
 // is found in, from the menu bar's down. A menu greyed out or hidden takes
 // its commands with it.
 struct PaletteCommand {

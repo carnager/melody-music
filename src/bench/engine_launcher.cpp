@@ -67,7 +67,7 @@ std::optional<LocalEngine> localEngine() {
     if (!local_engine_allowed.load()) {
         return std::nullopt;
     }
-    // ADR-0287: the engine's own folder, not the window's: the one melodyd
+    // The engine's own folder, not the window's: the one melodyd
     // uses when started with no arguments.
     LocalEngine engine{.state = core::engine_state_directory(), .socket = {}, .standard = false};
     const auto data = QFile::decodeName(QByteArray::fromStdString(engine.state.native()));
@@ -104,7 +104,7 @@ QString engineProgram() {
 
 namespace {
 
-// ADR-0239: a rate melodyd takes -- 0, or Opus at 16 to 512 kbps -- else
+// A rate melodyd takes -- 0, or Opus at 16 to 512 kbps -- else
 // the default.
 [[nodiscard]] int kbps_setting(const QSettings& settings, const char* key, const int fallback) {
     const auto kbps = settings.value(QLatin1String(key), fallback).toInt();
@@ -126,7 +126,7 @@ namespace {
 LocalEngineSharing localEngineSharing() {
     const QSettings settings;
     return LocalEngineSharing{
-        // ADR-0286: with a password the engine is on the network, as melodyd
+        // With a password the engine is on the network, as melodyd
         // is by itself; there is no switch of its own.
         .share = !settings.value(QLatin1String(SettingsKeys::engine_password_key), QString{})
                       .toString()
@@ -155,7 +155,7 @@ LocalEngineSharing localEngineSharing() {
                 const auto nearby = streamNearbyKbps(settings);
                 const auto away = streamAwayKbps(settings);
                 for (const auto& engine : loadRemoteEngines()) {
-                    // ADR-0239: one choice for this engine, or the two by route.
+                    // One choice for this engine, or the two by route.
                     const bool fixed = engine.stream_kbps == 0 ||
                                        (engine.stream_kbps >= 16 && engine.stream_kbps <= 512);
                     targets.push_back({.address = engine.address,
@@ -177,7 +177,7 @@ LocalEngineSharing localEngineSharing() {
 
 namespace {
 
-// ADR-0286: a section for an engine played for, by its address's host --
+// A section for an engine played for, by its address's host --
 // matched by the engine played for as by name (Guests' address match).
 [[nodiscard]] std::string section_name(const QString& address) {
     const auto colon = address.lastIndexOf(QLatin1Char(':'));
@@ -258,8 +258,8 @@ protocol::Json sharingChanges(const LocalEngineSharing& now, const LocalEngineSh
         }
         changes.push_back(std::move(change));
     };
-    // Shared only with a password: every TCP connection must give one
-    // (ADR-0223), and Settings will not save sharing without.
+    // Shared only with a password: every TCP connection must give one,
+    // and Settings will not save sharing without.
     const bool shared = now.share && !now.listen.isEmpty() && !now.password.isEmpty();
     put("password", shared ? std::optional{now.password.toStdString()} : std::nullopt);
     put("password-file", std::nullopt);
@@ -334,7 +334,7 @@ protocol::Json sharingChanges(const LocalEngineSharing& now, const LocalEngineSh
 
 core::Result<void> stopLocalEngine(const LocalEngine& engine) {
     // The engine is whoever holds its lock. Asked to stop for good -- under
-    // systemd, not restarted after (ADR-0286) -- else, an engine older than
+    // systemd, not restarted after -- else, an engine older than
     // engine.stop, signalled: found through /proc/locks, because flock(2)
     // does not say who holds it.
     const auto holders = lockHolders(engine.state / "engine.lock");
@@ -584,7 +584,7 @@ connectLocalEngine(const LocalEngine& engine, const std::chrono::milliseconds ti
         return running;
     }
 #ifndef __APPLE__
-    // ADR-0286: this user's engine is systemd's, started on the socket's
+    // This user's engine is systemd's, started on the socket's
     // first connection. The socket itself is started if it is enabled and
     // not running yet -- just installed, say -- and otherwise what to do is
     // said.

@@ -447,7 +447,7 @@ void validationLimitsAndCancellationRejectInvalidPlans() {
 
 } // namespace
 
-// ADR-0132: mirror mode reproduces the source structure below the inferred
+// Mirror mode reproduces the source structure below the inferred
 // root byte-exactly, swaps the extension, and fails closed for sources
 // outside the root or logical items sharing one file.
 void mirrorModeReproducesSourceStructureBelowTheRoot() {

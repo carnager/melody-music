@@ -34,7 +34,7 @@ ReplayGainJob::ReplayGainJob(const std::size_t item_count, ReplayGainItemReader 
     : QObject(parent), item_count_(item_count), items_(std::move(items)), work_(std::move(work)),
       apply_observer_(std::move(apply_observer)),
       groups_{QStringLiteral("Preview groups before scanning to check album boundaries.")} {
-    // The same persisted policies the tag editor exposes (ADR-0146/0148).
+    // The same persisted policies the tag editor exposes.
     const QSettings settings;
     grouping_ = settings.value(QStringLiteral("replaygain/grouping"), 0).toInt();
     expression_ = settings.value(QStringLiteral("replaygain/grouping-expression")).toString();

@@ -2,6 +2,7 @@
 
 // The window test: editing lists: reordering, undo and history.
 
+#include "trackknife/persistence/list_repository.hpp"
 #include "window_test.hpp"
 
 namespace trackknife::bench {
@@ -22,7 +23,7 @@ class BenchMainWindowTest::ListEditing final : public window_test::Fixture {
 };
 
 void BenchMainWindowTest::ListEditing::currentTabHistoryPreservesOccurrences() {
-    // The engine's database, which is the application's (ADR-0226): history
+    // The engine's database, which is the application's: history
     // written there is what the engine answers with.
     const auto database =
         std::filesystem::path{
@@ -44,7 +45,11 @@ void BenchMainWindowTest::ListEditing::currentTabHistoryPreservesOccurrences() {
     CatalogueSource catalogues{database};
     SearchDialog dialog(
         catalogues, EngineKey::local(), [&]() -> std::optional<SearchDialog::TabSnapshot> {
-            return SearchDialog::TabSnapshot{QStringLiteral("Current"), {played, unplayed, played}};
+            return SearchDialog::TabSnapshot{
+                .title = QStringLiteral("Current"),
+                .rows = {played, unplayed, played},
+                .engine = EngineKey::local(),
+                .catalogue = std::shared_ptr<engine::Catalogue>{catalogues.openDeferred()}};
         });
     dialog.show();
     dialog.findChild<QComboBox*>(QStringLiteral("bench-search-scope"))->setCurrentIndex(1);
@@ -286,11 +291,11 @@ void BenchMainWindowTest::ListEditing::crossTabMoveUndoIsOneTransaction() {
                                 target_view->property("bench-document-id").toString(), true, -1));
     QCOMPARE(source->rowCount(), 1);
     QCOMPARE(target->rowCount(), 3);
-    QVERIFY(window.canReplayCrossTabMove(true));
+    QVERIFY(window.workspace_->canReplayCrossTabMove(true));
     window.replayListEdit(true);
     QCOMPARE(source->rows(), (std::vector<LocalTrackRow>{first, second}));
     QCOMPARE(target->rows(), (std::vector<LocalTrackRow>{first, second}));
-    QVERIFY(window.canReplayCrossTabMove(false));
+    QVERIFY(window.workspace_->canReplayCrossTabMove(false));
     window.replayListEdit(false);
     QCOMPARE(source->rows(), (std::vector<LocalTrackRow>{second}));
     QCOMPARE(target->rows(), (std::vector<LocalTrackRow>{first, second, first}));
@@ -330,13 +335,13 @@ void BenchMainWindowTest::ListEditing::localListUndoActionsRespectAuthorityAndTe
     // Undo follows the list on screen: another list has its own (empty)
     // history, and undoing there never reaches back into this one.
     auto* other =
-        window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                    .kind = persistence::ListKind::scratch,
-                                                    .name = "Other",
-                                                    .pinned = false,
-                                                    .dirty = false,
-                                                    .items = {}},
-                          true);
+        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                             .kind = persistence::ListKind::scratch,
+                                                             .name = "Other",
+                                                             .pinned = false,
+                                                             .dirty = false,
+                                                             .items = {}},
+                                   true);
     QVERIFY(other != nullptr);
     QCOMPARE(tabs->currentWidget(), other->view);
     QVERIFY(!undo->isEnabled());
@@ -401,13 +406,13 @@ void BenchMainWindowTest::ListEditing::localListOrderingActionsRespectAuthorityA
     QCOMPARE(model->rowCount(), 3);
     // Ordering actions follow the list on screen, and an empty one offers none.
     auto* other =
-        window.addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                    .kind = persistence::ListKind::scratch,
-                                                    .name = "Other",
-                                                    .pinned = false,
-                                                    .dirty = false,
-                                                    .items = {}},
-                          true);
+        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                             .kind = persistence::ListKind::scratch,
+                                                             .name = "Other",
+                                                             .pinned = false,
+                                                             .dirty = false,
+                                                             .items = {}},
+                                   true);
     QVERIFY(other != nullptr);
     QCOMPARE(tabs->currentWidget(), other->view);
     QVERIFY(!sort_menu->isEnabled());
@@ -470,7 +475,7 @@ void BenchMainWindowTest::ListEditing::portablePlaylistImportsPreserveAuthorityA
         QVERIFY(import_action->isEnabled());
         auto* bar = window.findChild<PlaylistTransferBar*>();
         QSignalSpy completed{bar, &PlaylistTransferBar::completed};
-        // ADR-0358: read by this computer's engine, once it is reached.
+        // Read by this computer's engine, once it is reached.
         QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
         window.importM3u8Path(QFile::encodeName(playlist).toStdString());
         QTRY_COMPARE(completed.size(), 1);

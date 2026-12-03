@@ -7,7 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ADR-0260: the app decides once, from engine.info, whether and how it can work with an engine. */
+/** The app decides once, from engine.info, whether and how it can work with an engine. */
 class ProtocolVersionTest {
     private fun info(protocol: Int?, level: Int?) = JSONObject().apply {
         protocol?.let { put("protocol", it) }

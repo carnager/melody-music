@@ -9,6 +9,7 @@
 #include "workspace/color_scheme.hpp"
 #include "workspace/interface_scale.hpp"
 #include "workspace/startup.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QApplication>
 #include <QDateTime>
@@ -70,7 +71,7 @@ void openGiven(trackknife::bench::BenchMainWindow& window, std::vector<std::stri
         }
     }
     if (!paths.empty()) {
-        window.openLocalPaths(std::move(paths));
+        window.workspace().openLocalPaths(std::move(paths));
     }
 }
 
@@ -119,7 +120,7 @@ void startSoakLog(QObject* parent) {
 } // namespace
 
 int main(int argc, char** argv) {
-    // ADR-0251: the size chosen, before Qt fixes the screens' scale.
+    // The size chosen, before Qt fixes the screens' scale.
     trackknife::bench::applyInterfaceScale(argc, argv);
     QApplication application(argc, argv);
     default_message_handler = qInstallMessageHandler(filtered_message_handler);
@@ -134,7 +135,7 @@ int main(int argc, char** argv) {
     QApplication::setOrganizationName(QStringLiteral("melody"));
     QApplication::setApplicationName(QStringLiteral("melody"));
     QApplication::setApplicationDisplayName(QStringLiteral("Melody"));
-    // ADR-0287: the vinyl bird, the icon theme's when it has one.
+    // The vinyl bird, the icon theme's when it has one.
     QApplication::setWindowIcon(
         QIcon::fromTheme(QStringLiteral("melody"), QIcon{QStringLiteral(":/melody/melody.svg")}));
     QApplication::setDesktopFileName(QStringLiteral("melody"));
@@ -196,12 +197,12 @@ int main(int argc, char** argv) {
             trackknife::ui::enableDebugLogging();
             continue;
         }
-        // ADR-0302: a melody:// link -- an invite from a browser -- travels
+        // A melody:// link -- an invite from a browser -- travels
         // with the files to the Melody already running, and is opened there.
         const auto encoded = QFile::encodeName(arguments.at(index));
         raw_paths.emplace_back(encoded.constData(), static_cast<std::size_t>(encoded.size()));
     }
-    // ADR-0267: one Trackknife over one workspace; a second start hands its
+    // One Trackknife over one workspace; a second start hands its
     // files to the first and is done. Screenshot runs are apart, on test data.
     std::optional<trackknife::bench::SingleInstance> instance;
     if (screenshot_path.isEmpty()) {
@@ -212,10 +213,10 @@ int main(int argc, char** argv) {
     }
     const auto restore_notice = trackknife::bench::applyPendingWorkspaceRestore();
 
-    // ADR-0247: the colours chosen, with a style that paints them.
+    // The colours chosen, with a style that paints them.
     trackknife::bench::followColorSchemes();
 
-    // ADR-0226: only the application starts an engine, and not when it is
+    // Only the application starts an engine, and not when it is
     // taking screenshots against test data.
     trackknife::bench::allowLocalEngine(screenshot_path.isEmpty() || grab_live);
     if (forced_scheme) {
@@ -223,7 +224,7 @@ int main(int argc, char** argv) {
     }
     startSoakLog(&application);
     trackknife::bench::BenchMainWindow window;
-    // ADR-0302: melody:// links opened inside Melody -- a vote in a panel --
+    // melody:// links opened inside Melody -- a vote in a panel --
     // are its own, not the desktop's to hand to a second Melody.
     QDesktopServices::setUrlHandler(QStringLiteral("melody"), &window, "openLinkUrl");
     if (forced_size.isValid()) {

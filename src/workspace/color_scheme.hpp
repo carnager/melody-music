@@ -9,7 +9,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0247: Trackknife's colours -- the system's, or one of its own two
+// Trackknife's colours -- the system's, or one of its own two
 // schemes, light and dark, the same on every desktop.
 enum class ColorScheme { system, light, dark };
 
@@ -17,7 +17,6 @@ enum class ColorScheme { system, light, dark };
 inline constexpr auto color_scheme_key = "appearance/color-scheme";
 
 [[nodiscard]] ColorScheme colorSchemeNamed(const QString& name);
-[[nodiscard]] QString colorSchemeName(ColorScheme scheme);
 // What is chosen in Settings now.
 [[nodiscard]] ColorScheme chosenColorScheme();
 

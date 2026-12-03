@@ -33,7 +33,7 @@ if(MELODY_BUILD_UI)
     )
 endif()
 
-# ADR-0254: grouping a large library into a view.
+# Grouping a large library into a view.
 add_executable(trackknife_library_views_benchmark library_views_benchmark.cpp)
 target_link_libraries(
     trackknife_library_views_benchmark

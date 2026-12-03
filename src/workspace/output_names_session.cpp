@@ -54,7 +54,7 @@ std::vector<OutputNamesSession::Output> outputsFrom(const protocol::Json& answer
         OutputNamesSession::Output kept;
         kept.id = text(output, "id");
         kept.name = text(output, "name");
-        // An engine from before ADR-0361 says only its own name.
+        // An older engine says only its own name.
         kept.reported =
             output.contains("reported_name") ? text(output, "reported_name") : kept.name;
         kept.renamed = kept.name != kept.reported;
@@ -152,9 +152,7 @@ void OutputNamesSession::sendNext() {
         } else {
             auto set = (*client)->call(method, params, std::chrono::seconds{5});
             if (!set) {
-                error = set.error().code == core::ErrorCode::unsupported
-                            ? tr("This engine is too old to name, hide or order outputs; update it")
-                            : QString::fromStdString(set.error().message);
+                error = QString::fromStdString(set.error().message);
             }
             (*client)->close();
         }

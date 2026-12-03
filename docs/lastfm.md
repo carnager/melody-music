@@ -14,22 +14,23 @@ tell each engine to use it.
    **This computer**, and for any server with **Another engine…**. Each engine
    keeps its own copy of the session and its own queue of scrobbles waiting to
    be sent, in `lastfm.json` in its state directory. The account also lets
-   the engine run Last.fm dynamic playlists (ADR-0350).
+   the engine run Last.fm dynamic playlists.
 
 While Melody waits for your approval, **Cancel** stops asking. It doesn't
 undo an approval Last.fm already has. Waiting gives up after five minutes.
 
-The credentials are saved privately on this computer. **Disconnect / clear
-pending** removes them. Untick **Scrobble playback to Last.fm** if you only want
-Love and Unlove. An engine too old to scrobble says so next to its name.
+The credentials are saved privately on this computer. **Disconnect** removes
+them from Melody; engines already given the account keep scrobbling with it.
+Melody itself never scrobbles: an engine that was not given the account
+scrobbles nothing.
 
 Tick **Only scrobble tracks in the library** to leave out everything the
 playing engine's library does not index: files opened from elsewhere, and
 streams. Such a track is not sent as "now playing" either. The choice is
-told to Melody's own scrobbling and to every engine listed on the page at
-once, and handed over with the account; an engine shows ", library only"
+told to every engine listed on the page at once, and handed over with the
+account; an engine shows ", library only"
 after the account it scrobbles as. An engine that cannot be reached keeps
-what it had, and one too old for the choice says so. Tracks are matched
+what it had. Tracks are matched
 by file: a copy of a library track somewhere else is not the library's.
 Disconnecting keeps the choice.
 
@@ -38,16 +39,13 @@ Advancing playback counts toward half the duration or four minutes, whichever
 comes first. Pauses, large seeks, stalls, and long observation gaps do not earn
 credit. Sparse output reports are accounted for conservatively. Partial
 listening progress is not restored after restart; qualified pending scrobbles
-are. The outbox holds up to 1000 submissions and retries transient failures
-with backoff. Settings shows pending count and the latest result. Reauthorize
-an expired session. Disabling stops collection and delivery while keeping the
-outbox; **Disconnect / clear pending** removes the account and pending entries.
-A lost response can cause a duplicate retry; the provider has no idempotency
+are. Each engine's outbox holds up to 1000 submissions and retries transient
+failures with backoff; the page shows each engine's waiting count. Reauthorize
+an expired session and hand it to the engines again. A lost response can cause a duplicate retry; the provider has no idempotency
 key. Provider filtering is reported rather than claimed as a successful scrobble.
 
 Right-click a single track and open **Last.fm** to inspect loved state or choose
-**Love track** / **Unlove track**. These actions require authorization but do not
-require scrobbling to be enabled. They address the selected artist/title and do
+**Love track** / **Unlove track**. These actions use Melody's own sign-in. They address the selected artist/title and do
 not alter ratings or tags. Network failures are visible and Love/Unlove is not
 automatically retried.
 
@@ -57,5 +55,3 @@ key of the account it was given, so a Last.fm dynamic playlist works on the
 engines that use the account. The library matching and 500-suggestion
 boundary of [dynamic playlists](dynamic-playlists.md) apply; there is no
 automatic refresh or manual rewriting of the result.
-
-Implementation decisions and validation: [ADR-0197](adr/0197-authority-owned-lastfm.md).

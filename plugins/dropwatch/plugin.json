@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "name": "dropwatch",
+  "description": "Your dropwatch in Melody: new releases by the artists it watches, in the status bar and a panel, and the artist's albums for About's missing albums -- at once, where MusicBrainz is slow",
+  "icon": "icon.svg",
+  "actions": [
+    {
+      "id": "open",
+      "label": "Open in dropwatch",
+      "for": "tracks",
+      "run": [
+        "./dropwatch-plugin",
+        "open"
+      ],
+      "result": "none",
+      "timeout": 30
+    }
+  ],
+  "providers": [
+    {
+      "id": "albums",
+      "provides": "discography",
+      "run": [
+        "./dropwatch-plugin",
+        "discography"
+      ],
+      "timeout": 15
+    }
+  ],
+  "settings": [
+    {
+      "key": "url",
+      "label": "Address",
+      "default": "http://localhost:8080",
+      "help": "Where dropwatch answers",
+      "link": "https://github.com/carnager/dropwatch"
+    },
+    {
+      "key": "token",
+      "label": "API token",
+      "kind": "secret",
+      "help": "dropwatch: settings, Account"
+    }
+  ],
+  "panels": [
+    {
+      "id": "releases",
+      "label": "New releases",
+      "run": [
+        "./dropwatch-plugin",
+        "releases"
+      ],
+      "timeout": 30,
+      "always": true,
+      "icon": "releases.svg"
+    }
+  ],
+  "status": [
+    {
+      "id": "new",
+      "run": [
+        "./dropwatch-plugin",
+        "status"
+      ],
+      "every": 15,
+      "panel": "releases",
+      "timeout": 20
+    }
+  ]
+}

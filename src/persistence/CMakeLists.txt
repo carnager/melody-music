@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_persistence STATIC
+    trackknife_persistence ${MELODY_LIBRARY_TYPE}
     src/file_publication_journal.cpp
     src/list_edits.cpp
     src/list_repository.cpp

@@ -95,7 +95,7 @@ perform(const std::string& url, const std::optional<std::string>& form,
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &body);
     curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, request_timeout_ms);
-    // A server not taking the connection is asked again soon (ADR-0329),
+    // A server not taking the connection is asked again soon,
     // not after the whole request's time.
     curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT_MS, connect_timeout_ms);
     curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
@@ -147,7 +147,7 @@ perform(const std::string& url, const std::optional<std::string>& form,
 namespace {
 
 // What answers in JSON: MusicBrainz's web service and the archive's listings,
-// of a release and (ADR-0332) of a release group. The archive's images are
+// of a release and of a release group. The archive's images are
 // bytes.
 [[nodiscard]] bool is_cover_listing(const std::string_view url) {
     for (const std::string_view kind :
@@ -217,8 +217,8 @@ MetadataServices::Throttle MetadataServices::transient(const bool answered, cons
 }
 
 bool MetadataServices::fetchable(const std::string_view url) {
-    // ADR-0326: and Bandcamp's album pages and their images, found through
-    // a release's MusicBrainz links; ADR-0360: and Discogs' interface and
+    // And Bandcamp's album pages and their images, found through
+    // a release's MusicBrainz links; and Discogs' interface and
     // images.
     return url.starts_with("https://musicbrainz.org/ws/2/") ||
            url.starts_with("https://coverartarchive.org/") ||
@@ -246,7 +246,7 @@ core::Result<std::string> MetadataServices::fetch(const std::string& url,
             "an engine fetches only MusicBrainz, the Cover Art Archive, Bandcamp's album "
             "pages and Discogs, over HTTPS"));
     }
-    // ADR-0360: Discogs' interface is asked with the engine's token, and
+    // Discogs' interface is asked with the engine's token, and
     // not without one.
     const auto discogs = musicbrainz::is_discogs_api(url) || musicbrainz::is_discogs_image(url);
     std::string authorization;
@@ -276,7 +276,7 @@ core::Result<std::string> MetadataServices::fetch(const std::string& url,
             }
         }
     }
-    // ADR-0261: asked to slow down, MusicBrainz is asked again rather than
+    // Asked to slow down, MusicBrainz is asked again rather than
     // its refusal handed on as if it were an answer.
     long status = 0;
     core::Result<std::string> body = std::unexpected(core::Error{});
@@ -303,7 +303,7 @@ core::Result<std::string> MetadataServices::fetch(const std::string& url,
         std::int64_t retry_after = 0;
         status = 0;
         body = perform(url, std::nullopt, cancellation, &status, &retry_after, authorization);
-        // ADR-0329: no answer, or a failure on the service's side, is asked
+        // No answer, or a failure on the service's side, is asked
         // again before it is handed on: a lookup is not lost to one dropped
         // connection.
         const bool answered = body.has_value() || status != 0;

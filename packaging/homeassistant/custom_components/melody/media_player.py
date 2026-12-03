@@ -41,7 +41,7 @@ _STATES = {
 # Covers are asked for at this size: the engine scales them where the file is.
 _COVER_SIZE = 600
 
-# ADR-0349: the engine's dynamic playlists, browsed and played by their id.
+# The engine's dynamic playlists, browsed and played by their id.
 _DYNAMIC = "melody://dynamic"
 _RULE = _DYNAMIC + "/"
 
@@ -106,7 +106,7 @@ class MelodyPlayer(MediaPlayerEntity):
         self._shown: tuple[str | None, str | None] = (None, None)
         self._outputs: list[dict[str, Any]] = []
         self._cover_path: str | None = None
-        # ADR-0351: the dynamic playlist the queue is the selection of, and
+        # The dynamic playlist the queue is the selection of, and
         # every rule's name, so the attribute can name it.
         self._rule: str | None = None
         self._rule_names: dict[str, str] = {}
@@ -198,7 +198,7 @@ class MelodyPlayer(MediaPlayerEntity):
             return
         self._sequence = sequence
         self._attr_state = _STATES.get(state.get("status", ""), MediaPlayerState.IDLE)
-        # ADR-0351 (level 31): an older engine does not say, which is none.
+        # An older engine does not say, which is none.
         self._rule = state.get("dynamic_rule") or None
         self._attr_volume_level = state.get("volume_percent", 0) / 100
         duration = state.get("duration_ms", -1)
@@ -331,7 +331,7 @@ class MelodyPlayer(MediaPlayerEntity):
 
     async def async_select_source(self, source: str) -> None:
         """Play on another output: an agent, a renderer, a sound card."""
-        # ADR-0361: hidden outputs too, and by the name the user gave, the
+        # Hidden outputs too, and by the name the user gave, the
         # output's own or its id -- an automation written before a rename
         # still finds it. An engine older than level 37 ignores `all`.
         try:
@@ -349,7 +349,7 @@ class MelodyPlayer(MediaPlayerEntity):
         await self._refresh_outputs()
 
     async def _rules(self) -> list[dict[str, Any]]:
-        """The engine's dynamic playlists, Last.fm's too (ADR-0350)."""
+        """The engine's dynamic playlists, Last.fm's too."""
         answer = await self._connection.call("dynamic.rules")
         rules = list(answer.get("rules", []))
         self._name_rules(rules)

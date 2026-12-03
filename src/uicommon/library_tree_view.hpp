@@ -74,7 +74,7 @@ class LibraryTreeDelegate final : public QStyledItemDelegate {
         QString secondary;
         // Shown quietly at the row's end, such as an artist's album count.
         QString count;
-        // ADR-0179: painted as stars over the album cover when non-zero.
+        // Painted as stars over the album cover when non-zero.
         unsigned album_rating{0U};
     };
     LibraryTreeDelegate(LibraryTreeView* view, std::array<QIcon, 3> action_icons,

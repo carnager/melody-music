@@ -21,7 +21,7 @@ std::string value(const Values& values, const std::string& key) {
     return it == values.end() ? std::string{} : it->second;
 }
 // A KEF resumed in place that has not moved on by then is reloaded, through
-// the one recovery ADR-0290 allows: long enough for a slow start, short
+// the one recovery allowed: long enough for a slow start, short
 // enough that a resume that did not take is not a long silence.
 constexpr std::chrono::seconds kef_resume_window{5};
 bool kef_renderer(const discovery::UpnpRenderer& renderer) {
@@ -195,7 +195,7 @@ void UpnpAudition::update(discovery::UpnpRenderer renderer) {
         [this, renderer = std::move(renderer)]() mutable {
             device_ = std::move(renderer);
             sink_.clear();
-            // ADR-0290: an experiment for the measured LS50 Wireless II,
+            // An experiment for the measured LS50 Wireless II,
             // not an assumption about every speaker made by KEF.
             kef_compatibility_ = kef_renderer(device_);
             gapless_supported_ = !kef_compatibility_;
@@ -804,7 +804,7 @@ core::Result<void> UpnpAudition::play() {
         saw_playing_ = false;
         stopped_while_starting_ = 0;
         startup_rejected_ = false;
-        // A KEF still paused on this track resumes where it is (ADR-0290):
+        // A KEF still paused on this track resumes where it is:
         // reloading it played the song's first seconds before the seek.
         if (!deferred_ && current_ && kef_compatibility_ && !expiring(*current_) &&
             kef_stage_ == KefStage::idle && kef_paused_here()) {

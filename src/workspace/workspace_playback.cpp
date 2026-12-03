@@ -9,6 +9,7 @@
 
 #include <QPointer>
 #include <QSettings>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <optional>
@@ -53,14 +54,11 @@ projected_replay_gain(const LocalTrackRow& row, const metadata::FieldProvenance 
     return info;
 }
 
-// The explicit playback override, in persistence-precedence order
-// (ADR-0139/0141): fresh sidecar values first, then a CUE track's
-// sheet-carried REM values; otherwise the decoder's own tags apply.
+// The playback override only the window knows: a CUE track's sheet-carried
+// REM values. The engine reads the file's own tags and its `.tkmeta` sidecar
+// for itself.
 [[nodiscard]] std::optional<formats::ReplayGainInfo>
 local_replay_gain_override(const LocalTrackRow& row) {
-    if (auto sidecar = projected_replay_gain(row, metadata::FieldProvenance::sidecar)) {
-        return sidecar;
-    }
     if (row.logical_reference && row.logical_reference->starts_with("cue-v1")) {
         return projected_replay_gain(row, metadata::FieldProvenance::segment);
     }
@@ -183,7 +181,7 @@ audio::ReplayGainMode Workspace::resolvedReplayGain() const {
 }
 
 void Workspace::syncReplayGain() {
-    // ADR-0325: an engine keeps each output's ReplayGain. Set here, it is
+    // An engine keeps each output's ReplayGain. Set here, it is
     // the playing one's -- never every engine this window reaches, which
     // overwrote what other outputs, and other clients, had set.
     const auto mode = resolvedReplayGain();
@@ -210,7 +208,7 @@ void Workspace::applyLocalPlaybackModes() {
     // ReplayGain goes with the modes only where this window's "auto" makes
     // it follow shuffling, and the playing output plays otherwise. Anything
     // else -- a connection made, the window started -- sends none: the
-    // output keeps its own (ADR-0325).
+    // output keeps its own.
     if (local_replaygain_ == QStringLiteral("auto") && engine_replay_gain_ &&
         *engine_replay_gain_ != resolvedReplayGain()) {
         syncReplayGain();
@@ -227,7 +225,7 @@ void Workspace::syncEngineRequests() {
     if (!playingOnEngine() || playing == nullptr) {
         return;
     }
-    // ADR-0269: not before the engine's own Up Next is known -- what another
+    // Not before the engine's own Up Next is known -- what another
     // client asked for while this window was away is not overwritten.
     if (!engine_requests_known_) {
         return;
@@ -252,7 +250,7 @@ void Workspace::syncEngineRequests() {
 
 namespace {
 
-// ADR-0286: a queue as the window knows the engine holds it.
+// A queue as the window knows the engine holds it.
 [[nodiscard]] std::vector<persistence::ListEntryPrint>
 queue_prints(const std::vector<LocalTrackRow>& rows) {
     std::vector<persistence::ListEntryPrint> prints;
@@ -290,7 +288,7 @@ void Workspace::syncEngineQueue() {
     // A queue asked for before this edit answers with what the edit changed:
     // taken up, it would bring a removed row back.
     ++engine_queue_asked_;
-    // ADR-0256: the list is edited, now rather than at the next save, and
+    // The list is edited, now rather than at the next save, and
     // the engine's queue played from it follows in the same request. The
     // engine follows identity, so the playing entry survives its row moving
     // -- or going.
@@ -301,7 +299,7 @@ void Workspace::syncEngineQueue() {
         if (on_engine || playing == nullptr || playback == nullptr || playback != transport_) {
             return;
         }
-        // Not on the engine as shown: its rows are the queue. ADR-0286: sent
+        // Not on the engine as shown: its rows are the queue. Sent
         // as the edits from what the engine holds -- only what changed, and
         // an entry it no longer holds (consumed meanwhile) not brought back;
         // whole, in parts, when that is not known or the engine is older.
@@ -405,7 +403,7 @@ void Workspace::reattachToEngine() {
     }
 
     // The list it came from is usually still open: identities are persisted
-    // with the document (ADR-0221), so the entry the engine names is findable
+    // with the document, so the entry the engine names is findable
     // without inventing a tab.
     for (const auto& tab : list_tabs_) {
         const auto row = tab->model->rowOfEntry(*playing, -1);
@@ -484,7 +482,7 @@ void Workspace::followPlayback(EnginePlayback* playback, const bool stop_other) 
     if (playback == nullptr || playback == transport_) {
         return;
     }
-    // ADR-0227: one engine plays at a time. Starting on one stops the other,
+    // One engine plays at a time. Starting on one stops the other,
     // in that order, so an output agent the two share is released first.
     bool stopping = false;
     if (stop_other && transport_ != nullptr && transport_->active() &&
@@ -587,7 +585,7 @@ int Workspace::resolvePlaybackRow(const ListTab* tab) const {
 }
 
 void Workspace::playRow(ListTab& tab, const int row) {
-    // ADR-0227: a tab plays on the engine whose files it lists.
+    // A tab plays on the engine whose files it lists.
     auto* target = playbackOf(EngineKey::of(tab.document));
     if (target == nullptr || !target->active()) {
         view_->showMessage(!EngineKey::of(tab.document).isLocal()
@@ -605,7 +603,7 @@ void Workspace::playRow(ListTab& tab, const int row) {
     }
     // The engine owns the queue, so it plays the whole list rather than one
     // track: skipping, shuffling and gapless are its decisions, and it cannot
-    // make them from a single entry. ADR-0256: the list is on the engine
+    // make them from a single entry. The list is on the engine
     // already, so it is named, not sent -- once the edits the engine has not
     // had yet have reached it.
     const auto id = tab.document.id;
@@ -621,7 +619,7 @@ void Workspace::playRow(ListTab& tab, const int row) {
             return;
         }
         // Not on the engine as it is shown here -- a saved list's unsaved
-        // edits, an engine from before ADR-0256 -- so its rows are the queue.
+        // edits, a conflict -- so its rows are the queue.
         const auto& shown = playing->model->rows();
         std::vector<std::optional<formats::ReplayGainInfo>> overrides;
         overrides.reserve(shown.size());
@@ -710,7 +708,7 @@ const LocalTrackRow* Workspace::playingRow(const QString& entry) {
     return nullptr;
 }
 
-Workspace::EngineLink* Workspace::linkOf(const EnginePlayback* playback) const {
+EngineLink* Workspace::linkOf(const EnginePlayback* playback) const {
     if (playback == nullptr) {
         return nullptr;
     }
@@ -719,7 +717,7 @@ Workspace::EngineLink* Workspace::linkOf(const EnginePlayback* playback) const {
     return found != engines_.end() ? found->get() : nullptr;
 }
 
-Workspace::ListTab* Workspace::remoteQueueTab() {
+ListTab* Workspace::remoteQueueTab() {
     auto* remote = remoteEngine();
     return remote != nullptr ? engineTab(*remote) : nullptr;
 }
@@ -727,7 +725,7 @@ Workspace::ListTab* Workspace::remoteQueueTab() {
 // What an engine plays when no list holds it -- another client's queue, say
 // -- is shown in a list of its own, the same for every engine: made the first
 // time and followed from then on, never taking the place of another list.
-Workspace::ListTab* Workspace::playingTab(const EngineKey& engine) {
+ListTab* Workspace::playingTab(const EngineKey& engine) {
     const auto name = utf8Bytes(QStringLiteral("Playing on %1").arg(engineName(engine)));
     for (const auto& tab : list_tabs_) {
         if (EngineKey::of(tab->document) == engine && tab->document.name == name) {
@@ -746,7 +744,7 @@ Workspace::ListTab* Workspace::playingTab(const EngineKey& engine) {
     return tab;
 }
 
-Workspace::ListTab* Workspace::engineTab(EngineLink& engine) {
+ListTab* Workspace::engineTab(EngineLink& engine) {
     // Its own, by its key: a list of an engine the address led to before
     // is not its tab.
     for (const auto& tab : list_tabs_) {
@@ -769,6 +767,87 @@ Workspace::ListTab* Workspace::engineTab(EngineLink& engine) {
                         false);
     schedulePersist();
     return tab;
+}
+
+std::optional<QFuture<Workspace::LyricsAnswer>>
+Workspace::lyricsOfPlaying(const EnginePlayback::State& state) {
+    if (!playingOnEngine() || state.entry.isEmpty()) {
+        return std::nullopt;
+    }
+    const auto* link = linkOf(transport_);
+    auto* source = link != nullptr ? catalogueOf(link->key) : nullptr;
+    if (source == nullptr) {
+        return std::nullopt;
+    }
+    // The row's bytes where a list has it; the state's path is text.
+    const auto* track = playingRow(state.entry);
+    auto raw_path = track != nullptr ? track->raw_path : state.path.toLocal8Bit().toStdString();
+    if (raw_path.empty()) {
+        return std::nullopt;
+    }
+    std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
+    return QtConcurrent::run([catalogue = std::move(catalogue), raw_path = std::move(raw_path)] {
+        return catalogue->lyrics(raw_path);
+    });
+}
+
+std::optional<QFuture<PluginPanelLibrary>> Workspace::pluginLibraryOf(const std::string& raw_path,
+                                                                      const bool artist_albums) {
+    const auto* link = linkOf(transport_);
+    auto* source = link != nullptr ? catalogueOf(link->key) : nullptr;
+    if (!playingOnEngine() || source == nullptr || raw_path.empty()) {
+        return std::nullopt;
+    }
+    std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
+    return QtConcurrent::run([catalogue = std::move(catalogue), raw_path, artist_albums] {
+        // As many as an artist has, and not a whole library's "Various
+        // Artists" read for a panel.
+        constexpr std::size_t most_tracks = 2'000;
+        const auto tagsOf = [](persistence::LibraryTrackSnapshot& snapshot) {
+            PluginTags tags;
+            for (auto& [name, values] : snapshot.facts.fields) {
+                auto& kept = tags[name];
+                for (auto& value : values) {
+                    kept.push_back(std::move(value.first));
+                }
+            }
+            return tags;
+        };
+        PluginPanelLibrary told;
+        auto playing = catalogue->cached_tracks({raw_path});
+        if (!playing || playing->empty()) {
+            return told;
+        }
+        told.tags = tagsOf(playing->front());
+        if (!artist_albums) {
+            return told;
+        }
+        told.artist_tracks.emplace();
+        const auto query = pluginArtistQuery(told.tags);
+        if (query.isEmpty()) {
+            return told;
+        }
+        const auto compiled = query::compile_tkq(query.toStdString());
+        if (!compiled) {
+            return told;
+        }
+        auto paths = catalogue->filter_paths(*compiled);
+        if (!paths) {
+            return told;
+        }
+        if (paths->size() > most_tracks) {
+            paths->resize(most_tracks);
+        }
+        auto tracks = catalogue->cached_tracks(*paths);
+        if (!tracks) {
+            return told;
+        }
+        for (auto& track : *tracks) {
+            told.artist_tracks->push_back(
+                PluginLibraryTrack{.path = track.raw_path, .tags = tagsOf(track)});
+        }
+        return told;
+    });
 }
 
 } // namespace trackknife::bench

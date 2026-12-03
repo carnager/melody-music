@@ -14,7 +14,7 @@
 
 namespace trackknife::daemon {
 
-// ADR-0234: an engine this one plays for by address, on these speakers;
+// An engine this one plays for by address, on these speakers;
 // `--play-for-*` after one applies to it, before any to all.
 struct PlayFor {
     std::string address;
@@ -22,12 +22,12 @@ struct PlayFor {
     std::string password;
     std::string password_file;
     std::optional<std::filesystem::path> music_root;
-    // ADR-0239: kbps asked streamed nearby and away; 0 the original.
+    // Kbps asked streamed nearby and away; 0 the original.
     std::optional<int> nearby_kbps;
     std::optional<int> away_kbps;
 };
 
-// ADR-0286: an `[engine NAME]` section of melodyd.conf -- another engine,
+// An `[engine NAME]` section of melodyd.conf -- another engine,
 // and what is different about playing for it.
 struct ListedEngine {
     std::string name;
@@ -52,7 +52,7 @@ struct Settings {
     std::uint64_t transcode_cache_mb = 2048;
     bool local_only = false;
     bool upnp_enabled = false;
-    // ADR-0322: the library's folders watched for changes, as MPD's
+    // The library's folders watched for changes, as MPD's
     // auto_update; `watch = no` leaves them to Refresh.
     bool watch_library = true;
     std::string upnp_interface;
@@ -63,7 +63,7 @@ struct Settings {
     std::vector<PlayFor> play_fors;
     PlayFor play_for_defaults;
     std::vector<ListedEngine> engines;
-    // Unset: on when this engine has a password (ADR-0286), for without one
+    // Unset: on when this engine has a password, for without one
     // no other engine would take it.
     std::optional<bool> agent;
     std::string agent_password;
@@ -106,7 +106,7 @@ struct Settings {
 // (packaging/melodyd.conf, built in).
 [[nodiscard]] std::string_view config_skeleton();
 
-// "original" is 0, "opus N" is N, for N in 16..512 (ADR-0239).
+// "original" is 0, "opus N" is N, for N in 16..512.
 [[nodiscard]] std::optional<int> parse_stream(std::string_view text);
 
 } // namespace trackknife::daemon

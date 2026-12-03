@@ -16,7 +16,7 @@
 
 namespace trackknife::lists {
 
-// ADR-0282: how a list looks -- its columns, built in or expressions, and how
+// How a list looks -- its columns, built in or expressions, and how
 // its rows are grouped. Qt-free: the window draws it, this decides it.
 
 inline constexpr int list_view_schema_version = 1;
@@ -33,7 +33,7 @@ inline constexpr std::array<std::string_view, 10> builtin_column_ids{
 
 [[nodiscard]] bool is_builtin_column(std::string_view id);
 
-// ADR-0285: what a built-in column shows, as an expression -- what its
+// What a built-in column shows, as an expression -- what its
 // "Shows" says until it is changed. Empty where no expression draws it as
 // Trackknife does (the cover, the rating's stars to click).
 [[nodiscard]] std::string_view builtin_column_expression(std::string_view id);
@@ -42,7 +42,7 @@ struct ViewColumn {
     // A built-in id, or an expression column's own ("expression-1", ...).
     std::string id;
     bool visible{true};
-    // Its header and what it shows. ADR-0285: a built-in column's too --
+    // Its header and what it shows. A built-in column's too --
     // empty, its usual name and as Trackknife draws it (its playing mark,
     // its stars to click, its own way of sorting stay whatever it shows).
     std::string title;
@@ -53,10 +53,10 @@ struct ViewColumn {
     ColumnAlignment alignment{ColumnAlignment::left};
     // Expression columns only.
     bool expands{false};
-    // ADR-0283: how its cell is drawn, as a style expression says (below);
+    // How its cell is drawn, as a style expression says (below);
     // empty, as its row is.
     std::string style;
-    // ADR-0284: what its cell says beneath, smaller, in a view of rows of
+    // What its cell says beneath, smaller, in a view of rows of
     // more than one line -- any column, built-in or not; empty, nothing.
     std::string second_line;
     // How wide it starts, in pixels, until a list is given a width of its
@@ -83,13 +83,13 @@ struct ListView {
     std::string group_title;
     std::string group_details;
     std::optional<ViewSubgroup> subgroup;
-    // ADR-0283: how each row is drawn -- an expression answering style words
+    // How each row is drawn -- an expression answering style words
     // (`quiet`, `accent`, `warning`, `bold`, `italic`); empty, as always.
     std::string row_style;
     // In their order; every built-in column is here, shown or not.
     std::vector<ViewColumn> columns;
     bool builtin{false};
-    // ADR-0284: how many lines each row has, 1-3: its cells' first line, and
+    // How many lines each row has, 1-3: its cells' first line, and
     // their second lines beneath.
     int row_lines{1};
 
@@ -99,7 +99,7 @@ struct ListView {
 // The shipped views: albums with side artwork, and plain columns.
 inline constexpr std::string_view albums_beside_view_id = "albums-side-artwork";
 inline constexpr std::string_view columns_view_id = "plain-columns";
-// ADR-0284: tracks in two lines -- the title with its artist and album
+// Tracks in two lines -- the title with its artist and album
 // beneath, the year with its genre, the length with its format, the rating
 // with how often it played.
 inline constexpr std::string_view two_line_view_id = "two-line-tracks";
@@ -151,11 +151,11 @@ struct ViewRow {
     std::int64_t bit_rate{0};
     // 1-10; 0 unrated.
     unsigned rating{0U};
-    // The engine's listening history (ADR-0282): play count, last played
+    // The engine's listening history: play count, last played
     // (UTC milliseconds), days since played, and the same for the album, -1
     // where unknown -- or none at all when it was not asked for.
     std::optional<std::array<std::int64_t, 6>> history;
-    // ADR-0283: when the track, and its album's newest track, came into the
+    // When the track, and its album's newest track, came into the
     // library -- Unix seconds, 0 not known.
     std::int64_t added{0};
     std::int64_t album_added{0};
@@ -229,12 +229,12 @@ class CompiledListView final {
     // field in an expression, or a history column shown -- so the list's
     // history is fetched before its rows are evaluated.
     [[nodiscard]] bool reads_history() const noexcept { return reads_history_; }
-    // ADR-0284: the columns with a second line, built-in or not, in the
+    // The columns with a second line, built-in or not, in the
     // view's order -- EvaluatedRow::second_lines holds theirs so.
     [[nodiscard]] const std::vector<std::string>& second_line_columns() const noexcept {
         return second_line_ids_;
     }
-    // ADR-0285: the built-in columns with an expression of their own -- to
+    // The built-in columns with an expression of their own -- to
     // show, or only a style -- in the view's order; EvaluatedRow::
     // builtin_cells and builtin_styles hold theirs so.
     [[nodiscard]] const std::vector<std::string>& builtin_expression_columns() const noexcept {
@@ -269,13 +269,13 @@ class CompiledListView final {
 struct EvaluatedRow {
     // One per expression column, in the view's order.
     std::vector<std::string> cells;
-    // ADR-0283: the row's style words, and each expression column's own
+    // The row's style words, and each expression column's own
     // (empty where it has no style expression).
     std::string row_style;
     std::vector<std::string> cell_styles;
-    // ADR-0284: each column's second line, by second_line_columns() order.
+    // Each column's second line, by second_line_columns() order.
     std::vector<std::string> second_lines;
-    // ADR-0285: the built-in columns' own, by builtin_expression_columns()
+    // The built-in columns' own, by builtin_expression_columns()
     // order -- empty where one has only a style, or only a display.
     std::vector<std::string> builtin_cells;
     std::vector<std::string> builtin_styles;
@@ -342,7 +342,7 @@ evaluate_list_groups(const CompiledListView& compiled, std::span<const ViewRow> 
                      std::span<const EvaluatedRow> evaluated,
                      const core::CancellationToken& cancellation = {});
 
-// ADR-0283: style words as an expression answers them -- separated by
+// Style words as an expression answers them -- separated by
 // spaces or commas, unknown ones ignored, so a newer word reads as nothing.
 struct CellStyle {
     bool quiet{false};

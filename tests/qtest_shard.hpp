@@ -90,7 +90,7 @@ inline constexpr char shard_variable[] = "MELODY_TEST_SHARD";
 } // namespace trackknife::testing
 
 // QTEST_MAIN, run by share.
-#define MELODY_QTEST_SHARDED_MAIN(TestObject)                                                  \
+#define MELODY_QTEST_SHARDED_MAIN(TestObject)                                                      \
     int main(int argc, char* argv[]) {                                                             \
         QT_PREPEND_NAMESPACE(QTest::Internal::callInitMain)<TestObject>();                         \
         QTEST_MAIN_SETUP()                                                                         \

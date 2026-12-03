@@ -14,7 +14,7 @@ namespace trackknife::metadata {
 using PreparedWavPackMetadataWrite = PreparedFlacMetadataWrite;
 
 // Creates and verifies a distinct WavPack copy for one ready write-plan
-// source (ADR-0095). The source is never opened for writing and
+// source. The source is never opened for writing and
 // prepared_raw_path must not exist. Verification proves the WavPack audio
 // blocks byte-identical, every APEv2 binary item byte-identical, and the
 // reread text exactly the planned result; sources carrying an ID3v1

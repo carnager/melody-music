@@ -134,8 +134,6 @@ std::string EngineFolderDialog::choice() const {
                                                                           : -1);
 }
 
-void EngineFolderDialog::browse(std::string path) { session_->browse(std::move(path)); }
-
 bool EngineFolderDialog::eventFilter(QObject* watched, QEvent* event) {
     if (watched == folders_ && event->type() == QEvent::KeyPress &&
         static_cast<QKeyEvent*>(event)->key() == Qt::Key_Backspace) {

@@ -16,7 +16,7 @@ class SingleInstanceTest final : public QObject {
     Q_OBJECT
 
   private slots:
-    // ADR-0267: the first start claims the workspace; a second hands it its
+    // The first start claims the workspace; a second hands it its
     // files -- raw paths, bytes and all -- and is done; once the first is
     // gone, a new start claims it again.
     void secondStartHandsOverToTheFirst() {

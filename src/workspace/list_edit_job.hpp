@@ -43,12 +43,6 @@ class ListEditJob final : public QObject {
     [[nodiscard]] QString status() const { return status_; }
     [[nodiscard]] QString expression() const { return QString::fromStdString(request_.expression); }
     [[nodiscard]] bool descending() const { return request_.descending; }
-    // What the Edit menu offers: sorting by an expression (Ascending or
-    // Descending), reversing, shuffling albums, removing duplicates.
-    void sort(const QString& expression, bool descending);
-    void reverse();
-    void removeDuplicates();
-
     [[nodiscard]] static QString label(lists::EditKind kind);
 
   signals:

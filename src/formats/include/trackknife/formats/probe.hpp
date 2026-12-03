@@ -29,7 +29,7 @@ struct AudioStreamInfo {
 
 // Bit depth implied by an FFmpeg sample-format name: float formats map
 // to their storage width, everything else carries digits ("s16", "u8").
-// Zero means unknown (ADR-0152; shared by the library scan and the
+// Zero means unknown (shared by the library scan and the
 // Properties technical summary).
 [[nodiscard]] int bits_per_sample_hint(std::string_view sample_format);
 

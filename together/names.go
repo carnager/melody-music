@@ -11,7 +11,7 @@ import (
 
 // A room's name: what its address says, chosen by its host or made here --
 // two words, easy to say over the phone. It is no secret: the invite's key
-// is (ADR-0302).
+// is.
 
 var (
 	errBadName   = errors.New("a room's name is 3 to 40 of a-z, 0-9 and -")

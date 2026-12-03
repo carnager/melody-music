@@ -10,7 +10,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0234: an engine elsewhere that this window connects to, as Settings
+// An engine elsewhere that this window connects to, as Settings
 // keep it. There may be several; the first is the one this computer's
 // engine offers its speakers to ("play for").
 struct RemoteEngineSetting final {
@@ -26,10 +26,10 @@ struct RemoteEngineSetting final {
     QString reachable_at;
     // The id the engine gave when last reached; empty until then.
     QString id;
-    // ADR-0239: what it streams to this computer's speakers, whatever the
+    // What it streams to this computer's speakers, whatever the
     // route: kbps of Opus, 0 the original files, -1 by the route.
     int stream_kbps{-1};
-    // ADR-0286: the name it goes by, as it said when last reached or found;
+    // The name it goes by, as it said when last reached or found;
     // empty until then.
     QString name{};
 
@@ -47,7 +47,7 @@ struct RemoteEngineSetting final {
 void saveRemoteEngines(const std::vector<RemoteEngineSetting>& engines);
 // Keeps the id an engine gave, found by its address.
 void rememberEngineId(const QString& address, const QString& id);
-// ADR-0286: and the name it goes by.
+// And the name it goes by.
 void rememberEngineName(const QString& address, const QString& name);
 
 } // namespace trackknife::bench

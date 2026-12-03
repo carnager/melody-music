@@ -10,8 +10,8 @@
 
 namespace trackknife::convert {
 
-// Picks one cover image for a conversion source, best-effort and read-only
-// (ADR-0131): native-FLAC embedded pictures through the qualified inventory
+// Picks one cover image for a conversion source, best-effort and read-only:
+// native-FLAC embedded pictures through the qualified inventory
 // (front cover first, preserving role-level type and description), then any
 // other container's first embedded picture through the FFmpeg reader, then
 // exact-basename sibling images from the default inventory policy. Only

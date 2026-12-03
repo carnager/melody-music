@@ -141,7 +141,7 @@ class PhoneAgentTest {
             assertTrue(engine.ask(11, "audition.queue_next", JSONObject().put("source", source).put("token", 7)).has("result"))
             assertTrue(engine.ask(12, "audition.volume", JSONObject().put("percent", 40)).has("result"))
             assertTrue(engine.ask(13, "audition.replay_gain", JSONObject().put("mode", 2)).has("result"))
-            // ADR-0270: fetched where this phone reached the engine, not
+            // Fetched where this phone reached the engine, not
             // where the engine says it is.
             val reached = engine.endpoint.streamUrl(6604, "path=x&token=t")
             assertEquals(
@@ -164,7 +164,7 @@ class PhoneAgentTest {
         }
     }
 
-    // ADR-0274: out of doors the phone locking drops the connection, with
+    // Out of doors the phone locking drops the connection, with
     // minutes buffered. Playing on, it comes back saying what it plays --
     // the same process -- for the engine to take it as it is.
     @Test

@@ -208,7 +208,7 @@ open_and_lock_file(const std::string& raw_path, const core::CancellationToken& c
     // Exclusive when the filesystem can express it; NFS needs write-open
     // descriptors for exclusive flock emulation, so read-only descriptors
     // degrade to shared or unlocked there. Revision revalidation before
-    // every mutation carries correctness either way (ADR-0111).
+    // every mutation carries correctness either way.
     auto operation = LOCK_EX | LOCK_NB;
     while (::flock(descriptor.get(), operation) != 0) {
         const auto number = errno;
@@ -296,7 +296,7 @@ struct ExtendedAttribute {
 
 // Tag commits keep source and prepared copy on one filesystem, so a
 // filesystem without extended attributes has none to lose on either side;
-// the unsupported listing degrades preservation silently (ADR-0111).
+// the unsupported listing degrades preservation silently.
 struct ExtendedAttributeListing {
     std::vector<ExtendedAttribute> attributes;
     bool supported{true};
@@ -424,7 +424,7 @@ apply_filesystem_metadata(const Descriptor& source, const struct stat& source_st
         return std::unexpected(system_error("preserving prepared permissions failed", errno,
                                             source_raw_path, journal_id));
     }
-    // ADR-0333: what the copy holds now is what the share keeps; the rest
+    // What the copy holds now is what the share keeps; the rest
     // is checked not to change from it.
     struct stat settled{};
     if (::fstat(prepared.get(), &settled) != 0) {
@@ -484,7 +484,7 @@ apply_filesystem_metadata(const Descriptor& source, const struct stat& source_st
 
 // The prepared copy beside the source -- the one rename that publishes it
 // must stay in its folder -- and the backup where this engine keeps undo
-// copies (ADR-0266): its folder, or beside the source.
+// copies: its folder, or beside the source.
 [[nodiscard]] std::pair<std::string, std::string> sibling_paths(const std::string& source_raw_path,
                                                                 const core::StableId& journal_id) {
     const auto parent = std::filesystem::path{source_raw_path}.parent_path();
@@ -502,7 +502,7 @@ apply_filesystem_metadata(const Descriptor& source, const struct stat& source_st
            std::filesystem::path{record.backup_raw_path}.filename() == stem + "backup";
 }
 
-// ADR-0266: beside the source only while an original is put back -- the
+// Beside the source only while an original is put back -- the
 // original made ready, and the file it replaces set aside.
 [[nodiscard]] std::string restore_sibling(const MetadataOperationJournalRecord& record) {
     return (std::filesystem::path{record.source_raw_path}.parent_path() /
@@ -755,7 +755,7 @@ enum class CarrierEvidenceSide { planned, original };
 verify_published_content(const MetadataOperationJournalRecord& record,
                          const core::LocalSourceRevision& revision,
                          const core::CancellationToken& cancellation = {}) {
-    // ADR-0145: carrier kinds verify against their own parsers; the tag
+    // Carrier kinds verify against their own parsers; the tag
     // reader neither applies nor produces a document for them.
     if (record.content_kind == MetadataOperationContentKind::cue_replay_gain) {
         auto verified = verify_cue_carrier(record, revision, CarrierEvidenceSide::planned);
@@ -917,7 +917,7 @@ using detail::hard_link_refused;
     return count;
 }
 
-// ADR-0248: the backup as a copy of the locked source, for a filesystem
+// The backup as a copy of the locked source, for a filesystem
 // that refuses the hard link. Byte for byte, with the original's ownership,
 // permissions, extended attributes and -- where the filesystem lets it be
 // set -- modification time, so a restore brings the file back as it was. It
@@ -1022,7 +1022,7 @@ copy_metadata_backup(const MetadataOperationJournalRecord& record, const Descrip
                               record.backup_raw_path, cancellation);
 }
 
-// ADR-0266: an original put back without an exchange -- which NFS and SMB
+// An original put back without an exchange -- which NFS and SMB
 // do not have -- by renames in the source's own folder: the kept original
 // made ready beside it (linked, else copied and verified), the file there
 // set aside, the original renamed into place. Each state is told apart by
@@ -1030,7 +1030,7 @@ copy_metadata_backup(const MetadataOperationJournalRecord& record, const Descrip
 // takes it back.
 
 // Removes `raw_path` when it is the file `expected` was, perhaps renumbered
-// by a rename (ADR-0249).
+// by a rename.
 [[nodiscard]] core::Result<void>
 unlink_if_renamed_from(const std::string& raw_path, const core::LocalSourceRevision& expected,
                        const MetadataOperationJournalRecord& record) {
@@ -1206,8 +1206,8 @@ rollback_published(const MetadataOperationJournalRecord& record,
     if (!source || !backup) {
         return std::unexpected(!source ? std::move(source.error()) : std::move(backup.error()));
     }
-    // The source was renamed into place, so it may carry a new inode number
-    // (ADR-0249); the backup was not.
+    // The source was renamed into place, so it may carry a new inode number;
+    // the backup was not.
     if (!*source || !*backup ||
         !core::same_file(record.source_raw_path, published_revision, **source) ||
         **backup != backup_identity(record)) {
@@ -1252,7 +1252,7 @@ rollback_published(const MetadataOperationJournalRecord& record,
                             record.source_raw_path, record.id));
     }
 
-    // ADR-0266: put back by renames in the source's folder, wherever the
+    // Put back by renames in the source's folder, wherever the
     // backup is kept and whether or not the filesystem can exchange.
     auto restored = put_original_back(record, {});
     if (!restored) {
@@ -1272,7 +1272,7 @@ record_terminal_failure(MetadataOperationJournal& journal,
                       prepared_revision, published_revision, failure);
 }
 
-// ADR-0145: carrier evidence for CUE-sheet and loudness-sidecar rewrites.
+// Carrier evidence for CUE-sheet and loudness-sidecar rewrites.
 // Both kinds reuse the text change rows; the carrier-internal identity
 // lives in exact_native_name.
 
@@ -1606,7 +1606,7 @@ verified_commit_result(const MetadataOperationJournalRecord& record,
 }
 
 // What was put back is the original: `restored` is the file at the source
-// now -- the kept original itself, or a copy of it (ADR-0266).
+// now -- the kept original itself, or a copy of it.
 [[nodiscard]] core::Result<metadata::MetadataDocument>
 verify_original_content(const MetadataOperationJournalRecord& record,
                         const core::LocalSourceRevision& restored,
@@ -1692,7 +1692,7 @@ transition_backup(MetadataOperationJournal& journal, const core::StableId& journ
             .expected_state = from, .state = to, .undo_id = undo_id, .failure = failure});
 }
 
-// ADR-0281: a write in place. Its backup is a range file -- the bytes each
+// A write in place. Its backup is a range file -- the bytes each
 // range held and holds after -- not a copy of the file.
 // The file was not as the commit left it by the time its dependents were
 // recorded. Says what differed: a refusal of a file that seems unchanged
@@ -2251,7 +2251,7 @@ finish_metadata_undo(MetadataOperationBackupRecord backup, MetadataOperationJour
     const auto set_aside = [&](const std::optional<core::LocalSourceRevision>& found) {
         return found && core::same_file(aside_sibling(record), published, *found);
     };
-    // ADR-0266, by what stands at the names: not begun (the written file in
+    // By what stands at the names: not begun (the written file in
     // place, the kept original intact), half done (the written file set
     // aside, the original beside it), or put back (the written file aside).
     const bool staged = ::access(restore_sibling(record).c_str(), F_OK) == 0;
@@ -2492,7 +2492,7 @@ finish_metadata_undo(MetadataOperationBackupRecord backup, MetadataOperationJour
                                     moved_backups_for_testing.load(std::memory_order_relaxed)
                                 ? ENOTSUP
                                 : errno;
-        // ADR-0280: no hard link -- SMB has none -- the original itself is
+        // No hard link -- SMB has none -- the original itself is
         // the backup: moved where the backup goes, by a rename on the same
         // filesystem, copying nothing. Only where that rename cannot be made
         // -- the undo folder on another disk -- is it copied.
@@ -2645,7 +2645,7 @@ finish_metadata_undo(MetadataOperationBackupRecord backup, MetadataOperationJour
     auto published_sync = fsync_parent(record.source_raw_path, record.source_raw_path, record.id);
     auto published = core::observe_local_source_revision(record.source_raw_path);
     // The prepared file, renamed into place: on some filesystems with a new
-    // inode number (ADR-0249). What is observed now is what is recorded.
+    // inode number. What is observed now is what is recorded.
     const bool published_identity =
         published && core::same_file(record.source_raw_path, prepared_revision, *published);
     if (!published_sync || !published_identity) {
@@ -2732,7 +2732,7 @@ finish_metadata_undo(MetadataOperationBackupRecord backup, MetadataOperationJour
     return result;
 }
 
-// ADR-0145: writes a rewritten carrier to the journal's prepared sibling;
+// Writes a rewritten carrier to the journal's prepared sibling;
 // failures terminate the planned record with cleaned debris.
 [[nodiscard]] core::Result<core::LocalSourceRevision>
 write_prepared_carrier_bytes(const MetadataOperationJournalRecord& record, const std::string& bytes,
@@ -2782,7 +2782,7 @@ write_prepared_carrier_bytes(const MetadataOperationJournalRecord& record, const
     return *revision;
 }
 
-// ADR-0145: sidecar creation stays outside the journal — nothing
+// Sidecar creation stays outside the journal — nothing
 // pre-existing is at risk and the publish is one atomic rename.
 [[nodiscard]] core::Result<void> publish_created_carrier_bytes(const std::string& raw_path,
                                                                const std::string& bytes) {
@@ -2937,7 +2937,7 @@ commit_metadata_source(const metadata::MetadataWritePlanSource& source_plan,
         return std::unexpected(std::move(originals.error()));
     }
 
-    // ADR-0281: tags that fit are written in place; the rest, and covers,
+    // Tags that fit are written in place; the rest, and covers,
     // through a prepared copy.
     if (!source_plan.artwork && !copied_writes_for_testing.load(std::memory_order_relaxed)) {
         auto in_place_write = metadata::prepare_in_place_metadata_write(source_plan, cancellation);
@@ -3065,7 +3065,7 @@ commit_artwork_source(const metadata::ArtworkWritePlanSource& source_plan,
                                                : std::move(fresh_inventory.error()));
     }
     // Each artwork adapter pairs with exactly one text adapter of the same
-    // container (ADR-0137).
+    // container.
     const auto expected_text_adapter = metadata::text_adapter_for_artwork(source_plan.adapter_name);
     if (fresh_document->source_revision != *source_plan.observed_media_revision ||
         fresh_document->adapter_name != expected_text_adapter ||
@@ -3383,7 +3383,7 @@ commit_loudness_sidecar(const metadata::MetadataWritePlanSidecar& sidecar_plan,
     }
 
     // The merge starts from the pre-image only while it still describes
-    // the current audio bytes; stale entries drop wholesale (ADR-0141).
+    // the current audio bytes; stale entries drop wholesale.
     metadata::LoudnessSidecar merged;
     if (pre_image && pre_image->matches(*sidecar_plan.expected_revision)) {
         merged = *pre_image;
@@ -3471,7 +3471,7 @@ commit_loudness_sidecar(const metadata::MetadataWritePlanSidecar& sidecar_plan,
                 std::move(planned_values)));
             applied.fields.push_back(std::move(applied_field));
         }
-        // ADR-0148: freshly written peaks carry the plan's peak kind; an
+        // Freshly written peaks carry the plan's peak kind; an
         // entry whose peaks are all gone has no kind to describe.
         if (wrote_peak) {
             found->true_peak = planned.true_peak;
@@ -3498,7 +3498,7 @@ commit_loudness_sidecar(const metadata::MetadataWritePlanSidecar& sidecar_plan,
     }
 
     if (!*sidecar_revision) {
-        // ADR-0145: creation stays a direct atomic publish — there is no
+        // Creation stays a direct atomic publish — there is no
         // pre-image to protect and nothing for recovery or undo to do.
         if (merged.entries.empty()) {
             result.sidecar_removed = true;
@@ -3628,7 +3628,7 @@ recover_metadata_operations(MetadataOperationJournal& journal,
             recovery_source_lock.emplace(std::move(*locked_source));
         }
 
-        // ADR-0266: a rollback a crash interrupted while it put the original
+        // A rollback a crash interrupted while it put the original
         // back -- the written file set aside: the original put in place if it
         // is not yet, and what is left beside it goes. The names are this
         // operation's own.
@@ -3698,7 +3698,7 @@ recover_metadata_operations(MetadataOperationJournal& journal,
             backup_revision = std::move(kept);
         }
 
-        // ADR-0280: a crash between moving the original to be the backup and
+        // A crash between moving the original to be the backup and
         // renaming the new file into its place leaves nothing at its name
         // and the original at the backup's: put back, and the new file goes.
         if (!*source_revision && *backup_revision &&
@@ -3740,7 +3740,7 @@ recover_metadata_operations(MetadataOperationJournal& journal,
         }
 
         // The original, or -- after a rollback that renamed a copied backup
-        // back -- that copy (ADR-0248): nothing was published, or it was
+        // back -- that copy: nothing was published, or it was
         // undone, so the debris goes. A copy made but not yet journaled is
         // this operation's own and unpublished, and goes by its path.
         if (*source_revision &&
@@ -3772,7 +3772,7 @@ recover_metadata_operations(MetadataOperationJournal& journal,
         }
 
         // The prepared file renamed into place, perhaps renumbered by that
-        // rename (ADR-0249); from here on, as it is observed now.
+        // rename; from here on, as it is observed now.
         const auto recorded_candidate =
             record.published_revision ? record.published_revision : record.prepared_revision;
         const bool published_candidate =
@@ -3927,7 +3927,7 @@ namespace detail {
 // Linux CIFS without unix extensions (ENOTSUP), FAT and exFAT (EPERM), and
 // FUSE mounts that do not implement link (ENOSYS). A source already at its
 // link limit (EMLINK) is copied the same way, as is one whose undo copies
-// are kept on another filesystem (EXDEV, ADR-0266).
+// are kept on another filesystem (EXDEV).
 bool hard_link_refused(const int number) noexcept {
     return number == ENOTSUP || number == EOPNOTSUPP || number == EPERM || number == ENOSYS ||
            number == EMLINK || number == EXDEV;

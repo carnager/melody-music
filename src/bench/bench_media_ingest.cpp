@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 
@@ -22,7 +23,7 @@ void BenchMainWindow::openFilesDialog() {
         const auto encoded = QFile::encodeName(file);
         raw_paths.emplace_back(encoded.constData(), static_cast<std::size_t>(encoded.size()));
     }
-    openLocalPaths(std::move(raw_paths));
+    workspace_->openLocalPaths(std::move(raw_paths));
 }
 
 void BenchMainWindow::openFolderDialog() {
@@ -31,7 +32,7 @@ void BenchMainWindow::openFolderDialog() {
         return;
     }
     const auto encoded = QFile::encodeName(folder);
-    openLocalPaths({{encoded.constData(), static_cast<std::size_t>(encoded.size())}});
+    workspace_->openLocalPaths({{encoded.constData(), static_cast<std::size_t>(encoded.size())}});
 }
 
 } // namespace trackknife::bench

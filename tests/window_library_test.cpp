@@ -6,7 +6,7 @@
 
 #include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
 #include "workspace/startup.hpp"
@@ -82,13 +82,13 @@ void BenchMainWindowTest::Library::discsOfAnAlbumAreNamed() {
     QCOMPARE(disc(5), QString{});
 }
 
-// ADR-0257/0259: a row the engine described carries the library's tags and
+// A row the engine described carries the library's tags and
 // the file's revision; the tagger still reads the file, as it reads any row
 // whose tags are the library's. A row read from the file is not read again.
 void BenchMainWindowTest::Library::cachedRowsAreReadEvenWithARevision() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     persistence::LibraryTrackSnapshot snapshot;
@@ -110,22 +110,22 @@ void BenchMainWindowTest::Library::cachedRowsAreReadEvenWithARevision() {
     unread.raw_path = "/music/Other/01.flac";
     unread.source_revision.reset();
     tab->model->replaceRows({described, read, unread});
-    const auto reader =
-        window.selectionSourceReader(tab->model, {QPersistentModelIndex{tab->model->index(0, 0)},
-                                                  QPersistentModelIndex{tab->model->index(1, 0)},
-                                                  QPersistentModelIndex{tab->model->index(2, 0)}});
+    const auto reader = window.workspace_->selectionSourceReader(
+        tab->model, {QPersistentModelIndex{tab->model->index(0, 0)},
+                     QPersistentModelIndex{tab->model->index(1, 0)},
+                     QPersistentModelIndex{tab->model->index(2, 0)}});
     const auto first = reader(0U);
     const auto second = reader(1U);
     const auto third = reader(2U);
     QVERIFY(first && second && third);
-    // ADR-0268: a row read from the file is read again too -- the file may
+    // A row read from the file is read again too -- the file may
     // have changed since, through another tagger -- so every one is read.
     QVERIFY(first->source.needs_metadata_capture && !first->source.source_revision);
     QVERIFY(second->source.needs_metadata_capture && !second->source.source_revision);
     QVERIFY(third->source.needs_metadata_capture && !third->source.source_revision);
 }
 
-// ADR-0268: a list's rows whose files are not there are said to be, asked
+// A list's rows whose files are not there are said to be, asked
 // of its engine; a file that comes back, once the engine says so, is not.
 void BenchMainWindowTest::Library::listRowsWhoseFilesAreGoneAreGreyed() {
     QTemporaryDir media;
@@ -137,7 +137,7 @@ void BenchMainWindowTest::Library::listRowsWhoseFilesAreGoneAreGreyed() {
     const auto gone_raw = QFile::encodeName(gone).toStdString();
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     persistence::ListDocument document{.id = core::StableId::random(),
                                        .kind = persistence::ListKind::scratch,
@@ -151,8 +151,10 @@ void BenchMainWindowTest::Library::listRowsWhoseFilesAreGoneAreGreyed() {
         item.source_reference = path;
         document.items.push_back(item);
     }
-    auto* tab = window.addListTab(document, true);
-    QVERIFY(tab != nullptr);
+    auto* tab = window.workspace_->addList(document, true);
+    if (tab == nullptr) {
+        QFAIL("the list did not open");
+    }
     const auto missing = [tab](const int row) {
         return tab->model->index(row, ui::track_title_column).data(ui::track_missing_role).toBool();
     };
@@ -164,7 +166,7 @@ void BenchMainWindowTest::Library::listRowsWhoseFilesAreGoneAreGreyed() {
                 .contains(QStringLiteral("not there")));
     // Back: once its engine says the path changed, the row is as any other.
     write_wave(gone, wave_sample_rate / 10U);
-    window.workspace_.adoptLibraryChange(EngineKey::local(), {gone_raw}, {}, false);
+    window.workspace_->adoptLibraryChange(EngineKey::local(), {gone_raw}, {}, false);
     QTRY_VERIFY_WITH_TIMEOUT(!missing(1), 10'000);
 }
 
@@ -186,7 +188,7 @@ void BenchMainWindowTest::Library::recentlyAddedComesFirstWhereAskedFor() {
     }
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto catalogue = window.localCatalogue()->open();
     QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
     persistence::LibraryScanProgress progress;
@@ -214,7 +216,7 @@ void BenchMainWindowTest::Library::recentlyAddedComesFirstWhereAskedFor() {
                 .startsWith(QStringLiteral("Recently added")));
     QTest::keyClick(popup->input(), Qt::Key_Escape);
 
-    // ADR-0346: alone, as melody-pick shows it -- a window of its own, no
+    // Alone, as melody-pick shows it -- a window of its own, no
     // tab for Alt+Enter to open, and open until what was chosen is queued.
     {
         auto* alone =
@@ -249,7 +251,7 @@ void BenchMainWindowTest::Library::recentlyAddedComesFirstWhereAskedFor() {
         QTRY_VERIFY(held.isNull());
     }
 
-    // The library panel's Recently added -- a view (ADR-0254): albums, the
+    // The library panel's Recently added -- a view: albums, the
     // new one first.
     window.localLibrary()->refreshLibrary();
     auto* views =
@@ -299,7 +301,7 @@ void BenchMainWindowTest::Library::statusBarSummarizesTrackSelection() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({first_raw, second_raw});
+    window.workspace_->openLocalPaths({first_raw, second_raw});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* status = window.findChild<QLabel*>(QStringLiteral("bench-selection-status"));
     QVERIFY(tabs != nullptr);
@@ -362,7 +364,7 @@ void BenchMainWindowTest::Library::statusBarSummarizesTrackSelection() {
 void BenchMainWindowTest::Library::emptyListsSayHowToFillThem() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_ && window.up_next_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     auto* view = static_cast<ui::QueueTableView*>(tab->view);
@@ -476,7 +478,7 @@ void BenchMainWindowTest::Library::folderDiscoveryAdmitsWave64() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({directory_raw});
+    window.workspace_->openLocalPaths({directory_raw});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -508,7 +510,7 @@ void BenchMainWindowTest::Library::contextMenusTargetSelectionsAndLists() {
     QVERIFY(duplicate != nullptr);
     QVERIFY(track_menu != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
-    window.openLocalPaths(raw_paths);
+    window.workspace_->openLocalPaths(raw_paths);
     auto* source = qobject_cast<QTableView*>(tabs->currentWidget());
     QVERIFY(source != nullptr);
     QTRY_COMPARE(source->model()->rowCount(), 3);
@@ -604,7 +606,7 @@ void BenchMainWindowTest::Library::cueSheetsExpandIntoPersistentSegmentRows() {
     {
         BenchMainWindow window;
         window.show();
-        window.openLocalPaths({raw_folder});
+        window.workspace_->openLocalPaths({raw_folder});
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);
@@ -640,7 +642,7 @@ void BenchMainWindowTest::Library::cueSheetsExpandIntoPersistentSegmentRows() {
                  std::optional<std::string>{"First Cue Track"});
         QCOMPARE(rows[0].metadata.first_effective_value("album_artist"),
                  std::optional<std::string>{"Cue Artist"});
-        // ADR-0356: a sheet's track is its words and range, as an engine's
+        // A sheet's track is its words and range, as an engine's
         // list has it -- no revision of the audio file.
         QVERIFY(window.close());
     }

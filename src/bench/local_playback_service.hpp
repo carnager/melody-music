@@ -13,7 +13,7 @@
 namespace trackknife::bench {
 
 // Where this window is in the engine's playback, and the Up Next it edits.
-// ADR-0226: the engine decides what plays next -- order, shuffle, gapless,
+// The engine decides what plays next -- order, shuffle, gapless,
 // consume -- so this holds only what the window renders and sends: the
 // anchors naming the playing entry, the modes it shows and forwards, and the
 // explicit asks the Up Next panel edits before stating them to the engine.
@@ -25,7 +25,7 @@ struct LocalPlaybackService final {
     audio::PlaybackModes modes;
     // A client-side projection of anchors.current, and the hint that makes
     // resolving it cheap. Deliberately not part of the anchors: rows move when
-    // a list is reordered, which is the whole reason ADR-0221 exists.
+    // a list is reordered, which is the whole reason entries have identities.
     int row{-1};
     // Explicit asks. The up-next panel that displays and edits this lives in
     // the window; the engine is told the result.

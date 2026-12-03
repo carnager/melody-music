@@ -43,7 +43,7 @@ void register_job_methods(protocol::Dispatcher& dispatcher, JobRegistry& registr
 // remote engine to scan is submitting a job to that engine, not proxying one.
 void register_catalogue_jobs(JobCatalog& jobs, LocalCatalogue& catalogue);
 
-// ADR-0237: file work in the engine.
+// File work in the engine.
 //
 // loudness.scan measures what the ReplayGain tools ask for -- {items,
 // options} as file_work_wire encodes them -- on the engine's own bounded
@@ -68,7 +68,7 @@ void register_catalogue_jobs(JobCatalog& jobs, LocalCatalogue& catalogue);
 // file moved is followed by `follow` in the same commit, and it finishes
 // with {result} or {error}. A plan that is not ready is refused at submit.
 //
-// replaygain.apply is one whole ReplayGain round (ADR-0357), for every
+// replaygain.apply is one whole ReplayGain round, for every
 // client: the tracks read -- whole files, streams, subsongs, ranges, CUE
 // sheets' tracks -- grouped into albums, measured, and the gains written
 // into tags, CUE sheet or sidecar, journaled like metadata.apply; or, with
@@ -88,7 +88,7 @@ class Workspace;
 //     preset?: id (opus-192),
 //     gain?: none|track|album, artwork?: bool (true), dry_run?: bool}: the
 //     files, and the audio files in the folders, converted beneath `to` --
-//     named by the layout the request carries (ADR-0339), else kept in their
+//     named by the layout the request carries, else kept in their
 //     place below the music folder they are in -- tags and cover carried and
 //     verified; one there already is passed over. It reports {completed,
 //     total} and finishes with {result: {files: [{source, target,

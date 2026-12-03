@@ -54,7 +54,7 @@ format_queue_entries(const Catalogue* catalogue, const std::vector<QueueEntry>& 
     return rendered;
 }
 
-// ADR-0139/0141: an explicit override, sent only when the client has one.
+// An explicit override, sent only when the client has one.
 // Every member is optional on its own -- a sidecar may carry a track gain and
 // no album peak -- so each is read independently rather than demanding a
 // complete set.
@@ -294,7 +294,7 @@ Json to_json(const Player::State& state) {
     rendered["position_ms"] = state.position_ms;
     rendered["duration_ms"] = state.duration_ms;
     rendered["queue_size"] = state.queue_size;
-    // ADR-0351: the dynamic playlist rule the queue is the selection of.
+    // The dynamic playlist rule the queue is the selection of.
     rendered["dynamic_rule"] = state.queue_rule.empty() ? Json(nullptr) : Json(state.queue_rule);
     rendered["requests"] = state.requests;
     rendered["requests_revision"] = state.requests_revision;
@@ -339,7 +339,7 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
     dispatcher.on("playback.state",
                   [&player](const Json&) -> core::Result<Json> { return to_json(player.state()); });
 
-    // ADR-0344: with a format, each entry also as one line of text.
+    // With a format, each entry also as one line of text.
     const auto rendered = [catalogue](const std::vector<QueueEntry>& queue,
                                       const Json& params) -> core::Result<Json> {
         auto entries = Json::array();
@@ -368,7 +368,7 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
         if (!entries) {
             return std::unexpected(std::move(entries.error()));
         }
-        // ADR-0344: the list the queue plays from, if any (ADR-0253).
+        // The list the queue plays from, if any.
         const auto list = player.queue_list();
         const auto rule = player.queue_rule();
         return Json{{"entries", std::move(*entries)},
@@ -390,7 +390,7 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
             }
             queue.push_back(std::move(*entry));
         }
-        // ADR-0253: the list it was played from, when the client says.
+        // The list it was played from, when the client says.
         auto list = params.value("list", std::string{});
         if (!list.empty() && !core::StableId::parse(list)) {
             return std::unexpected(bad_params("a list is named by its identity", "list"));
@@ -476,7 +476,7 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
     });
 
     // The asks as identities; with {details: true}, as the entries they
-    // name (ADR-0269) -- what a client shows as Up Next -- with the revision
+    // name -- what a client shows as Up Next -- with the revision
     // they are at.
     dispatcher.on("playback.requests",
                   [&player, rendered](const Json& params) -> core::Result<Json> {
@@ -587,7 +587,7 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
         return to_json(player.state());
     });
 
-    // ADR-0226: the engine's sink and buffer, persisted by the engine.
+    // The engine's sink and buffer, persisted by the engine.
     dispatcher.on("playback.set_output", [&player](const Json& params) -> core::Result<Json> {
         const auto target = params.find("target");
         if (target == params.end() || !(target->is_null() || target->is_string())) {

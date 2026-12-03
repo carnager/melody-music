@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# melody-watch for a NAS (ADR-0232): watches the music folders there and tells
+# melody-watch for a NAS: watches the music folders there and tells
 # an engine elsewhere what changed. Only the watcher -- the light build, no
 # FFmpeg, PipeWire, SQLite or Qt. Build from the repository root:
 #   docker build -f packaging/docker/Dockerfile.watch -t melody-watch .

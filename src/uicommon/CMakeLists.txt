@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 qt_add_library(
-    trackknife_ui_common STATIC
+    trackknife_ui_common ${MELODY_LIBRARY_TYPE}
     application_style.cpp
     application_style.hpp
     command_palette.cpp

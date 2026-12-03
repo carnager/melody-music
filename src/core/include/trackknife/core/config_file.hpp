@@ -12,7 +12,7 @@
 
 namespace trackknife::core {
 
-// ADR-0286: the format of melodyd.conf. Lines of `key = value`, comments as
+// The format of melodyd.conf. Lines of `key = value`, comments as
 // lines of their own starting with `#`, blank lines, and sections headed
 // `[kind name]`. A value is the rest of its line, trimmed, as raw bytes --
 // a path need not be UTF-8 -- and is never quoted. What the keys mean is the

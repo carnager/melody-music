@@ -329,16 +329,16 @@ ensure_convert_capacity(EncoderPipeline& pipeline, const std::string& raw_path, 
 }
 
 // Loudness claims measured against the source signal are stale after any
-// re-encode; conversion strips them instead of transferring them
-// (ADR-0133). Canonical names have separators removed and are lowercase.
+// re-encode; conversion strips them instead of transferring them.
+// Canonical names have separators removed and are lowercase.
 [[nodiscard]] bool is_loudness_field(const std::string_view canonical_name) {
     return canonical_name.starts_with("replaygain") || canonical_name == "r128trackgain" ||
            canonical_name == "r128albumgain";
 }
 
 // What a converted file is given of the source's tags, as MusicBrainz Picard
-// would write them (ADR-0307): all but its stale loudness claims, and no
-// empty values (ADR-0305) -- an empty value says nothing, and no preset's
+// would write them: all but its stale loudness claims, and no
+// empty values -- an empty value says nothing, and no preset's
 // file keeps one. No name Picard keeps to itself: one starting with "~"
 // (`~length`) is its variable, never written to a file. And a performer of
 // an instrument, `performer:agogô`, in Vorbis comments -- FLAC, Ogg, Opus,
@@ -550,7 +550,7 @@ fields_to_transfer(const metadata::MetadataDocument& document, const EncoderPres
     return {};
 }
 
-// ADR-0155: FFmpeg writes audio; the finished file's text tags come
+// FFmpeg writes audio; the finished file's text tags come
 // from the tag layer as one property map — every effective field under
 // its exact native name with all values — so no muxer key-conversion
 // table can rename or drop anything. Pictures live outside the
@@ -722,7 +722,7 @@ fields_to_transfer(const metadata::MetadataDocument& document, const EncoderPres
             convert_error(AVERROR(ENOMEM), "allocating the encoder frame", destination_raw_path));
     }
 
-    // ADR-0155: text tags are written by the tag layer after encoding;
+    // Text tags are written by the tag layer after encoding;
     // the muxer dictionary stays empty of transfer metadata.
     if (artwork) {
         if (auto cover = apply_request_artwork(*pipeline, preset, *artwork, destination_raw_path);
@@ -791,7 +791,7 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
     }
     // Keep-source depth reads the stored format from the probe: at most 16
     // stored bits keeps 16, everything else — including float and unknown —
-    // keeps 24, the pipeline's maximum stored depth (ADR-0134).
+    // keeps 24, the pipeline's maximum stored depth.
     std::optional<int> effective_bit_depth = request.target_bit_depth;
     if (request.keep_source_bit_depth) {
         auto probed = formats::probe_local_media(request.source_raw_path, cancellation);

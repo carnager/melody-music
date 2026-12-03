@@ -11,7 +11,7 @@
 
 namespace trackknife::metadata {
 
-// ADR-0241: a tagging script as text, in Trackknife's own terms -- one
+// A tagging script as text, in Trackknife's own terms -- one
 // statement per typed step, each a $-call whose values and conditions are
 // tkfmt-1 and whose capture patterns are tkcapture-1:
 //
@@ -22,7 +22,7 @@ namespace trackknife::metadata {
 // Every typed action has a statement, and export is exact: what it writes
 // imports back to the same actions, or it refuses. Nothing is executed; a
 // statement only names the typed action it stands for. Picard-style scripts
-// stay the Paste script import (ADR-0065), a separate language.
+// stay the Paste script import, a separate language.
 [[nodiscard]] MetadataRuleScriptImportResult
 import_native_rule_script(std::string_view source,
                           const MetadataRuleScriptImportLimits& limits = {});

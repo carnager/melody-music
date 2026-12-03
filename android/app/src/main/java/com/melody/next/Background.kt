@@ -12,7 +12,7 @@ import android.provider.Settings as SystemSettings
  * Whether Android lets Melody run in the background as it needs to -- its
  * battery use "Unrestricted". Optimised, the system stops a speaker's
  * connection and stream when the screen is off, most of all on mobile data
- * behind a VPN, and the engine pauses each time (ADR-0274).
+ * behind a VPN, and the engine pauses each time.
  */
 object Background {
     fun unrestricted(context: Context): Boolean =

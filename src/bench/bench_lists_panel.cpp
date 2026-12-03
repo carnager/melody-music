@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0233: the lists as a pane beside the tracks -- every engine's, open
+// The lists as a pane beside the tracks -- every engine's, open
 // here or not -- instead of as a tab bar.
 
 #include "bench/bench_main_window.hpp"
@@ -8,6 +8,7 @@
 #include "bench/lists_panel.hpp"
 #include "bench/playback_tab_widget.hpp"
 #include "workspace/lists_catalog.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QHBoxLayout>
 #include <QInputDialog>
@@ -33,12 +34,12 @@
 namespace trackknife::bench {
 
 void BenchMainWindow::buildListsPanel() {
-    // ADR-0233: every engine's lists, open here or not -- what the library's
-    // Playlists show (ADR-0296), and what saves and closes them.
-    lists_catalog_ = new ListsCatalog(workspace_, this);
+    // Every engine's lists, open here or not -- what the library's
+    // Playlists show, and what saves and closes them.
+    lists_catalog_ = new ListsCatalog(*workspace_, this);
     connect(lists_catalog_, &ListsCatalog::changed, this, &BenchMainWindow::refreshListsPanel);
     connect(lists_catalog_, &ListsCatalog::closeWanted, this, [this](const QString& id) {
-        if (auto* open = tabForDocument(id); open != nullptr) {
+        if (auto* open = workspace_->tabForDocument(id); open != nullptr) {
             closeTabAt(tabs_->indexOf(open->view));
         }
     });
@@ -55,8 +56,8 @@ bool BenchMainWindow::playlistsShown() const {
 }
 
 void BenchMainWindow::followLibraryPlaylists() {
-    if (playlistsShown() && !(playlists_engine_ == workspace_.libraryKey())) {
-        playlists_engine_ = workspace_.libraryKey();
+    if (playlistsShown() && !(playlists_engine_ == workspace_->libraryKey())) {
+        playlists_engine_ = workspace_->libraryKey();
         fetchEngineLists();
         refreshListsPanel();
     }
@@ -83,7 +84,7 @@ void BenchMainWindow::presentListsPanel() {
         const QSignalBlocker blocker{lists_catalog_};
         lists_catalog_->present();
     }
-    // ADR-0296: the library's playlists -- its engine's saved lists only, a
+    // The library's playlists -- its engine's saved lists only, a
     // tab not saved is not a playlist -- headed Playlists.
     std::vector<ListsPanel::Group> shown;
     for (const auto& group : lists_catalog_->groups()) {
@@ -118,10 +119,13 @@ void BenchMainWindow::presentListsPanel() {
     // How many, and on which engine.
     const auto count = shown.empty() ? 0U : shown.front().lists.size();
     playlists_status_->setText(
-        count == 0U ? QStringLiteral("No playlists on %1").arg(engineName(playlists_engine_))
+        count == 0U
+            ? QStringLiteral("No playlists on %1").arg(workspace_->engineName(playlists_engine_))
         : count == 1U
-            ? QStringLiteral("1 playlist on %1").arg(engineName(playlists_engine_))
-            : QStringLiteral("%1 playlists on %2").arg(count).arg(engineName(playlists_engine_)));
+            ? QStringLiteral("1 playlist on %1").arg(workspace_->engineName(playlists_engine_))
+            : QStringLiteral("%1 playlists on %2")
+                  .arg(count)
+                  .arg(workspace_->engineName(playlists_engine_)));
 }
 
 void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
@@ -130,7 +134,7 @@ void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
     const auto engine = ListsPanel::engineOf(item);
     QMenu menu(panel);
     if (!id.isEmpty()) {
-        auto* tab = tabForDocument(id);
+        auto* tab = workspace_->tabForDocument(id);
         const auto name = item->text(0).remove(QRegularExpression(QStringLiteral(" \\*$")));
         if (tab == nullptr) {
             menu.addAction(QStringLiteral("Open"), this,

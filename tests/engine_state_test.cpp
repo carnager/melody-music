@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0287: an engine's state moves from Trackknife's folder to melody's,
+// An engine's state moves from Trackknife's folder to melody's,
 // once, and only what is the engine's.
 
 #include "test_checks.hpp"

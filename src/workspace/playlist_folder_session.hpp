@@ -16,7 +16,7 @@ class RemoteFileWork;
 
 namespace trackknife::bench {
 
-// ADR-0296: one engine's playlist folder -- its saved playlists are the
+// One engine's playlist folder -- its saved playlists are the
 // files there -- asked of the engine and changed there: Playlists in its
 // first music folder, or a folder chosen on its machine; and how the files
 // it writes name their tracks.
@@ -35,7 +35,6 @@ class PlaylistFolderSession final : public QObject {
     [[nodiscard]] const std::string& chosen() const { return chosen_; }
     [[nodiscard]] QString chosenText() const;
     [[nodiscard]] QString defaultText() const;
-    [[nodiscard]] QString folderText() const;
     // "root", "playlist" or "absolute".
     [[nodiscard]] const std::string& style() const { return style_; }
     [[nodiscard]] QString status() const { return status_; }

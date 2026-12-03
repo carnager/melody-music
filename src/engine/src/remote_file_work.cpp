@@ -444,6 +444,37 @@ RemoteFileWork::replaygain(const ReplayGainRequest& request, const ReplayGainRep
         *outcome, [](const Json& value) { return wire::decode_replaygain_round(value); });
 }
 
+core::Result<ConvertedFiles>
+RemoteFileWork::convert_beside(const std::vector<std::string>& raw_paths,
+                               const convert::EncoderPreset& preset, const ConvertReport& report,
+                               const core::CancellationToken& cancellation) {
+    auto connection = client();
+    if (!connection) {
+        return std::unexpected(std::move(connection.error()));
+    }
+    auto paths = Json::array();
+    for (const auto& path : raw_paths) {
+        paths.push_back(protocol::encode_raw_path(path));
+    }
+    auto outcome = (*connection)
+                       ->run_job(
+                           "convert.apply",
+                           Json{{"paths", std::move(paths)},
+                                {"beside", true},
+                                {"encoder", encode_encoder_preset(preset)}},
+                           [&report](const Json& reported) {
+                               if (report && reported.is_object()) {
+                                   report(reported.value("completed", std::size_t{0U}),
+                                          reported.value("total", std::size_t{0U}));
+                               }
+                           },
+                           cancellation);
+    if (!outcome) {
+        return std::unexpected(std::move(outcome.error()));
+    }
+    return outcome_of<ConvertedFiles>(*outcome, decode_converted_files);
+}
+
 core::Result<FileTechnicals> RemoteFileWork::probe(const std::string& raw_path,
                                                    const core::CancellationToken& cancellation) {
     if (cancellation.is_cancellation_requested()) {
@@ -808,13 +839,6 @@ RemoteFileWork::stage(const std::span<const unsigned char> bytes) {
                                      {"bytes", encoded(from, length)},
                                      {"last", last}});
         if (!answer) {
-            if (answer.error().code == core::ErrorCode::unsupported && from == 0U) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::unsupported,
-                    .message = "this engine takes images of at most 384 KiB; update melodyd, "
-                               "or set a largest cover size in Settings",
-                    .context = {}});
-            }
             return std::unexpected(std::move(answer.error()));
         }
         if (last) {

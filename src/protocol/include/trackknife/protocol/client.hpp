@@ -23,7 +23,7 @@ namespace trackknife::protocol {
 
 // Where an engine is, and what it takes to be let in.
 //
-// ADR-0223: a unix socket is trusted through its filesystem permissions and
+// A unix socket is trusted through its filesystem permissions and
 // needs nothing more; a TCP address needs the engine's token. Keeping both in
 // one value is what lets every caller connect without branching on which kind
 // it was given.
@@ -46,7 +46,7 @@ struct Endpoint final {
     friend bool operator==(const Endpoint&, const Endpoint&) = default;
 };
 
-// ADR-0223: a password kept in a file, for every --password-file. The first
+// A password kept in a file, for every --password-file. The first
 // line, without trailing spaces or a carriage return. A file that can't be
 // read, or has nothing on that line, is an error: the caller asked for a
 // password and would otherwise go on without one.
@@ -59,7 +59,7 @@ struct Endpoint final {
 
 // A connection to an engine.
 //
-// ADR-0222: responses are matched to requests by id, not by arrival order, so
+// Responses are matched to requests by id, not by arrival order, so
 // several calls may be outstanding and a slow one never blocks a fast one.
 // Events arrive at any time, including between a request and its response, and
 // are handed to a callback rather than queued for someone to remember to
@@ -70,7 +70,7 @@ class Client final {
   public:
     using EventHandler = std::function<void(const Event&)>;
 
-    // ADR-0362: how a connection that has gone quiet is told apart from one
+    // How a connection that has gone quiet is told apart from one
     // that has died. TCP alone cannot: a peer that forgot the connection --
     // the engine's host slept, restarted, or a router dropped the mapping --
     // sends nothing, so a client that is only reading waits forever on a
@@ -100,7 +100,7 @@ class Client final {
     // token is an `unauthorized` error rather than a connection that fails
     // on its first real request.
     [[nodiscard]] static core::Result<std::unique_ptr<Client>> connect(const Endpoint& endpoint);
-    // ADR-0228: a client on a connection that already exists -- the one an
+    // A client on a connection that already exists -- the one an
     // output agent opened to the engine, which the engine then drives. No
     // handshake: whatever the connection needed has happened.
     [[nodiscard]] static std::unique_ptr<Client> adopt(int descriptor);
@@ -127,7 +127,7 @@ class Client final {
 
     // Submits a job, reports its progress, and waits for it to finish.
     //
-    // ADR-0222 makes a job submit/events/cancel rather than a long call, but a
+    // A job is submit/events/cancel rather than a long call, but a
     // caller that is already on a worker thread and already polls progress
     // counters -- which is what the library panel does -- wants exactly a
     // blocking call with a progress callback. This is that adaptation, and it

@@ -16,7 +16,7 @@ class RemoteFileWork;
 
 namespace trackknife::bench {
 
-// ADR-0266: where one engine keeps the files its writes replace, for undo --
+// Where one engine keeps the files its writes replace, for undo --
 // asked of the engine, and changed there: its own folder, a folder chosen on
 // its machine, or beside each file. A change is the engine's at once, and it
 // moves every undo copy it has there.

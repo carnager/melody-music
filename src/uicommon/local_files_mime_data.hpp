@@ -21,7 +21,7 @@ class LocalFilesMimeData final : public QMimeData {
     using Resolver = std::function<void(Completion)>;
     static QString mimeType() { return QStringLiteral("application/x-trackknife-local-files"); }
 
-    // `engine`: whose paths these are (ADR-0227, ADR-0234) -- a list of that
+    // `engine`: whose paths these are -- a list of that
     // engine takes them as they are; another has them mapped, or cannot.
     explicit LocalFilesMimeData(Resolver resolver, EngineKey engine = EngineKey::local())
         : resolver_(std::move(resolver)), engine_(std::move(engine)) {

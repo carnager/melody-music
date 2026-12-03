@@ -73,7 +73,7 @@ struct LocalSourceRevision {
     friend bool operator==(const LocalSourceRevision&, const LocalSourceRevision&) = default;
 };
 
-// ADR-0331: whether the filesystem an open file is on numbers its files
+// Whether the filesystem an open file is on numbers its files
 // itself, on this side -- SMB/CIFS (mounted noserverino, or a server that
 // gives no inode numbers) and FUSE (sshfs) -- so that a file's inode number
 // can change while the file does not: forgotten by the kernel and looked up
@@ -107,7 +107,7 @@ void settle_written_file_time(const std::string& raw_path) noexcept;
 void settle_rewritten_file_time(const std::string& raw_path,
                                 const LocalSourceRevision& before) noexcept;
 
-// ADR-0249, ADR-0343: whether `observed`, the file at `raw_path` now, is the
+// Whether `observed`, the file at `raw_path` now, is the
 // one `expected` describes -- the rule every check of a file seen earlier
 // keeps to. Equal; or equal in all but the inode where the file's number may
 // have changed under it: on a filesystem that numbers its files on this
@@ -137,9 +137,9 @@ void simulate_unstable_inode_numbers_for_testing(bool enabled) noexcept;
 observe_local_source_revision(const std::string& raw_path);
 
 // Whether a file is one the library indexes, by its extension (ASCII, any
-// case). One list, for the index and for anything that tells it about files
-// (ADR-0232), so the two cannot disagree about what counts. Never a hidden
-// file, its name starting with a dot (ADR-0308): a sync tool's fragment --
+// case). One list, for the index and for anything that tells it about files,
+// so the two cannot disagree about what counts. Never a hidden
+// file, its name starting with a dot: a sync tool's fragment --
 // ChronoSync's ".CS080.Song.m4a" -- or macOS's "._Song.m4a" beside a track.
 [[nodiscard]] bool is_audio_path(std::string_view raw_path);
 

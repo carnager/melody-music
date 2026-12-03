@@ -50,6 +50,6 @@ post_upgrade() {
   cat <<'MESSAGE'
 Restart the engine to use the new one: systemctl --user restart melodyd.service
 Its state moves once from ~/.local/share/trackknife/trackknife to
-~/.local/share/melody/engine as it starts (ADR-0287).
+~/.local/share/melody/engine as it starts.
 MESSAGE
 }

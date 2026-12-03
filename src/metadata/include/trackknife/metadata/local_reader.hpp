@@ -32,7 +32,7 @@ struct LocalMetadataRead {
     MetadataDocument document;
     std::string adapter_name;
     MetadataCapabilities capabilities;
-    // ADR-0237 stage 2: an MP3's popularimeter (POPM) rating byte -- the
+    // An MP3's popularimeter (POPM) rating byte -- the
     // Windows Media Player owner's, else the first -- which is no text tag.
     std::optional<std::uint8_t> popularimeter;
 
@@ -45,7 +45,7 @@ struct LocalMetadataRead {
 [[nodiscard]] core::Result<LocalMetadataRead>
 read_local_metadata(const std::string& raw_path, const core::CancellationToken& cancellation = {});
 
-// Where files are read from: this process, or -- ADR-0237 -- the engine that
+// Where files are read from: this process, or the engine that
 // holds them. `read` is read_local_metadata; `revision` observes a file whose
 // format has no tags to read, which may still take gains in a sidecar.
 struct MetadataFileAccess {

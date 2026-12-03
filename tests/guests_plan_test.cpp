@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0286: whom an engine plays for -- the engines found, the [engine NAME]
+// Whom an engine plays for -- the engines found, the [engine NAME]
 // sections, and an address used only while the network does not find it.
 
 #include "agent/guests.hpp"

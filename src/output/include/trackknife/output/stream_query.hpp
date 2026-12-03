@@ -22,7 +22,7 @@ struct StreamFormat final {
     friend bool operator==(const StreamFormat&, const StreamFormat&) = default;
 };
 
-// What a stream URL asks the engine for (ADR-0228's stream port). A part of
+// What a stream URL asks the engine for (the stream port). A part of
 // a file -- a CUE track, a subsong -- is only ever sent converted, as a
 // track of its own: whoever plays it then needs to know nothing of parts.
 struct StreamRequest final {

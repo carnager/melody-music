@@ -26,8 +26,8 @@ namespace trackknife::engine {
 class Catalogue;
 class Workspace;
 
-// ADR-0349: a dynamic playlist's rule -- a tkq-1 query and how to pick from
-// what it matches (ADR-0258), or a Last.fm source the window fetches.
+// A dynamic playlist's rule -- a tkq-1 query and how to pick from
+// what it matches, or a Last.fm source the window fetches.
 struct DynamicRule {
     std::string id;
     std::string name;
@@ -53,7 +53,7 @@ struct DynamicRule {
     friend bool operator==(const DynamicRule&, const DynamicRule&) = default;
 };
 
-// The rules that ship (ADR-0258), always there, in this order.
+// The rules that ship, always there, in this order.
 [[nodiscard]] std::vector<DynamicRule> shipped_dynamic_rules();
 
 // Why a rule cannot be kept, or nothing: a name, a known source, counts in
@@ -101,8 +101,8 @@ class DynamicRules final {
     std::size_t next_observer_{0U};
 };
 
-// ADR-0350: what a rule picks from this engine's library. A tkq-1 rule, its
-// selection (ADR-0258). A Last.fm source, the tracks it suggests that the
+// What a rule picks from this engine's library. A tkq-1 rule, its
+// selection. A Last.fm source, the tracks it suggests that the
 // library has -- each the one file of its artist and title -- chosen as
 // the window chose them: those not picked the last time first, then in
 // Last.fm's order or shuffled. What was picked is kept, per source, in the
@@ -152,7 +152,7 @@ void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRule
                                    DynamicPicker& picker, const Catalogue& catalogue,
                                    Player& player, JobRegistry& jobs);
 
-// ADR-0351: a queue that is the selection of a rule that is gone is no
+// A queue that is the selection of a rule that is gone is no
 // rule's -- checked now, for a queue restored after a rule was removed, and
 // whenever the rules change. Renaming or editing a rule keeps it: the id is
 // what a client matches.

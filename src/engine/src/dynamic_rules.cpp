@@ -23,7 +23,7 @@ namespace {
 using protocol::Json;
 
 constexpr std::string_view store_key = "dynamic-rules.v1";
-// ADR-0350: what each Last.fm source picked the last time.
+// What each Last.fm source picked the last time.
 constexpr std::string_view picks_key = "dynamic-picks.v1";
 constexpr std::size_t picks_kept = 64U;
 // Suggestions looked up in the library at once.
@@ -134,7 +134,7 @@ struct LastFmAsk {
     }
     const auto start = entries->front().entry_id;
     const auto count = entries->size();
-    // ADR-0351: the queue is this rule's selection until it is replaced or
+    // The queue is this rule's selection until it is replaced or
     // edited.
     player.replace_queue(std::move(*entries), {}, id);
     if (auto played = player.play_entry(start); !played) {
@@ -457,7 +457,7 @@ void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRule
                 }
                 return play_paths(catalogue, player, picked->paths, id);
             }
-            // ADR-0350: Last.fm takes seconds to answer.
+            // Last.fm takes seconds to answer.
             if (auto ask = lastfm_ask(*rule); !ask) {
                 return std::unexpected(std::move(ask.error()));
             }

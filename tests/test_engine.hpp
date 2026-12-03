@@ -3,7 +3,7 @@
 #pragma once
 
 // A melodyd for one test, on the database the window under test uses, the way
-// the application runs one on its own (ADR-0226). A child process rather than
+// the application runs one on its own. A child process rather than
 // a detached one: whatever happens to the test, the engine goes with it.
 
 #include "bench/settings_dialog.hpp"
@@ -33,7 +33,7 @@ class TestEngine final {
     // on the application's data directory, and names it as this computer's
     // engine in settings, so a window or catalogue built afterwards uses it. False if it never
     // listened; the process output is then in log().
-    // `remote`: name it as the remote engine instead (ADR-0227).
+    // `remote`: name it as the remote engine instead.
     [[nodiscard]] bool start(const std::filesystem::path& state_directory = {},
                              const bool remote = false) {
         stop();
@@ -59,7 +59,7 @@ class TestEngine final {
             }
             if (protocol::Client::connect(endpoint)) {
                 if (remote) {
-                    // ADR-0234: the one engine elsewhere, which has not said
+                    // The one engine elsewhere, which has not said
                     // who it is yet.
                     configureRemoteEngine(socket_);
                 } else {

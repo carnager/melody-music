@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0239: what an agent without the files asks for, by how it reaches the
+// What an agent without the files asks for, by how it reaches the
 // engine.
 
 #include "agent/stream_route.hpp"

@@ -12,9 +12,9 @@
 
 namespace trackknife::bench {
 
-// ADR-0144: posts a quiet "now playing" notification on track changes
+// Posts a quiet "now playing" notification on track changes
 // with an optional background-only restriction. Off by default; delivery
-// failures are reported without affecting playback. See ADR-0195.
+// failures are reported without affecting playback.
 class DesktopNotifier final : public QObject {
     Q_OBJECT
 
@@ -24,7 +24,7 @@ class DesktopNotifier final : public QObject {
     void setEnabled(bool enabled) noexcept { enabled_ = enabled; }
     void setBackgroundOnly(bool value) noexcept { background_only_ = value; }
     void sendTest();
-    // ADR-0288: a message of its own -- a plugin's result -- shown whether
+    // A message of its own -- a plugin's result -- shown whether
     // track notifications are on or not, replacing none and kept in the
     // desktop's history: a link in it is still there after it goes.
     void announce(const QString& summary, const QString& body);

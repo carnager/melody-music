@@ -24,7 +24,7 @@ void CoverThumbnail::setCover(const QImage& image, bool mixed) {
     if (mixed || image.isNull()) {
         setText(mixed ? QStringLiteral("Multiple covers") : QStringLiteral("No front cover"));
     } else {
-        // In device pixels, so it is sharp on a HiDPI screen (ADR-0251).
+        // In device pixels, so it is sharp on a HiDPI screen.
         const auto ratio = devicePixelRatioF();
         auto pixmap = QPixmap::fromImage(image).scaled(QSize{108, 108} * ratio, Qt::KeepAspectRatio,
                                                        Qt::SmoothTransformation);

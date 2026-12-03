@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0226: the engine a workspace starts for itself. Each case runs a real
+// The engine a workspace starts for itself. Each case runs a real
 // melodyd on a temporary database and socket, and stops it afterwards: the
 // point of the launcher is that the engine outlives its client, so a test that
 // forgot would leave one running.
@@ -269,7 +269,7 @@ namespace {
 
 } // namespace
 
-// ADR-0286: sharing this computer's engine is a setting, handed to the
+// Sharing this computer's engine is a setting, handed to the
 // engine as its melodyd.conf and taken up by a restart.
 void EngineLauncherTest::sharingSettingsReachTheEngine() {
     Scratch scratch;
@@ -326,7 +326,7 @@ void EngineLauncherTest::sharingSettingsReachTheEngine() {
     (*admitted)->close();
     const auto first = enginePid(scratch.engine);
 
-    // ADR-0286: without a password nothing listens on the network -- there
+    // Without a password nothing listens on the network -- there
     // is no switch of its own -- and the password is gone from the file.
     settings.remove(QLatin1String(SettingsDialog::engine_password_key));
     settings.sync();
@@ -341,7 +341,7 @@ void EngineLauncherTest::sharingSettingsReachTheEngine() {
                                               QRegularExpression::MultilineOption}));
 
     // The old switch decides nothing now: off, with a password, it is
-    // shared; on, without one, it is not (ADR-0223: no open TCP engine).
+    // shared; on, without one, it is not (no open TCP engine).
     settings.setValue(QLatin1String(SettingsDialog::engine_share_key), false);
     settings.setValue(QLatin1String(SettingsDialog::engine_password_key),
                       QStringLiteral("correct horse"));
@@ -357,7 +357,7 @@ void EngineLauncherTest::sharingSettingsReachTheEngine() {
     settings.clear();
 }
 
-// ADR-0228, ADR-0286: with a remote engine configured, this computer's
+// With a remote engine configured, this computer's
 // engine offers itself as one of the remote's outputs -- no melody-agent
 // needed here -- through an [engine] section of its melodyd.conf.
 void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
@@ -453,7 +453,7 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
         QSKIP("no audio output here for the built-in agent");
     }
 
-    // ADR-0239: one fixed for an engine, whatever the route; the engines
+    // One fixed for an engine, whatever the route; the engines
     // found as Settings have it; another engine elsewhere its own section.
     {
         auto engines = loadRemoteEngines();
@@ -503,7 +503,7 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
     remote.waitForFinished(5'000);
 }
 
-// ADR-0286: this user's engine on Linux is systemd's: Trackknife does not
+// This user's engine on Linux is systemd's: Trackknife does not
 // start it, and says how to.
 void EngineLauncherTest::thisUsersEngineIsNotStartedHere() {
 #ifdef __APPLE__
@@ -525,7 +525,7 @@ void EngineLauncherTest::thisUsersEngineIsNotStartedHere() {
 #endif
 }
 
-// ADR-0226: this computer's engine outlives the window, so after a rebuild it
+// This computer's engine outlives the window, so after a rebuild it
 // runs the old program until restarted -- which must be seen, or the window
 // talks to an engine that knows none of the new requests. And quitting stops
 // it, where closing the window does not.

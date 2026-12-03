@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 
 #include <QByteArray>
 #include <QObject>
@@ -50,8 +50,6 @@ class ListPersistenceService final : public QObject {
     void saveOutputLayoutProfile(persistence::SavedOutputLayoutProfile profile,
                                  CompletionCallback callback = {});
     void removeOutputLayoutProfile(core::StableId id, CompletionCallback callback = {});
-    void saveDestinationProfile(persistence::SavedDestinationProfile profile,
-                                CompletionCallback callback = {});
     void removeDestinationProfile(core::StableId id, CompletionCallback callback = {});
     void loadEncoderPresets(EncoderPresetsCallback callback);
     void saveEncoderPreset(persistence::SavedEncoderPreset preset,

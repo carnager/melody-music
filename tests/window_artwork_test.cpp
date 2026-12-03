@@ -6,7 +6,7 @@
 
 #include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "uicommon/library_tree_view.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/startup.hpp"
@@ -53,7 +53,7 @@ void BenchMainWindowTest::Artwork::localArtworkSurvivesInvalidation() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(flac).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(flac).toStdString()});
     QTableView* view = nullptr;
     LocalListModel* model = nullptr;
     QTRY_VERIFY([&] {
@@ -77,11 +77,11 @@ void BenchMainWindowTest::Artwork::localArtworkSurvivesInvalidation() {
     };
     QTRY_VERIFY(!artwork().isNull());
 
-    window.invalidateArtwork(model->rows().front().raw_path);
+    window.workspace_->invalidateArtwork(model->rows().front().raw_path);
     QTRY_VERIFY(!artwork().isNull());
 }
 
-// ADR-0257: the tagger opens on the tags the list cached, at once, and reads
+// The tagger opens on the tags the list cached, at once, and reads
 // the files behind them. A value typed meanwhile is kept when the file's own
 // tags take their place; scripts and Save wait for them.
 // A cover picked on this computer for an engine's files is resized here, to
@@ -159,7 +159,7 @@ void BenchMainWindowTest::Artwork::coverPolicyRoundTrip() {
     QVERIFY(embed && folder && name && buttons && embedded_edge && folder_edge);
     QVERIFY(embed->isChecked());
     QVERIFY(!folder->isChecked());
-    // ADR-0317: 1000 px until another limit is chosen.
+    // 1000 px until another limit is chosen.
     QCOMPARE(embedded_edge->value(), 1000);
     QCOMPARE(SettingsDialog::artworkPolicy().max_embedded_edge, 1000U);
     embed->setChecked(false);
@@ -317,7 +317,7 @@ void BenchMainWindowTest::Artwork::coverThumbnailAppliesPolicy() {
     QTRY_VERIFY(!section->isBusy());
     QTRY_VERIFY(section->hasPendingChanges());
     QCOMPARE(section->pendingIntents().size(), embed ? 2U : 1U);
-    // ADR-0317: written as a JPEG, whatever was pasted.
+    // Written as a JPEG, whatever was pasted.
     const auto destination = media.filePath(QStringLiteral("folder.jpg"));
     QVERIFY(!QFile::exists(destination));
     QVERIFY(!observed.has_value());
@@ -602,7 +602,7 @@ void BenchMainWindowTest::Artwork::closingWaitsForACoverThenCloses() {
 }
 
 void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront_data() {
-    // ADR-0237: a downloaded cover is handed to the engine and written by it,
+    // A downloaded cover is handed to the engine and written by it,
     // or written by this process -- the same section, the same result.
     QTest::addColumn<bool>("through_engine");
     QTest::newRow("engine") << true;
@@ -610,7 +610,7 @@ void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront
 }
 
 void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront() {
-    // ADR-0317: covers are JPEGs: a colour within its loss.
+    // Covers are JPEGs: a colour within its loss.
     const auto jpeg_close = [](const QColor& shown, const QColor& expected) {
         return std::abs(shown.red() - expected.red()) <= 4 &&
                std::abs(shown.green() - expected.green()) <= 4 &&
@@ -829,11 +829,11 @@ void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront
     QVERIFY(pending != nullptr);
     QTRY_VERIFY(!pending->model()->index(0, 5).data(Qt::DecorationRole).value<QImage>().isNull());
     const auto preview = pending->model()->index(0, 5).data(Qt::DecorationRole).value<QImage>();
-    // Shown at 60 px or less, in more device pixels for HiDPI (ADR-0251).
+    // Shown at 60 px or less, in more device pixels for HiDPI.
     const auto shown = preview.deviceIndependentSize();
     QVERIFY(shown.width() <= 60.0 && shown.height() <= 60.0);
     QVERIFY(preview.devicePixelRatio() > 1.0);
-    // A JPEG now (ADR-0317): the colour within its loss.
+    // A JPEG now: the colour within its loss.
     const auto shown_colour = preview.pixelColor(0, 0);
     const QColor expected_colour{Qt::darkCyan};
     QVERIFY(std::abs(shown_colour.red() - expected_colour.red()) <= 4 &&
@@ -858,7 +858,7 @@ void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront
         return item.role == metadata::ArtworkRole::front;
     });
     QVERIFY(added != inventory->items.end());
-    // ADR-0317: the archive's PNG written as Melody writes covers.
+    // The archive's PNG written as Melody writes covers.
     QCOMPARE(added->mime_type, std::string{"image/jpeg"});
     QCOMPARE(added->provenance, metadata::ArtworkProvenance::embedded);
 
@@ -1019,7 +1019,7 @@ void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront
     const auto new_front = std::ranges::find_if(replaced->items, [](const auto& item) {
         return item.role == metadata::ArtworkRole::front;
     });
-    // The second image, as Melody writes covers (ADR-0317): a 24 px JPEG.
+    // The second image, as Melody writes covers: a 24 px JPEG.
     QCOMPARE(new_front->mime_type, std::string{"image/jpeg"});
     QCOMPARE(new_front->width, std::optional<std::uint32_t>{24U});
 
@@ -1266,7 +1266,7 @@ void BenchMainWindowTest::Artwork::artworkArchivePickerAddsChosenImageWithItsRol
         return item.role == metadata::ArtworkRole::back;
     });
     QVERIFY(added != inventory->items.end());
-    // ADR-0317: as Melody writes covers, a JPEG.
+    // As Melody writes covers, a JPEG.
     QCOMPARE(added->mime_type, std::string{"image/jpeg"});
     QVERIFY(added->byte_size > 0U);
 
@@ -1381,7 +1381,7 @@ void BenchMainWindowTest::Artwork::
     QTRY_VERIFY(guard.isNull());
 }
 
-// ADR-0348: a release of 99 tracks -- a CD with short silent ones -- is
+// A release of 99 tracks -- a CD with short silent ones -- is
 // not too many files for its covers, the cover every file carries is one row,
 // and a file that cannot hold a cover is skipped instead of blocking the rest.
 void BenchMainWindowTest::Artwork::artworkOfAWholeReleaseIsOneRowAndSkipsFilesWithoutCovers() {
@@ -1455,7 +1455,7 @@ void BenchMainWindowTest::Artwork::artworkOfAWholeReleaseIsOneRowAndSkipsFilesWi
 
 void BenchMainWindowTest::Artwork::
     metadataPropertiesArtworkRemoveReviewsAppliesAndRefreshes_data() {
-    // ADR-0237: the artwork shown, reviewed and written by the engine holding
+    // The artwork shown, reviewed and written by the engine holding
     // the file, or by this process -- the same section, the same result.
     QTest::addColumn<bool>("through_engine");
     QTest::newRow("engine") << true;

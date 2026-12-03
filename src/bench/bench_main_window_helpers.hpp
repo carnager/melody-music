@@ -6,7 +6,7 @@
 
 #include "bench/local_list_model.hpp"
 #include "trackknife/formats/cue_sheet.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 
 #include <QIcon>
 #include <QObject>
@@ -29,7 +29,7 @@ namespace trackknife::bench {
 enum class ModeGlyph { repeat, random, single, album_random, consume };
 [[nodiscard]] QIcon modeIcon(ModeGlyph glyph, const QPalette& palette);
 
-// ADR-0227, ADR-0234: the engine whose files a track view lists, as its maker marked
+// The engine whose files a track view lists, as its maker marked
 // it; a view nobody marked lists this computer's.
 [[nodiscard]] inline EngineKey engineOfView(const QObject* view) {
     const auto text = view != nullptr ? view->property("bench-engine").toString() : QString{};
@@ -55,7 +55,7 @@ inline constexpr auto untitled_list_name = "Untitled";
 // The commands the shortcut editor lets a key be given to whether or not
 // they have one by default. Device names, rating values, column names and
 // transient context-menu choices are parameters, not commands. The command
-// palette offers more: every menu entry (ADR-0345).
+// palette offers more: every menu entry.
 inline constexpr std::array workspace_command_ids{
     "action-open-files",        "action-open-folder",
     "action-open-list",         "action-new-list",
@@ -94,14 +94,13 @@ inline constexpr std::array<TrackColumnSpec, local_column_count> track_column_sp
 [[nodiscard]] QString displayText(const std::string& utf8);
 [[nodiscard]] std::string utf8Bytes(const QString& text);
 [[nodiscard]] QString formatTime(qint64 milliseconds);
-[[nodiscard]] std::string lowercased_ascii(std::string name);
 void remove_shadowed_probed_metadata(metadata::MetadataDocument& document);
 [[nodiscard]] std::string metadata_value(const metadata::MetadataDocument& document,
                                          std::initializer_list<std::string_view> candidate_names);
 void project_display_metadata(LocalTrackRow& row);
 [[nodiscard]] LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot);
 
-// ADR-0139: the stable CUE logical identity, as formats writes it.
+// The stable CUE logical identity, as formats writes it.
 using formats::cue_track_logical_reference;
 
 using formats::CueLogicalReferenceParts;

@@ -10,6 +10,7 @@
 #include "bench/output_profile_store.hpp"
 #include "bench/preparation_feedback.hpp"
 #include "bench/replaygain_scan.hpp"
+#include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/metadata/proposal.hpp"
 #include "trackknife/metadata/staged_patch.hpp"
 #include "trackknife/metadata/transformation.hpp"
@@ -20,7 +21,7 @@
 #include "trackknife/operations/metadata_apply.hpp"
 #include "trackknife/operations/preparation_plan.hpp"
 #include "trackknife/operations/undo.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 
 #include <QByteArray>
 #include <QFutureWatcher>
@@ -55,7 +56,7 @@ struct MetadataPropertiesSource {
     metadata::StagedMetadataSource source;
     QString track_label;
     MetadataPropertiesAudioSource audio{};
-    // The length the list knows, for matching to a release (ADR-0261).
+    // The length the list knows, for matching to a release.
     std::optional<std::int64_t> duration_ms{};
 };
 
@@ -120,7 +121,7 @@ struct TaggerServices {
     MetadataDialogLayoutStore layout_store;
     MusicBrainzLookupService musicbrainz;
     FileWorkTools tools;
-    // ADR-0286: the library's folders, when the library is on another engine
+    // The library's folders, when the library is on another engine
     // and these files are this computer's -- where a move adds them to the
     // library. Each says where it is here, through that engine's mount;
     // nothing when it is not reachable from this computer.
@@ -130,14 +131,24 @@ struct TaggerServices {
         std::optional<std::string> here;
     };
     std::function<std::vector<LibraryFolder>()> library_elsewhere;
-    // ADR-0263: writes undone by the engine holding the files, newest first
+    // Writes undone by the engine holding the files, newest first
     // as given. Run on a worker.
     std::function<core::Result<std::vector<operations::UndoOutcome>>(
         std::vector<operations::UndoRequest>, const core::CancellationToken&)>
         undo;
-    // ADR-0289: the undo copies of those writes let go of, when the tagger
+    // The undo copies of those writes let go of, when the tagger
     // that kept them closes. Asynchronous; nothing to wait for.
     std::function<void(std::vector<operations::UndoRequest>)> release_undo;
+    // Files converted by the engine holding them with a preset,
+    // each beside the file it is made from; told how many of how many are
+    // done. Run on a worker.
+    std::function<core::Result<engine::ConvertedFiles>(
+        std::vector<std::string>, convert::EncoderPreset,
+        std::function<void(std::size_t, std::size_t)>, const core::CancellationToken&)>
+        convert{};
+    // The person's saved encoder presets, beside the built-ins.
+    std::function<void(std::function<void(std::vector<persistence::SavedEncoderPreset>, QString)>)>
+        load_encoder_presets{};
 };
 
 // The tagger's artwork, as the session needs it: its pending covers, whether
@@ -159,7 +170,7 @@ class TaggerArtwork {
     virtual void requestOperationCancellation() = 0;
     virtual void setScope(std::vector<MetadataArtworkScopeSource> sources) = 0;
     virtual void setCoverArtRelease(std::optional<QString> release_id) = 0;
-    // ADR-0316: the Cover Art Archive's front cover of the release the
+    // The Cover Art Archive's front cover of the release the
     // files in scope carry, staged as Fetch cover… stages one chosen --
     // their artwork read first, shown or not. `done`: staged, or why not.
     virtual void stageArchiveFront(std::function<void(bool, QString)> done) = 0;
@@ -170,7 +181,7 @@ class TaggerArtwork {
 // suggestions, MusicBrainz and ReplayGain staged into it, and Apply -- tags,
 // renaming and moving -- planned, checked and carried out. Everything the
 // window decides is here; the window's tag editor draws it and passes it what
-// the user does (ADR-0220).
+// the user does.
 class TaggerSession final : public QObject {
     Q_OBJECT
 
@@ -265,7 +276,7 @@ class TaggerSession final : public QObject {
     [[nodiscard]] MetadataAggregateModel* aggregateModel() const { return aggregate_model_; }
     [[nodiscard]] QItemSelectionModel* fileSelection() const { return file_selection_; }
     [[nodiscard]] std::vector<std::size_t> selectedItems() const;
-    // ADR-0221: the folder every file is in, shown once above the list, the
+    // The folder every file is in, shown once above the list, the
     // files named below it relative to it; empty when they share none.
     [[nodiscard]] QString commonFolder() const;
     [[nodiscard]] std::size_t selectedItemCount() const { return selected_item_count_; }
@@ -326,7 +337,7 @@ class TaggerSession final : public QObject {
     int saveFieldLayout(const QString& name, QStringList fields);
     void removeFieldLayout();
 
-    // What Apply does (ADR-0238).
+    // What Apply does.
     [[nodiscard]] bool saveTags() const { return save_tags_; }
     [[nodiscard]] bool renameFiles() const { return rename_files_; }
     [[nodiscard]] bool moveFiles() const { return move_files_; }
@@ -345,7 +356,7 @@ class TaggerSession final : public QObject {
     void setMoveFiles(bool on);
     [[nodiscard]] std::vector<Choice> layouts() const;
     // Where Move goes: the engine's saved destinations, then the library
-    // folder each file is in, then the folder chosen last (ADR-0262).
+    // folder each file is in, then the folder chosen last.
     [[nodiscard]] std::vector<Choice> destinations() const;
     [[nodiscard]] int layoutIndex() const;
     [[nodiscard]] int destinationIndex() const;
@@ -386,6 +397,20 @@ class TaggerSession final : public QObject {
     [[nodiscard]] std::vector<std::size_t> itemsNeedingGain(std::vector<std::size_t> items) const;
     // Measured and staged, then gainsMeasured(); false when it cannot start.
     bool measureBeforeWrite(std::vector<std::size_t> items);
+
+    // Converting as an Apply action, done first -- by the engine
+    // holding the files, with an encoder preset, each beside the file it is
+    // made from, which is left as it is. The editor then holds what was
+    // made, the draft carried onto it, and gains, tags, renaming and moving
+    // are done to that. Done, it is not done again in this editor.
+    [[nodiscard]] bool convertOnApply() const { return convert_on_apply_; }
+    [[nodiscard]] bool convertAvailable() const;
+    [[nodiscard]] QString convertTooltip() const;
+    // The built-in presets, then the person's saved ones.
+    [[nodiscard]] std::vector<Choice> encoderPresets() const;
+    [[nodiscard]] int encoderPresetIndex() const;
+    void chooseConvert(bool on);
+    void selectEncoderPreset(int index);
     void exportReplayGainResults(const QString& path);
     [[nodiscard]] Provenance loudnessProvenance() const;
     [[nodiscard]] bool hasReplayGainExport() const { return !replaygain_export_rows_.isEmpty(); }
@@ -401,10 +426,10 @@ class TaggerSession final : public QObject {
     void startProposals();
     // What the Identify window starts from; none when it cannot open.
     // The albums the files chosen -- else all -- hold, to identify one at a
-    // time (ADR-0311): grouped by release id, tags or folder (ADR-0261).
+    // time: grouped by release id, tags or folder.
     // None while Identify cannot run.
     [[nodiscard]] std::vector<Identify> identifyAlbums() const;
-    // ADR-0332: the albums all the files hold, as Identify groups them, for
+    // The albums all the files hold, as Identify groups them, for
     // the file list to show its files under; one entry when there is one.
     struct FileAlbum {
         QString title;
@@ -413,7 +438,7 @@ class TaggerSession final : public QObject {
     };
     [[nodiscard]] std::vector<FileAlbum> fileAlbums() const;
     void applyMusicBrainzProposals(metadata::MetadataProposalSet proposals);
-    // ADR-0316: each album's front cover from the Cover Art Archive, in
+    // Each album's front cover from the Cover Art Archive, in
     // turn -- its files selected, the front of the release they now carry
     // staged as Fetch cover… stages it. coversFetched says how it went.
     void fetchCovers(std::vector<std::vector<std::size_t>> albums);
@@ -433,9 +458,7 @@ class TaggerSession final : public QObject {
         std::size_t item{0U};
         std::string raw_path;
     };
-    // What the files open here are, as read.
-    [[nodiscard]] std::shared_ptr<const metadata::StagedMetadataSelection> sharedSelection() const;
-    // ADR-0268: Apply found these files changed since they were read --
+    // Apply found these files changed since they were read --
     // another tagger, another window. Read again, the draft carried onto
     // what they now hold, for the person to look at and apply again.
     void readChangedAgain(std::vector<std::size_t> items);
@@ -449,7 +472,7 @@ class TaggerSession final : public QObject {
     void retryUnfinished();
     [[nodiscard]] bool applyCommitted() const { return apply_committed_; }
 
-    // ADR-0289: a write here keeps what it replaced while this is open, so
+    // A write here keeps what it replaced while this is open, so
     // it can be undone -- the newest first, one by one. The files written
     // are read again at once; nothing closes by itself.
     [[nodiscard]] bool canUndoWrite() const;
@@ -475,10 +498,6 @@ class TaggerSession final : public QObject {
     void loadLayoutState(std::function<void(QByteArray)> geometry,
                          std::function<void(QByteArray)> splitter);
     void storeLayoutState(const QByteArray& geometry, const QByteArray& splitter);
-    // The same, in a form any window can restore: "width", "height",
-    // "maximized" and the file list's "listWidth".
-    void loadWindowState(std::function<void(QVariantMap)> loaded);
-    void storeWindowState(const QVariantMap& state);
 
   signals:
     // Anything shown changed.
@@ -500,7 +519,7 @@ class TaggerSession final : public QObject {
     void openDestinationsRequested();
     // Worth a line in the main window's status bar once the editor closes.
     void statusMessage(const QString& message);
-    // ADR-0261: a proposal set has been staged -- or not, saying why in the
+    // A proposal set has been staged -- or not, saying why in the
     // status.
     void proposalsSettled(bool staged);
     // fetchCovers is over: of so many albums, so many with a cover staged.
@@ -535,7 +554,7 @@ class TaggerSession final : public QObject {
     void persistFieldLayouts();
     void captureSources();
     void startSelection();
-    // ADR-0257: the cached tags, shown while the files are read.
+    // The cached tags, shown while the files are read.
     void showProvisional(metadata::StagedMetadataSelection selection);
     // The selection's counts, for the summary line.
     void describeSelection(const metadata::StagedMetadataSelection& selection);
@@ -684,12 +703,12 @@ class TaggerSession final : public QObject {
     std::size_t replaygain_total_{0U};
     QTimer replaygain_progress_timer_;
     std::shared_ptr<Reading> reading_;
-    // ADR-0257: the grid shows cached tags while the files are read; scripts,
+    // The grid shows cached tags while the files are read; scripts,
     // suggestions and Save wait for the files' own.
     bool provisional_{false};
     // Reading again files Apply found changed: done, the person is told.
     bool reading_changed_{false};
-    // ADR-0289: what this tagger's writes kept to undo, oldest first, each
+    // What this tagger's writes kept to undo, oldest first, each
     // write's newest first.
     std::vector<std::vector<operations::UndoRequest>> writes_;
     bool undoing_write_{false};
@@ -714,6 +733,24 @@ class TaggerSession final : public QObject {
     bool measuring_for_write_{false};
     bool apply_after_gains_{false};
     bool gains_measured_{false};
+    // Convert on Apply, with which preset; converting, how far;
+    // and read again at what was made, Apply going on once read.
+    bool convert_on_apply_{false};
+    QString encoder_preset_id_;
+    std::vector<persistence::SavedEncoderPreset> saved_encoder_presets_;
+    bool converting_{false};
+    std::shared_ptr<std::atomic_size_t> convert_completed_;
+    std::shared_ptr<std::atomic_size_t> convert_total_;
+    bool reading_converted_{false};
+    std::vector<std::size_t> converted_items_;
+    bool apply_after_convert_{false};
+    // Converted once in this editor: what it holds is what was made.
+    bool converted_{false};
+    QString converted_status_;
+    QFutureWatcher<std::shared_ptr<core::Result<engine::ConvertedFiles>>> convert_watcher_;
+    [[nodiscard]] std::optional<convert::EncoderPreset> chosenEncoderPreset() const;
+    void startConversion();
+    void finishConversion();
     // Read again after a write: their drafts were written.
     std::vector<std::size_t> rewritten_items_;
     // The files that could not be read, one a line, for a tooltip.
@@ -730,7 +767,7 @@ class TaggerSession final : public QObject {
     std::optional<core::StableId> editing_destination_id_;
     enum class MoveTarget : std::uint8_t { saved, library_folder, folder };
     MoveTarget move_target_{MoveTarget::saved};
-    // ADR-0286: one of the library's folders on another engine, by its path
+    // One of the library's folders on another engine, by its path
     // there (services_.library_elsewhere).
     std::optional<std::string> library_folder_;
     // The destination list, row by row: what each is.
@@ -743,7 +780,7 @@ class TaggerSession final : public QObject {
     std::optional<std::string> move_folder_;
     bool write_plan_running_{false};
     bool apply_running_{false};
-    // ADR-0277: the computer kept awake while this runs.
+    // The computer kept awake while this runs.
     KeepAwake::Hold awake_;
     bool applying_file_paths_{false};
     bool apply_stop_requested_{false};

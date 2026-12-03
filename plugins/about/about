@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody panel plugin (ADR-0291): the playing artist and album, from public
+"""Melody panel plugin: the playing artist and album, from public
 data.
 
 MusicBrainz finds the album playing and who made it -- the artist by name
@@ -8,37 +8,36 @@ where the album is not found -- and their Wikidata entries name the
 Wikipedia articles, whose summaries the panel shows: the artist's with its
 photo, the album's with its date, kind and label. Links go to both, and to
 where else the album is: Discogs, Bandcamp, Rate Your Music, AllMusic.
-Nothing is asked of anyone's own server but a dropwatch set in the
-settings, and no account is needed. What is found is kept a week in the
+Nothing is asked of anyone's own server, and no account is needed. What is found is kept a week in the
 cache folder, so the same artist or album is not looked up every track;
 MusicBrainz is asked at most once a second, as it asks -- by every run
 together, the panel being run anew for each track -- and a 503, its
 answer to being asked too often, is asked again after the wait it names.
 
 Where the files carry their MusicBrainz ids -- Melody tells a panel every
-tag (ADR-0301) -- they are used, and nothing is searched for by name.
+tag -- they are used, and nothing is searched for by name.
 
 Beneath them, the artist's missing albums: their albums and EPs on
 MusicBrainz -- not compilations, live albums or the like -- that are not
-among the artist's albums in the library, which Melody tells the panel
-(ADR-0301), matched by release group, else by title. For an artist
+among the artist's albums in the library, which Melody tells the panel,
+matched by release group, else by title. For an artist
 MusicBrainz does not know, Discogs's, with a Discogs token. What MusicBrainz
-and Discogs list is kept a day; the library is told anew every time.
-With a dropwatch's address (https://github.com/carnager/dropwatch) the
-artist's albums are its list, which it has at hand, where MusicBrainz is
-asked a page a second -- only the list: what is missing is still worked out
-against the library Melody tells. An artist dropwatch does not watch, or a
-dropwatch that cannot be reached, falls back to MusicBrainz.
+and Discogs list is kept a day; the library is told anew every time. Where a
+provider tells the artist's albums -- dropwatch's, enabled, for an artist it
+watches -- its list is used instead: at hand, where MusicBrainz
+is asked a page a second.
+Each out already has a Find button that hands it to the Karma plugin's
+Soulseek window, shown while that plugin is enabled.
 
 Badges above the missing albums show or hide the albums and the EPs, the
 choice kept in the state folder. Albums are drawn as Melody draws a track's
-row (ADR-0304), with their covers: the Cover Art Archive's for a release
+row, with their covers: the Cover Art Archive's for a release
 group -- else, with a Discogs token, the thumbnail of the Discogs master
 MusicBrainz links that release group to, for the archive's images are kept
 on archive.org, which at times does not answer at all. The panel never
 waits for a cover: it answers with those kept, and those not yet kept are
 fetched side by side by a process of its own, which outlives the run, while
-the answer asks Melody to ask again in a moment (ADR-0312). Covers are kept
+the answer asks Melody to ask again in a moment. Covers are kept
 a week -- and so is knowing there is none; one that could not be fetched is
 tried again after an hour.
 """
@@ -267,7 +266,7 @@ def covers_of(urls):
     """The covers of `urls` kept already, by URL -- never waited for. Those
     not yet kept are fetched by a process of their own, left running after
     this one has answered, and said to be coming (COMING), so the panel asks
-    to be asked again once they may be there (ADR-0312)."""
+    to be asked again once they may be there."""
     found = {}
     wanted = []
     for url in dict.fromkeys(u for u in urls if u):
@@ -593,77 +592,33 @@ def discogs_albums(artist, token):
     return albums
 
 
-class Unreachable(Exception):
-    pass
-
-
-def ask_dropwatch(base, token, path):
-    request = urllib.request.Request(base + path, headers={"User-Agent": AGENT})
-    if token:
-        request.add_header("Authorization", "Bearer " + token)
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return json.load(response)
-    except urllib.error.HTTPError as error:
-        if error.code == 401:
-            raise Unreachable("dropwatch refused the API token" if token else
-                              "dropwatch wants an API token: create one under its settings, "
-                              "Account, and set it in About's settings")
-        raise Unreachable("dropwatch answered %s" % error.code)
-    except (OSError, ValueError) as error:
-        raise Unreachable("dropwatch at %s: %s" % (base, getattr(error, "reason", error)))
-
-
-def dropwatch_albums(base, token, artist_id, artist):
-    """The artist's albums and EPs as the dropwatch at `base` lists them --
-    none it is told to ignore -- or None where it does not watch the artist.
-    Only the list: what is missing is worked out against the library Melody
-    tells, which is never behind as dropwatch's last sync may be."""
-    artists = ask_dropwatch(base, token, "/api/artists").get("artists") or []
-    watched = next((a for a in artists if artist_id and a.get("id") == artist_id), None) \
-        or next((a for a in artists if folded(a.get("name") or "") == folded(artist)), None)
-    if watched is None:
-        return None
-    # By default its albums and EPs, none of a secondary kind.
-    releases = ask_dropwatch(base, token, "/api/artists/%s/releases"
-                             % urllib.parse.quote(watched["id"])).get("releases") or []
+def provided_albums(told):
+    """The artist's albums a provider told -- dropwatch's -- as
+    MusicBrainz's are listed here, and whose they are; None when none was."""
+    if not isinstance(told, dict) or not isinstance(told.get("albums"), list):
+        return None, ""
     albums = []
-    for release in releases:
-        if release.get("state") == "ignored":
+    for album in told["albums"]:
+        if not isinstance(album, dict) or not album.get("title"):
             continue
-        group = release.get("mbid") or ""
-        master = str(release.get("discogsMasterId") or "")
-        albums.append({"id": group, "title": release.get("title") or "",
-                       "date": release.get("firstReleaseDate") or "",
-                       "kind": release.get("primaryType") or "",
-                       "url": "https://musicbrainz.org/release-group/" + group if group
-                       else "https://www.discogs.com/master/" + master if master
-                       else "%s/#artist/%s" % (base, urllib.parse.quote(watched["id"])),
-                       "master": master})
-    return albums
+        albums.append({"id": str(album.get("id") or ""), "title": str(album["title"]),
+                       "date": str(album.get("date") or ""), "kind": str(album.get("kind") or ""),
+                       "url": str(album.get("url") or ""), "master": str(album.get("master") or "")})
+    return albums, str(told.get("source") or "the provider")
 
 
-def missing_albums(artist_id, artist, owned, settings):
+def missing_albums(artist_id, artist, owned, settings, told=None):
     """The parts for the artist's albums not in the library -- `owned`, the
-    albums Melody says the library has of them -- beneath a heading."""
+    albums Melody says the library has of them -- beneath a heading: from the
+    list a provider told, at hand, else MusicBrainz's."""
     token = str(settings.get("discogs_token") or "").strip()
-    base = str(settings.get("dropwatch_url") or "").strip().rstrip("/")
-    listed, source, said = None, "dropwatch", []
-    # A dropwatch's, which has them at hand; else MusicBrainz's, asked a
-    # page a second -- where dropwatch does not watch the artist, or cannot
-    # be reached, which is said.
-    if base:
-        try:
-            listed = dropwatch_albums(base, str(settings.get("dropwatch_token") or "").strip(),
-                                      artist_id, artist)
-        except Unreachable as error:
-            said = [{"paragraph": "%s; from MusicBrainz instead." % error}]
+    listed, source = provided_albums(told)
     if listed is None and artist_id:
         listed, source = musicbrainz_albums(artist_id), "MusicBrainz"
     elif listed is None and token:
         listed, source = discogs_albums(artist, token), "Discogs"
     elif listed is None:
-        return [{"heading": "Missing albums"}] + said + [
+        return [{"heading": "Missing albums"}] + [
             {"paragraph": "MusicBrainz knows no artist of that name for certain; a Discogs "
                           "token in About's settings would ask Discogs."}]
     groups = set()
@@ -675,14 +630,14 @@ def missing_albums(artist_id, artist, owned, settings):
                       if a["id"] not in groups and folded(a["title"]) not in titles),
                      key=lambda a: a["date"] or "9999")
     if not missing:
-        return [{"heading": "Missing albums"}] + said + [
+        return [{"heading": "Missing albums"}] + [
             {"paragraph": "Every album and EP %s lists is in the library." % source}]
     # Badges for the kinds there are, each with how many -- one as well, so
     # what is missing is counted the same and a hidden kind can be shown
-    # again; pressed, the panel is asked again (ADR-0303) and the choice kept.
+    # again; pressed, the panel is asked again and the choice kept.
     shown = shown_kinds()
     counts = {kind: sum(1 for a in missing if kind_of(a) == kind) for kind, _ in KINDS}
-    parts = [{"heading": "Missing albums (%d)" % len(missing)}] + said + [
+    parts = [{"heading": "Missing albums (%d)" % len(missing)}] + [
              {"filters": [
                  {"text": "%s %d" % (label, counts[kind]), "action": "filter", "value": kind,
                   "on": kind in shown}
@@ -696,6 +651,7 @@ def missing_albums(artist_id, artist, owned, settings):
     choices = [cover_choices(a["id"], a.get("thumb") or thumbs.get(a.get("master") or ""))
                for a in missing]
     covers = covers_of(url for each in choices for url in each)
+    today = time.strftime("%Y-%m-%d")
     rows = []
     for a, each in zip(missing, choices):
         row = {"track": a["title"] or "?", "url": a["url"]}
@@ -705,8 +661,19 @@ def missing_albums(artist_id, artist, owned, settings):
         cover = first_cover(each, covers)
         if cover:
             row["cover"] = cover
+        # Out already: found on Soulseek in the Karma plugin's window, a
+        # button Melody shows while that plugin is enabled.
+        if a["date"] and a["date"][:10] <= today:
+            row["buttons"] = [{"text": "Find", "url": find_link(artist, a["title"])}]
         rows.append(row)
     return parts + rows
+
+
+def find_link(artist, title):
+    """The Karma plugin's Soulseek panel, asked to search for it."""
+    words = " ".join(("%s %s" % (artist, title)).split())
+    return "melody://panel/karma/search?" + urllib.parse.urlencode(
+        {"action": "search", "value": words}, quote_via=urllib.parse.quote)
 
 
 def main():
@@ -726,7 +693,7 @@ def main():
     show_album = settings.get("album", True) is not False and bool(album)
     tags = playing.get("tags") or {}
     owned = given.get("artist_albums")
-    # Told no albums of the library -- a Melody before ADR-0301 -- it cannot
+    # Told no albums of the library -- an older Melody -- it cannot
     # say which are missing.
     show_missing = settings.get("missing", True) is not False and isinstance(owned, list)
     if not artist:
@@ -799,7 +766,7 @@ def main():
         parts += [{"link": site, "detail": name, "url": found[site]}
                   for site in order if site in found]
     if show_missing:
-        parts += missing_albums(artist_id, artist, owned, settings)
+        parts += missing_albums(artist_id, artist, owned, settings, given.get("discography"))
     answer = {"title": title, "parts": parts}
     # Covers on their way: asked again once they may be there.
     if COMING:

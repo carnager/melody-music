@@ -24,7 +24,7 @@ namespace trackknife::bench {
 // window's list when a round starts.
 using ReplayGainItemReader = std::function<std::vector<engine::ReplayGainItem>()>;
 
-// ADR-0156, ADR-0357: the selected tracks' loudness measured and their
+// The selected tracks' loudness measured and their
 // ReplayGain written without the tag editor's review grid -- grouped into
 // albums as chosen, previewed first if wanted. The engine holding the files
 // does the whole round (replaygain.apply); this asks it and tells how far
@@ -98,7 +98,7 @@ class ReplayGainJob final : public QObject {
     QStringList problems_;
     bool preview_only_{false};
     bool running_{false};
-    // ADR-0277: the computer kept awake while this runs.
+    // The computer kept awake while this runs.
     KeepAwake::Hold awake_;
     bool stopping_{false};
     int progress_value_{0};

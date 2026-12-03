@@ -183,7 +183,6 @@ void inventoriesEmbeddedAndExternalArtwork(const std::filesystem::path& fixture_
     CHECK(expected_revision && external.source_revision == *expected_revision);
     CHECK(external.duplicate_of == 0U);
     CHECK(trackknife::metadata::artwork_role_name(external.role) == "front");
-    CHECK(trackknife::metadata::artwork_provenance_name(external.provenance) == "external");
 }
 
 void missingAndMalformedExternalArtworkRemainExplicit(

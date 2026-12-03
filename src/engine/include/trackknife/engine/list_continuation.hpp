@@ -20,13 +20,13 @@ class DynamicRules;
 class Player;
 class Workspace;
 
-// ADR-0253: the rule a list continues with, as told: one of the engine's
-// dynamic playlist rules (ADR-0349), named by its id.
+// The rule a list continues with, as told: one of the engine's
+// dynamic playlist rules, named by its id.
 struct ContinuationRule {
     std::string rule_id;
     std::string name;
     std::string query;
-    // ADR-0258: a rule that picks groups -- an album, artists -- continues
+    // A rule that picks groups -- an album, artists -- continues
     // with its selection; one that does not, with batch_size tracks.
     std::string group_by;
     std::size_t groups{0U};

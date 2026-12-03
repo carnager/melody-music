@@ -222,7 +222,7 @@ std::size_t ListContinuation::continue_if_ending(Player& player) {
     // Not what is queued; preferably not what played lately either, but
     // rather that than nothing, should the rule be narrow. A rule that picks
     // groups continues with its selection -- the next album, whole -- and one
-    // that does not with batch_size tracks at random (ADR-0258).
+    // that does not with batch_size tracks at random.
     const bool grouped = rule.groups > 0U && !rule.group_by.empty();
     std::vector<std::string> candidates;
     for (const auto& source : {without_recent(rule.query, recent_days), rule.query}) {

@@ -5,7 +5,7 @@
 # its own -- so no engine socket of theirs is found, nor theirs of it -- its
 # own melodyd.conf and discovery service, and no systemd. A UI benchmark run
 # without this once moved a user's library out from under their engine and
-# handed their engine its test settings (ADR-0287).
+# handed their engine its test settings.
 #
 # The config directory stays the real one: fontconfig reads it, and the
 # layout tests measure rows in the desktop's font; settings are isolated by
@@ -53,7 +53,7 @@ function(melody_isolate_tests)
     endif()
     set_tests_properties(${tests} PROPERTIES ENVIRONMENT_MODIFICATION "${environment}")
 
-    # ADR-0286: no test reads or writes the melodyd.conf of whoever runs it,
+    # No test reads or writes the melodyd.conf of whoever runs it,
     # and no test engine plays for the engines on the network unless asked.
     set(config "${CMAKE_CURRENT_BINARY_DIR}/test-melodyd.conf")
     file(WRITE "${config}" "# Every test engine's, unless it names its own.\nagent = no\n")

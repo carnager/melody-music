@@ -1,5 +1,5 @@
 [Unit]
-# ADR-0220: the engine owns the library and playback, and outlives any
+# The engine owns the library and playback, and outlives any
 # window: music keeps playing with Melody closed, and starts without it.
 # On a desktop melodyd.socket starts it on the first connection; this unit
 # enabled is for a machine that plays without anyone logged in -- a server,
@@ -12,7 +12,7 @@ Wants=pipewire.service network-online.target
 
 [Service]
 Type=simple
-# ADR-0286: settings in ~/.config/melody/melodyd.conf, which
+# Settings in ~/.config/melody/melodyd.conf, which
 #   melody-cli config --edit
 # starts from a commented skeleton; or one at a time:
 #   melody-cli config password 'a long sentence'
@@ -30,5 +30,5 @@ RestartPreventExitStatus=64
 
 [Install]
 WantedBy=default.target
-# melodyd.socket hands it its socket (ADR-0286).
+# melodyd.socket hands it its socket.
 Also=melodyd.socket

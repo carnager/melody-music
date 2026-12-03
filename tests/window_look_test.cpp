@@ -38,8 +38,8 @@ void BenchMainWindowTest::Look::headerShowsThePlayingAlbumsCover() {
                                       media.filePath(QStringLiteral("art.flac"))));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
-    window.openLocalPaths({QFile::encodeName(media.path()).toStdString()});
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.workspace_->openLocalPaths({QFile::encodeName(media.path()).toStdString()});
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     QTRY_COMPARE(tab->model->rowCount(), 1);
@@ -238,12 +238,12 @@ void BenchMainWindowTest::Look::listTabsMeasureTheSameUnderEveryStyle() {
     QVERIFY(fusion == windows);
 }
 
-// ADR-0287: Help › About Melody shows the mascot, the release and the
+// Help › About Melody shows the mascot, the release and the
 // licence.
 void BenchMainWindowTest::Look::aboutShowsTheMascotAndTheRelease() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QCOMPARE(window.windowTitle(), QStringLiteral("Melody"));
     auto* about = window.findChild<QAction*>(QStringLiteral("action-about"));
     QVERIFY(about != nullptr);
@@ -297,10 +297,10 @@ void BenchMainWindowTest::Look::paintedStatusIconsFollowThePalette() {
     QGuiApplication::setPalette(before);
 }
 
-// ADR-0247: Trackknife's own light and dark schemes, chosen in Settings,
+// Trackknife's own light and dark schemes, chosen in Settings,
 // applied at once -- with Fusion, which paints with the palette -- and the
 // system's colours back again.
-// ADR-0251: the interface size is offered in Settings, stored, and read back
+// The interface size is offered in Settings, stored, and read back
 // before the application exists -- through the settings file alone, as the
 // next start reads it -- for QT_SCALE_FACTOR; anything unusable is 100%.
 void BenchMainWindowTest::Look::interfaceSizeIsChosenForTheNextStart() {
@@ -415,7 +415,7 @@ void BenchMainWindowTest::Look::colorSchemesAreChosenAndApplied() {
     choose(QStringLiteral("dark"));
     QCOMPARE(QApplication::palette().color(QPalette::Window),
              darkPalette().color(QPalette::Window));
-    // ADR-0250: Trackknife's own style under every scheme, as Quick's.
+    // Trackknife's own style under every scheme, as Quick's.
     QVERIFY(qobject_cast<TrackknifeStyle*>(QApplication::style()) != nullptr);
     QVERIFY(ColorSchemes::instance().ownPalette());
     QCOMPARE(window.palette().color(QPalette::Base), darkPalette().color(QPalette::Base));

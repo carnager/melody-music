@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220 Phase 2: playback owned by the engine rather than by a window,
+// Playback owned by the engine rather than by a window,
 // which is what lets the UI exit without the music stopping. No audio device
 // is required to check the queue, the anchors and the advance rules -- what is
 // being tested is who owns the state, not whether PipeWire is present.
@@ -8,11 +8,13 @@
 #include "recording_audition.hpp"
 #include "test_checks.hpp"
 #include "trackknife/audio/audition.hpp"
+#include "trackknife/core/local_sources.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/playback_store.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/recorder.hpp"
 #include "trackknife/engine/workspace.hpp"
+#include "trackknife/metadata/loudness_sidecar.hpp"
 #include "trackknife/protocol/message.hpp"
 
 #include <chrono>
@@ -139,7 +141,7 @@ namespace protocol = trackknife::protocol;
     return dispatcher.dispatch(protocol::Request{.id = 1, .method = method, .params = params});
 }
 
-// ADR-0139/0141: the decoder's own tags the engine can read for itself; a
+// The decoder's own tags the engine can read for itself; a
 // sidecar value or a CUE sheet's REM lines it cannot, so they travel with the
 // entry. Losing them means a normalised library plays unnormalised through the
 // engine and sounds different from the same track played locally.
@@ -347,9 +349,9 @@ void changes_are_pushed_without_asking(engine::Player& player) {
     watcher.stop();
 }
 
-// ADR-0220: these have to exist in the engine before playback can move, or
+// These have to exist in the engine before playback can move, or
 // switching the workspace over would silently cost the user up-next, play
-// counts and resume -- features it has had since ADR-0196 and ADR-0204.
+// counts and resume.
 void requests_outrank_the_order_but_only_forward(engine::Player& player) {
     const std::vector<engine::QueueEntry> entries{entry("/music/a.flac"), entry("/music/b.flac"),
                                                   entry("/music/c.flac")};
@@ -611,7 +613,7 @@ void a_selection_and_segment_survive_the_wire(engine::Player& player) {
 
 // An explicit ask interrupts the list; afterwards playback returns to where
 // the list was, rather than continuing from wherever the asked-for track
-// happened to sit. The rules are shared with the window (ADR-0196); what the
+// happened to sit. The rules are shared with the window; what the
 // engine had to learn is to record the return point at all.
 void a_request_returns_to_where_the_list_was(engine::Player& player,
                                              const std::filesystem::path& audio) {
@@ -751,7 +753,7 @@ void consume_takes_every_finished_track(engine::Player& player,
     modes.consume = audio::ModeState::on;
     player.set_modes(modes);
     const std::vector<engine::QueueEntry> entries{entry(audio.string()), entry(audio.string())};
-    // ADR-0351: as a dynamic rule's selection.
+    // As a dynamic rule's selection.
     player.replace_queue(entries, {}, "some-rule");
     if (!player.play_entry(entries[0].entry_id)) {
         std::cerr << "engine player: could not start playback; skipping consume to the end\n";
@@ -856,7 +858,7 @@ void album_shuffle_keeps_albums_together(engine::Player& player,
     player.replace_queue({});
 }
 
-// ADR-0220: the queue belongs to the engine, so it survives the engine. A
+// The queue belongs to the engine, so it survives the engine. A
 // window is a view of what the engine holds, and a view cannot be what brings
 // the queue back -- if it were, the first client to connect after a restart
 // would be the one deciding what the engine is playing.
@@ -1028,7 +1030,7 @@ void gapless_is_offered_and_recomputed(engine::Player& player, const std::filesy
     player.set_modes(modes);
 }
 
-// ADR-0220: what the player accumulates has to reach a store, or the engine
+// What the player accumulates has to reach a store, or the engine
 // plays and remembers nothing. The player pulls rather than pushes so it can
 // be tested without a database; this is the piece that joins them, and this
 // checks the join rather than the accounting rules, which are tested in
@@ -1318,6 +1320,46 @@ void clearing_the_queue_ends_what_plays() {
     require(player->set_output(nullptr).has_value(), "choosing no output succeeds");
 }
 
+// A file's gains in its `.tkmeta` sidecar play, whoever filled the row: the
+// engine reads the sidecar itself, ahead of what a client sent, and not once
+// the file has changed since the sidecar was written.
+void a_sidecar_gain_is_the_engines_to_read(const std::filesystem::path& directory) {
+    namespace metadata = trackknife::metadata;
+    const auto audio = directory / "sidecar.wav";
+    std::ofstream{audio, std::ios::binary} << "not really audio";
+    const auto revision = core::observe_local_source_revision(audio.string());
+    require(revision.has_value(), "the file is there");
+    metadata::LoudnessSidecarEntry whole;
+    whole.track_gain_db = -4.25;
+    whole.track_peak = 0.5;
+    metadata::LoudnessSidecar sidecar;
+    sidecar.source_size = revision->size;
+    sidecar.source_modified_seconds = revision->modification_time_seconds;
+    sidecar.source_modified_nanoseconds = revision->modification_time_nanoseconds;
+    sidecar.entries.push_back(whole);
+    const auto text = metadata::serialize_loudness_sidecar(sidecar);
+    require(text.has_value(), "a sidecar is written");
+    std::ofstream{metadata::loudness_sidecar_path(audio.string()), std::ios::binary} << *text;
+
+    auto sent = entry(audio.string());
+    sent.replay_gain = trackknife::formats::ReplayGainInfo{};
+    sent.replay_gain->track_gain_db = 2.0;
+    auto player = engine::Player::create_without_audio();
+    player->replace_queue({sent});
+    RecordingAudition output;
+    require(player->set_output(&output).has_value(), "an output is chosen");
+    require(player->play_entry(sent.entry_id).has_value(), "it plays");
+    require(output.gain() && output.gain()->track_gain_db == -4.25,
+            "at the sidecar's gain, not the one sent");
+    require(output.gain()->track_peak == 0.5, "with its peak");
+
+    std::ofstream{audio, std::ios::binary | std::ios::app} << "changed";
+    require(player->play_entry(sent.entry_id).has_value(), "it plays again");
+    require(output.gain() && output.gain()->track_gain_db == 2.0,
+            "a stale sidecar gives way to what was sent");
+    require(player->set_output(nullptr).has_value(), "choosing no output succeeds");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::cerr << "usage: engine_player_test <audio-fixture-dir>\n";
@@ -1352,6 +1394,7 @@ int main(int argc, char** argv) {
     a_failure_to_play_says_why();
     clearing_the_queue_ends_what_plays();
     a_listen_is_stored(directory, audio);
+    a_sidecar_gain_is_the_engines_to_read(directory);
 
     auto player = engine::Player::create();
     if (!player) {
@@ -1387,6 +1430,6 @@ int main(int argc, char** argv) {
     changes_are_pushed_without_asking(**player);
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);
-    std::cout << "engine player: 25 scenarios\n";
+    std::cout << "engine player: 26 scenarios\n";
     return EXIT_SUCCESS;
 }

@@ -4,7 +4,7 @@
 
 namespace trackknife::operations::detail {
 
-// ADR-0248: whether link() failing with this errno means the filesystem has
+// Whether link() failing with this errno means the filesystem has
 // no hard links -- SMB and CIFS, FAT and exFAT, FUSE without link -- so the
 // backup is made as a copy instead.
 [[nodiscard]] bool hard_link_refused(int number) noexcept;

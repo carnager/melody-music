@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_loudness STATIC
+    trackknife_loudness ${MELODY_LIBRARY_TYPE}
     src/analyzer.cpp
     src/grouping.cpp
     src/replaygain.cpp

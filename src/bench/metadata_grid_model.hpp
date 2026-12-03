@@ -82,13 +82,14 @@ class MetadataGridModel final : public QAbstractTableModel {
     previewStillApplies(const metadata::MetadataTransformationPreview& preview) const;
     [[nodiscard]] bool stageTransformation(const metadata::MetadataTransformationPreview& preview,
                                            const QStringList& step_sources = {});
-    // ADR-0257: the selection built from the files' own tags, taking the place
+    // The selection built from the files' own tags, taking the place
     // of the provisional one built from cached tags. Drafts carry over by row
     // and field name; the undo history before it is dropped. Answers how many
     // drafts carried and how many were no change against the real tags.
     [[nodiscard]] core::Result<std::pair<std::size_t, std::size_t>>
     adoptReadSelection(metadata::StagedMetadataSelection read,
-                       std::span<const std::size_t> written = {});
+                       std::span<const std::size_t> written = {},
+                       std::span<const std::size_t> moved = {});
 
   signals:
     void draftStateChanged(int patch_count, bool can_undo, bool can_redo);

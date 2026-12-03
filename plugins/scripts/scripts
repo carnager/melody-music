@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody trigger plugin (ADR-0295): the user's own shell commands.
+"""Melody trigger plugin: the user's own shell commands.
 
 Melody runs this for each of the plugin's triggers; the trigger's setting is
 the command, run with sh. It is told, in the environment, what started it

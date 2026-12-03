@@ -47,7 +47,7 @@ using ArtworkWritePlanApplier = std::function<core::Result<operations::ArtworkAp
 using ArtworkWritePlanApplierFactory = std::function<ArtworkWritePlanApplier()>;
 using ArtworkApplyObserver = std::function<void(const operations::ArtworkApplyResult&)>;
 
-// Bench-injected Cover Art Archive boundary (ADR-0091/0094): the listing
+// Bench-injected Cover Art Archive boundary: the listing
 // for one release, paced cached byte downloads, and local storage of
 // verified PNG/JPEG bytes ready for review. All-empty means cover fetching
 // is unavailable.

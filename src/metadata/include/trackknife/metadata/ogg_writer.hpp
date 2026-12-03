@@ -13,7 +13,7 @@ namespace trackknife::metadata {
 using PreparedOggMetadataWrite = PreparedFlacMetadataWrite;
 
 // Creates and verifies a distinct Ogg Vorbis or Ogg Opus copy for one ready
-// write-plan source (ADR-0114). Tags live in the Vorbis comment packet
+// write-plan source. Tags live in the Vorbis comment packet
 // inside the Ogg stream, and rewriting it legitimately relayouts pages, so
 // preservation is proven at the packet layer: every logical packet except
 // the comment packet — codec headers, setup, and all audio — must be

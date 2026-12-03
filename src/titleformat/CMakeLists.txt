@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 add_library(
-    trackknife_titleformat STATIC
+    trackknife_titleformat ${MELODY_LIBRARY_TYPE}
     src/compiler.cpp
     src/evaluator.cpp
     src/function_registry.cpp

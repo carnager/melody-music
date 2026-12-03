@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0286: the format of melodyd.conf.
+// The format of melodyd.conf.
 
 #include "test_checks.hpp"
 #include "trackknife/core/config_file.hpp"

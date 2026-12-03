@@ -24,7 +24,7 @@ struct ListenObservation final {
     friend bool operator==(const ListenObservation&, const ListenObservation&) = default;
 };
 
-// ADR-0220 Phase 0: the rules deciding whether a moment counts as listening,
+// The rules deciding whether a moment counts as listening,
 // separated from the persistence and status reporting around them.
 //
 // Two are worth stating because they are easy to lose. A snapshot is only

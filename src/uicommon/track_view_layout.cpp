@@ -92,7 +92,7 @@ std::optional<TrackViewLayout> deserializeTrackViewLayout(const QByteArray& byte
     if (schema < 1 || schema > track_view_layout_schema_version) {
         return fail(QStringLiteral("Unsupported track-view layout version"));
     }
-    // ADR-0282: from version 3 the view says which columns there are -- an
+    // From version 3 the view says which columns there are -- an
     // expression column's id is its own -- and the layout which view.
     const auto view = schema >= 3 ? object.value(QStringLiteral("view")).toString() : QString{};
     if (schema >= 3 && view.isEmpty()) {
@@ -170,7 +170,7 @@ std::optional<TrackViewLayout> deserializeTrackViewLayout(const QByteArray& byte
             }
         }
     }
-    // ADR-0283: folded groups, bounded; one that is malformed is dropped,
+    // Folded groups, bounded; one that is malformed is dropped,
     // not the layout.
     QStringList collapsed;
     for (const auto& key : object.value(QStringLiteral("collapsed")).toArray()) {

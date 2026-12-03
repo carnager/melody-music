@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220 Phase 2 and ADR-0222: the unix socket, talked to as a real client
+// The unix socket, talked to as a real client
 // would. The "nc and a shell script remain debugging tools" requirement is
 // only meaningful if a plain socket and plain lines are enough, so this test
 // uses neither the codec's framing helpers nor any library beyond POSIX when
@@ -58,7 +58,7 @@ class Client final {
             ::connect(descriptor_, reinterpret_cast<const sockaddr*>(&address), sizeof(address));
         require(connected == 0, "the client must connect");
     }
-    // ADR-0223: the same dumb client over TCP, because the point is that the
+    // The same dumb client over TCP, because the point is that the
     // handshake is typeable too -- one more line in nc, not a binary preamble.
     explicit Client(const std::uint16_t port) {
         descriptor_ = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -207,7 +207,7 @@ void the_socket_answers_plain_lines(const std::filesystem::path& path) {
     const auto after = protocol::Json::parse(client.line(), nullptr, false);
     require(after.at("id") == 7, "a notification produces no response");
 
-    // ADR-0328: a write plan of a few hundred files is megabytes, and taken.
+    // A write plan of a few hundred files is megabytes, and taken.
     client.send("{\"id\":10,\"method\":\"playback.state\",\"params\":{\"plan\":\"" +
                 std::string(3U << 20U, 'x') + "\"}}\n");
     const auto taken = protocol::Json::parse(client.line(), nullptr, false);
@@ -304,7 +304,7 @@ void a_second_engine_refuses_an_occupied_socket(const std::filesystem::path& pat
 
 } // namespace
 
-// ADR-0223: TCP authenticates, loopback included, because any local user can
+// TCP authenticates, loopback included, because any local user can
 // reach 127.0.0.1 -- where only the owner can reach the unix socket.
 void tcp_admits_only_the_token_holder() {
     protocol::Dispatcher dispatcher;
@@ -399,7 +399,7 @@ void an_endpoint_is_read_from_settings() {
             "describing an endpoint never includes its token");
 }
 
-// ADR-0223, second amendment: there is no open TCP listener. Open, anyone
+// There is no open TCP listener. Open, anyone
 // who could reach the port controlled the engine and could fetch any file it
 // can read -- and 0.0.0.0 was the default.
 void tcp_needs_a_password() {
@@ -416,7 +416,7 @@ void tcp_needs_a_password() {
             "a client without a password for a TCP engine is refused before connecting");
 }
 
-// ADR-0228: an agent serves the engine it connected to. When that engine
+// An agent serves the engine it connected to. When that engine
 // goes -- restarted, say -- the connection ends, so the agent reconnects.
 // Kept open like a half-closed client, it stayed counted, and an idle agent
 // that wrote nothing waited forever for an engine that had long come back.
@@ -670,7 +670,7 @@ void connections_are_bounded(const std::filesystem::path& path) {
     (*server)->stop();
 }
 
-// ADR-0223: a TCP peer holds a connection from the moment it connects, so it
+// A TCP peer holds a connection from the moment it connects, so it
 // has a few seconds to authenticate. Once in, an idle client is a normal one.
 void a_stranger_has_seconds_to_authenticate() {
     protocol::Dispatcher dispatcher;
@@ -733,7 +733,7 @@ void a_half_closed_client_does_not_block_shutdown(const std::filesystem::path& p
     (*server)->stop();
 }
 
-// ADR-0327: a job's outcome is its asker's. One larger than the limit on
+// A job's outcome is its asker's. One larger than the limit on
 // unread events -- a cover fetched, megabytes -- reaches the client that
 // started it as an answer would; every other client hears only that it
 // finished; nobody is let go.

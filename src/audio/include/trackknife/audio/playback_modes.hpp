@@ -32,7 +32,7 @@ enum class ModeState : int {
     }
 }
 
-// ADR-0220 Phase 0: playback decisions belong to the engine, not to the widget
+// Playback decisions belong to the engine, not to the widget
 // that happens to display them. This is the part of that state with no Qt
 // dependency and no list to consult -- pure policy, exercisable without
 // constructing a window.

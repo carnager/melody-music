@@ -167,7 +167,7 @@ file_cover_entries(const std::string& raw_path, const bool opus, const std::stri
     return ogg_stream_detail::cover_entries(*entries);
 }
 
-// ADR-0334: a tag write keeps the file's covers as they were. Where the
+// A tag write keeps the file's covers as they were. Where the
 // library writing the comment dropped or changed one -- a picture it could
 // not read is not written back -- the source's cover entries are put back
 // as they were stored, and a copy that still differs is refused: a cover is

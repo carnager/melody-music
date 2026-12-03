@@ -108,18 +108,6 @@ ColorScheme colorSchemeNamed(const QString& name) {
                                             : ColorScheme::system;
 }
 
-QString colorSchemeName(const ColorScheme scheme) {
-    switch (scheme) {
-    case ColorScheme::light:
-        return QStringLiteral("light");
-    case ColorScheme::dark:
-        return QStringLiteral("dark");
-    case ColorScheme::system:
-        break;
-    }
-    return QStringLiteral("system");
-}
-
 ColorScheme chosenColorScheme() {
     return colorSchemeNamed(
         QSettings{}.value(QLatin1String(color_scheme_key), QStringLiteral("system")).toString());

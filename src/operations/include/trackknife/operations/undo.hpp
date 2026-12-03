@@ -20,7 +20,7 @@
 
 namespace trackknife::operations {
 
-// ADR-0263: one write to undo, as its journal names it -- a tag write in
+// One write to undo, as its journal names it -- a tag write in
 // place, or a publication (moved, renamed, written at a new path).
 enum class UndoKind : std::uint8_t { metadata, publication };
 

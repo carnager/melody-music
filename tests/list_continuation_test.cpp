@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0253: a list continues with its rule -- from the engine's own library,
+// A list continues with its rule -- from the engine's own library,
 // once the list would end, not with what is queued, kept across a restart.
 
 #include "recording_audition.hpp"
@@ -88,7 +88,7 @@ int main(const int argc, char** argv) {
     require(player->queue_list() == list, "the queue knows its list");
     require(player->ends_after_current(), "and the list ends after it");
 
-    // ADR-0349: the rules are the engine's; a list names one by its id.
+    // The rules are the engine's; a list names one by its id.
     engine::DynamicRules rules{*workspace, {}};
     const auto rule = [](std::string id, std::string name, std::string query) {
         engine::DynamicRule made;
@@ -213,7 +213,7 @@ int main(const int argc, char** argv) {
         require(later.all().empty(), "and stays ended");
     }
 
-    // ADR-0258: a grouped rule appends its selection -- here the one group a
+    // A grouped rule appends its selection -- here the one group a
     // constant makes of the five files, whole, less what is queued; or one
     // track of it.
     {

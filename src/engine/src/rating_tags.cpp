@@ -10,7 +10,7 @@
 #include "trackknife/metadata/staged_selection.hpp"
 #include "trackknife/metadata/write_plan.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "trackknife/persistence/operation_journal.hpp"
 
 #include <array>
@@ -329,7 +329,7 @@ core::Result<bool> RatingTags::write(const std::filesystem::path& database,
     }
     const std::vector<std::string> wanted =
         rating == 0U ? std::vector<std::string>{} : std::vector{metadata::fmps_rating_text(rating)};
-    // The copy: the plain 0-10 number (ADR-0245).
+    // The copy: the plain 0-10 number.
     const std::vector<std::string> copied =
         rating == 0U ? std::vector<std::string>{} : std::vector{std::to_string(rating)};
     const bool rating_differs = read->document.effective_values(rating_field) != wanted;
@@ -401,7 +401,7 @@ core::Result<bool> RatingTags::write(const std::filesystem::path& database,
     if (!committed) {
         return std::unexpected(std::move(committed.error()));
     }
-    // ADR-0289: nothing to undo -- the rating is the library's, written
+    // Nothing to undo -- the rating is the library's, written
     // again at will -- so the file it replaced is let go of at once.
     if (auto released = operations::release_metadata_backup(committed->journal_id, journal);
         !released) {

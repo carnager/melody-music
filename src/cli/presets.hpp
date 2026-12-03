@@ -18,7 +18,7 @@ struct NamingLayout final {
     std::string basename;
 };
 
-// ADR-0339: the naming layouts in Melody's presets database at `path`, by
+// The naming layouts in Melody's presets database at `path`, by
 // name -- read, never written; Melody checks them when it saves them. Read
 // here with SQLite alone, so that melody-cli builds without the media
 // libraries the rest of persistence needs. Not found when there is no such

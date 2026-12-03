@@ -1,607 +1,174 @@
-# Workspace, panels, views, and performance
+# Workspace, views and performance
 
-> **Written for the two-authority model.** Where this says MPD tab, server
-> library or active authority, read: another engine's tab or library. Tabs
-> now belong to engines, several may be open side by side, and there is no
-> authority switch ([ADR-0234](adr/0234-engines-are-connections.md)); the MPD
-> client is gone ([ADR-0224](adr/0224-retire-the-mpd-backend.md)). The layout
-> rules, performance budgets and UI-thread prohibitions still apply. Current
-> state: [unified engine](unified-engine.md).
+The window: its layout, the lists as tabs, how a track list is drawn, the
+keys, and the performance rules every part of it keeps. The library panel and
+its searches are in [local-library.md](local-library.md), Up Next in
+[up-next.md](up-next.md), side panels from plugins in [plugins.md](plugins.md).
 
-## Application scope
+Melody should be usable at once: nobody designs an interface, installs panels
+or learns title formatting before they can browse, queue and play. Views and
+expressions are there for those who want them; a customisable part is never an
+excuse for a weak default.
 
-The sources are a flat one-click tab bar (ADR-0130): **Library | Playlists**
-(ADR-0298) -- the library of the engine holding it, with indexed
-artist/album browsing and album/track search, and that engine's saved
-playlists, the files in its playlist folder (ADR-0296). Files from this
-computer come in through File › Open files… and Open folder…, dropped from a
-file manager, or on the command line; the folder browser of ADR-0115 is
-retired. See [local-library.md](local-library.md).
-
-Per ADR-0058 these surfaces share one Trackbench shell while retaining distinct
-authorities. Selecting **MPD Queue** binds the sidebar, transport, and output
-selector to MPD; selecting **Local Queue** or another local list binds them to
-local folders, local playback, and PipeWire. Local preparation commands are
-unavailable in MPD context. Both queue types use the exact same declarative
-track-view layout schema, renderer, editor, and preset path.
-
-## Product promise
-
-Melody opens as a complete, satisfying MPD client. Users do not need to
-design an interface, import the server library, install essential panels, or
-learn title formatting before they can connect, browse, queue, and play music.
-
-Power remains available in layers:
-
-1. excellent shipped layout and view presets;
-2. choose another shipped presentation;
-3. adjust columns, grouping, sorting, and artwork;
-4. rearrange/tab/float panels;
-5. write Melody format expressions;
-6. install plugins that provide additional panel types, data, or actions.
-
-“Customizable” must never become an excuse for weak defaults.
-
-## Default workspace
-
-The initial workspace is intentionally conventional:
+## The window
 
 ```text
 +---------------------------------------------------------------------+
-| controls | cover | title / artist — album                          |
-| elapsed   ================= seek =================   volume --      |
+| controls | cover | title / artist -- album | rating  output  Up Next |
+| elapsed  ================= seek =================   volume  Panels   |
 +----------------------+----------------------------------------------+
-| Library search       | Queue / working-list tabs                    |
-| Browse / results     |                                              |
-|                      | live MPD queue, scratch lists, and           |
-|                      | search results / server playlists           |
-|                      |                                              |
+| Library | Playlists  | list tabs, grouped by engine                 |
+| search               |                                              |
+| tree / results       | the current list                             |
+|                      +----------------------------------------------+
+|                      | Up Next (when shown)                         |
 +----------------------+----------------------------------------------+
-| queue count / duration      list actions | modes | RG | outputs   |
+| messages, selection         Repeat Random Album shuffle Single      |
+|                             Consume  RG: mode                        |
 +---------------------------------------------------------------------+
 ```
 
-- Library navigation starts on the left with one default domain: **MPD**
-  browses server folders, artists, albums, playlists, and advertised
-  dimensions. Local-file navigation and preparation now live in Trackbench
-  (ADR-0025). Per ADR-0120, MPD search lives above the library content in
-  Sources, matching the local library. A nonempty query shows results in place
-  of the browse tree; clearing it restores that tree. Search never replaces the
-  active queue/list tab. Committed `Shift+Enter` search-result tabs existed only
-  in the retired standalone shell (ADR-0071) and remain follow-up work.
-- Per ADR-0122, MPD and local live search share an expandable **Albums / Tracks**
-  tree, library row renderer, spacing, artwork size, and extended selection.
-  Album titles have an artist subtitle; track titles include their track number.
-  An artist's row has their initials on a quiet grey tile -- or, with
-  **Settings → General → Colour the artists' initials in the library**, on a
-  tile of the name's own colour, as track lists draw an album without a cover.
-  Queue actions appear on the hovered or focused row and act on the selection.
-  Right-click exposes append, insert-next, replace-and-play, and expansion actions.
-  Enter/click expands a branch; Enter/double-click on a track appends the selection.
-  Left/Right use normal tree navigation. Return in the query field does not enqueue.
-  Both searches accept any nonempty query with a 200 ms debounce, and clearing
-  the field restores browsing. MPD continuation appears as a Show more… tree row.
-  Clicking elsewhere leaves results visible. Switching authority preserves each
-  library's query. `Ctrl+L` focuses the search of the library showing, or,
-  from Folders, of the library the source switch opens to.
-- ADR-0125 adds a hidden-by-default native **Find in current list** toolbar for
-  local lists and the MPD queue. `Ctrl+F` opens it; Next/Previous,
-  Enter/Shift+Enter, and F3/Shift+F3
-  select matching occurrences with wraparound. Escape closes it. Search uses
-  cached metadata and escaped local paths or exact server URIs, with bounded
-  background matching and progress. Tab changes close find; Properties disables
-  these track-list commands. Finding never filters rows, changes playback, or
-  sends server commands.
-- Album search results sort chronologically by release year, with undated
-  releases last and deterministic date/artist/title fallbacks. Track results
-  use a stable release-friendly order: album-artist sort name (falling back
-  through album artist to track artist), album, numeric disc, numeric track,
-  then title. Credited names remain unchanged for display. Expanding or queueing an album
-  resolves its complete release identity with an exact asynchronous MPD lookup;
-  the partial set of tracks that happened to match the text query is never used
-  as the album contents.
-- Album discovery is derived from the complete asynchronous MPD song-search
-  response before track rows are reduced to the bounded 200-result display page.
-  Candidates are then filtered so every text term matches the displayed album
-  artist or album title; matches found only in track-level tags do not create
-  false album results.
-- The main/right workspace is tabbed and always exposes the live MPD queue plus
-  scratch, stored-playlist, and named working-list tabs. Opening a server
-  playlist creates or refreshes a separately closable tab keyed by its server
-  name instead of replacing the folder browser. When the server advertises the
-  relevant commands, the tab reuses the compact add/remove/reorder controls and
-  exposes queue-load, clear, rename, and delete through its list menu; accepted
-  edits reload authoritative server contents. ADR-0129 implements this through
-  a sidebar Playlists page (a full-height list behind the ADR-0130 tab bar)
-  and server-round-trip edits with `stored_playlist`
-  idle refresh; multi-row reorder and restoring open playlist tabs across
-  restart remain follow-ups.
-- **Melody decision** (ADR-0298): lists show as a tab bar grouped by
-  engine. The library's saved playlists are its Playlists source tab:
-  choosing one shows it, dropping library rows or files on one adds them
-  (opening it first if needed), and its menu opens, closes, saves, renames
-  and deletes. The Lists pane of ADR-0233 is retired.
-- The default track presentation is grouped albums with cover art and readable
-  track rows.
-- A plain, information-dense columns preset is one action away.
-- The compact Cantata-informed top player keeps transport and two-line
-  artist/title and album/date information above a wide seek slider and small
-  volume slider. In the unified Trackbench shell, tab selection binds this row
-  to MPD or local playback. The bottom status bar keeps selection/queue context
-  left and exposes Repeat, Random, Single, Consume, and advertised ReplayGain
-  controls at right only in MPD context.
-- Trackbench keeps this player chrome visually quiet: the metadata block is
-  centered over its seek rail, and one compact application-menu button replaces
-  a permanently visible menu bar without removing or duplicating its actions.
-- Trackbench's status bar summarizes the current local selection. One selected
-  track shows artist/title, release/date, and duration; a multi-track selection
-  shows its count and combined known duration.
-- The live queue groups consecutive tracks by album using restrained header
-  rows with a compact asynchronously loaded cover, album artist, album, date,
-  and aggregate duration. A group header is omitted when the group contains
-  only one track; its cover remains as a small inline image in the ordinary
-  track row. Dense track rows reserve that distinct artwork/status
-  gutter for playback state, followed by one indented text block containing the
-  two-digit track-number prefix and title, plus duration, instead of repeating
-  album-level metadata.
-  The playing row uses a restrained playback tint and outline, while selection
-  retains the stronger system highlight. Clicking an album header selects every
-  contiguous track represented by that header. Unmodified `Home` and `End`
-  select and reveal the first and last queue occurrence respectively.
-  `Shift+Home` and `Shift+End` extend the selection from its existing anchor
-  to that boundary. Reversing direction or continuing with Shift+arrow keys
-  retains the anchor; plain navigation starts a new selection. This behavior
-  is shared by MPD and local track lists.
-- In MPD context the row menu repeats play, append, add-next, remove, crop, and
-  advertised priority choices for the current selection. Priority labels expose
-  their numeric MPD values and mark a uniform selected value.
-- Common playback modes remain visible as compact one-click controls. Boolean
-  modes toggle directly; MPD multi-state playback modes cycle with their current
-  state visible and the next state explained by the tooltip. ReplayGain keeps a
-  compact `RG: current mode` indicator and an output-style choice popup because
-  it is changed less often.
-- The job center is unobtrusive when idle and obvious during long-running
-  work — in Trackbench, scans, conversion, tagging, and file operations.
-- Transient failures use non-modal, self-dismissed toasts. They do not replace
-  title, selection, result-count, or other persistent workspace information.
-
-Sharing one tab container does not merge list semantics. The live MPD queue
-is server-authoritative. MPD stored playlists are server collections. Scratch
-and named Melody lists are working memory of server references — persisted
-lists drop or migrate local-only rows (ADR-0025) — and they never become a
-second playback queue. Each tab identifies its kind and dirty/offline state.
-
-Local audition inside the client is superseded by ADR-0025: local playback is
-now first-class in Trackbench. The tested engine contracts behind it — the
-serialized audition worker and list progression of ADR-0023, the cubic
-PipeWire stream volume and in-place output-device retargeting of ADR-0024 —
-transfer intact into Trackbench's own single-domain transport, which reuses
-the shared transport-row widgets, tooltips, and diagnostics described here.
-
-## Queue/list tabs as work surfaces
-
-Tabs are a core workflow inherited from the best foobar2000-style file-working
-experience, not merely a way to switch screens.
-
-- Create, rename, pin, duplicate, reorder, and close tabs from mouse or keyboard.
-- Preserve duplicate items, order, tab position, and view state across restart.
-- Copy or move selections between tabs by command, clipboard, or drag-and-drop.
-- Offer sort, reverse, randomize, deduplicate, crop-to-selection, and total
-  duration/size where the source can provide it.
-- In Trackbench, let tag, ReplayGain, conversion, export, and file actions
-  consume the selected rows or the entire scratch/named tab.
-- Protect a dirty unsaved tab on close without forcing a save dialog for every
-  ordinary live-queue change.
-- Make the live queue unmistakable and keep its pending server mutations visible
-  until confirmed.
-
-The default tab strip contains the live queue and one scratch list. Live search
-stays in the library panel and does not occupy a tab. Committed search tabs
-remain follow-up work in the unified workspace. Opening local files creates or
-reuses a local tab without destroying the current work surface.
-
-Per ADR-0123, local lists offer **Undo/Redo** for removal and rearrangement in
-Edit and the row menu. With a local track view focused, use **Ctrl+Z** to undo
-and **Ctrl+Shift+Z** or **Ctrl+Y** to redo. Restored tracks are selected; edits
-persist normally and do not restart playback. Search text and tag drafts retain
-their own undo. History is per tab and session, capped at 100 edits / 64 MiB.
-Adding/replacing contents, cross-tab moves, automatic Consume, and logical-track
-expansion clear affected history in this first slice.
-
-## Panel and layout system
-
-Use `QMainWindow`, toolbars, tab containers, and model/view track tables.
-**Melody decision** (ADR-0292): one layout -- the sources left, the lists
-right, the divider kept where it was left. Up Next is a section under the
-lists, its height kept (ADR-0294). The side panels -- Lyrics, a plugin's --
-are docks beside it; open together on one side they share it as tabs, the
-last opened in front, and Panels in the header hides or brings them all.
-There is no layout editor: ADR-0026's composed layouts are gone.
-
-Every panel has:
-
-```text
-PanelInstance
-  stable instance ID
-  panel type ID + provider/plugin ID
-  title and icon
-  data-source binding
-  presentation/view preset
-  panel-local configuration
-  allowed docking areas and size constraints
-  schema/config version
-```
-
-Users can resize, show/hide, split, and tab supported panels and create multiple
-instances where the declared layout permits it. Layouts persist by stable panel
-instance IDs and can be named, duplicated, exported, imported, and reset safely.
-
-### Shipped panels
-
-- MPD browser: connection-aware folders/artists/albums/search.
-- Track view: reusable list/group renderer bound to server results, stored
-  playlists, scratch/named lists, local selections (in Trackbench), or the
-  live queue.
-- Queue/working-list tabs.
-- Now playing and transport.
-- Artwork.
-- Selection properties/technical details.
-- Playback queue inspector.
-- Search/filter editor.
-- Jobs and errors.
-- Console/diagnostics, hidden by default.
-
-The default layout uses only the panels needed for ordinary listening. Advanced
-panels are discoverable through a searchable “Add panel” command/menu.
-
-### Panel plugins
-
-A plugin may register:
-
-- panel factories and configuration schema;
-- data-source providers;
-- title-format fields/functions in a namespace;
-- columns/group presets;
-- commands and context actions;
-- optional inspectors or visualizations.
-
-Plugins do not receive raw ownership of another panel's widgets or internal
-models. The first plugin API should be designed only after several built-in
-panels prove the boundary. Missing/disabled plugins leave a visible placeholder
-that preserves configuration and offers removal/reinstallation rather than
-silently destroying the layout.
-
-## One reusable track-view engine
-
-MPD results, stored playlists, Melody working lists, Trackbench local
-selections, and the live queue use the same presentation engine but different
-data-source adapters:
-
-```text
-TrackDataSource
-  -> ordered/paged TrackRows + context roles
-  -> group plan
-  -> shared TrackView presentation
-  -> selection/action adapter appropriate to the source
-```
-
-This is the UI superpower retained from foobar2000: tabs are useful listening
-and file-working surfaces, and formatting logic is not limited to one column.
-The same language can describe display values, group labels, sort keys,
-filenames, derived tags, and album grouping, with fields appropriate to each
-source context.
-
-### View definition
-
-```text
-TrackViewDefinition
-  source binding
-  presentation: grouped_rows | columns | compact | artwork_grid
-  filter/query
-  group expressions and hierarchy
-  sort expressions/directions
-  columns[]
-  row primary/secondary expressions
-  artwork source/type/size policy
-  group-summary expressions
-  visible actions and interaction policy
-  empty/loading/error presentation
-```
-
-Each column includes name, title-format display expression, optional independent
-sort expression, alignment, width policy, visibility, and context capability.
-Group definitions contain compatible expressions, artwork role, collapsing
-policy, and summary values. Preserve original script source and dialect version.
-
-Definitions are declarative data, not arbitrary imperative UI code. This keeps
-them portable, inspectable, sandboxable, migratable, and fast. A future trusted
-plugin can build truly custom widgets through the panel API; ordinary users
-should not need executable scripts merely to arrange metadata.
-
-ADR-0027 implements the first bounded Trackbench definition slice. Its v1
-state records one of four shipped presentations plus stable column order,
-visibility, and width per list. The default album presentation has a
-full-width group label/duration and a side-artwork column whose cover extends
-through the visible member rows; Artist, track number, Title, Album, Date, and
-Length remain normal independent columns. Compact semantic columns keep their
-preferred widths while Artist, Title, and Album proportionally fill the rest
-of the viewport on every panel/window resize. Cells and group labels remain
-single-line and elide instead of wrapping. Header and Workspace menus expose
-the same controls. ADR-0282 adds them as list views: expression columns with
-their own sort expressions, an expression grouping with a header and
-subgroups, the presentations as shipped views, a header click sorting the
-list, and an editor with a live preview -- definitions kept in Settings, not
-ad-hoc Qt state.
-
-## Shipped presentation presets
-
-Presets apply equally where meaningful to library results, playlists, and queue.
-Source-specific columns such as queue index appear only when available.
-
-### Albums with covers — default
-
-- Group by album identity using album artist, album, release date, edition, and
-  disc information with sane missing-field fallbacks.
-- Show one asynchronously loaded cover thumbnail per group.
-- Track rows show disc/track number, title, track artist when different, and
-  duration; optional codec/loudness details remain subtle.
-- Multi-disc albums remain one album with visible disc subdivisions.
-- Compilation albums use album artist consistently and expose track artists.
-- Groups can collapse without unloading the source result or disturbing play.
-
-### Plain columns
-
-- No album decoration; compact row height.
-- Useful defaults: playing/queue state, artist, title, album, date, track, codec,
-  ReplayGain state, duration.
-- Columns can be reordered, resized, hidden, and defined using title formatting.
-- Sorting is stable and executed by the data source/database where possible.
-
-### Compact queue
-
-- Queue position, playing state, artist/title, album, duration.
-- Duplicate queued occurrences remain separately visible.
-- Drag to reorder; delete consumes only the chosen occurrence.
-- Optional grouped-album presentation uses the same view engine.
-
-### Folder/library tree
-
-- The left navigation surface is the library tree, not a generic auxiliary
-  sidebar. It is a native dock in the client, whose single default tab is
-  **MPD**; the **Local Folders** tree described below is a registered
-  Trackbench panel in ADR-0026's composed layout.
-- The MPD tab provides folder structure and configurable title-format
-  hierarchy while MPD remains authoritative for server membership. Its shipped
-  definition is album artist → chronologically sorted album → disc when the
-  release has multiple discs → tracks. Expanding an artist performs one bounded
-  exact MPD query; opening the pane never mirrors the complete server database.
-  A native editor changes the explicit grouping, label, stable-sort, and
-  singleton-elision expression at each structural level and restores the
-  shipped default.
-- The server tree never commandeers the center workspace on selection. Compact
-  inline actions append a node to the live queue, insert it next, or replace the
-  queue and play; the context menu repeats those actions and can add the node to
-  a chosen working-list tab. Dragging selected library rows into the live queue
-  uses the queue's exact painted insertion target. Actions and drops on an
-  unloaded root wait for its exact
-  branch query. Inline actions appear on the current or hovered row instead of
-  consuming permanent columns; the current row reveals them only while the tree
-  has keyboard focus, so Qt's implicit first current index does not leave a
-  permanent action strip behind. A single click anywhere on a branch row toggles
-  expansion; the native disclosure arrow and the rest of the row each toggle it
-  exactly once, while clicking an inline action performs only that action. A
-  filter field remains visible above the tree, and unloaded matching roots
-  retain their disclosure indicator while filtering.
-- Rows have hierarchy-specific visual weight rather than a spreadsheet layout:
-  artist rows pair a silhouette placeholder with album count; album rows pair
-  a compact cover thumbnail with dated title plus track count and duration;
-  track rows pair a media icon with numbered title and duration. Album rows are
-  denser than artist roots and retain a visible record placeholder while covers
-  load asynchronously and serially; expanding one artist must not start an
-  unbounded image-request burst or decode artwork on the UI thread.
-- **Local Folders** (Trackbench) lazily enumerates explicitly chosen/recent
-  raw filesystem roots without scanning them into a library database. It
-  preserves raw path identity, displays non-UTF-8 names losslessly, does not
-  follow directory symlinks, and probes file capability asynchronously. It is
-  also the home for local readiness and actions: identify/edit metadata and
-  artwork, ReplayGain, organize, convert, play, and import into an accessible
-  MPD music root.
-- Opening or activating a local folder/file feeds a Trackbench working list
-  with explicit local-source badges; nothing Trackbench does makes that item
-  an MPD-library member. Resolving a mapped MPD item to its local counterpart
-  is a deferred cross-tool convenience (ADR-0025), not a client feature.
-- Multi-value facet expansion uses the explicit bounded behavior described in
-  `title-formatting.md`.
-- Selecting an MPD tree node only selects it; disclosure and explicit actions
-  expand or send its contents without replacing the active center tab.
-
-### Artwork grid
-
-- Album-oriented grid with cover, album, artist, date, and optional summary.
-- Loaded lazily with bounded thumbnail cache; never decode original-size art on
-  the UI thread.
-
-Every shipped preset is editable by copying it. Built-in originals remain
-recoverable so experimentation cannot destroy the good defaults.
-
-## Script experience
-
-The same `tkfmt-1` compiler/evaluator powers columns, rows, groups, sorts,
-relative names, and ReplayGain grouping. Context capability controls which
-fields exist while grammar and scalar semantics remain uniform.
-
-Panel/view editors provide:
-
-- live preview against several real rows and groups;
-- syntax highlighting, field/function completion, and diagnostics;
-- raw output plus field and function dependency inspection;
-- explicit display, sort, and grouping expressions;
-- dependency/cost warnings;
-- one-click restore of shipped defaults;
-- import/export of declarative definitions.
-
-Panel scripting must not run filesystem/network/process operations. Those are
-commands with explicit permissions and previews, not formatting functions.
-
-## Performance is a feature
-
-The interface must feel immediate while the application performs serious work.
-No amount of customization compensates for dropped frames, frozen windows,
-selection lag, or delayed playback controls.
-
-### User-visible performance contract
-
-- Playback controls, tab switches, and queue actions acknowledge input
-  immediately; pending server changes remain visibly pending until confirmed.
-- Scrolling cached rows stays fluid while scans/conversions run.
-- Opening a server view does not download the whole MPD database.
-- Search shows useful server-backed results as the user types and cancels stale
-  requests.
-- Changing a view preset, sort, or group never blocks the UI thread.
-- Cover placeholders appear instantly and fill progressively without reflow.
-- Cancelling a job changes visible state immediately even if a backend needs
-  time to reach a cancellation point.
-- Split resizing, tab switching, and layout restoration do not interrupt
-  audio or trigger full-library recomputation.
-
-### Provisional measurable budgets
-
-Finalize these against a documented baseline machine, but design to them now:
-
-| Interaction | Provisional target |
-| --- | --- |
-| Warm launch to first usable disconnected/cached window | <= 1 second |
-| Playback/queue command UI acknowledgement | <= 50 ms |
-| Cached panel/tab switch | <= 50 ms |
-| Saved workspace restore and first repaint | <= 75 ms |
-| Local command-to-search-loading acknowledgement | <= 50 ms |
-| Cached/server-page search first visible update | <= 250 ms plus server latency |
-| Cached list scroll/frame work at 60 Hz | <= 16.7 ms p95 |
-| Selection change to visible lightweight details | <= 50 ms |
-| Long-operation cancellation acknowledgement | <= 100 ms |
-
-Backend completion can take longer; responsiveness means acknowledging work and
-showing truthful progress, not faking completion. Performance tests report p50,
-p95, and worst-case, not only an average.
-
-### Mandatory implementation rules
-
-- No disk, network, decoder, tag parser, artwork decode, expensive title-format
-  batch, or unbounded SQL runs on the UI thread.
-- Use custom C++ `QAbstractItemModel` implementations with `QTableView` and
-  `QTreeView`.
-  Keep delegates lean and reusable; never materialize one persistent object for
-  every cell/row.
-- Page/fetch rows on demand and paint only visible cells with delegates.
-- Perform remote filtering/search through bounded server requests and local
-  sort/group work in core services; proxy models may handle small cached pages
-  but never pull an entire remote database onto the UI thread.
-- Compile title-format scripts once. Cache results by program ID, TrackId,
-  track revision, context revision, and relevant dynamic state.
-- Extract field dependencies from scripts so an artwork or unrelated tag change
-  does not invalidate every displayed cell.
-- Recompute and emit only changed rows/roles; avoid full model resets.
-- Coalesce scan/job/library event bursts to at most the useful display cadence.
-- Load artwork asynchronously into bounded, resolution-aware memory/disk caches;
-  cancel requests for content scrolled out of view.
-- Panels share immutable/query snapshots and caches instead of independently
-  querying and duplicating the library.
-- Grouping is lazy/paged. Do not eagerly create heavyweight objects for every
-  album and row merely because a tree could be expanded.
-- Keep audio real-time work isolated from Qt's UI thread and general worker pool.
-- Cap background CPU and I/O so ReplayGain/conversion cannot starve playback or
-  interaction; expose a foreground/background priority policy.
-- Plugin panels obey the same pagination, cancellation, event-coalescing, and
-  measurement contracts.
-
-Avoid `ResizeToContents` over an entire huge model during ordinary interaction;
-sample visible/bounded rows or persist user widths. Expensive “perfect” sizing
-is not worth freezing the interface.
-
-### Performance corpus
-
-Maintain generated and real anonymized fixtures for:
-
-- 10k, 100k, and 1m logical tracks;
-- high-cardinality and multi-value tags;
-- many cue subsongs sharing fewer physical files;
-- missing/unmounted/network sources;
-- long Unicode metadata and lyrics;
-- albums with missing art, huge art, and many distinct covers;
-- frequent metadata/statistics updates during scrolling;
-- simultaneous playback, ReplayGain scan, and library search;
-- plugin panels that are slow, failing, or producing event bursts.
-
-Benchmarks cover warm/cold launch, memory, query latency, formatting throughput,
-scroll frame times, artwork cache hit/miss, scan scaling, tag-plan preview, and
-shutdown/persistence. Store baseline hardware/software details and detect
-regressions in CI where results are stable enough.
-
-### Instrumentation
-
-Include an opt-in local diagnostics overlay/log with frame/update timing, model
-fetches, SQL timings, title-format cache hit rate, artwork cache behavior, job
-worker utilization, audio underruns, and event queue depth. No telemetry is sent
-anywhere.
-
-## Accessibility and keyboard use
-
-Fast also means low interaction cost:
-
-- every command has a discoverable name and optional shortcut;
-- tables, tabs, docks, menus, dialogs, and custom delegates expose correct
-  accessible roles/names;
-- focus location remains predictable when panels update;
-- users can navigate, select, queue, edit, preview, and commit without a mouse;
-- scripts and presets do not remove essential actions from the command palette;
-- animations are restrained and respect reduced-motion preferences.
-
-## Failure and reset behavior
-
-- A corrupt layout restores the shipped layout without touching library data.
-- “Reset workspace” previews what changes and leaves custom view definitions
-  available unless explicitly removed.
-- A failed panel/plugin shows a contained error; it does not take down playback
-  or the entire main window.
-- Unknown future panel configuration is preserved where possible and clearly
-  marked rather than rewritten destructively.
-
-## Creating tabs from selected tracks
-
-**Melody decision (ADR-0167):** Local track menus offer **Copy to list →
-New tab…** and **Move to list → New tab…**, with a name prompt. Dropping local
-tracks on empty tab-strip space creates and selects a persistent **Selection**
-tab immediately. Drop on an existing local tab to append there. Dragging moves
-by default; hold **Ctrl** to copy. These actions transfer list occurrences,
-not files on disk; MPD and metadata tabs reject local track drops.
-
-Local and MPD library trees share row metrics, indentation, icon sizing, and
-animated expansion (ADR-0168). Artist subtitles display **1 album** / **N albums**.
-Local counts come from the background indexed query; MPD counts arrive through
-a background grouped tag query, without fetching every track or opening branches.
-
-## Playback navigation
-
-**Workspace → Cursor follows playback** is off by default and remembered.
-When enabled, a new playing row becomes the selected cursor row and scrolls
-into view if its list is currently visible. It does not switch tabs or keep
-resetting a manual selection while the same track plays.
-
-**Workspace → Jump to playing** (`Ctrl+J`) opens the playback list and centers
-its current row, using the selected tab's local/server authority. A closed
-server playlist is reopened and loaded asynchronously. During an Up Next
-request it opens the request panel instead of selecting an unrelated list row.
-Neither navigation action changes playback or the sticky Active marker.
-
-## Keyboard shortcuts
-
-Settings → Shortcuts lists every action with a default key, and every
-workspace command with or without one, so Convert, ReplayGain and the rest
-can be given a key. The command palette offers every menu entry (ADR-0345). Save applies and persists them; Cancel leaves
-current bindings alone. Restore defaults edits the form until Save. Empty
-bindings disable a shortcut. Duplicate and chord-prefix conflicts are
-rejected; `Ctrl+L` is an ordinary binding like the others.
-These are application shortcuts, not desktop-wide hotkeys.
+- One layout, no layout editor. The sources are on the left, the lists on
+  the right, and the divider stays where it was left. Up Next is a section
+  under the lists, its height kept.
+- The sources are a tab bar, **Library | Playlists**: the library of the
+  engine chosen as the library, and that engine's saved playlists -- the files
+  in its playlist folder. Choosing a playlist shows it; dropping library rows
+  or files on one adds them, opening it first if needed; its menu opens,
+  closes, saves, renames and deletes.
+- Files from this computer come in through File › Open files… and Open
+  folder…, dropped from a file manager, or on the command line. They become
+  rows through this computer's engine (`files.open`); there is no folder
+  browser.
+- The side panels -- Lyrics, a plugin's -- are docks. Open together on one
+  side they share it as tabs, the last opened in front; **Panels** in the
+  header (`Ctrl+Shift+L`) hides or brings them all.
+- The header holds the transport, the cover, artist and title over album and
+  date, the rating of what plays, a wide seek line, volume and mute, the
+  output, and the Up Next button with its count.
+- The status bar shows transient messages and the current selection on the
+  left, and the playback modes on the right: Repeat, Random, Album shuffle,
+  Single and Consume as one-click buttons (Single and Consume cycle, the
+  tooltip saying what comes next), and ReplayGain as `RG: mode` with a popup,
+  because it is changed less often. They act on the engine that plays.
+- A failure that needs no answer is a status-bar message that goes by itself.
+  It never replaces the title, the selection or another lasting piece of
+  information.
+- An artist's row in the library has the artist's initials on a quiet grey
+  tile, or with **Settings › General › Colour the artists' initials in the
+  library** on a tile of the name's own colour, as a list draws an album
+  without a cover.
+
+## Lists as tabs
+
+Tabs are working surfaces, as in foobar2000, not a way to switch screens.
+
+- Each tab names the engine its list came from. The tab bar keeps an engine's
+  tabs together, the engines in their order, this computer's among them; a new
+  tab goes at the end of its engine's group.
+- New, rename, pin, duplicate, save and close, from the menus, the tab's own
+  menu or the keyboard. Open tabs, their order, duplicates and view state come
+  back after a restart. A tab that is not a saved playlist lives only in the
+  window's data, so it is part of the workspace backup and a tab file that
+  cannot be read is set aside and reported, never dropped.
+- Closing a list with unsaved contents asks first.
+- Edit › Sort list (by a shipped key or a custom expression), Reverse list,
+  Shuffle albums, Remove duplicate entries, Remove selected.
+- Tag editing, ReplayGain, Identify and Convert take the selected rows, or the
+  whole tab where the action says so.
+- Copy and move between tabs by menu (**Copy to list › New tab…**, **Move to
+  list › New tab…**, with a name), clipboard or drag. Dragging moves; holding
+  `Ctrl` copies. Dropping on empty tab-bar space makes a new **Selection** tab
+  at once; dropping on a tab appends there. These move list entries, never
+  files.
+- Clicking an album's header selects the tracks under it. `Home` and `End`
+  select the first and last row; with `Shift` they extend from the anchor, as
+  `Shift`+arrow does, and plain navigation starts a new selection.
+- The playing row has a quiet tint and outline; the selection keeps the
+  stronger system highlight.
+
+### Undo of list edits
+
+Removing and rearranging rows can be undone: Edit and the row menu, or with
+the list focused `Ctrl+Z`, and `Ctrl+Shift+Z` or `Ctrl+Y` to redo. Restored
+rows are selected, and undoing never restarts playback. History is per tab
+and session, at most 100 edits and 64 MiB; older edits are dropped beyond
+that. A change the history cannot replay safely -- a removed file's revision
+changed, a removed logical track needs fresh metadata -- clears it, and the
+status bar says why. The search field and the tag editor have their own undo.
+
+### Find in the current list
+
+`Ctrl+F` opens a find bar over the list. Next and Previous (`Enter` and
+`Shift+Enter`, `F3` and `Shift+F3`) select the matches in turn from the
+current row, wrapping around; `Escape` closes it. Changing tab points it at
+the new list. It matches every value a row carries, its length, its format
+and its path, in one cancellable, bounded pass off the UI thread; moving the
+selection abandons a running search. It never filters rows, changes playback
+or edits the list.
+
+### Following playback
+
+- **Workspace › Cursor follows playback** (`Ctrl+Shift+J`), off by default
+  and remembered: when the playing row changes and its list is the tab shown,
+  it becomes the selected row and is scrolled into view. It never switches
+  tab, and does not keep taking back a selection made while the same track
+  plays.
+- **Workspace › Jump to playing** (`Ctrl+J`) switches to the tab that is
+  playing and centres its row. During an Up Next request it shows Up Next
+  instead.
+- Neither changes playback.
+
+## How a list is drawn
+
+Every list -- a library search kept as a list, a saved playlist, files opened,
+an unsaved tab -- is the same model and view (`LocalListModel`,
+`ui::QueueTableView`) over rows from its engine. There is one presentation,
+not one per kind of list.
+
+A **list view** says how: its columns, how rows group, the artwork, how many
+lines a row has (one to three) and a row style. Views are declarative data
+(`lists::ListView`, compiled once and shared by every tab using it), not code.
+Melody ships three, which cannot be changed:
+
+- **Albums with side artwork**, the default: rows grouped by album, the
+  header saying artist, album and date, the cover beside the album's rows;
+  each track its number, title and length, and its artist when it differs.
+- **Plain columns**: no grouping or artwork, compact rows.
+- **Two-line tracks**: each row the title and length over artist, album and
+  date, with year and genre, length and format, rating and play count.
+
+The user's own views are kept in Settings (`lists/views`). **Workspace › Track
+list layout** chooses the view of the current list, edits or makes one, shows
+and hides columns, resets the list's layout, and sets the view new lists start
+in. A column is a `tkfmt-1` display expression with an optional sort
+expression of its own, alignment, width and an optional second line; grouping
+is by album, none, or an expression with a header, details and a subgroup. The
+editor previews the current list's first rows as the list draws them.
+
+Column widths are kept per list. Column order and visibility are the view's,
+so moving a column rearranges every tab drawn by that view; doing it to a
+shipped view gives the tab a copy of its own ("… (customised)") instead. A
+folded group is kept with the tab. Clicking a column header sorts the list by
+that column. Cells and group
+labels stay on their lines and elide rather than wrap.
+
+Saved views that cannot be read -- written by a newer Melody, say -- are an
+error, and are then not written over.
+
+Expressions in views, like every `tkfmt-1` expression, have no side effects:
+they cannot touch files, the network or processes. Those are commands with
+their own previews. The language is in [title-formatting.md](title-formatting.md).
+
+## Keyboard
+
+Settings › Shortcuts lists every action that has a key by default and every
+workspace command with or without one, so Convert, ReplayGain and the rest can
+be given a key. Save applies and keeps them; Cancel leaves the bindings alone;
+Restore defaults edits the form until Save. An empty binding turns a shortcut
+off. A duplicate, or a key that is the start of another's chord, is refused.
+These are the window's shortcuts, not desktop-wide ones. The command palette
+(`Ctrl+Shift+P`) offers every menu entry.
 
 | Action | Default |
 | --- | --- |
@@ -613,11 +180,83 @@ These are application shortcuts, not desktop-wide hotkeys.
 | Jump to playing | Ctrl+J |
 | Cursor follows playback | Ctrl+Shift+J |
 | Find in list / Search | Ctrl+F / Ctrl+Shift+F |
+| Search the library | Ctrl+L |
+| Quick pick album / track | Ctrl+Shift+A / Ctrl+Shift+T |
 | Open files / Open folder | Ctrl+O / Ctrl+Shift+O |
-| Open list (any engine's lists, ADR-0233) | Ctrl+Alt+O |
-| New / Duplicate / Close tab | Ctrl+N / Ctrl+Shift+D / Ctrl+W |
+| Open list (any engine's lists) | Ctrl+Alt+O |
+| New / Duplicate / Pin / Close tab | Ctrl+N / Ctrl+Shift+D / Ctrl+Alt+P / Ctrl+W |
 | Rename / Save list | F2 / Ctrl+S |
 | Edit tags / Settings | Alt+Return / Ctrl+, |
+| Side panels | Ctrl+Shift+L |
+| Commands | Ctrl+Shift+P |
 
-Playback and queue shortcuts use the selected tab's authority. Queue shortcuts
-use the current track selection and the same Up Next actions as the track menu.
+The queue shortcuts take the current selection and do what the row menu's Up
+Next actions do.
+
+Beyond shortcuts: every command has a name the palette finds; tables, tabs,
+docks, menus, dialogs and custom delegates give accessible names and roles;
+focus stays where it was when a panel updates; and everything -- navigating,
+selecting, queueing, editing, previewing, applying -- works without a mouse.
+Motion is restrained.
+
+## Performance
+
+The window must stay immediate while an engine does heavy work. No amount of
+customisation makes up for a frozen window, selection lag or a late play
+button.
+
+What the user sees:
+
+- Playback controls, tab switches and queue actions answer at once; a change
+  still on its way to the engine looks pending until the engine confirms it.
+- Scrolling stays smooth while scans, conversions and writes run.
+- Opening a library or list never fetches the whole library.
+- A search shows results as it is typed (200 ms after the last key) and drops
+  results of a search that was replaced.
+- Changing a view, sort or grouping never blocks the window.
+- Cover placeholders appear at once and fill in without moving rows.
+- Cancelling shows at once, even when the work takes a moment to stop.
+- Resizing, switching tabs and restoring the window neither interrupt audio
+  nor recompute the library.
+
+Targets, on an ordinary desktop:
+
+| Interaction | Target |
+| --- | --- |
+| Warm start to a usable window from cache | <= 1 s |
+| Playback or queue command acknowledged | <= 50 ms |
+| Switch to a loaded tab | <= 50 ms |
+| Restore the workspace and first paint | <= 75 ms |
+| First visible search update | <= 250 ms plus the engine's time |
+| Frame work while scrolling, 60 Hz | <= 16.7 ms p95 |
+| Selection to its details shown | <= 50 ms |
+| Cancellation acknowledged | <= 100 ms |
+
+Work may take longer than that; responsive means saying truthfully what is
+happening, not pretending it is done. Report p50, p95 and the worst case, not
+an average. Measurements against a real library are in
+[release-measurements.md](release-measurements.md).
+
+Rules for the code:
+
+- Nothing on the UI thread touches a disk, the network, a decoder, a tag
+  parser, an image decode, a large batch of formatting or an unbounded query.
+  The window reads no files at all: it asks the engine.
+- Track lists are custom `QAbstractItemModel`s in `QTableView` and
+  `QTreeView`, with lean shared delegates; no object per row or cell.
+- Rows are fetched in pages and only visible cells are painted. Filtering and
+  searching are bounded requests to the engine; nothing pulls a whole library
+  into the window.
+- Formatting expressions are compiled once and shared. A change updates only
+  the rows and roles it touched; no full model reset for an edit.
+- Bursts of events -- a scan, a job, the library changing -- are coalesced to
+  a useful redraw rate.
+- Covers load asynchronously through one `CoverLoader` into bounded caches,
+  a few at a time; covers scrolled out of view are not waited for. Expanding
+  an artist never starts an unbounded burst of cover requests.
+- Grouping and tree levels load lazily; nothing is built for a branch only
+  because it could be expanded.
+- No `ResizeToContents` over a large model; keep the user's widths or measure
+  only visible rows.
+- Plugin panels follow the same rules; a plugin is a separate program, so a
+  slow or failing one cannot hold up or crash the window.

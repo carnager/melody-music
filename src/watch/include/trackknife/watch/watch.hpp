@@ -15,7 +15,7 @@
 
 namespace trackknife::watch {
 
-// ADR-0232: a folder as the watcher's machine sees it, and as the engine does
+// A folder as the watcher's machine sees it, and as the engine does
 // -- the NAS's /volume1/music is the engine's /mnt/nas/music. The same path
 // on both when they agree.
 struct FolderMapping {
@@ -63,7 +63,7 @@ struct CatchUpPlan {
     bool vanished_withheld{false};
 };
 
-// ADR-0232: what changed while nobody was watching, by comparing the folder
+// What changed while nobody was watching, by comparing the folder
 // with the index. Neither side needs to be sorted.
 [[nodiscard]] CatchUpPlan plan_catch_up(std::vector<PresentFile> present,
                                         std::vector<IndexedFile> indexed);

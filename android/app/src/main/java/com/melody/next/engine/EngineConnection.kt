@@ -30,7 +30,7 @@ enum class Transport(val scheme: String, val defaultPort: Int) {
 /**
  * Where an engine listens, and the password it wants, if any. Reached as a
  * WebSocket ([Transport.WS], [Transport.WSS]) it sits behind an HTTP proxy
- * that forwards the whole site to the engine's stream port (ADR-0271).
+ * that forwards the whole site to the engine's stream port.
  */
 data class Endpoint(
     val host: String,
@@ -95,7 +95,7 @@ data class Endpoint(
      * A stream of this engine's, as this phone reaches it: at the host it
      * connected to -- which behind a proxy is not the address the engine sees
      * itself at. On its own port, the engine names its stream port; through
-     * a proxy, the streams are the same site's (ADR-0271).
+     * a proxy, the streams are the same site's.
      */
     fun streamUrl(port: Int, query: String): String = when (transport) {
         Transport.TCP -> "http://$authorityHost:$port/stream?$query"
@@ -160,7 +160,7 @@ class EngineError(val code: String, message: String) : IOException(message)
 data class EngineEvent(val name: String, val data: JSONObject)
 
 /**
- * One connection to an engine, speaking protocol v1 (ADR-0222): one JSON
+ * One connection to an engine, speaking protocol v1: one JSON
  * object per line, requests answered by id, events arriving whenever. The
  * engine serves a connection's requests in order, so anything slow -- covers
  * -- goes over a connection of its own.

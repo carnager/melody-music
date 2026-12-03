@@ -2,6 +2,8 @@
 
 // The window test: converting files.
 
+#include "trackknife/convert/preset.hpp"
+#include "trackknife/formats/probe.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
 #include "window_test.hpp"
 
@@ -20,6 +22,8 @@ class BenchMainWindowTest::Convert final : public window_test::Fixture {
     void convertDialogPlansAndConvertsSelection();
     void convertDialogAppliesPermanentReplayGain();
     void convertDialogFetchesFilesItCannotReach();
+    void encoderPresetsCarryRateAndDepth();
+    void theTaggerConvertsBesideBeforeTheRest();
 };
 
 void BenchMainWindowTest::Convert::ffmpegEncoderIsTheTagTagLibCallsEncoding() {
@@ -265,7 +269,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
     QVERIFY(reread.has_value());
     QCOMPARE(reread->document.first_effective_value("title"), std::optional<std::string>{"Quiet"});
 
-    // Artwork carriage is a persisted opt-out (ADR-0131), enabled by default.
+    // Artwork carriage is a persisted opt-out, enabled by default.
     auto* embed_artwork = dialog->findChild<QCheckBox*>(QStringLiteral("bench-convert-artwork"));
     QVERIFY(embed_artwork != nullptr);
     QVERIFY(embed_artwork->isChecked());
@@ -301,7 +305,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
         probed->audio_streams[static_cast<std::size_t>(*probed->best_audio_stream)].sample_format,
         std::string{"s16"});
 
-    // Mirror mode (ADR-0132) disables the expressions and previews the
+    // Mirror mode disables the expressions and previews the
     // source structure below the inferred common root.
     auto* mirror = dialog->findChild<QCheckBox*>(QStringLiteral("bench-convert-mirror"));
     auto* directory_field =
@@ -313,7 +317,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
     QTRY_VERIFY(preview->count() >= 3 && preview->item(0)->text().startsWith(
                                              QStringLiteral("Recreating full source paths")));
 
-    // ADR-0154: mirror recreates the complete source path beneath the
+    // Mirror recreates the complete source path beneath the
     // destination, so single-album selections keep their folders too.
     const auto media_relative = QString{media.path()}.mid(1) + QStringLiteral("/loud.flac");
     QTRY_VERIFY(preview->count() >= 2 && preview->item(1)->text() == media_relative);
@@ -322,7 +326,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
     delete dialog;
 }
 
-// ADR-0237 stage 6: a file of an engine elsewhere is fetched first and
+// A file of an engine elsewhere is fetched first and
 // converted from the copy; the preview and the output are as for any file.
 void BenchMainWindowTest::Convert::convertDialogFetchesFilesItCannotReach() {
     QTemporaryDir media;
@@ -397,7 +401,7 @@ void BenchMainWindowTest::Convert::convertDialogFetchesFilesItCannotReach() {
     delete dialog;
 }
 
-// ADR-0173: the dialog's Gain choice permanently applies the item's
+// The dialog's Gain choice permanently applies the item's
 // ReplayGain metadata to the encoded PCM, exactly like the core path.
 void BenchMainWindowTest::Convert::convertDialogAppliesPermanentReplayGain() {
     QSettings{}.setValue(QStringLiteral("convert/gain"), 2);
@@ -511,6 +515,168 @@ void BenchMainWindowTest::Convert::convertDialogAppliesPermanentReplayGain() {
     QCOMPARE(
         reopened.findChild<QComboBox*>(QStringLiteral("bench-convert-gain"))->currentData().toInt(),
         0);
+}
+
+// A preset is made with the rate and depth it converts to --
+// FLAC 16/44 -- and choosing it sets them in the window.
+void BenchMainWindowTest::Convert::encoderPresetsCarryRateAndDepth() {
+    std::vector<persistence::SavedEncoderPreset> catalog;
+    ConvertPresetStore store{
+        .load =
+            [&catalog](ConvertPresetStore::LoadCompletion completion) {
+                completion(catalog, QString{});
+            },
+        .save =
+            [&catalog](persistence::SavedEncoderPreset preset,
+                       ConvertPresetStore::Completion completion) {
+                catalog.push_back(std::move(preset));
+                completion(QString{});
+            },
+        .remove = [](core::StableId,
+                     ConvertPresetStore::Completion completion) { completion(QString{}); },
+    };
+    ConvertDialog dialog{{}, [](auto completion) { completion({}, {}, QString{}); }, store};
+    dialog.show();
+    auto* preset = dialog.findChild<QComboBox*>(QStringLiteral("bench-convert-preset"));
+    auto* resample = dialog.findChild<QComboBox*>(QStringLiteral("bench-convert-resample"));
+    auto* depth = dialog.findChild<QComboBox*>(QStringLiteral("bench-convert-bit-depth"));
+    QVERIFY(preset != nullptr && resample != nullptr && depth != nullptr);
+    preset->setCurrentIndex(preset->findData(QStringLiteral("flac")));
+    resample->setCurrentIndex(resample->findData(0));
+    depth->setCurrentIndex(depth->findData(0));
+    QTest::mouseClick(dialog.findChild<QPushButton*>(QStringLiteral("bench-convert-preset-new")),
+                      Qt::LeftButton);
+    auto* editor = dialog.findChild<QDialog*>(QStringLiteral("bench-preset-editor"));
+    QVERIFY(editor != nullptr);
+    auto* editor_resample =
+        editor->findChild<QComboBox*>(QStringLiteral("bench-preset-editor-resample"));
+    auto* editor_depth =
+        editor->findChild<QComboBox*>(QStringLiteral("bench-preset-editor-bit-depth"));
+    QVERIFY(editor_resample != nullptr && editor_depth != nullptr);
+    editor->findChild<QLineEdit*>(QStringLiteral("bench-preset-editor-name"))
+        ->setText(QStringLiteral("FLAC 16/44"));
+    editor_resample->setCurrentIndex(editor_resample->findData(-44'100));
+    editor_depth->setCurrentIndex(editor_depth->findData(16));
+    QTest::mouseClick(
+        editor->findChild<QDialogButtonBox*>(QStringLiteral("bench-preset-editor-buttons"))
+            ->button(QDialogButtonBox::Save),
+        Qt::LeftButton);
+    QTRY_COMPARE(catalog.size(), 1U);
+    const auto& saved = catalog.front().preset;
+    QCOMPARE(saved.codec_name, std::string{"flac"});
+    QCOMPARE(saved.sample_rate_cap, std::optional{44'100});
+    QCOMPARE(saved.target_sample_rate, std::optional<int>{});
+    QCOMPARE(saved.target_bit_depth, std::optional{16});
+    QVERIFY(!saved.keep_source_bit_depth);
+
+    // Another preset, the window set otherwise; the saved one chosen again
+    // sets its rate and depth.
+    QTRY_COMPARE(preset->currentText(), QStringLiteral("FLAC 16/44"));
+    const auto saved_index = preset->currentIndex();
+    preset->setCurrentIndex(preset->findData(QStringLiteral("flac")));
+    resample->setCurrentIndex(resample->findData(0));
+    depth->setCurrentIndex(depth->findData(24));
+    preset->setCurrentIndex(saved_index);
+    QCOMPARE(resample->currentData().toInt(), -44'100);
+    QCOMPARE(depth->currentData().toInt(), 16);
+}
+
+// Convert in the tagger's Actions, with a preset of Melody's.
+// The engine holding the file converts it beside the original, which is
+// left as it is; the editor holds what was made, and the draft is written
+// to that.
+void BenchMainWindowTest::Convert::theTaggerConvertsBesideBeforeTheRest() {
+    QSettings{}.setValue(QStringLiteral("properties/actions/rename-files"), false);
+    QSettings{}.setValue(QStringLiteral("properties/actions/move-files"), false);
+    QSettings{}.setValue(QStringLiteral("properties/actions/replaygain"), false);
+    QSettings{}.setValue(QStringLiteral("properties/actions/convert"), false);
+    QTemporaryDir media;
+    QVERIFY(media.isValid());
+    const auto source_path = media.filePath(QStringLiteral("tune.flac"));
+    QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), source_path));
+    const auto raw_path = QFile::encodeName(source_path).toStdString();
+    const auto original = metadata::read_local_metadata(raw_path);
+    QVERIFY(original.has_value());
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    auto flac = *convert::find_encoder_preset("flac");
+    flac.id = core::StableId::random().to_string();
+    flac.display_name = "FLAC 16/44";
+    flac.sample_rate_cap = 44'100;
+    flac.target_bit_depth = 16;
+    bool saved = false;
+    window.workspace_->persistence_->saveEncoderPreset(
+        persistence::SavedEncoderPreset{.id = *core::StableId::parse(flac.id), .preset = flac},
+        [&saved](const QString& error) { saved = error.isEmpty(); });
+    QTRY_VERIFY(saved);
+    window.workspace_->openLocalPaths({raw_path});
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    QTRY_COMPARE(tabs->count(), 1);
+    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
+    auto* list_model = qobject_cast<LocalListModel*>(view->model());
+    QTRY_COMPARE_WITH_TIMEOUT(list_model->rowCount(), 1, 5'000);
+    view->selectionModel()->select(list_model->index(0, 0),
+                                   QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
+    window.findChild<QAction*>(QStringLiteral("action-track-properties"))->trigger();
+    auto* properties = window.findChild<QDialog*>(QStringLiteral("bench-metadata-properties"));
+    QVERIFY(properties != nullptr);
+    QTableView* fields = nullptr;
+    QTRY_VERIFY((fields = properties->findChild<QTableView*>(
+                     QStringLiteral("bench-metadata-fields"))) != nullptr);
+    auto* aggregate = qobject_cast<MetadataAggregateModel*>(fields->model());
+    QVERIFY(aggregate != nullptr);
+    const auto title_row = aggregate->fieldRow(QStringLiteral("title"));
+    QVERIFY(title_row.has_value());
+    QVERIFY(aggregate->setData(aggregate->index(*title_row, 2), QStringLiteral("Made smaller"),
+                               Qt::EditRole));
+
+    QTest::mouseClick(properties->findChild<QToolButton*>(QStringLiteral("bench-metadata-actions")),
+                      Qt::LeftButton);
+    QFrame* popover = nullptr;
+    QTRY_VERIFY((popover = properties->findChild<QFrame*>(
+                     QStringLiteral("bench-metadata-actions-popover"))) != nullptr);
+    auto* convert_choice = popover->findChild<QCheckBox*>(QStringLiteral("bench-actions-convert"));
+    auto* presets = popover->findChild<QComboBox*>(QStringLiteral("bench-actions-encoder-preset"));
+    QVERIFY(convert_choice != nullptr && presets != nullptr);
+    QTRY_VERIFY(presets->findText(QStringLiteral("FLAC 16/44")) >= 0);
+    QVERIFY(convert_choice->isEnabled());
+    QVERIFY(!convert_choice->isChecked());
+    // The person's own preset is the one offered first.
+    QCOMPARE(presets->currentText(), QStringLiteral("FLAC 16/44"));
+    convert_choice->click();
+    const auto index = presets->findText(QStringLiteral("FLAC 16/44"));
+    presets->setCurrentIndex(index);
+    emit presets->activated(index);
+    popover->close();
+    auto* summary = properties->findChild<QLabel*>(QStringLiteral("bench-metadata-apply-summary"));
+    QTRY_VERIFY(summary->text().contains(QStringLiteral("convert")));
+
+    auto* apply =
+        properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-apply-changes"));
+    QTRY_VERIFY(apply->isEnabled());
+    QTest::mouseClick(apply, Qt::LeftButton);
+
+    const auto made_path = media.filePath(QStringLiteral("tune (FLAC 16-44).flac"));
+    const auto made_raw = QFile::encodeName(made_path).toStdString();
+    QVERIFY(window_test::closeTaggerAfterWrite(window, 30'000));
+    QVERIFY(window.findChild<QDialog*>(QStringLiteral("bench-preparation-feedback")) == nullptr);
+    const auto made = metadata::read_local_metadata(made_raw);
+    QVERIFY(made.has_value());
+    QCOMPARE(made->document.effective_values("title"), (std::vector<std::string>{"Made smaller"}));
+    const auto probed = formats::probe_local_media(made_raw);
+    QVERIFY(probed && probed->best_audio_stream);
+    const auto& stream =
+        probed->audio_streams[static_cast<std::size_t>(*probed->best_audio_stream)];
+    QCOMPARE(stream.sample_format, std::string{"s16"});
+    QVERIFY(stream.sample_rate <= 44'100);
+    // The original is as it was: its tags not written, still there.
+    const auto kept = metadata::read_local_metadata(raw_path);
+    QVERIFY(kept.has_value());
+    QCOMPARE(kept->document.effective_values("title"),
+             original->document.effective_values("title"));
 }
 
 } // namespace trackknife::bench

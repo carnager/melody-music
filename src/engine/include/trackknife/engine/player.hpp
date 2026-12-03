@@ -31,7 +31,7 @@ namespace trackknife::engine {
 // everything a table needs and nothing the engine does. The engine needs to
 // know what to decode and how to name it, which is this.
 struct QueueEntry final {
-    // ADR-0221: identity, so the entry stays addressable as the queue is
+    // Identity, so the entry stays addressable as the queue is
     // reordered and so a client can name it across the socket.
     core::StableId entry_id{core::StableId::random()};
     audio::TrackSource source;
@@ -44,16 +44,15 @@ struct QueueEntry final {
     // The track's title, as the client knows it -- with the group's artist,
     // what a scrobble names for a file the engine's library does not have.
     std::string title;
-    // ADR-0139/0141: the explicit playback override, when the client has one.
-    // The decoder's own tags apply otherwise and need not be sent -- the
-    // engine opens the file and reads them for itself. What it cannot know is
-    // a sidecar value or a CUE sheet's REM lines, which is what this carries.
+    // The explicit playback override, when the client has one: a CUE sheet's
+    // REM lines, which the engine does not read. The file's own tags and its
+    // `.tkmeta` sidecar the engine reads for itself, and a fresh sidecar wins.
     std::optional<formats::ReplayGainInfo> replay_gain;
 
     friend bool operator==(const QueueEntry&, const QueueEntry&) = default;
 };
 
-// ADR-0220 Phase 2: playback owned by the engine rather than the window, which
+// Playback owned by the engine rather than the window, which
 // is what lets the UI exit without the music stopping.
 //
 // Holds the queue, the modes and order that decide what comes next, and the
@@ -63,7 +62,7 @@ class Player final {
   public:
     // With this machine's audio as its output. Fails without an audio device.
     [[nodiscard]] static core::Result<std::unique_ptr<Player>> create();
-    // ADR-0228: without audio of its own -- a server with no sound device,
+    // Without audio of its own -- a server with no sound device,
     // which plays through output agents. It keeps its queue and plays
     // nothing until an output is chosen.
     [[nodiscard]] static std::unique_ptr<Player> create_without_audio();
@@ -78,10 +77,10 @@ class Player final {
     // is still present; it stops if the entry has gone, rather than jumping
     // to whatever now occupies its row.
     //
-    // ADR-0253: `list` names the list the queue was played from, so the
+    // `list` names the list the queue was played from, so the
     // engine knows which list's continuation applies; empty, none.
     //
-    // ADR-0351: `rule` names the dynamic playlist rule whose selection this
+    // `rule` names the dynamic playlist rule whose selection this
     // queue is; empty, none. Any other replacement or edit of the queue
     // forgets it.
     void replace_queue(std::vector<QueueEntry> entries, std::string list = {},
@@ -89,18 +88,18 @@ class Player final {
     [[nodiscard]] std::vector<QueueEntry> queue() const;
     // The list the queue came from; empty when not known.
     [[nodiscard]] std::string queue_list() const;
-    // ADR-0351: the dynamic playlist rule the queue is the selection of;
+    // The dynamic playlist rule the queue is the selection of;
     // empty when it is not one.
     [[nodiscard]] std::string queue_rule() const;
     // The rule `rule` is gone: a queue that was its selection is of no rule
     // any more. Says whether it was.
     bool forget_queue_rule(const std::string& rule);
-    // ADR-0256: the list `list` changed, and these are its entries now. When
+    // The list `list` changed, and these are its entries now. When
     // the queue was played from it, the queue follows: in the list's order,
     // without what the list dropped, with what it gained -- `fresh` -- and
     // without what had already left the queue (consumed, say). Answers
     // whether it did.
-    // ADR-0286: the queue changed in place by `edit`, which is handed a copy
+    // The queue changed in place by `edit`, which is handed a copy
     // of it under the lock -- refused, the queue is as it was. False when it
     // was played from another list than `list` (empty: any).
     [[nodiscard]] core::Result<bool>
@@ -108,7 +107,7 @@ class Player final {
                const std::function<core::Result<void>(std::vector<QueueEntry>&)>& edit);
     bool follow_list(const std::string& list, std::vector<QueueEntry> entries,
                      const std::vector<core::StableId>& fresh);
-    // ADR-0253: whether nothing would follow the entry playing now -- the
+    // Whether nothing would follow the entry playing now -- the
     // list ends after it under the modes and asks in force. Repeat never
     // ends a list; single stops on purpose, which is not ending either.
     [[nodiscard]] bool ends_after_current() const;
@@ -116,15 +115,15 @@ class Player final {
     // The order is made again so the new rows are in it, and gapless is
     // re-armed for the new next track.
     void append_to_queue(std::vector<QueueEntry> entries);
-    // ADR-0237: a file this engine moved or renamed, followed wherever the
+    // A file this engine moved or renamed, followed wherever the
     // player names it -- the queue, the asks, what plays. Identities stay, so
     // nothing restarts; the playing track keeps its open file.
     void relocate(const std::string& from_raw_path, const std::string& to_raw_path);
     // An entry the player holds, in the queue or among the asks.
     [[nodiscard]] std::optional<QueueEntry> entry(const core::StableId& entry_id) const;
 
-    // Explicit asks, which outrank the queue's own order. ADR-0220 calls this
-    // up-next; the workspace has had it locally since ADR-0196 and it has to
+    // Explicit asks, which outrank the queue's own order. This is
+    // up-next; it has to
     // exist here before playback can move, or switching would silently lose
     // it.
     //
@@ -133,7 +132,7 @@ class Player final {
     // mistake worth reporting, not a second way to add tracks.
     [[nodiscard]] core::Result<void> request(const core::StableId& entry_id);
     [[nodiscard]] std::vector<core::StableId> requests() const;
-    // ADR-0269: the asks as the entries they name, in order -- what a client
+    // The asks as the entries they name, in order -- what a client
     // shows as Up Next.
     [[nodiscard]] std::vector<QueueEntry> request_entries() const;
 
@@ -164,12 +163,12 @@ class Player final {
     // the same volume, and a client that exits must not take its setting with
     // it.
     [[nodiscard]] core::Result<void> set_volume_percent(int percent);
-    // ADR-0325: told after the volume or the ReplayGain mode was set, on the
+    // Told after the volume or the ReplayGain mode was set, on the
     // thread that set it and with nothing held: what the output playing is
     // to remember.
     void on_output_settings(std::function<void()> observer);
 
-    // ADR-0138: how a gain is chosen, and the two preamps that apply while it
+    // How a gain is chosen, and the two preamps that apply while it
     // is active. Engine state for the same reason volume is: it decides how
     // loud the output is, and two clients must not disagree about it.
     //
@@ -181,7 +180,7 @@ class Player final {
     [[nodiscard]] core::Result<void> set_replay_gain_mode(audio::ReplayGainMode mode);
     [[nodiscard]] core::Result<void> set_replay_gain_preamps(audio::ReplayGainPreamps preamps);
 
-    // ADR-0228: what plays the sound. This machine's audio (`local_output`),
+    // What plays the sound. This machine's audio (`local_output`),
     // an output agent, or nothing. Moving playback to another output carries
     // the playing entry and position across, stops the old one first, and
     // keeps playing if it was: the music moves rooms rather than restarting.
@@ -190,14 +189,14 @@ class Player final {
     [[nodiscard]] core::Result<void> set_output(audio::Audition* output);
     [[nodiscard]] audio::Audition* current_output() const;
     // Whether a path is in the queue or among the asks: what the engine will
-    // stream to an agent, and nothing else (ADR-0228).
+    // stream to an agent, and nothing else.
     [[nodiscard]] bool holds(const std::string& raw_path) const;
     // Takes up the playing entry again on the current output: an agent that
     // dropped and came back. Without a position, where it was waiting to
     // resume -- a restore that failed because the output was not there yet.
     [[nodiscard]] core::Result<void> resume_output(std::optional<std::int64_t> position_ms,
                                                    std::optional<bool> playing);
-    // ADR-0274: an agent back after a drop that played on from its buffer,
+    // An agent back after a drop that played on from its buffer,
     // and holds `raw_path`: true, and nothing taken up again, when that is
     // the playing entry -- or the one armed after it, handed over while the
     // agent was away, which its report moves the player on to.
@@ -205,7 +204,7 @@ class Player final {
 
     // Which sink plays and how much decoded audio is held ahead of it. The
     // engine's, not a client's: they describe the machine the engine runs on,
-    // and a laptop's devices mean nothing to the engine on a NAS (ADR-0226).
+    // and a laptop's devices mean nothing to the engine on a NAS.
     // Nullopt is the system default sink.
     [[nodiscard]] core::Result<void> set_output_target(std::optional<std::string> target);
     // Re-reads the device list; the monitor keeps it current otherwise.
@@ -264,14 +263,14 @@ class Player final {
         std::int64_t position_ms{0};
         std::int64_t duration_ms{-1};
         std::size_t queue_size{0};
-        // ADR-0351: the dynamic playlist rule the queue is the selection of,
+        // The dynamic playlist rule the queue is the selection of,
         // or empty -- so a client can tell its own selection, paused, from a
         // queue another client has put there since.
         std::string queue_rule;
         // How many explicit asks are outstanding. A client renders up-next
         // from playback.requests; this is enough to show that there are any.
         std::size_t requests{0};
-        // ADR-0269: bumped whenever the asks change -- added, reordered,
+        // Bumped whenever the asks change -- added, reordered,
         // played, cleared -- by any client or by playing one. A client
         // showing Up Next asks for them again when it moves.
         std::uint64_t requests_revision{0};
@@ -327,14 +326,14 @@ class Player final {
     };
     [[nodiscard]] State state() const;
 
-    // ADR-0220: the queue is the engine's, so the engine remembers it. This is
+    // The queue is the engine's, so the engine remembers it. This is
     // everything that has to survive a restart -- not the wire's State, which
     // is what a client renders and includes derived things like the status.
     struct Persisted final {
         std::vector<QueueEntry> queue;
-        // The list the queue was played from (ADR-0253).
+        // The list the queue was played from.
         std::string queue_list;
-        // The dynamic rule it is the selection of (ADR-0351).
+        // The dynamic rule it is the selection of.
         std::string queue_rule;
         // Requested tracks that are not in the list.
         std::vector<QueueEntry> asks;
@@ -344,7 +343,7 @@ class Player final {
         std::vector<core::StableId> requests;
         audio::PlaybackModes modes;
         // How loud tracks are meant to be, as last set; each output's own
-        // is kept by Outputs and given back when it plays (ADR-0325).
+        // is kept by Outputs and given back when it plays.
         audio::ReplayGainMode replay_gain_mode{audio::ReplayGainMode::album};
         audio::ReplayGainPreamps replay_gain_preamps;
         std::int64_t position_ms{0};
@@ -478,7 +477,7 @@ class Player final {
     // Kept here, not left to the output: an output that is replaced, or an
     // agent that starts afresh, knows nothing of it.
     std::string speakers_taken_by_;
-    // ADR-0325: album gain until set otherwise -- an engine, or an output,
+    // Album gain until set otherwise -- an engine, or an output,
     // never told plays as Melody does by default, so no client need push
     // its own on connecting.
     audio::ReplayGainMode replay_gain_mode_{audio::ReplayGainMode::album};

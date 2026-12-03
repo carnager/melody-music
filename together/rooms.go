@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// ADR-0302: the rooms of a melody-together server. A room is made with the
+// The rooms of a melody-together server. A room is made with the
 // server's password and answers with a host key -- whose holder alone says
 // what plays -- and an invite, which lets a friend listen. What plays is the
 // host's to describe; the server keeps it whole, numbers each change, and
@@ -98,7 +98,7 @@ type said struct {
 // The chat a room keeps: enough to read back on arriving.
 const keptChat = 100
 
-// ADR-0302 phase 4: a track a friend suggests in a party room -- described
+// A track a friend suggests in a party room -- described
 // as the host's tracks are, its copy sent by whoever suggested it, played
 // in turn with the host's by the votes it has.
 type suggestion struct {
@@ -131,7 +131,7 @@ type room struct {
 	history []played
 	playing string
 	current played
-	// ADR-0302: the last reactions.
+	// The last reactions.
 	reactions  []reaction
 	reactionID uint64
 	// Closed, and a new one made, whenever the room changes: whoever waits

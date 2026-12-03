@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0295: plugins' triggers -- programs run on the library's news, every
+// plugins' triggers -- programs run on the library's news, every
 // so often, when Melody starts, or from Workspace › Run.
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/workspace.hpp"
 
 #include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
@@ -150,10 +151,10 @@ void BenchMainWindow::runPluginTrigger(PluginTriggerRun& slot, const PluginTrigg
         return;
     }
     // The engine holding the library, and its music folders.
-    const auto library = workspace_.libraryKey();
-    PluginEngine told{.name = workspace_.engineName(library), .address = {}, .here = true};
+    const auto library = workspace_->libraryKey();
+    PluginEngine told{.name = workspace_->engineName(library), .address = {}, .here = true};
     std::vector<std::string> music_folders;
-    if (const auto* link = workspace_.link(library)) {
+    if (const auto* link = workspace_->link(library)) {
         if (link->browser) {
             music_folders = link->browser->rootPaths();
         }
@@ -197,19 +198,21 @@ void BenchMainWindow::runPluginTrigger(PluginTriggerRun& slot, const PluginTrigg
             context->deleteLater();
             if (!outcome.succeeded) {
                 showMessage(QStringLiteral("%1 failed: %2").arg(label, outcome.text), 10'000);
-                if (notifier_ != nullptr) {
-                    notifier_->announce(raw->plugin.title,
-                                        QStringLiteral("%1 failed: %2").arg(label, outcome.text));
+                if (workspace_->notifier_ != nullptr) {
+                    workspace_->notifier_->announce(
+                        raw->plugin.title,
+                        QStringLiteral("%1 failed: %2").arg(label, outcome.text));
                 }
             } else {
                 if (raw->trigger.copy && !outcome.text.isEmpty()) {
                     QGuiApplication::clipboard()->setText(outcome.text);
                 }
-                if (raw->trigger.notify && notifier_ != nullptr && !outcome.text.isEmpty()) {
-                    notifier_->announce(raw->plugin.title,
-                                        raw->trigger.copy
-                                            ? QStringLiteral("%1 (copied)").arg(outcome.text)
-                                            : outcome.text);
+                if (raw->trigger.notify && workspace_->notifier_ != nullptr &&
+                    !outcome.text.isEmpty()) {
+                    workspace_->notifier_->announce(
+                        raw->plugin.title, raw->trigger.copy
+                                               ? QStringLiteral("%1 (copied)").arg(outcome.text)
+                                               : outcome.text);
                 }
                 if (by_hand) {
                     showMessage(outcome.text.isEmpty()

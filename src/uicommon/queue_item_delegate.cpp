@@ -95,7 +95,7 @@ void markPlaying(QStyleOptionViewItem& item, const QModelIndex& index) {
     }
 }
 
-// A lone track is an album of its own (ADR-0250).
+// A lone track is an album of its own.
 [[nodiscard]] TrackGroupColumns groupColumns(const TrackViewSettings& settings) {
     return {.album = configuredColumn(settings, track_album_column_property, track_album_column),
             .date = configuredColumn(settings, track_date_column_property, track_date_column),
@@ -363,7 +363,7 @@ void QueueItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
                 albumHeaderText(*index.model(), index.row(), album_column, date_column), false);
         }
         item.rect.setTop(item.rect.top() + QueueItemDelegate::album_header_height);
-        // ADR-0283: a folded group is its header alone.
+        // A folded group is its header alone.
         if (const auto* queue_view = dynamic_cast<const QueueTableView*>(view);
             queue_view != nullptr && queue_view->groupCollapsed(index.row())) {
             painter->fillRect(item.rect, option.palette.base());
@@ -440,7 +440,7 @@ void QueueItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
     if (cell.right_aligned) {
         item.displayAlignment = Qt::AlignRight | Qt::AlignVCenter;
     }
-    // ADR-0268: a file that is not there, greyed in every column.
+    // A file that is not there, greyed in every column.
     const bool missing = index.data(track_missing_role).toBool();
     if (cell.quiet || missing) {
         item.palette.setColor(QPalette::Text, item.palette.color(QPalette::PlaceholderText));
@@ -451,7 +451,7 @@ void QueueItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
         item.font.setItalic(true);
     }
     item.text = cell.text;
-    // ADR-0284: rows of more than one line -- the cell's tint under every
+    // Rows of more than one line -- the cell's tint under every
     // line, its text on the first, its second line beneath.
     const auto lines = view != nullptr ? rowLines(*settings_) : 1;
     QRect second_area;

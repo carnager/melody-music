@@ -2,6 +2,7 @@
 #include "bench/bench_main_window.hpp"
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/playlist_transfer_bar.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QAction>
 #include <QFile>
@@ -12,7 +13,7 @@
 
 namespace trackknife::bench {
 void BenchMainWindow::importPlaylistDialog() {
-    if (!lists_restored_ || playlist_transfer_bar_->busy())
+    if (!workspace_->lists_restored_ || playlist_transfer_bar_->busy())
         return;
     auto* dialog = new QFileDialog(this, tr("Import M3U8 into a new local list"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -23,9 +24,9 @@ void BenchMainWindow::importPlaylistDialog() {
     dialog->open();
 }
 void BenchMainWindow::importM3u8Path(std::string raw_path) {
-    if (lists_restored_)
+    if (workspace_->lists_restored_)
         playlist_transfer_bar_->importFile(std::move(raw_path),
-                                           workspace_.fileWorkOf(EngineKey::local()));
+                                           workspace_->fileWorkOf(EngineKey::local()));
 }
 void BenchMainWindow::exportPlaylistDialog() {
     auto* tab = currentListTab();
@@ -62,7 +63,7 @@ void BenchMainWindow::buildPlaylistActions(QMenu* file_menu) {
             &BenchMainWindow::exportPlaylistDialog);
     connect(playlist_transfer_bar_, &PlaylistTransferBar::imported, this,
             [this](std::shared_ptr<std::vector<LocalTrackRow>> rows, const QString& name) {
-                workspace_.addImportedList(std::move(*rows), name);
+                workspace_->addImportedList(std::move(*rows), name);
                 refreshSelectionStatus();
             });
     connect(playlist_transfer_bar_, &PlaylistTransferBar::completed, this,

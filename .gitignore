@@ -8,3 +8,6 @@ compile_commands.json
 Testing/
 tree.png
 /dist/
+
+# Python plugins and their tests, run in place.
+__pycache__/

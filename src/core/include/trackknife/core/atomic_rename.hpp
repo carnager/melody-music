@@ -11,7 +11,7 @@
 
 namespace trackknife::core {
 
-// How a no-replace publication actually happened (ADR-0111): the preferred
+// How a no-replace publication actually happened: the preferred
 // atomic rename, or the checked plain rename for filesystems that reject
 // renameat2 flags (NFS, sshfs) — where the VFS has already resolved target
 // absence, or this call checked it — whose tiny window between check and

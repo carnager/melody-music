@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0227, ADR-0234: the engines the workspace reaches -- this computer's,
+// The engines the workspace reaches -- this computer's,
 // always, and those configured in Settings -- connected, followed as they
 // come and go, and let go of. Nothing here reads the remote files: what they
 // are comes from the engine that has them.
 
 #include "uicommon/debug_log.hpp"
 #include "workspace/library_browser.hpp"
+#include "workspace/output_choices.hpp"
 #include "workspace/workspace.hpp"
+
+#include "workspace/file_opening.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/post_back.hpp"
@@ -32,7 +35,7 @@
 namespace trackknife::bench {
 
 void Workspace::sayVersion(EnginePlayback& playback) {
-    // ADR-0260: an engine too old, or of another protocol, said plainly.
+    // An engine too old, or of another protocol, said plainly.
     connect(&playback, &EnginePlayback::versionNotice, this,
             [this](const QString& message) { view_->showMessage(message, 15'000); });
 }
@@ -120,7 +123,7 @@ void Workspace::connectLocalEngine() {
     }
 }
 
-// ADR-0234: an engine elsewhere has said who it is. Known until now by a
+// An engine elsewhere has said who it is. Known until now by a
 // placeholder, its address, its lists and everything kept for it take its
 // id. Known by another id, the
 // address now leads to another engine: its link takes the new id, and the
@@ -130,7 +133,7 @@ void Workspace::adoptEngineIdentity(EngineLink& engine) {
     if (remote->catalogue == nullptr) {
         return;
     }
-    // ADR-0286: shown by the name it goes by, in Settings among the rest.
+    // Shown by the name it goes by, in Settings among the rest.
     if (const auto name = remote->catalogue->name(); name != remote->setting.address) {
         remote->setting.name = name;
         rememberEngineName(remote->setting.address, name);
@@ -166,10 +169,9 @@ void Workspace::adoptEngineIdentity(EngineLink& engine) {
     }
     if (up_next_engine_ == from) {
         up_next_engine_ = to;
-        persistUpNext();
     }
-    if (output_choices_engine_ == from) {
-        output_choices_engine_ = to;
+    if (outputs_->output_choices_engine_ == from) {
+        outputs_->output_choices_engine_ = to;
     }
     view_->engineRekeyed(*remote, from, true);
     schedulePersist();
@@ -246,7 +248,7 @@ void Workspace::disconnectEngine(const EngineKey& key) {
 
 void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
     auto added = std::make_unique<EngineLink>();
-    // ADR-0234: by the id it gave when last reached; until it has been, by
+    // By the id it gave when last reached; until it has been, by
     // its address.
     added->key = !setting.id.isEmpty()
                      ? EngineKey::fromText(setting.id)
@@ -311,7 +313,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
         // that rather than its address (an engine too old to say keeps it).
         static_cast<void>(link->catalogue->open());
         adoptEngineIdentity(*link);
-        // Reached, it keeps its own ReplayGain (ADR-0325): shown when it is
+        // Reached, it keeps its own ReplayGain: shown when it is
         // the one playing, never set by connecting.
         view_->engineAttached(*link);
         // The remote tabs were restored before there was a remote to ask for
@@ -323,7 +325,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
             }
         }
         refreshRatings();
-        // ADR-0269: its Up Next is its own -- what was added while this
+        // Its Up Next is its own -- what was added while this
         // window was away, or before it restarted, is taken, not overwritten.
         if (link->playback == transport_) {
             engine_requests_revision_.reset();
@@ -397,7 +399,7 @@ void Workspace::loadListHistory(LocalListModel& model, const EngineKey& engine) 
         model.historyUnavailable(entries);
         return;
     }
-    // ADR-0220: asked of the list's engine, off the window's thread.
+    // Asked of the list's engine, off the window's thread.
     QtConcurrent::run([catalogue = std::shared_ptr{catalogues->openDeferred()},
                        sources = std::move(sources)] { return catalogue->history_facts(sources); })
         .then(this, [loaded = QPointer{&model}, entries = std::move(entries)](
@@ -424,10 +426,10 @@ void Workspace::adoptLibraryChange(const EngineKey& engine, const std::vector<st
     if (engine == libraryKey()) {
         view_->libraryChanged();
     }
-    // A file read again may have brought a rating in its tags (ADR-0237),
+    // A file read again may have brought a rating in its tags,
     // which its engine does not tell as one.
     forgetRatings(engine, paths, everything);
-    // ADR-0268: its lists' rows at those paths -- or under them, a folder --
+    // Its lists' rows at those paths -- or under them, a folder --
     // looked at again: gone, or back; and what the files now hold, asked of
     // the engine, so a tag changed anywhere shows in every list, and the
     // tagger never takes a row's old file for the file there now.
@@ -493,7 +495,7 @@ void Workspace::checkMissing(const QString& document_id, std::vector<std::string
     if (!work || paths.empty()) {
         return;
     }
-    // ADR-0286: a tab is the window's own, and no engine moves its rows for
+    // A tab is the window's own, and no engine moves its rows for
     // it; a file gone since -- moved while the window was closed, or by
     // another -- is looked for in the engine's move journal, by the revision
     // the row was seen at, and the row follows it.
@@ -626,7 +628,7 @@ void Workspace::watchFileWork(EngineLink& link) {
             std::vector<EngineInterruption> interrupted;
             std::size_t recovered = 0U;
             if (does) {
-                // ADR-0237: the engine looks things up with the key kept in
+                // The engine looks things up with the key kept in
                 // Settings; handed over whenever it connects.
                 const auto key = QSettings{}
                                      .value(QLatin1String(SettingsKeys::acoustid_client_key))
@@ -635,7 +637,7 @@ void Workspace::watchFileWork(EngineLink& link) {
                 if (!key.isEmpty()) {
                     static_cast<void>(work->set_acoustid_key(key.toStdString()));
                 }
-                // ADR-0360: and the Discogs token, the same way.
+                // And the Discogs token, the same way.
                 const auto token = QSettings{}
                                        .value(QLatin1String(SettingsKeys::discogs_token_key))
                                        .toString()
@@ -741,7 +743,7 @@ void Workspace::watchFileWork(EngineLink& link) {
                          }
                          // What was opened before this computer's engine
                          // was reached.
-                         workspace->startNextDiscovery();
+                         workspace->opening_->openNext();
                      });
         }));
     };
@@ -873,8 +875,7 @@ void Workspace::flushEngineRelocations() {
                 if (auto* relocated = link(key); relocated != nullptr) {
                     relocated->relocating = false;
                 }
-                // An engine that predates lists has nothing to follow: done.
-                if (!answer && answer.error().code != core::ErrorCode::unsupported) {
+                if (!answer) {
                     return;
                 }
                 for (auto& move : pending_relocations_) {
@@ -889,7 +890,7 @@ void Workspace::flushEngineRelocations() {
     }
 }
 
-// ADR-0286: the working lists an engine set aside when tabs became this
+// The working lists an engine set aside when tabs became this
 // window's -- tabs of earlier, of this window or another -- offered once a
 // run: opened as tabs, or discarded. Neither, they are offered again.
 } // namespace trackknife::bench

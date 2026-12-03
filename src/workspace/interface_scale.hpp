@@ -5,7 +5,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0251: how large Trackknife draws itself, on top of what the desktop
+// How large Trackknife draws itself, on top of what the desktop
 // says its screens need -- a Retina or 5K Mac's 2x, a Linux desktop's 1.25
 // or 1.5 -- which Qt applies by itself. 1.0 is as the desktop says; a desktop
 // that says too little (X11 without a DPI setting) or a user who wants it

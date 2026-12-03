@@ -2,6 +2,8 @@
 
 #include "workspace/workspace.hpp"
 
+#include "workspace/file_opening.hpp"
+
 #include "bench/bench_main_window_helpers.hpp"
 #include "trackknife/engine/track_description.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
@@ -127,13 +129,13 @@ Workspace::prepareLists(std::vector<persistence::ListDocument> documents) {
     return prepared;
 }
 
-Workspace::ListTab* Workspace::addList(persistence::ListDocument document, const bool select) {
+ListTab* Workspace::addList(persistence::ListDocument document, const bool select) {
     auto rows = rowsOfDocument(document);
     document.items = {};
     return addList(PreparedList{.document = std::move(document), .rows = std::move(rows)}, select);
 }
 
-Workspace::ListTab* Workspace::addList(PreparedList prepared, const bool select) {
+ListTab* Workspace::addList(PreparedList prepared, const bool select) {
     auto* model = new LocalListModel(view_->modelParent());
     model->replaceRows(std::move(prepared.rows));
     auto tab = std::make_unique<ListTab>();
@@ -144,7 +146,7 @@ Workspace::ListTab* Workspace::addList(PreparedList prepared, const bool select)
     tab->model = model;
     auto* raw_tab = tab.get();
     list_tabs_.push_back(std::move(tab));
-    // ADR-0268: whenever it gains rows, which of their files are gone.
+    // Whenever it gains rows, which of their files are gone.
     const auto document_id = QString::fromStdString(raw_tab->document.id.to_string());
     connect(model, &QAbstractItemModel::rowsInserted, this,
             [this, document_id] { scheduleMissingCheck(document_id); });
@@ -157,7 +159,7 @@ Workspace::ListTab* Workspace::addList(PreparedList prepared, const bool select)
     return raw_tab;
 }
 
-// ADR-0233: another client's version of a list open here. A row that is the
+// Another client's version of a list open here. A row that is the
 // same entry of the same file keeps what this window already knows of it --
 // tags read, cover found -- and only what is new is read again.
 void Workspace::adoptEngineList(const persistence::ListDocument& document) {
@@ -204,7 +206,7 @@ void Workspace::describeEngineRows(ListTab& tab) {
     }
     // A row with a revision was read or described already; a CUE track's
     // title is its own.
-    // And the rows whose files changed since (ADR-0268).
+    // And the rows whose files changed since.
     std::vector<core::StableId> entries;
     std::unordered_set<std::string> again;
     for (const auto& entry : redescribe_.take(id)) {
@@ -240,7 +242,7 @@ void Workspace::describeEngineRowsFrom(const QString& document_id,
         done();
         return;
     }
-    // ADR-0286: by path -- a tab is no list of the engine's.
+    // By path -- a tab is no list of the engine's.
     auto asked = protocol::Json::array();
     std::vector<std::string> asked_entries;
     {
@@ -368,7 +370,7 @@ persistence::ListDocument Workspace::headerOf(const ListTab& tab) {
                                      .engine = tab.document.engine};
 }
 
-Workspace::ListTab::Saved Workspace::savedStateOf(const ListTab& tab) {
+ListTab::Saved Workspace::savedStateOf(const ListTab& tab) {
     return ListTab::Saved{.revision = tab.model->contentRevision(),
                           .name = tab.document.name,
                           .kind = tab.document.kind,
@@ -447,16 +449,6 @@ persistence::ListDocument Workspace::documentOf(const ListTab& tab) const {
     return document;
 }
 
-std::vector<persistence::ListDocument> Workspace::collectDocuments() {
-    std::vector<persistence::ListDocument> documents;
-    const auto shown = view_->listsInOrder();
-    documents.reserve(shown.size());
-    for (auto* tab : shown) {
-        documents.push_back(documentOf(*tab));
-    }
-    return documents;
-}
-
 std::vector<persistence::ListDocumentWrite> Workspace::collectWrites() {
     std::vector<persistence::ListDocumentWrite> writes;
     const auto shown = view_->listsInOrder();
@@ -514,7 +506,7 @@ void Workspace::persistNow(const bool wait) {
                 }
             }
         };
-    // ADR-0259: the window keeps its tabs -- which, in what order, how shown
+    // The window keeps its tabs -- which, in what order, how shown
     // -- and a cache of the rows of each that changed; the lists are their
     // engines'.
     TabStore::State state;
@@ -592,7 +584,7 @@ void Workspace::restoreLists(std::vector<PreparedList> documents) {
         auto pending = std::exchange(pending_open_paths_, std::vector<std::string>{});
         openLocalPaths(std::move(pending));
     }
-    // ADR-0233: once saved, the restored lists are on their engines too --
+    // Once saved, the restored lists are on their engines too --
     // which, the first time, is moving them there. And moves an engine missed
     // while this window was closed are handed to it.
     schedulePersist();
@@ -611,7 +603,7 @@ void Workspace::openLocalPaths(std::vector<std::string> raw_paths) {
     }
     // Files on this computer go into the list on screen -- one of another
     // engine's taking those it reaches, the rest going into a list of this
-    // computer's (finishDiscovery) -- else the first local one, else a new one.
+    // computer's (FileOpening::finish) -- else the first local one, else a new one.
     auto* tab = view_->currentList();
     if (tab == nullptr) {
         const auto local = std::ranges::find_if(list_tabs_, [](const auto& candidate) {
@@ -629,7 +621,33 @@ void Workspace::openLocalPaths(std::vector<std::string> raw_paths) {
                             true);
         view_->showList(*tab);
     }
-    startDiscovery(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
+    opening_->open(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
+}
+
+bool Workspace::openLocalPathsInList(const QString& name, std::vector<std::string> raw_paths) {
+    if (!lists_restored_) {
+        return false;
+    }
+    if (raw_paths.empty()) {
+        return true;
+    }
+    const auto wanted = name.trimmed().toStdString();
+    const auto found = std::ranges::find_if(list_tabs_, [&wanted](const auto& candidate) {
+        return EngineKey::of(candidate->document).isLocal() && candidate->document.name == wanted;
+    });
+    auto* tab = found != list_tabs_.end()
+                    ? found->get()
+                    : addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                        .kind = persistence::ListKind::scratch,
+                                                        .name = wanted,
+                                                        .pinned = false,
+                                                        .dirty = false,
+                                                        .items = {},
+                                                        .engine = {}},
+                              true);
+    view_->showList(*tab);
+    opening_->open(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
+    return true;
 }
 
 bool Workspace::transferRows(ListTab* source_tab, LocalListModel* source_model,
@@ -857,7 +875,7 @@ ui::TrackViewLayout Workspace::restoredTrackViewLayout(ListTab& tab) {
         return layout;
     }
     if (decoded->view.isEmpty()) {
-        // ADR-0282: a layout from before list views is its presentation's
+        // A layout from before list views is its presentation's
         // shipped view -- or, where its columns were arranged otherwise, a
         // copy arranged so, shared by every tab arranged the same.
         const auto presentation = ui::trackViewPresentationId(decoded->presentation).toStdString();
@@ -939,7 +957,7 @@ Workspace::HistoryTexts Workspace::historyTexts(const ListTab* tab) {
     return texts;
 }
 
-Workspace::ListTab* Workspace::createList(const QString& name) {
+ListTab* Workspace::createList(const QString& name) {
     if (name.trimmed().isEmpty()) {
         return nullptr;
     }
@@ -957,7 +975,7 @@ Workspace::ListTab* Workspace::createList(const QString& name) {
     return tab;
 }
 
-Workspace::ListTab* Workspace::duplicateList(const ListTab& tab) {
+ListTab* Workspace::duplicateList(const ListTab& tab) {
     auto duplicate = documentOf(tab);
     duplicate.id = core::StableId::random();
     duplicate.name = utf8Bytes(QStringLiteral("%1 copy").arg(displayText(tab.document.name)));
@@ -1000,25 +1018,17 @@ void Workspace::renameList(ListTab& tab, const QString& name) {
     markTabDirty(tab);
 }
 
-void Workspace::setTrackViewLayout(ListTab& tab, ui::TrackViewLayout layout) {
-    tab.view_layout = std::move(layout);
-    tab.view_layout_persistence_protected = false;
-    tab.preserved_view_layout.clear();
-    schedulePersist();
-}
-
-Workspace::ListTab* Workspace::transferRowsToNewList(ListTab* source_tab,
-                                                     LocalListModel* source_model,
-                                                     const EngineKey& from, const bool dynamic,
-                                                     std::vector<int> rows, const bool move,
-                                                     const QString& name) {
+ListTab* Workspace::transferRowsToNewList(ListTab* source_tab, LocalListModel* source_model,
+                                          const EngineKey& from, const bool dynamic,
+                                          std::vector<int> rows, const bool move,
+                                          const QString& name) {
     if (source_model == nullptr || (!dynamic && source_tab == nullptr) || (dynamic && move) ||
         rows.empty() || std::ranges::any_of(rows, [source_model](const int row) {
             return row < 0 || row >= source_model->rowCount();
         })) {
         return nullptr;
     }
-    // The new list is the same engine's as the rows (ADR-0227).
+    // The new list is the same engine's as the rows.
     auto* destination = addList(persistence::ListDocument{.id = core::StableId::random(),
                                                           .kind = persistence::ListKind::scratch,
                                                           .name = utf8Bytes(name),
@@ -1034,9 +1044,8 @@ Workspace::ListTab* Workspace::transferRowsToNewList(ListTab* source_tab,
     return tabForDocument(id);
 }
 
-Workspace::ListTab* Workspace::openDynamicResult(const QString& name,
-                                                 std::vector<LocalTrackRow> rows,
-                                                 const EngineKey& engine, const bool show) {
+ListTab* Workspace::openDynamicResult(const QString& name, std::vector<LocalTrackRow> rows,
+                                      const EngineKey& engine, const bool show) {
     auto* destination = addList(persistence::ListDocument{.id = core::StableId::random(),
                                                           .kind = persistence::ListKind::scratch,
                                                           .name = utf8Bytes(name),
@@ -1124,7 +1133,7 @@ void Workspace::backupWorkspace(const QString& path) {
     const auto encoded = QFile::encodeName(path);
     const auto destination = std::filesystem::path{
         std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())}};
-    // ADR-0286: the tabs' rows too -- for a tab that is no saved playlist,
+    // The tabs' rows too -- for a tab that is no saved playlist,
     // their only copy.
     if (tab_store_ != nullptr && !tab_store_->copyTo(path + QStringLiteral(".tabs"))) {
         QFile::remove(temporary_settings);

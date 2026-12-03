@@ -22,7 +22,7 @@ namespace trackknife::bench {
 
 inline QIcon playbackSpeakerIcon(const QPalette& palette) {
     // Drawn on a 32-unit grid at 32 and 64 px, so it is sharp on a HiDPI
-    // screen too (ADR-0251).
+    // screen too.
     QIcon icon;
     for (const int size : {32, 64}) {
         QPixmap pixmap(size, size);

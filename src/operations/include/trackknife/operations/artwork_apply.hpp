@@ -29,7 +29,7 @@ using ArtworkImageFitter = std::function<core::Result<metadata::ArtworkImageFile
 // to be: shrinking it is the point.
 inline constexpr std::uint64_t maximum_fittable_artwork_bytes = 64U * 1024U * 1024U;
 
-// Where the planner reads: this process, or (ADR-0237) the engine that holds
+// Where the planner reads: this process, or the engine that holds
 // the files. `destination` says what sits where a folder image would go:
 // nothing (nullopt), a regular file with one link (its image), or -- an
 // error -- anything else.

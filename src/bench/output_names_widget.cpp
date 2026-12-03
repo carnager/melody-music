@@ -39,7 +39,7 @@ OutputNamesWidget::OutputNamesWidget(OutputNamesSession& session, QWidget* paren
     view_->setColumnWidth(icon, 150);
     // Only the name is edited, whichever column is clicked.
     view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    // ADR-0361: dragged into the order Melody lists them in.
+    // Dragged into the order Melody lists them in.
     view_->setSelectionMode(QAbstractItemView::SingleSelection);
     view_->setDragDropMode(QAbstractItemView::InternalMove);
     view_->setDefaultDropAction(Qt::MoveAction);
@@ -147,7 +147,7 @@ void OutputNamesWidget::sync() {
         item->setText(found_as, found);
         item->setToolTip(name, output.renamed ? tr("Its own name: %1").arg(output.reported)
                                               : tr("Double-click to give it a name of your own"));
-        // ADR-0361: an icon of its own, or Melody's for what it is.
+        // An icon of its own, or Melody's for what it is.
         auto* icons = new QComboBox(view_);
         icons->setObjectName(QStringLiteral("bench-output-names-icon"));
         icons->setAccessibleName(tr("Icon of %1").arg(output.name));

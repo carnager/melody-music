@@ -11,7 +11,7 @@ class QTableView;
 
 namespace trackknife::bench {
 
-// ADR-0282: draws a list's table by a list view -- its columns, their order
+// Draws a list's table by a list view -- its columns, their order
 // and what is shown, its grouping, artwork and rows -- at the widths
 // `layout` has for them, and says the layout so applied. The table's model,
 // a LocalListModel, is given the compiled view. The window draws its tabs by

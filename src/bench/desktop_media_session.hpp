@@ -7,7 +7,7 @@
 
 namespace trackknife::bench {
 
-// Compact playback snapshot published to the desktop session (ADR-0135).
+// Compact playback snapshot published to the desktop session.
 // Position changes continuously and is deliberately excluded from equality:
 // it never triggers PropertiesChanged, only on-demand reads and Seeked.
 struct MprisPlaybackState {
@@ -45,8 +45,8 @@ struct MprisPlaybackState {
 };
 
 // The desktop's view of playback and its way to steer it: MPRIS on the
-// session bus on Linux (ADR-0135), Now Playing and the remote commands on
-// macOS (ADR-0275). Each publishes the same snapshot and turns the desktop's
+// session bus on Linux, Now Playing and the remote commands on
+// macOS. Each publishes the same snapshot and turns the desktop's
 // commands into the same signals, which the window binds to the transport
 // actions the visible controls use.
 class DesktopMediaSession : public QObject {

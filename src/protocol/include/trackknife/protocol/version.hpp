@@ -8,12 +8,12 @@
 
 namespace trackknife::protocol {
 
-// ADR-0260: what this build speaks. `protocol_version` changes only when a
+// What this build speaks. `protocol_version` changes only when a
 // release breaks clients; `protocol_level` goes up with every release that
 // adds to the protocol -- the additions of each are listed in
 // docs/protocol-levels.md -- and never down within a protocol.
 inline constexpr int protocol_version = 1;
-inline constexpr int protocol_level = 37;
+inline constexpr int protocol_level = 39;
 
 // What an engine says it speaks, from its engine.info answer. One too old to
 // say is protocol 1, level 0.

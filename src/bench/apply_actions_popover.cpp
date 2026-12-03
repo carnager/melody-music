@@ -83,6 +83,20 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     };
     int row = 0;
 
+    // Converted first, beside the originals; the rest is done to
+    // what was made. The presets are those of the Convert window.
+    convert_ = new QCheckBox(QStringLiteral("Convert"), this);
+    convert_->setObjectName(QStringLiteral("bench-actions-convert"));
+    connect(convert_, &QCheckBox::clicked, &session, &TaggerSession::chooseConvert);
+    encoder_preset_ = new QComboBox(this);
+    encoder_preset_->setObjectName(QStringLiteral("bench-actions-encoder-preset"));
+    encoder_preset_->setAccessibleName(QStringLiteral("Encoder preset"));
+    encoder_preset_->setToolTip(
+        QStringLiteral("Encoder presets are made in the Convert window, with New…"));
+    connect(encoder_preset_, &QComboBox::activated, &session, &TaggerSession::selectEncoderPreset);
+    grid->addWidget(convert_, row, 0);
+    grid->addWidget(encoder_preset_, row++, 1);
+
     save_tags_ = new QCheckBox(QStringLiteral("Save tags"), this);
     save_tags_->setObjectName(QStringLiteral("bench-actions-save-tags"));
     connect(save_tags_, &QCheckBox::clicked, this, [this](const bool checked) {
@@ -134,7 +148,7 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     manage->addStretch(1);
     grid->addLayout(manage, row++, 1);
 
-    // Measured when applying, and written with the rest (ADR-0262).
+    // Measured when applying, and written with the rest.
     replaygain_ = new QCheckBox(QStringLiteral("ReplayGain"), this);
     replaygain_->setObjectName(QStringLiteral("bench-actions-replaygain"));
     connect(replaygain_, &QCheckBox::clicked, &session, &TaggerSession::chooseReplayGain);
@@ -212,6 +226,13 @@ void ApplyActionsPopover::fillLists() {
         return;
     }
     {
+        const QSignalBlocker preset_blocker{encoder_preset_};
+        encoder_preset_->clear();
+        for (const auto& choice : session_->encoderPresets()) {
+            encoder_preset_->addItem(choice.name, choice.id);
+        }
+    }
+    {
         const QSignalBlocker layout_blocker{layout_};
         const QSignalBlocker destination_blocker{destination_};
         layout_->clear();
@@ -236,10 +257,16 @@ void ApplyActionsPopover::sync() {
         return;
     }
     const auto& session = *session_;
-    const QSignalBlocker blockers[]{QSignalBlocker{save_tags_},   QSignalBlocker{rename_},
+    const QSignalBlocker blockers[]{QSignalBlocker{convert_},     QSignalBlocker{encoder_preset_},
+                                    QSignalBlocker{save_tags_},   QSignalBlocker{rename_},
                                     QSignalBlocker{move_},        QSignalBlocker{layout_},
                                     QSignalBlocker{destination_}, QSignalBlocker{replaygain_},
                                     QSignalBlocker{grouping_},    QSignalBlocker{skip_gain_}};
+    convert_->setChecked(session.convertOnApply() && session.convertAvailable());
+    convert_->setEnabled(session.convertAvailable());
+    convert_->setToolTip(session.convertTooltip());
+    encoder_preset_->setEnabled(session.convertAvailable());
+    encoder_preset_->setCurrentIndex(session.encoderPresetIndex());
     save_tags_->setChecked(session.saveTags());
     rename_->setChecked(session.renameFiles());
     rename_->setEnabled(session.renameAvailable());

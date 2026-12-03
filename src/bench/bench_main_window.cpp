@@ -3,6 +3,8 @@
 #include "bench/bench_main_window.hpp"
 #include "bench/bench_main_window_helpers.hpp"
 #include "uicommon/local_files_mime_data.hpp"
+#include "workspace/file_opening.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/local_list_edit_bar.hpp"
 #include "bench/playlist_transfer_bar.hpp"
@@ -51,14 +53,19 @@ void BenchMainWindow::stopBackgroundWork() {
     if (localLibrary() != nullptr) {
         localLibrary()->stop();
     }
-    work_cancellation_.request_cancellation();
-    covers_.stop();
-    if (discovery_watcher_.isRunning()) {
-        discovery_watcher_.waitForFinished();
-    }
-    discovery_running_ = false;
+    workspace_->work_cancellation_.request_cancellation();
+    workspace_->covers_.stop();
+    workspace_->opening_->finishNow();
     if (transport_timer_ != nullptr) {
         transport_timer_->stop();
+    }
+    // The plugin panels' runs stopped while their panels are still there:
+    // one ending as the window goes would answer into a panel -- a window
+    // of its own -- already deleted.
+    for (auto& slot : plugin_panels_) {
+        auto* run = slot->run.data();
+        slot->run = nullptr;
+        delete run;
     }
 }
 
@@ -80,6 +87,7 @@ void BenchMainWindow::changeEvent(QEvent* event) {
             paintModeIcons();
             refreshLocalPlaybackControls();
         }
+        paintPanelIcons();
     }
 }
 
@@ -94,7 +102,7 @@ void BenchMainWindow::closeEvent(QCloseEvent* event) {
         }
     }
     stopBackgroundWork();
-    persistNow(true);
+    workspace_->persistNow(true);
     event->accept();
 }
 
@@ -177,13 +185,15 @@ bool BenchMainWindow::handleTrackDropOnTab(QAbstractItemView* source, QDropEvent
         return handleTabFileDrop(drop, tab_index);
     }
     auto* source_table = qobject_cast<QTableView*>(source);
-    auto* source_tab = source_table == nullptr
-                           ? nullptr
-                           : tabForDocument(source->property("bench-document-id").toString());
+    auto* source_tab =
+        source_table == nullptr
+            ? nullptr
+            : workspace_->tabForDocument(source->property("bench-document-id").toString());
     auto* target = tab_index < 0 ? nullptr : qobject_cast<QTableView*>(tabs_->widget(tab_index));
-    auto* target_tab = target == nullptr
-                           ? nullptr
-                           : tabForDocument(target->property("bench-document-id").toString());
+    auto* target_tab =
+        target == nullptr
+            ? nullptr
+            : workspace_->tabForDocument(target->property("bench-document-id").toString());
     const bool dynamic = source && source->property("definition-owned").toBool() &&
                          qobject_cast<LocalListModel*>(source->model());
     if ((!dynamic && (source_tab == nullptr || source_tab->view != source)) ||
@@ -247,8 +257,9 @@ bool BenchMainWindow::handleTabFileDrop(QDropEvent* drop, const int tab_index) {
     // computer's.
     const auto files_engine = library != nullptr ? library->engine() : EngineKey::local();
     auto* view = tab_index < 0 ? nullptr : qobject_cast<QTableView*>(tabs_->widget(tab_index));
-    auto* target =
-        view == nullptr ? nullptr : tabForDocument(view->property("bench-document-id").toString());
+    auto* target = view == nullptr
+                       ? nullptr
+                       : workspace_->tabForDocument(view->property("bench-document-id").toString());
     if (target == nullptr) {
         // Empty space in the bar: a new tab for them, of their engine, named
         // after the folder when they are one.
@@ -258,15 +269,16 @@ bool BenchMainWindow::handleTabFileDrop(QDropEvent* drop, const int tab_index) {
         } else if (library != nullptr) {
             name = QStringLiteral("Library selection");
         }
-        target = addListTab(persistence::ListDocument{.id = core::StableId::random(),
-                                                      .kind = persistence::ListKind::scratch,
-                                                      .name = utf8Bytes(name),
-                                                      .pinned = false,
-                                                      .dirty = false,
-                                                      .items = {},
-                                                      .engine = files_engine.stored()},
-                            true);
-        schedulePersist();
+        target =
+            workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                          .kind = persistence::ListKind::scratch,
+                                                          .name = utf8Bytes(name),
+                                                          .pinned = false,
+                                                          .dirty = false,
+                                                          .items = {},
+                                                          .engine = files_engine.stored()},
+                                true);
+        workspace_->schedulePersist();
     }
     tabs_->setCurrentWidget(target->view);
     const auto id = QString::fromStdString(target->document.id.to_string());
@@ -288,22 +300,23 @@ bool BenchMainWindow::handleTabFileDrop(QDropEvent* drop, const int tab_index) {
 
 void BenchMainWindow::addDroppedPaths(const QString& id, const EngineKey& files_engine,
                                       std::vector<std::string> paths) {
-    workspace_.addDroppedPaths(id, files_engine, std::move(paths));
+    workspace_->addDroppedPaths(id, files_engine, std::move(paths));
 }
 
-// ADR-0233: a drop on a list in the lists pane. One open here takes it as
+// A drop on a list in the lists pane. One open here takes it as
 // its tab would; one that is not is opened first, and then given it.
 bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
                                       const QString& id) {
     auto* source = qobject_cast<QAbstractItemView*>(drop->source());
-    if (auto* tab = tabForDocument(id); tab != nullptr) {
+    if (auto* tab = workspace_->tabForDocument(id); tab != nullptr) {
         return handleTrackDropOnTab(source, drop, tabs_->indexOf(tab->view));
     }
     const auto* library = dynamic_cast<const ui::LocalFilesMimeData*>(drop->mimeData());
     auto* source_table = qobject_cast<QTableView*>(source);
-    auto* source_tab = source_table == nullptr
-                           ? nullptr
-                           : tabForDocument(source->property("bench-document-id").toString());
+    auto* source_tab =
+        source_table == nullptr
+            ? nullptr
+            : workspace_->tabForDocument(source->property("bench-document-id").toString());
     const bool rows = source_tab != nullptr && source_tab->view == source_table &&
                       source_table->selectionModel() != nullptr &&
                       !source_table->selectionModel()->selectedRows().isEmpty();
@@ -336,7 +349,7 @@ bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
             indices.push_back(index.row());
         }
         const QPointer<QTableView> guarded{source_table};
-        openEngineList(engine, id, [window, guarded, indices, id] {
+        workspace_->openEngineList(engine, id, [window, guarded, indices, id] {
             if (window && guarded) {
                 static_cast<void>(window->transferRows(guarded, indices, id, false, -1));
             }
@@ -348,11 +361,12 @@ bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
         if (!window) {
             return;
         }
-        window->openEngineList(engine, id, [window, id, files_engine, paths = std::move(paths)] {
-            if (window) {
-                window->addDroppedPaths(id, files_engine, paths);
-            }
-        });
+        window->workspace_->openEngineList(engine, id,
+                                           [window, id, files_engine, paths = std::move(paths)] {
+                                               if (window) {
+                                                   window->addDroppedPaths(id, files_engine, paths);
+                                               }
+                                           });
     };
     if (library != nullptr) {
         library->resolve(place);
@@ -383,7 +397,23 @@ void BenchMainWindow::dropEvent(QDropEvent* event) {
         return;
     }
     event->acceptProposedAction();
-    openLocalPaths(std::move(raw_paths));
+    workspace_->openLocalPaths(std::move(raw_paths));
+}
+
+EngineLink& BenchMainWindow::localEngine() const { return *workspace_->engines_.front(); }
+
+EngineLink* BenchMainWindow::remoteEngine() const {
+    for (const auto& engine : workspace_->engines_) {
+        if (!engine->key.isLocal()) {
+            return engine.get();
+        }
+    }
+    return nullptr;
+}
+
+ui::TrackViewLayout
+BenchMainWindow::defaultTrackViewLayout(const ui::TrackViewPresentation presentation) {
+    return Workspace::defaultTrackViewLayout(presentation);
 }
 
 } // namespace trackknife::bench

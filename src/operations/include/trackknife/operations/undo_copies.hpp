@@ -9,7 +9,7 @@
 
 namespace trackknife::operations {
 
-// ADR-0266: where this engine keeps what its writes replace -- a tag
+// Where this engine keeps what its writes replace -- a tag
 // write's backup, a move's retained source -- for undo: a folder of the
 // person's choosing (by default the engine's own), or, empty, beside each
 // file. One engine, one place; set at start and when the person changes it.
@@ -31,7 +31,7 @@ void set_undo_copy_folder(std::filesystem::path folder);
 class MetadataOperationJournal;
 class FilePublicationJournal;
 
-// ADR-0266: every retained undo copy the journals know -- a tag write's
+// Every retained undo copy the journals know -- a tag write's
 // backup, a move's retained source -- moved to where undo copies are kept
 // now: renamed on one filesystem, else copied, verified, recorded, and only
 // then removed. A copy a crash left in both places is found by its name and

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// melody-together is the server friends listen together through (ADR-0302):
+// melody-together is the server friends listen together through:
 // run by one of them, behind the web proxy that gives it TLS. One static
 // binary, nothing else to install.
 package main

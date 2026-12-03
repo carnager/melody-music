@@ -310,7 +310,7 @@ core::Result<std::optional<Lyrics>> read_lyrics(const std::string& raw_path,
     if (cancellation.is_cancellation_requested()) {
         return std::unexpected(cancelled());
     }
-    // Read-only, as the metadata reader opens files (ADR-0232); with the
+    // Read-only, as the metadata reader opens files; with the
     // audio's length, to tell which version of timed lyrics fits.
     TagLib::FileStream stream{raw_path.c_str(), true};
     TagLib::FileRef reference{&stream, true, TagLib::AudioProperties::Fast};

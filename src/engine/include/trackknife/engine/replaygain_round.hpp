@@ -19,7 +19,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0357: one ReplayGain round -- the tracks read, grouped into albums,
+// One ReplayGain round -- the tracks read, grouped into albums,
 // measured, and the gains written into their tags, CUE sheet or sidecar --
 // done whole by the engine holding the files, for every client that asks
 // (the window's ReplayGain dialog, melody-cli) as the replaygain.apply job.

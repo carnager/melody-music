@@ -130,7 +130,7 @@ bool AgentAudition::attach(std::unique_ptr<protocol::Client> client, const bool 
         files_ = files;
         reached_ = std::move(reached);
         wishes_ = std::move(wishes);
-        // ADR-0274: the same process, back with what it was given still
+        // The same process, back with what it was given still
         // loaded: its handovers counted on from where they were, and what it
         // says it plays now taken -- a handover it made while away moves on
         // to what was armed, as any report's does.

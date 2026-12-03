@@ -26,7 +26,7 @@ class QuickPickPopup final : public QFrame {
   public:
     // `catalogue` is the library searched -- this computer's or the remote's,
     // named by `scope`. `alone`: a window of its own, as melody-pick shows
-    // it (ADR-0346) -- no tabs to open, and gone when it loses the focus.
+    // it -- no tabs to open, and gone when it loses the focus.
     QuickPickPopup(QuickPickKind kind, std::shared_ptr<engine::Catalogue> catalogue,
                    const QString& scope, QWidget* parent = nullptr, bool alone = false);
     ~QuickPickPopup() override;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0361: Settings' outputs, against a real engine with two outputs --
+// Settings' outputs, against a real engine with two outputs --
 // moved up and down, dragged into order, given an icon -- and the engine
 // keeping each as the widget says it.
 

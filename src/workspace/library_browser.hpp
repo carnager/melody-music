@@ -7,7 +7,7 @@
 #include "bench/local_list_model.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/engine/catalogue.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "trackknife/query/tkq.hpp"
 #include "workspace/library_tree_model.hpp"
 
@@ -56,7 +56,7 @@ inline constexpr const char* library_entries_property = "trackknife-library-entr
 
 enum class LocalLibraryAction { append, next, replace, new_list, request_next, request_end };
 
-// One engine's library as the Sources panel browses it (ADR-0220, ADR-0234):
+// One engine's library as the Sources panel browses it:
 // artists, their albums and tracks loaded a level at a time; a word search or
 // a tkq query; albums newest first; the library's folders and a scan of them;
 // covers for the albums in view. Everything is asked of the engine's
@@ -88,7 +88,7 @@ class LibraryBrowser final : public QObject {
     [[nodiscard]] bool sourceShown() const { return source_shown_; }
     [[nodiscard]] QString sourceTooltip() const { return source_tooltip_; }
     [[nodiscard]] bool scanning() const { return scanning_; }
-    // ADR-0352: the files the last scan could not read, and why -- the first
+    // The files the last scan could not read, and why -- the first
     // `LibraryScanResult::unreadable_named` of `unreadableCount()`. Empty
     // until a scan ends with some, and again once the next one starts.
     [[nodiscard]] const std::vector<persistence::LibraryScanFailure>& unreadable() const {
@@ -96,7 +96,7 @@ class LibraryBrowser final : public QObject {
     }
     [[nodiscard]] std::size_t unreadableCount() const { return unreadable_count_; }
     [[nodiscard]] bool queryMode() const { return query_mode_; }
-    // ADR-0254: the library view shown, by its definition's id.
+    // The library view shown, by its definition's id.
     [[nodiscard]] QString viewId() const { return view_id_; }
     [[nodiscard]] QString search() const { return search_; }
     // The library folders, as raw paths.
@@ -121,7 +121,7 @@ class LibraryBrowser final : public QObject {
     // preview, which the next start does not show.
     void previewLevels(std::vector<persistence::LibraryViewLevel> levels);
     void previewView(const QString& id);
-    // ADR-0140: the whole result of the search, kept as a list
+    // The whole result of the search, kept as a list
     // (searchCommitted). Enter does it.
     void commitSearch();
     // Everything looked up again, a moment from now; a scan is the Refresh
@@ -158,7 +158,7 @@ class LibraryBrowser final : public QObject {
     // A file's album, or its artist, found in the tree and shown.
     void locatePath(std::string raw_path, bool album);
     // Entries -- artists, albums, tracks -- as the paths of their tracks,
-    // or as rows built from the engine's index (ADR-0227).
+    // or as rows built from the engine's index.
     void resolveEntries(std::vector<persistence::LibraryEntry> entries,
                         std::function<void(std::vector<std::string>)> completion);
     void resolveEntryRows(std::vector<persistence::LibraryEntry> entries,
@@ -170,7 +170,7 @@ class LibraryBrowser final : public QObject {
     // The entries of `indexes`, asked for as `action` (actionRequested).
     void request(const QModelIndexList& indexes, int action);
 
-    // ADR-0179: ratings by content identity, on the library's queue.
+    // Ratings by content identity, on the library's queue.
     void requestRatings(std::vector<std::string> hashes,
                         std::function<void(std::vector<unsigned>)> ready);
     void storeRating(std::string hash, bool album, unsigned rating);
@@ -234,12 +234,12 @@ class LibraryBrowser final : public QObject {
                                     const persistence::LibraryPage& way) const;
 
     struct Task {
-        // ADR-0220: queued work is handed the core's front door, not the
+        // Queued work is handed the core's front door, not the
         // database.
         std::function<Outcome(engine::Catalogue&)> work;
         std::function<void(Outcome)> done;
         bool view_query{false};
-        // ADR-0315: part of a refresh after a change -- one waiting is
+        // Part of a refresh after a change -- one waiting is
         // dropped by the next refresh, which asks the same again.
         bool refreshing{false};
     };
@@ -328,7 +328,7 @@ class LibraryBrowser final : public QObject {
     std::size_t generation_{0};
     QSet<QByteArray> expanded_entries_;
     QByteArray current_entry_;
-    // ADR-0273: what is being located, as the rows loading meet it -- in
+    // What is being located, as the rows loading meet it -- in
     // whichever layout shows; empty when nothing is.
     Locating locating_;
     bool querying_{false};

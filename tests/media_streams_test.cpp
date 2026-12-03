@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
                     .first == "HTTP/1.1 400 Bad Request",
             "a part of the original is not something to send");
 
-    // ADR-0237 stage 6: a client that cannot reach the engine's files fetches
+    // A client that cannot reach the engine's files fetches
     // the original through the same ticket, over its control connection.
     {
         const auto socket = directory / "control.sock";

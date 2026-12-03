@@ -94,7 +94,7 @@ void ArtworkFittingTest::transparencyIsFlattenedIntoAJpeg() {
     const auto source = saved(directory, logo, QStringLiteral("logo.png"), "PNG");
     const auto fitted = fitArtworkImage(source, 500U, directory.path());
     QVERIFY(fitted.has_value());
-    // ADR-0317: a cover is a JPEG -- transparency over white.
+    // A cover is a JPEG -- transparency over white.
     QCOMPARE(fitted->mime_type, std::string{"image/jpeg"});
     const auto result = decoded(*fitted);
     QCOMPARE(result.size(), QSize(500, 500));
@@ -133,7 +133,7 @@ void ArtworkFittingTest::aCoverOverTheInputLimitCanStillBeShrunk() {
     QCOMPARE(decoded(*fitted).size(), QSize(1500, 1000));
 }
 
-// ADR-0317: whatever comes in -- a BMP, a WebP where Qt reads it -- is the
+// Whatever comes in -- a BMP, a WebP where Qt reads it -- is the
 // JPEG Melody writes, no larger than the edge; one that fits keeps its size.
 void ArtworkFittingTest::anyImageBecomesTheJpegMelodyWrites() {
     QImage picture{1600, 1200, QImage::Format_RGB32};

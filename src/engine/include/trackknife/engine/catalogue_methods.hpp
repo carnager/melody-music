@@ -17,7 +17,7 @@ namespace trackknife::engine {
 // change of folders, everything. Keys and paths encoded as raw paths.
 [[nodiscard]] protocol::Event catalogue_change_event(const LocalCatalogue::Change& change);
 
-// ADR-0222: binds the catalogue's read and rating operations onto a
+// Binds the catalogue's read and rating operations onto a
 // dispatcher. Long operations are deliberately absent -- `catalogue.scan` is a
 // job, and a job is not a slow handler.
 //
@@ -29,8 +29,8 @@ namespace trackknife::engine {
 //
 // The catalogue must outlive the dispatcher.
 using HeldPath = std::function<bool(const std::string& raw_path)>;
-// Told of each rating stored, after it is: what else follows one (ADR-0237
-// stage 2, ratings in tags).
+// Told of each rating stored, after it is: what else follows one
+// (ratings in tags).
 using RatingObserver = std::function<void(const std::string& hash, bool album, unsigned rating)>;
 void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& catalogue,
                                 EventSink events = {}, HeldPath holds = {},

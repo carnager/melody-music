@@ -274,7 +274,7 @@ void BenchMainWindowTest::ReplayGain::replayGainScanStagesMeasuredGainsAsDrafts(
     // fields pane keeps projecting the selection instead of going blank.
     QCOMPARE(files->selectionModel()->selectedRows().size(), 2);
 
-    // ADR-0147: the measurement exports as CSV through the status link.
+    // The measurement exports as CSV through the status link.
     QTemporaryDir export_directory;
     QVERIFY(export_directory.isValid());
     const auto export_path = export_directory.filePath(QStringLiteral("results.csv"));
@@ -289,11 +289,11 @@ void BenchMainWindowTest::ReplayGain::replayGainScanStagesMeasuredGainsAsDrafts(
         "track,file,integrated_lufs,track_gain_db,track_peak,album_key,album_gain_db,"
         "album_peak,status,peak_kind")));
     QVERIFY(csv.contains(loud_gain.front()));
-    // ADR-0148: the default policy exports sample peaks.
+    // The default policy exports sample peaks.
     QVERIFY(csv.contains(QStringLiteral("analyzed,sample")));
     QCOMPARE(csv.count(QLatin1Char('\n')), 3);
 
-    // ADR-0147: the provenance view marks the unsaved scan values as
+    // The provenance view marks the unsaved scan values as
     // drafts, one row per track.
     auto* provenance_button =
         properties->findChild<QPushButton*>(QStringLiteral("bench-replaygain-provenance"));
@@ -313,7 +313,7 @@ void BenchMainWindowTest::ReplayGain::replayGainScanStagesMeasuredGainsAsDrafts(
     delete properties;
 }
 
-// ADR-0148: opting in routes the oversampled true peak into the
+// Opting in routes the oversampled true peak into the
 // REPLAYGAIN_*_PEAK drafts and the export names the peak kind.
 void BenchMainWindowTest::ReplayGain::replayGainScanUsesTruePeakWhenOptedIn() {
     QTemporaryDir media;
@@ -345,7 +345,7 @@ void BenchMainWindowTest::ReplayGain::replayGainScanUsesTruePeakWhenOptedIn() {
     auto* scan = properties->findChild<QPushButton*>(QStringLiteral("bench-replaygain-scan"));
     QVERIFY(grid_model != nullptr);
     QVERIFY(scan != nullptr);
-    // ADR-0185: the true-peak preference lives in Settings; the scan reads
+    // The true-peak preference lives in Settings; the scan reads
     // it from QSettings.
     QSettings{}.setValue(QLatin1String(SettingsDialog::replaygain_true_peak_key), true);
     files->selectAll();
@@ -381,7 +381,7 @@ void BenchMainWindowTest::ReplayGain::replayGainScanUsesTruePeakWhenOptedIn() {
     delete properties;
 }
 
-// ADR-0149: measured Opus sources stage RFC 7845 R128 Q7.8 comments for
+// Measured Opus sources stage RFC 7845 R128 Q7.8 comments for
 // tag writes; the sidecar-only policy outranks that and keeps the
 // conventional -18 LUFS fields because the audio file is never touched.
 void BenchMainWindowTest::ReplayGain::replayGainScanStagesR128ForOpusTags() {
@@ -456,7 +456,7 @@ void BenchMainWindowTest::ReplayGain::replayGainScanStagesR128ForOpusTags() {
 void BenchMainWindowTest::ReplayGain::contextReplayGainScansAndApplies_data() {
     QTest::addColumn<bool>("cached");
     QTest::addColumn<bool>("embedded");
-    // ADR-0237: done by the engine holding the files.
+    // Done by the engine holding the files.
     QTest::newRow("imported") << false << false;
     QTest::newRow("cached-sidecar") << true << false;
     QTest::newRow("cached-embedded") << true << true;
@@ -497,7 +497,7 @@ void BenchMainWindowTest::ReplayGain::contextReplayGainScansAndApplies() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(
+    window.workspace_->openLocalPaths(
         {QFile::encodeName(first).toStdString(), QFile::encodeName(second).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
@@ -578,7 +578,7 @@ void BenchMainWindowTest::ReplayGain::contextReplayGainScansAndApplies() {
     dialog->close();
 }
 
-// ADR-0357: the dialog asks the engine for the whole round -- here a CUE
+// The dialog asks the engine for the whole round -- here a CUE
 // sheet's tracks, previewed as one album, then measured over their ranges
 // and their gains written into the sheet.
 void BenchMainWindowTest::ReplayGain::contextReplayGainWritesCueSheets() {
@@ -595,7 +595,7 @@ void BenchMainWindowTest::ReplayGain::contextReplayGainWritesCueSheets() {
     }
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(input).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(input).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -653,7 +653,7 @@ void BenchMainWindowTest::ReplayGain::replayGainScanPreservesLogicalSources() {
     }
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(input).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(input).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);

@@ -18,8 +18,8 @@ namespace trackknife::audio {
 
 enum class ReplayGainMode { off, track, album };
 
-// User level adjustments applied only while ReplayGain is active
-// (ADR-0138): with_gain_db stacks on the selected gain before the peak
+// User level adjustments applied only while ReplayGain is active:
+// with_gain_db stacks on the selected gain before the peak
 // limit; without_gain_db applies alone to sources carrying no usable gain.
 struct ReplayGainPreamps {
     float with_gain_db{0.0F};
@@ -96,7 +96,7 @@ class LocalPlayback final {
     open(std::string raw_path, PlaybackBufferDurationConfig buffer_config,
          core::CancellationToken cancellation = {});
     // The optional ReplayGain override replaces the decoder's own tag
-    // values for this source (ADR-0139: CUE REM values outrank the
+    // values for this source (CUE REM values outrank the
     // physical file's whole-file tags for a logical track).
     [[nodiscard]] static core::Result<LocalPlayback>
     open_selected(std::string raw_path, formats::AudioSourceSelection selection,

@@ -51,12 +51,12 @@ class FileScopeView;
 class MetadataFieldReviewBar;
 
 // The "Edit tags" window of the widgets workspace: a view over a
-// TaggerSession, which decides everything it shows and does (ADR-0220).
+// TaggerSession, which decides everything it shows and does.
 class MetadataPropertiesDialog final : public QDialog {
     Q_OBJECT
 
   signals:
-    // ADR-0185/0186: the Actions menu and Edit buttons ask the bench
+    // The Actions menu and Edit buttons ask the bench
     // window to open Settings on a specific page.
     void openSettingsRequested(SettingsDialog::Page page);
     // The move destinations of the engine these tracks are on -- not the
@@ -86,14 +86,14 @@ class MetadataPropertiesDialog final : public QDialog {
 
     void setArtworkMutationServices(ArtworkWritePlanApplierFactory applier_factory,
                                     ArtworkApplyObserver observer);
-    // ADR-0183 addendum: sidebar hosting of the file list by the bench
+    // Sidebar hosting of the file list by the bench
     // window; the dialog reclaims the widget on close.
     [[nodiscard]] QTableView* fileListView();
     void refreshFileListScope();
-    // ADR-0185: refreshes the layout/destination selectors after Settings
+    // Refreshes the layout/destination selectors after Settings
     // edits profiles.
     void reloadOutputProfiles();
-    // ADR-0311: Identify opened as soon as the files are read -- the tag
+    // Identify opened as soon as the files are read -- the tag
     // editor opened for it, by Identify… in the main window.
     void identifyOnceRead();
 
@@ -106,7 +106,7 @@ class MetadataPropertiesDialog final : public QDialog {
     void rebuildOutputProfiles();
     void rebuildFieldLayouts();
     void noteFieldSelection();
-    // ADR-0238: the Actions popover -- what Apply does, and with which
+    // The Actions popover -- what Apply does, and with which
     // layout, destination, grouping and scripts -- all in view at once.
     void showActionsPopover();
     // A destination list's entry taken: a destination, or Choose folder….

@@ -3,6 +3,7 @@
 // The window test: the desktop: notifications, MPRIS, keeping the computer awake.
 
 #include "window_test.hpp"
+#include "workspace/desktop_presence.hpp"
 
 #include "uicommon/library_tree_view.hpp"
 #include "workspace/artwork_session.hpp"
@@ -34,7 +35,7 @@ class BenchMainWindowTest::Desktop final : public window_test::Fixture {
 void BenchMainWindowTest::Desktop::theDesktopNamesWhatPlaysAfterARestart() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     LocalTrackRow row;
@@ -45,19 +46,19 @@ void BenchMainWindowTest::Desktop::theDesktopNamesWhatPlaysAfterARestart() {
     tab->model->appendRows({row});
     const auto entry = QString::fromStdString(tab->model->rows().front().entry_id.to_string());
     // Restarted: playing, but from no list this window knows of.
-    window.workspace_.playback_.anchors = {};
+    window.workspace_->playback_.anchors = {};
     EnginePlayback::State engine;
     engine.status = QStringLiteral("playing");
     engine.entry = entry;
     engine.path = QStringLiteral("/music/Someone/Album/01 file name.flac");
-    const auto state = window.workspace_.desktopStateOf(engine);
+    const auto state = window.workspace_->desktop_->desktopStateOf(engine);
     QCOMPARE(state.title, QStringLiteral("The Title"));
     QCOMPARE(state.artist, QStringLiteral("Someone"));
     QCOMPARE(state.album, QStringLiteral("Album"));
     QCOMPARE(state.track_key, entry);
 }
 
-// ADR-0277: a long file job holds idle sleep off, one platform hold however
+// A long file job holds idle sleep off, one platform hold however
 // many jobs run, let go with the last. Where logind answers, it lists the
 // hold while it lasts.
 void BenchMainWindowTest::Desktop::longJobsKeepTheComputerAwake() {
@@ -115,7 +116,7 @@ void BenchMainWindowTest::Desktop::longJobsKeepTheComputerAwake() {
     }
 }
 
-// ADR-0144: notifications fire only for track changes while playing in
+// Notifications fire only for track changes while playing in
 // the background, never retro-notify, and the menu toggle persists.
 void BenchMainWindowTest::Desktop::desktopNotificationsNotifyBackgroundTrackChanges() {
     DesktopNotifier notifier;
@@ -198,13 +199,13 @@ void BenchMainWindowTest::Desktop::aNotificationWaitsForItsCover() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    QVERIFY(window.notifier_ != nullptr);
-    window.notifier_->setEnabled(true);
-    window.notifier_->setBackgroundOnly(false);
+    QVERIFY(window.workspace_->notifier_ != nullptr);
+    window.workspace_->notifier_->setEnabled(true);
+    window.workspace_->notifier_->setBackgroundOnly(false);
     QStringList sent;
-    window.notifier_->setSendOverride(
+    window.workspace_->notifier_->setSendOverride(
         [&sent](const QString& summary, const QString&) { sent << summary; });
 
     auto other = protocol::Client::connect(protocol::Endpoint{
@@ -228,36 +229,37 @@ void BenchMainWindowTest::Desktop::aNotificationWaitsForItsCover() {
     QTRY_VERIFY_WITH_TIMEOUT(!sent.isEmpty(), 10'000);
     QCOMPARE(sent.size(), 1);
     QCOMPARE(sent.front(), QStringLiteral("With a cover"));
-    QVERIFY2(!window.notifier_->lastImage().isEmpty(), "the notification shows the cover");
-    QVERIFY(QFileInfo::exists(window.notifier_->lastImage()));
+    QVERIFY2(!window.workspace_->notifier_->lastImage().isEmpty(),
+             "the notification shows the cover");
+    QVERIFY(QFileInfo::exists(window.workspace_->notifier_->lastImage()));
 }
 
-// ADR-0135: MPRIS's play order is the workspace's modes -- repeat and single
+// MPRIS's play order is the workspace's modes -- repeat and single
 // loop the track, repeat the list, random or album random shuffle -- both
 // ways; and the playing album's cover is a file, written once per album.
 void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {
     BenchMainWindow window;
-    auto& workspace = window.workspace_;
-    workspace.setLoopStatus(QStringLiteral("Track"));
-    QCOMPARE(workspace.loopStatus(), QStringLiteral("Track"));
+    auto& workspace = *window.workspace_;
+    workspace.desktop_->setLoopStatus(QStringLiteral("Track"));
+    QCOMPARE(workspace.desktop_->loopStatus(), QStringLiteral("Track"));
     QVERIFY(workspace.modeTexts().repeat.checked && workspace.modeTexts().single.checked);
-    workspace.setLoopStatus(QStringLiteral("Playlist"));
-    QCOMPARE(workspace.loopStatus(), QStringLiteral("Playlist"));
+    workspace.desktop_->setLoopStatus(QStringLiteral("Playlist"));
+    QCOMPARE(workspace.desktop_->loopStatus(), QStringLiteral("Playlist"));
     QVERIFY(!workspace.modeTexts().single.checked);
-    workspace.setLoopStatus(QStringLiteral("None"));
-    QCOMPARE(workspace.loopStatus(), QStringLiteral("None"));
+    workspace.desktop_->setLoopStatus(QStringLiteral("None"));
+    QCOMPARE(workspace.desktop_->loopStatus(), QStringLiteral("None"));
     QVERIFY(!workspace.modeTexts().repeat.checked);
     workspace.setAlbumRandom(true);
-    QVERIFY(workspace.shuffled());
-    workspace.setShuffled(false);
-    QVERIFY(!workspace.shuffled() && !workspace.modeTexts().album_random.checked);
-    workspace.setShuffled(true);
-    QVERIFY(workspace.shuffled() && workspace.modeTexts().random.checked);
-    workspace.setShuffled(false);
+    QVERIFY(workspace.desktop_->shuffled());
+    workspace.desktop_->setShuffled(false);
+    QVERIFY(!workspace.desktop_->shuffled() && !workspace.modeTexts().album_random.checked);
+    workspace.desktop_->setShuffled(true);
+    QVERIFY(workspace.desktop_->shuffled() && workspace.modeTexts().random.checked);
+    workspace.desktop_->setShuffled(false);
 
     // The cover: a file per album, the last one gone when the album changes.
-    QTRY_VERIFY(!window.list_tabs_.empty());
-    auto& tab = *window.list_tabs_.front();
+    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
+    auto& tab = *window.workspace_->list_tabs_.front();
     const auto row = [](const char* album) {
         LocalTrackRow track;
         track.raw_path = std::string{"/covers/"} + album + ".flac";
@@ -274,11 +276,13 @@ void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {
     QImage blue{40, 40, QImage::Format_RGB32};
     blue.fill(Qt::blue);
     tab.model->setArtwork(tab.model->groupKey(1), blue);
-    const auto first = workspace.desktopCoverPath(tab.model->rows()[0], EngineKey::local());
+    const auto first =
+        workspace.desktop_->desktopCoverPath(tab.model->rows()[0], EngineKey::local());
     QVERIFY(!first.isEmpty() && QFileInfo::exists(first));
     QCOMPARE(QImage{first}.pixelColor(0, 0), QColor{Qt::red});
-    QCOMPARE(workspace.desktopCoverPath(tab.model->rows()[0], EngineKey::local()), first);
-    const auto second = workspace.desktopCoverPath(tab.model->rows()[1], EngineKey::local());
+    QCOMPARE(workspace.desktop_->desktopCoverPath(tab.model->rows()[0], EngineKey::local()), first);
+    const auto second =
+        workspace.desktop_->desktopCoverPath(tab.model->rows()[1], EngineKey::local());
     QVERIFY(second != first && QFileInfo::exists(second));
     QVERIFY(!QFileInfo::exists(first));
     QFile::remove(second);

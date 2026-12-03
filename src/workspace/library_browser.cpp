@@ -278,7 +278,7 @@ LibraryBrowser::LibraryBrowser(const CatalogueSource& catalogues, EngineKey engi
             return;
         }
         const auto outcome = scan_watcher_.result();
-        // ADR-0352: what could not be read, kept to be shown on request.
+        // What could not be read, kept to be shown on request.
         unreadable_ = outcome.result.unreadable;
         unreadable_count_ = std::max(progress_->failed.load(), unreadable_.size());
         emit unreadableChanged();
@@ -353,7 +353,7 @@ void LibraryBrowser::setQueryError(const QString& error) {
     }
 }
 
-// ADR-0220: which library this is. Three distinct states, and the difference
+// Which library this is. Three distinct states, and the difference
 // between the last two is exactly what was previously invisible -- a
 // configured engine that is not answering looks identical to no engine at
 // all.
@@ -434,7 +434,7 @@ void LibraryBrowser::pump() {
     querying_ = true;
     query_watcher_.setFuture(
         QtConcurrent::run(&pool_, [catalogue = openCatalogue(), work = std::move(task.work)] {
-            // ADR-0220: the task is given the core's front door, never the
+            // The task is given the core's front door, never the
             // database, and never learns which side of a socket it is on.
             return work(*catalogue);
         }));
@@ -523,7 +523,7 @@ void LibraryBrowser::locatePath(std::string raw_path, bool album) {
     ++generation_;
     const auto generation = generation_;
     setStatus(tr("Locating in library…"));
-    // ADR-0273: found in the layout shown, not by switching to another --
+    // Found in the layout shown, not by switching to another --
     // a view asks the engine for the way to the file through its levels.
     auto view = view_;
     enqueue({[raw_path, view,
@@ -683,7 +683,7 @@ void LibraryBrowser::reload() {
     const auto query_text = bytes(search_.trimmed());
     if (query_text.empty()) {
         setQueryError({});
-        // ADR-0254: the engine's folders, from the library's roots down --
+        // The engine's folders, from the library's roots down --
         // on whichever machine it runs.
         if (folders_) {
             persistence::LibraryQuery top;
@@ -692,7 +692,7 @@ void LibraryBrowser::reload() {
             loadChildren({}, top);
             return;
         }
-        // ADR-0254: a view's first level, grouped by the engine.
+        // A view's first level, grouped by the engine.
         if (!view_.empty()) {
             persistence::LibraryQuery top;
             top.kind = persistence::LibraryEntryKind::group;
@@ -712,7 +712,7 @@ void LibraryBrowser::reload() {
         loadChildren({}, {});
         return;
     }
-    // ADR-0150: in query mode the text compiles as tkq; a malformed query
+    // In query mode the text compiles as tkq; a malformed query
     // is a visible error and never degrades into the word search below.
     if (query_mode_) {
         auto compiled = query::compile_tkq(query_text);
@@ -775,7 +775,7 @@ void LibraryBrowser::noteCurrent(const QModelIndex& index) {
     }
 }
 
-// ADR-0254: a view's node opens, and resolves, as the view lists it -- under
+// A view's node opens, and resolves, as the view lists it -- under
 // a genre, an album is the genre's part of it.
 void LibraryBrowser::prepareEntry(persistence::LibraryEntry& entry,
                                   const persistence::LibraryQuery& query) {
@@ -889,7 +889,7 @@ void LibraryBrowser::refreshInPlace() {
     if (stopped_) {
         return;
     }
-    // ADR-0315: what an earlier refresh still has waiting is asked again
+    // What an earlier refresh still has waiting is asked again
     // here: one refresh runs, at most one waits, however many changes came.
     const auto dropped = std::erase_if(tasks_, [](const Task& task) { return task.refreshing; });
     elapsed_refresh_.start();
@@ -1084,7 +1084,7 @@ void LibraryBrowser::loadChildren(const QPersistentModelIndex& parent,
                      setStatus(search_.trimmed().isEmpty() ? tr("Browse artists and albums.")
                                                            : tr("Search results"));
                  }
-                 // ADR-0273: how deep these rows are, for the way being located.
+                 // How deep these rows are, for the way being located.
                  std::size_t depth = 0U;
                  for (QModelIndex above = parent; above.isValid(); above = above.parent()) {
                      ++depth;
@@ -1400,8 +1400,8 @@ void LibraryBrowser::commitSearch() {
         return;
     }
     setStatus(tr("Collecting search results…"));
-    // ADR-0150: a committed query resolves through the structured filter;
-    // the resulting list is the same ADR-0140 snapshot as a word search.
+    // A committed query resolves through the structured filter;
+    // the resulting list is the same snapshot as a word search.
     if (query_mode_) {
         auto compiled = query::compile_tkq(bytes(query_text));
         if (!compiled) {
@@ -1632,7 +1632,7 @@ void LibraryBrowser::startScan() {
                                                        cancellation = scan_cancellation_.token(),
                                                        progress = progress_] {
         ScanOutcome outcome;
-        // ADR-0220: ask the core, do not open its database. Remotely it
+        // Ask the core, do not open its database. Remotely it
         // becomes a job, and the same counters are fed from its progress.
         auto result = catalogue->scan(cancellation, *progress);
         if (result) {
@@ -1692,7 +1692,7 @@ void LibraryBrowser::requestCovers() {
                         [catalogue = openCatalogue(),
                          key = key.toStdString()](const core::CancellationToken& cancellation)
                             -> core::Result<std::vector<unsigned char>> {
-                            // ADR-0220: ask the core, do not open its database. Read by the
+                            // Ask the core, do not open its database. Read by the
                             // engine, where the files are: a remote library shows its covers
                             // with nothing of it mounted here.
                             const auto source = catalogue->artwork_source(key, cancellation);

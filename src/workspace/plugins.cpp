@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <utility>
@@ -28,7 +29,7 @@ namespace {
 
 constexpr int manifest_schema = 1;
 constexpr int input_schema = 1;
-// ADR-0295: a trigger runs at most a week apart, and for at most six hours
+// A trigger runs at most a week apart, and for at most six hours
 // -- a whole library converted.
 constexpr int max_trigger_minutes = 7 * 24 * 60;
 constexpr int max_trigger_seconds = 6 * 3600;
@@ -81,7 +82,7 @@ constexpr int max_trigger_seconds = 6 * 3600;
 }
 
 // Each setting read with its every key, or why one cannot be.
-// ADR-0295: a plugin's triggers, each key checked.
+// A plugin's triggers, each key checked.
 [[nodiscard]] std::optional<QString> readTriggers(const QJsonArray& entries, Plugin& plugin) {
     static const QStringList keys{QStringLiteral("id"),     QStringLiteral("label"),
                                   QStringLiteral("on"),     QStringLiteral("every"),
@@ -187,6 +188,82 @@ constexpr int max_trigger_seconds = 6 * 3600;
     return std::nullopt;
 }
 
+// A plugin's status entries, each key checked; after its panels
+// and settings, which they may name.
+[[nodiscard]] std::optional<QString> readStatuses(const QJsonValue& listed, Plugin& plugin) {
+    if (listed.isUndefined()) {
+        return std::nullopt;
+    }
+    if (!listed.isArray()) {
+        return QStringLiteral("\"status\" is a list");
+    }
+    static const QStringList keys{QStringLiteral("id"), QStringLiteral("run"),
+                                  QStringLiteral("every"), QStringLiteral("panel"),
+                                  QStringLiteral("timeout")};
+    for (const auto& value : listed.toArray()) {
+        if (!value.isObject()) {
+            return QStringLiteral("a status is not an object");
+        }
+        const auto entry = value.toObject();
+        for (const auto& key : entry.keys()) {
+            if (!keys.contains(key)) {
+                return QStringLiteral("a status has an unknown key \"%1\"").arg(key);
+            }
+        }
+        PluginStatus status;
+        status.id = entry.value(QStringLiteral("id")).toString().trimmed();
+        if (status.id.isEmpty()) {
+            return QStringLiteral("a status needs an id");
+        }
+        if (std::ranges::contains(plugin.statuses, status.id, &PluginStatus::id)) {
+            return QStringLiteral("status \"%1\" is there twice").arg(status.id);
+        }
+        for (const auto& word : entry.value(QStringLiteral("run")).toArray()) {
+            if (!word.isString() || word.toString().isEmpty()) {
+                return QStringLiteral("status \"%1\": \"run\" is a list of words").arg(status.id);
+            }
+            status.run.push_back(word.toString());
+        }
+        if (status.run.isEmpty()) {
+            return QStringLiteral("status \"%1\" has nothing to run").arg(status.id);
+        }
+        const auto interval = entry.value(QStringLiteral("every"));
+        if (interval.isString()) {
+            status.every_setting = interval.toString();
+            if (!std::ranges::contains(plugin.settings, status.every_setting,
+                                       &PluginSetting::key)) {
+                return QStringLiteral("status \"%1\": \"every\" names no setting of the plugin")
+                    .arg(status.id);
+            }
+        } else if (!interval.isUndefined()) {
+            status.every_minutes = interval.toInt(0);
+            if (status.every_minutes < 1 || status.every_minutes > max_trigger_minutes) {
+                return QStringLiteral("status \"%1\": \"every\" is 1 to %2 minutes, or a "
+                                      "setting's key")
+                    .arg(status.id)
+                    .arg(max_trigger_minutes);
+            }
+        }
+        if (entry.contains(QStringLiteral("panel"))) {
+            status.panel = entry.value(QStringLiteral("panel")).toString();
+            if (!std::ranges::contains(plugin.panels, status.panel, &PluginPanel::id)) {
+                return QStringLiteral("status \"%1\": \"panel\" names no panel of the plugin")
+                    .arg(status.id);
+            }
+        }
+        if (entry.contains(QStringLiteral("timeout"))) {
+            const auto seconds = entry.value(QStringLiteral("timeout")).toInt(0);
+            if (seconds < 1 || seconds > 120) {
+                return QStringLiteral("status \"%1\": \"timeout\" is 1 to 120 seconds")
+                    .arg(status.id);
+            }
+            status.timeout_seconds = seconds;
+        }
+        plugin.statuses.push_back(std::move(status));
+    }
+    return std::nullopt;
+}
+
 [[nodiscard]] std::optional<QString> readSettings(const QJsonArray& listed,
                                                   std::vector<PluginSetting>& settings) {
     static const QStringList setting_keys{QStringLiteral("key"),      QStringLiteral("label"),
@@ -282,6 +359,22 @@ constexpr int max_trigger_seconds = 6 * 3600;
     return std::nullopt;
 }
 
+// An icon named relative to the plugin's folder and within it, an
+// SVG, as an absolute path; empty for anything else. Whether it is there is
+// seen when it is drawn: a missing one leaves the label.
+[[nodiscard]] QString iconIn(const QString& folder, const QJsonValue& value) {
+    const auto name = value.toString();
+    if (name.isEmpty() || QDir::isAbsolutePath(name) ||
+        !name.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)) {
+        return {};
+    }
+    const auto path = QDir::cleanPath(QDir{folder}.filePath(name));
+    if (!path.startsWith(QDir::cleanPath(folder) + QLatin1Char('/'))) {
+        return {};
+    }
+    return path;
+}
+
 } // namespace
 
 std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString& folder,
@@ -302,7 +395,8 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
     static const QStringList known{QStringLiteral("schema"),      QStringLiteral("name"),
                                    QStringLiteral("description"), QStringLiteral("actions"),
                                    QStringLiteral("panels"),      QStringLiteral("providers"),
-                                   QStringLiteral("triggers"),    QStringLiteral("settings")};
+                                   QStringLiteral("triggers"),    QStringLiteral("settings"),
+                                   QStringLiteral("status"),      QStringLiteral("icon")};
     for (const auto& key : object.keys()) {
         if (!known.contains(key)) {
             return fail(QStringLiteral("plugin.json has an unknown key \"%1\"").arg(key));
@@ -319,6 +413,13 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
     if (plugin.title.isEmpty()) {
         return fail(QStringLiteral("plugin.json has no name"));
     }
+    if (object.contains(QStringLiteral("icon"))) {
+        plugin.icon = iconIn(folder, object.value(QStringLiteral("icon")));
+        if (plugin.icon.isEmpty()) {
+            return fail(QStringLiteral(
+                "\"icon\" is an SVG file in the plugin's folder, named relative to it"));
+        }
+    }
     const auto actions = object.value(QStringLiteral("actions"));
     const auto panels = object.value(QStringLiteral("panels"));
     const auto providers = object.value(QStringLiteral("providers"));
@@ -331,8 +432,10 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
             QStringLiteral("\"actions\", \"panels\", \"providers\" and \"triggers\" are lists"));
     }
     if (actions.toArray().isEmpty() && panels.toArray().isEmpty() &&
-        providers.toArray().isEmpty() && triggers.toArray().isEmpty()) {
-        return fail(QStringLiteral("plugin.json has no actions, panels, providers or triggers"));
+        providers.toArray().isEmpty() && triggers.toArray().isEmpty() &&
+        object.value(QStringLiteral("status")).toArray().isEmpty()) {
+        return fail(
+            QStringLiteral("plugin.json has no actions, panels, providers, triggers or status"));
     }
     static const QStringList provider_keys{QStringLiteral("id"), QStringLiteral("provides"),
                                            QStringLiteral("run"), QStringLiteral("timeout")};
@@ -352,8 +455,10 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
         if (provider.id.isEmpty()) {
             return fail(QStringLiteral("a provider needs an id"));
         }
-        if (provider.provides != QStringLiteral("lyrics")) {
-            return fail(QStringLiteral("provider \"%1\": \"provides\" is lyrics").arg(provider.id));
+        if (provider.provides != QStringLiteral("lyrics") &&
+            provider.provides != QStringLiteral("discography")) {
+            return fail(QStringLiteral("provider \"%1\": \"provides\" is lyrics or discography")
+                            .arg(provider.id));
         }
         for (const auto& word : entry.value(QStringLiteral("run")).toArray()) {
             if (!word.isString() || word.toString().isEmpty()) {
@@ -375,10 +480,11 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
         }
         plugin.providers.push_back(std::move(provider));
     }
-    static const QStringList panel_keys{QStringLiteral("id"),      QStringLiteral("label"),
-                                        QStringLiteral("run"),     QStringLiteral("timeout"),
-                                        QStringLiteral("library"), QStringLiteral("refresh"),
-                                        QStringLiteral("always")};
+    static const QStringList panel_keys{QStringLiteral("id"),       QStringLiteral("label"),
+                                        QStringLiteral("run"),      QStringLiteral("timeout"),
+                                        QStringLiteral("library"),  QStringLiteral("refresh"),
+                                        QStringLiteral("always"),   QStringLiteral("icon"),
+                                        QStringLiteral("provided"), QStringLiteral("window")};
     for (const auto& value : panels.toArray()) {
         if (!value.isObject()) {
             return fail(QStringLiteral("a panel is not an object"));
@@ -398,6 +504,15 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
         if (std::ranges::any_of(plugin.panels,
                                 [&panel](const auto& other) { return other.id == panel.id; })) {
             return fail(QStringLiteral("panel \"%1\" is there twice").arg(panel.id));
+        }
+        panel.icon = plugin.icon;
+        if (entry.contains(QStringLiteral("icon"))) {
+            panel.icon = iconIn(folder, entry.value(QStringLiteral("icon")));
+            if (panel.icon.isEmpty()) {
+                return fail(QStringLiteral("panel \"%1\": \"icon\" is an SVG file in the "
+                                           "plugin's folder, named relative to it")
+                                .arg(panel.id));
+            }
         }
         for (const auto& word : entry.value(QStringLiteral("run")).toArray()) {
             if (!word.isString() || word.toString().isEmpty()) {
@@ -430,6 +545,28 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
             if (!asked.isArray()) {
                 return fail(QStringLiteral("panel \"%1\": \"library\" is a list").arg(panel.id));
             }
+        }
+        if (entry.contains(QStringLiteral("provided"))) {
+            // What a provider finds for it -- the artist's albums.
+            const auto asked = entry.value(QStringLiteral("provided"));
+            if (!asked.isArray()) {
+                return fail(QStringLiteral("panel \"%1\": \"provided\" is a list").arg(panel.id));
+            }
+            for (const auto& what : asked.toArray()) {
+                if (what.toString() != QStringLiteral("discography")) {
+                    return fail(QStringLiteral("panel \"%1\": \"provided\" is a list of what it "
+                                               "is told: discography")
+                                    .arg(panel.id));
+                }
+                panel.discography = true;
+            }
+        }
+        if (entry.contains(QStringLiteral("window"))) {
+            if (!entry.value(QStringLiteral("window")).isBool()) {
+                return fail(
+                    QStringLiteral("panel \"%1\": \"window\" is true or false").arg(panel.id));
+            }
+            panel.window = entry.value(QStringLiteral("window")).toBool();
         }
         if (entry.contains(QStringLiteral("always"))) {
             if (!entry.value(QStringLiteral("always")).isBool()) {
@@ -533,6 +670,9 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
     if (auto why = readTriggers(triggers.toArray(), plugin)) {
         return fail(*why);
     }
+    if (auto why = readStatuses(object.value(QStringLiteral("status")), plugin)) {
+        return fail(*why);
+    }
     return plugin;
 }
 
@@ -568,6 +708,65 @@ int pluginTriggerMinutes(const Plugin& plugin, const PluginTrigger& trigger) {
     const auto minutes =
         pluginSettingValue(plugin.name, *setting).toString().trimmed().toInt(&number);
     return number && minutes > 0 && minutes <= max_trigger_minutes ? minutes : 0;
+}
+
+int pluginStatusMinutes(const Plugin& plugin, const PluginStatus& status) {
+    if (status.every_setting.isEmpty()) {
+        return status.every_minutes;
+    }
+    const auto setting =
+        std::ranges::find(plugin.settings, status.every_setting, &PluginSetting::key);
+    if (setting == plugin.settings.end()) {
+        return 0;
+    }
+    bool number = false;
+    const auto minutes =
+        pluginSettingValue(plugin.name, *setting).toString().trimmed().toInt(&number);
+    return number && minutes > 0 && minutes <= max_trigger_minutes ? minutes : 0;
+}
+
+std::optional<PluginStatusContent> parsePluginStatus(const QByteArray& json, QString* problem) {
+    const auto fail = [problem](QString why) -> std::optional<PluginStatusContent> {
+        if (problem != nullptr) {
+            *problem = std::move(why);
+        }
+        return std::nullopt;
+    };
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(json, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return fail(QStringLiteral("its answer is not a JSON object"));
+    }
+    const auto object = document.object();
+    for (const auto& key : object.keys()) {
+        if (key != QStringLiteral("text") && key != QStringLiteral("detail") &&
+            key != QStringLiteral("count")) {
+            return fail(QStringLiteral("its answer has an unknown key \"%1\"").arg(key));
+        }
+    }
+    const auto words = object.value(QStringLiteral("text"));
+    const auto detail = object.value(QStringLiteral("detail"));
+    if ((!words.isUndefined() && !words.isString() && !words.isNull()) ||
+        (!detail.isUndefined() && !detail.isString() && !detail.isNull())) {
+        return fail(QStringLiteral("\"text\" and \"detail\" are text"));
+    }
+    PluginStatusContent content{
+        .text = words.toString().simplified(), .detail = detail.toString().trimmed(), .count = 0};
+    // A few words: the status bar is not a place for a sentence.
+    constexpr qsizetype longest = 40;
+    if (content.text.size() > longest) {
+        return fail(QStringLiteral("\"text\" is %1 characters at most").arg(longest));
+    }
+    if (object.contains(QStringLiteral("count"))) {
+        const auto count = object.value(QStringLiteral("count"));
+        constexpr double most = 1'000'000;
+        if (!count.isDouble() || count.toDouble() < 0 || count.toDouble() > most ||
+            count.toDouble() != std::floor(count.toDouble())) {
+            return fail(QStringLiteral("\"count\" is a whole number from 0"));
+        }
+        content.count = count.toInt();
+    }
+    return content;
 }
 
 std::optional<PluginList> parsePluginList(const QByteArray& json, QString* problem) {
@@ -620,7 +819,7 @@ std::optional<PluginList> parsePluginList(const QByteArray& json, QString* probl
 
 namespace {
 
-// A link is a web page's -- or, ADR-0302, one of Melody's own, a vote at a
+// A link is a web page's -- or one of Melody's own, a vote at a
 // listening party: nothing else is opened from a plugin.
 [[nodiscard]] bool openableUrl(const QString& url) {
     return url.startsWith(QStringLiteral("https://")) ||
@@ -628,6 +827,22 @@ namespace {
 }
 
 } // namespace
+
+void leaveOutPanelsNotThere(
+    PluginPanelContent& content,
+    const std::function<bool(const QString& plugin, const QString& panel)>& there) {
+    const auto missing = [&there](const PluginPanelContent::Button& button) {
+        const QUrl url{button.url};
+        if (url.scheme() != QStringLiteral("melody") || url.host() != QStringLiteral("panel")) {
+            return false;
+        }
+        const auto path = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        return path.size() != 2 || !there(path.at(0), path.at(1));
+    };
+    for (auto& part : content.parts) {
+        std::erase_if(part.buttons, missing);
+    }
+}
 
 std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QString* problem) {
     const auto fail = [problem](QString why) -> std::optional<PluginPanelContent> {
@@ -654,7 +869,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
     }
     PluginPanelContent content;
     content.title = object.value(QStringLiteral("title")).toString().trimmed();
-    // ADR-0312: whole seconds, not so soon that it is asked without pause.
+    // Whole seconds, not so soon that it is asked without pause.
     if (const auto again = object.value(QStringLiteral("again_after")); !again.isUndefined()) {
         const auto seconds = again.toDouble(-1.0);
         if (!again.isDouble() || seconds != static_cast<int>(seconds) || seconds < 1.0 ||
@@ -666,7 +881,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
     }
     using Kind = PluginPanelContent::Part::Kind;
     using Role = PluginPanelContent::Role;
-    // ADR-0304: a button's role, normal when it names none.
+    // A button's role, normal when it names none.
     const auto role_of = [](const QJsonObject& button) -> std::optional<Role> {
         const auto role = button.value(QStringLiteral("role")).toString();
         if (role.isEmpty() || role == QStringLiteral("normal")) {
@@ -730,7 +945,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                     QStringLiteral("an image is a file's absolute path: %1").arg(read.image));
             }
         } else if (part.contains(QStringLiteral("link"))) {
-            // ADR-0291: a link alone, drawn as a small button among its
+            // A link alone, drawn as a small button among its
             // neighbours; `detail` says what it is about.
             read.kind = Kind::link;
             read.text = part.value(QStringLiteral("link")).toString();
@@ -741,7 +956,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 return fail(QStringLiteral("a link needs its url: %1").arg(read.text));
             }
         } else if (part.contains(QStringLiteral("input"))) {
-            // ADR-0303: a field to type in, its text told with every action.
+            // A field to type in, its text told with every action.
             read.kind = Kind::input;
             read.key = part.value(QStringLiteral("input")).toString();
             read.text = part.value(QStringLiteral("label")).toString();
@@ -781,11 +996,11 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
             if (!role) {
                 return fail(QStringLiteral("a button's role is primary, normal or quiet"));
             }
-            // `primary: true`, as ADR-0303 had it, is the primary role.
+            // `primary: true`, the older form, is the primary role.
             read.role = read.on && *role == Role::normal ? Role::primary : *role;
             read.on = read.role == Role::primary;
         } else if (part.contains(QStringLiteral("track"))) {
-            // ADR-0304: a track's row, its title over its artist, as Melody's.
+            // A track's row, its title over its artist, as Melody's.
             read.kind = Kind::track;
             read.text = part.value(QStringLiteral("track")).toString();
             read.artist = part.value(QStringLiteral("artist")).toString();
@@ -793,10 +1008,18 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
             read.cover = part.value(QStringLiteral("cover")).toString();
             read.url = part.value(QStringLiteral("url")).toString();
             read.on = part.value(QStringLiteral("playing")).toBool(false);
-            allowed = {QStringLiteral("track"),  QStringLiteral("artist"),
-                       QStringLiteral("detail"), QStringLiteral("cover"),
-                       QStringLiteral("url"),    QStringLiteral("playing"),
-                       QStringLiteral("buttons")};
+            allowed = {QStringLiteral("track"),   QStringLiteral("artist"),
+                       QStringLiteral("detail"),  QStringLiteral("cover"),
+                       QStringLiteral("url"),     QStringLiteral("playing"),
+                       QStringLiteral("buttons"), QStringLiteral("progress")};
+            if (part.contains(QStringLiteral("progress"))) {
+                // A whole number, 0 to 100.
+                const auto progress = part.value(QStringLiteral("progress")).toDouble(-1.0);
+                if (progress < 0.0 || progress > 100.0 || progress != std::floor(progress)) {
+                    return fail(QStringLiteral("a track's progress is a whole number, 0 to 100"));
+                }
+                read.progress = static_cast<int>(progress);
+            }
             if (!read.cover.isEmpty() && !QDir::isAbsolutePath(read.cover)) {
                 return fail(
                     QStringLiteral("a cover is a file's absolute path: %1").arg(read.cover));
@@ -817,7 +1040,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                     "a status's button is {text, action or url, value?, on?, role?}"));
             }
         } else if (part.contains(QStringLiteral("filters"))) {
-            // ADR-0304: badges that say what the list beneath shows.
+            // Badges that say what the list beneath shows.
             read.kind = Kind::filters;
             allowed = {QStringLiteral("filters")};
             if (!part.value(QStringLiteral("filters")).isArray() ||
@@ -1272,6 +1495,9 @@ QByteArray pluginPanelInput(const PluginPanel& panel, const PluginEngine& engine
                                  {QStringLiteral("value"), action->value}});
         input.insert(QStringLiteral("inputs"), action->inputs);
     }
+    if (panel.discography && library.discography) {
+        input.insert(QStringLiteral("discography"), *library.discography);
+    }
     if (panel.artist_albums) {
         input.insert(QStringLiteral("artist_albums"),
                      library.artist_tracks
@@ -1281,18 +1507,26 @@ QByteArray pluginPanelInput(const PluginPanel& panel, const PluginEngine& engine
     return QJsonDocument{input}.toJson(QJsonDocument::Compact);
 }
 
+QByteArray pluginStatusInput(const PluginStatus& status, const PluginEngine& engine,
+                             const QJsonObject& settings) {
+    const QJsonObject input{{QStringLiteral("schema"), input_schema},
+                            {QStringLiteral("status"), status.id},
+                            {QStringLiteral("engine"), engineJson(engine)},
+                            {QStringLiteral("settings"), settings}};
+    return QJsonDocument{input}.toJson(QJsonDocument::Compact);
+}
+
 QByteArray pluginProviderInput(const PluginProvider& provider, const PluginEngine& engine,
                                const PluginTrack& playing,
                                const std::optional<std::int64_t> duration_ms,
                                const std::vector<std::string>& music_folders,
-                               const QJsonObject& settings) {
+                               const QJsonObject& settings, const PluginTags& tags) {
+    auto told = playingJson(playing, duration_ms, music_folders);
+    told.insert(QStringLiteral("tags"), tagsJson(tags));
     const QJsonObject input{
-        {QStringLiteral("schema"), input_schema},
-        {QStringLiteral("provide"), provider.provides},
-        {QStringLiteral("provider"), provider.id},
-        {QStringLiteral("engine"), engineJson(engine)},
-        {QStringLiteral("playing"), playingJson(playing, duration_ms, music_folders)},
-        {QStringLiteral("settings"), settings}};
+        {QStringLiteral("schema"), input_schema},  {QStringLiteral("provide"), provider.provides},
+        {QStringLiteral("provider"), provider.id}, {QStringLiteral("engine"), engineJson(engine)},
+        {QStringLiteral("playing"), told},         {QStringLiteral("settings"), settings}};
     return QJsonDocument{input}.toJson(QJsonDocument::Compact);
 }
 
@@ -1329,6 +1563,63 @@ std::optional<std::optional<PluginLyrics>> parsePluginLyrics(const QByteArray& j
                                       .source = object.value(QStringLiteral("source")).toString()}};
 }
 
+std::optional<std::optional<QJsonObject>> parsePluginDiscography(const QByteArray& json,
+                                                                 QString* problem) {
+    const auto fail = [problem](QString why) -> std::optional<std::optional<QJsonObject>> {
+        if (problem != nullptr) {
+            *problem = std::move(why);
+        }
+        return std::nullopt;
+    };
+    QJsonParseError error;
+    const auto document = QJsonDocument::fromJson(json, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) {
+        return fail(QStringLiteral("its answer is not a JSON object: %1").arg(error.errorString()));
+    }
+    const auto object = document.object();
+    // An artist it does not know.
+    if (object.isEmpty()) {
+        return std::optional<QJsonObject>{};
+    }
+    for (const auto& key : object.keys()) {
+        if (key != QStringLiteral("source") && key != QStringLiteral("albums")) {
+            return fail(QStringLiteral("its answer has an unknown key \"%1\"").arg(key));
+        }
+    }
+    if (!object.value(QStringLiteral("source")).isString() ||
+        object.value(QStringLiteral("source")).toString().trimmed().isEmpty()) {
+        return fail(QStringLiteral("its answer names no source"));
+    }
+    if (!object.value(QStringLiteral("albums")).isArray()) {
+        return fail(QStringLiteral("its albums are a list"));
+    }
+    static const QStringList album_keys{QStringLiteral("title"), QStringLiteral("id"),
+                                        QStringLiteral("date"),  QStringLiteral("kind"),
+                                        QStringLiteral("url"),   QStringLiteral("master")};
+    QJsonArray albums;
+    for (const auto& value : object.value(QStringLiteral("albums")).toArray()) {
+        const auto album = value.toObject();
+        if (!value.isObject() || album.value(QStringLiteral("title")).toString().isEmpty()) {
+            return fail(QStringLiteral("an album is an object with a title"));
+        }
+        for (const auto& key : album.keys()) {
+            if (!album_keys.contains(key) || !album.value(key).isString()) {
+                return fail(QStringLiteral("an album's \"%1\" is unknown, or not text").arg(key));
+            }
+        }
+        // A page it links to is a web page's, as every link a plugin gives.
+        if (const auto url = QUrl{album.value(QStringLiteral("url")).toString()};
+            album.contains(QStringLiteral("url")) && url.scheme() != QStringLiteral("https") &&
+            url.scheme() != QStringLiteral("http")) {
+            return fail(QStringLiteral("an album's url is http or https"));
+        }
+        albums.append(album);
+    }
+    return std::optional{
+        QJsonObject{{QStringLiteral("source"), object.value(QStringLiteral("source")).toString()},
+                    {QStringLiteral("albums"), albums}}};
+}
+
 namespace {
 
 void runPluginProgram(const Plugin& plugin, const QStringList& run, const int timeout_seconds,
@@ -1360,11 +1651,28 @@ void runPluginProvider(const Plugin& plugin, const PluginProvider& provider, QBy
                      std::move(done));
 }
 
+void runPluginStatus(const Plugin& plugin, const PluginStatus& status, QByteArray input,
+                     QObject* context, std::function<void(PluginOutcome)> done) {
+    runPluginProgram(plugin, status.run, status.timeout_seconds, std::move(input), context,
+                     std::move(done));
+}
+
 namespace {
+
+// Gone with its context -- the window closing -- it tells no one: QProcess
+// ends its program as it is destroyed and says so, when what would be told
+// is gone already.
+class PluginProcess final : public QProcess {
+  public:
+    using QProcess::QProcess;
+    PluginProcess(const PluginProcess&) = delete;
+    PluginProcess& operator=(const PluginProcess&) = delete;
+    ~PluginProcess() override { disconnect(); }
+};
 
 void runPluginProgram(const Plugin& plugin, const QStringList& run, const int timeout_seconds,
                       QByteArray input, QObject* context, std::function<void(PluginOutcome)> done) {
-    auto* process = new QProcess(context);
+    auto* process = new PluginProcess(context);
     process->setWorkingDirectory(plugin.folder);
     auto program = run.front();
     if (program.startsWith(QStringLiteral("./"))) {

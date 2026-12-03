@@ -13,7 +13,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0237: a folder on an engine's machine, as it lists it: where it is,
+// A folder on an engine's machine, as it lists it: where it is,
 // its parent, and the folders in it -- those that are links said apart --
 // with where browsing starts there: its home and its music folders.
 struct EngineFolderListing {

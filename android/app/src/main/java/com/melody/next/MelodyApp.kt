@@ -28,7 +28,7 @@ class MelodyApp : Application() {
         private set
     lateinit var client: EngineClient
         private set
-    /** ADR-0272: the engines on the network the phone is on. */
+    /** The engines on the network the phone is on. */
     lateinit var nearby: com.melody.next.engine.Nearby
         private set
     lateinit var covers: Covers
@@ -39,11 +39,11 @@ class MelodyApp : Application() {
     /** The one player, a seat on it for each engine the phone plays for. */
     private lateinit var speaker: SharedSpeaker
     private class Speaking(val agent: PhoneAgent, val seat: com.melody.next.speaker.Audition, val name: String)
-    /** ADR-0234: this phone's speaker, offered to every engine listed, by its endpoint. */
+    /** This phone's speaker, offered to every engine listed, by its endpoint. */
     private var agents: Map<Endpoint, Speaking> = emptyMap()
     private var watchingAgents: Job? = null
     private var watchingIds: Job? = null
-    /** ADR-0234: a connection to each engine whose lists are shown besides the main one's. */
+    /** A connection to each engine whose lists are shown besides the main one's. */
     val otherClients = kotlinx.coroutines.flow.MutableStateFlow<List<EngineClient>>(emptyList())
 
     /** The other engines follow the settings: connected, or let go. */
@@ -64,7 +64,7 @@ class MelodyApp : Application() {
         }
     }
 
-    /** ADR-0234: the engine whose playback the phone shows and controls. */
+    /** The engine whose playback the phone shows and controls. */
     private lateinit var following: Following<EngineClient>
     val followed: kotlinx.coroutines.flow.StateFlow<EngineClient> get() = following.followed
 
@@ -123,7 +123,7 @@ class MelodyApp : Application() {
         Diagnostics.note("started, process ${android.os.Process.myPid()}")
         noteLastExits()
         settings = Settings(this)
-        // ADR-0272: engines are looked for here all along, so one known by
+        // Engines are looked for here all along, so one known by
         // another address is reached directly once the phone is home.
         nearby = com.melody.next.engine.Nearby(
             com.melody.next.engine.discoverEngines(this)
@@ -231,7 +231,7 @@ class MelodyApp : Application() {
     fun stopWaitingForSpeaker() {
         agents.values.forEach { it.agent.reconnecting.value = false }
         speakerReconnecting.value = false
-        // Playing on from its buffer while the engine is away (ADR-0274):
+        // Playing on from its buffer while the engine is away:
         // paused here, as the engine cannot be asked; it hears so on return.
         audition.pause()
     }

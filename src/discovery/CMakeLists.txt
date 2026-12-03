@@ -4,7 +4,7 @@
 # multicast DNS -- built in, so nothing else need run for it.
 find_package(Threads REQUIRED)
 
-add_library(trackknife_discovery STATIC src/dns.cpp src/mdns.cpp)
+add_library(trackknife_discovery ${MELODY_LIBRARY_TYPE} src/dns.cpp src/mdns.cpp)
 add_library(Trackknife::Discovery ALIAS trackknife_discovery)
 
 target_include_directories(
@@ -20,7 +20,7 @@ target_link_libraries(
 target_compile_features(trackknife_discovery PUBLIC cxx_std_23)
 
 if(NOT MELODY_CLI_ONLY AND MELODY_ENABLE_UPNP)
-    add_library(trackknife_upnp STATIC src/upnp.cpp)
+    add_library(trackknife_upnp ${MELODY_LIBRARY_TYPE} src/upnp.cpp)
     add_library(Trackknife::UPnP ALIAS trackknife_upnp)
     target_include_directories(trackknife_upnp PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(trackknife_upnp PUBLIC Trackknife::Core PRIVATE PkgConfig::UPNP Threads::Threads trackknife_project_warnings)

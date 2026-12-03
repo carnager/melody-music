@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0228: melody-agent, an output an engine plays on. It connects to a
+// melody-agent, an output an engine plays on. It connects to a
 // melodyd, registers under a name, and plays what the engine asks on this
 // machine's audio. The engine's player decides what plays; this makes sound.
 
@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
         } else if (argument == "--stream") {
             config.stream_only = true;
         } else if (argument == "--stream-home" || argument == "--stream-away") {
-            // ADR-0286: as melodyd's agent-stream-home and -away.
+            // As melodyd's agent-stream-home and -away.
             const auto text = value();
             const auto kbps = trackknife::daemon::parse_stream(text);
             if (!kbps) {

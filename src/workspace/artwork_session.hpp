@@ -30,7 +30,7 @@
 
 namespace trackknife::bench {
 
-// The tag editor's covers (ADR-0076): the pictures in and beside the
+// The tag editor's covers: the pictures in and beside the
 // selected files with their problems, what is staged to add, replace or
 // remove, a cover picked from beside the files or the Cover Art Archive,
 // exporting, and saving -- on its own or with the tags' Apply. Nothing here
@@ -72,7 +72,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     void setCoverArtRelease(std::optional<QString> release_id) override;
     void stageArchiveFront(std::function<void(bool, QString)> done) override;
 
-    // ADR-0237: where it reads, resizes and hands over artwork -- this
+    // Where it reads, resizes and hands over artwork -- this
     // process's until set.
     void setFileWorkTools(FileWorkTools tools) { tools_ = std::move(tools); }
     void setMutationServices(ArtworkWritePlanApplierFactory applier_factory,
@@ -177,7 +177,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     [[nodiscard]] bool localCoversOffered() const;
     [[nodiscard]] bool archiveReady() const;
     void useArchiveImage(const musicbrainz::CoverArtImage& image);
-    // ADR-0317: bytes coming in made the cover Melody writes, off the UI
+    // Bytes coming in made the cover Melody writes, off the UI
     // thread; `then` on it, with the JPEG or why not.
     void asCover(std::function<core::Result<QByteArray>()> read,
                  std::function<void(core::Result<QByteArray>)> then);
@@ -247,7 +247,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     std::vector<std::vector<ActionTarget>> action_targets_;
     // Per inventory row: one copy of its image, to copy or export.
     std::vector<ActionTarget> copy_targets_;
-    // The files covers can be added to; the rest are skipped (ADR-0348).
+    // The files covers can be added to; the rest are skipped.
     std::unordered_set<std::string> writable_sources_;
     ArtworkWritePlanApplierFactory applier_factory_;
     FileWorkTools tools_;

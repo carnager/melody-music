@@ -196,7 +196,7 @@ release_metadata_proposals(const Release& release, const ReleaseAlignment& align
         propose(item, "MEDIA", {flattened.medium_format}, confidence, rationale);
         propose(item, "DISCSUBTITLE", {flattened.medium_title}, confidence, rationale);
         propose(item, "ISRC", track.isrcs, confidence, rationale);
-        // ADR-0360: a Discogs release's own ids, never MusicBrainz's.
+        // A Discogs release's own ids, never MusicBrainz's.
         if (options.include_identifiers && release.source == ReleaseSource::discogs) {
             propose(item, "DISCOGS_RELEASE_ID", {release.id}, confidence, rationale);
             propose(item, "DISCOGS_MASTER_ID", {release.release_group_id}, confidence, rationale);

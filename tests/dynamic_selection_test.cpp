@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0258: what a dynamic playlist's rule picks from its matches.
+// What a dynamic playlist's rule picks from its matches.
 
 #include "test_checks.hpp"
 #include "trackknife/engine/dynamic_selection.hpp"

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0228: an engine playing on an output agent, both real and in one
+// An engine playing on an output agent, both real and in one
 // process -- the engine's player, its outputs and a socket on one side; the
 // agent with this machine's audio on the other. The agent has its own copy of
 // the music under its own root, so every path it plays went through the
@@ -544,7 +544,7 @@ int main(int argc, char** argv) {
                            (engine_root / "two.wav").string()))) != std::string::npos;
             }),
             "streamed as well");
-    // ADR-0239: the engine is on this machine, so nearby: the original,
+    // The engine is on this machine, so nearby: the original,
     // though the agent would take Opus from afar.
     require(kitchen->audition().snapshot().raw_path.find("format=opus") == std::string::npos,
             "a nearby engine streams the original files");
@@ -568,7 +568,7 @@ int main(int argc, char** argv) {
                            path.find("format=opus&bitrate=96") != std::string::npos;
                 }),
                 "and the engine streams it Opus at the rate asked");
-        // ADR-0325: each output keeps the volume and ReplayGain it was set
+        // Each output keeps the volume and ReplayGain it was set
         // to, given back when it plays again -- and kept by the engine.
         require(player->set_volume_percent(40).has_value() &&
                     player->set_replay_gain_mode(audio::ReplayGainMode::off).has_value(),

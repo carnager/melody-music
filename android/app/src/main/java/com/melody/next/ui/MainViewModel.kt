@@ -31,9 +31,9 @@ sealed interface LibraryLevel {
     data class Tracks(val album: LibraryEntry) : LibraryLevel
     /** Albums kept on the phone: there with no engine in reach. */
     data object Offline : LibraryLevel
-    /** ADR-0233: the engine's lists, and one of them. */
+    /** The engine's lists, and one of them. */
     data object Lists : LibraryLevel
-    /** `engine`: one of the other engines' (ADR-0234); null, the main one's. */
+    /** `engine`: one of the other engines'; null, the main one's. */
     data class ListPage(val list: EngineList, val engine: com.melody.next.engine.Endpoint? = null) : LibraryLevel
     data class OfflineAlbum(val key: String) : LibraryLevel
 }
@@ -66,7 +66,7 @@ class MainViewModel : ViewModel() {
     var lists by mutableStateOf<List<EngineList>>(emptyList())
         private set
 
-    /** ADR-0234: one engine's lists, under its name. `engine` null: the main one. */
+    /** One engine's lists, under its name. `engine` null: the main one. */
     data class ListGroup(
         val name: String,
         val engine: com.melody.next.engine.Endpoint?,

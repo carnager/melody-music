@@ -3,7 +3,7 @@
 // What happens to a library's entries when they are asked for: appended to,
 // inserted into or replacing a list, a new list, Up Next -- the same for
 // every window. This computer's files are read here (discovery); an engine
-// elsewhere's are rows from its index (ADR-0227).
+// elsewhere's are rows from its index.
 
 #include "workspace/workspace.hpp"
 
@@ -212,7 +212,7 @@ void Workspace::libraryAddToList(LibraryBrowser& browser,
     });
 }
 
-// ADR-0140: a search kept as an ordinary working list of its engine --
+// A search kept as an ordinary working list of its engine --
 // opened as Enter is pressed, saying it is being collected, and filled when
 // the results come.
 void Workspace::librarySearchStarted(LibraryBrowser& browser, const QString& query) {

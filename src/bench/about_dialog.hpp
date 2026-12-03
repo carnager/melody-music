@@ -6,7 +6,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0287: Help › About Melody -- the mascot, the release and the commit it
+// Help › About Melody -- the mascot, the release and the commit it
 // was built from, the licence and where to read more.
 class AboutDialog final : public QDialog {
     Q_OBJECT

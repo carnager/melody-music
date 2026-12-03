@@ -3,12 +3,11 @@
 **Melody** is a Qt 6 application for Linux and macOS, built from `src/bench`
 and installed as `melody`, and the family of programs around it: the engine
 `melodyd`, output agents, `melody-cli`, `melody-watch` and the Android app
-(ADR-0287; the application was called Trackknife before).
+(the application was called Trackknife before).
 
 An engine owns a library, its lists and playback, and keeps playing when every
-client is closed (ADR-0220). Melody is a client of engines -- this
-computer's, and any others you list, each with its own library and lists
-(ADR-0234). Sound comes out of output agents: an engine's own speakers,
+client is closed. Melody is a client of engines -- this
+computer's, and any others you list, each with its own library and lists. Sound comes out of output agents: an engine's own speakers,
 another computer, a phone. Melody also does the collection work --
 tagging, MusicBrainz lookup, ReplayGain, conversion and file operations -- on
 files it can reach, including an engine's files over a mount.
@@ -23,7 +22,7 @@ Scanning is explicit. Searching the library, opening results, and browsing
 albums do not reread the collection.
 
 The sections below describe product priorities and requirements. For what is
-currently implemented, including restrictions, see the [feature matrix](feature-matrix.md).
+currently implemented, including restrictions, see the [feature documents](README.md#feature-references).
 
 ## Priorities
 
@@ -79,7 +78,7 @@ currently implemented, including restrictions, see the [feature matrix](feature-
 - One native Linux Qt 6 Widgets application, with no Wine dependency.
 - The engine is authoritative for its library, lists, queue, playback and
   outputs. Every client is one of several and must follow changes made by the
-  others. Features are built once, not once per location (ADR-0220).
+  others. Features are built once, not once per location.
 - The UI asks and the engine answers: Melody holds no library database of
   its own and does not decide what an engine plays.
 - Tabs keep lists accessible; a tab belongs to one engine, and a list mixing
@@ -214,5 +213,5 @@ lists, queue editing, transport and output choice. Playback must be gapless,
 and tagging, MusicBrainz matching, ReplayGain and conversion must be
 dependable with their documented formats.
 
-Plugins, an MPD bridge and a terminal client are not prerequisites for
+An MPD bridge and a terminal client are not prerequisites for
 releasing the player and file tools.

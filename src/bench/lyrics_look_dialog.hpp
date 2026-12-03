@@ -15,7 +15,7 @@ namespace trackknife::bench {
 
 class LyricsPanel;
 
-// ADR-0353: the font and colours of the look the Lyrics panel shows. Each
+// The font and colours of the look the Lyrics panel shows. Each
 // change is drawn in the panel at once; OK keeps them, Cancel goes back.
 class LyricsLookDialog final : public QDialog {
     Q_OBJECT

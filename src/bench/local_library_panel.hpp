@@ -6,7 +6,7 @@
 
 #include "bench/catalogue_source.hpp"
 #include "bench/local_list_model.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "workspace/library_browser.hpp"
 
 #include <QPointer>
@@ -37,7 +37,7 @@ namespace trackknife::bench {
 class LocalLibraryPanel final : public QWidget {
     Q_OBJECT
   public:
-    // `engine`: whose library this is (ADR-0234).
+    // `engine`: whose library this is.
     explicit LocalLibraryPanel(const CatalogueSource& catalogues,
                                EngineKey engine = EngineKey::local(), QWidget* parent = nullptr);
     ~LocalLibraryPanel() override;
@@ -45,7 +45,7 @@ class LocalLibraryPanel final : public QWidget {
     void addRoot(std::string raw_path) { browser_->addRoot(std::move(raw_path)); }
     QWidget* createFoldersWidget(QWidget* parent);
     [[nodiscard]] const EngineKey& engine() const noexcept { return browser_->engine(); }
-    // The same engine under the key it is known by now (ADR-0234).
+    // The same engine under the key it is known by now.
     void setEngine(EngineKey engine) { browser_->setEngine(std::move(engine)); }
     // Reload committed index records; filesystem scans require the Refresh button.
     void refreshLibrary() { browser_->refreshLibrary(); }
@@ -61,17 +61,17 @@ class LocalLibraryPanel final : public QWidget {
         browser_->resolveEntries(std::move(entries), std::move(completion));
     }
     // The same selection as rows built from the engine's index rather than
-    // by reading the files (ADR-0227).
+    // by reading the files.
     void resolveEntryRows(std::vector<persistence::LibraryEntry> entries,
                           std::function<void(std::vector<LocalTrackRow>)> completion) {
         browser_->resolveEntryRows(std::move(entries), std::move(completion));
     }
-    // ADR-0140: the full result set of the current search as a list.
+    // The full result set of the current search as a list.
     void commitSearch() { browser_->commitSearch(); }
     void locatePath(std::string raw_path, bool album) {
         browser_->locatePath(std::move(raw_path), album);
     }
-    // ADR-0179: content-identity rating I/O on the library's worker queue.
+    // content-identity rating I/O on the library's worker queue.
     void requestRatings(std::vector<std::string> hashes,
                         std::function<void(std::vector<unsigned>)> ready) {
         browser_->requestRatings(std::move(hashes), std::move(ready));
@@ -84,7 +84,7 @@ class LocalLibraryPanel final : public QWidget {
     // each time it opens: this library's engine's lists open in the window.
     using ListTargets = std::function<std::vector<std::pair<QString, QString>>()>;
     void setListTargets(ListTargets targets) { list_targets_ = std::move(targets); }
-    // ADR-0288: more for the context menu, given the entries it is for --
+    // More for the context menu, given the entries it is for --
     // the window's plugin actions.
     using MenuExtras = std::function<void(QMenu*, std::vector<persistence::LibraryEntry>)>;
     void setMenuExtras(MenuExtras extras) { menu_extras_ = std::move(extras); }
@@ -104,7 +104,7 @@ class LocalLibraryPanel final : public QWidget {
   private:
     void showContextMenu(const QPoint& position);
     void showFolders();
-    // ADR-0352: the files the last scan could not read, and why.
+    // The files the last scan could not read, and why.
     void showUnreadable();
     void refreshUnreadable();
     void refreshRoots();
@@ -123,7 +123,7 @@ class LocalLibraryPanel final : public QWidget {
     QLabel* status_{nullptr};
     QLabel* unreadable_link_{nullptr};
     QPointer<QDialog> unreadable_dialog_;
-    // ADR-0254: the view the library is shown in, and its editor.
+    // The view the library is shown in, and its editor.
     QComboBox* view_choice_{nullptr};
     void refreshViewChoices();
     void editViews();

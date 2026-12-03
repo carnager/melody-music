@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Building an AcoustID request needs nothing but text, and is kept apart from
-// the Qt parts of this library so an engine without Qt can build one: ADR-0237
-// keeps the AcoustID key in the engine, which makes the request itself.
+// the Qt parts of this library so an engine without Qt can build one: the
+// AcoustID key is kept in the engine, which makes the request itself.
 
 #include "trackknife/musicbrainz/acoustid.hpp"
 

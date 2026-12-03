@@ -14,7 +14,7 @@ class QDropEvent;
 
 namespace trackknife::bench {
 
-// ADR-0233: the lists as a pane instead of a tab bar -- every engine's, under
+// The lists as a pane instead of a tab bar -- every engine's, under
 // its name, whether open in this window or not. A list is shown by choosing
 // it, and tracks dropped on one are added to it; that the library, the lists
 // and the tracks are all in sight at once is the point of having it.

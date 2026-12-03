@@ -12,7 +12,7 @@ namespace trackknife::bench {
 
 class OutputNamesSession;
 
-// ADR-0361: in Settings › Engines, the chosen engine's outputs, each shown
+// In Settings › Engines, the chosen engine's outputs, each shown
 // in Melody or not, named and given an icon as the user chooses, in the
 // order the user drags them into. A change is the engine's at once.
 class OutputNamesWidget final : public QWidget {

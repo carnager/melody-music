@@ -195,7 +195,7 @@ void ListFind::pump() {
         // remainder of this loop iteration.
         std::vector<std::string> owned_texts;
         bool oversized = false;
-        // ADR-0142: Find matches every value a row carries, not only the
+        // Find matches every value a row carries, not only the
         // cached display projection. A uniform per-row value cap keeps
         // pathological documents an explicit limit error.
         constexpr std::size_t row_value_limit = 1'024U;
@@ -221,7 +221,7 @@ void ListFind::pump() {
                         fields.push_back(value);
                     }
                 }
-                // ADR-0153: retained probe technicals join the haystack, so
+                // Retained probe technicals join the haystack, so
                 // a codec or a sample rate is findable like a tag. Reserved
                 // up front: fields holds views into owned_texts, so the
                 // vector must never reallocate after the first push.

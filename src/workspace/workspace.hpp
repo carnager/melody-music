@@ -21,7 +21,8 @@
 #include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/metadata/lyrics.hpp"
 #include "trackknife/persistence/list_edits.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 #include "uicommon/list_persistence_service.hpp"
 #include "uicommon/track_view_layout.hpp"
 #include "workspace/convert_job.hpp"
@@ -29,6 +30,7 @@
 #include "workspace/plugins.hpp"
 #include "workspace/replaygain_job.hpp"
 #include "workspace/tagger_session.hpp"
+#include "workspace/workspace_types.hpp"
 
 #include <QElapsedTimer>
 #include <QFuture>
@@ -68,13 +70,16 @@ class LibraryBrowser;
 enum class LocalLibraryAction;
 class TabStore;
 class WorkspaceView;
+class DesktopPresence;
+class OutputChoices;
+class FileOpening;
 
 // A stored list's rows, as a tab shows them: what was cached with each is
 // taken for what the file says until it is read again.
 [[nodiscard]] std::vector<LocalTrackRow> rowsOfItems(std::span<const persistence::ListItem> items);
 
 // Widget properties, persisted UI state and JSON all carry a document identity
-// as text. ADR-0220 Phase 0 makes the playback anchor hold the identity itself,
+// as text. The playback anchor holds the identity itself,
 // so these two are the only places the two spellings meet.
 [[nodiscard]] inline QString document_text(const core::StableId& id) {
     return id.is_nil() ? QString{} : QString::fromStdString(id.to_string());
@@ -85,7 +90,7 @@ class WorkspaceView;
     return parsed ? *parsed : core::StableId{};
 }
 
-// ADR-0220: the workspace a window shows -- the engines it reaches, the lists
+// The workspace a window shows -- the engines it reaches, the lists
 // open from them, what plays and waits to, and the work under way -- without
 // any of the window, so each behaviour is written once, apart from how it is
 // drawn.
@@ -105,149 +110,19 @@ class Workspace final : public QObject {
     void setView(WorkspaceView* view) { view_ = view; }
     [[nodiscard]] WorkspaceView* view() const { return view_; }
 
-    struct ListTab {
-        persistence::ListDocument document;
-        LocalListModel* model{nullptr};
-        QTableView* view{nullptr};
-        ui::TrackViewLayout view_layout;
-        QByteArray preserved_view_layout;
-        bool view_layout_persistence_protected{false};
-        // ADR-0282: the column a header click last sorted the list by, and
-        // the list as that left it -- a click again, nothing else changed,
-        // sorts it the other way.
-        QString sorted_by;
-        bool sorted_descending{false};
-        std::uint64_t sorted_revision{0U};
-        // What the last successful save wrote of this list -- its content
-        // revision and header; none, not saved yet. Unchanged since, a save
-        // writes its header only.
-        struct Saved {
-            std::uint64_t revision{0};
-            std::string name;
-            persistence::ListKind kind{persistence::ListKind::scratch};
-            bool pinned{false};
-            bool dirty{false};
-            std::string engine;
-            friend bool operator==(const Saved&, const Saved&) = default;
-        };
-        std::optional<Saved> saved;
-        // Said in the middle of the list while it is empty, in place of how
-        // to fill it: a kept search still being collected, or what it found
-        // nothing for. Empty, the usual words.
-        QString notice;
-    };
-    struct CrossTabMoveEdit {
-        QString source_id;
-        QString target_id;
-        std::vector<LocalTrackRow> source_before;
-        std::vector<LocalTrackRow> source_after;
-        std::vector<LocalTrackRow> target_before;
-        std::vector<LocalTrackRow> target_after;
-        bool applied{true};
-    };
-    // ADR-0233: a file moved here is followed in the engines' lists too --
-    // those this window has open and those it has not. Kept in Settings until
-    // each engine has taken it, so one that is away catches up when it is
-    // back.
-    struct PendingRelocation {
-        std::string from;
-        std::string to;
-        // The engines told, by key.
-        std::set<QString> done;
-        [[nodiscard]] bool doneFor(const EngineKey& engine) const {
-            return done.contains(engine.text());
-        }
-    };
-    struct PendingDiscovery {
-        std::vector<std::string> raw_paths;
-        QString target_document_id;
-        int insertion_row{-1};
-        bool replace_and_play{false};
-    };
-    struct DiscoveryOutcome {
-        std::vector<LocalTrackRow> rows;
-        // How many of the paths could not be opened, and why none could:
-        // this computer's engine not reached.
-        std::size_t unopened{0};
-        QString failure;
-        bool cancelled{false};
-        bool truncated{false};
-    };
-    struct SeenEngine {
-        QString status;
-        QString entry;
-        std::uint64_t queue_revision{0};
-    };
-    // ADR-0234: one engine this window reaches -- this computer's, which is
-    // always there, or a remote configured in Settings -- and everything the
-    // window keeps for it. Code that needs an engine asks for its link.
-    struct EngineLink {
-        EngineKey key;
-        // How Settings name it; empty for this computer's.
-        RemoteEngineSetting setting;
-        // The password it was connected with. An empty one in `setting`
-        // means this computer's, which Settings may have changed since.
-        QString password;
-        std::unique_ptr<CatalogueSource> catalogue;
-        EnginePlayback* playback{nullptr};
-        LocalLibraryPanel* library{nullptr};
-        // Its library as a window browses it, once one does.
-        QPointer<LibraryBrowser> browser;
-        // What it was last seen doing, to tell a start elsewhere.
-        SeenEngine seen;
-        // A move is being told to it.
-        bool relocating{false};
-        // Its last list.all, for the lists pane; empty, not known.
-        std::optional<std::vector<protocol::Json>> lists;
-        QString lists_error;
-        // ADR-0237: the file tools' reads, scans and writes through it, and
-        // whether it does them -- asked each time it connects, off this
-        // thread. Until it has said so, the tools do the work themselves.
-        std::shared_ptr<engine::RemoteFileWork> file_work;
-        bool does_file_work{false};
-        // ADR-0179: its ratings as last heard -- answered, or told of -- by
-        // hash, so a list's new rows are asked for and the rest are not
-        // asked again; and the hashes asked for and not yet answered.
-        LocalListModel::RatingsByHash ratings;
-        std::unordered_set<std::string> ratings_asked;
-    };
-    // ADR-0237: file work engines could neither finish nor roll back after a
-    // crash, as each reports it -- shown with this window's own, once.
-    struct EngineInterruption {
-        core::StableId id;
-        std::string raw_path;
-        QString detail;
-        bool move{false};
-    };
-
     // Kept searches on their way, by library, in the order asked: each
     // library answers its searches in turn.
     std::map<const LibraryBrowser*, std::deque<core::StableId>> pending_searches_;
     std::vector<std::unique_ptr<ListTab>> list_tabs_;
     QHash<QString, QByteArray> restored_track_view_layouts_;
-    DesktopMediaSession* mpris_{nullptr};
-    // The cover file given to the desktop, and which album it is.
-    QString desktop_cover_key_;
-    // A new track's cover still being fetched, by group key, and the track
-    // whose notification waits for it -- briefly: a notification without its
-    // cover, for an album no open list had shown yet (queued from
-    // melody-cli, say), looked broken.
-    QString desktop_cover_waiting_;
-    // The engine plays an entry no list here holds yet: its queue is on its
-    // way (another client -- melody-cli -- queued it).
-    bool desktop_track_unknown_{false};
-    QString notification_waiting_track_;
-    // Waited for long enough: this track's notification goes as it is.
-    QString notification_cover_given_up_;
-    QTimer* notification_wait_{nullptr};
-    QElapsedTimer notification_waited_;
-    QString desktop_cover_path_;
     DesktopNotifier* notifier_{nullptr};
+    // What the desktop and Last.fm are told of what plays.
+    DesktopPresence* desktop_{nullptr};
     ui::ListPersistenceService* persistence_{nullptr};
     std::filesystem::path database_path_;
     // This computer's first.
     std::vector<std::unique_ptr<EngineLink>> engines_;
-    // ADR-0233: this window's lists, on the engines that own their files.
+    // This window's lists, on the engines that own their files.
     EngineListSync* list_sync_{nullptr};
     std::vector<PendingRelocation> pending_relocations_;
     // The engine the transport follows: the one the playing tab belongs to.
@@ -275,12 +150,12 @@ class Workspace final : public QObject {
     // The queue last pushed to the engine, and the engine revision that
     // produced. Together they answer "is what I am showing what the engine
     // holds, and if not, who changed it".
-    // ADR-0286: as entries and what each plays (EnginePlayback::queuePrint),
+    // As entries and what each plays (EnginePlayback::queuePrint),
     // so a change is sent as the edits it is; none, not known -- the queue
     // is then sent whole.
     std::optional<std::vector<persistence::ListEntryPrint>> engine_queue_;
     quint64 engine_queue_revision_{0};
-    // ADR-0269: the engine's Up Next revision last taken; none, not yet --
+    // The engine's Up Next revision last taken; none, not yet --
     // the next state is taken whatever it says.
     std::optional<quint64> engine_requests_revision_;
     // Whether the playing engine's Up Next has been heard since it became
@@ -291,24 +166,18 @@ class Workspace final : public QObject {
     quint64 engine_queue_asked_{0};
     quint64 engine_reattach_asked_{0};
     QTimer* persistence_timer_{nullptr};
-    // ADR-0259: what of its tabs this window keeps -- not the lists.
+    // What of its tabs this window keeps -- not the lists.
     std::unique_ptr<TabStore> tab_store_;
     // The tab that was shown when the window last closed.
     std::optional<core::StableId> restored_active_;
-    QFutureWatcher<DiscoveryOutcome> discovery_watcher_;
-    QString discovery_target_document_;
-    int discovery_insertion_row_{-1};
-    QPersistentModelIndex discovery_insertion_anchor_;
-    bool discovery_anchored_{false};
-    bool discovery_replace_and_play_{false};
-    bool discovery_running_{false};
-    std::deque<PendingDiscovery> pending_discoveries_;
+    // Files and folders being opened into lists.
+    FileOpening* opening_{nullptr};
     // Tabs being described, and those taken up again meanwhile.
     QSet<QString> describing_;
     std::set<std::string> rows_to_read_;
     bool row_reads_scheduled_{false};
     QSet<QString> describe_again_;
-    // ADR-0268: rows whose files changed, described again once the list's
+    // Rows whose files changed, described again once the list's
     // describing in flight is done.
     QHash<QString, std::vector<core::StableId>> redescribe_;
     // What reads files here -- covers, folders opened -- stopped on closing.
@@ -333,25 +202,15 @@ class Workspace final : public QObject {
     std::optional<ListTab> detached_playback_;
     LocalListModel* up_next_local_model_{nullptr};
     std::vector<std::uint64_t> up_next_display_ids_;
-    bool up_next_restored_{false};
     std::uint64_t up_next_local_revision_{0};
-    // ADR-0220 Phase 0: the playback service. The mode actions, transport
+    // The playback service. The mode actions, transport
     // buttons and up-next view above are its views.
     LocalPlaybackService playback_;
     bool consuming_row_{false};
-    LastFmService* lastfm_{};
-    QElapsedTimer lastfm_clock_;
-    qint64 lastfm_sample_time_{-1000};
-    QString lastfm_user_;
-    // Whether the playing entry's file is in its engine's library, for
-    // scrobbling only the library's tracks; asked once per entry.
-    bool lastfm_library_only_{false};
-    QString lastfm_library_entry_;
-    bool lastfm_in_library_{false};
     // Shows what `engine`'s tabs continue with as it says, and hands it the
     // window's old rules once it has told its own.
     void followContinuations(EngineLink& engine);
-    // ADR-0349: the rules this window kept before go to `engine`, once.
+    // The rules this window kept before go to `engine`, once.
     // The engines being handed them now.
     // Last explicitly played local list; transport stop does not release it.
     QString active_local_list_id_;
@@ -363,7 +222,7 @@ class Workspace final : public QObject {
     // The engines, by key; the parts of one, null when absent.
     [[nodiscard]] EngineLink* link(const EngineKey& key) const;
 
-    // ADR-0237: what a tag editor is given for files `work` holds: where it
+    // What a tag editor is given for files `work` holds: where it
     // applies tags, moves files and keeps its choices, and how this
     // workspace follows what it changed.
     struct TaggerOpening {
@@ -379,16 +238,14 @@ class Workspace final : public QObject {
     [[nodiscard]] std::shared_ptr<engine::RemoteFileWork> fileWorkOf(const EngineKey& engine) const;
     // The engine link whose file-work connection this is.
     [[nodiscard]] const EngineLink* linkOfWork(const engine::RemoteFileWork* work) const;
-    // ADR-0156: the rows of a list a file tool reads, one at a time.
-    [[nodiscard]] MetadataPropertiesSourceReader
-    selectionSourceReader(ListTab& tab, std::vector<QPersistentModelIndex> rows);
+    // The rows of a list a file tool reads, one at a time.
     [[nodiscard]] MetadataPropertiesSourceReader
     selectionSourceReader(LocalListModel* model, std::vector<QPersistentModelIndex> rows,
                           std::optional<std::vector<LocalTrackRow>> snapshot = std::nullopt);
-    // ADR-0357: the rows as the engine is asked to measure their ReplayGain.
+    // The rows as the engine is asked to measure their ReplayGain.
     [[nodiscard]] ReplayGainItemReader replayGainItems(LocalListModel* model,
                                                        std::vector<QPersistentModelIndex> rows);
-    // ADR-0359: this computer's move destinations, once into its engine.
+    // This computer's move destinations, once into its engine.
     void moveDestinationsToEngine(std::shared_ptr<engine::RemoteFileWork> work);
     [[nodiscard]] MetadataApplyObserver metadataApplyObserver();
     [[nodiscard]] MetadataWritePlanApplierFactory
@@ -406,17 +263,17 @@ class Workspace final : public QObject {
         std::shared_ptr<engine::RemoteFileWork> work, bool elsewhere, RemoteMount mount,
         std::shared_ptr<MountedMoves> mounted, bool keep_undo = false);
     // Naming layouts, and the move destinations of `destinations_of`; with
-    // every engine's destinations as places for the manager (ADR-0237).
+    // every engine's destinations as places for the manager.
     [[nodiscard]] OutputProfileStore
     buildOutputProfileStore(const EngineKey& destinations_of = EngineKey::local());
-    // ADR-0237: an engine's folders, listed by it, for choosing one on its
+    // An engine's folders, listed by it, for choosing one on its
     // machine.
     [[nodiscard]] EngineFolderLister
     engineFolderLister(const std::shared_ptr<engine::RemoteFileWork>& work);
     // What a file tool changed, followed by the lists, the library and the
     // queue.
     void applyCommittedMetadata(const operations::MetadataCommitResult& result);
-    // ADR-0278: a write's result names the file, not its tags. The list rows
+    // A write's result names the file, not its tags. The list rows
     // at the paths written read them from their engine, in batches, a moment
     // after -- however many files one Apply wrote.
     void readRowsAgain(std::string raw_path);
@@ -434,7 +291,7 @@ class Workspace final : public QObject {
                                const operations::FilePublicationCommitResult* here);
     // This computer's library, looked up again.
     void refreshLocalLibrary();
-    // What the converter is given for rows of a list (ADR-0237 stage 6): a
+    // What the converter is given for rows of a list: a
     // remote tab's files where this computer has them, else fetched from
     // their engine; those it cannot reach are counted, not given.
     struct ConvertOpening {
@@ -448,13 +305,13 @@ class Workspace final : public QObject {
     [[nodiscard]] EnginePlayback* playbackOf(const EngineKey& key) const;
     [[nodiscard]] CatalogueSource* catalogueOf(const EngineKey& key) const;
 
-    // ADR-0253: a list continues with a dynamic playlist's tkq-1 rule once
+    // A list continues with a dynamic playlist's tkq-1 rule once
     // it would end. The rules `tab`'s engine can continue it with, by
-    // identity and name (ADR-0349).
+    // identity and name.
     struct ContinuationChoice {
         QString rule_id;
         QString name;
-        // ADR-0258: one of the rules that ship.
+        // One of the rules that ship.
         bool shipped{false};
     };
     [[nodiscard]] std::vector<ContinuationChoice> continuationChoices(const ListTab& tab) const;
@@ -485,12 +342,12 @@ class Workspace final : public QObject {
     // The stored lists as rows, for a worker thread: the slow part of a start.
     [[nodiscard]] static std::vector<PreparedList>
     prepareLists(std::vector<persistence::ListDocument> documents);
-    // Rows a search found (ADR-0153, ADR-0227), put in a tab of the engine
+    // Rows a search found, put in a tab of the engine
     // whose library they are: the current one if it is, else that engine's
     // first, else (for another engine) its own tab; or a new tab.
     void placeFoundRows(const QString& name, std::vector<LocalTrackRow> rows,
                         LocalLibraryAction action, const EngineKey& engine);
-    // A dynamic playlist's result as a tab of its own (ADR-0145), laid out
+    // A dynamic playlist's result as a tab of its own, laid out
     // flat as it was shown: to play from (not shown), or as an editable
     // snapshot (shown).
     ListTab* openDynamicResult(const QString& name, std::vector<LocalTrackRow> rows,
@@ -535,17 +392,15 @@ class Workspace final : public QObject {
     void backupWorkspace(const QString& path);
     // The lists as the workspace starts: those saved, or one to begin with.
     void restoreLists(std::vector<PreparedList> documents);
-    // ADR-0259: the tabs as this window keeps them, each from its cache --
+    // The tabs as this window keeps them, each from its cache --
     // or, its cache gone, empty until its engine answers.
     void restoreFromTabStore();
     void sayVersion(EnginePlayback& playback);
     // What a start does once the lists are restored.
     void restoredWorkspace(const QString& error);
-    // What is saved of each open list, in the order they are shown.
-    [[nodiscard]] std::vector<persistence::ListDocument> collectDocuments();
     // One list as it is stored, with its items; and without them.
     [[nodiscard]] persistence::ListDocument documentOf(const ListTab& tab) const;
-    // ADR-0256: a tab's entries as its engine stores them -- with what a
+    // A tab's entries as its engine stores them -- with what a
     // queue entry needs that the engine cannot read, so the list plays by
     // reference.
     [[nodiscard]] static std::vector<persistence::EngineListItem> engineItemsOf(const ListTab& tab);
@@ -557,7 +412,7 @@ class Workspace final : public QObject {
     [[nodiscard]] std::vector<persistence::ListDocumentWrite> collectWrites();
     [[nodiscard]] std::vector<persistence::TrackViewPreset> collectTrackViewLayouts();
     // A presentation's columns as a new list shows them: its shipped list
-    // view's (ADR-0282).
+    // view's.
     [[nodiscard]] static ui::TrackViewLayout defaultTrackViewLayout(
         ui::TrackViewPresentation presentation = ui::TrackViewPresentation::albums_side_artwork);
     // A list view's columns, in its order and shown as it shows them, at the
@@ -568,13 +423,10 @@ class Workspace final : public QObject {
     // The columns a list was saved with, or the default when there are none
     // -- or they cannot be read, when what was saved is kept and not
     // overwritten.
-    // A new list's layout: the view chosen for new lists (ADR-0282).
+    // A new list's layout: the view chosen for new lists.
     [[nodiscard]] static ui::TrackViewLayout newListTrackViewLayout();
     [[nodiscard]] ui::TrackViewLayout restoredTrackViewLayout(ListTab& tab);
-    // A list's columns as chosen now -- what was saved is replaced -- and
-    // one of them shown or hidden; the last shown is not hidden (false).
-    void setTrackViewLayout(ListTab& tab, ui::TrackViewLayout layout);
-    // ADR-0233: another client's version of a list open here. A row that is
+    // Another client's version of a list open here. A row that is
     // the same entry of the same file keeps what is already known of it.
     void adoptEngineList(const persistence::ListDocument& document);
     // The open lists of one engine, in the order shown, by id and name.
@@ -586,6 +438,10 @@ class Workspace final : public QObject {
     // Files on this computer into a local list: the one shown when it is
     // one, else the first there is, else a new one.
     void openLocalPaths(std::vector<std::string> raw_paths);
+    // Files and folders on this computer into this computer's
+    // list of that name -- a new one when there is none -- shown. False
+    // while the lists are still being restored.
+    bool openLocalPathsInList(const QString& name, std::vector<std::string> raw_paths);
     // A list closed: gone, unless it is the one playing with Up Next still
     // waiting, which plays on detached; never none at all.
     void closeList(ListTab& tab);
@@ -632,7 +488,7 @@ class Workspace final : public QObject {
     [[nodiscard]] HistoryTexts historyTexts(const ListTab* tab);
     bool replayCrossTabMove(bool undo);
 
-    // ADR-0227, ADR-0234: paths moving from one engine's list to another's,
+    // Paths moving from one engine's list to another's,
     // as the other engine sees them (RemoteMount). What cannot be -- not
     // reachable here, or not in the remote's library -- is left out, and a
     // message says how much and why.
@@ -650,7 +506,7 @@ class Workspace final : public QObject {
     [[nodiscard]] EngineLink& localEngine() const { return *engines_.front(); }
     [[nodiscard]] CatalogueSource* localCatalogue() const { return localEngine().catalogue.get(); }
     [[nodiscard]] EnginePlayback* localPlayback() const { return localEngine().playback; }
-    // ADR-0226: this computer's engine outlives the window, so a rebuilt or
+    // This computer's engine outlives the window, so a rebuilt or
     // updated one keeps running the old program until it is restarted --
     // done here, at once when nothing plays, else when playback stops.
     void renewOutdatedLocalEngine();
@@ -675,7 +531,7 @@ class Workspace final : public QObject {
     // The engines connected: this computer's first, as the workspace
     // starts; then each engine elsewhere in Settings.
     void connectLocalEngine();
-    // ADR-0286: the working lists an engine set aside, offered once a run.
+    // The working lists an engine set aside, offered once a run.
     void connectRemoteEngine(const RemoteEngineSetting& setting);
     // Settings changed: engines no longer listed let go, new ones connected.
     void syncRemoteEngines();
@@ -683,9 +539,9 @@ class Workspace final : public QObject {
     // when how it is shared changed from `before`) and playback follow.
     void settingsSaved(const LocalEngineSharing& before);
     void disconnectEngine(const EngineKey& key);
-    // ADR-0234: a remote's placeholder key replaced by the id it gave.
+    // A remote's placeholder key replaced by the id it gave.
     void adoptEngineIdentity(EngineLink& engine);
-    // Ratings (ADR-0179), read from and stored on the engine whose library
+    // Ratings, read from and stored on the engine whose library
     // holds the tracks, by their hashes; album ratings by the album's. All
     // of them asked again, or those of rows not yet asked for: a rating
     // stored since is told by its engine.
@@ -700,7 +556,7 @@ class Workspace final : public QObject {
     // A rating an engine stored, shown in its lists.
     void adoptEngineRating(const EngineKey& engine, const QString& hash, unsigned rating);
     // What changed in an engine's library, followed by what shows it.
-    // ADR-0282: a listen the engine recorded: its lists' play counts of
+    // A listen the engine recorded: its lists' play counts of
     // the file are asked for again.
     void adoptListen(const EngineKey& engine, const std::string& raw_path);
     // The listening history a list's view reads, asked of its engine --
@@ -709,26 +565,26 @@ class Workspace final : public QObject {
     void loadListHistory(LocalListModel& model, const EngineKey& engine);
     void adoptLibraryChange(const EngineKey& engine, const std::vector<std::string>& paths,
                             const std::vector<std::string>& albums, bool everything);
-    // ADR-0268: a list's rows whose files are not there, asked of its engine
+    // A list's rows whose files are not there, asked of its engine
     // -- every row, soon (rows came), or those at `paths` now.
     void scheduleMissingCheck(const QString& document_id);
     void checkMissing(const QString& document_id, std::vector<std::string> paths);
     QSet<QString> missing_pending_;
     bool missing_scheduled_{false};
-    // ADR-0237: whether an engine does the file tools' work, asked each time
+    // Whether an engine does the file tools' work, asked each time
     // it connects; one that does is handed this workspace's naming layouts.
     void watchFileWork(EngineLink& link);
-    // ADR-0302: a friend arriving in, or leaving, the room an engine is in,
+    // A friend arriving in, or leaving, the room an engine is in,
     // said.
     void watchTogether(EngineLink& link);
-    // ADR-0233: a file moved here, told to every engine's lists; kept in
+    // A file moved here, told to every engine's lists; kept in
     // Settings until each has taken it.
     void queueEngineRelocation(const std::string& from, const std::string& to);
     void storePendingRelocations() const;
     void loadPendingRelocations();
     void flushEngineRelocations();
 
-    // Playback (ADR-0220, ADR-0226): the engine owns the queue, the modes,
+    // Playback: the engine owns the queue, the modes,
     // the order and up-next; the workspace says what to play and follows
     // what it does.
     // True while the engine followed is connected; nothing plays otherwise.
@@ -760,7 +616,7 @@ class Workspace final : public QObject {
     void syncEngineQueue();
     void syncEngineRequests();
     void adoptEngineQueue();
-    // ADR-0269: Up Next as the playing engine holds it, taken as this
+    // Up Next as the playing engine holds it, taken as this
     // window's -- what another client added, reordered or cleared shows.
     void adoptEngineRequests();
     void adoptEngineQueue(std::vector<LocalTrackRow> held);
@@ -779,7 +635,7 @@ class Workspace final : public QObject {
     std::optional<PlayingRowHint> playing_row_hint_;
 
     // Up Next: asks, played before the list goes on. They are one engine's
-    // files at a time (ADR-0227), each an occurrence of its own (ADR-0221).
+    // files at a time, each an occurrence of its own.
     void enqueueLocalRequests(std::vector<LocalTrackRow> rows, int position = -1,
                               const EngineKey& engine = EngineKey::local());
     // 0 clears, 1 removes `row`, otherwise moves it to `destination`.
@@ -796,8 +652,6 @@ class Workspace final : public QObject {
     // Its rows, covers and the engine's requests brought up to date; true
     // when the rows were replaced.
     bool syncUpNextModel();
-    void persistUpNext();
-    void restoreUpNext();
 
     // What things are called, as every window says it (workspace_texts.cpp).
     [[nodiscard]] QString emptyListTitle(const EngineKey& engine) const;
@@ -808,18 +662,18 @@ class Workspace final : public QObject {
         QString accessible_name;
         // The list playback was last started from: a dot on its tab.
         bool playing{false};
-        // ADR-0286: where its files are, when that is not the library: this
+        // Where its files are, when that is not the library: this
         // computer's (a computer icon) or another engine's (a server icon).
         // A tab of the library's engine is the usual one and has no mark.
         enum class Mark : std::uint8_t { none, this_computer, elsewhere };
         Mark mark{Mark::none};
-        // ADR-0253: the rule it continues with; empty, none.
+        // The rule it continues with; empty, none.
         QString continues;
     };
     [[nodiscard]] TabChrome tabChrome(const ListTab& tab) const;
-    // ADR-0286: whether `engine` holds the library (Settings › Engines).
+    // Whether `engine` holds the library (Settings › Engines).
     [[nodiscard]] bool holdsLibrary(const EngineKey& engine) const;
-    // ADR-0286: the engine holding the library when it is not this
+    // The engine holding the library when it is not this
     // computer's; nothing otherwise.
     [[nodiscard]] const EngineLink* libraryElsewhere() const;
     // The engine holding the library, this computer's or another: what
@@ -843,12 +697,6 @@ class Workspace final : public QObject {
         bool can_undo{false};
     };
     [[nodiscard]] UpNextHeading upNextHeading() const;
-    struct ModeText {
-        QString text;
-        QString tooltip;
-        bool checked{false};
-        bool oneshot{false};
-    };
     struct ModeTexts {
         ModeText repeat;
         ModeText random;
@@ -869,9 +717,6 @@ class Workspace final : public QObject {
     void next();
     void stop();
     void setVolume(int percent);
-    void selectOutput(const std::string& id);
-    void setOutputDevice(const std::optional<std::string>& target);
-    void refreshOutputs();
     void setRepeat(bool on);
     void setRandom(bool on);
     void setAlbumRandom(bool on);
@@ -898,76 +743,21 @@ class Workspace final : public QObject {
         unsigned rating{0U};
     };
     [[nodiscard]] NowPlaying nowPlaying(const EnginePlayback::State& state);
-    // ADR-0276: the lyrics of what plays, asked of the engine that plays it
+    // The lyrics of what plays, asked of the engine that plays it
     // on a worker. Nullopt when nothing plays on an engine.
     using LyricsAnswer = core::Result<std::optional<metadata::Lyrics>>;
     [[nodiscard]] std::optional<QFuture<LyricsAnswer>>
     lyricsOfPlaying(const EnginePlayback::State& state);
-    // ADR-0301: what a panel is told of the library -- the playing file's
+    // What a panel is told of the library -- the playing file's
     // tags and, asked for, the tracks of its artist's albums -- read on a
     // worker from the engine that plays it. Nullopt when nothing plays on
     // an engine; empty where the library does not have the file.
     [[nodiscard]] std::optional<QFuture<PluginPanelLibrary>>
     pluginLibraryOf(const std::string& raw_path, bool artist_albums);
-    // ADR-0226, ADR-0228: where it sounds. Taken from each state -- saying
-    // what changed since the last -- and offered as a menu of the engine's
-    // speakers and the chosen one's devices.
-    struct OutputSummary {
-        // Empty when there is no choice to show: the engine's own default.
-        QString shown;
-        QString tooltip;
-        QString description;
-        QString selected_output;
-        bool menu_changed{false};
-    };
-    struct OutputMenu {
-        struct Speaker {
-            std::string id;
-            QString label;
-            QString tooltip;
-            bool checked{false};
-            // ADR-0361: the icon chosen for it, or empty; and whether it is
-            // an engine's own audio, which has an icon of its own.
-            std::string icon;
-            bool local{false};
-        };
-        struct Device {
-            std::optional<std::string> target;
-            QString label;
-            bool checked{false};
-            bool enabled{true};
-        };
-        bool speakers_shown{false};
-        std::vector<Speaker> speakers;
-        QString devices_heading;
-        std::vector<Device> devices;
-    };
-    [[nodiscard]] OutputSummary takeOutputs(const EnginePlayback::State& state);
-    [[nodiscard]] OutputMenu outputMenu() const;
-    [[nodiscard]] QString outputLabel(const EnginePlayback::State::Output& output) const;
-    // The engine's playback buffer, by profile; Settings mirror it.
-    struct PlaybackBufferPreference {
-        QString profile;
-        audio::PlaybackBufferDurationConfig config;
-    };
-    [[nodiscard]] static QString bufferProfileLabel(const QString& profile);
-    [[nodiscard]] static PlaybackBufferPreference loadPlaybackBufferPreference();
-    void configurePlaybackBuffer(const QString& profile, int capacity_ms, int start_threshold_ms);
     // Settings changed: the buffer and ReplayGain preamps told to the engine.
     void reloadPlaybackPreferences();
-    QString selected_buffer_profile_{QStringLiteral("balanced")};
-    std::vector<std::pair<std::string, std::string>> device_choices_;
-    std::optional<std::string> selected_device_;
-    std::optional<std::string> default_device_;
-    bool selected_device_available_{true};
-    // ADR-0228: the engine's outputs, as last reported.
-    std::vector<EnginePlayback::State::Output> output_choices_;
-    // Whether those are an engine elsewhere's, which names its own audio
-    // differently.
-    EngineKey output_choices_engine_{EngineKey::local()};
-    // Whether an engine state has been seen, so the first one does not read
-    // as the output changing.
-    bool engine_output_seen_{false};
+    // Where it sounds, and with how much buffer.
+    std::unique_ptr<OutputChoices> outputs_;
 
     // A library's requests handled: its entries into lists and Up Next,
     // searches kept as lists, ratings read again when it stores one.
@@ -977,7 +767,7 @@ class Workspace final : public QObject {
                        LocalLibraryAction action, const QString& name = {});
     void libraryAddToList(LibraryBrowser& browser, std::vector<persistence::LibraryEntry> entries,
                           const QString& id);
-    // ADR-0140: Enter keeps a search as a tab, opened at once and filled
+    // Enter keeps a search as a tab, opened at once and filled
     // when the results come -- or saying there were none.
     void librarySearchStarted(LibraryBrowser& browser, const QString& query);
     void librarySearchFailed(LibraryBrowser& browser, const QString& why);
@@ -985,34 +775,10 @@ class Workspace final : public QObject {
                                 std::vector<LocalTrackRow> rows);
     [[nodiscard]] int insertionForNext(const ListTab& target);
 
-    // Last.fm, signed in as this window's account: listens credited from
-    // what the engine followed reports, unless it scrobbles itself.
-    void startLastFm();
-    void sampleLastFm(const EnginePlayback::State& state);
-    // What plays, as MPRIS and the track-change notification show it.
-    // What the desktop -- media keys, the notification -- is told of what an
-    // engine reports.
-    [[nodiscard]] MprisPlaybackState desktopStateOf(const EnginePlayback::State& engine);
-    void publishDesktopState();
-    // The play order as MPRIS names it: repeat and single together loop the
-    // track ("Track"), repeat alone the list ("Playlist"), else "None"; and
-    // shuffled is random or album random. Set from the desktop, the modes
-    // follow and every engine is told (ADR-0135).
-    [[nodiscard]] QString loopStatus() const;
-    void setLoopStatus(const QString& status);
-    [[nodiscard]] bool shuffled() const;
-    void setShuffled(bool shuffled);
-    // The playing album's cover as a file the desktop can read -- written
-    // once per album into the cache, the last one removed -- or empty.
-    [[nodiscard]] QString desktopCoverPath(const LocalTrackRow& track, const EngineKey& engine);
-
-    // Files into lists: discovered from paths and folders (CUE sheets
-    // expanded), probed for their tags a batch at a time, and -- for a list
-    // on an engine elsewhere -- filled in from that engine's index.
-    void startDiscovery(std::vector<std::string> raw_paths, QString target_document_id,
-                        int insertion_row, bool replace_and_play = false);
+    // A list's rows that are bare paths, filled in by the engine the tab is
+    // of: probed for their tags a batch at a time, from its index or the file.
     void enqueueUnprobedRows(ListTab& tab);
-    // ADR-0259: rows of an engine's list the engine's library can describe,
+    // Rows of an engine's list the engine's library can describe,
     // filled in from it a part at a time, top first.
     void describeEngineRows(ListTab& tab);
     void describeEngineEntries(ListTab& tab, std::vector<core::StableId> entries);
@@ -1031,9 +797,6 @@ class Workspace final : public QObject {
     void invalidateArtwork(const std::set<std::string>& raw_paths);
 
   private:
-    void finishDiscovery();
-    // The next of what was opened, once this computer's engine is reached.
-    void startNextDiscovery();
     void coverLoaded(const QString& key, const QImage& image);
 
     WorkspaceView* view_{nullptr};

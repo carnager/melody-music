@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0288: plugin actions in the context menus -- the tracks chosen handed
+// Plugin actions in the context menus -- the tracks chosen handed
 // to a plugin's program, its result a notification or the clipboard.
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
 #include "bench/local_library_panel.hpp"
+#include "bench/output_icons.hpp"
 #include "bench/plugin_list_window.hpp"
 #include "bench/plugin_panel_view.hpp"
+#include "bench/plugin_panel_window.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
 
 #include <QClipboard>
+#include <QDebug>
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QMenu>
@@ -22,6 +26,8 @@
 #include <QStatusBar>
 #include <QTimer>
 
+#include <algorithm>
+#include <functional>
 #include <memory>
 
 namespace trackknife::bench {
@@ -65,8 +71,8 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
         return;
     }
     std::vector<std::string> music_folders;
-    PluginEngine told{.name = workspace_.engineName(engine), .address = {}, .here = true};
-    if (const auto* link = workspace_.link(engine)) {
+    PluginEngine told{.name = workspace_->engineName(engine), .address = {}, .here = true};
+    if (const auto* link = workspace_->link(engine)) {
         if (link->browser) {
             music_folders = link->browser->rootPaths();
         }
@@ -97,7 +103,7 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
                     showMessage(QStringLiteral("%1 failed: %2").arg(label, outcome.text), 10'000);
                     return;
                 }
-                // ADR-0288: rows in a window of their own.
+                // Rows in a window of their own.
                 if (result == PluginAction::Result::list) {
                     QString problem;
                     const auto list = parsePluginList(outcome.text.toUtf8(), &problem);
@@ -118,8 +124,8 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
                 if (copy && !outcome.text.isEmpty()) {
                     QGuiApplication::clipboard()->setText(outcome.text);
                 }
-                if (notify && notifier_ != nullptr && !outcome.text.isEmpty()) {
-                    notifier_->announce(title, outcome.text);
+                if (notify && workspace_->notifier_ != nullptr && !outcome.text.isEmpty()) {
+                    workspace_->notifier_->announce(title, outcome.text);
                 }
                 showMessage(outcome.text.isEmpty() ? QStringLiteral("%1: done").arg(label)
                             : copy ? QStringLiteral("%1: %2 (copied)").arg(label, outcome.text)
@@ -179,12 +185,16 @@ void BenchMainWindow::addLibraryPluginActions(LocalLibraryPanel* panel, const En
     });
 }
 
+QWidget* BenchMainWindow::PluginPanelDock::holder() const {
+    return dock != nullptr ? static_cast<QWidget*>(dock) : window;
+}
+
 void BenchMainWindow::buildPluginPanels() {
     // Open before, open after: a panel made again is not one closed.
     QSet<QString> open;
     for (auto& slot : plugin_panels_) {
-        if (slot->dock->isVisible()) {
-            open.insert(slot->dock->objectName());
+        if (slot->holder()->isVisible()) {
+            open.insert(slot->holder()->objectName());
         }
         // Stopped first, so nothing answers into what goes.
         auto* run = slot->run.data();
@@ -192,38 +202,88 @@ void BenchMainWindow::buildPluginPanels() {
         delete run;
         // Deleted, not removed first: removing closes it, and a panel
         // closed says so in the settings.
-        delete slot->dock;
+        delete slot->holder();
     }
     plugin_panels_.clear();
+    delete plugin_window_entries_.data();
+    plugin_window_entries_ = new QObject(this);
+    // The windows' entries in Workspace, after its own.
+    QMenu* workspace = nullptr;
+    if (auto* search = findChild<QAction*>(QStringLiteral("action-search-dialog"))) {
+        for (auto* menu : menuBar()->findChildren<QMenu*>()) {
+            if (menu->actions().contains(search)) {
+                workspace = menu;
+                break;
+            }
+        }
+    }
+    bool entries = false;
     for (const auto& plugin : enabledPlugins()) {
         for (const auto& panel : plugin.panels) {
             auto slot = std::make_unique<PluginPanelDock>();
             slot->plugin = plugin;
             slot->panel = panel;
             const auto id = QStringLiteral("%1-%2").arg(plugin.name, panel.id);
-            auto* dock = new AnimatedPanelDock(panel.label,
-                                               QStringLiteral("plugin-panels/%1").arg(id), this);
-            dock->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
-            dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-            auto* view = new PluginPanelView(panel.label, dock);
-            dock->setPanelContent(view);
-            addDockWidget(Qt::RightDockWidgetArea, dock);
-            slot->dock = dock;
-            slot->view = view;
-            watchSidePanel(dock);
+            PluginPanelView* view = nullptr;
             auto* raw = slot.get();
-            // ADR-0312: asked again about the same when its answer asked,
+            if (panel.window) {
+                // A window of its own, opened from Workspace, its
+                // status or a link -- never with the side panels.
+                auto* window = new PluginPanelWindow(
+                    panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
+                window->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
+                view = new PluginPanelView(panel.label, window);
+                view->hideName();
+                window->setContent(view);
+                slot->window = window;
+                connect(window, &PluginPanelWindow::closed, this, [raw] {
+                    raw->asked.reset();
+                    if (!raw->again.isNull()) {
+                        raw->again->stop();
+                    }
+                });
+                if (workspace != nullptr) {
+                    if (!entries) {
+                        auto* line = new QAction(plugin_window_entries_.data());
+                        line->setSeparator(true);
+                        workspace->addAction(line);
+                        entries = true;
+                    }
+                    auto* entry = new QAction(panel.label + QStringLiteral("\u2026"),
+                                              plugin_window_entries_.data());
+                    entry->setObjectName(QStringLiteral("action-show-plugin-panel-%1").arg(id));
+                    entry->setToolTip(plugin.description.isEmpty() ? plugin.title
+                                                                   : plugin.description);
+                    connect(entry, &QAction::triggered, this,
+                            [this, name = plugin.name, panel_id = panel.id] {
+                                showPluginPanel(name, panel_id, std::nullopt);
+                            });
+                    workspace->addAction(entry);
+                }
+            } else {
+                auto* dock = new AnimatedPanelDock(
+                    panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
+                dock->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
+                dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+                view = new PluginPanelView(panel.label, dock);
+                dock->setPanelContent(view);
+                addDockWidget(Qt::RightDockWidgetArea, dock);
+                slot->dock = dock;
+                watchSidePanel(dock);
+            }
+            slot->view = view;
+            // Asked again about the same when its answer asked,
             // if it still shows and nothing else is being asked.
             slot->again = new QTimer(view);
             slot->again->setSingleShot(true);
             connect(slot->again, &QTimer::timeout, this, [this, raw] {
-                if (raw->dock->isHidden() || !raw->run.isNull()) {
+                if (raw->holder()->isHidden() || !raw->run.isNull()) {
                     return;
                 }
                 ++raw->agains;
                 askPluginPanel(*raw);
             });
-            // ADR-0303: pressed, asked again -- told what was pressed.
+            // Pressed, asked again -- told what was pressed.
             connect(view, &PluginPanelView::actionRequested, this,
                     [this, raw](const QString& action, const QString& value) {
                         raw->action = PluginPanelAction{
@@ -232,6 +292,15 @@ void BenchMainWindow::buildPluginPanels() {
                     });
             connect(view, &PluginPanelView::refreshRequested, this,
                     [this, raw] { askPluginPanel(*raw); });
+            if (slot->window != nullptr) {
+                // A window open before Settings were saved is open after.
+                if (open.contains(slot->window->objectName())) {
+                    slot->window->show();
+                }
+                plugin_panels_.push_back(std::move(slot));
+                continue;
+            }
+            auto* dock = slot->dock;
             auto* toggle = dock->panelToggleAction();
             toggle->setObjectName(QStringLiteral("action-show-plugin-panel-%1").arg(id));
             toggle->setToolTip(plugin.description.isEmpty() ? plugin.title : plugin.description);
@@ -243,13 +312,27 @@ void BenchMainWindow::buildPluginPanels() {
                     raw->asked.reset();
                 }
             });
-            // ADR-0299: enabled, its panel is there -- shown with the rest.
+            // Enabled, its panel is there -- shown with the rest.
             dock->setVisible(open.contains(dock->objectName()) || panelsShown());
             plugin_panels_.push_back(std::move(slot));
         }
     }
+    paintPanelIcons();
     refreshPluginPanels(plugin_panel_state_);
     QTimer::singleShot(0, this, &BenchMainWindow::tabOpenSidePanels);
+}
+
+void BenchMainWindow::paintPanelIcons() {
+    if (lyrics_dock_ != nullptr) {
+        lyrics_dock_->setWindowIcon(
+            svgIcon(QStringLiteral(":/melody/panels/lyrics.svg"), palette()));
+    }
+    for (const auto& slot : plugin_panels_) {
+        // An icon that is not there, or no SVG, leaves the label -- and a
+        // window, Melody's.
+        slot->holder()->setWindowIcon(
+            slot->panel.icon.isEmpty() ? QIcon{} : svgIcon(slot->panel.icon, palette()));
+    }
 }
 
 void BenchMainWindow::tabOpenSidePanels() {
@@ -275,7 +358,7 @@ void BenchMainWindow::refreshPluginPanels(const EnginePlayback::State& state) {
     const auto entry = stopped ? QString{} : state.entry;
     for (auto& slot : plugin_panels_) {
         // Hidden, it asks nothing; shown again, it asks for what plays then.
-        if (slot->dock->isHidden()) {
+        if (slot->holder()->isHidden()) {
             slot->asked.reset();
             continue;
         }
@@ -312,16 +395,17 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
             slot.view->showMessage(QStringLiteral("Nothing is playing"));
             return;
         }
-        // ADR-0303: a panel of controls is asked with nothing playing too.
+        // A panel of controls is asked with nothing playing too.
         auto* context = new QObject(this);
         slot.run = context;
         auto told = pluginPlaying(state);
         const auto action = std::exchange(slot.action, std::nullopt);
+        slot.pressed = slot.pressed || action.has_value();
         runPluginPanel(slot.plugin, slot.panel,
                        pluginPanelInput(slot.panel, told.engine, std::nullopt, std::nullopt,
                                         told.music_folders, pluginSettings(slot.plugin), {},
                                         action),
-                       context, [raw, context](const PluginOutcome& outcome) {
+                       context, [this, raw, context](const PluginOutcome& outcome) {
                            showPluginPanelOutcome(*raw, context, outcome);
                        });
         return;
@@ -337,51 +421,52 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
     // yet -- an album another client started is in none until its queue has
     // come -- and told no tags, the plugin would say the track has none.
     // Where the engine does not answer, the list's row is what there is.
-    if (transport_ == nullptr || !transport_->active()) {
+    if (workspace_->transport_ == nullptr || !workspace_->transport_->active()) {
         runPluginPanelWith(*raw, context, std::move(told));
         return;
     }
-    transport_->nowPlaying([this, raw, guard = QPointer<QObject>{context}, entry,
-                            told = std::move(told)](std::optional<LocalTrackRow> engine) mutable {
-        // Asked again since, or gone: this answer is not wanted.
-        if (guard.isNull() || raw->run != guard.data()) {
-            return;
-        }
-        if (engine && QString::fromStdString(engine->entry_id.to_string()) == entry) {
-            told.track = PluginTrack{.path = std::move(engine->raw_path),
-                                     .title = std::move(engine->title),
-                                     .artist = std::move(engine->artist),
-                                     .album = std::move(engine->album),
-                                     .album_artist = std::move(engine->album_artist),
-                                     .date = std::move(engine->date),
-                                     .track_number = std::move(engine->track_number)};
-            if (engine->duration_ms) {
-                told.duration_ms = engine->duration_ms;
+    workspace_->transport_->nowPlaying(
+        [this, raw, guard = QPointer<QObject>{context}, entry,
+         told = std::move(told)](std::optional<LocalTrackRow> engine) mutable {
+            // Asked again since, or gone: this answer is not wanted.
+            if (guard.isNull() || raw->run != guard.data()) {
+                return;
             }
-            showPluginPanelSubject(*raw, told.track);
-        }
-        // ADR-0301: and what the library says of it -- its tags, and the
-        // artist's albums for a panel that asks.
-        auto library = workspace_.pluginLibraryOf(told.track.path, raw->panel.artist_albums);
-        if (!library) {
-            runPluginPanelWith(*raw, guard.data(), std::move(told));
-            return;
-        }
-        auto* watcher = new QFutureWatcher<PluginPanelLibrary>(guard.data());
-        connect(watcher, &QFutureWatcher<PluginPanelLibrary>::finished, guard.data(),
-                [this, raw, guard, watcher, told = std::move(told)]() mutable {
-                    watcher->deleteLater();
-                    if (guard.isNull() || raw->run != guard.data()) {
-                        return;
-                    }
-                    runPluginPanelWith(*raw, guard.data(), std::move(told), watcher->result());
-                });
-        watcher->setFuture(*library);
-    });
+            if (engine && QString::fromStdString(engine->entry_id.to_string()) == entry) {
+                told.track = PluginTrack{.path = std::move(engine->raw_path),
+                                         .title = std::move(engine->title),
+                                         .artist = std::move(engine->artist),
+                                         .album = std::move(engine->album),
+                                         .album_artist = std::move(engine->album_artist),
+                                         .date = std::move(engine->date),
+                                         .track_number = std::move(engine->track_number)};
+                if (engine->duration_ms) {
+                    told.duration_ms = engine->duration_ms;
+                }
+                showPluginPanelSubject(*raw, told.track);
+            }
+            // And what the library says of it -- its tags, and the
+            // artist's albums for a panel that asks.
+            auto library = workspace_->pluginLibraryOf(told.track.path, raw->panel.artist_albums);
+            if (!library) {
+                runPluginPanelWith(*raw, guard.data(), std::move(told));
+                return;
+            }
+            auto* watcher = new QFutureWatcher<PluginPanelLibrary>(guard.data());
+            connect(watcher, &QFutureWatcher<PluginPanelLibrary>::finished, guard.data(),
+                    [this, raw, guard, watcher, told = std::move(told)]() mutable {
+                        watcher->deleteLater();
+                        if (guard.isNull() || raw->run != guard.data()) {
+                            return;
+                        }
+                        runPluginPanelWith(*raw, guard.data(), std::move(told), watcher->result());
+                    });
+            watcher->setFuture(*library);
+        });
 }
 
 void BenchMainWindow::showPluginPanelSubject(PluginPanelDock& slot, const PluginTrack& playing) {
-    // ADR-0304: a panel asked with nothing playing too -- a listening room
+    // A panel asked with nothing playing too -- a listening room
     // -- is not about the track, and does not say it.
     if (slot.panel.always) {
         slot.view->setSubject({});
@@ -396,14 +481,88 @@ void BenchMainWindow::showPluginPanelSubject(PluginPanelDock& slot, const Plugin
 }
 
 void BenchMainWindow::runPluginPanelWith(PluginPanelDock& slot, QObject* context,
-                                         PluginPlaying told, const PluginPanelLibrary& library) {
+                                         PluginPlaying told, PluginPanelLibrary library) {
     auto* raw = &slot;
+    // A panel told the artist's albums a provider lists -- asked
+    // first, each in turn until one knows the artist; once for what plays.
+    if (slot.panel.discography) {
+        const auto entry = slot.asked.value_or(QString{});
+        if (slot.discography_entry == entry) {
+            library.discography = slot.discography;
+        } else {
+            struct Asked {
+                Plugin plugin;
+                PluginProvider provider;
+            };
+            auto providers = std::make_shared<std::vector<Asked>>();
+            for (const auto& plugin : enabledPlugins()) {
+                for (const auto& provider : plugin.providers) {
+                    if (provider.provides == QStringLiteral("discography")) {
+                        providers->push_back({plugin, provider});
+                    }
+                }
+            }
+            if (!providers->empty()) {
+                auto ask = std::make_shared<std::function<void(std::size_t)>>();
+                *ask = [this, raw, guard = QPointer<QObject>{context}, providers, entry,
+                        told = std::make_shared<PluginPlaying>(std::move(told)),
+                        library = std::make_shared<PluginPanelLibrary>(std::move(library)),
+                        weak = std::weak_ptr{ask}](const std::size_t at) {
+                    if (guard.isNull() || raw->run != guard.data()) {
+                        return;
+                    }
+                    if (at >= providers->size()) {
+                        raw->discography_entry = entry;
+                        raw->discography.reset();
+                        runPluginPanelWith(*raw, guard.data(), *told, *library);
+                        return;
+                    }
+                    const auto& asked = (*providers)[at];
+                    runPluginProvider(
+                        asked.plugin, asked.provider,
+                        pluginProviderInput(asked.provider, told->engine, told->track,
+                                            told->duration_ms, told->music_folders,
+                                            pluginSettings(asked.plugin), library->tags),
+                        guard.data(),
+                        [this, raw, guard, providers, entry, told, library, at,
+                         next = weak.lock()](const PluginOutcome& outcome) {
+                            if (guard.isNull() || raw->run != guard.data() || !next) {
+                                return;
+                            }
+                            QString problem;
+                            const auto found =
+                                outcome.succeeded
+                                    ? parsePluginDiscography(outcome.text.toUtf8(), &problem)
+                                    : std::nullopt;
+                            if (!outcome.succeeded) {
+                                problem = outcome.text;
+                            }
+                            if (!found) {
+                                qWarning().noquote()
+                                    << QStringLiteral("The artist's albums from %1: %2")
+                                           .arg((*providers)[at].plugin.title, problem);
+                            }
+                            if (found && *found) {
+                                raw->discography_entry = entry;
+                                raw->discography = *found;
+                                runPluginPanelWith(*raw, guard.data(), *told, *library);
+                                return;
+                            }
+                            (*next)(at + 1);
+                        });
+                };
+                (*ask)(0);
+                return;
+            }
+        }
+    }
     const auto action = std::exchange(slot.action, std::nullopt);
+    slot.pressed = slot.pressed || action.has_value();
     runPluginPanel(slot.plugin, slot.panel,
                    pluginPanelInput(slot.panel, told.engine, told.track, told.duration_ms,
                                     told.music_folders, pluginSettings(slot.plugin), library,
                                     action),
-                   context, [raw, context](const PluginOutcome& outcome) {
+                   context, [this, raw, context](const PluginOutcome& outcome) {
                        showPluginPanelOutcome(*raw, context, outcome);
                    });
 }
@@ -416,20 +575,36 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
     }
     slot.run = nullptr;
     context->deleteLater();
+    // A press answered -- what the plugin keeps in the status bar
+    // may have changed with it: releases read, a download started.
+    if (std::exchange(slot.pressed, false)) {
+        for (auto& status : plugin_statuses_) {
+            if (status->plugin.name == slot.plugin.name) {
+                askPluginStatus(*status);
+            }
+        }
+    }
     if (!outcome.succeeded) {
         slot.view->showMessage(
             QStringLiteral("%1 failed: %2").arg(slot.plugin.title, outcome.text));
         return;
     }
     QString problem;
-    const auto content = parsePluginPanel(outcome.text.toUtf8(), &problem);
+    auto content = parsePluginPanel(outcome.text.toUtf8(), &problem);
     if (!content) {
         slot.view->showMessage(
             QStringLiteral("%1 answered what cannot be shown: %2").arg(slot.plugin.title, problem));
         return;
     }
+    // A button to a panel not there -- its plugin not enabled --
+    // is not shown.
+    leaveOutPanelsNotThere(*content, [this](const QString& plugin, const QString& panel) {
+        return std::ranges::any_of(plugin_panels_, [&](const auto& other) {
+            return other->plugin.name == plugin && other->panel.id == panel;
+        });
+    });
     slot.view->showContent(*content, slot.keep_place);
-    // ADR-0312: asked again about the same, while it shows, as it asked --
+    // Asked again about the same, while it shows, as it asked --
     // a few times running at most, so a plugin cannot keep it asking.
     constexpr int most_agains = 10;
     if (content->again_after && slot.agains < most_agains && !slot.again.isNull()) {
@@ -451,7 +626,7 @@ BenchMainWindow::PluginPlaying BenchMainWindow::pluginPlaying(const EnginePlayba
     if (state.duration_ms > 0) {
         told.duration_ms = state.duration_ms;
     }
-    if (const auto* row = state.entry.isEmpty() ? nullptr : playingRow(state.entry)) {
+    if (const auto* row = state.entry.isEmpty() ? nullptr : workspace_->playingRow(state.entry)) {
         told.track.path = row->raw_path;
         told.track.title = row->title;
         told.track.artist = row->artist;
@@ -463,8 +638,8 @@ BenchMainWindow::PluginPlaying BenchMainWindow::pluginPlaying(const EnginePlayba
             told.duration_ms = row->duration_ms;
         }
     }
-    if (const auto* link = linkOf(transport_)) {
-        told.engine.name = workspace_.engineName(link->key);
+    if (const auto* link = workspace_->linkOf(workspace_->transport_)) {
+        told.engine.name = workspace_->engineName(link->key);
         told.engine.here = link->key.isLocal();
         told.engine.address = told.engine.here ? QString{} : link->setting.address;
         if (link->browser) {

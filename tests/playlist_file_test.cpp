@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0296: playlist files as an engine's playlist folder holds them --
+// Playlist files as an engine's playlist folder holds them --
 // MPD's, other players', Melody's own -- read and written again alike.
 
 #include "test_checks.hpp"

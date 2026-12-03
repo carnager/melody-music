@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220: the same interface, backed locally and remotely, answering the
+// The same interface, backed locally and remotely, answering the
 // same. This is the test that makes a connection profile a real choice rather
 // than a hope -- the workspace programs against engine::Catalogue, so anything
 // the two implementations disagree about is a bug the workspace would see.
@@ -64,7 +64,7 @@ void a_catalogue_behaves_the_same_either_side(engine::Catalogue& catalogue,
     require(artwork.has_value(), label + ": a missing cover is not an error");
     require(!artwork->has_value(), label + ": and carries no source");
 
-    // ADR-0276: lyrics are read only for what the library has.
+    // Lyrics are read only for what the library has.
     require(!catalogue.lyrics("/not/in/the/library.flac"),
             label + ": lyrics of a file outside the library are refused");
 
@@ -108,7 +108,7 @@ void adding_and_scanning_a_folder_works(engine::Catalogue& catalogue, const std:
     // The counters the caller polls must be filled either way; a remote scan
     // that finishes silently is indistinguishable from one that did nothing.
     require(progress.visited.load() > 0U, label + ": the scan visited something");
-    // ADR-0352: the fake track.flac is named, with why, either side.
+    // The fake track.flac is named, with why, either side.
     require(scanned->incomplete, label + ": an unreadable file leaves the scan incomplete");
     require(progress.failed.load() == 1U, label + ": and is counted");
     require(scanned->unreadable.size() == 1U, label + ": and named");
@@ -141,7 +141,7 @@ void adding_and_scanning_a_folder_works(engine::Catalogue& catalogue, const std:
         // different answers.
         require(!(*facts)[0].facts.history.has_value() || (*facts)[0].facts.history->size() == 6U,
                 label + ": history is absent or complete");
-        // ADR-0276: lyrics cross whole, times and text, plain or synced.
+        // Lyrics cross whole, times and text, plain or synced.
         auto sidecar = std::filesystem::path{(*indexed)[0]}.replace_extension(".lrc");
         std::ofstream{sidecar} << "[00:01.00]One\n[00:02.00]\n";
         const auto lyrics = catalogue.lyrics((*indexed)[0]);
@@ -161,7 +161,7 @@ void adding_and_scanning_a_folder_works(engine::Catalogue& catalogue, const std:
         require(none && !*none, label + ": and none is none");
     }
 
-    // ADR-0258: the engine selects -- here one group of everything,
+    // The engine selects -- here one group of everything,
     // whole, and a shuffled sample of one -- leaving out what is
     // excluded, and tells how many matched.
     engine::DynamicSelection grouped;
@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
     adding_and_scanning_a_folder_works(local, "local", music);
     adding_and_scanning_a_folder_works(remote, "remote", music);
 
-    // ADR-0346: what melody-pick picked -- a key as the catalogue hands it
+    // What melody-pick picked -- a key as the catalogue hands it
     // over, raw -- finds its tracks over the wire, album and track alike.
     {
         require(remote.add_root(music.string()).has_value(), "the folder is added again");

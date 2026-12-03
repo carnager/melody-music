@@ -10,12 +10,18 @@
 # their include paths already point; they move when those are renamed.
 
 qt_add_library(
-    trackknife_workspace STATIC
+    trackknife_workspace ${MELODY_LIBRARY_TYPE}
+    desktop_presence.cpp
+    desktop_presence.hpp
+    file_opening.cpp
+    file_opening.hpp
+    output_choices.cpp
+    output_choices.hpp
     workspace.cpp
     workspace.hpp
+    workspace_types.hpp
     workspace_connections.cpp
     workspace_continuation.cpp
-    workspace_desktop.cpp
     workspace_drops.cpp
     workspace_engines.cpp
     workspace_file_work.cpp
@@ -99,6 +105,7 @@ qt_add_library(
     preparation_planning.cpp
     preparation_planning.hpp
     tagger_session.cpp
+    tagger_session_convert.cpp
     tagger_session.hpp
     keep_awake.cpp
     keep_awake.hpp
@@ -195,7 +202,7 @@ target_link_libraries(
 )
 target_include_directories(trackknife_workspace PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
-# ADR-0275: on macOS the desktop sees playback through Now Playing, and the
+# On macOS the desktop sees playback through Now Playing, and the
 # media keys and headsets reach it through the remote command center.
 if(APPLE)
     target_sources(

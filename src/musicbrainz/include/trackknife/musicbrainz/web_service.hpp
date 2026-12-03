@@ -98,7 +98,7 @@ struct ReleaseMedium {
     friend bool operator==(const ReleaseMedium&, const ReleaseMedium&) = default;
 };
 
-// ADR-0360: where a release was found. A Discogs release fills the same
+// Where a release was found. A Discogs release fills the same
 // model -- its id the Discogs release's number, release_group_id its
 // master's -- so matching and pairing need not know.
 enum class ReleaseSource : std::uint8_t { musicbrainz, discogs };
@@ -156,7 +156,7 @@ struct CoverArtImage {
     std::string image_url;
     // Smallest useful preview the archive offers (250px, else "small").
     std::string thumbnail_url;
-    // ADR-0326: where it is from when not the Cover Art Archive
+    // Where it is from when not the Cover Art Archive
     // ("Bandcamp"); empty for the archive's own.
     std::string source;
 
@@ -173,7 +173,7 @@ struct CoverArtListing {
 // a MusicBrainz UUID.
 [[nodiscard]] core::Result<std::string> build_cover_art_listing_url(std::string_view release_id);
 
-// ADR-0332: the Cover Art Archive's listing for a release group -- the front
+// The Cover Art Archive's listing for a release group -- the front
 // cover of the release MusicBrainz shows for the album, for a release of it
 // that has none of its own. Parsed by parse_cover_art_listing.
 [[nodiscard]] core::Result<std::string>
@@ -189,7 +189,7 @@ parse_cover_art_listing(std::string_view body, const WebServiceLimits& limits = 
 // first typed "Front", else the first approved image, else the first image.
 [[nodiscard]] std::optional<std::size_t> select_front_cover(const CoverArtListing& listing);
 
-// ADR-0326: a release's links (its URL relationships) and its album's id,
+// A release's links (its URL relationships) and its album's id,
 // for the album's links too.
 struct ReleaseLinks {
     std::vector<std::string> urls;

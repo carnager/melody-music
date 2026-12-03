@@ -11,7 +11,7 @@ class QPalette;
 
 namespace trackknife::bench {
 
-// ADR-0361: the icons an output can be given, as the protocol names them,
+// The icons an output can be given, as the protocol names them,
 // with what each is called in Melody. Drawn from Lucide icons built into
 // the app, the same on Linux and the Mac.
 struct OutputIconChoice final {
@@ -26,5 +26,10 @@ struct OutputIconChoice final {
 
 // Drawn in the palette's text colour. Empty for a name Melody does not know.
 [[nodiscard]] QIcon outputIcon(const QString& name, const QPalette& palette);
+
+// An SVG drawn as an icon in the palette's text colour -- its currentColor
+// -- as Lucide's are: a panel's or an output's. Empty when the
+// file is not there or is no SVG.
+[[nodiscard]] QIcon svgIcon(const QString& path, const QPalette& palette);
 
 } // namespace trackknife::bench

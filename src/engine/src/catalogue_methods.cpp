@@ -97,7 +97,7 @@ render_snapshots(const std::vector<persistence::LibraryTrackSnapshot>& snapshots
         // Absent history means unavailable, not unplayed, so
         // it is null rather than zeroes.
         entry["history"] = snapshot.facts.history ? Json(*snapshot.facts.history) : Json(nullptr);
-        // ADR-0355: the file as it was read, for a list to follow it by.
+        // The file as it was read, for a list to follow it by.
         if (snapshot.revision) {
             const auto& revision = *snapshot.revision;
             entry["revision"] = Json::array({revision.device, revision.inode, revision.size,
@@ -221,7 +221,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
         request.limit = params.value("limit", std::size_t{200});
         request.newest_first = params.value("newest_first", false);
         request.random = params.value("random", false);
-        // ADR-0254: a view's levels, the labels opened, and its filter. A
+        // A view's levels, the labels opened, and its filter. A
         // label is made of tag bytes, so it travels encoded like a key.
         if (const auto view = params.find("view"); view != params.end()) {
             if (!view->is_array()) {
@@ -423,7 +423,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
     // through $info -- in the query's order.
     //
     //   catalogue.find {query, format, limit?} -> {"tracks": [{key, text}]}
-    // ADR-0258: a dynamic playlist rule's choice, made here.
+    // A dynamic playlist rule's choice, made here.
     dispatcher.on("catalogue.select", [&catalogue](const Json& params) -> core::Result<Json> {
         auto source = required_string(params, "query");
         if (!source) {
@@ -508,7 +508,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
                       return Json{{"tracks", render_snapshots(*snapshots)}};
                   });
 
-    // ADR-0355: what a list's rows show -- indexed tracks from the index,
+    // What a list's rows show -- indexed tracks from the index,
     // any other file read from its file and not indexed.
     dispatcher.on("catalogue.read_tracks", [&catalogue](const Json& params) -> core::Result<Json> {
         auto raw_paths = track_paths(params);
@@ -673,7 +673,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
             }
             raw_paths.push_back(std::move(*decoded));
         }
-        // ADR-0322: a watcher's reports -- melody-watch's -- with
+        // A watcher's reports -- melody-watch's -- with
         // changed_only: a file indexed as it is now is not read again.
         const auto changed_only = params.find("changed_only");
         if (changed_only != params.end() && !changed_only->is_boolean()) {
@@ -750,7 +750,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
                         {"tracks", page.value("entries", Json::array())}};
         });
 
-    // ADR-0232: what is indexed under a folder, for melody-watch to compare
+    // What is indexed under a folder, for melody-watch to compare
     // with what the folder holds on its own machine. Paged by path:
     // {"path", "after"?, "limit"?} -> {"entries": [{"path", "size",
     // "modified", "available"}], "more"}.
@@ -819,7 +819,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
             }
             raw_path = std::move(*decoded);
         }
-        // ADR-0356: any file's, as its tags are.
+        // Any file's, as its tags are.
         auto image = catalogue.artwork(raw_path);
         if (!image) {
             return std::unexpected(std::move(image.error()));
@@ -842,7 +842,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
         return answer;
     });
 
-    // ADR-0276: a track's lyrics, found where the files are. Null when it has
+    // A track's lyrics, found where the files are. Null when it has
     // none. Held to play, it may be outside the library, as for its cover.
     dispatcher.on("catalogue.lyrics",
                   [&catalogue, holds](const Json& params) -> core::Result<Json> {

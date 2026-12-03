@@ -454,7 +454,7 @@ readCaptureSource(const QJsonObject& object, const std::string_view location) {
                 return {{QStringLiteral("fields"), valuesToJson(typed.fields)},
                         {QStringLiteral("kind"), QStringLiteral("allowlist_fields")}};
             } else if constexpr (std::is_same_v<Action, metadata::MetadataConvertRatingAction>) {
-                // ADR-0244: the scale by its top -- 5, 10 or 100.
+                // The scale by its top -- 5, 10 or 100.
                 const auto top = typed.scale == metadata::PlainRatingScale::hundred ? 100
                                  : typed.scale == metadata::PlainRatingScale::ten   ? 10
                                                                                     : 5;

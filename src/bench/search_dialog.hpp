@@ -9,7 +9,7 @@
 #include "bench/local_library_panel.hpp"
 #include "bench/local_list_model.hpp"
 #include "trackknife/core/cancellation.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "trackknife/query/search_presets.hpp"
 #include "trackknife/query/tkq.hpp"
 #include "workspace/search_session.hpp"
@@ -35,7 +35,7 @@ class QMenu;
 
 namespace trackknife::bench {
 
-// ADR-0153: the standalone search surface. One tkq/word query, two
+// The standalone search surface. One tkq/word query, two
 // scopes: the library database through LocalLibrary::filter, or a
 // snapshot of the current local tab through the shared row evaluation
 // (probing missing technicals on demand).
@@ -46,7 +46,7 @@ class SearchDialog final : public QDialog {
     using TabSnapshot = SearchSession::TabSnapshot;
     using TabAccess = SearchSession::TabAccess;
 
-    // ADR-0286: the library, on the engine holding it.
+    // The library, on the engine holding it.
     SearchDialog(const CatalogueSource& library, EngineKey library_engine, TabAccess tab_access,
                  QWidget* parent = nullptr);
     ~SearchDialog() override;

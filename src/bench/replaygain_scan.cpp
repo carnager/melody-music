@@ -27,7 +27,7 @@ std::shared_ptr<ReplayGainScanOutcome> run_replaygain_scan(
     const ReplayGainScanSettings& settings, const std::shared_ptr<std::atomic_size_t>& completed,
     const core::CancellationToken& cancellation, const LoudnessScanner& scanner) {
     auto outcome = std::make_shared<ReplayGainScanOutcome>();
-    // ADR-0156: the pipeline itself is shared with the engine
+    // The pipeline itself is shared with the engine
     // (loudness/replaygain.hpp); this is its face in the windows.
     std::vector<loudness::ReplayGainAudio> audio;
     audio.reserve(audio_sources->size());
@@ -56,7 +56,7 @@ std::shared_ptr<ReplayGainScanOutcome> run_replaygain_scan(
             .detail = display_utf8(problem.message),
         });
     }
-    // ADR-0147: one CSV data row per measured item.
+    // One CSV data row per measured item.
     const auto csv_field = [](QString value) {
         if (value.contains(QLatin1Char(',')) || value.contains(QLatin1Char('"')) ||
             value.contains(QLatin1Char('\n'))) {

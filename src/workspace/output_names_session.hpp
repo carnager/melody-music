@@ -14,7 +14,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0361: one engine's outputs -- its own audio, its agents, the UPnP
+// One engine's outputs -- its own audio, its agents, the UPnP
 // speakers it found -- each with a name of the user's own and whether it
 // is shown in Melody. Asked of the engine, and changed there at once: every
 // client of that engine sees the change.
@@ -53,7 +53,7 @@ class OutputNamesSession final : public QObject {
     void setShown(const QString& id, bool shown);
     // One of the protocol's icon names; empty for Melody's own choice.
     void setIcon(const QString& id, const QString& icon);
-    // ADR-0361: the outputs in this order, first to last.
+    // The outputs in this order, first to last.
     void arrange(const std::vector<QString>& ids);
 
   signals:

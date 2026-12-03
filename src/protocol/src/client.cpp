@@ -255,7 +255,7 @@ core::Result<std::unique_ptr<Client>> Client::connect(const Endpoint& endpoint) 
     if (!endpoint.tcp()) {
         return connect(endpoint.socket);
     }
-    // ADR-0223: every engine on TCP wants a password, so without one there is
+    // Every engine on TCP wants a password, so without one there is
     // no point connecting, and saying so beats the unauthorized answer to
     // whatever the caller asks first.
     if (endpoint.token.empty()) {

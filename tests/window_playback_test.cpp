@@ -5,7 +5,7 @@
 #include "window_test.hpp"
 
 #include "trackknife/core/engine_state.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "uicommon/library_tree_view.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
@@ -45,7 +45,7 @@ class BenchMainWindowTest::Playback final : public window_test::Fixture {
 void BenchMainWindowTest::Playback::thePlayingRowFollowsItsList() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* tab = window.currentListTab();
     QVERIFY(tab != nullptr);
     std::vector<LocalTrackRow> rows;
@@ -57,7 +57,7 @@ void BenchMainWindowTest::Playback::thePlayingRowFollowsItsList() {
     }
     tab->model->appendRows(std::move(rows));
     QCOMPARE(tab->model->rows().size(), 3U);
-    auto& workspace = window.workspace_;
+    auto& workspace = *window.workspace_;
     workspace.playback_.anchors.document = tab->document.id;
     const auto playing = tab->model->rows()[2].entry_id;
     const auto entry = QString::fromStdString(playing.to_string());
@@ -115,7 +115,7 @@ void BenchMainWindowTest::Playback::quittingStopsTheEngineForGood() {
     const auto retry = qScopeGuard([] { qunsetenv("MELODY_ENGINE_RETRY_MS"); });
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY2_WITH_TIMEOUT(window.localPlayback() != nullptr && window.localPlayback()->active(),
                               qPrintable(window.localCatalogue()
                                              ? window.localCatalogue()->describe()
@@ -135,8 +135,8 @@ void BenchMainWindowTest::Playback::quittingStopsTheEngineForGood() {
 void BenchMainWindowTest::Playback::followPlaybackAndJumpRespectBrowsing() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(!window.list_tabs_.empty());
-    auto& playing = *window.list_tabs_.front();
+    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
+    auto& playing = *window.workspace_->list_tabs_.front();
     LocalTrackRow row;
     row.raw_path = "/missing/cursor.flac";
     row.title = "Cursor track";
@@ -144,9 +144,9 @@ void BenchMainWindowTest::Playback::followPlaybackAndJumpRespectBrowsing() {
     playing.model->replaceRows({row, row});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     tabs->setCurrentWidget(playing.view);
-    window.playback_.anchors.document = playing.document.id;
-    window.playback_.anchors.current = playing.model->rows().at(0).entry_id;
-    window.playback_.row = 0;
+    window.workspace_->playback_.anchors.document = playing.document.id;
+    window.workspace_->playback_.anchors.current = playing.model->rows().at(0).entry_id;
+    window.workspace_->playback_.row = 0;
     auto* follow = window.findChild<QAction*>(QStringLiteral("action-follow-playback"));
     auto* jump = window.findChild<QAction*>(QStringLiteral("action-jump-to-playing"));
     QVERIFY(follow && jump);
@@ -155,19 +155,19 @@ void BenchMainWindowTest::Playback::followPlaybackAndJumpRespectBrowsing() {
     playing.view->selectRow(1);
     window.refreshPlaybackCursor();
     QCOMPARE(playing.view->currentIndex().row(), 1); // No reselection on every timer tick.
-    window.playback_.anchors.current = playing.model->rows().at(1).entry_id;
-    window.playback_.row = 1;
+    window.workspace_->playback_.anchors.current = playing.model->rows().at(1).entry_id;
+    window.workspace_->playback_.row = 1;
     playing.view->selectRow(0);
     window.refreshPlaybackCursor();
     QCOMPARE(playing.view->currentIndex().row(), 1);
     auto other = playing.document;
     other.id = core::StableId::random();
     other.name = "Browsing";
-    auto* browsing = window.addListTab(std::move(other), true);
+    auto* browsing = window.workspace_->addList(std::move(other), true);
     QVERIFY(browsing);
-    window.playback_.anchors.document = playing.document.id;
-    window.playback_.anchors.current = playing.model->rows().at(0).entry_id;
-    window.playback_.row = 0;
+    window.workspace_->playback_.anchors.document = playing.document.id;
+    window.workspace_->playback_.anchors.current = playing.model->rows().at(0).entry_id;
+    window.workspace_->playback_.row = 0;
     window.refreshPlaybackCursor();
     QCOMPARE(tabs->currentWidget(), browsing->view);
     follow->setChecked(false);
@@ -179,12 +179,12 @@ void BenchMainWindowTest::Playback::followPlaybackAndJumpRespectBrowsing() {
     QVERIFY(!QSettings{}.value(QStringLiteral("workspace/follow-playback")).toBool());
 }
 
-// ADR-0226: the buffer is the engine's. The window shows what the engine
+// The buffer is the engine's. The window shows what the engine
 // reports, and a restarted window finds the engine's choice, not its own.
 void BenchMainWindowTest::Playback::playbackBufferProfilesPersistAndExposeDiagnostics() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.playingOnEngine());
+    QTRY_VERIFY(window.workspace_->playingOnEngine());
 
     auto* menu = window.findChild<QMenu*>(QStringLiteral("bench-buffer-menu"));
     auto* responsive = window.findChild<QAction*>(QStringLiteral("action-buffer-responsive"));
@@ -251,7 +251,7 @@ void BenchMainWindowTest::Playback::playbackBufferProfilesPersistAndExposeDiagno
     QTRY_COMPARE(restored.property("trackknife-player-buffer-capacity-ms").toLongLong(), 1'234);
 }
 
-// ADR-0297: the heart by what plays -- into the Favorites playlist of the
+// The heart by what plays -- into the Favorites playlist of the
 // engine playing it, and out again; shown only while something plays.
 void BenchMainWindowTest::Playback::theHeartMakesWhatPlaysAFavourite() {
     QTemporaryDir media;
@@ -262,7 +262,7 @@ void BenchMainWindowTest::Playback::theHeartMakesWhatPlaysAFavourite() {
     QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"), file));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     QVERIFY(window.localCatalogue()->open()->add_root(QFile::encodeName(music).toStdString()));
     // Told here what plays; the engine, in this test, plays nothing.
@@ -313,9 +313,9 @@ void BenchMainWindowTest::Playback::theHeartMakesWhatPlaysAFavourite() {
 void BenchMainWindowTest::Playback::muteRestoresLocalVolumeAcrossBrowsing() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(!window.list_tabs_.empty());
-    QTRY_VERIFY(window.playingOnEngine());
-    auto* local = window.list_tabs_.front()->view;
+    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
+    QTRY_VERIFY(window.workspace_->playingOnEngine());
+    auto* local = window.workspace_->list_tabs_.front()->view;
     window.tabs_->setCurrentWidget(local);
     // The engine's volume: what the slider shows is what the engine reports.
     const auto engine_volume = [&window] { return window.localPlayback()->state().volume_percent; };
@@ -336,13 +336,13 @@ void BenchMainWindowTest::Playback::muteRestoresLocalVolumeAcrossBrowsing() {
     QVERIFY(!window.mute_button_->isChecked());
 }
 
-// ADR-0228: an output agent registered with the engine is offered in the
+// An output agent registered with the engine is offered in the
 // speaker menu, and choosing it plays there. A real melody-agent process, on
 // the engine's socket.
 void BenchMainWindowTest::Playback::theDeviceMenuChoosesAnOutputAgent() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
     auto* menu = window.findChild<QMenu*>(QStringLiteral("bench-device-menu"));
     QVERIFY(menu != nullptr);
@@ -428,8 +428,7 @@ void BenchMainWindowTest::Playback::theDeviceMenuChoosesAnOutputAgent() {
 // Regression for the runaway auto-advance: the player's "ended" state names a
 // finished *file*, not a finished list, and persists for several transport
 // ticks while the next source loads. Each finished track must advance the
-// list exactly one row, and the last row must stay ended without wrapping
-// (ADR-0023).
+// list exactly one row, and the last row must stay ended without wrapping.
 void BenchMainWindowTest::Playback::localPlaybackModesPersistAndStayLocal() {
     {
         BenchMainWindow window;
@@ -476,7 +475,7 @@ void BenchMainWindowTest::Playback::localPlaybackModesPersistAndStayLocal() {
         QVERIFY(repeat->isChecked());
         QVERIFY(random->isChecked());
         QVERIFY(automatic->isChecked());
-        // ADR-0138: the preamp dialog is reachable from the ReplayGain menu.
+        // The preamp dialog is reachable from the ReplayGain menu.
         QVERIFY(window.findChild<QAction*>(QStringLiteral("action-local-replaygain-preamp")) !=
                 nullptr);
     }
@@ -492,14 +491,14 @@ void BenchMainWindowTest::Playback::localPlaybackModesPersistAndStayLocal() {
     QCOMPARE(single->iconText(), QStringLiteral("1×"));
     QCOMPARE(consume->iconText(), QStringLiteral("C×"));
     QTRY_COMPARE(restored.property("trackknife-player-replaygain").toInt(), 1);
-    // ADR-0325: preamps changed in Settings reach the playing engine; a
+    // Preamps changed in Settings reach the playing engine; a
     // window starting sends none of its own.
     {
         QSettings settings;
         settings.setValue(QStringLiteral("playback/rg-preamp-with"), 4.5);
         settings.setValue(QStringLiteral("playback/rg-preamp-without"), -3.0);
     }
-    restored.workspace_.reloadPlaybackPreferences();
+    restored.workspace_->reloadPlaybackPreferences();
     QTRY_COMPARE(restored.property("trackknife-player-rg-preamp-with").toDouble(), 4.5);
     QTRY_COMPARE(restored.property("trackknife-player-rg-preamp-without").toDouble(), -3.0);
 }
@@ -541,9 +540,9 @@ void BenchMainWindowTest::Playback::localPlaybackModesAdvance() {
     write_wave(last, wave_sample_rate * static_cast<std::uint32_t>(track_ms) / 1000U);
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(first).toStdString(),
-                           QFile::encodeName(first).toStdString(),
-                           QFile::encodeName(last).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(first).toStdString(),
+                                       QFile::encodeName(first).toStdString(),
+                                       QFile::encodeName(last).toStdString()});
     QTableView* view = nullptr;
     const auto find_view = [&] {
         for (auto* candidate : window.findChildren<QTableView*>()) {
@@ -573,7 +572,7 @@ void BenchMainWindowTest::Playback::localPlaybackModesAdvance() {
     view->selectionModel()->setCurrentIndex(
         model->index(0, 1), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     QTest::keyClick(view, Qt::Key_Return);
-    // ADR-0226: the engine plays, so its reported status is what is watched.
+    // The engine plays, so its reported status is what is watched.
     const auto status = [&window] {
         return window.property("trackknife-engine-playback").toString();
     };
@@ -606,7 +605,7 @@ void BenchMainWindowTest::Playback::localTrackRatingsPersistByContentIdentity() 
     write_wave(path, wave_sample_rate / 2U);
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(path).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(path).toStdString()});
     QTableView* view = nullptr;
     const auto find_view = [&] {
         for (auto* candidate : window.findChildren<QTableView*>()) {
@@ -711,7 +710,7 @@ void BenchMainWindowTest::Playback::autoAdvancesOncePerFinishedTrack() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(raw_paths);
+    window.workspace_->openLocalPaths(raw_paths);
 
     QTableView* view = nullptr;
     const QDeadlineTimer view_deadline{5'000};

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# ADR-0296: the engine's saved playlists are the files in its playlist folder
+# The engine's saved playlists are the files in its playlist folder
 # -- a list saved, edited, renamed or deleted by a client is its file's; a
 # file another program put there, changed or took away, the list's. MPD's
 # files -- tracks named under the music folder -- are read and kept so.
@@ -187,7 +187,7 @@ check(c.call("folders.make", {"path": encode(work), "name": "New one"})["error"]
 check(c.call("folders.make", {"path": encode(work), "name": "a/b"})["error"]["code"]
       == "invalid_argument", "a name with a slash is refused")
 
-# ADR-0297: a favourite -- the first makes the Favorites playlist, a file too.
+# A favourite -- the first makes the Favorites playlist, a file too.
 check(c.call("favorites.toggle")["error"]["code"] == "not_found", "nothing playing, nothing to favour")
 one = encode(f"{music}/A/one.wav")
 faved = c.call("favorites.toggle", {"path": one})["result"]

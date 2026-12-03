@@ -76,13 +76,13 @@ constexpr std::array conventional_mappings{
     ConventionalMapping{"musicbrainzreleasegroupid", "MUSICBRAINZ_RELEASEGROUPID"},
     ConventionalMapping{"musicbrainzworkid", "MUSICBRAINZ_WORKID"},
     ConventionalMapping{"musicbrainzdiscid", "MUSICBRAINZ_DISCID"},
-    // ReplayGain 2.0 result fields (ADR-0100): one logical identity each so
+    // ReplayGain 2.0 result fields: one logical identity each so
     // a rescan updates the existing tag instead of growing a second column.
     ConventionalMapping{"replaygaintrackgain", "REPLAYGAIN_TRACK_GAIN"},
     ConventionalMapping{"replaygaintrackpeak", "REPLAYGAIN_TRACK_PEAK"},
     ConventionalMapping{"replaygainalbumgain", "REPLAYGAIN_ALBUM_GAIN"},
     ConventionalMapping{"replaygainalbumpeak", "REPLAYGAIN_ALBUM_PEAK"},
-    // RFC 7845 Opus R128 loudness comments (ADR-0149): one logical
+    // RFC 7845 Opus R128 loudness comments: one logical
     // identity each, matching the canonical names the write-plan storage
     // guards already use.
     ConventionalMapping{"r128trackgain", "R128_TRACK_GAIN"},

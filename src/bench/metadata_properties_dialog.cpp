@@ -162,7 +162,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
             }
         });
 
-    // The tag editor's frame (ADR-0250): a shaded header and footer
+    // The tag editor's frame: a shaded header and footer
     // across the window, the files in a shaded side pane, the fields beside
     // them with room around.
     root_layout_ = new QVBoxLayout(this);
@@ -171,7 +171,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
 
     summary_ = new QLabel(this);
     summary_->setObjectName(QStringLiteral("bench-metadata-summary"));
-    // ADR-0152/0183: selection summary and the read-only technical summary
+    // Selection summary and the read-only technical summary
     // share one header row; the technical text clips instead of wrapping
     // (full text in the tooltip) so it never adds rows or width.
     technical_status_ = new QLabel(this);
@@ -204,7 +204,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
     read_only_->setTextFormat(Qt::PlainText);
     read_only_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 
-    // ADR-0186: the apply options never render as their own surface; this
+    // The apply options never render as their own surface; this
     // hidden panel's controls stand for the session's choices behind the
     // footer's Actions popover.
     auto* side_panel = new QWidget(this);
@@ -272,7 +272,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
         QStringLiteral("Create, change, or remove move destinations"));
     move_row->addWidget(manage_destinations_button);
     side_layout->addLayout(move_row);
-    // ADR-0237: destinations are folders on the engine the tracks are on;
+    // Destinations are folders on the engine the tracks are on;
     // for one elsewhere, it says whose.
     if (const auto engine = session_->destinationsOn(); !engine.isEmpty()) {
         destination_combo_->setPlaceholderText(QStringLiteral("None saved on %1 yet").arg(engine));
@@ -302,7 +302,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
     replaygain_expression_->setPlaceholderText(QStringLiteral("tkfmt-1, e.g. %album%"));
     replaygain_expression_->hide();
     side_layout->addWidget(replaygain_expression_);
-    // ADR-0147: per-track view of where each effective loudness value
+    // per-track view of where each effective loudness value
     // comes from — draft, sidecar, CUE segment, or embedded tags.
     replaygain_provenance_button_ =
         new QPushButton(QStringLiteral("Loudness sources…"), side_panel);
@@ -345,7 +345,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
     transform_button_->setEnabled(false);
     side_layout->addWidget(transform_button_);
 
-    // ADR-0185: profile management lives in Settings; these open it.
+    // Profile management lives in Settings; these open it.
     connect(manage_layouts_button, &QPushButton::clicked, this,
             [this] { emit openSettingsRequested(SettingsDialog::Page::naming); });
     connect(manage_destinations_button, &QPushButton::clicked, this,
@@ -421,7 +421,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
     suggest_action_->setToolTip(suggest_button_->toolTip());
     suggest_action_->setEnabled(false);
     connect(suggest_action_, &QAction::triggered, suggest_button_, &QPushButton::click);
-    // ADR-0183: the field-set save/delete entries live here — their former
+    // The field-set save/delete entries live here — their former
     // hidden-button triggers were reachable from nowhere.
     field_layout_save_action_ = more_menu->addAction(QStringLiteral("Save visible fields as set…"));
     field_layout_save_action_->setToolTip(
@@ -570,7 +570,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
     apply_stop_button_->hide();
     connect(apply_stop_button_, &QPushButton::clicked, session_, &TaggerSession::requestApplyStop);
     footer_layout->addWidget(apply_stop_button_);
-    // ADR-0289: the last write undone, while this is open; closing lets
+    // The last write undone, while this is open; closing lets
     // what it kept go.
     undo_write_button_ = new QPushButton(QStringLiteral("Undo write"), footer);
     undo_write_button_->setObjectName(QStringLiteral("bench-metadata-undo-write"));
@@ -752,7 +752,7 @@ void MetadataPropertiesDialog::rebuildOutputProfiles() {
         for (const auto& destination : session_->destinations()) {
             destination_combo_->addItem(destination.name, destination.id);
         }
-        // ADR-0262: a folder that is not a saved destination.
+        // A folder that is not a saved destination.
         destination_combo_->addItem(QStringLiteral("Choose folder…"), chooseFolderItem());
     }
     sync();
@@ -787,7 +787,7 @@ void MetadataPropertiesDialog::buildGrid() {
     auto* grid_model = session_->gridModel();
     auto* aggregate_model = session_->aggregateModel();
 
-    // ADR-0221: the tagger is its own window, so its file list lives beside
+    // The tagger is its own window, so its file list lives beside
     // the field table rather than stacked above it. A vertical split spent
     // scarce height on a narrow path column; horizontal gives the paths a tall
     // column and the fields the full height.
@@ -1002,7 +1002,7 @@ void MetadataPropertiesDialog::noteFieldSelection() {
                                 fields_->currentIndex().isValid());
 }
 
-// ADR-0221: the file list belongs to this window. Rows render relative to the
+// The file list belongs to this window. Rows render relative to the
 // selection's common folder, which is shown once as a breadcrumb above them --
 // a one-album edit then reads as plain filenames instead of repeating the same
 // long path on every row.
@@ -1017,7 +1017,7 @@ void MetadataPropertiesDialog::refreshFileListScope() {
         file_list_dir_->setVisible(!common_dir.isEmpty());
     }
     file_list_->itemDelegate()->setProperty("relative-prefix", common_dir);
-    // ADR-0332: the files under their albums.
+    // The files under their albums.
     std::vector<FileScopeView::Album> albums;
     for (auto& album : session_->fileAlbums()) {
         FileScopeView::Album shown{.title = std::move(album.title), .rows = {}};
@@ -1030,7 +1030,7 @@ void MetadataPropertiesDialog::refreshFileListScope() {
     file_list_->setAlbums(std::move(albums));
 }
 
-// ADR-0186: the Actions popover is the apply-options surface — its choices
+// The Actions popover is the apply-options surface — its choices
 // go to the session, preset lists select the saved profiles, and Manage
 // entries open the matching Settings page.
 void MetadataPropertiesDialog::showActionsPopover() {

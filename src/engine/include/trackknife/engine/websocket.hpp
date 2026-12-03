@@ -7,7 +7,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0271: protocol v1 over a WebSocket, for a client that reaches the
+// Protocol v1 over a WebSocket, for a client that reaches the
 // engine through an HTTP proxy -- one JSON message in each text message,
 // both ways, as each is one line on a socket.
 

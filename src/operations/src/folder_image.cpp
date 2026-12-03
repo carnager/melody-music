@@ -125,7 +125,7 @@ core::Result<void> remove_matching(int fd, const std::string& name,
 }
 // The folder is locked against other saves. Where the filesystem has no
 // flock (some SMB and FUSE mounts), the in-process lock and the revision
-// checks before every step carry it, as for media files (ADR-0111).
+// checks before every step carry it, as for media files.
 core::Result<void> lock_directory(int fd) {
     if (::flock(fd, LOCK_EX | LOCK_NB) == 0 || errno == ENOLCK || errno == ENOTSUP ||
         errno == EOPNOTSUPP)
@@ -146,7 +146,7 @@ bool read_all(int fd, std::vector<char>& bytes) {
     char extra = 0;
     return ::pread(fd, &extra, 1, static_cast<off_t>(offset)) == 0;
 }
-// ADR-0248: the backup as a verified copy where the filesystem refuses the
+// The backup as a verified copy where the filesystem refuses the
 // hard link, with the original's permissions and time.
 core::Result<core::LocalSourceRevision> copy_backup(int fd, const std::string& name, int backup_fd,
                                                     const std::string& backup) {
@@ -209,9 +209,9 @@ core::Result<MetadataRecoveryResult> recover_locked(MetadataOperationJournalReco
     const auto backup = basename(record.backup_raw_path);
     const bool existed = record.changes.front().original_present;
     const auto original = existed ? std::optional{record.expected_revision} : std::nullopt;
-    // The backup: the original's own inode, or a copy of it (ADR-0248).
+    // The backup: the original's own inode, or a copy of it.
     const auto kept = existed ? std::optional{backup_identity(record)} : std::nullopt;
-    // ADR-0266: kept where the engine keeps undo copies -- this folder, or
+    // Kept where the engine keeps undo copies -- this folder, or
     // its own.
     auto backup_opened = open_parent(record.backup_raw_path);
     if (!backup_opened)
@@ -238,7 +238,7 @@ core::Result<MetadataRecoveryResult> recover_locked(MetadataOperationJournalReco
     const bool unchanged = *current == original;
     const bool published =
         *current && record.prepared_revision &&
-        // Renamed into place, perhaps renumbered by that rename (ADR-0249).
+        // Renamed into place, perhaps renumbered by that rename.
         core::same_file(record.source_raw_path, *record.prepared_revision, **current);
     if (!unchanged && !published)
         return reconcile(error("Folder image changed outside this operation"));
@@ -281,7 +281,7 @@ core::Result<MetadataRecoveryResult> recover_locked(MetadataOperationJournalReco
     if (!cleaned)
         return reconcile(cleaned.error());
     if (record.state == State::prepared && existed && !record.backup_revision) {
-        // A copy made but not yet journaled (ADR-0248): the image is
+        // A copy made but not yet journaled: the image is
         // untouched, and the copy at this operation's own path is its debris.
         if (::unlinkat(backup_fd, backup.c_str(), 0) != 0 && errno != ENOENT)
             return reconcile(io_error());

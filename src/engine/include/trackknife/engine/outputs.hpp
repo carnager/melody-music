@@ -22,7 +22,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0228: what the engine can play on -- its own audio, if it has any, and
+// What the engine can play on -- its own audio, if it has any, and
 // every output agent that has registered -- and which one it plays on now.
 //
 // An agent is kept by name once seen. One that drops is the same output when
@@ -32,16 +32,16 @@ class Outputs final {
   public:
     static constexpr auto selection_key = "outputs.selected.v1";
     static constexpr auto local_id = "local";
-    // ADR-0325: each output's volume and ReplayGain mode, as last set.
+    // Each output's volume and ReplayGain mode, as last set.
     static constexpr auto settings_key = "outputs.settings.v1";
-    // ADR-0361: each output's own name, if given one, and whether it is
+    // Each output's own name, if given one, and whether it is
     // hidden from the outputs clients list.
     static constexpr auto custom_key = "outputs.custom.v1";
     // A name given an output is at most this long, in bytes.
     static constexpr std::size_t longest_name = 100;
-    // ADR-0361: the order the user put the outputs in.
+    // The order the user put the outputs in.
     static constexpr auto order_key = "outputs.order.v1";
-    // ADR-0361: the icons an output can be given, by name. Each client draws
+    // The icons an output can be given, by name. Each client draws
     // its own for each: the names are the protocol, not the pictures.
     static constexpr std::array<std::string_view, 15> icons{
         "speaker",     "headphones", "tv",   "computer", "laptop", "phone",  "car",  "radio",
@@ -67,9 +67,9 @@ class Outputs final {
         // As the output calls itself: an agent's name, a renderer's
         // friendly name, the engine's own name.
         std::string reported_name{};
-        // ADR-0361: left out of what clients are shown, unless it plays.
+        // Left out of what clients are shown, unless it plays.
         bool hidden{false};
-        // ADR-0361: one of `icons`, or empty for the client's own choice.
+        // One of `icons`, or empty for the client's own choice.
         std::string icon{};
         bool local{false};
         bool online{false};
@@ -80,9 +80,9 @@ class Outputs final {
     };
     // Every output, hidden ones too, as each calls itself.
     [[nodiscard]] std::vector<Listed> list() const;
-    // ADR-0361: as clients are shown them; `all` keeps the hidden ones.
+    // As clients are shown them; `all` keeps the hidden ones.
     [[nodiscard]] std::vector<Listed> visible(bool all) const;
-    // ADR-0361: what the user changes of an output; each left out is kept.
+    // What the user changes of an output; each left out is kept.
     struct Change final {
         // Empty gives the output back its own.
         std::optional<std::string> name;
@@ -92,7 +92,7 @@ class Outputs final {
     };
     // Kept by the engine, and told to every client.
     [[nodiscard]] core::Result<void> configure(const std::string& id, Change change);
-    // ADR-0361: the outputs in this order, first to last; those not named
+    // The outputs in this order, first to last; those not named
     // follow, in the order they were.
     [[nodiscard]] core::Result<void> arrange(std::vector<std::string> ids);
 
@@ -125,7 +125,7 @@ class Outputs final {
     void announce();
     void keep_custom();
     void keep_order();
-    // ADR-0325: the volume and ReplayGain mode just set, kept for the output
+    // The volume and ReplayGain mode just set, kept for the output
     // playing; and those kept for `id`, given back to it.
     void remember();
     void recall(const std::string& id);

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-// ADR-0302: rooms made with the server's password, described by the host
+// Rooms made with the server's password, described by the host
 // alone, followed by whoever holds the invite -- over HTTP.
 
 type client struct {

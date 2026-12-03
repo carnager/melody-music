@@ -3,7 +3,7 @@
 #include "trackknife/engine/recorder.hpp"
 
 #include "trackknife/core/local_sources.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 
 #include <utility>
 

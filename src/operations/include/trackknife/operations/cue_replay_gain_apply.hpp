@@ -52,8 +52,8 @@ struct CueReplayGainCommitResult {
                            const CueReplayGainCommitResult&) = default;
 };
 
-// Executes one ready CUE-sheet ReplayGain plan (ADR-0139) through the
-// full ADR-0059 journal lifecycle (ADR-0145): revision-gated against
+// Executes one ready CUE-sheet ReplayGain plan through the
+// full journal lifecycle: revision-gated against
 // the draft-capture evidence, rewritten through the proven
 // byte-preserving REM rewriter, prepared at the journal's sibling
 // path, published with a retained undoable backup, and recovered after

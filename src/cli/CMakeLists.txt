@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
-# ADR-0339: Melody's naming layouts, read with SQLite alone -- melody-cli
+# Melody's naming layouts, read with SQLite alone -- melody-cli
 # builds without the media libraries the rest of persistence needs.
-add_library(melody_cli_presets STATIC presets.cpp)
+add_library(melody_cli_presets ${MELODY_LIBRARY_TYPE} presets.cpp)
 target_include_directories(melody_cli_presets PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(
     melody_cli_presets
@@ -10,9 +10,9 @@ target_link_libraries(
     PRIVATE PkgConfig::SQLITE3 trackknife_project_options trackknife_project_warnings
 )
 
-# ADR-0346: which engine, and how a pick is queued -- melody-cli's and
+# Which engine, and how a pick is queued -- melody-cli's and
 # melody-pick's alike.
-add_library(melody_cli_engine STATIC engine_access.cpp)
+add_library(melody_cli_engine ${MELODY_LIBRARY_TYPE} engine_access.cpp)
 target_include_directories(melody_cli_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(
     melody_cli_engine
@@ -34,7 +34,7 @@ install(TARGETS melody_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT
 # The album page, built on melody-cli.
 install(PROGRAMS ${PROJECT_SOURCE_DIR}/scripts/melody-musiclist
         DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT cli)
-# ADR-0342: completion for bash and zsh, where each looks for it.
+# Completion for bash and zsh, where each looks for it.
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/completions/melody-cli.bash
         DESTINATION ${CMAKE_INSTALL_DATADIR}/bash-completion/completions RENAME melody-cli
         COMPONENT cli)

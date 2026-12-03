@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# ADR-0233: the engine's lists over the wire, as any client uses them --
+# The engine's lists over the wire, as any client uses them --
 # working and saved, revisions refusing a stale write, a change heard by a
 # second client, and a list played as the queue.
 
@@ -43,7 +43,7 @@ for _ in $(seq 1 100); do
 done
 [ -S "${socket}" ] || fail "the engine starts"
 
-python3 - "${socket}" "${work}" <<'PY' || fail "the lists behave as ADR-0233 says"
+python3 - "${socket}" "${work}" <<'PY' || fail "the lists behave as they should"
 import base64, json, socket, sys, time
 
 path, work = sys.argv[1], sys.argv[2]
@@ -98,7 +98,7 @@ def encode(text):
 a, b = Client(), Client()
 b.call("playback.state")  # b listens from here on
 
-# ADR-0260: what the engine speaks, for a client to decide once.
+# What the engine speaks, for a client to decide once.
 info = a.call("engine.info")["result"]
 check(info["protocol"] == 1 and info["level"] >= 1 and isinstance(info["release"], str),
       "the engine says its protocol, level and release")
@@ -109,7 +109,7 @@ items = [{"path": encode(f"{work}/one.wav"), "title": "One", "artist": "Someone"
 created = a.call("list.save", {"name": "Untitled", "items": items})["result"]
 check(created["kind"] == "saved" and created["revision"] == 1 and created["tracks"] == 2,
       "a list saved without a kind is a saved playlist, at revision 1")
-# ADR-0286: a working list is a Trackknife tab, not a list here.
+# A working list is a Trackknife tab, not a list here.
 check(a.call("list.save", {"name": "Scratch", "kind": "working", "items": []})["error"]["code"]
       == "unsupported", "a working list is refused")
 list_id = created["id"]
@@ -186,7 +186,7 @@ for _ in range(10):
     heard.add(event["data"]["id"])
 check({one["id"], other["id"]} <= heard, "and other clients hear of both")
 
-# ADR-0256: a list changes by edits, and the queue played from it follows.
+# A list changes by edits, and the queue played from it follows.
 import uuid
 edited = a.call("list.save", {"name": "Edited", "items": [{"path": encode(f"{work}/one.wav")},
                                                           {"path": encode(f"{work}/two.wav")}]})["result"]
@@ -229,7 +229,7 @@ check(renamed["name"] == "Kept" and renamed["kind"] == "saved" and
 check(a.call("list.edit", {"id": edited["id"], "edits": []})["error"]["code"] == "invalid_argument",
       "an edit names the revision it was worked out from")
 
-# ADR-0286: no drafts any more -- a saved list's unsaved edits are its tab's.
+# No drafts any more -- a saved list's unsaved edits are its tab's.
 kept = a.call("list.save", {"name": "Kept", "kind": "saved", "items": [
     {"path": encode(f"{work}/one.wav")}, {"path": encode(f"{work}/two.wav")}]})["result"]
 check(a.call("list.draft", {"of": kept["id"]})["error"]["code"] == "unsupported" and
@@ -252,7 +252,7 @@ def heard_of(client, ids):
     return seen
 check(heard_of(b, [kept["id"]]) == {kept["id"]: True}, "and told as gone")
 
-# ADR-0259: asked to, the engine describes each item from its library -- a
+# Asked to, the engine describes each item from its library -- a
 # file it indexes with its tags and revision, one it does not as saved.
 music = f"{work}/music"
 import os, shutil
@@ -286,7 +286,7 @@ check(a.call("list.describe", {"id": described["id"], "entries": [entries[0]] * 
 check(a.call("list.describe", {"id": str(uuid.uuid4()), "entries": []})["error"]["code"] == "not_found",
       "of a list that is there")
 
-# ADR-0259: a kept search made on the engine, from its library.
+# A kept search made on the engine, from its library.
 everything = a.call("list.from_query", {"query": "ALL", "name": "Everything"})["result"]
 check(everything["kind"] == "saved" and everything["tracks"] == 1 and
       everything["name"] == "Everything", "a query's matches become a saved list")
@@ -300,7 +300,7 @@ check(a.call("list.from_query", {"query": "codec (((", "name": "Bad"})["error"][
 check("result" in a.call("list.from_query", {"query": "codec (((", "name": "Words", "words": True}),
       "unless it is a word search, which any text is")
 
-# ADR-0286: what the library knows of files, by path, for a tab kept in a
+# What the library knows of files, by path, for a tab kept in a
 # client: as list.describe has it.
 by_path = a.call("catalogue.describe", {"paths": [encode(f"{music}/one.wav"),
                                                   encode(f"{work}/two.wav")]})["result"]["items"]
@@ -315,7 +315,7 @@ unmoved = a.call("catalogue.resolve_moves",
                  {"items": [{"path": encode(f"{music}/one.wav"), "revision": revision}]})["result"]
 check(unmoved["items"][0]["moved"] is None, "a file not moved is where it was")
 
-# ADR-0286: the queue sent in parts and edited in place, by list.edit's edits.
+# The queue sent in parts and edited in place, by list.edit's edits.
 tab = str(uuid.uuid4())
 first, second, third = (str(uuid.uuid4()) for _ in range(3))
 check("result" in a.call("playback.replace_queue", {"list": tab, "entries": [

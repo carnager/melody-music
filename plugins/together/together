@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody plugin (ADR-0302, ADR-0303): listening together, in one panel.
+"""Melody plugin: listening together, in one panel.
 
 The engine hosts a room or follows one; this asks it to, through melody-cli
 -- MELODY_SERVER when the engine is elsewhere -- and is its panel: a room's
@@ -80,7 +80,7 @@ def act(given, action):
 
 
 def track_row(shown, detail="", buttons=None, playing=False, artist=None, title=None):
-    # ADR-0304: a track's row, its title over its artist. The engine tells a
+    # A track's row, its title over its artist. The engine tells a
     # track as "Artist — Title"; a suggestion tells both.
     if title is None:
         artist, _, title = shown.partition(" — ")

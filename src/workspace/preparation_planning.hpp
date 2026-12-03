@@ -45,9 +45,4 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
 // How a plan treats loudness, as Settings say.
 [[nodiscard]] metadata::MetadataWritePlanOptions writePlanOptions();
 
-// `draft` without the rows not in `items`.
-[[nodiscard]] core::Result<metadata::StagedMetadataPatchSet>
-draftOf(const metadata::StagedMetadataSelection& selection,
-        const metadata::StagedMetadataPatchSet& draft, std::span<const std::size_t> items);
-
 } // namespace trackknife::bench

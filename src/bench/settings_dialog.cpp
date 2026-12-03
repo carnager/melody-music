@@ -2,6 +2,7 @@
 
 #include "settings_dialog.hpp"
 #include "bench/desktop_notifier.hpp"
+#include "bench/output_icons.hpp"
 #include "bench/plugin_settings_dialog.hpp"
 #include "bench/shortcut_settings.hpp"
 #include "trackknife/audio/local_audition.hpp"
@@ -216,7 +217,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     coloured_initials->setObjectName(QStringLiteral("bench-settings-coloured-initials"));
     bind(coloured_initials, "appearance/library-coloured-initials");
     general_form->addRow(QString{}, coloured_initials);
-    // ADR-0247: the system's colours, or Trackknife's own.
+    // The system's colours, or Trackknife's own.
     color_scheme_ = new QComboBox(general);
     color_scheme_->setObjectName(QStringLiteral("bench-settings-color-scheme"));
     color_scheme_->setToolTip(
@@ -225,7 +226,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
                        "desktop is dark but gives Qt no dark colours."));
     bind(color_scheme_, SettingsSession::colorSchemes(), color_scheme_key);
     general_form->addRow(QStringLiteral("Colours:"), color_scheme_);
-    // ADR-0251: larger or smaller than the desktop's own scaling.
+    // Larger or smaller than the desktop's own scaling.
     auto* interface_scale = new QComboBox(general);
     interface_scale->setObjectName(QStringLiteral("bench-settings-interface-scale"));
     interface_scale->setToolTip(
@@ -318,7 +319,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     add_page(QStringLiteral("Playback"), playback);
 
     // --- Engines -----------------------------------------------------------
-    // ADR-0286: one page for every engine -- the password they share, which
+    // One page for every engine -- the password they share, which
     // of them holds the library and its music folders, and under Advanced
     // what only an unusual setup changes.
     auto* engine = new QWidget(this);
@@ -331,7 +332,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     engine_intro->setForegroundRole(QPalette::PlaceholderText);
     engine_layout->addWidget(engine_intro);
 
-    // ADR-0223: one password for every engine and agent, as melodyd has one.
+    // One password for every engine and agent, as melodyd has one.
     // With it, this computer's engine is on the network too.
     auto* password_form = new QFormLayout;
     engine_password_ = new QLineEdit(engine);
@@ -385,7 +386,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     engine_buttons->addStretch(1);
     engine_buttons->addWidget(found_engines);
     engines_layout->addLayout(engine_buttons);
-    // ADR-0322: whether the engine chosen above watches its library's
+    // Whether the engine chosen above watches its library's
     // folders -- asked of it, and changed on it at once.
     library_watch_ = new QStackedWidget(engines_box);
     library_watch_->setObjectName(QStringLiteral("bench-settings-library-watch"));
@@ -403,7 +404,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     engines_layout->addWidget(library_watch_);
     engine_layout->addWidget(engines_box);
 
-    // ADR-0361: the outputs of the engine chosen above -- its own audio, its
+    // The outputs of the engine chosen above -- its own audio, its
     // agents, the UPnP speakers it found -- each named and shown or not.
     outputs_box_ = new QGroupBox(QStringLiteral("Outputs"), engine);
     outputs_box_->setObjectName(QStringLiteral("bench-settings-outputs"));
@@ -449,7 +450,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     folders_layout->addWidget(library_folders_, 1);
     engine_layout->addWidget(folders_box_, 1);
 
-    // ADR-0296: where its playlists are -- each file there a playlist.
+    // Where its playlists are -- each file there a playlist.
     playlists_box_ = new QGroupBox(QStringLiteral("Playlists"), engine);
     playlists_box_->setObjectName(QStringLiteral("bench-settings-playlists"));
     auto* playlists_layout = new QVBoxLayout(playlists_box_);
@@ -468,7 +469,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     playlists_layout->addWidget(playlist_folders_);
     engine_layout->addWidget(playlists_box_);
 
-    // ADR-0228, ADR-0286: this computer's speakers, offered to every engine.
+    // This computer's speakers, offered to every engine.
     play_for_remote_ =
         new QCheckBox(QStringLiteral("Let other engines play on this computer's speakers"), engine);
     play_for_remote_->setObjectName(QStringLiteral("bench-settings-play-for-remote"));
@@ -592,7 +593,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         "Automatic: the rates below, by whether it is on this network or reached through a "
         "VPN or a router."));
     engine_form->addRow(QStringLiteral("Streamed here:"), remote_stream_);
-    // ADR-0286: one password for all; a password of its own kept from
+    // One password for all; a password of its own kept from
     // before still works, and says so.
     own_password_ = new QWidget(remote_box_);
     own_password_->setObjectName(QStringLiteral("bench-settings-engine-own-password"));
@@ -614,7 +615,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     });
     advanced_layout->addWidget(remote_box_);
 
-    // ADR-0239: streamed here, when the music is not reachable here, by
+    // Streamed here, when the music is not reachable here, by
     // route.
     auto* rates_box = new QGroupBox(QStringLiteral("Streamed to this computer"), advanced);
     auto* rates_form = new QFormLayout(rates_box);
@@ -694,7 +695,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     add_page(QStringLiteral("Engines"), engine);
 
     // --- File operations ---------------------------------------------------
-    // ADR-0264: what writing files does -- renamed and moved by naming
+    // What writing files does -- renamed and moved by naming
     // layout, ReplayGain written, and what a write keeps to be undone -- as
     // tabs of one page.
     file_operations_ = new QTabWidget(this);
@@ -738,7 +739,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     replaygain_layout->addStretch(1);
     file_operations_->addTab(replaygain, QStringLiteral("ReplayGain"));
 
-    // ADR-0289: the tagger keeps what its writes replace while it is open,
+    // The tagger keeps what its writes replace while it is open,
     // to undo them; where each engine keeps that is said here.
     auto* undo = new QWidget(file_operations_);
     undo_tab_ = undo;
@@ -752,7 +753,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     undo_note->setWordWrap(true);
     undo_note->setForegroundRole(QPalette::PlaceholderText);
     undo_layout->addWidget(undo_note);
-    // ADR-0266: where each engine keeps them -- its own, said by it.
+    // Where each engine keeps them -- its own, said by it.
     if (undo_locations) {
         auto* where = new QGroupBox(QStringLiteral("Where undo copies are kept"), undo);
         where->setObjectName(QStringLiteral("bench-settings-undo-location"));
@@ -768,7 +769,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     // Handed to every engine: what it writes into files, and reads from them.
     auto* ratings_page = new QWidget(this);
     auto* ratings_layout = new QVBoxLayout(ratings_page);
-    // Ratings in the files: written, their backup copy (ADR-0245), and read
+    // Ratings in the files: written, their backup copy, and read
     // from other players' tags.
     auto* ratings = new QGroupBox(QStringLiteral("Ratings in the files"), ratings_page);
     auto* ratings_form = new QFormLayout(ratings);
@@ -933,7 +934,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     acoustid_link->setTextInteractionFlags(Qt::TextBrowserInteraction);
     acoustid_link->setWordWrap(true);
     metadata_layout->addWidget(acoustid_link);
-    // ADR-0360: Discogs, asked after MusicBrainz where a token is set.
+    // Discogs, asked after MusicBrainz where a token is set.
     auto* discogs_form = new QFormLayout;
     discogs_token_ = new QLineEdit(metadata_services);
     discogs_token_->setObjectName(QStringLiteral("bench-settings-discogs-token"));
@@ -971,7 +972,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     metadata_layout->addStretch(1);
     add_page(QStringLiteral("Metadata services"), metadata_services);
 
-    // ADR-0288: the plugins found, each off until enabled here.
+    // The plugins found, each off until enabled here.
     auto* plugins_page = new QWidget(this);
     plugins_page->setObjectName(QStringLiteral("bench-settings-plugins"));
     auto* plugins_layout = new QVBoxLayout(plugins_page);
@@ -990,6 +991,10 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         enabled->setObjectName(QStringLiteral("bench-settings-plugin-%1").arg(plugin.name));
         enabled->setChecked(plugin.plugin && pluginEnabled(plugin.name));
         enabled->setEnabled(plugin.plugin.has_value());
+        // Its icon beside its name, as its panels' tabs show it.
+        if (plugin.plugin && !plugin.plugin->icon.isEmpty()) {
+            enabled->setIcon(svgIcon(plugin.plugin->icon, palette()));
+        }
         const auto key = pluginEnabledKey(plugin.name);
         connect(enabled, &QCheckBox::toggled, this,
                 [this, key](const bool on) { session_->setValue(key, on); });
@@ -1013,7 +1018,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         about->setForegroundRole(QPalette::PlaceholderText);
         about->setTextInteractionFlags(Qt::TextSelectableByMouse);
         box_layout->addWidget(about);
-        // ADR-0300: what it asks to be set, in a dialog of its own; saved
+        // What it asks to be set, in a dialog of its own; saved
         // with the rest, a secret apart.
         if (plugin.plugin && !plugin.plugin->settings.empty()) {
             auto* configure = new QPushButton(QStringLiteral("Settings\u2026"), box);
@@ -1080,7 +1085,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
             showPage(Page::shortcuts);
             return;
         }
-        // ADR-0223: sharing without a password is not a thing to save.
+        // Sharing without a password is not a thing to save.
         if (const auto refused = session_->save()) {
             showPage(static_cast<Page>(*refused));
             engine_password_->setFocus();

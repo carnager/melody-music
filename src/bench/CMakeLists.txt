@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 qt_add_library(
-    trackknife_bench_ui STATIC
+    trackknife_bench_ui ${MELODY_LIBRARY_TYPE}
     about_dialog.cpp
     about_dialog.hpp
     apply_actions_popover.cpp
@@ -14,14 +14,19 @@ qt_add_library(
     bench_playlists.cpp
     bench_plugins.cpp
     bench_plugin_triggers.cpp
+    bench_plugin_status.cpp
     bench_together.cpp
     bench_favorites.cpp
     plugin_list_window.cpp
     plugin_panel_view.cpp
     plugin_settings_dialog.cpp
+    plugin_status_button.cpp
+    plugin_panel_window.cpp
     plugin_list_window.hpp
     plugin_panel_view.hpp
     plugin_settings_dialog.hpp
+    plugin_status_button.hpp
+    plugin_panel_window.hpp
     playlist_transfer_bar.cpp
     replaygain_dialog.cpp
     themed_icon.cpp
@@ -123,14 +128,14 @@ target_link_libraries(
 target_include_directories(trackknife_bench_ui PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_compile_features(trackknife_bench_ui PUBLIC cxx_std_23)
 
-# ADR-0287: the vinyl bird and the mascot, for the window and About Melody.
+# The vinyl bird and the mascot, for the window and About Melody.
 qt_add_resources(
     trackknife_bench_ui "melody_icons"
     PREFIX "/melody"
     BASE "${PROJECT_SOURCE_DIR}/packaging/icons"
     FILES "${PROJECT_SOURCE_DIR}/packaging/icons/melody.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/melody-mascot.svg"
-          # ADR-0361: the icons an output can be given.
+          # The icons an output can be given.
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/speaker.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/headphones.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/tv.svg"
@@ -146,6 +151,8 @@ qt_add_resources(
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/office.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/garden.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/music.svg"
+          # The Lyrics panel's tab.
+          "${PROJECT_SOURCE_DIR}/packaging/icons/panels/lyrics.svg"
 )
 # The release and the commit it was built from, for About Melody.
 execute_process(
@@ -154,8 +161,9 @@ execute_process(
     OUTPUT_VARIABLE melody_commit
     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET
 )
-target_compile_definitions(trackknife_bench_ui PRIVATE MELODY_RELEASE="${PROJECT_VERSION}"
-                                                       MELODY_COMMIT="${melody_commit}")
+# On the one file that says it: on the library, each commit compiled all of it.
+set_source_files_properties(about_dialog.cpp PROPERTIES COMPILE_DEFINITIONS
+    "MELODY_RELEASE=\"${PROJECT_VERSION}\";MELODY_COMMIT=\"${melody_commit}\"")
 
 qt_add_executable(trackknife main.cpp)
 target_link_libraries(
@@ -165,7 +173,7 @@ target_link_libraries(
 )
 set_target_properties(trackknife PROPERTIES OUTPUT_NAME melody)
 
-# ADR-0346: melody-pick, Quick album and Quick track on their own -- the
+# melody-pick, Quick album and Quick track on their own -- the
 # window's picker over any engine melody-cli would use.
 qt_add_executable(melody_pick pick_main.cpp)
 target_link_libraries(
@@ -178,22 +186,24 @@ install(TARGETS melody_pick RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONEN
 
 # Packaged as "app": the window, its desktop entry, and the documents.
 install(TARGETS trackknife RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT app)
-# ADR-0302: and melody:// links -- an invite to listen together -- apart,
+# And melody:// links -- an invite to listen together -- apart,
 # so opening files is as it was.
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/arch/melody-link.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT app)
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/arch/melody.desktop
         DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT app)
-# ADR-0288: the official plugins, found under the system's data folder and
+# The official plugins, found under the system's data folder and
 # off until enabled.
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/plugins/web-search
                   ${PROJECT_SOURCE_DIR}/plugins/about
                   ${PROJECT_SOURCE_DIR}/plugins/lrclib
                   ${PROJECT_SOURCE_DIR}/plugins/scripts
                   ${PROJECT_SOURCE_DIR}/plugins/together
+                  ${PROJECT_SOURCE_DIR}/plugins/dropwatch
+                  ${PROJECT_SOURCE_DIR}/plugins/karma
         DESTINATION ${CMAKE_INSTALL_DATADIR}/melody/plugins COMPONENT app
         USE_SOURCE_PERMISSIONS PATTERN "__pycache__" EXCLUDE)
-# ADR-0287: the vinyl bird, for the desktop entry and the window.
+# The vinyl bird, for the desktop entry and the window.
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/icons/melody.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps COMPONENT app)
 

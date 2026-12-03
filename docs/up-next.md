@@ -2,68 +2,54 @@
 
 Up Next is a temporary request queue over normal playback. If A is playing in
 `A → B → C`, queueing X and Y gives `A → X → Y → B → C` without adding X or Y to
-the original playlist.
+the list.
 
 Right-click selected tracks and choose **Queue next** to put them first, or
-**Queue at end** to append them. Album/library entries and dynamic-playlist
-results offer the same actions. Selected tracks retain their order, and
-intentional duplicates are separate requests. The old track-selection append /
-insert-next actions are removed; use **Send to tab** for ordinary list edits.
-Every list tab, whichever engine it belongs to, has the same track menu.
+**Queue at end** to append them. Library entries and dynamic-playlist results
+offer the same actions. Selected tracks keep their order, and intentional
+duplicates are separate requests. To change a list itself, use **Copy to
+list** or drag. Every list tab, whichever engine it belongs to, has the same
+track menu.
 
-Click **Up Next · N** in the transport, or press **Ctrl+Shift+U**, to open its
-side panel. The panel shows the engine it belongs to, pending tracks, and normal
-playback destination. Its rows stay single-line, with artist, title, and length.
-Drag one or more rows to reorder requests, or drag tracks from a queue/list
-tab into the panel at the insertion line. Adding requests leaves the source
-list intact. Up Next belongs to the engine that is playing and holds that
-engine's tracks only.
-Dropping onto the transport button appends.
-The compact toolbar and right-click menu offer Remove, Move up/down, Clear,
-and Undo for pending requests. Ctrl/Shift-click selects multiple rows; Delete
-removes the selection, and move/drag operations retain its order. A batch is one
-Undo step. Enter or
-double-click starts a selected request now. **Return to playlist now** skips the
-active request, clears pending requests, and returns immediately.
+Click **Up Next** in the transport, or press **Ctrl+Shift+U**, to open it
+below the lists; the divider stays where you leave it. It shows the engine it
+belongs to, the pending tracks, and where normal playback returns to. Rows
+are single-line: artist, title, length. Drag rows to reorder requests, or drag
+tracks from a list into it at the insertion line; the source list is left
+alone. Dropping onto the transport button appends. The toolbar and the
+right-click menu offer Remove, Move up/down, Clear and Undo. Ctrl/Shift-click
+selects several rows; Delete removes them, and moves keep their order. A
+batch is one Undo step. Enter or double-click plays a request now. **Back to
+the list** skips the active request, clears the pending ones and returns at
+once. Opening and closing slide briefly; turn that off in **Settings ›
+General › Animate panel opening and closing**.
 
-The resizable right-side panel uses the same flat rows as normal queues. Its
-footer names the engine and the return destination. Opening and closing
-animate briefly and preserve the expanded width, including when toggled midway.
-Turn motion off in **Settings → General → Animate panel opening and closing**.
+## Rules
 
-Enqueueing does not start stopped playback or unpause it. Clear leaves the
-currently playing request alone. Next serves pending requests before normal
-playback. During a request, Previous restarts that request. Explicitly playing a
-normal list ends the detour. Merely browsing another tab does not affect it.
-Requests play once in FIFO order; normal shuffle/repeat traversal is suspended.
-Single/stop-after-current still stops at a boundary. Requests cannot be kept
-repeating by repeat-current. Missing local files surface a playback error;
-Next explicitly skips a failed request.
+- Up Next belongs to the engine that is playing and holds only that engine's
+  tracks, because a path means a file only there. Each engine has its own:
+  this computer's and a server's are separate, and the panel says whose it
+  shows. The engine plays through its requests with Melody closed, and the
+  phone and `melody-cli` see and edit the same list.
+- Enqueueing does not start stopped playback or unpause it. Clear leaves the
+  playing request alone.
+- Next serves pending requests before normal playback. During a request,
+  Previous restarts it. Explicitly playing a list ends the detour; browsing
+  another tab does not.
+- Requests play once, first in first out; shuffle and repeat of the list are
+  suspended meanwhile. Single still stops at a boundary, and repeat-current
+  does not keep a request repeating.
+- A missing file is a playback error, never a replacement; Next skips a
+  failed request.
+- The engine keeps Up Next with its queue and restores it paused after a
+  restart, never starting sound. A changed file is not resumed. The return
+  point is used only if its list and track still match; otherwise no
+  unrelated list is chosen.
+- Edits carry the queue's revision, so two clients never overwrite each
+  other, and an uncertain network edit is never silently replayed. Undo is
+  one step, gone once playback moves on or another client edits Up Next, and
+  does not survive a restart.
+- Up Next holds at most 500 tracks.
 
-Each engine has its own Up Next: this computer's and a server's are separate,
-and the panel says whose it is showing. The engine plays through its requests
-with Melody closed, and the phone app and `melody-cli` see and edit the
-same list.
-
-Pending local requests are stored on the workspace persistence worker, including
-raw path bytes, logical source ranges, and metadata. Restore never starts audio
-by itself. With Settings → Playback → Restore local track and position enabled,
-an interrupted request is restored paused at its saved position, after validating
-the file revision (ADR-0211). Otherwise it remains pending for replay from the
-beginning. Changed or missing files produce an error instead of playing a replacement.
-A saved normal-list anchor is used only if its list and source still match;
-otherwise no unrelated list is chosen. Closing a local source tab during a
-request retains its playback model for the running session, without a hidden
-view. That deliberately closed list is not reopened on restart.
-
-Melody persists occurrence IDs and its return candidates with its queue state.
-Its paused restart resume also restores the exact active request's saved offset.
-Concurrent edits use revision checks; an uncertain network mutation is never
-silently replayed. Undo is one pending edit, becomes unavailable after playback
-advances or another server queue edit invalidates its revision, and does not
-survive restart.
-
-The request queue is bounded to 500 pending tracks. Auto-DJ remains a separate
-TODO: it will replenish normal playback while manual requests take precedence.
-See [ADR-0196](adr/0196-up-next-request-queue.md) for the design and implementation
-boundaries.
+To keep a list going past its end rather than queueing by hand, use
+**Continue with** a rule ([dynamic playlists](dynamic-playlists.md#continuing-a-list)).

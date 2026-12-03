@@ -28,7 +28,7 @@ struct FilePublicationCommitResult {
     core::LocalSourceRevision target_revision;
     std::vector<std::size_t> occurrence_indexes;
     // Non-blocking degradations on limited destination filesystems
-    // (ADR-0111) — preservation that could not happen; the publication
+    // — preservation that could not happen; the publication
     // itself succeeded and verified.
     std::vector<std::string> notes;
 
@@ -120,7 +120,7 @@ recover_cross_filesystem_publications(
     const FilePublicationDependentStateCommitter& dependent_state_committer,
     const core::CancellationToken& cancellation = {});
 
-// ADR-0263: undoes one completed publication that retained its source --
+// Undoes one completed publication that retained its source --
 // the source renamed back where it was, the target removed, the directories
 // the publication made removed when empty -- through the retained source's
 // lifecycle: undoing, then undone, resumed by recover_publication_undos after

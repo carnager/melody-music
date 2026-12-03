@@ -7,7 +7,7 @@
 // artists is one insertion, not ten thousand, and a row said again is one
 // change, not one per role. What a row shows is the subclass's to say.
 
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 
 #include <QAbstractItemModel>
 #include <QIcon>

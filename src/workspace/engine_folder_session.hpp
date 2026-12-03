@@ -15,7 +15,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0237: choosing a folder on an engine's machine, as that engine lists
+// Choosing a folder on an engine's machine, as that engine lists
 // it -- down into a folder, up to its parent, to a place it names (home, a
 // music folder, the root) or a path typed, and the folder shown or one in
 // it taken. Hidden folders are shown when asked; a folder is made there

@@ -58,18 +58,6 @@ QString ListEditJob::label(const lists::EditKind kind) {
     return {};
 }
 
-void ListEditJob::sort(const QString& expression, const bool descending) {
-    start({.kind = lists::EditKind::sort,
-           .expression = expression.toStdString(),
-           .descending = descending});
-}
-
-void ListEditJob::reverse() { start({.kind = lists::EditKind::reverse, .expression = {}}); }
-
-void ListEditJob::removeDuplicates() {
-    start({.kind = lists::EditKind::remove_duplicates, .expression = {}});
-}
-
 ListEditJob::ListEditJob(QObject* parent) : QObject(parent) {
     pool_.setMaxThreadCount(1);
     capture_timer_.setSingleShot(true);

@@ -2,7 +2,7 @@
 #pragma once
 
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 
 #include <QByteArray>
 #include <QString>
@@ -18,7 +18,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0286: the window's tabs -- which are open and how, in its settings;
+// The window's tabs -- which are open and how, in its settings;
 // and each tab's rows, kept here. A tab that is no saved playlist is kept
 // nowhere else: this is its only copy, so it lives with the window's data,
 // not in a cache, a file that cannot be read is set aside and said rather
@@ -74,7 +74,7 @@ class TabStore {
     [[nodiscard]] QString directory() const { return directory_; }
     // AppDataLocation/tabs: with the window's data.
     [[nodiscard]] static QString defaultDirectory();
-    // ADR-0286: the rows of every tab copied into `destination`, a folder
+    // The rows of every tab copied into `destination`, a folder
     // made for them -- the workspace backup's.
     [[nodiscard]] bool copyTo(const QString& destination);
     // The tabs of a backup put in place of these, which are kept beside them

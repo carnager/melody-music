@@ -9,10 +9,10 @@
 
 namespace trackknife::bench {
 
-// ADR-0250: Trackknife's look, one set of measures and colours for every
+// Trackknife's look, one set of measures and colours for every
 // window -- 28 px controls, 4 px corners, flat fills mixed from the palette,
 // the accent for default and checked buttons, underlined tabs, thin scroll
-// bars. It began as the Qt Quick window's (ADR-0252 retired that window).
+// bars. It began as the Qt Quick window's (since retired).
 // Fusion beneath, for everything not drawn here.
 class TrackknifeStyle final : public QProxyStyle {
     Q_OBJECT

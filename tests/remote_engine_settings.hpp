@@ -3,7 +3,7 @@
 #pragma once
 
 // Settings for the engines elsewhere a test window or catalogue connects to,
-// as Settings › Engines keeps them (ADR-0234, ADR-0286).
+// as Settings › Engines keeps them.
 
 #include "bench/remote_engines.hpp"
 #include "bench/settings_keys.hpp"

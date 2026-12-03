@@ -13,9 +13,9 @@ class LocalCatalogue;
 
 class Workspace;
 
-// ADR-0237: how files the engine moves are named and where they go.
+// How files the engine moves are named and where they go.
 //
-// Naming layouts are Melody's (ADR-0339): an engine keeps none, and a
+// Naming layouts are Melody's: an engine keeps none, and a
 // request that names files carries its layout.
 //
 // Move destinations are this engine's -- folders on its machine.

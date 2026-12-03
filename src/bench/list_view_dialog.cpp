@@ -230,7 +230,7 @@ QWidget* ListViewDialog::columnsPage() {
     list_box->addWidget(columns_, 1);
     list_box->addLayout(list_buttons);
 
-    // ADR-0285: every column, built in or not, as its expressions; a
+    // Every column, built in or not, as its expressions; a
     // built-in one starts from what it always showed.
     auto* form_box = new QWidget(page);
     auto* own_form = new QFormLayout(form_box);
@@ -454,7 +454,7 @@ void ListViewDialog::showColumn(const int row) {
     filling_ = true;
     const auto where = "column:" + column->id + ":";
     const bool builtin = column->builtin();
-    // ADR-0285: a built-in column as what it shows, its own expression or
+    // A built-in column as what it shows, its own expression or
     // the one it always showed.
     const auto usual = text(std::string{lists::builtin_column_expression(column->id)});
     column_note_->setVisible(builtin);

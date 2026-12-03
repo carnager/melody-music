@@ -31,17 +31,17 @@ struct MetadataPropertiesAudioSource {
     std::optional<formats::SampleRange> range;
 };
 
-// ADR-0156: the ReplayGain measurement-to-proposal pipeline shared by
+// The ReplayGain measurement-to-proposal pipeline shared by
 // the Properties workspace and the compact context-menu dialog — one
-// implementation for grouping, R128 (ADR-0149), peak policy (ADR-0148),
+// implementation for grouping, R128, peak policy,
 // problems, retries, and the CSV snapshot.
 struct ReplayGainScanOutcome {
     core::Result<metadata::MetadataProposalSet> proposals{metadata::MetadataProposalSet{}};
     std::vector<PreparationFeedbackRow> problems;
-    // ADR-0146: items whose measurement failed or was cancelled and can
+    // Items whose measurement failed or was cancelled and can
     // be re-run; structurally unmeasurable tracks are excluded.
     std::vector<std::size_t> retry_items;
-    // ADR-0147: pre-escaped CSV data rows snapshotting the measurement.
+    // pre-escaped CSV data rows snapshotting the measurement.
     QStringList export_rows;
 };
 

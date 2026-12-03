@@ -28,7 +28,7 @@ enum class MetadataSelectionFieldState : std::uint8_t {
 [[nodiscard]] std::string_view
 metadata_selection_field_state_name(MetadataSelectionFieldState state);
 
-// ADR-0139: binds one logical occurrence to the CUE sheet carrying its
+// Binds one logical occurrence to the CUE sheet carrying its
 // per-track metadata. ReplayGain drafts on such occurrences resolve to a
 // sheet rewrite instead of whole-file tags.
 struct StagedCueSheetBinding {
@@ -42,7 +42,7 @@ struct StagedCueSheetBinding {
     friend bool operator==(const StagedCueSheetBinding&, const StagedCueSheetBinding&) = default;
 };
 
-// ADR-0141: the logical source's position inside its physical file
+// The logical source's position inside its physical file
 // (decoder selection plus sample segment). It keys the loudness sidecar
 // entry a non-CUE logical track's ReplayGain resolves to.
 struct StagedLogicalIdentity {

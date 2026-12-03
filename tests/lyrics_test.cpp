@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0276: lyrics, parsed and found. The parser cases are the corpus; each
+// Lyrics, parsed and found. The parser cases are the corpus; each
 // container is a real file, lyrics written into it by TagLib as a tagger
 // would, then found by read_lyrics.
 

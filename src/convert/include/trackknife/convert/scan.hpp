@@ -39,22 +39,22 @@ struct ConversionScanOptions {
     // One resampling policy for the whole scan; absent keeps each source's
     // rate (see AudioConversionRequest::target_sample_rate).
     std::optional<int> target_sample_rate;
-    // Downsample-only cap applied per item (ADR-0134); mutually exclusive
+    // Downsample-only cap applied per item; mutually exclusive
     // with target_sample_rate.
     std::optional<int> sample_rate_cap;
     // One stored-bit-depth policy for the whole scan (16 or 24; see
     // AudioConversionRequest::target_bit_depth).
     std::optional<int> target_bit_depth;
-    // Keeps each source's stored depth (ADR-0134); mutually exclusive with
+    // Keeps each source's stored depth; mutually exclusive with
     // target_bit_depth.
     bool keep_source_bit_depth{false};
     ConversionChannelPolicy channel_policy{ConversionChannelPolicy::keep};
     ConversionGainMode gain_mode{ConversionGainMode::none};
     float gain_preamp_db{0.0F};
-    // Resolves each item's cover image (ADR-0131) and embeds it into the
+    // Resolves each item's cover image and embeds it into the
     // output; a source without usable artwork converts without one.
     bool carry_artwork{false};
-    // ADR-0335: a cover carried into lossy output is no larger than this
+    // A cover carried into lossy output is no larger than this
     // on its longer side -- the embedded-cover limit of Cover settings --
     // and a JPEG where it had to be made smaller; 0 carries it as it is.
     // Lossless output carries it as it is, always.

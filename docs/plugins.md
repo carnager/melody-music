@@ -7,7 +7,7 @@ library's news. A few official ones come with Melody
 and album, lyrics from LRCLIB, and Scripts, your own commands); everything
 else is written and published apart. A plugin is a program of its
 own, in any language; Melody runs it, tells it what was chosen in JSON, and
-shows what it answers ([ADR-0288](adr/0288-plugin-actions.md)).
+shows what it answers.
 
 ## Where
 
@@ -51,6 +51,7 @@ any program you start: enable only those you trust.
 | --- | --- |
 | `schema` | `1`. |
 | `name`, `description` | What Settings shows. |
+| `icon` | An SVG in the plugin's folder, named relative to it: beside its name in Settings, and on its panels' tabs. Drawn in the text colour -- its `currentColor` -- as [Lucide](https://lucide.dev)'s icons are. |
 | `actions` | One or more menu entries. |
 | `id` | The action's name, given back in the input. |
 | `label` | The menu entry. |
@@ -67,7 +68,7 @@ Settings says why.
 
 A plugin that needs an address or an account says so, and Melody asks for
 it behind the plugin's **Settings…** button in **Settings → Plugins**, in a
-dialog of its own ([ADR-0300](adr/0300-plugin-settings-and-optional-features.md)):
+dialog of its own:
 
 ```json
 "settings": [
@@ -186,13 +187,23 @@ rest of Melody; the same parts will fill a side panel later.
 ## Panels
 
 A plugin can also keep a side panel current with what plays -- the artist's
-missing albums, a biography, credits ([ADR-0291](adr/0291-plugin-panels.md)):
+missing albums, a biography, credits:
 
 ```json
 "panels": [{"id": "artist", "label": "About the artist", "run": ["./about"]}]
 ```
 
-A panel may hold controls ([ADR-0303](adr/0303-panels-with-controls.md)):
+A panel that is a tool used now and then -- a search, say -- rather than
+something about what plays may say `"window": true`: it is then a window of
+its own, opened from Workspace, from its status or from a link, and asked
+while it is open -- not a side panel shown with the rest.
+
+A panel may name an `icon` of its own, as the plugin's above; without one it
+has the plugin's. A panel with an icon shows it alone on its tab, its label
+in the tip -- side panels sit side by side as tabs, and labels are cut short
+once there are a few. Without an icon, the tab is its label.
+
+A panel may hold controls:
 
 | Part | Keys |
 | --- | --- |
@@ -208,18 +219,20 @@ content. What was typed stays unless the answer gives the input a new value.
 A panel of controls says `"always": true` and is asked with nothing playing
 too, `playing` then null.
 
-Some parts say what they are, and Melody draws them as it draws its own
-([ADR-0304](adr/0304-panels-drawn-as-melody.md)):
+Some parts say what they are, and Melody draws them as it draws its own:
 
 | Part | Keys |
 | --- | --- |
-| Track | `track` -- its title -- `artist`, `detail`, `cover` (an image's absolute path), `url`, `playing` (tinted in the accent), `buttons` |
+| Track | `track` -- its title -- `artist`, `detail`, `cover` (an image's absolute path), `url`, `playing` (tinted in the accent), `buttons`, `progress` (0 to 100, a thin bar along its foot: a download, say) |
 | Status | `status` -- its text -- `detail`, `live` (a dot in the accent), `buttons` at its right |
 | People | `people` -- a list of names, drawn as chips with coloured initials |
 | Filters | `filters` -- badges in a row, `[{"text", "action", "value", "on"}]`, those on drawn as chosen; pressed, the panel runs again -- what it shows, and keeping the choice, are the plugin's |
 
 A button's `role` is `primary` (the accent), `normal`, or `quiet` (flat; on a
-row, shown only under the pointer). A row's or a status's button may open a
+row, shown only under the pointer). A row's or a status's buttons stand at
+its right while there is room beside its words; in a narrow panel they go on
+a line of their own beneath them, quiet ones shown, so none is ever out of
+reach. A row's or a status's button may open a
 page, `"url"`, in place of an `action`. A toggle may say what it does beneath
 its label, `"detail"`. `"primary": true` is the primary role. A
 toggle is drawn as a switch. There is no CSS and no colour of a plugin's own:
@@ -227,20 +240,19 @@ a panel looks like the rest of Melody under every colour scheme.
 
 A panel that shows a listening room says `"refresh": ["listening-room"]`,
 and is asked again whenever the room changes -- a vote, a friend arriving --
-not only with the track ([ADR-0302](adr/0302-listening-together.md)).
+not only with the track.
 
 An answer still waiting for something -- images it fetches meanwhile --
 says `"again_after": 3`, whole seconds from 1 to 60: the panel is asked
 again about the same after so long, if it still shows, keeping what it
 shows and where it was scrolled to until the new answer comes. Ten times
-running at most; a new track starts again
-([ADR-0312](adr/0312-a-panel-asks-to-be-asked-again.md)). About answers at
+running at most; a new track starts again. About answers at
 once with the covers it has kept, and asks again while the others are
 fetched.
 
-A plugin needs actions, panels, or both. Enabled, its panel is beside
-Lyrics, shown and hidden with the other side panels by **Panels**
-([ADR-0299](adr/0299-the-side-panels-show-together.md)). It asks only while
+A plugin needs actions, panels, or both -- or triggers, lyrics providers or
+status entries, below. Enabled, its panel is beside
+Lyrics, shown and hidden with the other side panels by **Panels**. It asks only while
 it shows: when the track changes, when it is shown, and on its refresh
 button. Its program is given
 
@@ -253,8 +265,7 @@ button. Its program is given
                       "musicbrainzalbumartistid": ["05106775-…"], …}}}
 ```
 
-`tags` is every tag the library has of the track
-([ADR-0301](adr/0301-panels-are-told-the-library.md)), named as queries
+`tags` is every tag the library has of the track, named as queries
 name them -- a field Melody knows folded, lowercase without spaces, `_` or
 `-` (`musicbrainzreleasegroupid`), another as it is spelled, lowercase --
 each a list of its values. A file outside the library has none.
@@ -272,6 +283,18 @@ album and album artist; oldest first:
 
 An album's `tags` are those every track of it shares. Melody asks the
 engine for them; the plugin never needs to.
+
+A panel that says `"provided": ["discography"]` is told, too, the playing
+artist's albums as an enabled provider lists them -- dropwatch's -- where one
+knows the artist (below):
+
+```json
+"discography": {"source": "dropwatch",
+                "albums": [{"title": "The Legacy", "id": "c28ee416-…", "date": "1987-04-21",
+                            "kind": "Album", "url": "https://musicbrainz.org/release-group/…"}]}
+```
+
+Absent, none does: About then asks MusicBrainz.
 
 and answers what to show, in parts Melody draws:
 
@@ -296,15 +319,64 @@ and answers what to show, in parts Melody draws:
 The title is the panel's heading; a heading opens a section; a paragraph
 longer than six lines is folded, More beneath it. Links are `http` or
 `https` -- or Melody's own `melody://together/…`, a vote at a listening
-party (ADR-0302), which Melody opens itself. Melody fetches nothing for a panel: an image is
+party, which Melody opens itself. Melody fetches nothing for a panel: an image is
 the plugin's to download and keep. `timeout` is 1 to 300 seconds, 30 by
 default.
+
+## In the status bar
+
+A plugin can keep a few words in the status bar -- new releases, downloads
+under way -- pressed to show its panel:
+
+```json
+"status": [{"id": "new", "run": ["./releases", "--status"], "every": 15,
+            "panel": "releases"}]
+```
+
+| Key | |
+| --- | --- |
+| `every` | Minutes between askings, 1 to 10080 -- or the key of a setting that holds them. Absent, it is asked only when the plugins are made. |
+| `panel` | One of the plugin's own panels: pressed, it shows, raised, and is asked. Without one, pressing asks the status again. |
+| `timeout` | 1 to 120 seconds, 30 by default. |
+
+It is asked when Melody starts or Settings are saved, every `every`
+minutes, and after its plugin's panel answered a press -- a release marked
+read, a download started. It is told
+
+```json
+{"schema": 1, "status": "new", "engine": {…}, "settings": {…}}
+```
+
+and answers
+
+```json
+{"text": "New releases", "count": 34, "detail": "34 unread: 27 albums, 7 EPs"}
+```
+
+-- a few words (40 characters at most), a count drawn after them in the
+accent, and what it is about, under the pointer. `{}` -- no words, no count
+above 0 -- and it is not shown. A plugin may have status entries and
+nothing else.
+
+## Links a panel hands on
+
+A panel's link or button may open, besides web pages, two of Melody's own -- only from within Melody, never from a browser:
+
+- `melody://panel/<plugin>/<panel>?action=search&value=Band%20Record`
+  shows another plugin's panel and asks it, told
+  `"action": {"id": "search", "value": "Band Record"}` as if one of its own
+  buttons had been pressed. `<plugin>` is the plugin's folder name. A
+  button with such a link shows only while that plugin is enabled and has
+  that panel, so a plugin can offer it always.
+- `melody://list/add?name=Downloads&path=/home/you/Downloads/Band%20-%20Record`
+  puts the files and folders -- on this computer, named whole, `path` once
+  for each -- into this computer's list of that name, made when there is
+  none, and shows it: from there they are tagged and moved like any other.
 
 ## Lyrics providers
 
 When the files have no lyrics for what plays, Melody asks the enabled
-lyrics providers in turn, and shows the first that finds them
-([ADR-0293](adr/0293-lyrics-providers.md)):
+lyrics providers in turn, and shows the first that finds them:
 
 ```json
 "providers": [{"id": "lyrics", "provides": "lyrics", "run": ["./lrclib"]}]
@@ -322,11 +394,28 @@ followed as the music plays; text without timings is shown as it is. What a
 provider finds is shown, never written into the files. `timeout` is 1 to 120
 seconds, 30 by default. The official one, `lrclib`, comes with Melody.
 
+## Providers of the artist's albums
+
+A provider can instead list the playing artist's albums, for a panel that
+asks (`"provided": ["discography"]`, above) -- About's missing albums:
+
+```json
+"providers": [{"id": "albums", "provides": "discography",
+               "run": ["./dropwatch-plugin", "discography"]}]
+```
+
+It is told what plays, with its `tags` -- the artist's MusicBrainz id among
+them -- and `"provide": "discography"`, and answers `{"source": "dropwatch",
+"albums": [{"title", "id", "date", "kind", "url", "master"}]}` -- `id` a
+MusicBrainz release group, `url` a web page, `master` a Discogs master, each
+text -- or `{}` for an artist it does not know, when the next is asked.
+Melody asks before the panel, once for what plays. The official dropwatch
+plugin is one.
+
 ## Triggers
 
 A plugin can also run on its own -- when albums come into the library, when
-it changes, every so often, when Melody starts, or from **Workspace › Run**
-([ADR-0295](adr/0295-plugin-triggers.md)):
+it changes, every so often, when Melody starts, or from **Workspace › Run**:
 
 ```json
 "triggers": [{"id": "page", "label": "Write the music page", "run": ["./page"],
@@ -339,7 +428,7 @@ it changes, every so often, when Melody starts, or from **Workspace › Run**
 | `on` | One or more of `albums-added`, `library-changed` (once the library has been still half a minute), `every`, `start`, `hand`. |
 | `every` | With `every`: minutes, 1 to 10080 -- or the key of a setting that holds them. |
 | `label` | With `hand`: its entry under Workspace › Run. |
-| `result` | `none` (the default), `notify` -- what it prints, as a notification -- `copy`, onto the clipboard, or `notify-and-copy` (ADR-0302). |
+| `result` | `none` (the default), `notify` -- what it prints, as a notification -- `copy`, onto the clipboard, or `notify-and-copy`. |
 | `timeout` | 1 to 21600 seconds, 600 by default. |
 
 Its program is given what started it, the engine holding the library and its

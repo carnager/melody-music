@@ -12,7 +12,7 @@ namespace trackknife::bench {
 // The Sources panel's settings, as the window reads them: its folder
 // bookmarks and which source it opens on.
 
-// ADR-0286: the engine holding the library: "local", or an engine elsewhere
+// The engine holding the library: "local", or an engine elsewhere
 // by its address (Settings › Engines).
 [[nodiscard]] QString libraryEngine();
 // Whether this computer's library is offered: it holds the library.

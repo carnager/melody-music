@@ -49,7 +49,7 @@ struct MetadataApplyProgress {
     friend bool operator==(const MetadataApplyProgress&, const MetadataApplyProgress&) = default;
 };
 
-// ADR-0139: outcome of one CUE sheet's ReplayGain rewrite, applied
+// Outcome of one CUE sheet's ReplayGain rewrite, applied
 // alongside the tag sources of the same plan.
 struct CueReplayGainApplyOutcome {
     std::string raw_cue_path;
@@ -61,7 +61,7 @@ struct CueReplayGainApplyOutcome {
                            const CueReplayGainApplyOutcome&) = default;
 };
 
-// ADR-0141: outcome of one loudness-sidecar merge, applied alongside
+// Outcome of one loudness-sidecar merge, applied alongside
 // the tag sources and CUE sheets of the same plan.
 struct LoudnessSidecarApplyOutcome {
     std::string raw_audio_path;
@@ -94,7 +94,7 @@ struct MetadataApplyOptions {
 
 using MetadataApplySourceCommitter = std::function<core::Result<MetadataCommitResult>(
     const metadata::MetadataWritePlanSource&, const core::CancellationToken&)>;
-// ADR-0145: carrier commits are journaled too, so the caller owns their
+// Carrier commits are journaled too, so the caller owns their
 // journal and dependent-state wiring exactly like the tag committer's.
 using CueSheetApplyCommitter = std::function<core::Result<CueReplayGainCommitResult>(
     const metadata::MetadataWritePlanCueSheet&, const core::CancellationToken&)>;

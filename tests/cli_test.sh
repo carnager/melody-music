@@ -118,7 +118,7 @@ if cli nosuch 2> "${work}/nosuch.txt"; then
 fi
 matches "melody-cli help lists them" "${work}/nosuch.txt" || fail "and says where the commands are"
 # Which engine answered, beside where it plays.
-# ADR-0342: every command completion offers has its help.
+# Every command completion offers has its help.
 "${cli}" __complete commands | cut -f1 > "${work}/commands.txt"
 matches -x upnext "${work}/commands.txt" || fail "__complete commands lists them"
 while read -r command; do
@@ -234,7 +234,7 @@ matches "converted before, passed over" "${work}/again.txt" || fail "and passes 
 if cli convert --to "${work}/converted" --layout "No such layout" --since 60d > /dev/null 2>&1; then
     fail "a layout Melody does not have is refused"
 fi
-# ADR-0339: naming layouts are Melody's, on this computer -- none made here
+# Naming layouts are Melody's, on this computer -- none made here
 # yet -- and a request carries the one it names files by.
 if cli convert --layouts > /dev/null 2>&1; then
     fail "with no presets of Melody's, there are no layouts to list"
@@ -344,7 +344,7 @@ requests="$(engine '{"id":3,"method":"playback.requests"}')"
     || fail "two are asked for in Up Next"
 cli status | matches "up next 2" || fail "status counts them"
 
-# ADR-0344: the queue and Up Next, shown.
+# The queue and Up Next, shown.
 [ "$(cli queue --format '%title%')" = "$(printf '> alpha\n  gamma')" ] \
     || fail "queue lists the queue, what plays marked"
 [ "$(cli upnext --format '%title%|%length%')" = "$(printf 'gamma|0:30\nbeta|0:30')" ] \
@@ -511,7 +511,7 @@ second_pid=""
 cli outputs | matches "^\*" || fail "outputs marks the one in use"
 cli stop | matches "^stopped:" || fail "stop stops"
 
-# ADR-0361: a speaker the user named and hid is still chosen by name -- the
+# A speaker the user named and hid is still chosen by name -- the
 # one given, its own, so what was written before still finds it -- or by id;
 # and no other output may be given a name already taken.
 "${agent}" --server "${socket}" --name porch 2>"${work}/agent.log" &
@@ -612,16 +612,16 @@ if cli play random tracks 0 2>/dev/null; then
 fi
 cli stop > /dev/null
 
-# ADR-0233: the engine's lists, listed and played by name.
+# The engine's lists, listed and played by name.
 first="$(python3 -c 'import base64,sys; print(base64.b64encode(sys.argv[1].encode()).decode())' "${work}/music/first/alpha.wav")"
 second="$(python3 -c 'import base64,sys; print(base64.b64encode(sys.argv[1].encode()).decode())' "${work}/music/second/gamma.wav")"
 engine "{\"id\":20,\"method\":\"list.save\",\"params\":{\"name\":\"Road trip\",\"kind\":\"saved\",\"items\":[{\"path\":\"${second}\"},{\"path\":\"${first}\"}]}}" > /dev/null
 engine "{\"id\":21,\"method\":\"list.save\",\"params\":{\"name\":\"Road work\",\"items\":[{\"path\":\"${first}\"}]}}" > /dev/null
 cli lists > "${work}/lists.txt" || fail "lists lists"
 grep -q "^Road trip (2 tracks)$" "${work}/lists.txt" || fail "a saved list, by name and size"
-# ADR-0286: a list saved without a kind is a saved playlist too.
+# A list saved without a kind is a saved playlist too.
 grep -q "^Road work (1 tracks)$" "${work}/lists.txt" || fail "every list is a saved playlist"
-# ADR-0296: and each is a file in the playlist folder, which is said and chosen.
+# And each is a file in the playlist folder, which is said and chosen.
 cli lists folder | head -1 | grep -q "/music/Playlists (the default)$" || fail "lists folder says the folder"
 [ -f "${work}/music/Playlists/Road trip.m3u8" ] || fail "a saved list is its file"
 grep -q "^second/gamma.wav$" "${work}/music/Playlists/Road trip.m3u8" \
@@ -632,7 +632,7 @@ cli lists folder "${work}/mpd-playlists" --style absolute | head -1 \
 grep -q "^${work}/music/second/gamma.wav$" "${work}/mpd-playlists/Road trip.m3u8" \
     || fail "the lists written there, in the style chosen"
 cli lists folder default > /dev/null || fail "and back to the default"
-# ADR-0342: completion asks the engine for its lists and speakers.
+# Completion asks the engine for its lists and speakers.
 cli __complete lists | matches -x "Road trip" || fail "__complete lists names them"
 [ -n "$(cli __complete outputs)" ] || fail "__complete outputs names the speakers"
 completed() {
@@ -649,7 +649,7 @@ completed lastfm "" | matches -x unlove || fail "and a command's words"
 completed config pass | matches -x password-file || fail "and melodyd.conf's keys"
 cli --keys lists | matches -P "^Road trip \(2 tracks\)\t[0-9a-f-]{36}$" || fail "--keys gives each its id"
 cli play list trip 2>/dev/null | matches "^playing:" || fail "play list plays one by a word of its name"
-# ADR-0344: a list's tracks -- one the library does not index named by what
+# A list's tracks -- one the library does not index named by what
 # the list says of it -- and the queue says which list it plays from.
 mkdir -p "${work}/outside"
 cp "${work}/music/first/beta.wav" "${work}/outside/stray.wav"
@@ -673,7 +673,7 @@ if cli play list nothing-like-this 2>/dev/null; then
 fi
 cli stop > /dev/null
 
-# ADR-0349, ADR-0350: the engine's dynamic playlists, listed and played by
+# The engine's dynamic playlists, listed and played by
 # name -- a Last.fm one waits on the engine's job, and says what came of it.
 cli dynamic | matches -x "Random album" || fail "dynamic names the engine's dynamic playlists"
 cli --keys dynamic | matches -x -P "Random album\tshipped:random-album" \
@@ -705,7 +705,7 @@ if cli play album nothing-like-this 2>"${work}/none.txt"; then
 fi
 grep -q "no album matches" "${work}/none.txt" || fail "and says why"
 
-# ADR-0223: an engine on the network wants its password, which may be kept
+# An engine on the network wants its password, which may be kept
 # in a file, as melodyd's own can.
 port=$(( 20000 + RANDOM % 20000 ))
 printf 'correct horse \r\nsecond line\n' > "${work}/password"

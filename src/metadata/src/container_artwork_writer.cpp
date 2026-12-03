@@ -40,7 +40,7 @@ using text_writer_detail::system_error;
 // One qualified container: the artwork adapter, its text-adapter sibling,
 // how a change is applied to the prepared copy, and the container
 // preservation proof. The APIC writer keeps types and descriptions; the
-// covr writer produces untyped entries (ADR-0137).
+// covr writer produces untyped entries.
 struct ContainerArtworkFormat {
     std::string_view label;
     std::string_view artwork_adapter;
@@ -220,7 +220,7 @@ apic_frames(TagLib::ID3v2::Tag* tag) {
     return {};
 }
 
-// ADR-0337: one picture change in an Opus or Vorbis comment -- its pictures
+// One picture change in an Opus or Vorbis comment -- its pictures
 // rebuilt in order, the changed one in its place: a comment has no way to
 // change a picture where it stands. A replacement keeps the original's type
 // and description; an added picture takes its role's.
@@ -245,10 +245,11 @@ apply_xiph_picture_change(const bool opus, const ArtworkWritePlanSource& source_
                                             source_plan.raw_media_path, prepared_raw_path));
     }
     const auto& change = source_plan.change;
-    const auto pictures = comment->pictureList();
-    // Copies first: taking a picture out of the comment deletes it.
+    // Copies first: taking a picture out of the comment deletes it. And the
+    // list gone before the comment changes: while it is shared, TagLib before
+    // 2.1 gives the comment a list that no longer deletes its pictures.
     std::vector<std::unique_ptr<TagLib::FLAC::Picture>> current;
-    for (const auto* picture : pictures) {
+    for (const auto* picture : comment->pictureList()) {
         auto copy = std::make_unique<TagLib::FLAC::Picture>();
         if (picture == nullptr || !copy->parse(picture->render())) {
             return std::unexpected(writer_error(core::ErrorCode::backend,
@@ -345,7 +346,7 @@ template <typename File, typename... Arguments>
     return format;
 }
 
-// ADR-0337: covers in Opus and Vorbis comments.
+// Covers in Opus and Vorbis comments.
 [[nodiscard]] const ContainerArtworkFormat& ogg_format(const bool opus) {
     const auto make = [](const bool is_opus) {
         return ContainerArtworkFormat{

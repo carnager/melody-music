@@ -11,7 +11,7 @@
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/metadata/document.hpp"
 #include "trackknife/operations/output_path_plan.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 
 #include <QFutureWatcher>
 
@@ -40,7 +40,7 @@ struct ConvertDialogItem {
     std::optional<core::LocalSourceRevision> source_revision;
     metadata::MetadataDocument metadata;
     QString label;
-    // ADR-0237 stage 6: a file of an engine elsewhere that this computer
+    // A file of an engine elsewhere that this computer
     // cannot reach -- fetched from that engine into the given path, and
     // converted from there. Empty: read at raw_path.
     std::function<core::Result<void>(const std::filesystem::path&, const core::CancellationToken&)>
@@ -66,7 +66,7 @@ struct ConvertPresetStore {
     std::function<void(core::StableId, Completion)> remove;
 };
 
-// Converting the selection below a destination root (ADR-0107): a preset
+// Converting the selection below a destination root: a preset
 // with probed availability, a tkfmt-1 naming layout (or the source folders
 // mirrored) with a live target preview, resampling, depth, channels, an
 // optional permanent volume change, cover art, and a bounded parallel
@@ -97,6 +97,10 @@ class ConvertJob final : public QObject {
         bool quality_mode{false};
         int bitrate_kbps{192};
         int quality{4};
+        // The rate and depth the preset sets, as resampleChoices()
+        // and bitDepthChoices() count them.
+        int resample{0};
+        int bit_depth{0};
     };
 
     ConvertJob(std::vector<ConvertDialogItem> items, ConvertProfilesLoader profiles = {},
@@ -111,6 +115,11 @@ class ConvertJob final : public QObject {
     [[nodiscard]] static QStringList editorFormats();
     [[nodiscard]] static bool editorFormatLossless(int format);
     [[nodiscard]] static int maximumParallelism();
+    // A preset's rate and depth as the choices count them, and
+    // the choices into a preset.
+    [[nodiscard]] static int resampleOf(const convert::EncoderPreset& preset);
+    [[nodiscard]] static int bitDepthOf(const convert::EncoderPreset& preset);
+    static void setSignal(convert::EncoderPreset& preset, int resample, int bit_depth);
 
     // What is shown.
     [[nodiscard]] const std::vector<Preset>& presets() const { return presets_; }
@@ -214,7 +223,7 @@ class ConvertJob final : public QObject {
 
     std::optional<operations::OutputPathPlan> plan_;
     bool running_{false};
-    // ADR-0277: the computer kept awake while this runs.
+    // The computer kept awake while this runs.
     KeepAwake::Hold awake_;
     core::CancellationSource cancellation_;
     std::shared_ptr<std::atomic_size_t> completed_;

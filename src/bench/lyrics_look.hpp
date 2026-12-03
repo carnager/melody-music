@@ -12,7 +12,7 @@ class QPalette;
 
 namespace trackknife::bench {
 
-// ADR-0353: how the Lyrics panel draws. Each look is Melody's own; what the
+// How the Lyrics panel draws. Each look is Melody's own; what the
 // person changes -- a font, a size, colours -- is kept for each look apart.
 enum class LyricsLook { page, stage, sleeve, reading };
 

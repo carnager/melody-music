@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/core/posix.hpp"
 
-// Format-agnostic core of the prepared-copy text writers (ADR-0043 FLAC,
-// ADR-0095 WavPack). Everything here operates on plans, documents, and
+// Format-agnostic core of the prepared-copy text writers (FLAC,
+// WavPack). Everything here operates on plans, documents, and
 // TagLib's generic PropertyMap surface; per-format container knowledge —
 // layout parsing, binary preservation, file construction — stays with the
-// owning writer. The ADR-0087 paired-totals rules live here exactly once so
+// owning writer. The paired-totals rules live here exactly once so
 // the writers can never diverge on them.
 
 #pragma once
@@ -150,7 +150,7 @@ class PreparedPathGuard final {
                         source_raw_path, prepared_raw_path);
 }
 
-// ADR-0331: the open file is still the one `expected` describes -- on a
+// The open file is still the one `expected` describes -- on a
 // filesystem that numbers its files itself, perhaps under another number.
 [[nodiscard]] inline bool same_revision(const int descriptor, const struct stat& observed,
                                         const core::LocalSourceRevision& expected) {

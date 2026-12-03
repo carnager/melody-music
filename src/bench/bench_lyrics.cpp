@@ -5,6 +5,7 @@
 #include "bench/lyrics_panel.hpp"
 #include "trackknife/metadata/lyrics.hpp"
 #include "workspace/plugins.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QDebug>
 #include <QFutureWatcher>
@@ -34,11 +35,11 @@ void BenchMainWindow::buildLyrics() {
     });
     panel->setPanelContent(lyrics_panel_);
     addDockWidget(Qt::RightDockWidgetArea, lyrics_dock_);
-    // ADR-0292: the side panels share their room as tabs, not one above
+    // The side panels share their room as tabs, not one above
     // another.
     setTabPosition(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea, QTabWidget::North);
 
-    // ADR-0299: the side panels show together or not at all -- Panels says
+    // The side panels show together or not at all -- Panels says
     // which, as it was left; Lyrics' own setting before there was one.
     lyrics_dock_->setVisible(panelsShown());
     panel->panelToggleAction()->setObjectName(QStringLiteral("action-show-lyrics"));
@@ -48,6 +49,7 @@ void BenchMainWindow::buildLyrics() {
     connect(panels, &QAction::triggered, this, &BenchMainWindow::togglePanels);
     addAction(panels);
     watchSidePanel(lyrics_dock_);
+    paintPanelIcons();
 }
 
 void BenchMainWindow::watchSidePanel(QDockWidget* dock) {
@@ -73,7 +75,7 @@ bool BenchMainWindow::panelsShown() const {
 }
 
 void BenchMainWindow::togglePanels() {
-    // ADR-0299: Lyrics and every enabled plugin's panel, shown together or
+    // Lyrics and every enabled plugin's panel, shown together or
     // hidden together.
     std::vector<AnimatedPanelDock*> panels;
     for (auto* dock : findChildren<QDockWidget*>()) {
@@ -101,7 +103,7 @@ void BenchMainWindow::togglePanels() {
 // Every seek from this window -- the slider, the desktop, a lyric line --
 // reaches the Lyrics panel at once, before the engine reports it.
 void BenchMainWindow::seekToMs(const qint64 position_ms) {
-    workspace_.seekToMs(position_ms);
+    workspace_->seekToMs(position_ms);
     if (lyrics_panel_ != nullptr) {
         lyrics_panel_->seekTo(position_ms);
     }
@@ -121,7 +123,7 @@ void BenchMainWindow::refreshLyrics(const EnginePlayback::State& state) {
         auto* asking = lyrics_provider_run_.data();
         lyrics_provider_run_ = nullptr;
         delete asking;
-        auto future = entry.isEmpty() ? std::nullopt : workspace_.lyricsOfPlaying(state);
+        auto future = entry.isEmpty() ? std::nullopt : workspace_->lyricsOfPlaying(state);
         if (!future) {
             lyrics_panel_->showMessage(QStringLiteral("Nothing is playing"));
         } else {
@@ -135,7 +137,7 @@ void BenchMainWindow::refreshLyrics(const EnginePlayback::State& state) {
                             return;
                         }
                         const auto answer = watcher->result();
-                        // ADR-0293: none read -- not there, or not readable
+                        // None read -- not there, or not readable
                         // by the engine -- the providers are asked; what
                         // the engine said is said when they find none.
                         if (!answer) {

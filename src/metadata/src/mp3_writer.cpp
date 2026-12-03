@@ -116,8 +116,8 @@ read_file_bytes(const std::string& raw_path, const std::string& source_raw_path,
 
 } // namespace
 
-// The qualification proof, shared with the APIC artwork writer
-// (ADR-0137): the MPEG audio region — between the leading ID3v2 tag and
+// The qualification proof, shared with the APIC artwork writer:
+// the MPEG audio region — between the leading ID3v2 tag and
 // any trailing ID3v1/APEv2 tags — is byte-identical, and every trailing
 // APEv2 binary item survives byte-exactly.
 core::Result<void>
@@ -180,7 +180,7 @@ preservation_detail::verify_mp3_binary_preservation(const std::string& source_ra
 
 namespace {
 
-// ADR-0237 stage 2: the rating, where MP3 players look for it. The generic
+// The rating, where MP3 players look for it. The generic
 // mapping wrote FMPS_RATING as a TXXX frame named in capitals; it is named
 // as the specification spells it, and Windows Media Player's POPM -- what
 // Windows, foobar2000, MusicBee and MediaMonkey read -- carries the same

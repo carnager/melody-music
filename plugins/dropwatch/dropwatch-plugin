@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Melody's dropwatch plugin: your dropwatch's news in
+Melody.
+
+dropwatch (https://github.com/carnager/dropwatch) watches artists on
+MusicBrainz and says what they release. Here:
+
+- "releases" fills the New releases panel: what the artists it watches
+  released, the unread first, of the kinds chosen; one read, or all. Each
+  out already has a Find button handing it to the Karma plugin's Soulseek
+  window -- shown by Melody while that plugin is enabled.
+- "status" says in Melody's status bar how many are unread.
+- "discography" is a provider: told what plays, it answers the artist's
+  albums and EPs as dropwatch lists them -- at hand, where MusicBrainz is
+  asked a page a second -- for a panel that is told them, as About is, to
+  say which are missing from the library. An artist dropwatch does not
+  watch, it answers nothing for, and About asks MusicBrainz.
+- "open" opens the chosen artists' pages in dropwatch.
+
+Each release is drawn as Melody draws an album, its cover from the Cover Art
+Archive, fetched by a process of its own, never waited for: the panel asks
+Melody to ask again while they come, and keeps them a week.
+dropwatch's address and its API token (dropwatch: settings -> Account) are
+this plugin's settings in Melody.
+"""
+import datetime
+import hashlib
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+AGENT = "Melody-dropwatch/1 (https://github.com/carnager/melody-music)"
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                     "melody", "plugins", "dropwatch", "state.json")
+CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+                     "melody", "plugins", "dropwatch")
+TYPES = ("Album", "EP", "Single")
+# What the New releases panel lists of those already read.
+READ_SHOWN = 30
+# Covers: kept a week, and knowing there is none; one that could not be
+# fetched is tried again after an hour; waited for ten seconds each.
+KEPT = 7 * 24 * 3600
+RETRY = 3600
+FETCH_TIMEOUT = 10
+# Covers on their way, and how soon to be asked again while they come.
+COMING = set()
+AGAIN_AFTER = 3
+
+BASE = ""
+TOKEN = ""
+
+
+class Unreachable(Exception):
+    pass
+
+
+def ask(path, method="GET", timeout=50):
+    request = urllib.request.Request(BASE + path, method=method,
+                                     data=b"" if method == "POST" else None,
+                                     headers={"User-Agent": AGENT})
+    if TOKEN:
+        request.add_header("Authorization", "Bearer " + TOKEN)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = response.read()
+            return json.loads(payload) if payload.strip() else {}
+    except urllib.error.HTTPError as error:
+        if error.code == 401:
+            raise Unreachable("dropwatch refused the API token" if TOKEN else
+                              "dropwatch wants an API token: create one under its settings, "
+                              "Account, and set it in this plugin's settings") from error
+        raise Unreachable("dropwatch answered %s" % error.code) from error
+    except Exception as error:
+        raise Unreachable("dropwatch at %s: %s" % (BASE, getattr(error, "reason", error))) \
+            from error
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as file:
+            state = json.load(file)
+            return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + ".tmp", "w", encoding="utf-8") as file:
+        json.dump(state, file)
+    os.replace(STATE + ".tmp", STATE)
+
+
+def toggled(state, key, kinds, kind, default):
+    """The kinds chosen under `key`, `kind` turned on or off."""
+    chosen = [t for t in state.get(key) or default if t in kinds] or list(kinds)
+    chosen = [t for t in chosen if t != kind] if kind in chosen else chosen + [kind]
+    state[key] = [t for t in kinds if t in chosen]
+    save_state(state)
+
+
+def chosen(state, key, kinds, default):
+    return [t for t in state.get(key) or default if t in kinds] or list(kinds)
+
+
+# Covers ---------------------------------------------------------------------
+
+def cover_files(url):
+    """Where the cover at `url` is kept, and what is known of it: the image;
+    that there is none; that fetching it failed; that it is being fetched."""
+    name = hashlib.sha1(url.encode("utf-8")).hexdigest()
+    folder = os.path.join(CACHE, "covers")
+    return tuple(os.path.join(folder, name + suffix)
+                 for suffix in (".jpg", ".none", ".tried", ".fetching"))
+
+
+def fresh(path, kept_for):
+    try:
+        return time.time() - os.path.getmtime(path) < kept_for
+    except OSError:
+        return False
+
+
+def fetch_cover(url):
+    path, none, tried, fetching = cover_files(url)
+    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
+    try:
+        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT) as response:
+            body = response.read()
+        if body:
+            partial = "%s.%d.partial" % (path, os.getpid())
+            with open(partial, "wb") as kept:
+                kept.write(body)
+            os.replace(partial, path)
+        else:
+            open(tried, "w").close()
+    except urllib.error.HTTPError as error:
+        open(none if error.code == 404 else tried, "w").close()
+    except Exception:
+        open(tried, "w").close()
+    finally:
+        try:
+            os.remove(fetching)
+        except OSError:
+            pass
+
+
+def fetch_covers(urls):
+    """The covers of `urls`, four at a time."""
+    waiting = queue.Queue()
+    for url in urls:
+        waiting.put(url)
+
+    def work():
+        while True:
+            try:
+                url = waiting.get_nowait()
+            except queue.Empty:
+                return
+            fetch_cover(url)
+
+    threads = [threading.Thread(target=work) for _ in range(min(4, waiting.qsize()))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+
+def covers_of(groups):
+    """Where the covers of these release groups are kept, by group -- a path
+    for each, there or not yet: Melody draws an empty square until it is, so
+    the rows do not shift. Those not kept are fetched by a process left
+    running after this one answers, and said to be coming (COMING)."""
+    paths = {}
+    wanted = []
+    for group in dict.fromkeys(g for g in groups if g):
+        url = "https://coverartarchive.org/release-group/%s/front-250" % group
+        path, none, tried, fetching = cover_files(url)
+        paths[group] = path
+        if fresh(path, KEPT) or fresh(none, KEPT) or fresh(tried, RETRY):
+            continue
+        COMING.add(url)
+        # Being fetched already, by an earlier run's process: not again.
+        if not fresh(fetching, FETCH_TIMEOUT + 5):
+            os.makedirs(os.path.dirname(fetching), exist_ok=True)
+            open(fetching, "w").close()
+            wanted.append(url)
+    if wanted:
+        fetcher = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--fetch-covers"],
+                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True,
+                                   close_fds=True)
+        fetcher.stdin.write("\n".join(wanted).encode("utf-8"))
+        fetcher.stdin.close()
+    return paths
+
+
+# Rows -----------------------------------------------------------------------
+
+def is_group(value):
+    return bool(re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", value or ""))
+
+
+def day(date):
+    """"2026-11-27" as "27 Nov", this year, else "27 Nov 2025"; a year, or a
+    month, as it is."""
+    try:
+        when = datetime.date.fromisoformat(date)
+    except (TypeError, ValueError):
+        return date or ""
+    shown = "%d %s" % (when.day, when.strftime("%b"))
+    return shown if when.year == datetime.date.today().year else "%s %d" % (shown, when.year)
+
+
+def find_link(artist, title):
+    """The Karma plugin's Soulseek panel, asked to search for it."""
+    words = " ".join(("%s %s" % (artist or "", title or "")).split())
+    return "melody://panel/karma/search?" + urllib.parse.urlencode(
+        {"action": "search", "value": words}, quote_via=urllib.parse.quote)
+
+
+def album_row(title, artist, detail, group, covers, url, buttons):
+    row = {"track": title or "?", "detail": detail}
+    if artist:
+        row["artist"] = artist
+    if group in covers:
+        row["cover"] = covers[group]
+    if url:
+        row["url"] = url
+    if buttons:
+        row["buttons"] = buttons
+    return row
+
+
+def release_row(release, covers):
+    upcoming = release.get("kind") == "upcoming"
+    when = day(release.get("releaseDate"))
+    detail = " · ".join(p for p in (release.get("primaryType") or "",
+                                     ("out " + when) if upcoming and when else when) if p)
+    group = release.get("releaseId") or ""
+    buttons = []
+    # Out already: a Find button to the Karma plugin's Soulseek window, which
+    # Melody shows while that plugin is enabled.
+    if not upcoming:
+        buttons.append({"text": "Find", "url": find_link(release.get("artistName"),
+                                                         release.get("title"))})
+    if release.get("unread"):
+        buttons.append({"text": "Read", "action": "read", "value": str(release.get("id")),
+                        "role": "quiet"})
+    return album_row(release.get("title"), release.get("artistName"), detail, group, covers,
+                     "https://musicbrainz.org/release-group/" + group if is_group(group) else "",
+                     buttons)
+
+
+def counted(by_type):
+    return ", ".join("%d %s%s" % (n, k if k == "EP" else k.lower(), "" if n == 1 else "s")
+                     for k, n in sorted(by_type.items(), key=lambda kv: -kv[1]))
+
+
+def unread_by_type(found):
+    by_type = {}
+    for n in found:
+        if n.get("unread"):
+            kind = n.get("primaryType") or "other"
+            by_type[kind] = by_type.get(kind, 0) + 1
+    return by_type
+
+
+# New releases ---------------------------------------------------------------
+
+def notifications(types, timeout=20):
+    return ask("/api/notifications?" + urllib.parse.urlencode({"types": ",".join(types)}),
+               timeout=timeout)
+
+
+def unreachable(error):
+    return {"title": "", "parts": [{"status": str(error),
+                                    "buttons": [{"text": "Try again", "action": "refresh"}]}]}
+
+
+def releases_panel(given):
+    """The New releases panel: what the artists dropwatch watches released,
+    the unread first, of the kinds chosen."""
+    state = load_state()
+    action = given.get("action") or {}
+    try:
+        if action.get("id") == "type" and action.get("value") in TYPES:
+            toggled(state, "types", TYPES, action["value"], ["Album", "EP"])
+        types = chosen(state, "types", TYPES, ["Album", "EP"])
+        if action.get("id") == "read" and str(action.get("value") or "").isdigit():
+            ask("/api/notifications/%s/read" % action["value"], method="POST")
+        elif action.get("id") == "read-all":
+            ask("/api/notifications/read?" + urllib.parse.urlencode({"types": ",".join(types)}),
+                method="POST")
+        listed = notifications(types)
+    except Unreachable as error:
+        return unreachable(error)
+    found = listed.get("notifications") or []
+    unread = [n for n in found if n.get("unread")]
+    read = [n for n in found if not n.get("unread")][:READ_SHOWN]
+    covers = covers_of(n.get("releaseId") for n in unread + read if is_group(n.get("releaseId")))
+    count = int(listed.get("unread") or 0)
+    parts = []
+    if count:
+        parts.append({"status": "%d unread" % count, "detail": counted(unread_by_type(found)),
+                      "live": True,
+                      "buttons": [{"text": "Mark all read", "action": "read-all",
+                                   "role": "quiet"}]})
+    else:
+        parts.append({"status": "Nothing new"})
+    parts.append({"filters": [{"text": "%ss" % t, "action": "type", "value": t,
+                               "on": t in types} for t in TYPES]})
+    parts += [release_row(n, covers) for n in unread]
+    if read:
+        parts.append({"heading": "Earlier"})
+        parts += [release_row(n, covers) for n in read]
+    if not found:
+        parts.append({"paragraph": "dropwatch has no new releases of these kinds by the artists "
+                                   "it watches."})
+    answer = {"title": "", "parts": parts}
+    if COMING:
+        answer["again_after"] = AGAIN_AFTER
+    return answer
+
+
+def status(_given):
+    """How many releases are unread, of the kinds the panel shows."""
+    try:
+        listed = notifications(chosen(load_state(), "types", TYPES, ["Album", "EP"]),
+                               timeout=15)
+    except Unreachable as error:
+        print(error, file=sys.stderr)
+        return {}
+    count = int(listed.get("unread") or 0)
+    if not count:
+        return {}
+    said = counted(unread_by_type(listed.get("notifications") or []))
+    return {"text": "New releases", "count": count,
+            "detail": "%d unread from dropwatch%s" % (count, ": " + said if said else "")}
+
+
+# The artist's albums, for a panel ---------------------------------------
+
+def folded(name):
+    return " ".join((name or "").casefold().split())
+
+
+def first_tag(tags, name):
+    values = (tags or {}).get(name) or []
+    return values[0] if values else ""
+
+
+def watched_artist(artists, artist_id, name):
+    """The artist dropwatch watches: by MusicBrainz id -- dropwatch's ids are
+    MusicBrainz's -- else by name."""
+    return next((a for a in artists if artist_id and a.get("id") == artist_id), None) \
+        or next((a for a in artists if folded(a.get("name")) == folded(name)), None)
+
+
+def discography(given):
+    """The playing artist's albums and EPs dropwatch lists -- none it is told
+    to ignore -- for a panel to tell what the library lacks; {} for an artist
+    it does not watch."""
+    playing = given.get("playing") or {}
+    tags = playing.get("tags") or {}
+    name = (playing.get("album_artist") or playing.get("artist") or "").strip()
+    artist_id = first_tag(tags, "musicbrainzalbumartistid") \
+        or first_tag(tags, "musicbrainzartistid")
+    if not name and not artist_id:
+        return {}
+    try:
+        artist = watched_artist(ask("/api/artists", timeout=10).get("artists") or [], artist_id,
+                                name)
+        if artist is None:
+            return {}
+        releases = ask("/api/artists/%s/releases" % urllib.parse.quote(artist["id"]),
+                       timeout=10).get("releases") or []
+    except Unreachable as error:
+        fail(str(error))
+    albums = []
+    for release in releases:
+        if release.get("state") == "ignored" or release.get("primaryType") not in ("Album", "EP"):
+            continue
+        group = release.get("mbid") or ""
+        master = str(release.get("discogsMasterId") or "")
+        album = {"title": release.get("title") or "", "date": release.get("firstReleaseDate") or "",
+                 "kind": release.get("primaryType") or ""}
+        if is_group(group):
+            album["id"] = group
+            album["url"] = "https://musicbrainz.org/release-group/" + group
+        elif master:
+            album["url"] = "https://www.discogs.com/master/" + master
+        if master:
+            album["master"] = master
+        albums.append(album)
+    return {"source": "dropwatch", "albums": albums}
+
+
+# The context menu's -------------------------------------------------------
+
+def chosen_artists(given):
+    names = []
+    for album in given.get("albums") or []:
+        candidates = [album.get("artist") or ""]
+        candidates += [track.get("artist") or "" for track in album.get("tracks") or []]
+        name = next((c for c in candidates if c.strip()), "")
+        if name and folded(name) not in [folded(n) for n in names]:
+            names.append(name)
+    return names
+
+
+def open_artists(given):
+    """The chosen artists' pages in dropwatch, in the browser."""
+    names = chosen_artists(given)
+    if not names:
+        fail("no artist in what was chosen")
+    try:
+        known = {folded(a.get("name")): a for a in ask("/api/artists").get("artists") or []}
+    except Unreachable as error:
+        fail(str(error))
+    missing = []
+    for name in names:
+        artist = known.get(folded(name))
+        if artist is None:
+            missing.append(name)
+            continue
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        subprocess.Popen([opener, "%s/#artist/%s" % (BASE, urllib.parse.quote(artist["id"]))],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if missing:
+        fail("dropwatch does not watch %s" % ", ".join(missing))
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) == 2 else ""
+    if what not in ("discography", "open", "releases", "status"):
+        fail("usage: dropwatch-plugin discography|open|releases|status")
+    global BASE, TOKEN
+    given = json.load(sys.stdin)
+    settings = given.get("settings") or {}
+    BASE = str(settings.get("url") or "http://localhost:8080").strip().rstrip("/")
+    TOKEN = str(settings.get("token") or "").strip()
+    if what == "releases":
+        print(json.dumps(releases_panel(given)))
+    elif what == "status":
+        print(json.dumps(status(given)))
+    elif what == "discography":
+        print(json.dumps(discography(given)))
+    else:
+        open_artists(given)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--fetch-covers"]:
+        fetch_covers([line.strip() for line in sys.stdin if line.strip()])
+    else:
+        main()

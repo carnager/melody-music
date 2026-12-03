@@ -7,7 +7,7 @@
 #include "trackknife/engine/dynamic_selection.hpp"
 #include "trackknife/engine/library_views.hpp"
 #include "trackknife/metadata/lyrics.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "trackknife/query/tkq.hpp"
 
 #include <cstdint>
@@ -21,7 +21,7 @@ namespace trackknife::engine {
 
 // The core's front door for catalogue reads.
 //
-// ADR-0220: the UI asks the core to do something; the core owns the data,
+// The UI asks the core to do something; the core owns the data,
 // looks it up, and returns what was asked for. Callers pass what they want to
 // know, never where it is stored -- no database path leaves this class, and
 // nothing in its interface mentions Qt.
@@ -33,7 +33,7 @@ namespace trackknife::engine {
 // it can become a pool, or a socket, without any caller changing.
 // What a caller may ask of a catalogue, whichever side of a socket it is on.
 //
-// ADR-0220: a connection profile chooses the implementation. The workspace
+// A connection profile chooses the implementation. The workspace
 // programs against this and never learns which it got -- the library panel's
 // queued tasks take a Catalogue&, and that is the whole seam.
 //
@@ -86,7 +86,7 @@ class Catalogue {
                                            .context = {}});
     }
 
-    // ADR-0179: 0-10 content-identity ratings, by hash. Reading is bulk
+    // 0-10 content-identity ratings, by hash. Reading is bulk
     // because a view asks for a screenful at once; writing is one at a time
     // because a rating is a deliberate act.
     [[nodiscard]] virtual core::Result<std::vector<unsigned>>
@@ -109,7 +109,7 @@ class Catalogue {
 
     // Re-reads the named files now, after they were tagged or moved from
     // elsewhere: the ones in the library are indexed again, the ones gone
-    // are dropped. Returns how many changed. `changed_only` (ADR-0322):
+    // are dropped. Returns how many changed. `changed_only`:
     // a file indexed with its size and modification time as they are now
     // is not read again -- for a watcher's reports, which a file read and
     // closed unwritten makes too.
@@ -120,14 +120,14 @@ class Catalogue {
     // A track's cover, as encoded bytes read on the engine's machine --
     // embedded, else a folder image beside it. Any file's, as its tags are
     // (metadata.read, catalogue.read_tracks): a list holds files from
-    // anywhere, and who reaches the engine is its own user or authenticated
-    // (ADR-0223), as for every file read (ADR-0356). Empty when there is no
+    // anywhere, and who reaches the engine is its own user or authenticated,
+    // as for every file read. Empty when there is no
     // cover.
     [[nodiscard]] virtual core::Result<std::vector<unsigned char>>
     artwork(const std::string& raw_path,
             const core::CancellationToken& cancellation = {}) const = 0;
 
-    // ADR-0276: a track's lyrics, read on the engine's machine -- an .lrc
+    // A track's lyrics, read on the engine's machine -- an .lrc
     // beside it, else its tags. Only for a track in the library, as artwork
     // is. Nullopt when it has none.
     [[nodiscard]] virtual core::Result<std::optional<metadata::Lyrics>>
@@ -139,7 +139,7 @@ class Catalogue {
     [[nodiscard]] virtual core::Result<std::vector<persistence::LibraryTrackSnapshot>>
     cached_tracks(const std::vector<std::string>& raw_paths,
                   const core::CancellationToken& cancellation = {}) const = 0;
-    // ADR-0355: what a list's rows show for these files, in input order --
+    // What a list's rows show for these files, in input order --
     // an indexed track as the index has it, any other file read from its
     // file and not indexed. One that cannot be read is left out. How every
     // tab fills its rows, whichever engine it is of.
@@ -159,7 +159,7 @@ class Catalogue {
     [[nodiscard]] virtual core::Result<std::vector<FoundTrack>>
     find(const query::CompiledTkq& compiled, const std::string& format, std::size_t limit,
          const core::CancellationToken& cancellation = {}) const;
-    // ADR-0344: entries of a queue, Up Next or a list, each one line in
+    // Entries of a queue, Up Next or a list, each one line in
     // `format` (tkfmt-1), in order: formatted with the library's row for its
     // file, or -- a file the library does not index -- with what the entry
     // itself says of it (`known`).
@@ -174,7 +174,7 @@ class Catalogue {
     [[nodiscard]] static core::Result<std::vector<std::string>>
     format_known(const std::vector<EntryToFormat>& entries, const std::string& format,
                  const core::CancellationToken& cancellation = {});
-    // ADR-0258: what a dynamic playlist's library rule picks -- at most 500
+    // What a dynamic playlist's library rule picks -- at most 500
     // files, chosen where the library is, so the matches never travel whole.
     // Never what `exclude` names.
     [[nodiscard]] virtual core::Result<DynamicSelected>
@@ -199,7 +199,7 @@ class Catalogue {
                                            .context = {}});
     }
 
-    // ADR-0232: what is indexed under a folder, a page at a time after the
+    // What is indexed under a folder, a page at a time after the
     // path `after`, as it was when indexed. A catalogue that cannot say
     // answers unsupported.
     [[nodiscard]] virtual core::Result<persistence::LibraryInventoryPage>
@@ -293,7 +293,7 @@ class LocalCatalogue final : public Catalogue {
     [[nodiscard]] core::Result<std::vector<persistence::LibraryTrackSnapshot>>
     read_tracks(const std::vector<std::string>& raw_paths,
                 const core::CancellationToken& cancellation = {}) const override;
-    // ADR-0259: each path's indexed tags and revision, nothing for one the
+    // Each path's indexed tags and revision, nothing for one the
     // library does not index. The engine's own; no client asks it of a
     // catalogue.
     [[nodiscard]] core::Result<std::vector<std::optional<persistence::LibraryTrackSnapshot>>>
@@ -309,11 +309,11 @@ class LocalCatalogue final : public Catalogue {
     inventory(const std::string& folder, const std::string& after,
               std::size_t limit) const override;
 
-    // ADR-0237 stage 2: the files carrying a track rating, and every rated
+    // The files carrying a track rating, and every rated
     // track with its rating and its file's indexed values under `field`.
     [[nodiscard]] core::Result<std::vector<std::string>>
     rated_paths(const std::string& track_hash) const;
-    [[nodiscard]] core::Result<std::vector<persistence::LocalLibrary::RatedTrack>>
+    [[nodiscard]] core::Result<std::vector<persistence::RatedTrack>>
     rated_tracks(std::string_view field, const core::CancellationToken& cancellation = {}) const;
     [[nodiscard]] core::Result<std::size_t> import_indexed_tag_ratings();
 
@@ -328,7 +328,7 @@ class LocalCatalogue final : public Catalogue {
     [[nodiscard]] core::Result<persistence::LocalLibrary> open() const;
 
     std::filesystem::path database_;
-    // ADR-0254: the views grouped so far, shared by copies of this catalogue.
+    // The views grouped so far, shared by copies of this catalogue.
     std::shared_ptr<LibraryViews> views_ = std::make_shared<LibraryViews>();
 };
 

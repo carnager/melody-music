@@ -277,7 +277,7 @@ void coverArtUrlRequiresAReleaseId() {
     const auto url = build_cover_art_listing_url("2f2ac1b7-1111-4f4f-8f8f-123456789abc");
     CHECK(url.has_value());
     CHECK(*url == "https://coverartarchive.org/release/2f2ac1b7-1111-4f4f-8f8f-123456789abc");
-    // ADR-0332: and a release group's, for another release's cover.
+    // And a release group's, for another release's cover.
     const auto group_url =
         build_release_group_cover_art_listing_url("2f2ac1b7-1111-4f4f-8f8f-123456789abc");
     CHECK(group_url && *group_url == "https://coverartarchive.org/release-group/"
@@ -376,7 +376,7 @@ void acoustidBodyAndParsingAreBounded() {
     CHECK(!rejected && rejected.error().message.find("invalid API key") != std::string::npos);
 }
 
-// ADR-0326: Bandcamp's album pages and images, and nothing that only looks
+// Bandcamp's album pages and images, and nothing that only looks
 // like them -- an engine fetches what these allow.
 void bandcampPagesAndCoversAreRecognised() {
     CHECK(is_bandcamp_album_page("https://band.bandcamp.com/album/beta"));
@@ -422,7 +422,7 @@ void bandcampPagesAndCoversAreRecognised() {
     CHECK(!build_release_group_links_url("not an id"));
 }
 
-// ADR-0360: Discogs' links, search, masters and releases, as the one model.
+// Discogs' links, search, masters and releases, as the one model.
 void discogsUrlsAndLinksAreStrict() {
     CHECK(is_discogs_api("https://api.discogs.com/releases/1"));
     CHECK(!is_discogs_api("https://api.discogs.com.evil.example/releases/1"));

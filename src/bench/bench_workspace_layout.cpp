@@ -11,6 +11,7 @@
 #include "workspace/output_names_session.hpp"
 #include "workspace/playlist_folder_session.hpp"
 #include "workspace/undo_location_session.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/engine_launcher.hpp"
 #include "bench/local_library_panel.hpp"
@@ -83,7 +84,7 @@ namespace {} // namespace
 
 namespace {
 
-// ADR-0292: how wide the sources were left, in pixels.
+// How wide the sources were left, in pixels.
 constexpr auto sources_width_key = "workspace/sources-width";
 
 } // namespace
@@ -111,7 +112,7 @@ void BenchMainWindow::buildWorkspace() {
     });
     connect(tabs_->tabBar(), &QTabBar::tabMoved, this, [this](const int, const int) {
         keepTabGroupsTogether();
-        schedulePersist();
+        workspace_->schedulePersist();
     });
     static_cast<PlaybackTabWidget*>(tabs_)->tabs_changed = [this] { refreshListsPanel(); };
     // The tracks, and beside them the lists when they are shown as a pane.
@@ -130,7 +131,7 @@ void BenchMainWindow::buildWorkspace() {
     auto* heading_row = new QHBoxLayout;
     heading_row->setContentsMargins(6, 6, 6, 4);
     heading_row->setSpacing(2);
-    // One-click source switching (ADR-0130). The same tabs as the lists',
+    // One-click source switching. The same tabs as the lists',
     // without close buttons: a source is chosen, not closed.
     local_source_tabs_ = new PlaybackTabBar(sources_panel_, false);
     local_source_tabs_->setDrawBase(false);
@@ -139,9 +140,9 @@ void BenchMainWindow::buildWorkspace() {
     local_source_tabs_->setElideMode(Qt::ElideRight);
     local_source_tabs_->setObjectName(QStringLiteral("bench-local-source-tabs"));
     local_source_tabs_->setAccessibleName(QStringLiteral("Music source"));
-    // ADR-0286: the library, named by the engine holding it -- this
+    // The library, named by the engine holding it -- this
     // computer's here, an engine elsewhere's added when it connects -- and,
-    // last, its playlists (ADR-0296).
+    // last, its playlists.
     local_source_tabs_->addTab(QStringLiteral("Library"));
     local_source_tabs_->setTabToolTip(0, QStringLiteral("The library on this computer"));
     playlists_tab_ = local_source_tabs_->addTab(QStringLiteral("Playlists"));
@@ -175,7 +176,7 @@ void BenchMainWindow::buildWorkspace() {
     library_missing_->setMargin(12);
     library_missing_->setForegroundRole(QPalette::PlaceholderText);
     source_stack_->addWidget(library_missing_);
-    // ADR-0296: the library's playlists -- laid out as the library is: a
+    // The library's playlists -- laid out as the library is: a
     // field above, the rows, and a quiet line below with what can be done.
     playlists_panel_ = new QWidget(source_stack_);
     playlists_panel_->setObjectName(QStringLiteral("bench-playlists-panel"));
@@ -195,7 +196,9 @@ void BenchMainWindow::buildWorkspace() {
             return dropOnPanelList(drop, engine, id);
         });
     connect(playlists_view_, &ListsPanel::listChosen, this,
-            [this](const EngineKey& engine, const QString& id) { openEngineList(engine, id); });
+            [this](const EngineKey& engine, const QString& id) {
+                workspace_->openEngineList(engine, id);
+            });
     connect(playlists_view_, &QWidget::customContextMenuRequested, this,
             [this](const QPoint& position) { showListsMenu(playlists_view_, position); });
     playlists_layout->addWidget(playlists_view_, 1);
@@ -236,7 +239,7 @@ void BenchMainWindow::buildWorkspace() {
     source_stack_->addWidget(playlists_panel_);
     sources_layout->addWidget(source_stack_, 1);
 
-    // ADR-0292: one layout -- the sources left, the lists right -- and the
+    // One layout -- the sources left, the lists right -- and the
     // divider where it was left. The sources keep their width however the
     // window is sized, and the lists take the rest: a window the window
     // manager sizes after it opens finds them as they were.
@@ -261,6 +264,15 @@ void BenchMainWindow::buildWorkspace() {
     selection_status_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     statusBar()->addWidget(selection_status_, 1);
     refreshSelectionStatus();
+    // Where the plugins' status entries go -- the first of the
+    // permanent parts, before the playback modes, however often they are
+    // made again.
+    plugin_statuses_box_ = new QWidget(statusBar());
+    plugin_statuses_box_->setObjectName(QStringLiteral("bench-plugin-statuses"));
+    auto* plugin_statuses = new QHBoxLayout(plugin_statuses_box_);
+    plugin_statuses->setContentsMargins(0, 0, 0, 0);
+    plugin_statuses->setSpacing(2);
+    statusBar()->addPermanentWidget(plugin_statuses_box_);
 
     auto* file_menu = menuBar()->addMenu(QStringLiteral("&File"));
     auto* new_list = file_menu->addAction(QStringLiteral("New list…"));
@@ -276,7 +288,7 @@ void BenchMainWindow::buildWorkspace() {
     open_folder->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+O")));
     connect(open_folder, &QAction::triggered, this, &BenchMainWindow::openFolderDialog);
     buildPlaylistActions(file_menu);
-    // ADR-0233: the lists of every engine this window reaches.
+    // The lists of every engine this window reaches.
     auto* open_list = file_menu->addAction(QStringLiteral("Open list…"));
     open_list->setObjectName(QStringLiteral("action-open-list"));
     open_list->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+O")));
@@ -343,10 +355,10 @@ void BenchMainWindow::buildWorkspace() {
     addToolBar(Qt::BottomToolBarArea, list_edit_bar_);
     list_edit_bar_->hide();
     connect(list_edit_bar_, &LocalListEditBar::edited, this, [this](LocalListModel* model) {
-        for (const auto& tab : list_tabs_)
+        for (const auto& tab : workspace_->list_tabs_)
             if (tab->model == model) {
-                markTabDirty(*tab);
-                syncArtwork(*tab);
+                workspace_->markTabDirty(*tab);
+                workspace_->syncArtwork(*tab);
                 break;
             }
         refreshSelectionStatus();
@@ -445,7 +457,7 @@ void BenchMainWindow::buildWorkspace() {
     commands->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
     connect(commands, &QAction::triggered, this, &BenchMainWindow::showCommandPalette);
     workspace_menu->addSeparator();
-    // ADR-0345: the engine holding the library, as Settings → Engines
+    // The engine holding the library, as Settings → Engines
     // chooses it -- the home server's at home, this computer's away.
     library_menu_ = workspace_menu->addMenu(tr("Library engine"));
     library_menu_->setObjectName(QStringLiteral("bench-library-engine-menu"));
@@ -517,7 +529,7 @@ void BenchMainWindow::buildWorkspace() {
     track_layout_menu->setObjectName(QStringLiteral("menu-track-list-layout"));
     track_presentation_group_ = new QActionGroup(track_layout_menu);
     track_presentation_group_->setExclusive(true);
-    // ADR-0282: every list view, the shipped and the user's own, filled in
+    // Every list view, the shipped and the user's own, filled in
     // before this.
     list_views_end_ = track_layout_menu->addSeparator();
     auto* edit_view = track_layout_menu->addAction(QStringLiteral("Edit list view…"));
@@ -599,11 +611,11 @@ void BenchMainWindow::placeSources() {
 } // namespace trackknife::bench
 
 void trackknife::bench::BenchMainWindow::openQuickPick(const QuickPickKind kind) {
-    // ADR-0286: the library, on the engine holding it, whichever tab is in
+    // The library, on the engine holding it, whichever tab is in
     // front -- as search asks it.
-    const auto engine = workspace_.libraryKey();
+    const auto engine = workspace_->libraryKey();
     auto* library = libraryOf(engine);
-    const auto* source = catalogueOf(engine);
+    const auto* source = workspace_->catalogueOf(engine);
     if (library == nullptr || source == nullptr) {
         showMessage(QStringLiteral("The library's engine is not connected"), 4'000);
         return;
@@ -660,7 +672,7 @@ void trackknife::bench::BenchMainWindow::showCommandPalette() {
             return;
         }
     }
-    // ADR-0345: every command the menus hold, and the window's keys; the
+    // Every command the menus hold, and the window's keys; the
     // engines the library can be on as they are now.
     rebuildLibraryMenu();
     refreshSelectionStatus();
@@ -671,17 +683,18 @@ void trackknife::bench::BenchMainWindow::showCommandPalette() {
 
 // Settings saved -- by its dialog, or a choice the menus make of it.
 void trackknife::bench::BenchMainWindow::applySavedSettings(const LocalEngineSharing& before) {
-    workspace_.settingsSaved(before);
-    // ADR-0291: a plugin enabled or turned off brings or takes its panels.
+    workspace_->settingsSaved(before);
+    // A plugin enabled or turned off brings or takes its panels.
     buildPluginPanels();
+    buildPluginStatuses();
     buildPluginTriggers();
     applyLocalLibraryVisibility();
     for (auto* library : findChildren<LocalLibraryPanel*>()) {
         library->applyAppearance();
     }
-    // ADR-0286: which engine holds the library decides how tabs are
+    // Which engine holds the library decides how tabs are
     // marked and ordered.
-    for (const auto& tab : list_tabs_) {
+    for (const auto& tab : workspace_->list_tabs_) {
         refreshTabChrome(*tab);
         refreshEmptyMessage(*tab);
     }
@@ -705,16 +718,16 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             return existing;
         }
     }
-    // ADR-0286: every engine's music folders, a page each, naming the engine
+    // Every engine's music folders, a page each, naming the engine
     // it is of ("local", or its address) and what is known of it: the
     // Engines page shows the one holding the library. The same folders its
     // library's Folders… opens.
     std::function<QWidget*(QWidget*)> library_folders;
-    if (std::ranges::any_of(engines_,
+    if (std::ranges::any_of(workspace_->engines_,
                             [](const auto& engine) { return engine->library != nullptr; })) {
         library_folders = [this](QWidget* parent) -> QWidget* {
             auto* pages = new QWidget(parent);
-            for (const auto& engine : engines_) {
+            for (const auto& engine : workspace_->engines_) {
                 if (engine->library == nullptr) {
                     continue;
                 }
@@ -731,23 +744,23 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             return pages;
         };
     }
-    // ADR-0296: where each engine's playlists are, a page each as its music
+    // Where each engine's playlists are, a page each as its music
     // folders are: the Engines page shows the one holding the library.
     std::function<QWidget*(QWidget*)> playlist_folders;
-    if (std::ranges::any_of(engines_,
+    if (std::ranges::any_of(workspace_->engines_,
                             [](const auto& engine) { return engine->file_work != nullptr; })) {
         playlist_folders = [this](QWidget* parent) -> QWidget* {
             auto* pages = new QWidget(parent);
-            for (const auto& engine : engines_) {
+            for (const auto& engine : workspace_->engines_) {
                 if (engine->file_work == nullptr) {
                     continue;
                 }
-                const auto name =
-                    engine->key.isLocal() ? tr("This computer") : engineName(engine->key);
+                const auto name = engine->key.isLocal() ? tr("This computer")
+                                                        : workspace_->engineName(engine->key);
                 auto* session = new PlaylistFolderSession(
                     engine->file_work,
                     engine->key.isLocal() ? EngineFolderLister{}
-                                          : workspace_.engineFolderLister(engine->file_work),
+                                          : workspace_->engineFolderLister(engine->file_work),
                     pages);
                 auto* shown = new PlaylistFolderWidget(*session, name, pages);
                 session->setParent(shown);
@@ -759,9 +772,9 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             return pages;
         };
     }
-    // ADR-0266: where each engine keeps its undo copies, asked of it.
+    // Where each engine keeps its undo copies, asked of it.
     std::function<QWidget*(QWidget*)> undo_locations;
-    if (std::ranges::any_of(engines_,
+    if (std::ranges::any_of(workspace_->engines_,
                             [](const auto& engine) { return engine->file_work != nullptr; })) {
         undo_locations = [this](QWidget* parent) -> QWidget* {
             auto* widget = new QWidget(parent);
@@ -777,17 +790,17 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             row->addStretch(1);
             layout->addLayout(row);
             auto* places = new QStackedWidget(widget);
-            for (const auto& engine : engines_) {
+            for (const auto& engine : workspace_->engines_) {
                 if (engine->file_work == nullptr) {
                     continue;
                 }
-                const auto name =
-                    engine->key.isLocal() ? tr("This computer") : engineName(engine->key);
+                const auto name = engine->key.isLocal() ? tr("This computer")
+                                                        : workspace_->engineName(engine->key);
                 picker->addItem(name, engine->key.text());
                 auto* session = new UndoLocationSession(
                     engine->file_work,
                     engine->key.isLocal() ? EngineFolderLister{}
-                                          : workspace_.engineFolderLister(engine->file_work),
+                                          : workspace_->engineFolderLister(engine->file_work),
                     places);
                 places->addWidget(new UndoLocationWidget(*session, name, places));
             }
@@ -799,11 +812,11 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             return widget;
         };
     }
-    // ADR-0322: whether each engine watches its library's folders, asked of
+    // Whether each engine watches its library's folders, asked of
     // it; the Engines page shows the one chosen there.
     std::function<QWidget*(QWidget*)> library_watch = [this](QWidget* parent) -> QWidget* {
         auto* pages = new QWidget(parent);
-        for (const auto& engine : engines_) {
+        for (const auto& engine : workspace_->engines_) {
             if (engine->catalogue == nullptr || !engine->catalogue->endpoint()) {
                 continue;
             }
@@ -839,11 +852,11 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
         }
         return pages;
     };
-    // ADR-0361: each engine's outputs, named and shown or not, asked of it;
+    // Each engine's outputs, named and shown or not, asked of it;
     // the Engines page shows the one chosen there.
     std::function<QWidget*(QWidget*)> output_names = [this](QWidget* parent) -> QWidget* {
         auto* pages = new QWidget(parent);
-        for (const auto& engine : engines_) {
+        for (const auto& engine : workspace_->engines_) {
             if (engine->catalogue == nullptr || !engine->catalogue->endpoint()) {
                 continue;
             }
@@ -858,14 +871,14 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
         return pages;
     };
     auto* dialog = new SettingsDialog(
-        this, buildOutputProfileStore(), std::move(library_folders),
+        this, workspace_->buildOutputProfileStore(), std::move(library_folders),
         [this](QWidget* parent) { return buildLastFmSettings(parent); }, configurable_shortcuts_,
         std::move(undo_locations), std::move(playlist_folders), std::move(library_watch),
         std::move(output_names));
-    // ADR-0185: profile edits in Settings refresh every open tag editor's
+    // Profile edits in Settings refresh every open tag editor's
     // selectors immediately.
     connect(dialog, &SettingsDialog::outputProfilesChanged, this, [this] {
-        // ADR-0221: tag editors are windows of this one, not tabs.
+        // Tag editors are windows of this one, not tabs.
         for (auto* properties : findChildren<MetadataPropertiesDialog*>()) {
             properties->reloadOutputProfiles();
         }

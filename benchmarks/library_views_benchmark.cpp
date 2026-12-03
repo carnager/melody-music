@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0254: how long grouping a large library into a view takes, and how
+// How long grouping a large library into a view takes, and how
 // long opening a node of a kept view takes. One real file is scanned and its
 // row cloned into a synthetic library of 2,000 albums by 400 artists, each
 // track with two genres.

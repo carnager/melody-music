@@ -7,7 +7,7 @@
 
 namespace trackknife::ui {
 
-// The one star color used everywhere ratings render (ADR-0179).
+// The one star color used everywhere ratings render.
 [[nodiscard]] inline QColor ratingStarColor() { return QColor{245, 197, 24}; }
 
 // A rating as a menu names it: "Unrate", "½ star", "1 star", "3½ stars".

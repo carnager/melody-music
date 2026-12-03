@@ -243,7 +243,7 @@ fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Un
             facts?.let { if (it.ratingHash == change.hash) facts = it.copy(rating = change.rating) }
         }
     }
-    // ADR-0297: whether it is a favourite -- asked again when any list on the
+    // Whether it is a favourite -- asked again when any list on the
     // engine changes, the Favorites playlist among them, a heart given in the
     // desktop app showing here. Null: an engine without favourites.
     val level by engine.level.collectAsState()

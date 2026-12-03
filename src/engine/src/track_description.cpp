@@ -33,7 +33,7 @@ Json describe_track(const persistence::LibraryTrackSnapshot& track) {
                    {"channels", track.facts.channels},
                    {"rating", track.facts.rating},
                    {"album_rating", track.facts.album_rating},
-                   // ADR-0283: when the track, and its album's newest track,
+                   // When the track, and its album's newest track,
                    // came into the library (Unix seconds; 0 not known).
                    {"added", track.facts.added},
                    {"album_added", track.facts.album_added},

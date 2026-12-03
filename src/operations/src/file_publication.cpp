@@ -100,8 +100,8 @@ struct LockedSource {
 struct PreparedCopy {
     Descriptor descriptor;
     core::LocalSourceRevision revision;
-    // Non-blocking degradations on limited destination filesystems
-    // (ADR-0111): preservation that could not happen, surfaced to the user
+    // Non-blocking degradations on limited destination filesystems:
+    // preservation that could not happen, surfaced to the user
     // without failing the publication.
     std::vector<std::string> notes;
 };
@@ -115,7 +115,7 @@ struct ExtendedAttribute {
 
 // A filesystem without extended-attribute support (NFS without server
 // xattrs, sshfs, FAT) reports an empty, unsupported listing instead of an
-// error; preservation and verification degrade accordingly (ADR-0111).
+// error; preservation and verification degrade accordingly.
 struct ExtendedAttributeListing {
     std::vector<ExtendedAttribute> attributes;
     bool supported{true};
@@ -187,7 +187,7 @@ system_error(const std::string_view operation, const int number, const std::stri
     };
 }
 
-// ADR-0318: the folder an album left is removed once empty; undone, the
+// The folder an album left is removed once empty; undone, the
 // album comes back to it, made again -- that folder only, in the folder it
 // was in, never further up.
 void restore_left_folder(const std::filesystem::path& folder) {
@@ -322,7 +322,7 @@ create_planned_directories(const FilePublicationJournalRecord& record) {
 // POSIX locks, which need a write-open descriptor for exclusivity, so
 // read-only descriptors get EBADF there; shared locks (or none, where no
 // lock manager exists) degrade gracefully — the revision revalidation
-// before every mutation carries correctness either way (ADR-0111).
+// before every mutation carries correctness either way.
 [[nodiscard]] core::Result<void>
 lock_descriptor(const Descriptor& descriptor, const core::CancellationToken& cancellation,
                 const std::string& source_raw_path, const std::string& target_raw_path,
@@ -542,7 +542,7 @@ remove_descriptor_entry(const Descriptor& descriptor, const Descriptor& parent,
     return {};
 }
 
-// ADR-0263: the source a publication replaces is kept, renamed beside
+// The source a publication replaces is kept, renamed beside
 // itself, never removed; retention releases it later, or undo restores it.
 [[nodiscard]] core::Result<void>
 retain_source_entry(const Descriptor& descriptor, const Descriptor& parent, const std::string& name,
@@ -739,7 +739,7 @@ apply_copy_filesystem_metadata(const LockedSource& source, const struct stat& so
                                             record.source_raw_path, record.target_raw_path,
                                             record.id));
     }
-    // ADR-0333: what the copy holds now is what the destination keeps -- a
+    // What the copy holds now is what the destination keeps -- a
     // share deciding owners or modes itself may have refused the change or
     // taken it without keeping it.
     struct stat settled{};
@@ -808,7 +808,7 @@ apply_copy_filesystem_metadata(const LockedSource& source, const struct stat& so
                                             record.id));
     }
     // Ownership is host identity, not content: limited destinations keep the
-    // writing user's identity (ADR-0111), so recovery does not compare it.
+    // writing user's identity, so recovery does not compare it.
     if (source.revision.size != candidate.revision.size ||
         (source_status.st_mode & 07777) != (candidate_status.st_mode & 07777) ||
         source_status.st_mtim.tv_sec != candidate_status.st_mtim.tv_sec ||
@@ -2982,7 +2982,7 @@ using BackupState = MetadataOperationBackupState;
                                    record, description);
 }
 
-// ADR-0266: where a retained source is kept -- moved where undo copies are,
+// Where a retained source is kept -- moved where undo copies are,
 // or beside the source it was -- and its identity there.
 [[nodiscard]] std::filesystem::path kept_path_of(const FilePublicationBackupRecord& backup) {
     return backup.kept_raw_path.empty()
@@ -3078,7 +3078,7 @@ finish_publication_undo(const FilePublicationBackupRecord& backup, FilePublicati
             }
             from_parent.emplace(std::move(parent->descriptor));
         } else {
-            // ADR-0266: copied beside the source, then renamed into place.
+            // Copied beside the source, then renamed into place.
             from_name = ".trackknife-" + record.id.to_string() + ".restore";
             const auto staged = (source_path.parent_path() / from_name).native();
             struct stat existing{};
@@ -3287,7 +3287,7 @@ core::Result<void> release_publication_backup(const core::StableId& journal_id,
         }
     }
     auto marked = mark_backup(journal, record.id, BackupState::retained, BackupState::released);
-    // ADR-0318: kept beside where the file was, the folder an album left
+    // Kept beside where the file was, the folder an album left
     // stayed for it; let go of, the folder goes too, once empty -- that
     // folder only.
     if (marked &&

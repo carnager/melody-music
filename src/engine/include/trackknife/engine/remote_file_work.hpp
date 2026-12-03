@@ -4,6 +4,7 @@
 
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
+#include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/engine/metadata_services.hpp"
 #include "trackknife/engine/replaygain_round.hpp"
 #include "trackknife/lists/m3u8.hpp"
@@ -15,11 +16,13 @@
 #include "trackknife/operations/metadata_apply.hpp"
 #include "trackknife/operations/preparation_plan.hpp"
 #include "trackknife/operations/undo.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 #include "trackknife/protocol/client.hpp"
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -45,7 +48,7 @@ struct FileTechnicals {
 [[nodiscard]] core::Result<FileTechnicals>
 probe_local_technicals(const std::string& raw_path, const core::CancellationToken& cancellation);
 
-// ADR-0237: the file tools' reads, measurements and writes, done by the
+// The file tools' reads, measurements and writes, done by the
 // engine that holds the files. The tools keep their own code and their own
 // screens; this gives them the same three things they use locally -- a way
 // to read files, a loudness scanner, a plan applier -- that go to the engine
@@ -59,7 +62,7 @@ probe_local_technicals(const std::string& raw_path, const core::CancellationToke
 // with each album whole in one.
 inline constexpr std::size_t remote_job_bytes = 512U * 1024U;
 
-// ADR-0356: files and folders opened on an engine's machine, as list items
+// Files and folders opened on an engine's machine, as list items
 // -- a CUE sheet's tracks with their ranges, any other file bare -- and how
 // many of the paths could not be opened.
 struct OpenedFiles {
@@ -87,21 +90,21 @@ class RemoteFileWork final {
 
     // files.open: what these paths offer a list, walked and read there.
     [[nodiscard]] core::Result<OpenedFiles> open_paths(const std::vector<std::string>& raw_paths);
-    // ADR-0358: playlists.read: a playlist file's entries, read there.
+    // playlists.read: a playlist file's entries, read there.
     [[nodiscard]] core::Result<std::vector<lists::PlaylistEntry>>
     read_playlist(const std::string& raw_path);
     // media.probe: the file's technicals as the engine's decoder sees them.
     [[nodiscard]] core::Result<FileTechnicals> probe(const std::string& raw_path,
                                                      const core::CancellationToken& cancellation);
 
-    // ADR-0289: `keep_undo` keeps the files the write replaces, for a
+    // `keep_undo` keeps the files the write replaces, for a
     // tagger to undo it while it is open; without, they go at once.
     [[nodiscard]] core::Result<operations::MetadataApplyResult>
     apply(const metadata::MetadataWritePlan& plan,
           const operations::MetadataApplyProgressCallback& progress,
           const core::CancellationToken& cancellation, bool keep_undo = false);
 
-    // ADR-0357: a whole ReplayGain round, done there (replaygain.apply).
+    // A whole ReplayGain round, done there (replaygain.apply).
     [[nodiscard]] core::Result<ReplayGainRound>
     replaygain(const ReplayGainRequest& request, const ReplayGainReport& report,
                const core::CancellationToken& cancellation);
@@ -127,16 +130,23 @@ class RemoteFileWork final {
             const operations::FilePublicationApplyProgressCallback& progress,
             const core::CancellationToken& cancellation, bool keep_undo = false);
 
-    // ADR-0263: writes undone there (operations.undo), newest first as given.
+    // Writes undone there (operations.undo), newest first as given.
     [[nodiscard]] core::Result<std::vector<operations::UndoOutcome>>
     undo(std::span<const operations::UndoRequest> requests,
          const operations::UndoProgressCallback& progress,
          const core::CancellationToken& cancellation);
-    // ADR-0289: the undo copies of those writes let go of (backups.release),
+    // The undo copies of those writes let go of (backups.release),
     // when the tagger that kept them closes.
     [[nodiscard]] core::Result<void>
     release_undo_copies(std::span<const operations::UndoRequest> requests);
 
+    // These files converted by the engine with `preset`, each
+    // beside the file it is made from (convert.apply {beside}); `report`
+    // hears how many of how many are done.
+    using ConvertReport = std::function<void(std::size_t completed, std::size_t total)>;
+    [[nodiscard]] core::Result<ConvertedFiles>
+    convert_beside(const std::vector<std::string>& raw_paths, const convert::EncoderPreset& preset,
+                   const ConvertReport& report, const core::CancellationToken& cancellation);
     // Stage 6: a library file as it is, fetched into `to` on this computer
     // (streams.ticket, then the stream port) -- what the converter reads
     // when it cannot reach the engine's files itself.
@@ -155,23 +165,23 @@ class RemoteFileWork final {
                     const core::CancellationToken& cancellation);
     // Hands the engine the AcoustID key it looks up with; empty forgets it.
     [[nodiscard]] core::Result<void> set_acoustid_key(const std::string& key);
-    // ADR-0360: the Discogs token the engine sends Discogs (empty: forgotten).
+    // The Discogs token the engine sends Discogs (empty: forgotten).
     [[nodiscard]] core::Result<void> set_discogs_token(const std::string& token);
     // Stage 2: whether the engine also writes track ratings into the files,
     // and the scale other players' plain RATING tags are read on ("off",
     // "5", "10", "100").
     [[nodiscard]] core::Result<void> set_rating_tags(bool write_tags);
     [[nodiscard]] core::Result<void> set_rating_scale(const std::string& scale);
-    // ADR-0245: the tag ratings are copied into; empty for none.
+    // The tag ratings are copied into; empty for none.
     [[nodiscard]] core::Result<void> set_rating_backup_tag(const std::string& tag);
-    // ADR-0266: where the engine keeps undo copies (backups.location):
+    // Where the engine keeps undo copies (backups.location):
     // "engine", "folder" or "beside", the folder when one was chosen, and
     // the folder they are kept in (empty: beside each file).
-    // ADR-0268: which of these files are not there, on the engine's machine
+    // Which of these files are not there, on the engine's machine
     // (files.missing), asked in parts.
     [[nodiscard]] core::Result<std::vector<std::string>>
     missing(const std::vector<std::string>& paths);
-    // ADR-0286: where files seen at a path and revision are now, by the
+    // Where files seen at a path and revision are now, by the
     // engine's move journal (catalogue.resolve_moves), asked in parts: one
     // answer each, empty for a file it did not move.
     struct Moved {
@@ -180,7 +190,7 @@ class RemoteFileWork final {
     };
     [[nodiscard]] core::Result<std::vector<std::optional<Moved>>>
     resolve_moves(const std::vector<std::pair<std::string, core::LocalSourceRevision>>& sources);
-    // ADR-0296: the engine's playlist folder (playlists.folder): the one it
+    // The engine's playlist folder (playlists.folder): the one it
     // uses, the default -- Playlists in its first music folder -- the one
     // chosen (empty: the default), and how new files name their tracks:
     // "root", "playlist" or "absolute".
@@ -233,7 +243,7 @@ class RemoteFileWork final {
     [[nodiscard]] core::Result<protocol::Json> interrupted();
 
     // Whether the engine does file work at all -- false for one older than
-    // ADR-0237, which the tools then do themselves, as before. Asked once.
+    // Which the tools then do themselves, as before. Asked once.
     [[nodiscard]] bool supported();
 
     // The most one scan or apply job carries (remote_job_bytes unless told).
@@ -241,7 +251,7 @@ class RemoteFileWork final {
 
   private:
     [[nodiscard]] core::Result<std::shared_ptr<protocol::Client>> client();
-    // ADR-0237: files read a batch to a request, in order, one result each.
+    // Files read a batch to a request, in order, one result each.
     [[nodiscard]] core::Result<std::vector<core::Result<metadata::LocalMetadataRead>>>
     read_many(const std::vector<std::string>& raw_paths,
               const core::CancellationToken& cancellation);

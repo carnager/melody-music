@@ -1,7 +1,7 @@
 # MPD client, sources, queues, and Melody capabilities
 
 > **Superseded.** Trackknife no longer contains an MPD client
-> ([ADR-0224](../adr/0224-retire-the-mpd-backend.md)). This document describes the
+>. This document describes the
 > retired backend and is kept for history.
 
 ## Scope
@@ -101,7 +101,7 @@ feature flags. UI actions are shown or enabled from capabilities, not from a
 hard-coded server version. An `ACK` for an advertised optional command becomes
 a visible server/protocol error and may downgrade that session capability.
 
-Track ratings (ADR-0179) follow the same rule: an advertised `sticker`
+Track ratings follow the same rule: an advertised `sticker`
 command enables the interoperable 0-10 `rating` song sticker used by other
 MPD clients, loaded in bulk with `sticker find song "" rating` and refreshed
 on the sticker idle event. An advertised `getrating` switches the backend to
@@ -174,8 +174,7 @@ Mapping itself is lexical only and never reads or mutates the mapped file.
 File operations happen exclusively on materialized local rows: "Load as
 local files" resolves the selection into an ordinary local tab, and the
 MPD context menus' Edit tags…, ReplayGain…, and Convert files… actions run
-that same materialization and then open the dialog on the created tab
-(ADR-0180). The effective root prefers the connection profile's local
+that same materialization and then open the dialog on the created tab. The effective root prefers the connection profile's local
 music root and falls back to the global settings folder. A failed mapping
 only marks the item as not locally resolved; remote browsing and MPD
 playback continue normally.
@@ -229,15 +228,15 @@ The central tab strip contains several explicit list kinds from ADR-0010:
 - MPD stored playlists;
 - unsaved/persistent scratch lists;
 - named Trackknife lists;
-- persistent client-owned server list tabs (ADR-0181).
+- persistent client-owned server list tabs.
 
 All kinds preserve duplicates and order and use the same virtualized track
 view. Their supported mutations and save targets differ. Tabs hold server
 items only: in-place tags, ReplayGain, renaming, and conversion stay
 Trackbench work, reachable from mapped selections through the explicit
-materialization actions (ADR-0180). There is no mixed playback-queue tab.
+materialization actions. There is no mixed playback-queue tab.
 
-Server list tabs (ADR-0181) are persistent client-owned working lists of
+Server list tabs are persistent client-owned working lists of
 server tracks: created by "Copy to server list" from the queue, committed
 searches, or stored playlist tabs; reordered, trimmed, and renamed purely
 client-side; restored across restarts from their metadata snapshots so
@@ -251,7 +250,7 @@ metadata is fallback display data, not canonical server or file metadata.
 ## Server library and search
 
 Melody's authority-bound named and scratch/search-result tabs support the same
-one-shot **Shuffle albums** operation as the unnamed queue (ADR-0213). The
+one-shot **Shuffle albums** operation as the unnamed queue. The
 advertised `melody_list_shuffle_albums` command targets the tab's captured name
 and checks a server revision. An empty name targets the unnamed queue even when
 it is stashed. Editing an inactive list never switches playback. Older Melody
@@ -317,7 +316,7 @@ disable remains the default interaction; “switch exclusively” is offered onl
 when the command is advertised.
 
 When `melody_version` is advertised, Trackbench also starts its protocol-v2
-playback endpoint for the active profile (ADR-0174). Melody accepts
+playback endpoint for the active profile. Melody accepts
 `agent_register` as a special connection takeover but does not list it in the
 ordinary MPD `commands` response. A secondary connection
 fetches a playlist-version-consistent queue; the server remains authoritative

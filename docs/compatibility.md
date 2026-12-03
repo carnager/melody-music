@@ -1,131 +1,81 @@
 # Compatibility and inspiration
 
-Updated on 2026-09-27. Melody is one application, a client of engines
-(`melodyd`, ADR-0220): each engine owns its library, lists and playback, and
-Melody, the phone and `melody-cli` talk to it over protocol v1. The
-two-authority model -- an MPD side and a local side in one window, ADR-0058 --
-is retired, and with it the MPD client (ADR-0224).
+What Melody promises to match elsewhere, and what it deliberately does not.
 
 ## Protocols
 
-**Melody decision:** the engines' own protocol, v1 (ADR-0222, ADR-0223),
-is the only one Melody and its clients speak. It is JSON lines over a unix
-socket or TCP; a TCP peer must give a password. It is versioned by the
-`protocol` number in `engine.info`, and a field added to a document is ignored
-by a client that does not know it, so older clients keep working (ADR-0236's
-`sequence` is such a field).
+Melody, `melody-cli` and the phone speak one protocol to engines: protocol v1,
+JSON lines over a Unix socket or TCP, where a TCP peer must give a password.
+A client refuses an engine below its own [protocol level](protocol-levels.md);
+a field added to a document is ignored by a client that does not know it.
 
-**MPD** is not a compatibility target of Melody any more: it does not
-speak MPD, and a library that used to be an MPD server is now an engine on
-that machine. The opposite direction -- an engine answering MPD clients such
-as `mpc` or Cantata -- is Phase 5 of the engine plan, the MPD bridge. It has
-not started and nothing waits for it. **Proposal:** if it is built, it targets
-the documented MPD protocol and must work with stock MPD clients; MPD song ids
-and queue versions are derived from the engine's entry identities, not the
-other way round.
+Melody does not speak MPD, as a client or a server. An engine answering MPD
+clients such as `mpc` or Cantata is a possible later piece of work (the MPD
+bridge in the [roadmap](roadmap.md)); if it is built, it targets the
+documented MPD protocol and stock MPD clients, and derives MPD song ids and
+queue versions from the engine's entry identities, not the other way round.
 
-## Product relationship to foobar2000
+## foobar2000
 
-Melody is a spiritual successor to foobar2000, not a clone. It keeps what
+Melody is a successor in spirit to foobar2000, not a clone. It keeps what
 makes foobar2000 valuable: tabbed lists, fast interaction, gapless playback,
 ReplayGain, broad format support, powerful metadata work, configurable views,
-conversion, and predictable bulk operations. It does not reproduce
-foobar2000's interface, component ABI, private configuration formats, or
-scripting quirks.
+conversion and predictable bulk operations. It needs the same outcomes, not
+the same dialogs, menus, preset formats or implementation.
 
-## Formatting language: no external compatibility promise
+## Formatting and queries: Melody's own languages
 
-ADR-0008 replaces the former 1:1 foobar2000 title-formatting target. The
-`tkfmt-1` language uses the familiar `%field%` and `$function(arguments)`
-shape also used by MusicBrainz Picard, but the project's own specification
-([title-formatting.md](title-formatting.md)) and its test corpus are
-normative. The same language serves Melody's views, the engine
-(`playback.format`, `catalogue.find`), `melody-cli --format`, and conversion
-and file naming.
+`tkfmt-1` ([title-formatting.md](title-formatting.md)) has the familiar
+`%field%` and `$function(arguments)` shape also used by Picard, but its own
+specification and test corpus are what count. The same language serves the
+window's views, the engine (`playback.format`, `catalogue.find`),
+`melody-cli --format`, conversion and file naming.
 
-Consequences:
+- foobar2000 and Picard scripts may look similar but are not promised to run.
+- Picard's metadata-changing functions such as `$set` are absent from
+  `tkfmt-1`. The tag editor's **Generate rules from script** translates a
+  pasted Picard-style cleanup script into ordinary typed steps without
+  running Picard code ([tagging scripts](tagging-scripts.md)); only the steps
+  are saved. A deletion it imports names the exact native field.
+- An importer or another dialect stays separate and never changes `tkfmt-1`.
 
-- foobar2000 and Picard scripts may look similar but are not promised to run;
-- there is no separate foobar truth flag or optional-section behaviour;
-- Picard's metadata-changing functions such as `$set` are intentionally
-  absent; ADR-0065's paste importer may translate a documented subset into
-  ordinary Melody rules without running Picard code;
-- missing fields, escaping, integer conversion, multi-values and every
-  built-in follow `title-formatting.md`;
-- an importer or compatibility dialect stays separate and must not change
-  `tkfmt-1`.
-
-## Search and query syntax
-
-Foobar-style query syntax is not a compatibility requirement. Queries are
-`tkq-1` (ADR-0150): Melody's own versioned dialect with a foobar-inspired
-keyword surface, specified in [query-language.md](query-language.md). The
-engine evaluates them, for every client. Persisted queries follow the same
-contract as formatting expressions: exact source, dialect, dialect version and
-compiler schema. A query may embed `tkfmt-1`, for sort keys
+Queries are `tkq-1` ([query-language.md](query-language.md)), Melody's own
+dialect with a foobar-like keyword surface, evaluated by the engine for every
+client. A query may embed `tkfmt-1` for sort keys
 (`SORT BY $num(%tracknumber%,2)`) and expression predicates.
 
-## Metadata and workflow parity
-
-Melody needs equivalent outcomes for mass editing, arbitrary and
-multi-value tags, derived values, safe file operations, ReplayGain,
-conversion, library views, lists and integrity checks. Equivalent outcomes do
-not require matching dialog layouts, menu locations, preset file formats or
-implementation details.
+A saved expression or query is kept with its exact source, dialect, dialect
+version and compiler schema, never as a compiled tree only, so it keeps its
+meaning and stays editable.
 
 ## Deliberately unsupported
 
 - foobar2000 component binaries or SDK ABI;
-- Default UI/Columns UI layouts, themes and colour-control strings;
-- proprietary configuration databases, and `.fpl` as native storage;
+- Default UI/Columns UI layouts, themes and colour strings;
+- foobar2000's configuration databases, and `.fpl` as native storage;
 - Windows-only path, shell, output or codec behaviour;
 - undocumented title-formatting and query quirks;
-- Picard plugin APIs and metadata-changing tagging scripts;
-- acting as an MPD client.
-
-The ADR-0065 paste importer helps migrate a small documented cleanup subset by
-translating it into Melody's versioned models. It does not make the
-external language or source text canonical. Per ADR-0066, imported deletion
-targets the exact native field name; Melody does not read a legacy or
-custom spelling as an alias of a conventional field.
+- Picard plugin APIs and metadata-changing scripts;
+- MPD, in either direction (see above).
 
 ## Identity: an entry is not a path
 
-A list needs more than a path. ADR-0221 gives every list entry two identities
-and never lets one stand in for the other:
+Every list entry has two identities, and one never stands in for the other:
 
-- **Entry identity** -- which slot in this list. Assigned when the entry is
+- **Entry identity**: which slot in this list. Assigned when the entry is
   added, kept through reordering, gone when it is removed. It tells the same
   track queued twice apart, and it is what the engine's queue, Up Next and
   resume name.
-- **Track identity** -- which piece of music. A hash over a fixed set of
-  metadata fields; it survives a re-encode or a move, and ratings and history
-  hang on it.
+- **Track identity**: which piece of music, a hash over album artist, album,
+  title and track number. Ratings hang on it, so they survive a move or a
+  re-encode. Listening history is keyed by the file instead, and follows the
+  engine's own writes and moves.
 
 A path is data, not identity. When a move or rename succeeds, the library,
-lists, queue and statistics follow it as one logical change, on every engine
-that holds the file (`list.relocate`, ADR-0233).
+lists, queue and history follow it as one change, on every engine that holds
+the file (`list.relocate`).
 
-Metadata precedence is:
-
-1. freshly read embedded or container data;
-2. explicit Melody sidecar overrides (`.tkmeta`);
-3. the engine's current library record;
-4. what a list entry carries -- the tags whoever queued it gave -- only while
-   the file is unavailable or unread.
-
-Reconciliation compares identity and revision before replacing cached data,
-and the UI shows when it is presenting stale or fallback data.
-
-## Versioned persistence
-
-Persist every formatting expression with:
-
-- dialect and dialect version (`tkfmt`, `1`);
-- exact original source;
-- compiler-schema version;
-- typed usage context;
-- optional human name.
-
-Never persist only a compiled AST. Parsers change; users must keep editable
-source and stable behaviour. The same rule holds for `tkq-1` queries.
+Tags come from the file as read now; the engine's library record stands in
+for a file not read yet, and what a list entry carries only while its file is
+unavailable. A loudness value in a fresh `.tkmeta` sidecar wins over the
+file's own tags ([ReplayGain](replaygain.md)).

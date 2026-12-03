@@ -60,7 +60,7 @@ core::Error problem(std::string message, core::ErrorCode code = core::ErrorCode:
                        local.tm_mday, local.tm_hour, local.tm_min);
 }
 
-// A row as a list's expressions read it (ADR-0282): its tags, the host
+// A row as a list's expressions read it: its tags, the host
 // fields the engine's formatting offers, its technicals and file by $info.
 class ViewRowContext final : public titleformat::EvaluationContext {
   public:
@@ -186,7 +186,7 @@ class ViewRowContext final : public titleformat::EvaluationContext {
         if (canonical == "rating") {
             return row_.rating > 0U ? std::to_string(row_.rating) : std::string{};
         }
-        // ADR-0283: when it came into the library, as a date and in days.
+        // When it came into the library, as a date and in days.
         const auto days_since = [](const std::int64_t seconds) {
             const auto now = std::chrono::duration_cast<std::chrono::seconds>(
                                  std::chrono::system_clock::now().time_since_epoch())
@@ -232,7 +232,7 @@ class ViewRowContext final : public titleformat::EvaluationContext {
 // isolated, so a Hebrew title keeps "[4:37]" after it (isolate_values).
 constexpr bool as_shown_text = true;
 
-// Single-line, as every cell and header is (ADR-0027).
+// Single-line, as every cell and header is.
 [[nodiscard]] std::string one_line(std::string text) {
     std::ranges::replace_if(text, [](const char c) { return c == '\n' || c == '\r'; }, ' ');
     return text;
@@ -311,7 +311,7 @@ builtin_columns(const std::initializer_list<std::string_view> shown) {
     return columns;
 }
 
-// ADR-0284: a list that says much in little width -- no column for what a
+// A list that says much in little width -- no column for what a
 // second line can carry.
 // A list's tracks a line each: who, the number, the title, the year, the
 // album, the rating and the length -- numbers right, where they line up.
@@ -514,7 +514,7 @@ std::vector<ViewProblem> validate_list_view(const ListView& view) {
                    FormatContextKind::list_item, false);
         shown = shown || (column.visible && column.id != "artwork");
         if (column.builtin()) {
-            // ADR-0285: its own expressions, where it has them.
+            // Its own expressions, where it has them.
             expression("column:" + column.id + ":display", column.display,
                        FormatContextKind::list_item, false);
             expression("column:" + column.id + ":sort", column.sort, FormatContextKind::sort,
@@ -570,7 +570,7 @@ std::string serialize_list_views(const std::vector<ListView>& views) {
                 entry["width"] = column.width;
             }
             if (column.builtin()) {
-                // ADR-0285: what it was given of its own, and only that.
+                // What it was given of its own, and only that.
                 for (const auto& [name, value] :
                      {std::pair{"title", &column.title}, std::pair{"display", &column.display},
                       std::pair{"sort", &column.sort}, std::pair{"style", &column.style}}) {
@@ -753,7 +753,7 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
             (column.display.empty() && column.sort.empty() && column.style.empty())) {
             continue;
         }
-        // ADR-0285: a built-in column's own expressions.
+        // A built-in column's own expressions.
         const auto optional_program =
             [&reads, &compiled](
                 const std::string& source,
@@ -941,12 +941,12 @@ struct ListViewEvaluator {
             const auto at = static_cast<std::size_t>(found - compiled.expression_ids_.begin());
             program = compiled.sorts_[at] ? &*compiled.sorts_[at] : &compiled.displays_[at];
         } else if (own != compiled.builtin_ids_.end() && compiled.builtin_sorts_[own_at]) {
-            // ADR-0285: a built-in column by its own sort; whatever it
+            // A built-in column by its own sort; whatever it
             // shows, it sorts as it always did otherwise.
             program = &*compiled.builtin_sorts_[own_at];
         } else {
             // A built-in column sorts by what it shows; the number by disc
-            // first, the history by the engine's (ADR-0282).
+            // first, the history by the engine's.
             const std::map<std::string_view, std::string_view> sources{
                 {"artist", "%artist%"},
                 {"track-number", "$if(%discnumber%,%discnumber%|)%tracknumber%"},

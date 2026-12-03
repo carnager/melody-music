@@ -4,7 +4,7 @@
 
 #include "bench/output_profile_store.hpp"
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 
 #include <QObject>
 #include <QString>
@@ -17,12 +17,12 @@
 
 namespace trackknife::bench {
 
-// The naming layouts and move destinations (ADR-0185, ADR-0237): one saved
+// The naming layouts and move destinations: one saved
 // layout or destination edited at a time, saved, removed, a destination
 // root chosen on the machine of the engine it belongs to, and this
 // computer's destinations copied to an engine that reaches them under
 // another name. Every engine's destinations are held at once, so they can
-// be listed together (ADR-0264); the one edited is on the shown place.
+// be listed together; the one edited is on the shown place.
 // Everything is saved at once, not on the Settings screen's Save. The
 // window's File operations page draws it.
 class ProfilesSession final : public QObject {

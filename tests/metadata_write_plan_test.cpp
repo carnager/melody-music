@@ -191,7 +191,6 @@ void groupsEveryIntentAndReportsLogicalConflicts() {
     CHECK(other.ready());
     CHECK(other.changes.size() == 1U);
     CHECK(other.changes.front().intents.front().kind == StagedMetadataPatchKind::remove_field);
-    CHECK(planned->ready_source_count() == 1U);
     CHECK(planned->blocking_issue_count() == 2U);
     CHECK(!planned->ready());
 }
@@ -308,7 +307,7 @@ void rejectsEmptyInvalidAndCancelledPlanning() {
     CHECK(cancelled.error().code == trackknife::core::ErrorCode::cancelled);
 }
 
-// ADR-0279: a file being written drops its empty values, in every format --
+// A file being written drops its empty values, in every format --
 // each a change of the plan to that exact spelling, the rest untouched.
 void dropsEmptyValuesOfFilesWritten() {
     using trackknife::metadata::StagedMetadataPatchKind;
@@ -414,7 +413,7 @@ void logicalLoudnessRequiresItsOwnStorageTarget() {
     }
 }
 
-// ADR-0139: ReplayGain drafts on CUE-bound logical tracks resolve to a
+// ReplayGain drafts on CUE-bound logical tracks resolve to a
 // per-sheet plan section instead of the unresolved-target block, without
 // ever invoking the tag reader.
 void routesCueReplayGainIntoSheetPlans() {
@@ -558,7 +557,7 @@ void routesCueReplayGainIntoSheetPlans() {
     std::filesystem::remove_all(root, fs_error);
 }
 
-// ADR-0141: ReplayGain drafts on non-CUE logical tracks resolve to a
+// ReplayGain drafts on non-CUE logical tracks resolve to a
 // per-file loudness-sidecar plan section keyed by logical identity.
 void routesNonCueLogicalLoudnessIntoSidecarPlans() {
     using namespace trackknife::metadata;
@@ -649,7 +648,7 @@ void routesNonCueLogicalLoudnessIntoSidecarPlans() {
     std::filesystem::remove_all(root, fs_error);
 }
 
-// ADR-0143: clean conventional ReplayGain on an adapter without a safe
+// Clean conventional ReplayGain on an adapter without a safe
 // tag writer diverts to the whole-file sidecar entry; everything else
 // keeps the visible writer block, and writable formats are untouched.
 void divertsUnwritableWholeFileLoudnessToSidecars() {
@@ -741,7 +740,7 @@ void divertsUnwritableWholeFileLoudnessToSidecars() {
     CHECK(tagged.has_value());
     CHECK(tagged && tagged->ready() && tagged->sources.size() == 1U && tagged->sidecars.empty());
 
-    // ADR-0146: the sidecar-only policy diverts loudness even on
+    // The sidecar-only policy diverts loudness even on
     // writable formats, as a whole-file entry.
     const auto policy = build_metadata_write_plan(*selection, loudness_only, writable_reader, {},
                                                   {.sidecar_loudness = true});
@@ -753,7 +752,7 @@ void divertsUnwritableWholeFileLoudnessToSidecars() {
     CHECK(policy && policy->sidecars.size() == 1U &&
           !policy->sidecars.front().entries.front().true_peak);
 
-    // ADR-0148: the true-peak policy stamps every planned sidecar entry.
+    // The true-peak policy stamps every planned sidecar entry.
     const auto true_peak_policy =
         build_metadata_write_plan(*selection, loudness_only, writable_reader, {},
                                   {.sidecar_loudness = true, .true_peak_loudness = true});

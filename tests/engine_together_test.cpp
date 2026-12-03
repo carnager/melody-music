@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// ADR-0302: two engines listening together through a melody-together server
+// Two engines listening together through a melody-together server
 // -- the real one -- each with its own copy of the album. The host plays,
 // seeks and pauses; the listener follows, where the host is, from its own
 // library -- or, for a track it lacks, from the host's copy; and, at a

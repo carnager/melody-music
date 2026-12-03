@@ -53,6 +53,7 @@
 #include "workspace/playlist_folder_session.hpp"
 #include "workspace/settings_session.hpp"
 #include "workspace/tab_store.hpp"
+#include "workspace/workspace.hpp"
 
 #include <signal.h>
 
@@ -71,8 +72,8 @@
 #include "trackknife/metadata/write_plan.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
 #include "trackknife/persistence/file_publication_journal.hpp"
-#include "trackknife/persistence/list_repository.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "trackknife/persistence/operation_journal.hpp"
 #include "uicommon/command_palette.hpp"
 #include "uicommon/line_slider.hpp"
@@ -187,10 +188,10 @@
 namespace trackknife::bench {
 
 namespace window_test {
-// ADR-0221: playback anchors are entry identities now, so the white-box
+// Playback anchors are entry identities now, so the white-box
 // assertions below resolve them to a row instead of reading .row() off a
 // persistent index. Same question, asked explicitly. Templated because
-// BenchMainWindow::ListTab is private to the window and its friend test class.
+// ListTab is private to the window and its friend test class.
 template <typename Tab> int row_of(const Tab* tab, const core::StableId& entry) {
     return tab == nullptr ? -1 : tab->model->rowOfEntry(entry, -1);
 }
@@ -204,10 +205,10 @@ constexpr std::uint32_t wave_sample_rate = 44'100U;
 // by the decoder without being an intrusive test sound.
 constexpr std::int32_t test_wave_peak = 256;
 
-// ADR-0324: the MusicBrainz matching board's pair rows, by their row in the
+// The MusicBrainz matching board's pair rows, by their row in the
 // session; the file a row holds is its text (empty for a gap), its track is
 // beside it.
-// ADR-0330: the files on no track are in the list beside the board.
+// The files on no track are in the list beside the board.
 inline QListWidget* matchLoose(const QListWidget* board) {
     return board->parentWidget()->findChild<QListWidget*>(
         QStringLiteral("bench-musicbrainz-match-loose"));
@@ -472,7 +473,7 @@ inline std::vector<std::string> rowPaths(const LocalListModel& model) {
     return paths;
 }
 
-// ADR-0289: a tagger stays open after its write, the files read again and
+// A tagger stays open after its write, the files read again and
 // Undo write offered where it can undo; closed by hand, as a person closes
 // it, it goes.
 [[nodiscard]] inline bool closeTaggerAfterWrite(QDialog* dialog, const int timeout_ms = 10'000) {

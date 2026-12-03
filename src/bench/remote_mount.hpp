@@ -9,7 +9,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0227: where this computer sees a remote engine's music. The remote
+// Where this computer sees a remote engine's music. The remote
 // engine names its files by its own paths; moving a row between an engine's
 // tab and this computer's translates the path through this, so a remote
 // track in a local tab is a real file here -- one this computer's engine can

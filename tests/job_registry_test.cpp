@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220 and ADR-0222: jobs, and the fault injection the framing exists for.
-// ADR-0219 records a cover scan starving the control path; the point of
+// Jobs, and the fault injection the framing exists for.
+// A cover scan once starved the control path; the point of
 // submitting long work as a job is that it becomes impossible, so the central
 // case here is a long job running while control calls are answered.
 
@@ -114,7 +114,7 @@ void cancelling_is_a_request_not_a_guarantee() {
 }
 
 void a_long_job_does_not_starve_the_control_path() {
-    // The ADR-0219 scenario. A job runs for as long as the control calls take,
+    // That scenario. A job runs for as long as the control calls take,
     // and every one of them is answered while it runs.
     RecordedEvents recorded;
     engine::JobRegistry jobs{recorded.sink()};

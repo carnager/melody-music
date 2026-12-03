@@ -8,7 +8,7 @@ namespace trackknife::persistence::internal {
 
 // Technical pseudo-fields resolve to typed index columns; nullptr means
 // the canonical name is an ordinary tag field. Shared by the SQL planner
-// and the in-memory row evaluation (ADR-0150/0153).
+// and the in-memory row evaluation.
 [[nodiscard]] const char* tkq_technical_column(const std::string& canonical);
 
 // Index-level canonicalization of a query field name.

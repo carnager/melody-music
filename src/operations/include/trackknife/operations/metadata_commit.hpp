@@ -24,7 +24,7 @@ struct MetadataCommitResult {
     std::string backup_raw_path;
     core::LocalSourceRevision previous_revision;
     core::LocalSourceRevision published_revision;
-    // Empty for carrier kinds (ADR-0145); consumers dispatch on
+    // Empty for carrier kinds; consumers dispatch on
     // content_kind before treating this as a tag document.
     metadata::MetadataDocument document;
     std::vector<std::size_t> occurrence_indexes;
@@ -63,12 +63,12 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
                     const core::CancellationToken& cancellation = {});
 
 // Tests only: every backup is made as a copy, as on a filesystem that
-// refuses hard links (ADR-0248).
+// refuses hard links.
 void use_copied_metadata_backups_for_testing(bool enabled) noexcept;
 // Tests only: hard links refused, as on SMB, so the original is moved to be
-// the backup (ADR-0280).
+// the backup.
 void use_moved_metadata_backups_for_testing(bool enabled) noexcept;
-// Tests only: no write in place, every one through a prepared copy (ADR-0281).
+// Tests only: no write in place, every one through a prepared copy.
 void use_prepared_copies_only_for_testing(bool enabled) noexcept;
 
 enum class MetadataRecoveryOutcome : std::uint8_t {

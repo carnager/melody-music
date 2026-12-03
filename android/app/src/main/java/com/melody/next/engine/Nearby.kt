@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.update
 
 /**
  * The engines announcing themselves on the network the phone is on, and the
- * nearer way to one the phone knows by another address (ADR-0272): an engine
+ * nearer way to one the phone knows by another address: an engine
  * saved as wss://music.example, found at home under the same id, is reached
  * there directly -- not out through the proxy and back in.
  */

@@ -21,7 +21,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0302: listening together, the engine's part. Hosting, it tells a
+// Listening together, the engine's part. Hosting, it tells a
 // melody-together server what it plays -- each track, seek and pause --
 // on the server's clock; listening, it follows: it finds the host's track
 // in its own library and plays it where the host is, seeking back when it
@@ -45,7 +45,7 @@ class Together final {
     // then without the album.
     [[nodiscard]] static std::vector<std::string> track_queries(const protocol::Json& track);
 
-    // ADR-0302 phase 4: a track a friend suggested in a party room.
+    // A track a friend suggested in a party room.
     struct Suggestion final {
         std::uint64_t id{0};
         std::string name; // who suggested it
@@ -136,7 +136,7 @@ class Together final {
     void host_round(Session& session);
     void listen_round(Session& session);
     void follow(Session& session, const protocol::Json& state);
-    // ADR-0302 phase 2: the host's copy of a track sent, once, for whoever
+    // The host's copy of a track sent, once, for whoever
     // lacks one; fetched by a listener who does, ahead when it can.
     void send(Session& session, const QueueEntry& entry);
     void fetch(Session& session, const std::string& entry);

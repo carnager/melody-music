@@ -28,7 +28,7 @@ class QueueTableView;
 
 namespace trackknife::bench {
 
-// ADR-0282, ADR-0284: edits one list view. Its columns are a list, each
+// Edits one list view. Its columns are a list, each
 // chosen to edit what it shows and what beneath; its rows and its grouping
 // are pages of their own. Beneath every expression, what it gives for the
 // list's first track or what is wrong with it; below it all, the list's first

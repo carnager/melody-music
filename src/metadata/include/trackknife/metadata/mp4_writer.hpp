@@ -13,7 +13,7 @@ namespace trackknife::metadata {
 using PreparedMp4MetadataWrite = PreparedFlacMetadataWrite;
 
 // Creates and verifies a distinct MP4/M4A copy for one ready write-plan
-// source (ADR-0136). Standard atoms map onto the conventional logical
+// source. Standard atoms map onto the conventional logical
 // names through TagLib's documented table; every other property becomes an
 // exact freeform `----:com.apple.iTunes:<NAME>` atom, and `trkn` carries
 // its total inside the combined TRACKNUMBER value, so paired-totals

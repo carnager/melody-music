@@ -17,7 +17,7 @@ namespace trackknife::engine {
 // returns still resolves for the caller -- a coincidence that stops holding
 // the moment the socket can cross a network.
 //
-// ADR-0220: a connection profile chooses between this and LocalCatalogue, and
+// A connection profile chooses between this and LocalCatalogue, and
 // the workspace cannot tell which it has. Every call blocks on a round trip,
 // which is only affordable because callers are already on worker threads --
 // the library panel's pool, the search dialog's runner. Calling one of these

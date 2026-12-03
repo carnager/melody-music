@@ -10,7 +10,7 @@
 
 namespace trackknife::convert {
 
-// One versioned encode target (ADR-0105). The identifier is stable across
+// One versioned encode target. The identifier is stable across
 // releases; `version` increments whenever a preset's produced output would
 // change for identical input, so later journaling can record exactly what
 // an output file was made with.
@@ -33,6 +33,14 @@ struct EncoderPreset {
     // Whether the container holds a cover image. WAV does not: a cover asked
     // for is left out rather than failing the conversion.
     bool carries_artwork{true};
+    // What the preset does to the signal besides encoding it, as
+    // the Convert window's rate and depth choices do: at most one of a rate
+    // and a downsample-only cap, at most one of a depth and the
+    // source's kept. None: the source's rate, the encoder's depth.
+    std::optional<int> target_sample_rate{};
+    std::optional<int> sample_rate_cap{};
+    std::optional<int> target_bit_depth{};
+    bool keep_source_bit_depth{false};
 
     friend bool operator==(const EncoderPreset&, const EncoderPreset&) = default;
 };

@@ -3,7 +3,7 @@ package com.melody.next.speaker
 import org.json.JSONObject
 
 /**
- * One phone's player, several engines playing on it (ADR-0234): each
+ * One phone's player, several engines playing on it: each
  * engine's agent gets a seat, and the seats share the player the way the
  * desktop's arbiter shares speakers -- the newest to start playing gets it.
  * The engine it was taken from is left paused where it was, and playing

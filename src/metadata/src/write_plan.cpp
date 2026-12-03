@@ -105,7 +105,7 @@ void add_issue(MetadataWritePlanSource& source, const MetadataWritePlanIssueKind
     });
 }
 
-// ADR-0139: ReplayGain fields on a CUE-bound logical track resolve to a
+// ReplayGain fields on a CUE-bound logical track resolve to a
 // sheet rewrite. R128 fields have no CUE convention and stay blocked.
 [[nodiscard]] bool is_cue_replay_gain_field(const std::string& canonical_name) {
     return canonical_name == "replaygaintrackgain" || canonical_name == "replaygaintrackpeak" ||
@@ -265,11 +265,6 @@ bool MetadataWritePlan::ready() const noexcept {
            std::ranges::all_of(sidecars, &MetadataWritePlanSidecar::ready);
 }
 
-std::size_t MetadataWritePlan::ready_source_count() const noexcept {
-    return static_cast<std::size_t>(
-        std::ranges::count_if(sources, &MetadataWritePlanSource::ready));
-}
-
 std::size_t MetadataWritePlan::blocking_issue_count() const noexcept {
     std::size_t count = 0U;
     for (const auto& source : sources) {
@@ -350,9 +345,9 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
             });
             continue;
         }
-        // ADR-0141: the same fields on a non-CUE logical track resolve to
+        // The same fields on a non-CUE logical track resolve to
         // its loudness sidecar, keyed by the captured logical identity.
-        // ADR-0146: the sidecar-only policy widens the ADR-0141 routing to
+        // The sidecar-only policy widens the routing to
         // every non-CUE source; whole-file drafts use the empty identity.
         const auto sidecar_target =
             !staged_source.cue_sheet &&
@@ -834,7 +829,7 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
         }
         source.observed_revision = read->source_revision;
         source.adapter_name = read->adapter_name;
-        // ADR-0343: renumbered by the client, it is the file the draft saw,
+        // Renumbered by the client, it is the file the draft saw,
         // expected from here on as it is now.
         if (source.expected_revision &&
             core::same_file(source.raw_path, *source.expected_revision, read->source_revision)) {
@@ -874,7 +869,7 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
             }
         }
 
-        // ADR-0279: a file being written drops its empty values -- a field
+        // A file being written drops its empty values -- a field
         // with no value, or the empty values beside others. They hold
         // nothing, and some formats cannot write them back; kept, a single
         // empty field left by another tagger made the whole file untaggable.
@@ -935,7 +930,7 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
             }
         }
 
-        // ADR-0143: an adapter that cannot take a safe tag write still
+        // An adapter that cannot take a safe tag write still
         // gets its ReplayGain — clean conventional REPLAYGAIN_* changes
         // divert into the file's loudness sidecar as a whole-file entry.
         // Everything else keeps the visible writer block below.
@@ -1095,7 +1090,7 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
         }
     }
 
-    // ADR-0143: sources whose entire draft diverted to the sidecar no
+    // Sources whose entire draft diverted to the sidecar no
     // longer belong to the tag plan.
     std::erase_if(plan.sources,
                   [](const MetadataWritePlanSource& source) { return source.changes.empty(); });

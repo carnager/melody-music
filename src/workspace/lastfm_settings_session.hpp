@@ -15,11 +15,10 @@ namespace trackknife::bench {
 
 class Workspace;
 
-// The Last.fm page (ADR-0220): signing in once -- the API key and shared
+// The Last.fm page: signing in once -- the API key and shared
 // secret pasted, access approved in the browser while this waits for it --
-// scrobbling switched on or off, and the account handed to each engine so
-// it scrobbles what it plays itself. Account actions take effect at once.
-// The window's Last.fm page draws it.
+// and the account handed to each engine so it scrobbles what it plays.
+// Account actions take effect at once. The window's Last.fm page draws it.
 class LastFmSettingsSession final : public QObject {
     Q_OBJECT
 
@@ -49,7 +48,6 @@ class LastFmSettingsSession final : public QObject {
     [[nodiscard]] bool canConnect() const { return !waiting_ && !request_pending_; }
     [[nodiscard]] bool waiting() const { return waiting_; }
     [[nodiscard]] bool connected() const { return connected_; }
-    [[nodiscard]] bool scrobbling() const { return scrobbling_; }
     // Only tracks in the playing engine's library are scrobbled.
     [[nodiscard]] bool libraryOnly() const { return library_only_; }
     [[nodiscard]] QString status() const { return status_; }
@@ -62,8 +60,8 @@ class LastFmSettingsSession final : public QObject {
     void connectAccount();
     void stopWaiting();
     void disconnectAccount();
-    void setScrobbling(bool on);
-    // For this window and every engine listed: those reached are told at once.
+    // Kept here for engines handed the account later; every engine listed
+    // and reached is told at once.
     void setLibraryOnly(bool on);
     void useAccount(int row);
     // Another engine, by address and password; the error, if it is not one.
@@ -90,7 +88,6 @@ class LastFmSettingsSession final : public QObject {
     bool waiting_{false};
     bool request_pending_{false};
     bool connected_{false};
-    bool scrobbling_{false};
     bool library_only_{false};
     QString status_;
     std::vector<Engine> engines_;

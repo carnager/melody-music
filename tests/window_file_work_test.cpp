@@ -5,6 +5,7 @@
 #include "window_test.hpp"
 
 #include "trackknife/core/engine_state.hpp"
+#include "trackknife/persistence/list_repository.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
 
@@ -45,7 +46,7 @@ class BenchMainWindowTest::FileWork final : public window_test::Fixture {
 
 // Rename ticked, the file already named as the layout names it: nothing
 // moves, so its folder cover, tags and all are written -- not refused as for
-// files moving away from their cover (ADR-0184).
+// files moving away from their cover.
 void BenchMainWindowTest::FileWork::aFileAlreadyWhereRenamingPutsItGetsItsCover() {
     QSettings{}.setValue(QLatin1String(SettingsDialog::artwork_embed_key), true);
     QSettings{}.setValue(QLatin1String(SettingsDialog::artwork_folder_image_key), true);
@@ -71,9 +72,9 @@ void BenchMainWindowTest::FileWork::aFileAlreadyWhereRenamingPutsItGetsItsCover(
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.persistence_->saveOutputLayoutProfile(
+    window.workspace_->persistence_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -88,7 +89,7 @@ void BenchMainWindowTest::FileWork::aFileAlreadyWhereRenamingPutsItGetsItsCover(
         },
         [&layout_saved](const QString& error) { layout_saved = error.isEmpty(); });
     QTRY_VERIFY(layout_saved);
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -153,7 +154,7 @@ void BenchMainWindowTest::FileWork::aFileAlreadyWhereRenamingPutsItGetsItsCover(
     QVERIFY(window_test::closeTaggerAfterWrite(guard));
 }
 
-// ADR-0318: an album moved with a folder cover staged -- its old cover
+// An album moved with a folder cover staged -- its old cover
 // travels along and is replaced by the new one in the folder it moved to,
 // the old folder gone; undone, the old cover is back where it was.
 void BenchMainWindowTest::FileWork::aMovedAlbumGetsItsFolderCoverWhereItMoved_data() {
@@ -192,9 +193,9 @@ void BenchMainWindowTest::FileWork::aMovedAlbumGetsItsFolderCoverWhereItMoved() 
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.persistence_->saveOutputLayoutProfile(
+    window.workspace_->persistence_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -209,7 +210,7 @@ void BenchMainWindowTest::FileWork::aMovedAlbumGetsItsFolderCoverWhereItMoved() 
         },
         [&layout_saved](const QString& error) { layout_saved = error.isEmpty(); });
     QTRY_VERIFY(layout_saved);
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -308,9 +309,9 @@ void BenchMainWindowTest::FileWork::aCoverWrittenWithAMoveShowsInItsTab() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.persistence_->saveOutputLayoutProfile(
+    window.workspace_->persistence_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -325,7 +326,7 @@ void BenchMainWindowTest::FileWork::aCoverWrittenWithAMoveShowsInItsTab() {
         },
         [&layout_saved](const QString& error) { layout_saved = error.isEmpty(); });
     QTRY_VERIFY(layout_saved);
-    window.openLocalPaths({QFile::encodeName(source_path).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(source_path).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -336,7 +337,7 @@ void BenchMainWindowTest::FileWork::aCoverWrittenWithAMoveShowsInItsTab() {
     QTRY_VERIFY_WITH_TIMEOUT(list_model->rows().front().probed, 5'000);
     // Looked for, and none: the miss is cached.
     const auto key = list_model->groupKey(0);
-    QTRY_VERIFY_WITH_TIMEOUT(window.workspace_.covers_.cached(key).has_value(), 10'000);
+    QTRY_VERIFY_WITH_TIMEOUT(window.workspace_->covers_.cached(key).has_value(), 10'000);
     QVERIFY(!list_model->hasArtwork(key));
 
     view->selectionModel()->select(list_model->index(0, 0),
@@ -386,9 +387,9 @@ void BenchMainWindowTest::FileWork::metadataRenameMovesTheFileAndItsRow() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.persistence_->saveOutputLayoutProfile(
+    window.workspace_->persistence_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -403,7 +404,7 @@ void BenchMainWindowTest::FileWork::metadataRenameMovesTheFileAndItsRow() {
         },
         [&layout_saved](const QString& error) { layout_saved = error.isEmpty(); });
     QTRY_VERIFY(layout_saved);
-    window.openLocalPaths({raw_path});
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr);
@@ -449,7 +450,7 @@ void BenchMainWindowTest::FileWork::metadataRenameMovesTheFileAndItsRow() {
     const auto target = media.filePath(QStringLiteral("Renamed by title.flac"));
     const auto target_raw = QFile::encodeName(target).toStdString();
     QTRY_COMPARE_WITH_TIMEOUT(list_model->rows().front().raw_path, target_raw, 10'000);
-    // ADR-0278: the row reads its new tags from the file a moment after.
+    // The row reads its new tags from the file a moment after.
     QTRY_COMPARE_WITH_TIMEOUT(list_model->rows().front().title, std::string{"Renamed by title"},
                               5'000);
     QVERIFY(!QFile::exists(source_path));
@@ -463,7 +464,7 @@ void BenchMainWindowTest::FileWork::metadataRenameMovesTheFileAndItsRow() {
                              5'000);
 }
 
-// ADR-0268: a file changed by another tagger after the editor read it is no
+// A file changed by another tagger after the editor read it is no
 // dead end. Apply reads it again, the draft kept, for another look; the
 // next Apply writes it.
 void BenchMainWindowTest::FileWork::applyReadsAgainAFileChangedElsewhere() {
@@ -476,8 +477,8 @@ void BenchMainWindowTest::FileWork::applyReadsAgainAFileChangedElsewhere() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
-    window.openLocalPaths({raw_path});
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.workspace_->openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr && properties_action != nullptr);
@@ -547,7 +548,7 @@ void BenchMainWindowTest::FileWork::applyReadsAgainAFileChangedElsewhere() {
                              5'000);
 }
 
-// ADR-0268: the rows a change names -- at its paths, or under a folder of
+// The rows a change names -- at its paths, or under a folder of
 // them -- are described again, a CUE track by its sheet and not; and a row
 // described again after a rename, naming the file as written, still follows
 // the file to its new name.
@@ -595,7 +596,7 @@ void BenchMainWindowTest::FileWork::listRowsFollowChangedFiles() {
     QVERIFY(!model.applyCommittedRelocation("/music/old.flac", "/music/new.flac", before, written));
 }
 
-// ADR-0237: files are written only by the engine holding them. Without one
+// Files are written only by the engine holding them. Without one
 // that does file work, the tools say so rather than open to an Apply that
 // cannot happen.
 void BenchMainWindowTest::FileWork::fileWorkWithoutAnEngineSaysWhy() {
@@ -605,7 +606,7 @@ void BenchMainWindowTest::FileWork::fileWorkWithoutAnEngineSaysWhy() {
     QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), path));
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(path).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(path).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -735,7 +736,7 @@ void BenchMainWindowTest::FileWork::preparationSidePanelEditsReusableOutputProfi
     QWidget* side_panel = nullptr;
     QTRY_VERIFY((side_panel = properties->findChild<QWidget*>(
                      QStringLiteral("bench-metadata-side-panel"))) != nullptr);
-    // ADR-0183: the apply options live in the third sections tab and the
+    // The apply options live in the third sections tab and the
     // footer carries the plan summary label.
     QTabWidget* sections = nullptr;
     QTRY_VERIFY((sections = properties->findChild<QTabWidget*>(
@@ -744,7 +745,7 @@ void BenchMainWindowTest::FileWork::preparationSidePanelEditsReusableOutputProfi
     QVERIFY(properties->findChild<QLabel*>(QStringLiteral("bench-metadata-apply-summary")) !=
             nullptr);
 
-    // ADR-0238: the footer Actions button opens a popover with every
+    // The footer Actions button opens a popover with every
     // apply option in view, driving the hidden state controls.
     auto* actions_button =
         properties->findChild<QToolButton*>(QStringLiteral("bench-metadata-actions"));
@@ -830,11 +831,11 @@ void BenchMainWindowTest::FileWork::preparationSidePanelEditsReusableOutputProfi
     QVERIFY(destination_combo != nullptr);
     QCOMPARE(layout_combo->count(), 1);
     QCOMPARE(layout_combo->currentText(), QStringLiteral("Albums"));
-    // The saved one, then Choose folder… (ADR-0262).
+    // The saved one, then Choose folder….
     QCOMPARE(destination_combo->count(), 2);
     QCOMPARE(destination_combo->currentText(), QStringLiteral("Library"));
 
-    // ADR-0185: the Edit buttons ask for the Settings screen instead of
+    // The Edit buttons ask for the Settings screen instead of
     // opening local managers.
     auto* layout_manage =
         properties->findChild<QPushButton*>(QStringLiteral("bench-output-layout-manage"));
@@ -877,7 +878,7 @@ void BenchMainWindowTest::FileWork::preparationSidePanelEditsReusableOutputProfi
             layout_save != nullptr && destination_list != nullptr && destination_name != nullptr &&
             destination_root != nullptr && destination_new != nullptr &&
             destination_save != nullptr);
-    // ADR-0264: the layouts as a list, name and whole pattern, the selected
+    // The layouts as a list, name and whole pattern, the selected
     // one edited below.
     QTRY_COMPARE(layout_list->topLevelItemCount(), 1);
     QCOMPARE(layout_list->topLevelItem(0)->text(0), QStringLiteral("Albums"));
@@ -892,7 +893,7 @@ void BenchMainWindowTest::FileWork::preparationSidePanelEditsReusableOutputProfi
     QTRY_COMPARE(destination_list->topLevelItemCount(), 1);
     QCOMPARE(destination_list->topLevelItem(0)->text(0), QStringLiteral("Library"));
 
-    // ADR-0264: Naming layouts, Move destinations, ReplayGain, Undo -- one
+    // Naming layouts, Move destinations, ReplayGain, Undo -- one
     // row of tabs.
     auto* profile_sections =
         settings.findChild<QTabWidget*>(QStringLiteral("bench-settings-file-operations"));
@@ -1137,7 +1138,7 @@ void BenchMainWindowTest::FileWork::pathOnlyPreparationUsesActualTagsAndAppliesR
         status.front().front().toString().contains(QStringLiteral("ownership was not preserved")));
 }
 
-// ADR-0345: Workspace › Library engine chooses the engine holding the library, as
+// Workspace › Library engine chooses the engine holding the library, as
 // Settings → Engines does -- through the palette too, as a laptop does
 // leaving home: the server's library there, its own transcodes away.
 void BenchMainWindowTest::FileWork::theLibraryMenuMovesTheLibrary() {
@@ -1153,7 +1154,7 @@ void BenchMainWindowTest::FileWork::theLibraryMenuMovesTheLibrary() {
                          QLatin1String(SettingsDialog::library_engine_local));
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* sources = window.findChild<QTabBar*>(QStringLiteral("bench-local-source-tabs"));
     QVERIFY(sources != nullptr);
     QVERIFY(sources->isTabVisible(0));
@@ -1190,7 +1191,7 @@ void BenchMainWindowTest::FileWork::theLibraryMenuMovesTheLibrary() {
     QSettings{}.remove(QLatin1String(SettingsDialog::library_engine_key));
 }
 
-// ADR-0237: a move destination is a folder on one engine's machine; the
+// A move destination is a folder on one engine's machine; the
 // manager shows whose, browses that machine's folders, and saves there.
 void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
     const auto destination = [](std::string name, std::string root) {
@@ -1275,7 +1276,7 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
     auto* sections =
         settings.findChild<QTabWidget*>(QStringLiteral("bench-settings-file-operations"));
     QVERIFY(list && copy && browse && name && root && create && save && remove && sections);
-    // ADR-0264: every engine's destinations in one list, under its name.
+    // Every engine's destinations in one list, under its name.
     QCOMPARE(sections->currentIndex(), 1);
     QTRY_COMPARE(list->topLevelItemCount(), 2);
     QCOMPARE(list->topLevelItem(0)->text(0), QStringLiteral("This computer"));
@@ -1360,11 +1361,11 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
     delete properties;
 }
 
-// ADR-0237: naming layouts are global -- made here, and a copy in every
+// Naming layouts are global -- made here, and a copy in every
 // engine, so whatever moves files through one can name them. This
 // computer's engine shares the workspace: what it holds is what was saved,
 // and a copy sent on connecting never lands on top of a newer one.
-// ADR-0238: what the Actions popover was set to is how the next Properties
+// What the Actions popover was set to is how the next Properties
 // window starts: toggles, layout, and each engine's destination.
 void BenchMainWindowTest::FileWork::actionChoicesAreRemembered() {
     QTemporaryDir media;
@@ -1506,7 +1507,7 @@ void BenchMainWindowTest::FileWork::actionsLinksOpenTheirOwnSettings() {
     QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), path));
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({QFile::encodeName(path).toStdString()});
+    window.workspace_->openLocalPaths({QFile::encodeName(path).toStdString()});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QTRY_COMPARE(tabs->count(), 1);
     auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
@@ -1549,12 +1550,12 @@ void BenchMainWindowTest::FileWork::actionsLinksOpenTheirOwnSettings() {
     window.findChild<SettingsDialog*>()->reject();
 }
 
-// ADR-0339: naming layouts are Melody's -- kept in its presets, which
+// Naming layouts are Melody's -- kept in its presets, which
 // melody-cli shares on this computer -- and no engine is handed a copy.
 void BenchMainWindowTest::FileWork::namingLayoutsAreMelodys() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     const auto kept = [] {
         std::vector<std::string> found;
@@ -1569,7 +1570,7 @@ void BenchMainWindowTest::FileWork::namingLayoutsAreMelodys() {
     };
     const auto id = core::StableId::random();
     bool saved = false;
-    window.buildOutputProfileStore().save_layout(
+    window.workspace_->buildOutputProfileStore().save_layout(
         persistence::SavedOutputLayoutProfile{
             .id = id,
             .profile = operations::OutputLayoutProfile{.schema_version = 1U,
@@ -1589,13 +1590,13 @@ void BenchMainWindowTest::FileWork::namingLayoutsAreMelodys() {
     QVERIFY(!(*client)->call("layouts.list").has_value());
     (*client)->close();
     bool removed = false;
-    window.buildOutputProfileStore().remove_layout(
+    window.workspace_->buildOutputProfileStore().remove_layout(
         id, [&removed](const QString& error) { removed = error.isEmpty(); });
     QTRY_VERIFY(removed);
     QTRY_VERIFY_WITH_TIMEOUT(!std::ranges::contains(kept(), std::string{"Mine"}), 5'000);
 }
 
-// ADR-0359: this computer's engine keeps its move destinations, as every
+// This computer's engine keeps its move destinations, as every
 // engine does. One kept in Melody's presets before is moved into it once,
 // without anyone doing anything; new ones are saved there.
 void BenchMainWindowTest::FileWork::thisComputersDestinationsAreItsEngines() {
@@ -1640,13 +1641,13 @@ void BenchMainWindowTest::FileWork::thisComputersDestinationsAreItsEngines() {
     };
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     QTRY_VERIFY_WITH_TIMEOUT(std::ranges::contains(in_engine(), std::string{"Archive"}), 5'000);
     QTRY_VERIFY_WITH_TIMEOUT(in_presets().empty(), 5'000);
 
     bool saved = false;
-    window.buildOutputProfileStore().save_destination(
+    window.workspace_->buildOutputProfileStore().save_destination(
         persistence::SavedDestinationProfile{
             .id = core::StableId::random(),
             .profile =
@@ -1662,7 +1663,7 @@ void BenchMainWindowTest::FileWork::thisComputersDestinationsAreItsEngines() {
 }
 
 void BenchMainWindowTest::FileWork::combinedTagAndRenameReviewReachesPreparationApply_data() {
-    // ADR-0237 stage 5: the rename checked and published by the engine holding
+    // The rename checked and published by the engine holding
     // the file, or reaching this process's applier -- the same window, the
     // same plan.
     QTest::addColumn<bool>("through_engine");
@@ -1847,7 +1848,7 @@ void BenchMainWindowTest::FileWork::combinedTagAndRenameReviewReachesPreparation
     }
 }
 
-// ADR-0262: Move into a folder that is no saved destination, the layout's
+// Move into a folder that is no saved destination, the layout's
 // folders made inside it; offered again after.
 void BenchMainWindowTest::FileWork::applyMovesIntoAChosenFolder() {
     QTemporaryDir media;
@@ -2214,21 +2215,21 @@ void BenchMainWindowTest::FileWork::combinedPublicationStartupRecoversMetadataAn
     {
         BenchMainWindow window;
         window.show();
-        QTRY_VERIFY(window.lists_restored_);
+        QTRY_VERIFY(window.workspace_->lists_restored_);
         persistence::ListItem item;
         item.source_reference = source_raw;
         item.source_revision = source_read->source_revision;
-        auto* tab =
-            window.addListTab(persistence::ListDocument{.id = tab_id,
-                                                        .kind = persistence::ListKind::scratch,
-                                                        .name = "Combined recovery",
-                                                        .pinned = false,
-                                                        .dirty = false,
-                                                        .items = {item},
-                                                        .engine = {}},
-                              true);
+        auto* tab = window.workspace_->addList(
+            persistence::ListDocument{.id = tab_id,
+                                      .kind = persistence::ListKind::scratch,
+                                      .name = "Combined recovery",
+                                      .pinned = false,
+                                      .dirty = false,
+                                      .items = {item},
+                                      .engine = {}},
+            true);
         QVERIFY(tab != nullptr);
-        window.persistNow(true);
+        window.workspace_->persistNow(true);
         QVERIFY(window.close());
     }
     {
@@ -2276,17 +2277,17 @@ void BenchMainWindowTest::FileWork::combinedPublicationStartupRecoversMetadataAn
                 .failure = std::nullopt,
             }));
     }
-    // ADR-0237: the engine recovers its journal when it starts, as after the
+    // The engine recovers its journal when it starts, as after the
     // crash this stands for.
     engine_.stop();
     QVERIFY2(engine_.start(), engine_.log().constData());
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(!window.property("trackknife-metadata-operation-running").toBool(),
                              5'000);
-    auto* tab = window.tabForDocument(QString::fromStdString(tab_id.to_string()));
+    auto* tab = window.workspace_->tabForDocument(QString::fromStdString(tab_id.to_string()));
     QVERIFY(tab != nullptr);
     auto* list_model = tab->model;
     QVERIFY(list_model != nullptr);

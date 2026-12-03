@@ -12,7 +12,7 @@
 
 namespace trackknife::musicbrainz {
 
-// ADR-0360: Discogs as Identify's second source. Its releases fill the same
+// Discogs as Identify's second source. Its releases fill the same
 // Release model as MusicBrainz's, marked ReleaseSource::discogs.
 
 // Discogs allows sixty requests a minute with a token; paced a little slower.
@@ -57,7 +57,7 @@ parse_discogs_master_versions(std::string_view body, const WebServiceLimits& lim
 [[nodiscard]] core::Result<CoverArtListing>
 parse_discogs_images(std::string_view body, const WebServiceLimits& limits = {});
 
-// ADR-0360: what Identify lists of Discogs' releases -- CDs and digital
+// What Identify lists of Discogs' releases -- CDs and digital
 // releases, whose files are tagged, not records or tapes. A release whose
 // format is not known is kept. keep_cd_and_digital keeps at most `at_most`
 // of them, in order.

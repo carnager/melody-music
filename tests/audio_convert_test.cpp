@@ -463,20 +463,20 @@ void carriesMetadataIntoEveryPreset() {
     // DESCRIPTION; the post-encode normalization must undo that so the
     // verification and every reader see COMMENT again.
     document.fields.push_back(field("comment", "COMMENT", {"Visit https://example.org"}));
-    // ADR-0155: the tag layer transfers everything — multi-values in
+    // The tag layer transfers everything — multi-values in
     // order, multiline lyrics, and arbitrary custom fields included.
     document.fields.push_back(field("genre", "GENRE", {"Rock", "Shoegaze"}));
     document.fields.push_back(
         field("unsyncedlyrics", "UNSYNCEDLYRICS", {"first line\nsecond line"}));
     document.fields.push_back(field("mycustomfield", "MYCUSTOMFIELD", {"custom value"}));
-    // ADR-0305: empty values, as a real MP4 file had its AcoustID tags, are
+    // Empty values, as a real MP4 file had its AcoustID tags, are
     // not carried -- no preset's file keeps them, and carrying them failed
     // every conversion -- and a tag of a real value and an empty one keeps
     // the real one.
     document.fields.push_back(field("acoustidfingerprint", "ACOUSTID_FINGERPRINT", {""}));
     document.fields.push_back(field("acoustidid", "ACOUSTID_ID", {""}));
     document.fields.push_back(field("mylistfield", "MYLISTFIELD", {"kept", ""}));
-    // ADR-0307, as Picard writes them: no "~" variable -- `~length`, written
+    // As Picard writes them: no "~" variable -- `~length`, written
     // into real M4A files by some tool -- and a performer of an instrument
     // as Vorbis comments can name it.
     document.fields.push_back(field("~length", "~LENGTH", {"4:52"}));
@@ -486,7 +486,7 @@ void carriesMetadataIntoEveryPreset() {
     document.fields.push_back(field("musicbrainzalbumid", "MUSICBRAINZ_ALBUMID",
                                     {"11111111-2222-3333-4444-555555555555"}));
     // Loudness claims measured against the source signal are stale after a
-    // re-encode and must be stripped, never transferred (ADR-0133).
+    // re-encode and must be stripped, never transferred.
     document.fields.push_back(field("replaygaintrackgain", "REPLAYGAIN_TRACK_GAIN", {"-6.50 dB"}));
     document.fields.push_back(field("replaygaintrackpeak", "REPLAYGAIN_TRACK_PEAK", {"0.988547"}));
     document.fields.push_back(field("replaygainalbumgain", "REPLAYGAIN_ALBUM_GAIN", {"-7.10 dB"}));
@@ -872,7 +872,7 @@ void scansItemsInParallelIsolatingFailures() {
           cancelled->items[0].state == trackknife::convert::ConversionScanState::cancelled);
 }
 
-// ADR-0131: the resolved cover must round-trip byte-exactly into every
+// The resolved cover must round-trip byte-exactly into every
 // qualified preset, with the FLAC source's role-level type preserved.
 void carriesArtworkIntoEveryPreset(const std::filesystem::path& fixture_directory) {
     TemporaryDirectory directory;
@@ -925,7 +925,7 @@ void carriesArtworkIntoEveryPreset(const std::filesystem::path& fixture_director
     }
 
     // A converted Opus is itself a valid source: its embedded cover is read
-    // as its pictures are (ADR-0337), its picture type carried on.
+    // as its pictures are, its picture type carried on.
     const auto opus_output = directory.path() / "covered-opus-192.opus";
     const auto from_opus = trackknife::convert::resolve_conversion_artwork(opus_output.native());
     CHECK(from_opus.has_value());
@@ -938,7 +938,7 @@ void carriesArtworkIntoEveryPreset(const std::filesystem::path& fixture_director
 // A source without embedded pictures falls back to the exact-basename
 // sibling cover, carried as a front cover; the parallel scan resolves it
 // through its carry_artwork option.
-// ADR-0335: lossy output carries its cover no larger than the limit -- a
+// Lossy output carries its cover no larger than the limit -- a
 // JPEG where it was made smaller; lossless output and no limit carry it as
 // it was.
 void fitsCoversIntoLossyOutput(const std::filesystem::path& fixture_directory) {
@@ -1051,7 +1051,7 @@ void carriesExternalCoverThroughTheScan(const std::filesystem::path& fixture_dir
 
 } // namespace
 
-// ADR-0134: the cap only lowers, keep-source depth follows the probed
+// The cap only lowers, keep-source depth follows the probed
 // stored format, and conflicting option pairs fail before any I/O.
 void capsRateDownOnlyAndKeepsSourceDepth() {
     TemporaryDirectory directory;

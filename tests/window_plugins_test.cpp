@@ -4,14 +4,24 @@
 
 #include "window_test.hpp"
 
+#include "bench/plugin_status_button.hpp"
+#include "bench/trackknife_style.hpp"
 #include "uicommon/library_tree_view.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
 
+#include <QApplication>
 #include <QGroupBox>
+#include <QMenu>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QStandardItemModel>
+#include <QTabBar>
+#include <QToolButton>
+#include <QUrlQuery>
 #include <sqlite3.h>
 
 namespace trackknife::bench {
@@ -32,9 +42,15 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void theListeningRoomPanelIsTheRoom();
     void lyricsProvidersAreAskedWhenTheFileHasNone();
     void aPluginPanelIsToldWhatAnotherClientStarted();
+    void aPanelIsToldTheAlbumsAProviderLists();
+    void aPanelCanBeAWindowOfItsOwn();
+    void aPluginStatusShowsItsPanel();
+    void aPanelsTabShowsItsIcon();
+    void aNarrowPanelKeepsEveryButtonInReach();
+    void aPanelsLinksAskAnotherPanelAndFillAList();
 };
 
-// ADR-0288: an enabled plugin's action in a tab's and in the library's
+// An enabled plugin's action in a tab's and in the library's
 // context menu, handed what is chosen; its answer notified and copied.
 void BenchMainWindowTest::Plugins::aPluginActionSharesWhatIsChosen() {
     QTemporaryDir media;
@@ -85,16 +101,17 @@ echo "shared:${relative:-$album}"
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
-    QVERIFY(window.notifier_ != nullptr);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QVERIFY(window.workspace_->notifier_ != nullptr);
     QStringList notified;
-    window.notifier_->setSendOverride([&notified](const QString& summary, const QString& body) {
-        notified << summary + ": " + body;
-    });
-    window.openLocalPaths({raw(file)});
-    Workspace::ListTab* tab = nullptr;
-    QTRY_VERIFY((tab = [&window]() -> Workspace::ListTab* {
-                    for (auto& candidate : window.list_tabs_) {
+    window.workspace_->notifier_->setSendOverride(
+        [&notified](const QString& summary, const QString& body) {
+            notified << summary + ": " + body;
+        });
+    window.workspace_->openLocalPaths({raw(file)});
+    ListTab* tab = nullptr;
+    QTRY_VERIFY((tab = [&window]() -> ListTab* {
+                    for (auto& candidate : window.workspace_->list_tabs_) {
                         if (candidate->model->rowCount() == 1) {
                             return candidate.get();
                         }
@@ -202,7 +219,7 @@ echo "shared:${relative:-$album}"
         auto* enabled = dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-plugin-echo"));
         QVERIFY(enabled != nullptr && enabled->isChecked());
         QCOMPARE(enabled->text(), QStringLiteral("Echo"));
-        // ADR-0300: what it asks to be set, behind its Settings button in a
+        // What it asks to be set, behind its Settings button in a
         // dialog of its own; a secret not shown.
         QVERIFY(dialog->findChild<QLineEdit*>(
                     QStringLiteral("bench-settings-plugin-echo-server")) == nullptr);
@@ -285,7 +302,7 @@ echo "shared:${relative:-$album}"
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0302, ADR-0303: the official Listen together panel, drawn -- out of
+// The official Listen together panel, drawn -- out of
 // a room, a room's name and password to start one; started, the room's
 // queue with its votes -- against a stand-in for melody-cli.
 void BenchMainWindowTest::Plugins::theListeningRoomPanelIsTheRoom() {
@@ -330,7 +347,7 @@ esac
     BenchMainWindow window;
     window.resize(1400, 900);
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-together-room"));
     QVERIFY(dock != nullptr);
     if (dock->isHidden()) {
@@ -367,7 +384,7 @@ esac
     QCOMPARE(
         dock->findChildren<QToolButton*>(QStringLiteral("bench-plugin-panel-item-button")).size(),
         6);
-    // ADR-0304: drawn as Melody's -- what plays, the next, two suggestions,
+    // Drawn as Melody's -- what plays, the next, two suggestions,
     // two played; the status; the people.
     const auto tracks = dock->findChildren<QWidget*>(QStringLiteral("bench-plugin-panel-track"));
     QCOMPARE(tracks.size(), 6);
@@ -383,7 +400,9 @@ esac
     for (auto* track : tracks) {
         for (auto* button :
              track->findChildren<QToolButton*>(QStringLiteral("bench-plugin-panel-item-button"))) {
-            QCOMPARE(button->isVisibleTo(dock), button->property("role").toString().isEmpty());
+            // Beneath the words -- no room beside them -- always.
+            QTRY_COMPARE(button->isVisibleTo(dock), button->property("role").toString().isEmpty() ||
+                                                        track->property("beneath").toBool());
         }
     }
     auto* status = dock->findChild<QWidget*>(QStringLiteral("bench-plugin-panel-status"));
@@ -401,7 +420,7 @@ esac
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0303: a panel of controls, asked with nothing playing; a button
+// A panel of controls, asked with nothing playing; a button
 // pressed runs it again, told what was pressed and what was typed -- which
 // stays typed when it answers.
 void BenchMainWindowTest::Plugins::aPanelsControlsAskItAgain() {
@@ -433,7 +452,7 @@ printf '{"title": "did %s", "parts": [{"input": "room", "label": "Room"},
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-controls-p"));
     QVERIFY(dock != nullptr);
     if (dock->isHidden()) {
@@ -491,7 +510,7 @@ printf '{"title": "did %s", "parts": [{"input": "room", "label": "Room"},
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0312: a panel whose answer says so is asked again about the same,
+// A panel whose answer says so is asked again about the same,
 // after the seconds it names -- and no more once it stops saying so.
 void BenchMainWindowTest::Plugins::aPanelIsAskedAgainWhenItSays() {
     QTemporaryDir out;
@@ -526,7 +545,7 @@ fi
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-coming-p"));
     QVERIFY(dock != nullptr);
     if (dock->isHidden()) {
@@ -551,7 +570,7 @@ fi
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0302: a panel showing the listening room is asked again as the room
+// A panel showing the listening room is asked again as the room
 // changes -- a vote, a friend arriving -- coalesced; one that did not ask
 // for it is not.
 void BenchMainWindowTest::Plugins::aRoomPanelIsAskedAgainAsTheRoomChanges() {
@@ -585,7 +604,7 @@ void BenchMainWindowTest::Plugins::aRoomPanelIsAskedAgainAsTheRoomChanges() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     for (const auto* name : {"room", "plain"}) {
         auto* dock = window.findChild<QDockWidget*>(
             QStringLiteral("bench-plugin-panel-%1-p").arg(QLatin1String(name)));
@@ -618,12 +637,12 @@ void BenchMainWindowTest::Plugins::aRoomPanelIsAskedAgainAsTheRoomChanges() {
     QDir{pluginFolders().value(0) + QStringLiteral("/plain")}.removeRecursively();
 }
 
-// ADR-0302: an invite opened in a browser hands Melody a melody:// link, and
+// An invite opened in a browser hands Melody a melody:// link, and
 // Melody asks its engine to join -- told here of a server not there.
 void BenchMainWindowTest::Plugins::aTogetherLinkAsksTheEngineToJoin() {
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().playback != nullptr &&
                                  window.localEngine().playback->active(),
                              10'000);
@@ -651,7 +670,7 @@ void BenchMainWindowTest::Plugins::aTogetherLinkAsksTheEngineToJoin() {
                               qPrintable(said.join(QStringLiteral(" | "))), 15'000);
 }
 
-// ADR-0301: a panel is told every tag the library has of what plays, and,
+// A panel is told every tag the library has of what plays, and,
 // asking for them, the artist's albums there -- by the album artist's
 // MusicBrainz id and name, one for each release group.
 void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
@@ -689,7 +708,7 @@ void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     auto* panel = window.localLibrary();
     QVERIFY(panel != nullptr);
@@ -748,7 +767,7 @@ void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0291: a plugin's panel, toggled in the Playback menu beside Lyrics,
+// A plugin's panel, toggled in the Playback menu beside Lyrics,
 // asked about what plays while open and drawn as the parts it answers.
 void BenchMainWindowTest::Plugins::aPluginPanelShowsWhatItSaysAboutThePlayingTrack() {
     const auto folder = pluginFolders().value(0) + QStringLiteral("/about");
@@ -780,7 +799,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
         window.findChild<QAction*>(QStringLiteral("action-show-plugin-panel-about-artist"));
     QVERIFY(toggle != nullptr);
     QCOMPARE(toggle->text(), QStringLiteral("About the artist"));
-    // ADR-0299: no switch of its own in a menu -- enabled, it is there,
+    // No switch of its own in a menu -- enabled, it is there,
     // shown with the side panels by Panels.
     auto* lyrics = window.findChild<QAction*>(QStringLiteral("action-show-lyrics"));
     for (auto* menu : window.menuBar()->findChildren<QMenu*>()) {
@@ -854,6 +873,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::item,
@@ -870,6 +890,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::paragraph,
@@ -892,6 +913,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -908,6 +930,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -924,6 +947,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -940,6 +964,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::heading,
@@ -956,6 +981,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::item,
@@ -972,6 +998,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::paragraph,
@@ -988,6 +1015,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1004,6 +1032,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1020,6 +1049,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1036,6 +1066,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1052,6 +1083,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1068,6 +1100,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
             Part{.kind = Part::Kind::link,
@@ -1084,6 +1117,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
                  .buttons = {},
                  .artist = {},
                  .cover = {},
+                 .progress = {},
                  .people = {},
                  .role = {}},
         };
@@ -1117,7 +1151,7 @@ printf '{"title": "About %s", "parts": [{"heading": "About"}, {"paragraph": "%s 
     QDir{folder}.removeRecursively();
 }
 
-// ADR-0293: no lyrics in the file -- the lyrics providers asked in turn,
+// No lyrics in the file -- the lyrics providers asked in turn,
 // the first to find them shown in the Lyrics panel, saying where from.
 void BenchMainWindowTest::Plugins::lyricsProvidersAreAskedWhenTheFileHasNone() {
     const auto provider = [](const QString& name, const QByteArray& answer) {
@@ -1176,7 +1210,7 @@ void BenchMainWindowTest::Plugins::lyricsProvidersAreAskedWhenTheFileHasNone() {
     }
 }
 
-// ADR-0288: more than a few plugin entries go in a submenu for each plugin,
+// More than a few plugin entries go in a submenu for each plugin,
 // under its name; a few stand in the menu itself (above).
 void BenchMainWindowTest::Plugins::manyPluginActionsGoInASubmenu() {
     QTemporaryDir media;
@@ -1214,13 +1248,13 @@ void BenchMainWindowTest::Plugins::manyPluginActionsGoInASubmenu() {
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     const auto encoded = QFile::encodeName(file);
-    window.openLocalPaths(
+    window.workspace_->openLocalPaths(
         {std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())}});
-    Workspace::ListTab* tab = nullptr;
-    QTRY_VERIFY((tab = [&window]() -> Workspace::ListTab* {
-                    for (auto& candidate : window.list_tabs_) {
+    ListTab* tab = nullptr;
+    QTRY_VERIFY((tab = [&window]() -> ListTab* {
+                    for (auto& candidate : window.workspace_->list_tabs_) {
                         if (candidate->model->rowCount() == 1) {
                             return candidate.get();
                         }
@@ -1253,7 +1287,7 @@ void BenchMainWindowTest::Plugins::manyPluginActionsGoInASubmenu() {
     QDir{provider_only}.removeRecursively();
 }
 
-// ADR-0295: a plugin's triggers -- at start, by hand from Workspace › Run,
+// A plugin's triggers -- at start, by hand from Workspace › Run,
 // when the library has changed and been still, for new albums -- one run of
 // each at a time, asked again while it runs, once more after.
 void BenchMainWindowTest::Plugins::pluginTriggersRunOnTheLibrarysNews() {
@@ -1381,7 +1415,7 @@ printf '{"title": "About %s", "parts": []}' "$artist"
 
     BenchMainWindow window;
     window.show();
-    QTRY_VERIFY(window.lists_restored_);
+    QTRY_VERIFY(window.workspace_->lists_restored_);
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
     auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-about-artist"));
     QVERIFY(dock != nullptr);
@@ -1412,6 +1446,549 @@ printf '{"title": "About %s", "parts": []}' "$artist"
         10'000);
     // Its first answer, not one asked again once the queue had come.
     QCOMPARE(title->text(), QStringLiteral("About Testament"));
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QDir{folder}.removeRecursively();
+}
+
+// A panel asking for the artist's albums is told those another
+// plugin's provider lists -- asked once for what plays, not with every ask.
+void BenchMainWindowTest::Plugins::aPanelIsToldTheAlbumsAProviderLists() {
+    QTemporaryDir out;
+    QVERIFY(out.isValid());
+    const auto asked = out.filePath(QStringLiteral("asked"));
+    const auto provider = pluginFolders().value(0) + QStringLiteral("/albums");
+    const auto panel = pluginFolders().value(0) + QStringLiteral("/about");
+    QVERIFY(QDir{}.mkpath(provider) && QDir{}.mkpath(panel));
+    const auto write = [](const QString& path, const QByteArray& text, const bool program) {
+        QFile file{path};
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(text);
+        file.close();
+        if (program) {
+            file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        }
+    };
+    write(provider + QStringLiteral("/plugin.json"),
+          R"({"schema": 1, "name": "Albums", "providers": [{"id": "albums",
+              "provides": "discography", "run": ["./albums"]}]})",
+          false);
+    write(provider + QStringLiteral("/albums"),
+          QStringLiteral(R"sh(#!/bin/sh
+cat | grep -o '"artist":"[^"]*"' | head -n 1 >> '%1'
+echo '{"source": "the shelf", "albums": [{"title": "Practice What You Preach"}]}'
+)sh")
+              .arg(asked)
+              .toUtf8(),
+          true);
+    write(panel + QStringLiteral("/plugin.json"),
+          R"({"schema": 1, "name": "About", "panels": [{"id": "artist",
+              "label": "About the artist", "run": ["./about"],
+              "provided": ["discography"]}]})",
+          false);
+    write(panel + QStringLiteral("/about"),
+          R"sh(#!/bin/sh
+input=$(cat)
+source=$(printf '%s' "$input" | grep -o '"source":"[^"]*"' | cut -d '"' -f 4)
+title=$(printf '%s' "$input" | grep -o '"albums":\[{"title":"[^"]*"' | cut -d '"' -f 6)
+printf '{"title": "%s: %s", "parts": []}' "${source:-none}" "$title"
+)sh",
+          true);
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("albums")), true);
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("about")), true);
+
+    QTemporaryDir remote_state;
+    QTemporaryDir media;
+    QVERIFY(remote_state.isValid() && media.isValid());
+    testing::TestEngine remote;
+    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
+    const auto path = media.filePath(QStringLiteral("track.wav"));
+    write_wave(path, wave_sample_rate * 60U);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-about-artist"));
+    QVERIFY(dock != nullptr);
+    if (dock->isHidden()) {
+        window.findChild<QAction*>(QStringLiteral("action-toggle-panels"))->trigger();
+    }
+    QTRY_VERIFY(dock->isVisible());
+
+    auto other = protocol::Client::connect(protocol::Endpoint{
+        .socket = remote.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(other.has_value());
+    const auto entry = core::StableId::random().to_string();
+    auto entries = protocol::Json::array();
+    entries.push_back(protocol::Json{
+        {"entry", entry},
+        {"path", protocol::encode_raw_path(QFile::encodeName(path).toStdString())},
+        {"title", "Over the Wall"},
+        {"group",
+         protocol::Json{{"artist", "Testament"}, {"album", "The Legacy"}, {"date", "1987"}}}});
+    QVERIFY((*other)
+                ->call("playback.replace_queue", protocol::Json{{"entries", std::move(entries)}})
+                .has_value());
+    QVERIFY((*other)->call("playback.play", protocol::Json{{"entry", entry}}).has_value());
+
+    QLabel* title = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT(
+        (title = dock->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))) != nullptr &&
+            title->text() == QStringLiteral("the shelf: Practice What You Preach"),
+        10'000);
+    // Asked again about the same -- refreshed -- the provider is not.
+    dock->findChild<QToolButton*>(QStringLiteral("bench-plugin-panel-refresh"))->click();
+    QTest::qWait(500);
+    QTRY_COMPARE(dock->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))->text(),
+                 QStringLiteral("the shelf: Practice What You Preach"));
+    QFile told{asked};
+    QVERIFY(told.open(QIODevice::ReadOnly));
+    const auto lines = told.readAll().trimmed().split('\n');
+    QCOMPARE(lines.size(), 1);
+    QVERIFY2(lines.front().contains("Testament"), lines.front().constData());
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QDir{provider}.removeRecursively();
+    QDir{panel}.removeRecursively();
+}
+
+// A panel in a window of its own -- not with the side panels,
+// opened from Workspace, its status or a link, asked while it is open.
+void BenchMainWindowTest::Plugins::aPanelCanBeAWindowOfItsOwn() {
+    QTemporaryDir out;
+    QVERIFY(out.isValid());
+    const auto told = out.filePath(QStringLiteral("told"));
+    const auto folder = pluginFolders().value(0) + QStringLiteral("/seek");
+    QVERIFY(QDir{}.mkpath(folder));
+    {
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(R"({"schema": 1, "name": "Seek",
+                          "panels": [{"id": "search", "label": "Soulseek",
+                                      "run": ["./seek", "panel"], "always": true,
+                                      "window": true}],
+                          "status": [{"id": "coming", "run": ["./seek", "status"],
+                                      "panel": "search"}]})");
+        QFile script{folder + QStringLiteral("/seek")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(QStringLiteral(R"sh(#!/bin/sh
+input=$(cat)
+if [ "$1" = status ]; then
+    echo '{"text": "Downloading", "count": 1}'
+    exit 0
+fi
+printf '%s\n' "$input" >> '%1'
+value=$(printf '%s' "$input" | grep -o '"value":"[^"]*"' | head -n 1 | cut -d '"' -f 4)
+printf '{"title": "Searched %s", "parts": []}' "$value"
+)sh")
+                         .arg(told)
+                         .toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("seek")), true);
+    QSettings{}.setValue(QStringLiteral("panels/shown"), true);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.transport_timer_->stop();
+    // No side panel, and nothing asked while it is closed.
+    QVERIFY(window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-seek-search")) ==
+            nullptr);
+    auto* own = window.findChild<QWidget*>(QStringLiteral("bench-plugin-panel-seek-search"));
+    QVERIFY(own != nullptr && own->isWindow());
+    QVERIFY(!own->isVisible());
+    QTest::qWait(300);
+    QVERIFY(!QFile::exists(told));
+
+    // Workspace's entry opens it, asked.
+    auto* entry =
+        window.findChild<QAction*>(QStringLiteral("action-show-plugin-panel-seek-search"));
+    QVERIFY(entry != nullptr);
+    QCOMPARE(entry->text(), QStringLiteral("Soulseek…"));
+    QVERIFY(
+        std::ranges::any_of(window.menuBar()->findChildren<QMenu*>(), [entry](const QMenu* menu) {
+            return menu->actions().contains(entry);
+        }));
+    entry->trigger();
+    QTRY_VERIFY(own->isVisible());
+    QLabel* title = nullptr;
+    QTRY_VERIFY((title = own->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))) !=
+                nullptr);
+    QCOMPARE(title->text(), QStringLiteral("Searched"));
+    own->close();
+    QTRY_VERIFY(!own->isVisible());
+
+    // Another panel's link opens it, told what to do.
+    window.openLinkUrl(QUrl{QStringLiteral("melody://panel/seek/search?action=search&value=Band")});
+    QTRY_VERIFY(own->isVisible());
+    QTRY_COMPARE(own->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))->text(),
+                 QStringLiteral("Searched Band"));
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        QVERIFY(own->grab().save(directory + QStringLiteral("/panel-window.png")));
+    }
+    own->close();
+
+    // Its status, pressed, too.
+    auto* status =
+        window.findChild<PluginStatusButton*>(QStringLiteral("bench-plugin-status-seek-coming"));
+    QVERIFY(status != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(status->isVisible(), 10'000);
+    status->click();
+    QTRY_VERIFY(own->isVisible());
+    own->close();
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QSettings{}.remove(QStringLiteral("panels/shown"));
+    QDir{folder}.removeRecursively();
+}
+
+// A panel's tab shows its icon, not its label -- Lyrics' too --
+// its name under the pointer; one naming none keeps its label.
+void BenchMainWindowTest::Plugins::aPanelsTabShowsItsIcon() {
+    for (const auto& [name, icon] :
+         {std::pair{QStringLiteral("drawn"), true}, std::pair{QStringLiteral("plain"), false}}) {
+        const auto folder = pluginFolders().value(0) + QLatin1Char('/') + name;
+        QVERIFY(QDir{}.mkpath(folder));
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(QStringLiteral(R"({"schema": 1, "name": "%1"%2,
+                                         "panels": [{"id": "p", "label": "A long label %1",
+                                                     "run": ["./p"], "always": true}]})")
+                           .arg(name, icon ? QStringLiteral(R"(, "icon": "icon.svg")") : QString{})
+                           .toUtf8());
+        manifest.close();
+        QFile svg{folder + QStringLiteral("/icon.svg")};
+        QVERIFY(svg.open(QIODevice::WriteOnly));
+        svg.write(R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor"><circle cx="12" cy="12" r="9"/></svg>)");
+        QFile script{folder + QStringLiteral("/p")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\ncat >/dev/null\necho '{\"title\": \"\", \"parts\": []}'\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QSettings{}.setValue(pluginEnabledKey(name), true);
+    }
+    // The side panels shown, as Panels leaves them; in Melody's own style,
+    // which draws the tabs.
+    QSettings{}.setValue(QStringLiteral("panels/shown"), true);
+    const auto style_before = QApplication::style()->name();
+    QApplication::setStyle(new TrackknifeStyle);
+    // Melody's own icon, as main sets it: no panel's.
+    const auto icon_before = QApplication::windowIcon();
+    QPixmap bird{16, 16};
+    bird.fill(Qt::red);
+    QApplication::setWindowIcon(bird);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.transport_timer_->stop();
+    auto* drawn = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-drawn-p"));
+    auto* plain = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-plain-p"));
+    QVERIFY(drawn != nullptr && plain != nullptr);
+    QVERIFY(drawn->testAttribute(Qt::WA_SetWindowIcon));
+    QVERIFY(!plain->testAttribute(Qt::WA_SetWindowIcon));
+    QVERIFY(window.lyrics_dock_->testAttribute(Qt::WA_SetWindowIcon));
+    // Side by side as tabs: the icon's narrow, the label's as wide as it.
+    QTabBar* tabs = nullptr;
+    int drawn_tab = -1;
+    int plain_tab = -1;
+    QTRY_VERIFY([&] {
+        for (auto* bar : window.findChildren<QTabBar*>()) {
+            if (bar->parentWidget() != &window) {
+                continue;
+            }
+            for (int index = 0; index < bar->count(); ++index) {
+                if (bar->tabToolTip(index) == drawn->windowTitle()) {
+                    tabs = bar;
+                    drawn_tab = index;
+                } else if (bar->tabToolTip(index) == plain->windowTitle()) {
+                    plain_tab = index;
+                }
+            }
+        }
+        return tabs != nullptr && drawn_tab >= 0 && plain_tab >= 0;
+    }());
+    const auto label_width = tabs->fontMetrics().horizontalAdvance(plain->windowTitle());
+    QVERIFY2(tabs->tabRect(drawn_tab).width() < label_width / 2,
+             qPrintable(QString::number(tabs->tabRect(drawn_tab).width())));
+    QVERIFY(tabs->tabRect(plain_tab).width() >= label_width);
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        window.grab().save(directory + QStringLiteral("/panel-icons.png"));
+    }
+    QSettings{}.remove(QStringLiteral("panels/shown"));
+    QApplication::setStyle(style_before);
+    QApplication::setWindowIcon(icon_before);
+    for (const auto& name : {QStringLiteral("drawn"), QStringLiteral("plain")}) {
+        QSettings{}.remove(pluginEnabledKey(name));
+        QDir{pluginFolders().value(0) + QLatin1Char('/') + name}.removeRecursively();
+    }
+}
+
+// A panel as narrow as a side panel goes: every part fits its width, the
+// words wrapping, and every button is where it can be pressed.
+void BenchMainWindowTest::Plugins::aNarrowPanelKeepsEveryButtonInReach() {
+    const QByteArray answer = R"json({"title": "", "parts": [
+        {"status": "34 unread", "detail": "27 albums, 7 EPs, 3 singles from dropwatch",
+         "live": true, "buttons": [{"text": "Mark all read", "action": "all", "role": "quiet"}]},
+        {"filters": [{"text": "Albums", "action": "t", "value": "a", "on": true},
+                     {"text": "EPs", "action": "t", "value": "e", "on": true},
+                     {"text": "Singles", "action": "t", "value": "s", "on": false}]},
+        {"input": "query", "placeholder": "Artist and album", "action": "search"},
+        {"button": "Search", "action": "search", "primary": true},
+        {"track": "The Shadow Sessions: Songs From Loose", "artist": "Nelly Furtado",
+         "detail": "Album · 27 Nov", "cover": "/nonexistent/cover.jpg",
+         "buttons": [{"text": "Find", "url": "melody://panel/karma/search", "role": "quiet"},
+                     {"text": "Read", "action": "read", "value": "1", "role": "quiet"}]},
+        {"track": "Band - Record (2026)", "artist": "fast",
+         "detail": "12 tracks · FLAC 24/96 · 1.1 GB · free slot",
+         "buttons": [{"text": "Download", "action": "download", "value": "x"}]},
+        {"track": "Band - Earlier", "artist": "fast", "detail": "12 files", "progress": 40,
+         "buttons": [{"text": "Add to a list whose name is long indeed, longer than the panel",
+                     "url": "melody://list/add?name=D&path=/x"}]},
+        {"text": "An item with a vote", "detail": "and a long detail beneath it all",
+         "buttons": [{"text": "Vote", "action": "vote", "value": "1"}]}]})json";
+    const auto content = parsePluginPanel(answer, nullptr);
+    QVERIFY(content.has_value());
+    PluginPanelView shown{QStringLiteral("New releases"), nullptr};
+    shown.setSubject(QStringLiteral("Nelly Furtado — The Shadow Sessions: Songs From Loose"));
+    shown.showContent(*content);
+    shown.resize(220, 900);
+    shown.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&shown));
+    QCoreApplication::processEvents();
+    auto* scroll = shown.findChild<QScrollArea*>();
+    QVERIFY(scroll != nullptr);
+    const auto* viewport = scroll->viewport();
+    // As wide as the panel, no wider: nothing to scroll to sideways.
+    QTRY_VERIFY2(
+        scroll->widget()->width() <= viewport->width(),
+        qPrintable(
+            QStringLiteral("%1 > %2").arg(scroll->widget()->width()).arg(viewport->width())));
+    QVERIFY(!scroll->horizontalScrollBar()->isVisible());
+    // Every button within it -- quiet ones, shown under the pointer, too.
+    const auto buttons = scroll->widget()->findChildren<QAbstractButton*>();
+    QVERIFY(buttons.size() >= 10);
+    for (const auto* button : buttons) {
+        const QRect area{button->mapTo(viewport, QPoint{}), button->size()};
+        QVERIFY2(area.left() >= 0 && area.right() < viewport->width(),
+                 qPrintable(QStringLiteral("%1 at %2..%3 of %4")
+                                .arg(button->text())
+                                .arg(area.left())
+                                .arg(area.right())
+                                .arg(viewport->width())));
+    }
+    // Beneath the words there, the quiet ones shown: there is no room to
+    // keep for them beside.
+    const auto find = std::ranges::find_if(
+        buttons, [](const auto* button) { return button->text() == QStringLiteral("Find"); });
+    QVERIFY(find != buttons.end());
+    QVERIFY((*find)->isVisible());
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        QVERIFY(shown.grab().save(directory + QStringLiteral("/narrow-panel.png")));
+    }
+    // Wide, beside the words again, the quiet ones under the pointer only.
+    shown.resize(600, 900);
+    QTRY_VERIFY(!(*find)->isVisible());
+    const auto* title = (*find)->parentWidget()->parentWidget()->findChild<QLabel*>(
+        QStringLiteral("bench-plugin-panel-track-title"));
+    QVERIFY(title != nullptr);
+    QTRY_VERIFY((*find)->mapTo(&shown, QPoint{}).x() >=
+                title->mapTo(&shown, QPoint{}).x() + title->width());
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        QVERIFY(shown.grab().save(directory + QStringLiteral("/wide-panel.png")));
+    }
+}
+
+// A plugin's status in the status bar -- shown while it has
+// something to say, its count beside its words; pressed, its panel shows,
+// and a press answered there asks the status again.
+void BenchMainWindowTest::Plugins::aPluginStatusShowsItsPanel() {
+    QTemporaryDir out;
+    QVERIFY(out.isValid());
+    const auto folder = pluginFolders().value(0) + QStringLiteral("/news");
+    QVERIFY(QDir{}.mkpath(folder));
+    const auto unread = out.filePath(QStringLiteral("unread"));
+    const auto told = out.filePath(QStringLiteral("told"));
+    {
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(R"({"schema": 1, "name": "News",
+                          "panels": [{"id": "releases", "label": "New releases",
+                                      "run": ["./news", "panel"], "always": true}],
+                          "status": [{"id": "new", "run": ["./news", "status"],
+                                      "every": 30, "panel": "releases"}]})");
+        QFile script{folder + QStringLiteral("/news")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(QStringLiteral(R"sh(#!/bin/sh
+input=$(cat)
+printf '%s\n' "$input" >> '%2'
+if [ "$1" = status ]; then
+    n=$(cat '%1')
+    [ "$n" = 0 ] && { echo '{}'; exit 0; }
+    printf '{"text": "New releases", "count": %s, "detail": "%s new"}' "$n" "$n"
+    exit 0
+fi
+case "$input" in *'"id":"read"'*) echo 0 > '%1' ;; esac
+printf '{"title": "Releases", "parts": [{"button": "Mark read", "action": "read"}]}'
+)sh")
+                         .arg(unread, told)
+                         .toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QFile count{unread};
+        QVERIFY(count.open(QIODevice::WriteOnly));
+        count.write("3\n");
+    }
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("news")), true);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.transport_timer_->stop();
+    auto* status =
+        window.findChild<PluginStatusButton*>(QStringLiteral("bench-plugin-status-news-new"));
+    QVERIFY(status != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(status->isVisible(), 10'000);
+    QCOMPARE(status->text(), QStringLiteral("New releases"));
+    QCOMPARE(status->count(), 3);
+    QCOMPARE(status->toolTip(), QStringLiteral("3 new"));
+    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
+        !directory.isEmpty()) {
+        QVERIFY(window.statusBar()->grab().save(directory + QStringLiteral("/plugin-status.png")));
+    }
+    {
+        QFile asked{told};
+        QVERIFY(asked.open(QIODevice::ReadOnly));
+        const auto first = QJsonDocument::fromJson(asked.readAll().trimmed().split('\n').first());
+        QCOMPARE(first.object().value(QStringLiteral("status")).toString(), QStringLiteral("new"));
+        QVERIFY(first.object().value(QStringLiteral("settings")).isObject());
+    }
+    // Pressed, its panel shows, asked.
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-news-releases"));
+    QVERIFY(dock != nullptr);
+    dock->hide();
+    QTRY_VERIFY(dock->isHidden());
+    status->click();
+    QTRY_VERIFY(dock->isVisible());
+    QPushButton* read = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((read = [dock]() -> QPushButton* {
+                                 for (auto* button : dock->findChildren<QPushButton*>(
+                                          QStringLiteral("bench-plugin-panel-button"))) {
+                                     if (button->text() == QStringLiteral("Mark read")) {
+                                         return button;
+                                     }
+                                 }
+                                 return nullptr;
+                             }()) != nullptr,
+                             10'000);
+    // A press answered: the status asked again, and with nothing to say
+    // it goes.
+    read->click();
+    QTRY_VERIFY_WITH_TIMEOUT(status->isHidden(), 10'000);
+    // Turned off, it is gone from the status bar.
+    QSettings{}.remove(QStringLiteral("plugins"));
+    window.buildPluginStatuses();
+    QVERIFY(window.findChild<PluginStatusButton*>(QStringLiteral("bench-plugin-status-news-new")) ==
+            nullptr);
+    QDir{folder}.removeRecursively();
+}
+
+// A panel's link asks another plugin's panel, told what to do,
+// and puts files on this computer into a list of the name it gives -- but
+// not when the link comes from outside Melody.
+void BenchMainWindowTest::Plugins::aPanelsLinksAskAnotherPanelAndFillAList() {
+    QTemporaryDir out;
+    QVERIFY(out.isValid());
+    const auto folder = pluginFolders().value(0) + QStringLiteral("/fetch");
+    QVERIFY(QDir{}.mkpath(folder));
+    const auto told = out.filePath(QStringLiteral("told"));
+    {
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(R"({"schema": 1, "name": "Fetch",
+                          "panels": [{"id": "find", "label": "Find", "run": ["./find"],
+                                      "always": true}]})");
+        QFile script{folder + QStringLiteral("/find")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(QStringLiteral(R"sh(#!/bin/sh
+input=$(cat)
+printf '%s\n' "$input" >> '%1'
+printf '{"title": "Find", "parts": [{"text": "asked"}]}'
+)sh")
+                         .arg(told)
+                         .toUtf8());
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("fetch")), true);
+    const auto album = out.filePath(QStringLiteral("Downloads/Band - Record"));
+    QVERIFY(QDir{}.mkpath(album));
+    QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"),
+                                      album + QStringLiteral("/01.flac")));
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.transport_timer_->stop();
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-fetch-find"));
+    QVERIFY(dock != nullptr);
+    dock->hide();
+    QTRY_VERIFY(dock->isHidden());
+    const auto lastTold = [&told] {
+        QFile file{told};
+        if (!file.open(QIODevice::ReadOnly)) {
+            return QJsonObject{};
+        }
+        return QJsonDocument::fromJson(file.readAll().trimmed().split('\n').last()).object();
+    };
+    // From a browser: neither followed.
+    QVERIFY(window.openLink(
+        QStringLiteral("melody://panel/fetch/find?action=search&value=Band%20Record")));
+    QTest::qWait(300);
+    QVERIFY(dock->isHidden());
+    // From a panel: shown, and asked what the link says.
+    window.openLinkUrl(
+        QUrl{QStringLiteral("melody://panel/fetch/find?action=search&value=Band%20Record")});
+    QTRY_VERIFY(dock->isVisible());
+    QTRY_COMPARE_WITH_TIMEOUT(lastTold()
+                                  .value(QStringLiteral("action"))
+                                  .toObject()
+                                  .value(QStringLiteral("value"))
+                                  .toString(),
+                              QStringLiteral("Band Record"), 10'000);
+    QCOMPARE(lastTold()
+                 .value(QStringLiteral("action"))
+                 .toObject()
+                 .value(QStringLiteral("id"))
+                 .toString(),
+             QStringLiteral("search"));
+    // A folder into the list of that name, made for it.
+    const auto link = QUrl{QStringLiteral("melody://list/add")};
+    QUrl add{link};
+    QUrlQuery query;
+    query.addQueryItem(QStringLiteral("name"), QStringLiteral("Downloads"));
+    query.addQueryItem(QStringLiteral("path"), album);
+    add.setQuery(query);
+    QVERIFY(window.openLink(add.toString(QUrl::FullyEncoded)));
+    QTest::qWait(300);
+    const auto downloads = [&window]() -> ListTab* {
+        for (auto& tab : window.workspace_->list_tabs_) {
+            if (tab->document.name == "Downloads") {
+                return tab.get();
+            }
+        }
+        return nullptr;
+    };
+    QVERIFY(downloads() == nullptr);
+    window.openLinkUrl(add);
+    QTRY_VERIFY(downloads() != nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(downloads()->model->rowCount(), 1, 10'000);
+    QCOMPARE(window.tabs_->currentWidget(), downloads()->view);
     QSettings{}.remove(QStringLiteral("plugins"));
     QDir{folder}.removeRecursively();
 }

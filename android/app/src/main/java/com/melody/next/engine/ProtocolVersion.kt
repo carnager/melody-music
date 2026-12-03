@@ -4,7 +4,7 @@ package com.melody.next.engine
 import org.json.JSONObject
 
 /**
- * ADR-0260: what this app speaks, and what an engine's version means for
+ * What this app speaks, and what an engine's version means for
  * working with it -- the same rule as the desktop's protocol/version.hpp.
  */
 object ProtocolVersion {

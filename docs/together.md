@@ -1,7 +1,7 @@
 # Listening together
 
 Friends hear the same album at the same moment, each at home on their own
-speakers ([ADR-0302](adr/0302-listening-together.md)). One of them hosts a
+speakers. One of them hosts a
 room; the others join it with an invite. The host's engine says what it
 plays -- each track, seek and pause -- and every listener's engine plays the
 same track from its own library, where the host is.

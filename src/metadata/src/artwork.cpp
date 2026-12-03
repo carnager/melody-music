@@ -92,7 +92,7 @@ struct InspectedImage {
     return first == 0xFFU && (second & 0xE0U) == 0xE0U;
 }
 
-// ADR-0337: an Opus or Vorbis file -- told by its first packet, so Ogg FLAC
+// An Opus or Vorbis file -- told by its first packet, so Ogg FLAC
 // and other Ogg streams stay out.
 [[nodiscard]] std::optional<ogg_stream_detail::OggCodec> native_ogg(const std::string& raw_path) {
     auto first = ogg_stream_detail::read_leading_packets(raw_path, 1U);
@@ -110,7 +110,7 @@ struct OggComment {
                                           const ogg_stream_detail::OggCodec codec) {
     OggComment opened;
     // Read-only: opened for writing, closing it reads as a change to
-    // anything watching the folder (ADR-0232).
+    // anything watching the folder.
     opened.stream = std::make_unique<TagLib::FileStream>(raw_path.c_str(), true);
     if (codec == ogg_stream_detail::OggCodec::opus) {
         auto file = std::make_unique<TagLib::Ogg::Opus::File>(opened.stream.get(), false);
@@ -124,7 +124,7 @@ struct OggComment {
     return opened;
 }
 
-// ADR-0337: whether every cover the comment stores is a picture TagLib
+// Whether every cover the comment stores is a picture TagLib
 // reads -- no older COVERART, no block it cannot parse -- so a write through
 // it keeps the others as they are. Where not, the covers are read and left
 // alone.
@@ -466,16 +466,6 @@ std::string_view artwork_role_name(const ArtworkRole role) {
     return "other";
 }
 
-std::string_view artwork_provenance_name(const ArtworkProvenance provenance) {
-    switch (provenance) {
-    case ArtworkProvenance::embedded:
-        return "embedded";
-    case ArtworkProvenance::external:
-        return "external";
-    }
-    return "embedded";
-}
-
 ArtworkInventoryPolicy default_artwork_inventory_policy() {
     return ArtworkInventoryPolicy{
         .external_patterns =
@@ -627,7 +617,7 @@ read_artwork_image_bytes(const ArtworkImageFile& image, const std::uint64_t maxi
         // inventory used, so the equality contract below stays exact.
         if (is_native_flac(image.raw_path)) {
             // Read-only: opened for writing, closing it reads as a change to
-            // anything watching the folder (ADR-0232).
+            // anything watching the folder.
             TagLib::FileStream stream{image.raw_path.c_str(), true};
             TagLib::FLAC::File file{&stream, false};
             if (!file.isValid()) {
@@ -830,7 +820,7 @@ read_local_artwork_inventory(const std::string& raw_media_path,
         const auto pictures = opened.comment->pictureList();
         result.capabilities.embedded_readable = true;
         // Covers TagLib cannot all read are shown, not written: a write
-        // through it would lose them (ADR-0337).
+        // through it would lose them.
         result.embedded_adapter_name =
             ogg_covers_clean(raw_media_path, *codec, pictures.size())
                 ? (opus ? "taglib-opus-picture-v1" : "taglib-vorbis-picture-v1")
@@ -862,7 +852,7 @@ read_local_artwork_inventory(const std::string& raw_media_path,
                 reinterpret_cast<const unsigned char*>(data.data()),
                 static_cast<std::size_t>(data.size())};
             // covr entries are untyped cover art: no picture type, no
-            // description, dimensions from the signature sniff (ADR-0137).
+            // description, dimensions from the signature sniff.
             if (auto appended = append_embedded_item(
                     result, policy, total_bytes, raw_media_path, *media_revision, ordinal,
                     EmbeddedPictureView{
@@ -902,7 +892,7 @@ read_local_artwork_inventory(const std::string& raw_media_path,
             }
             const auto data = frame->picture();
             // APIC picture types share FLAC's numbering, so the role
-            // mapping and type vocabulary are the same (ADR-0137).
+            // mapping and type vocabulary are the same.
             const auto type = static_cast<TagLib::FLAC::Picture::Type>(frame->type());
             if (auto appended = append_embedded_item(
                     result, policy, total_bytes, raw_media_path, *media_revision, ordinal,

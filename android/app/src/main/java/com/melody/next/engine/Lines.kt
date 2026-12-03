@@ -19,9 +19,9 @@ import kotlin.concurrent.thread
 import kotlin.concurrent.withLock
 
 /**
- * Protocol v1 as it travels: one message a line, both ways (ADR-0222) --
+ * Protocol v1 as it travels: one message a line, both ways --
  * over a socket, or as WebSocket text messages through an HTTP proxy
- * (ADR-0271).
+ *.
  */
 interface Lines : Closeable {
     /** The next message; null once the engine has gone. Blocks. */

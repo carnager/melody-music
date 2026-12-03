@@ -9,7 +9,7 @@
 
 namespace trackknife::bench {
 
-// ADR-0300: what a plugin asks to be set, in a dialog of its own, opened
+// What a plugin asks to be set, in a dialog of its own, opened
 // from its Settings button on the Plugins page. A setting that needs an
 // optional feature is greyed until that feature's toggle is ticked. What is
 // set is the dialog's until OK; Settings' Save then writes it with the rest.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0256: lists travel as edits. Applying what plan_list_edits works out
+// Lists travel as edits. Applying what plan_list_edits works out
 // must turn the old list into the new one, whatever changed, and the edits
 // must be no more than the change.
 

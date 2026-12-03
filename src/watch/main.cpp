@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/core/posix.hpp"
 
-// melody-watch (ADR-0232): runs where the music is -- a NAS that cannot run
+// melody-watch: runs where the music is -- a NAS that cannot run
 // the engine -- and tells the engine which files changed, so it re-reads
 // those over its mount instead of scanning the whole library across the
 // network.
@@ -276,7 +276,7 @@ class Watcher final {
             // The engine reads each file over its mount; a batch can take a
             // while, which is the engine working, not the connection gone.
             // Changed only: the engine may watch these folders too, where
-            // it is (ADR-0322); a file it has read already is not read twice.
+            // it is; a file it has read already is not read twice.
             auto answer = client_->call("catalogue.refresh",
                                         Json{{"paths", std::move(batch)}, {"changed_only", true}},
                                         std::chrono::minutes{10});
@@ -313,7 +313,7 @@ class Watcher final {
             }
             auto page = client_->call("catalogue.inventory", params, std::chrono::minutes{2});
             if (!page && page.error().code == trackknife::core::ErrorCode::unsupported) {
-                // An engine from before ADR-0232: nothing to compare with.
+                // An engine that does not say: nothing to compare with.
                 // Changes from now on still reach it.
                 say("the engine cannot say what its library holds (it is older than this "
                     "watcher), so changes made while this was not running are not caught up");

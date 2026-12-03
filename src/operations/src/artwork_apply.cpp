@@ -33,7 +33,7 @@ constexpr std::size_t maximum_apply_parallelism = 8U;
     return result;
 }
 
-// ADR-0317: what is written is a JPEG within the edge -- converted when it is
+// What is written is a JPEG within the edge -- converted when it is
 // larger, or no JPEG. Unknown dimensions go to the fitter, which decodes and
 // knows.
 [[nodiscard]] bool needs_fitting(const metadata::ArtworkImageFile& image,

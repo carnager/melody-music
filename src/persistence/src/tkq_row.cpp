@@ -242,7 +242,7 @@ class RowFactsContext final : public titleformat::EvaluationContext {
     const auto canonical = internal::tkq_canonical_field(predicate.field);
     if (canonical == "rating" || canonical == "albumrating" || canonical == "dayssinceadded" ||
         canonical == "albumdayssinceadded") {
-        // ADR-0179: the rating store shadows same-named tags, exactly like
+        // The rating store shadows same-named tags, exactly like
         // the technical pseudo-fields shadow theirs; so do days since added.
         const auto added = canonical == "dayssinceadded" ? row.added : row.album_added;
         const auto value = canonical == "rating"        ? row.rating

@@ -12,8 +12,8 @@ namespace trackknife::metadata {
 
 using PreparedMp3MetadataWrite = PreparedFlacMetadataWrite;
 
-// Creates and verifies a distinct MP3 copy for one ready write-plan source
-// (ADR-0103). Tags live in the leading ID3v2 block; verification proves the
+// Creates and verifies a distinct MP3 copy for one ready write-plan source.
+// Tags live in the leading ID3v2 block; verification proves the
 // MPEG audio region — everything between the leading tag and any trailing
 // ID3v1/APEv2 tags — byte-identical, every trailing APEv2 binary item
 // byte-exact, and the reread text exactly the planned result. ID3 has no

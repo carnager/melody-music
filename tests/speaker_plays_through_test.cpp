@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0274: a phone's speaker whose connection drops -- on mobile data the
+// A phone's speaker whose connection drops -- on mobile data the
 // phone locking does it -- plays on from its buffer, and on its return says
 // what it plays now. The engine takes it at its word: no reload, no winding
 // back to where it dropped. A different process is taken up as before.

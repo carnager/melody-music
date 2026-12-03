@@ -22,7 +22,7 @@ namespace trackknife::bench {
 
 namespace {
 
-// ADR-0330: what a file's name says its title is -- without its extension,
+// What a file's name says its title is -- without its extension,
 // and without a leading track number: "01-Aden.flac", "1. Aden", "01 - Aden".
 [[nodiscard]] QString titleFromName(const QString& path) {
     auto name = QFileInfo{path}.completeBaseName();
@@ -115,7 +115,7 @@ TrackMatchSession::TrackMatchSession(musicbrainz::Release release,
         }
         const auto track_count = alignment_.release_tracks.size();
         slots_.resize(track_count);
-        // ADR-0324: a track another album of this Identify has is left to
+        // A track another album of this Identify has is left to
         // it; a file aligned to one goes to one of the same title not taken.
         const auto avoided = [this, track_count](const std::size_t index) {
             if (index >= track_count) {
@@ -243,14 +243,6 @@ QString TrackMatchSession::heading() const {
         }
     }
     return tr("Match files to %1").arg(named.join(QStringLiteral(" · ")));
-}
-
-QString TrackMatchSession::help() {
-    return tr("Each row pairs a local file with the MusicBrainz track beside it. "
-              "Drag a file onto a MusicBrainz track to put it there, drag files in the "
-              "left pane, or use Move file up/down to change pairings. Files of other "
-              "albums are listed last; one put on a track joins this album. "
-              "MusicBrainz tracks stay in album order. Review before staging.");
 }
 
 QString TrackMatchSession::localPath(const std::size_t local) const {
@@ -481,7 +473,7 @@ void TrackMatchSession::refresh(const std::optional<std::size_t> selected) {
                 entry.doubtful = delta > 3'000 || delta < -3'000;
             }
             if (const auto local = slots_[row]) {
-                // ADR-0330: untagged, a file's name says its title.
+                // Untagged, a file's name says its title.
                 auto described = local_tracks_[*local];
                 if (described.title.empty()) {
                     described.title = titleFromName(localPath(*local)).toStdString();
@@ -559,7 +551,7 @@ void IdentifySession::setBusy(const bool busy) {
     emit changed();
 }
 
-// AcoustID identification (ADR-0096): fingerprint every selected file, vote
+// AcoustID identification: fingerprint every selected file, vote
 // releases by how many files matched a recording on them, then load the top
 // candidates into the same version picker.
 void IdentifySession::scan() {
@@ -743,7 +735,7 @@ void IdentifySession::search(const QString& artist, const QString& release) {
             lookUpGroup(musicbrainz::ReleaseSource::musicbrainz, *group, Named::group);
             return;
         }
-        // ADR-0360: Discogs' too, where there is a token to ask it with.
+        // Discogs' too, where there is a token to ask it with.
         const auto discogs_release = musicbrainz::discogs_release_id_in(text);
         const auto discogs_master = musicbrainz::discogs_master_id_in(text);
         if ((discogs_release || discogs_master) && !service_.discogs) {
@@ -1260,7 +1252,7 @@ MultiIdentifySession::MultiIdentifySession(TaggerSession& tagger, MusicBrainzLoo
                 });
         connect(
             session, &IdentifySession::matchOpened, this, [this, index](TrackMatchSession* match) {
-                // ADR-0324: the same release as another album here --
+                // The same release as another album here --
                 // a set whose discs repeat each other, split in two
                 // by their tags -- pairs with the tracks that one left.
                 std::set<TrackMatchSession::TrackKey> taken;

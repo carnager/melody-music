@@ -191,7 +191,7 @@ void readsWavPackAndRawBytePath(const std::filesystem::path& fixture_directory) 
     CHECK(read_wavpack.has_value());
     CHECK(read_wavpack && read_wavpack->document.first_effective_value("title") ==
                               std::optional<std::string>{"Fixture Tone"});
-    // ADR-0095: native WavPack is a qualified text-write adapter whose
+    // Native WavPack is a qualified text-write adapter whose
     // prepared-copy writer verifies audio and APEv2 binary preservation.
     CHECK(read_wavpack && read_wavpack->adapter_name == "taglib-wavpack-v1");
     CHECK(read_wavpack && read_wavpack->capabilities.fields_writable);
@@ -241,7 +241,7 @@ void readsWavPackAndRawBytePath(const std::filesystem::path& fixture_directory) 
         trackknife::metadata::capture_uncached_metadata_sources({cached}, cancel.token());
     CHECK(!stopped && stopped.error().code == trackknife::core::ErrorCode::cancelled);
 
-    // ADR-0237, at scale: files read in batches through read_many, progress
+    // At scale: files read in batches through read_many, progress
     // told after each, an unreadable file kept as cached rather than failing
     // the rest, a repeated file read once.
     {

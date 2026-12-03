@@ -31,12 +31,12 @@ namespace trackknife::engine {
 
 // Binds playback.*. The player must outlive the dispatcher; so must the
 // catalogue, when one is given -- it formats queue and Up Next entries for a
-// client that asks with a format (ADR-0344). Without one, an entry is
+// client that asks with a format. Without one, an entry is
 // formatted from what it says of itself.
 void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
                                const Catalogue* catalogue = nullptr);
 
-// ADR-0222: pushed state events, so a client learns a track changed without
+// Pushed state events, so a client learns a track changed without
 // asking. The engine samples its own player and emits when something a client
 // would render has changed.
 //
@@ -55,7 +55,7 @@ class PlaybackWatcher final {
     ~PlaybackWatcher();
 
     // Called on every tick after the player has advanced -- the list
-    // continuation's chance to look (ADR-0253). Set before start().
+    // continuation's chance to look. Set before start().
     void set_tick(std::function<void()> tick) { tick_ = std::move(tick); }
 
     void start();

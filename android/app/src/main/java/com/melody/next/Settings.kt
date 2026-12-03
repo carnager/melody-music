@@ -39,7 +39,7 @@ class Settings(context: Context) {
         }
 
     /**
-     * ADR-0272: the id of the engine at [endpoint], as it gave it -- what it
+     * The id of the engine at [endpoint], as it gave it -- what it
      * is found by on this network, before the first connection is made.
      */
     var engineId: String?
@@ -47,7 +47,7 @@ class Settings(context: Context) {
         set(value) = preferences.edit().putString("engine_id", value).apply()
 
     /**
-     * ADR-0234: engines besides the one this phone plays through, whose lists
+     * Engines besides the one this phone plays through, whose lists
      * it shows too -- a desktop's open tabs beside the NAS's lists.
      */
     var otherEngines by mutableStateOf(readOtherEngines())

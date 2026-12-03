@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The library tree followed in place (ADR-0268): a level asked again is
+// The library tree followed in place: a level asked again is
 // merged into the rows it has -- each kept with what it holds, moved where
 // the engine now lists it -- and a row whose entry did not change is not
 // said again, so a change to one album does not redraw the whole tree.
@@ -68,7 +68,7 @@ class LibraryBrowserTest final : public QObject {
 
 void LibraryBrowserTest::init() {
     QStandardPaths::setTestModeEnabled(true);
-    // ADR-0287: the engine keeps its state in the test's own folder.
+    // The engine keeps its state in the test's own folder.
     qputenv("MELODY_STATE_DIR",
             QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
 }

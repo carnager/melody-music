@@ -546,7 +546,7 @@ void groupingModesAssignDeterministicKeys() {
                .has_value());
 }
 
-// ADR-0146: the disc-merging release mode strips one trailing disc
+// The disc-merging release mode strips one trailing disc
 // designator from the album fallback key; MusicBrainz ids stay exact.
 void discMergedGroupingStripsDesignators() {
     using trackknife::loudness::strip_disc_designator;

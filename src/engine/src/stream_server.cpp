@@ -416,7 +416,7 @@ void StreamServer::serve(const std::shared_ptr<Transfer>& transfer) {
         finish();
         return;
     }
-    // ADR-0271: the protocol, as a WebSocket -- for a client that reaches
+    // The protocol, as a WebSocket -- for a client that reaches
     // the engine through an HTTP proxy.
     if (target == "/protocol" && !head_only) {
         const auto upgrade = header(text, "Upgrade");

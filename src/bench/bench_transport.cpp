@@ -6,6 +6,9 @@
 #include "bench/desktop_notifier.hpp"
 #include "bench/lyrics_panel.hpp"
 #include "bench/output_icons.hpp"
+#include "workspace/desktop_presence.hpp"
+#include "workspace/output_choices.hpp"
+#include "workspace/workspace.hpp"
 #include <QDockWidget>
 
 #include "bench/bench_main_window_helpers.hpp"
@@ -68,21 +71,24 @@ namespace {
 constexpr int transport_refresh_ms = 33;
 } // namespace
 
-BenchMainWindow::BenchMainWindow(QWidget* parent) : QMainWindow(parent) {
-    workspace_.setView(this);
+BenchMainWindow::BenchMainWindow(QWidget* parent)
+    : QMainWindow(parent), workspace_(std::make_unique<Workspace>(this)) {
+    workspace_->setView(this);
     setWindowTitle(QStringLiteral("Melody"));
     resize(1100, 720);
     setAcceptDrops(true);
 
-    // ADR-0226: this window plays nothing itself. The engine owns playback,
+    // This window plays nothing itself. The engine owns playback,
     // and the buffer shown here is the one it reports.
-    selected_buffer_profile_ = Workspace::loadPlaybackBufferPreference().profile;
+    workspace_->outputs_->selected_buffer_profile_ =
+        OutputChoices::loadPlaybackBufferPreference().profile;
 
     buildWorkspace();
     buildTransport();
     buildPluginPanels();
+    buildPluginStatuses();
     buildPluginTriggers();
-    buildLastFm();
+    workspace_->desktop_->startLastFm();
     buildHelpMenu();
     buildShortcuts();
     initializePersistence();
@@ -115,7 +121,7 @@ void BenchMainWindow::buildHelpMenu() {
     add(QStringLiteral("action-reference-scripts"), QStringLiteral("Tagging script reference"),
         LanguageReference::scripts);
     help_menu->addSeparator();
-    // ADR-0287: on macOS Qt moves it to the application menu.
+    // On macOS Qt moves it to the application menu.
     auto* about = help_menu->addAction(QStringLiteral("About Melody"));
     about->setObjectName(QStringLiteral("action-about"));
     about->setMenuRole(QAction::AboutRole);
@@ -176,14 +182,14 @@ void BenchMainWindow::refreshHeaderCover(const QString& entry) {
     header_cover_entry_ = entry;
     QImage cover;
     QString key;
-    if (const auto* row = entry.isEmpty() ? nullptr : playingRow(entry)) {
+    if (const auto* row = entry.isEmpty() ? nullptr : workspace_->playingRow(entry)) {
         key = LocalListModel::groupKeyOf(*row);
-        const auto* playing = linkOf(transport_);
-        cover = coverFor(*row, playing != nullptr ? playing->key : EngineKey::local());
+        const auto* playing = workspace_->linkOf(workspace_->transport_);
+        cover = workspace_->coverFor(*row, playing != nullptr ? playing->key : EngineKey::local());
     }
     header_cover_wanted_ = key;
     if (lyrics_panel_ != nullptr) {
-        // ADR-0353: the Sleeve look draws the same cover behind the words.
+        // The Sleeve look draws the same cover behind the words.
         lyrics_panel_->setCover(cover);
     }
     if (cover.isNull()) {
@@ -236,18 +242,18 @@ void BenchMainWindow::buildTransport() {
 
     previous_action_ = new QAction(themedIcon(u"media-skip-backward|sp:SP_MediaSkipBackward"),
                                    QStringLiteral("Previous"), this);
-    connect(previous_action_, &QAction::triggered, &workspace_, &Workspace::previous);
+    connect(previous_action_, &QAction::triggered, workspace_.get(), &Workspace::previous);
     play_pause_action_ = new QAction(themedIcon(u"media-playback-start|sp:SP_MediaPlay"),
                                      QStringLiteral("Play"), this);
     play_pause_action_->setShortcut(Qt::Key_Space);
     play_pause_action_->setShortcutContext(Qt::ApplicationShortcut);
-    connect(play_pause_action_, &QAction::triggered, this, &BenchMainWindow::togglePlayPause);
+    connect(play_pause_action_, &QAction::triggered, workspace_.get(), &Workspace::togglePlayPause);
     stop_action_ = new QAction(themedIcon(u"media-playback-stop|sp:SP_MediaStop"),
                                QStringLiteral("Stop"), this);
-    connect(stop_action_, &QAction::triggered, &workspace_, &Workspace::stop);
+    connect(stop_action_, &QAction::triggered, workspace_.get(), &Workspace::stop);
     next_action_ = new QAction(themedIcon(u"media-skip-forward|sp:SP_MediaSkipForward"),
                                QStringLiteral("Next"), this);
-    connect(next_action_, &QAction::triggered, &workspace_, &Workspace::next);
+    connect(next_action_, &QAction::triggered, workspace_.get(), &Workspace::next);
 
     // One row, as players read: what is playing on the left, the controls
     // and the position in the middle, where the sound goes on the right.
@@ -300,7 +306,7 @@ void BenchMainWindow::buildTransport() {
     now_playing_rating_->hide();
     connect(now_playing_rating_, &ui::RatingStrip::rated, this, [this](const unsigned rating) {
         if (!header_rating_hash_.isEmpty()) {
-            workspace_.rate(header_rating_engine_, {header_rating_hash_}, false, rating);
+            workspace_->rate(header_rating_engine_, {header_rating_hash_}, false, rating);
         }
     });
     header_layout->addWidget(now_playing_rating_);
@@ -389,7 +395,7 @@ void BenchMainWindow::buildTransport() {
     connect(volume_, &QSlider::sliderPressed, this, [this] { changing_volume_ = true; });
     connect(volume_, &QSlider::sliderReleased, this, [this] { changing_volume_ = false; });
     connect(volume_, &QSlider::valueChanged, this, [this](const int value) {
-        workspace_.setVolume(value);
+        workspace_->setVolume(value);
         refreshMuteButton();
     });
     volumeLayout->addWidget(volume_);
@@ -469,7 +475,7 @@ void BenchMainWindow::buildTransport() {
     });
     setUpNextCount(0);
     header_layout->addWidget(up_next_button_);
-    // ADR-0294: the reading panels -- Lyrics, plugins' -- shown or hidden
+    // The reading panels -- Lyrics, plugins' -- shown or hidden
     // together, those open before coming back.
     panels_button_ = new QToolButton(header);
     panels_button_->setObjectName(QStringLiteral("action-panels"));
@@ -497,7 +503,7 @@ void BenchMainWindow::buildTransport() {
     playback_menu->addAction(previous_action_);
     playback_menu->addAction(next_action_);
     playback_menu->addSeparator();
-    // ADR-0345: where it sounds -- the output button's menu -- as menu
+    // Where it sounds -- the output button's menu -- as menu
     // entries, so the command palette finds them too.
     device_menu_->setTitle(tr("Output"));
     playback_menu->addMenu(device_menu_);
@@ -507,7 +513,7 @@ void BenchMainWindow::buildTransport() {
     playback_menu->addSeparator();
     playback_menu->addAction(favorite_action_);
 
-    // ADR-0144: quiet, opt-in track-change notifications while the
+    // Quiet, opt-in track-change notifications while the
     // window is in the background.
     notifications_action_ = playback_menu->addAction(QStringLiteral("Desktop notifications"));
     notifications_action_->setObjectName(QStringLiteral("action-desktop-notifications"));
@@ -518,8 +524,8 @@ void BenchMainWindow::buildTransport() {
         QStringLiteral("Show a notification when playback changes to another track."));
     connect(notifications_action_, &QAction::toggled, this, [this](const bool enabled) {
         QSettings{}.setValue(QStringLiteral("desktop/notifications"), enabled);
-        if (notifier_ != nullptr) {
-            notifier_->setEnabled(enabled);
+        if (workspace_->notifier_ != nullptr) {
+            workspace_->notifier_->setEnabled(enabled);
         }
     });
 
@@ -541,8 +547,9 @@ void BenchMainWindow::buildTransport() {
                                .arg(config.start_threshold.count()));
         buffer_group_->addAction(action);
         connect(action, &QAction::triggered, this, [this, profile, config] {
-            configurePlaybackBuffer(profile, static_cast<int>(config.capacity.count()),
-                                    static_cast<int>(config.start_threshold.count()));
+            workspace_->outputs_->configurePlaybackBuffer(
+                profile, static_cast<int>(config.capacity.count()),
+                static_cast<int>(config.start_threshold.count()));
         });
     };
     add_buffer_preset(QStringLiteral("Responsive"), audio::PlaybackBufferPreset::responsive);
@@ -559,18 +566,6 @@ void BenchMainWindow::buildTransport() {
     refreshPlaybackBufferChecks();
 }
 
-void BenchMainWindow::reloadPlaybackPreferences() {
-    const QSettings settings;
-    workspace_.reloadPlaybackPreferences();
-    if (notifier_)
-        notifier_->setBackgroundOnly(
-            settings.value(QStringLiteral("desktop/notifications-background-only"), false)
-                .toBool());
-    if (notifications_action_)
-        notifications_action_->setChecked(
-            settings.value(QStringLiteral("desktop/notifications"), false).toBool());
-}
-
 void BenchMainWindow::showCustomPlaybackBufferDialog() {
     refreshPlaybackBufferChecks();
     showSettingsDialog(SettingsDialog::Page::playback)->editCustomBuffer();
@@ -581,7 +576,8 @@ void BenchMainWindow::refreshPlaybackBufferChecks() {
         return;
     }
     for (auto* action : buffer_group_->actions()) {
-        action->setChecked(action->data().toString() == selected_buffer_profile_);
+        action->setChecked(action->data().toString() ==
+                           workspace_->outputs_->selected_buffer_profile_);
     }
 }
 
@@ -616,7 +612,7 @@ void BenchMainWindow::rebuildDeviceMenu() {
         device_menu_->addAction(heading);
     };
 
-    const auto menu = workspace_.outputMenu();
+    const auto menu = workspace_->outputs_->outputMenu();
     if (menu.speakers_shown) {
         add_heading(QStringLiteral("Speakers"));
         auto* outputs = new QActionGroup(device_menu_);
@@ -627,7 +623,7 @@ void BenchMainWindow::rebuildDeviceMenu() {
                 QStringLiteral("action-output-%1").arg(QString::fromStdString(speaker.id)));
             action->setCheckable(true);
             action->setChecked(speaker.checked);
-            // ADR-0361: the icon chosen for it, or one for what it is.
+            // The icon chosen for it, or one for what it is.
             action->setIcon(outputIcon(outputIconName(speaker.icon, speaker.local), palette()));
             action->setIconVisibleInMenu(true);
             if (!speaker.tooltip.isEmpty()) {
@@ -635,7 +631,7 @@ void BenchMainWindow::rebuildDeviceMenu() {
             }
             outputs->addAction(action);
             connect(action, &QAction::triggered, this,
-                    [this, id = speaker.id] { workspace_.selectOutput(id); });
+                    [this, id = speaker.id] { workspace_->outputs_->selectOutput(id); });
         }
         device_menu_->addSeparator();
         add_heading(menu.devices_heading);
@@ -647,12 +643,12 @@ void BenchMainWindow::rebuildDeviceMenu() {
         action->setEnabled(device.enabled);
         device_group_->addAction(action);
         connect(action, &QAction::triggered, this,
-                [this, target = device.target] { workspace_.setOutputDevice(target); });
+                [this, target = device.target] { workspace_->outputs_->setOutputDevice(target); });
     }
     device_menu_->addSeparator();
     auto* refresh = device_menu_->addAction(QStringLiteral("Refresh audio devices"));
     refresh->setObjectName(QStringLiteral("action-refresh-audio-devices"));
-    connect(refresh, &QAction::triggered, &workspace_, &Workspace::refreshOutputs);
+    connect(refresh, &QAction::triggered, this, [this] { workspace_->outputs_->refreshOutputs(); });
 }
 
 // The mode buttons' icons in the palette's colours; single and consume keep
@@ -708,17 +704,17 @@ void BenchMainWindow::buildLocalPlaybackControls(QMenu* playback_menu) {
         add_mode(QStringLiteral("random"), QStringLiteral("Random"), ModeGlyph::random);
     local_album_random_action_ =
         add_mode(QStringLiteral("album-random"), tr("Album shuffle"), ModeGlyph::album_random);
-    connect(local_album_random_action_, &QAction::triggered, &workspace_,
+    connect(local_album_random_action_, &QAction::triggered, workspace_.get(),
             &Workspace::setAlbumRandom);
     local_single_action_ =
         add_mode(QStringLiteral("single"), QStringLiteral("Single"), ModeGlyph::single);
     local_consume_action_ =
         add_mode(QStringLiteral("consume"), QStringLiteral("Consume"), ModeGlyph::consume);
     paintModeIcons();
-    connect(local_repeat_action_, &QAction::triggered, &workspace_, &Workspace::setRepeat);
-    connect(local_random_action_, &QAction::triggered, &workspace_, &Workspace::setRandom);
-    connect(local_single_action_, &QAction::triggered, &workspace_, &Workspace::cycleSingle);
-    connect(local_consume_action_, &QAction::triggered, &workspace_, &Workspace::cycleConsume);
+    connect(local_repeat_action_, &QAction::triggered, workspace_.get(), &Workspace::setRepeat);
+    connect(local_random_action_, &QAction::triggered, workspace_.get(), &Workspace::setRandom);
+    connect(local_single_action_, &QAction::triggered, workspace_.get(), &Workspace::cycleSingle);
+    connect(local_consume_action_, &QAction::triggered, workspace_.get(), &Workspace::cycleConsume);
     local_replaygain_button_ = new QToolButton(statusBar());
     local_replaygain_button_->setObjectName(QStringLiteral("bench-local-replaygain"));
     local_replaygain_button_->setAccessibleName(QStringLiteral("ReplayGain mode"));
@@ -738,7 +734,7 @@ void BenchMainWindow::buildLocalPlaybackControls(QMenu* playback_menu) {
         action->setData(value);
         local_replaygain_group_->addAction(action);
         connect(action, &QAction::triggered, this,
-                [this, value] { workspace_.setReplayGain(value); });
+                [this, value] { workspace_->setReplayGain(value); });
     }
     menu->addSeparator();
     auto* preamp_action = menu->addAction(QStringLiteral("Preamp…"));
@@ -749,7 +745,7 @@ void BenchMainWindow::buildLocalPlaybackControls(QMenu* playback_menu) {
     statusBar()->addPermanentWidget(local_replaygain_button_);
     playback_menu->addMenu(menu);
     playback_menu->addSeparator();
-    applyLocalPlaybackModes();
+    workspace_->applyLocalPlaybackModes();
 }
 
 // The header's colours, mixed from the palette now: set again whenever a
@@ -841,7 +837,7 @@ void BenchMainWindow::styleStatusBar() {
     local_replaygain_button_->setToolButtonStyle(Qt::ToolButtonTextOnly);
 }
 
-// Separate preamps for tracks with and without loudness data (ADR-0138);
+// Separate preamps for tracks with and without loudness data;
 // both apply only while local ReplayGain is active.
 void BenchMainWindow::showReplayGainPreampDialog() {
     showSettingsDialog(SettingsDialog::Page::playback)->focusReplayGainPreamp();
@@ -854,9 +850,9 @@ void BenchMainWindow::refreshLocalPlaybackControls() {
     for (auto* button : local_mode_buttons_) {
         // An engine can act on these even when this process has no audio
         // device of its own, which is the whole point of it owning playback.
-        button->defaultAction()->setEnabled(playingOnEngine());
+        button->defaultAction()->setEnabled(workspace_->playingOnEngine());
     }
-    const auto texts = workspace_.modeTexts();
+    const auto texts = workspace_->modeTexts();
     local_repeat_action_->setChecked(texts.repeat.checked);
     local_random_action_->setChecked(texts.random.checked);
     local_album_random_action_->setChecked(texts.album_random.checked);
@@ -875,11 +871,11 @@ void BenchMainWindow::refreshLocalPlaybackControls() {
     };
     cycle(local_single_action_, texts.single, QStringLiteral("1"));
     cycle(local_consume_action_, texts.consume, QStringLiteral("C"));
-    const bool can_play = playingOnEngine();
+    const bool can_play = workspace_->playingOnEngine();
     local_replaygain_button_->setEnabled(can_play);
     for (auto* action : local_replaygain_group_->actions()) {
         action->setEnabled(can_play);
-        action->setChecked(action->data().toString() == local_replaygain_);
+        action->setChecked(action->data().toString() == workspace_->local_replaygain_);
     }
     local_replaygain_button_->setText(texts.replaygain);
     // Off reads as quiet; a gain in use is marked like a mode that is on.
@@ -945,14 +941,15 @@ void BenchMainWindow::refreshPlaybackCursor(const bool jump) {
         return;
     QTableView* view = nullptr;
     int row = -1;
-    if (playback_.requests.active()) {
+    if (workspace_->playback_.requests.active()) {
         if (jump && up_next_section_) {
             findChild<QAction*>(QStringLiteral("action-show-up-next"))->setChecked(true);
         }
         return;
     }
-    if (auto* tab = tabForDocument(playback_.anchors.document); tab != nullptr) {
-        if (const auto playing_row = resolvePlaybackRow(tab); playing_row >= 0) {
+    if (auto* tab = workspace_->tabForDocument(workspace_->playback_.anchors.document);
+        tab != nullptr) {
+        if (const auto playing_row = workspace_->resolvePlaybackRow(tab); playing_row >= 0) {
             view = tab->view;
             row = playing_row;
         }
@@ -975,8 +972,7 @@ void BenchMainWindow::refreshPlaybackCursor(const bool jump) {
 }
 
 void BenchMainWindow::refreshEngineTransport() {
-    const auto state = transport_->state();
-    sampleLastFmFromEngine(state);
+    const auto state = workspace_->transport_->state();
     const auto playing = state.status == QStringLiteral("playing");
     const auto stopped = state.status == QStringLiteral("stopped");
 
@@ -1012,7 +1008,7 @@ void BenchMainWindow::refreshEngineTransport() {
     // commands are on their way: a report from before them would put back
     // the volume just changed -- a mute undone for a moment.
     volume_->setEnabled(true);
-    if (!changing_volume_ && !transport_->settling()) {
+    if (!changing_volume_ && !workspace_->transport_->settling()) {
         const QSignalBlocker blocker{volume_};
         volume_->setValue(state.volume_percent);
     }
@@ -1020,7 +1016,7 @@ void BenchMainWindow::refreshEngineTransport() {
 
     refreshLyrics(state);
     refreshPluginPanels(state);
-    const auto shown = workspace_.nowPlaying(state);
+    const auto shown = workspace_->nowPlaying(state);
     now_playing_->setText(shown.title);
     setWindowTitle(shown.window_title);
     now_playing_context_->setText(shown.context);
@@ -1032,7 +1028,7 @@ void BenchMainWindow::refreshEngineTransport() {
     now_playing_rating_->setRating(shown.rating);
     now_playing_rating_->setVisible(!shown.rating_hash.isEmpty());
     refreshFavorite(state);
-    workspace_.followEngineState(state);
+    workspace_->followEngineState(state);
 
     refreshOutputControls(state);
     // Observable for offscreen tests and diagnostics.
@@ -1042,16 +1038,16 @@ void BenchMainWindow::refreshEngineTransport() {
                 static_cast<double>(state.replay_gain_preamps.with_gain_db));
     setProperty("trackknife-player-rg-preamp-without",
                 static_cast<double>(state.replay_gain_preamps.without_gain_db));
-    publishMprisState();
+    workspace_->desktop_->publishDesktopState();
     refreshPlaybackCursor();
 }
 
 void BenchMainWindow::refreshTransport() {
-    if (playingOnEngine()) {
+    if (workspace_->playingOnEngine()) {
         refreshEngineTransport();
         return;
     }
-    // ADR-0226: without an engine nothing plays; this window has no player
+    // Without an engine nothing plays; this window has no player
     // of its own to fall back on.
     refreshPlaybackCursor();
     for (auto* action : {previous_action_, play_pause_action_, stop_action_, next_action_}) {
@@ -1066,13 +1062,13 @@ void BenchMainWindow::refreshTransport() {
     setWindowTitle(QStringLiteral("Melody"));
     now_playing_context_->clear();
     setProperty("trackknife-engine-playback", QStringLiteral("unavailable"));
-    publishMprisState();
+    workspace_->desktop_->publishDesktopState();
 }
 
-// The engine's sink and buffer (ADR-0226). The devices are the engine
+// The engine's sink and buffer. The devices are the engine
 // machine's: for an engine on a NAS they are the NAS's, which is the point.
 void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) {
-    const auto outputs = workspace_.takeOutputs(state);
+    const auto outputs = workspace_->outputs_->takeOutputs(state);
     if (outputs.menu_changed) {
         rebuildDeviceMenu();
     }
@@ -1112,74 +1108,81 @@ void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) 
 }
 
 // Desktop commands land on the exact transport actions the visible controls
-// use, so MPRIS or Now Playing can never steer past them (ADR-0135, ADR-0275).
+// use, so MPRIS or Now Playing can never steer past them.
 void BenchMainWindow::buildMprisService() {
-    mpris_ = createDesktopMediaSession(this);
+    workspace_->desktop_->mpris_ = createDesktopMediaSession(this);
     const auto trigger = [](QAction* action) {
         if (action != nullptr && action->isEnabled()) {
             action->trigger();
         }
     };
-    connect(mpris_, &DesktopMediaSession::playPauseRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::playPauseRequested, this,
             [this, trigger] { trigger(play_pause_action_); });
-    connect(mpris_, &DesktopMediaSession::playRequested, this, [this, trigger] {
-        if (mpris_->currentState().status != QStringLiteral("Playing")) {
-            trigger(play_pause_action_);
-        }
-    });
-    connect(mpris_, &DesktopMediaSession::pauseRequested, this, [this, trigger] {
-        if (mpris_->currentState().status == QStringLiteral("Playing")) {
-            trigger(play_pause_action_);
-        }
-    });
-    connect(mpris_, &DesktopMediaSession::stopRequested, this,
+    connect(
+        workspace_->desktop_->mpris_, &DesktopMediaSession::playRequested, this, [this, trigger] {
+            if (workspace_->desktop_->mpris_->currentState().status != QStringLiteral("Playing")) {
+                trigger(play_pause_action_);
+            }
+        });
+    connect(
+        workspace_->desktop_->mpris_, &DesktopMediaSession::pauseRequested, this, [this, trigger] {
+            if (workspace_->desktop_->mpris_->currentState().status == QStringLiteral("Playing")) {
+                trigger(play_pause_action_);
+            }
+        });
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::stopRequested, this,
             [this, trigger] { trigger(stop_action_); });
-    connect(mpris_, &DesktopMediaSession::nextRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::nextRequested, this,
             [this, trigger] { trigger(next_action_); });
-    connect(mpris_, &DesktopMediaSession::previousRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::previousRequested, this,
             [this, trigger] { trigger(previous_action_); });
-    connect(mpris_, &DesktopMediaSession::positionRequested, this,
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::positionRequested, this,
             [this](const qlonglong position_ms) {
                 if (seek_ != nullptr && seek_->isEnabled()) {
                     seekToMs(position_ms);
                 }
             });
-    connect(mpris_, &DesktopMediaSession::volumeRequested, this, [this](const int volume_percent) {
-        if (volume_ != nullptr && volume_->isEnabled()) {
-            volume_->setValue(volume_percent);
-        }
-    });
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::volumeRequested, this,
+            [this](const int volume_percent) {
+                if (volume_ != nullptr && volume_->isEnabled()) {
+                    volume_->setValue(volume_percent);
+                }
+            });
     // The order set from the desktop: the modes follow, and the controls and
     // MPRIS with them.
-    connect(mpris_, &DesktopMediaSession::loopStatusRequested, this, [this](const QString& status) {
-        workspace_.setLoopStatus(status);
-        refreshLocalPlaybackControls();
-        publishMprisState();
-    });
-    connect(mpris_, &DesktopMediaSession::shuffleRequested, this, [this](const bool shuffle) {
-        workspace_.setShuffled(shuffle);
-        refreshLocalPlaybackControls();
-        publishMprisState();
-    });
-    connect(mpris_, &DesktopMediaSession::raiseRequested, this, [this] {
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::loopStatusRequested, this,
+            [this](const QString& status) {
+                workspace_->desktop_->setLoopStatus(status);
+                refreshLocalPlaybackControls();
+                workspace_->desktop_->publishDesktopState();
+            });
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::shuffleRequested, this,
+            [this](const bool shuffle) {
+                workspace_->desktop_->setShuffled(shuffle);
+                refreshLocalPlaybackControls();
+                workspace_->desktop_->publishDesktopState();
+            });
+    connect(workspace_->desktop_->mpris_, &DesktopMediaSession::raiseRequested, this, [this] {
         showNormal();
         raise();
         activateWindow();
     });
-    // ADR-0144: quiet, opt-in track-change notifications share the MPRIS
+    // Quiet, opt-in track-change notifications share the MPRIS
     // now-playing snapshot.
-    notifier_ = new DesktopNotifier(this);
-    notifier_->setBackgroundOnly(
+    workspace_->notifier_ = new DesktopNotifier(this);
+    workspace_->notifier_->setBackgroundOnly(
         QSettings{}.value(QStringLiteral("desktop/notifications-background-only"), false).toBool());
-    connect(notifier_, &DesktopNotifier::deliveryFinished, this, [this](const QString& error) {
-        if (!error.isEmpty())
-            statusBar()->showMessage(QStringLiteral("Notification failed: %1").arg(error), 8000);
-    });
-    notifier_->setEnabled(
+    connect(workspace_->notifier_, &DesktopNotifier::deliveryFinished, this,
+            [this](const QString& error) {
+                if (!error.isEmpty())
+                    statusBar()->showMessage(QStringLiteral("Notification failed: %1").arg(error),
+                                             8000);
+            });
+    workspace_->notifier_->setEnabled(
         QSettings{}.value(QStringLiteral("desktop/notifications"), false).toBool());
     if (notifications_action_ != nullptr) {
         const QSignalBlocker blocker{notifications_action_};
-        notifications_action_->setChecked(notifier_->isEnabled());
+        notifications_action_->setChecked(workspace_->notifier_->isEnabled());
     }
 }
 

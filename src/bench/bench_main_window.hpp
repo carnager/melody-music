@@ -24,10 +24,12 @@
 #include "trackknife/operations/file_publication.hpp"
 #include "trackknife/operations/loudness_sidecar_apply.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 #include "uicommon/track_view_layout.hpp"
+#include "workspace/convert_job.hpp"
 #include "workspace/plugins.hpp"
-#include "workspace/workspace.hpp"
+#include "workspace/workspace_types.hpp"
 #include "workspace/workspace_view.hpp"
 
 #include <QElapsedTimer>
@@ -96,6 +98,8 @@ class LocalFilesMimeData;
 }
 
 namespace trackknife::bench {
+
+class Workspace;
 enum class QuickPickKind;
 class ListsCatalog;
 class ListsPanel;
@@ -103,6 +107,8 @@ class ListsPanel;
 class LocalLibraryPanel;
 class AnimatedPanelDock;
 class PluginPanelView;
+class PluginStatusButton;
+class PluginPanelWindow;
 class MetadataPropertiesDialog;
 class SearchDialog;
 class DesktopNotifier;
@@ -114,71 +120,11 @@ class PlaylistTransferBar;
 
 // Trackknife main window: composed Folders/Track Lists panels, configurable
 // local working-list views, and one transport over the serialized playback worker
-// (ADR-0021/0023/0024, promoted to first-class playback by ADR-0025).
+// (promoted to first-class playback).
 class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     Q_OBJECT
-    // ADR-0220: the workspace's state and behaviour live in Workspace, which
-    // this window is drawn over; it reaches them through these
-    // names while its logic moves across.
-    using ListTab = Workspace::ListTab;
-    using CrossTabMoveEdit = Workspace::CrossTabMoveEdit;
-    using PendingRelocation = Workspace::PendingRelocation;
-    using DiscoveryOutcome = Workspace::DiscoveryOutcome;
-    using SeenEngine = Workspace::SeenEngine;
-    using EngineLink = Workspace::EngineLink;
-    using EngineInterruption = Workspace::EngineInterruption;
-    using ModeText = Workspace::ModeText;
     // In the window's object tree, so what it holds is found through it.
-    Workspace workspace_{this};
-    std::vector<std::unique_ptr<ListTab>>& list_tabs_{workspace_.list_tabs_};
-    QHash<QString, QByteArray>& restored_track_view_layouts_{
-        workspace_.restored_track_view_layouts_};
-    DesktopMediaSession*& mpris_{workspace_.mpris_};
-    DesktopNotifier*& notifier_{workspace_.notifier_};
-    ui::ListPersistenceService*& persistence_{workspace_.persistence_};
-    std::vector<std::unique_ptr<EngineLink>>& engines_{workspace_.engines_};
-    EngineListSync*& list_sync_{workspace_.list_sync_};
-    std::vector<PendingRelocation>& pending_relocations_{workspace_.pending_relocations_};
-    EnginePlayback*& transport_{workspace_.transport_};
-    EngineKey& up_next_engine_{workspace_.up_next_engine_};
-    QString& engine_entry_{workspace_.engine_entry_};
-    QString& engine_consumed_{workspace_.engine_consumed_};
-    std::optional<std::vector<persistence::ListEntryPrint>>& engine_queue_{
-        workspace_.engine_queue_};
-    quint64& engine_queue_revision_{workspace_.engine_queue_revision_};
-    quint64& engine_queue_asked_{workspace_.engine_queue_asked_};
-    quint64& engine_reattach_asked_{workspace_.engine_reattach_asked_};
-    QTimer*& persistence_timer_{workspace_.persistence_timer_};
-    QFutureWatcher<DiscoveryOutcome>& discovery_watcher_{workspace_.discovery_watcher_};
-    QString& discovery_target_document_{workspace_.discovery_target_document_};
-    int& discovery_insertion_row_{workspace_.discovery_insertion_row_};
-    QPersistentModelIndex& discovery_insertion_anchor_{workspace_.discovery_insertion_anchor_};
-    bool& discovery_anchored_{workspace_.discovery_anchored_};
-    bool& discovery_replace_and_play_{workspace_.discovery_replace_and_play_};
-    bool& discovery_running_{workspace_.discovery_running_};
-    core::CancellationSource& work_cancellation_{workspace_.work_cancellation_};
-    CoverLoader& covers_{workspace_.covers_};
-    std::optional<CrossTabMoveEdit>& cross_tab_move_edit_{workspace_.cross_tab_move_edit_};
-    std::vector<EngineInterruption>& engine_interruptions_{workspace_.engine_interruptions_};
-    std::vector<persistence::SavedDestinationProfile>& local_destinations_{
-        workspace_.local_destinations_};
-    std::vector<std::string>& pending_open_paths_{workspace_.pending_open_paths_};
-    bool& lists_restored_{workspace_.lists_restored_};
-    QString& local_replaygain_{workspace_.local_replaygain_};
-    double& local_rg_preamp_with_{workspace_.local_rg_preamp_with_};
-    double& local_rg_preamp_without_{workspace_.local_rg_preamp_without_};
-    std::optional<ListTab>& detached_playback_{workspace_.detached_playback_};
-    LocalListModel*& up_next_local_model_{workspace_.up_next_local_model_};
-    std::vector<std::uint64_t>& up_next_display_ids_{workspace_.up_next_display_ids_};
-    bool& up_next_restored_{workspace_.up_next_restored_};
-    std::uint64_t& up_next_local_revision_{workspace_.up_next_local_revision_};
-    LocalPlaybackService& playback_{workspace_.playback_};
-    bool& consuming_row_{workspace_.consuming_row_};
-    LastFmService*& lastfm_{workspace_.lastfm_};
-    QElapsedTimer& lastfm_clock_{workspace_.lastfm_clock_};
-    qint64& lastfm_sample_time_{workspace_.lastfm_sample_time_};
-    QString& lastfm_user_{workspace_.lastfm_user_};
-    QString& active_local_list_id_{workspace_.active_local_list_id_};
+    std::unique_ptr<Workspace> workspace_;
 
   public:
     explicit BenchMainWindow(QWidget* parent = nullptr);
@@ -187,15 +133,18 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     BenchMainWindow(const BenchMainWindow&) = delete;
     BenchMainWindow& operator=(const BenchMainWindow&) = delete;
 
+    // What the window draws: its lists, its engines, what plays.
+    [[nodiscard]] Workspace& workspace() const { return *workspace_; }
+
     void importM3u8Path(std::string raw_path);
-    // ADR-0302: a melody:// link -- an invite to listen together, opened in
+    // A melody:// link -- an invite to listen together, opened in
     // a browser. False when it is no melody:// link.
-    bool openLink(const QString& link);
+    // `inside`, opened from within Melody -- a panel's button --
+    // whose links may also ask a plugin's panel or fill a list; one from a
+    // browser may only invite.
+    bool openLink(const QString& link, bool inside = false);
     // The same, for QDesktopServices: a melody:// link a panel opens.
-    Q_INVOKABLE void openLinkUrl(const QUrl& url) { openLink(url.toString()); }
-    void openLocalPaths(std::vector<std::string> raw_paths) {
-        workspace_.openLocalPaths(std::move(raw_paths));
-    }
+    Q_INVOKABLE void openLinkUrl(const QUrl& url) { openLink(url.toString(), true); }
     // QA hook (--open): what to show before a screenshot -- "tagger", the
     // tag editor on every row of the open list; "settings[-page]";
     // "quickpick", the quick add popup.
@@ -229,7 +178,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void closeEvent(QCloseEvent* event) override;
     // None: Qt's list of every dock and toolbar, its panel entries greyed --
     // they are not Qt's to close -- and the window's own bars offered to
-    // hide. The side panels show together, with Panels (ADR-0299).
+    // hide. The side panels show together, with Panels.
     QMenu* createPopupMenu() override { return nullptr; }
     void changeEvent(QEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -249,50 +198,28 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void buildWorkspace();
     void buildTransport();
     void buildUpNext();
-    // ADR-0276: the Lyrics panel, and what it shows following what plays.
+    // The Lyrics panel, and what it shows following what plays.
     void buildLyrics();
     void refreshLyrics(const EnginePlayback::State& state);
     void refreshUpNext() override;
     // Queues what was dragged out of a library, with its tags.
     bool enqueueLibraryDrop(const ui::LocalFilesMimeData& files, int position);
     void enqueueUpNext(QTableView* source, bool prepend, int position = -1);
-    // `engine`: whose files these are (ADR-0227). Up Next holds one engine's
-    // asks at a time.
-    void enqueueLocalRequests(std::vector<LocalTrackRow> rows, int position = -1,
-                              const EngineKey& engine = EngineKey::local()) {
-        workspace_.enqueueLocalRequests(std::move(rows), position, engine);
-    }
     void addUpNextActions(QMenu* menu, QTableView* source);
-    void editUpNext(int operation, int row = -1, int destination = -1) {
-        workspace_.editUpNext(operation, row, destination);
-    }
     void editUpNextSelection(int operation, int destination = -1);
-    void persistUpNext() { workspace_.persistUpNext(); }
-    void restoreUpNext() { workspace_.restoreUpNext(); }
 
     void initializePersistence();
-    void schedulePersist() { workspace_.schedulePersist(); }
-    void persistNow(bool wait) { workspace_.persistNow(wait); }
-    // ADR-0233: another client's version of a list open here, and a save of
+    // Another client's version of a list open here, and a save of
     // one that someone else saved first.
     void settleListConflict(const QString& id);
     // The lists of every engine this window reaches, to open one as a tab.
     void showOpenListDialog();
-    // ADR-0233: this computer's tabs before the remote engine's, always.
+    // This computer's tabs before the remote engine's, always.
     void keepTabGroupsTogether();
     // Where a view's engine stands among this window's: 0 for this computer.
     [[nodiscard]] int engineRank(const QWidget* view) const;
     bool regrouping_tabs_{false};
-    // The open lists of one engine, in tab order, by id and name.
-    [[nodiscard]] std::vector<std::pair<QString, QString>>
-    listTargets(const EngineKey& engine) const {
-        return workspace_.listTargets(engine);
-    }
-    // Then, whatever is to be done with it once it is open.
-    void openEngineList(const EngineKey& key, const QString& id, std::function<void()> then = {}) {
-        workspace_.openEngineList(key, id, std::move(then));
-    }
-    // ADR-0233: the lists as a pane beside the tracks instead of as a tab
+    // The lists as a pane beside the tracks instead of as a tab
     // bar, by the setting below.
     void buildListsPanel();
     // Asks the engines for their lists again, a moment later.
@@ -305,11 +232,11 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void addDroppedPaths(const QString& id, const EngineKey& files_engine,
                          std::vector<std::string> paths);
     QSplitter* track_area_{nullptr};
-    // ADR-0292: the sources beside the lists, at the width they were left.
+    // The sources beside the lists, at the width they were left.
     QSplitter* sources_split_{nullptr};
     void placeSources();
 
-    // ADR-0296: the library's playlists -- the saved lists of the engine
+    // The library's playlists -- the saved lists of the engine
     // holding it, each a file in its playlist folder -- a source tab, last.
     QWidget* playlists_panel_{nullptr};
     ListsPanel* playlists_view_{nullptr};
@@ -326,62 +253,21 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // Which parts of the backup at `path` to restore, each one it holds
     // ticked; restoring closes Melody.
     void chooseWorkspaceRestore(const QString& path);
-    [[nodiscard]] std::vector<persistence::ListDocument> collectDocuments() {
-        return workspace_.collectDocuments();
-    }
     void refreshActiveContext();
     void addLocalRateMenus(QTableView* view, ListTab* source_tab);
     void addLocalRateMenus(QMenu* menu, QTableView* view);
-    void refreshLocalRatings() { workspace_.refreshRatings(); }
-    // A rating an engine says was set -- here, on the phone, from a script:
-    // shown in the tabs whose tracks are that engine's.
-    void adoptEngineRating(const EngineKey& engine, const QString& hash, unsigned rating) {
-        workspace_.adoptEngineRating(engine, hash, rating);
-    }
 
     void showDynamicPlaylists();
-
-    ListTab* addListTab(persistence::ListDocument document, bool select) {
-        return workspace_.addList(std::move(document), select);
-    }
     [[nodiscard]] ListTab* currentListTab();
-    // ADR-0153: the standalone search dialog, created lazily, one instance.
+    // The standalone search dialog, created lazily, one instance.
     void openSearchDialog();
-    // ADR-0156: shared capture/apply plumbing for Properties and the
-    // compact context-menu ReplayGain dialog.
-    [[nodiscard]] MetadataPropertiesSourceReader
-    selectionSourceReader(ListTab& tab, std::vector<QPersistentModelIndex> rows) {
-        return workspace_.selectionSourceReader(tab, std::move(rows));
-    }
-    [[nodiscard]] MetadataPropertiesSourceReader
-    selectionSourceReader(LocalListModel* model, std::vector<QPersistentModelIndex> rows,
-                          std::optional<std::vector<LocalTrackRow>> snapshot = std::nullopt) {
-        return workspace_.selectionSourceReader(model, std::move(rows), std::move(snapshot));
-    }
-    [[nodiscard]] MetadataApplyObserver metadataApplyObserver() {
-        return workspace_.metadataApplyObserver();
-    }
     void showReplayGainDialog();
-    [[nodiscard]] ListTab* tabForDocument(const QString& document_id) {
-        return workspace_.tabForDocument(document_id);
-    }
-    // ADR-0220 Phase 0: playback state names its document by identity, not
-    // by a rendered QString. Widget properties still carry the text form, so
-    // both spellings resolve to the same tab.
-    [[nodiscard]] ListTab* tabForDocument(const core::StableId& document_id) {
-        return workspace_.tabForDocument(document_id);
-    }
     bool transferRows(QTableView* source, const QVariantList& rows, const QString& target_id,
                       bool move, int insertion_row);
     bool transferRowsToNewTab(QTableView* source, const QVariantList& rows, bool move,
                               const QString& name);
-    [[nodiscard]] bool canReplayCrossTabMove(bool undo) {
-        return workspace_.canReplayCrossTabMove(undo);
-    }
-    bool replayCrossTabMove(bool undo) { return workspace_.replayCrossTabMove(undo); }
     void refreshEmptyMessage(ListTab& tab) override;
     void refreshTabChrome(ListTab& tab) override;
-    void setActiveLocalList(const QString& id) { workspace_.setActiveLocalList(id); }
     void refreshPlaybackCursor(bool jump = false) override;
     void buildShortcuts();
     // Help: the language references, opened in the browser.
@@ -400,14 +286,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void refreshTabActions();
     void refreshListHistoryActions() override;
     void replayListEdit(bool undo);
-    // An edit made here: saved, and -- to the list playing -- told to its
-    // engine, whose queue it is.
-    void markTabDirty(ListTab& tab) { workspace_.markTabDirty(tab); }
-    // A change the engine made -- its queue adopted, a consumed row dropped:
-    // saved, never sent back. Sent back, it is this window's copy of the
-    // engine's queue replacing the queue itself, tags another client gave it
-    // and all.
-    void takeEngineChange(ListTab& tab) { workspace_.takeEngineChange(tab); }
     void closeTabAt(int index);
     // Most-recently-visited tabs, newest first, so closing one returns to
     // where you came from rather than to its neighbour.
@@ -422,7 +300,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void renameCurrentList();
     void showTabContextMenu(const QPoint& position);
     void showTrackContextMenu(QTableView* view, const QPoint& position);
-    // ADR-0288: the enabled plugins' actions, at the end of a context menu --
+    // The enabled plugins' actions, at the end of a context menu --
     // up to `flat_plugin_actions` in it, more in a submenu for each plugin;
     // `run` is given the one chosen.
     static constexpr std::size_t flat_plugin_actions = 3U;
@@ -432,36 +310,50 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // The plugin actions of a library's context menu: its entries resolved
     // to their tracks first.
     void addLibraryPluginActions(LocalLibraryPanel* panel, const EngineKey& engine);
-    // ADR-0291: each enabled plugin's panels, docks beside Lyrics, toggled
+    // Each enabled plugin's panels, docks beside Lyrics, toggled
     // in the Playback menu, asked about what plays while open. Built again
     // when Settings are saved.
     struct PluginPanelDock {
         Plugin plugin;
         PluginPanel panel;
+        // A side panel's; or a window of its own.
         AnimatedPanelDock* dock{nullptr};
+        PluginPanelWindow* window{nullptr};
+        // Whichever holds it: hidden, it asks nothing.
+        [[nodiscard]] QWidget* holder() const;
         PluginPanelView* view{nullptr};
         // The entry last asked about; none, nothing current.
         std::optional<QString> asked;
         // Its run on the way: deleted, it stops.
         QPointer<QObject> run;
-        // ADR-0303: what was pressed, told with its next run.
+        // What was pressed, told with its next run.
         std::optional<PluginPanelAction> action;
-        // ADR-0312: asked again about the same, as its answer said -- at
+        // Asked again about the same, as its answer said -- at
         // most so many times running -- keeping where it was scrolled to.
         QPointer<QTimer> again;
         int agains{0};
         bool keep_place{false};
+        // Its run was told of a press -- its plugin's status
+        // entries asked again once it answers.
+        bool pressed{false};
+        // The artist's albums a provider answered, for the entry
+        // they were asked about -- not asked again while it plays.
+        QString discography_entry;
+        std::optional<QJsonObject> discography;
     };
     std::vector<std::unique_ptr<PluginPanelDock>> plugin_panels_;
-    // ADR-0302: the panels showing a listening room, asked again as it
+    // Workspace's entries opening the panels in windows of their
+    // own -- made anew with the panels.
+    QPointer<QObject> plugin_window_entries_;
+    // The panels showing a listening room, asked again as it
     // changes -- at most twice a second.
     void listeningRoomChanged() override;
     QTimer* room_panels_timer_{nullptr};
     EnginePlayback::State plugin_panel_state_;
     void buildPluginPanels();
-    // ADR-0299: whether the side panels show, as Panels left them.
+    // Whether the side panels show, as Panels left them.
     [[nodiscard]] bool panelsShown() const;
-    // ADR-0292: the side panels open on a side as tabs of one group --
+    // The side panels open on a side as tabs of one group --
     // after the window opens with those open before, and after the
     // plugins' are made again.
     void tabOpenSidePanels();
@@ -480,11 +372,39 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // Runs the panel's program on what plays; its answer drawn unless
     // asked again since.
     void runPluginPanelWith(PluginPanelDock& slot, QObject* context, PluginPlaying told,
-                            const PluginPanelLibrary& library = {});
+                            PluginPanelLibrary library = {});
     // Its answer drawn -- or why not -- unless asked again since.
-    static void showPluginPanelOutcome(PluginPanelDock& slot, QObject* context,
-                                       const PluginOutcome& outcome);
-    // ADR-0295: each enabled plugin's triggers -- run on the library's news,
+    void showPluginPanelOutcome(PluginPanelDock& slot, QObject* context,
+                                const PluginOutcome& outcome);
+    // A plugin's panel shown, raised and asked -- told what was
+    // pressed, when something was. False when no enabled plugin has it.
+    bool showPluginPanel(const QString& plugin, const QString& panel,
+                         std::optional<PluginPanelAction> action = std::nullopt);
+    // Each enabled plugin's status entries, in the status bar:
+    // asked when made, every so often, and after their panel answered a
+    // press; shown while they have something to say.
+    struct PluginStatusSlot {
+        Plugin plugin;
+        PluginStatus status;
+        PluginStatusButton* button{nullptr};
+        QTimer* every{nullptr};
+        // Its run on the way: deleted, it stops.
+        QPointer<QObject> run;
+        // Asked again while it ran: once more after.
+        bool again{false};
+    };
+    std::vector<std::unique_ptr<PluginStatusSlot>> plugin_statuses_;
+    QWidget* plugin_statuses_box_{nullptr};
+    void buildPluginStatuses();
+    // The side panels' tabs show their icons -- Lyrics' and those
+    // a plugin's panel names -- drawn in the palette's colours, again when
+    // it changes.
+    void paintPanelIcons();
+    void askPluginStatus(PluginStatusSlot& slot);
+    // melody://panel/<plugin>/<panel>?action=…&value=… and
+    // melody://list/add?name=…&path=…, opened from within Melody.
+    bool openPluginLink(const QUrl& url, bool inside);
+    // Each enabled plugin's triggers -- run on the library's news,
     // every so often, at start, or from Workspace › Run. One run of each at a
     // time; asked again while it runs, it runs once more after.
     struct PluginTriggerRun {
@@ -506,7 +426,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void runPluginTriggers(PluginTrigger::When when, const std::vector<AlbumArrival>& albums = {});
     void runPluginTrigger(PluginTriggerRun& slot, PluginTrigger::When when,
                           std::vector<AlbumArrival> albums);
-    // ADR-0293: no lyrics in the files -- the lyrics providers enabled, in
+    // No lyrics in the files -- the lyrics providers enabled, in
     // turn, the first to find them shown. A newer track stops the asking.
     void askLyricsProviders(const QString& entry, const EnginePlayback::State& state,
                             const QString& otherwise);
@@ -517,7 +437,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void locateInLibrary(const EngineKey& engine, std::string raw_path, bool album);
     void locateCurrentRow(bool album);
     void showMetadataProperties();
-    // ADR-0237: `work` is the engine that does the file work, or null for
+    // `work` is the engine that does the file work, or null for
     // this process.
     MetadataPropertiesDialog* openMetadataProperties(std::size_t count,
                                                      MetadataPropertiesSourceReader reader,
@@ -526,45 +446,23 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void showConvertForView(QTableView* view);
     void openConvertItems(std::vector<ConvertDialogItem> items);
     void showMetadataForView(QTableView* view);
-    // ADR-0311: Identify…, over the selected tracks or, none selected, the
+    // Identify…, over the selected tracks or, none selected, the
     // whole tab: the tag editor on them, Identify open in it.
     void showIdentify();
     void showReplayGainForView(QTableView* view);
     SettingsDialog* showSettingsDialog(SettingsDialog::Page page = SettingsDialog::Page::general);
-    // Naming layouts, and the move destinations of `destinations_of`; with
-    // every engine's destinations as places for the manager (ADR-0237).
-    [[nodiscard]] OutputProfileStore
-    buildOutputProfileStore(const EngineKey& destinations_of = EngineKey::local()) {
-        return workspace_.buildOutputProfileStore(destinations_of);
-    }
-    // ADR-0237: the naming layouts are global; every engine that does file
-    // work holds a copy, handed over after each change and when it connects.
-    // Only `removed` is taken away there: nothing an engine holds is lost to
-    // a set it was sent.
     void presentInterruptedOperations();
-    void applyCommittedMetadata(const operations::MetadataCommitResult& result) {
-        workspace_.applyCommittedMetadata(result);
-    }
-    void applyCommittedRelocation(const operations::FilePublicationCommitResult& result) {
-        workspace_.applyCommittedRelocation(result);
-    }
-    void queueEngineRelocation(const std::string& from, const std::string& to) {
-        workspace_.queueEngineRelocation(from, to);
-    }
-    void flushEngineRelocations() { workspace_.flushEngineRelocations(); }
     void removeSelectedRows();
     void transferSelectedRows(QTableView* source, const QString& target_id, bool move);
     [[nodiscard]] static ui::TrackViewLayout defaultTrackViewLayout(
-        ui::TrackViewPresentation presentation = ui::TrackViewPresentation::albums_side_artwork) {
-        return Workspace::defaultTrackViewLayout(presentation);
-    }
+        ui::TrackViewPresentation presentation = ui::TrackViewPresentation::albums_side_artwork);
     void applyTrackViewLayout(ListTab& tab, const ui::TrackViewLayout& layout);
     [[nodiscard]] ui::TrackViewLayout captureTrackViewLayout(const ListTab& tab) const override;
     void applyTrackViewLayout(QTableView* view, ui::TrackViewLayout& state,
                               const ui::TrackViewLayout& layout);
     [[nodiscard]] ui::TrackViewLayout
     captureTrackViewLayout(const QTableView* view, const ui::TrackViewLayout& state) const;
-    // ADR-0282: the current tab drawn by a list view; every tab of a view
+    // The current tab drawn by a list view; every tab of a view
     // drawn again when it changes; a column's header sorting its list.
     void chooseListView(const QString& id);
     void rearrangeListView(ListTab& tab, const ui::TrackViewLayout& captured);
@@ -583,151 +481,32 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
 
     void openFilesDialog();
     void openFolderDialog();
-    void startDiscovery(std::vector<std::string> raw_paths, QString target_document_id,
-                        int insertion_row, bool replace_and_play = false) {
-        workspace_.startDiscovery(std::move(raw_paths), std::move(target_document_id),
-                                  insertion_row, replace_and_play);
-    }
 
-    void enqueueUnprobedRows(ListTab& tab) { workspace_.enqueueUnprobedRows(tab); }
-    // ADR-0226: this computer's engine outlives the window, so a rebuilt or
-    // updated one keeps running the old program until it is restarted --
-    // done here, at once when nothing plays, else when playback stops.
-    void renewOutdatedLocalEngine() { workspace_.renewOutdatedLocalEngine(); }
     // Shows or hides this computer's library tab, as Settings says.
     void applyLocalLibraryVisibility();
-    // What an empty list tab says, and how to fill it.
-    [[nodiscard]] QString emptyListTitle(const EngineKey& engine) const {
-        return workspace_.emptyListTitle(engine);
-    }
-    [[nodiscard]] QString emptyListHint(const EngineKey& engine) const {
-        return workspace_.emptyListHint(engine);
-    }
-    // How an engine is named to the user: "this computer", or its name.
-    [[nodiscard]] QString engineName(const EngineKey& engine) const {
-        return workspace_.engineName(engine);
-    }
     // Shows the source the user last chose, or a library by default.
     void selectPreferredSource();
     [[nodiscard]] bool localLibraryShown() const;
-    bool& engine_renewal_pending_{workspace_.engine_renewal_pending_};
     // Quit, as opposed to closing the window: this computer's engine stops
     // too, instead of playing on.
     void quitAndStopEngine();
-    // ADR-0227, ADR-0234: paths moving from one engine's list to another's,
-    // as the other engine sees them (RemoteMount). What cannot be -- not
-    // reachable here, or not in the remote's library -- is left out, and the
-    // status bar says how much and why.
-    [[nodiscard]] std::optional<std::string>
-    crossEnginePath(const std::string& path, const EngineKey& from, const EngineKey& to) const {
-        return workspace_.crossEnginePath(path, from, to);
-    }
-    [[nodiscard]] std::vector<std::string>
-    crossEnginePaths(std::vector<std::string> paths, const EngineKey& from, const EngineKey& to) {
-        return workspace_.crossEnginePaths(std::move(paths), from, to);
-    }
-    // An engine's library folders, asked of it; empty when it is not
-    // reachable, and then nothing is known to cross to it.
-    // Where an engine's music is reachable here, as Settings say now: a change
-    // there applies at once, as the one remote's always did.
-    [[nodiscard]] RemoteMount mountOf(const EngineLink& engine) const {
-        return workspace_.mountOf(engine);
-    }
-    // Rows from paths a remote engine gave -- a drag from its library --
-    // without looking for them on this computer, where they need not be.
-    void insertRemotePaths(ListTab& tab, std::vector<std::string> raw_paths, int insertion_row) {
-        workspace_.insertRemotePaths(tab, std::move(raw_paths), insertion_row);
-    }
-
-    void syncArtwork(ListTab& tab) { workspace_.syncArtwork(tab); }
-    void invalidateArtwork(const std::string& raw_path) { workspace_.invalidateArtwork(raw_path); }
 
     void buildLocalPlaybackControls(QMenu* playback_menu);
     void refreshLocalPlaybackControls() override;
-    void saveLocalPlaybackModes() { workspace_.saveLocalPlaybackModes(); }
     void styleHeader();
     void styleStatusBar();
-    void applyLocalPlaybackModes() { workspace_.applyLocalPlaybackModes(); }
     void showReplayGainPreampDialog();
-    // Resolve the playing entry to its current row in `tab`, or -1 when the
-    // entry is no longer there.
-    [[nodiscard]] int resolvePlaybackRow(const ListTab* tab) const {
-        return workspace_.resolvePlaybackRow(tab);
-    }
-    // Adopts whatever the engine is already playing. An engine outlives the
-    // window, so a window that only learns about playback by having started it
-    // shows nothing after a restart while the music is still going.
-    void reattachToEngine() { workspace_.reattachToEngine(); }
-    // Mirrors the up-next panel onto the engine, which is what makes Next
-    // play a requested track rather than the next row of the list. Cheap when
-    // nothing changed.
-    void syncEngineRequests() { workspace_.syncEngineRequests(); }
-    // Keeps the engine's queue and the playing list in step, in both
-    // directions: an edit here is pushed, and a change the engine made that
-    // this window did not cause is read back.
-    void syncEngineQueue() { workspace_.syncEngineQueue(); }
-    void adoptEngineQueue() { workspace_.adoptEngineQueue(); }
-    // Credits listening to Last.fm from the engine's state rather than from a
-    // local player that is not running.
-    void sampleLastFmFromEngine(const EnginePlayback::State& state) {
-        workspace_.sampleLastFm(state);
-    }
-    // Points the workspace at an entry the engine is playing.
-    // Makes `playback` the one the transport follows, stopping the other if it
-    // was playing: one engine plays at a time.
-    // `stop_other`: the engine followed until now is stopped -- as when this
-    // window starts playing elsewhere. Not when another client did it: then
-    // the window only looks where the music started.
-    void followPlayback(EnginePlayback* playback, bool stop_other = true) {
-        workspace_.followPlayback(playback, stop_other);
-    }
-    // Another client -- a script, the phone, a picker -- started the engine
-    // this window does not follow: the window follows the music there.
-    void followIfStartedElsewhere(EnginePlayback* playback) {
-        workspace_.followIfStartedElsewhere(playback);
-    }
-    // What each engine was last seen doing, so a start is told from a state
-    // the window already knew of.
-    void rememberEngineState(EnginePlayback* playback) { workspace_.rememberEngineState(playback); }
-    // Builds the remote connection, its library panel and its default tab.
-    // ADR-0234: one engine elsewhere, as Settings name it.
-    void connectRemoteEngine(const RemoteEngineSetting& setting) {
-        workspace_.connectRemoteEngine(setting);
-    }
-    // Settings changed: engines listed and not connected are connected,
-    // those connected and no longer listed -- or now at another address or
-    // with another password -- are let go, and connected again if listed.
-    void syncRemoteEngines() { workspace_.syncRemoteEngines(); }
-    [[nodiscard]] ListTab* remoteQueueTab() { return workspace_.remoteQueueTab(); }
-    // An engine's own tab: its first, or one made for it, named after it.
-    [[nodiscard]] ListTab* engineTab(EngineLink& engine) { return workspace_.engineTab(engine); }
-    ListTab* playingTab(const EngineKey& engine) { return workspace_.playingTab(engine); }
-    // True while an engine is connected. ADR-0226: nothing plays otherwise;
-    // this window has no player of its own.
-    [[nodiscard]] bool playingOnEngine() const { return workspace_.playingOnEngine(); }
     // The transport view: controls, cursor, output and buffer, all from the
     // engine's state. Resume, listening and gapless are the engine's own.
     void refreshEngineTransport();
     void refreshOutputControls(const EnginePlayback::State& state);
-    // The row for the entry the engine is playing, wherever this window holds
-    // it: the list it was played from, Up Next, or another open list.
-    [[nodiscard]] const LocalTrackRow* playingRow(const QString& entry) {
-        return workspace_.playingRow(entry);
-    }
     // The cover of the playing entry's album, from a tab that has it.
     void refreshHeaderCover(const QString& entry);
-    // An album's cover from the lists or the cache; fetched when neither has
-    // it, arriving later through the same path as a tab's.
-    [[nodiscard]] QImage coverFor(const LocalTrackRow& track, const EngineKey& engine) {
-        return workspace_.coverFor(track, engine);
-    }
     void setUpNextCount(int count);
-    void playRow(ListTab& tab, int row) { workspace_.playRow(tab, row); }
     void refreshTransport() override;
     void buildMprisService();
-    void publishMprisState() { workspace_.publishDesktopState(); }
     void rebuildDeviceMenu();
-    // ADR-0345: the engines the library can be on, one entry each; and the
+    // The engines the library can be on, one entry each; and the
     // one chosen, applied as Settings' Save applies it.
     void rebuildLibraryMenu();
     void chooseLibraryEngine(const QString& address);
@@ -735,17 +514,12 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // A mode's icon marked as one-shot: on for one track, then off.
     void paintModeIcons();
     [[nodiscard]] QIcon oneShotIcon(const QIcon& plain) const;
-    void configurePlaybackBuffer(const QString& profile, int capacity_ms, int start_threshold_ms) {
-        workspace_.configurePlaybackBuffer(profile, capacity_ms, start_threshold_ms);
-    }
     void showCustomPlaybackBufferDialog();
     void refreshPlaybackBufferChecks() override;
-    void reloadPlaybackPreferences();
-    void togglePlayPause() { workspace_.togglePlayPause(); }
     void seekToMs(qint64 position_ms);
 
     // Folders and Library, plus -- while the tag editor is open -- a
-    // temporary page hosting its file list (ADR-0183 addendum).
+    // temporary page hosting its file list.
     QTabBar* local_source_tabs_{nullptr};
     QTabWidget* tabs_{nullptr};
     QPointer<SearchDialog> search_dialog_;
@@ -785,7 +559,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QAction* find_list_action_{nullptr};
     QAction* find_next_action_{nullptr};
     QAction* find_previous_action_{nullptr};
-    // ADR-0282: Workspace › Track list layout lists every list view --
+    // Workspace › Track list layout lists every list view --
     // shipped and the user's own -- the one shown checked; made again when
     // they change, before `list_views_end_`.
     QMenu* track_layout_menu_{nullptr};
@@ -806,7 +580,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     ui::RatingStrip* now_playing_rating_{nullptr};
     QString header_rating_hash_;
     EngineKey header_rating_engine_;
-    // ADR-0297: the playing track a favourite or not -- in the Favorites
+    // The playing track a favourite or not -- in the Favorites
     // playlist of the engine playing it -- and, asked, loved on Last.fm.
     QToolButton* favorite_button_{nullptr};
     QAction* favorite_action_{nullptr};
@@ -832,7 +606,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QMenu* buffer_menu_{nullptr};
     QActionGroup* buffer_group_{nullptr};
     QMenu* tab_context_menu_{nullptr};
-    // ADR-0253: "Continue with" -- the dynamic playlist rules, filled as the
+    // "Continue with" -- the dynamic playlist rules, filled as the
     // tab menu opens.
     QMenu* continue_menu_{nullptr};
     void fillContinueMenu();
@@ -848,43 +622,16 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     bool applying_track_view_layout_{false};
 
     QAction* notifications_action_{nullptr};
-    [[nodiscard]] EngineLink* link(const EngineKey& key) const { return workspace_.link(key); }
-    [[nodiscard]] EngineLink& localEngine() const { return *engines_.front(); }
+    [[nodiscard]] EngineLink& localEngine() const;
     // The remote configured in Settings -- by its id once it has said it,
     // "remote" until then. Null when none is configured.
-    [[nodiscard]] EngineLink* remoteEngine() const {
-        for (const auto& engine : engines_) {
-            if (!engine->key.isLocal()) {
-                return engine.get();
-            }
-        }
-        return nullptr;
-    }
-    // The link a connection belongs to; null for none of this window's.
-    [[nodiscard]] EngineLink* linkOf(const EnginePlayback* playback) const {
-        return workspace_.linkOf(playback);
-    }
+    [[nodiscard]] EngineLink* remoteEngine() const;
     // The engine that does the file work for a view's files, if one does.
     [[nodiscard]] std::shared_ptr<engine::RemoteFileWork> fileWorkOf(QTableView* view) const;
     // That engine, or -- having said in the status bar why `what` cannot be
     // done -- nothing.
     [[nodiscard]] std::shared_ptr<engine::RemoteFileWork> requireFileWork(QTableView* view,
                                                                           const QString& what);
-    [[nodiscard]] MetadataWritePlanApplierFactory
-    engineMetadataPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work) {
-        return workspace_.engineMetadataPlanApplierFactory(std::move(work));
-    }
-    [[nodiscard]] ArtworkWritePlanApplierFactory
-    engineArtworkPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work) {
-        return workspace_.engineArtworkPlanApplierFactory(std::move(work));
-    }
-    // Parts of an engine's link; null when it or the part is not there.
-    [[nodiscard]] EnginePlayback* playbackOf(const EngineKey& key) const {
-        return workspace_.playbackOf(key);
-    }
-    [[nodiscard]] CatalogueSource* catalogueOf(const EngineKey& key) const {
-        return workspace_.catalogueOf(key);
-    }
     [[nodiscard]] LocalLibraryPanel* libraryOf(const EngineKey& key) const;
     [[nodiscard]] EnginePlayback* localPlayback() const { return localEngine().playback; }
     [[nodiscard]] EnginePlayback* remotePlayback() const {
@@ -910,9 +657,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     std::vector<QToolButton*> local_mode_buttons_;
     QToolButton* local_replaygain_button_{nullptr};
     QActionGroup* local_replaygain_group_{nullptr};
-    // ADR-0294: Up Next, under the lists.
+    // Up Next, under the lists.
     QWidget* up_next_section_{nullptr};
-    // ADR-0294: the side panels, all at once.
+    // The side panels, all at once.
     QToolButton* panels_button_{nullptr};
     void togglePanels();
     void refreshPanelsButton();
@@ -929,8 +676,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QLabel* device_chevron_{nullptr};
     ui::QueueTableView* up_next_view_{nullptr};
     QLabel* up_next_status_{nullptr};
-
-    void buildLastFm() { workspace_.startLastFm(); }
     QWidget* buildLastFmSettings(QWidget* parent);
     void addLastFmActions(QMenu* menu, QTableView* view);
     bool seeking_{false};
@@ -938,7 +683,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QHash<QString, int> unmuted_volumes_;
     void refreshMuteButton();
     bool changing_volume_{false};
-    QString& selected_buffer_profile_{workspace_.selected_buffer_profile_};
 };
 
 } // namespace trackknife::bench

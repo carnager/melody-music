@@ -15,7 +15,7 @@ namespace trackknife::engine {
 
 class Catalogue;
 
-// ADR-0258: what a dynamic playlist's library rule picks from what its query
+// What a dynamic playlist's library rule picks from what its query
 // matches.
 struct DynamicSelection {
     // tkq-1, as a rule saves it.

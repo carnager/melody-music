@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0302: listening together, from a link -- an invite opened in a browser
+// Listening together, from a link -- an invite opened in a browser
 // hands melody://together/join?invite=… to Melody, which asks its engine to
 // join the room.
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
 #include "bench/desktop_notifier.hpp"
@@ -19,17 +20,20 @@
 
 namespace trackknife::bench {
 
-bool BenchMainWindow::openLink(const QString& link) {
+bool BenchMainWindow::openLink(const QString& link, const bool inside) {
     const QUrl url{link};
     if (url.scheme() != QStringLiteral("melody")) {
         return false;
+    }
+    if (url.host() == QStringLiteral("panel") || url.host() == QStringLiteral("list")) {
+        return openPluginLink(url, inside);
     }
     // A vote at a listening party, or -- the host -- a suggestion removed.
     if (url.host() == QStringLiteral("together") &&
         (url.path() == QStringLiteral("/vote") || url.path() == QStringLiteral("/remove"))) {
         bool number = false;
         const auto id = QUrlQuery{url}.queryItemValue(QStringLiteral("id")).toULongLong(&number);
-        auto* engine = transport_;
+        auto* engine = workspace_->transport_;
         if (!number || engine == nullptr || !engine->active()) {
             return true;
         }
@@ -62,7 +66,7 @@ bool BenchMainWindow::openLink(const QString& link) {
     if (name.isEmpty()) {
         name = qEnvironmentVariable("USER", QStringLiteral("a friend"));
     }
-    auto* engine = transport_;
+    auto* engine = workspace_->transport_;
     if (engine == nullptr) {
         showMessage(QStringLiteral("No engine to listen with"), 10'000);
         return true;
@@ -79,18 +83,18 @@ bool BenchMainWindow::openLink(const QString& link) {
         return true;
     }
     showMessage(QStringLiteral("Joining the listening room…"), 0);
-    engine->request(QStringLiteral("together.join"),
-                    protocol::Json{{"invite", invite.toStdString()}, {"name", name.toStdString()}},
-                    [this](const core::Result<protocol::Json>& joined) {
-                        const auto said =
-                            joined ? QStringLiteral("Listening along with your friends")
-                                   : QStringLiteral("Could not join the listening room: %1")
-                                         .arg(QString::fromStdString(joined.error().message));
-                        showMessage(said, 10'000);
-                        if (notifier_ != nullptr) {
-                            notifier_->announce(QStringLiteral("Listen together"), said);
-                        }
-                    });
+    engine->request(
+        QStringLiteral("together.join"),
+        protocol::Json{{"invite", invite.toStdString()}, {"name", name.toStdString()}},
+        [this](const core::Result<protocol::Json>& joined) {
+            const auto said = joined ? QStringLiteral("Listening along with your friends")
+                                     : QStringLiteral("Could not join the listening room: %1")
+                                           .arg(QString::fromStdString(joined.error().message));
+            showMessage(said, 10'000);
+            if (workspace_->notifier_ != nullptr) {
+                workspace_->notifier_->announce(QStringLiteral("Listen together"), said);
+            }
+        });
     return true;
 }
 
@@ -101,7 +105,7 @@ void BenchMainWindow::listeningRoomChanged() {
         room_panels_timer_->setInterval(500);
         connect(room_panels_timer_, &QTimer::timeout, this, [this] {
             for (auto& slot : plugin_panels_) {
-                if (slot->panel.refresh_room && !slot->dock->isHidden()) {
+                if (slot->panel.refresh_room && !slot->holder()->isHidden()) {
                     askPluginPanel(*slot);
                 }
             }

@@ -14,7 +14,7 @@
 
 namespace trackknife::metadata {
 
-// ADR-0281: one stretch of the file a write in place replaces.
+// One stretch of the file a write in place replaces.
 struct InPlaceRange {
     std::uint64_t offset{0U};
     std::string before;

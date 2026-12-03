@@ -717,7 +717,7 @@ void crossFilesystemCopyPublishesExactBytesBeforeRemovingSource() {
     require(::stat(target.c_str(), &target_status) == 0 && (target_status.st_mode & 0777) == 0640,
             "verified copy must preserve source permissions");
     // Filesystems with server-side identity mapping (NFS) refuse ownership
-    // changes; preservation is best-effort there (ADR-0111), so assert it
+    // changes; preservation is best-effort there, so assert it
     // only where the filesystem can express it.
     const auto chown_supported =
         ::chown(target.c_str(), source_status.st_uid, source_status.st_gid) == 0;
@@ -916,7 +916,7 @@ void crossFilesystemRecoveryInfersPublishedAndRemovedBoundaries() {
             "recovery must infer an already removed source without replaying dependent state");
 }
 
-// ADR-0263: a publication that writes a new file keeps the source it
+// A publication that writes a new file keeps the source it
 // replaces; undo restores it, recovery finishes an interrupted undo, and
 // retention releases it.
 void publicationsKeepTheirSourceForUndo() {
@@ -1039,7 +1039,7 @@ void publicationsKeepTheirSourceForUndo() {
             "undo across filesystems must restore the source and remove what it made");
 }
 
-// ADR-0266: a kept source moved where undo copies are kept -- on the same
+// A kept source moved where undo copies are kept -- on the same
 // filesystem, renamed; on another, copied and verified -- leaves nothing at
 // its old place, and undo and retention work from there.
 void keptSourcesMoveWhereUndoCopiesAreKept() {
@@ -1187,7 +1187,7 @@ void destinationArtifactPublishesChangedContentAndRecoversItsJournalBoundary() {
             "recovery must not infer ownership or intent for an unrecorded changed artifact");
 }
 
-// ADR-0343: on a filesystem that numbers its files itself -- SMB, sshfs and
+// On a filesystem that numbers its files itself -- SMB, sshfs and
 // other FUSE mounts -- a file the kernel forgot between planning and Apply
 // comes back under another inode number. It is still the file planned: a
 // rename, and tags written into a renamed copy, go ahead. Elsewhere another

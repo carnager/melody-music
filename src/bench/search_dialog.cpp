@@ -171,7 +171,7 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
     connect(session_, &SearchSession::resultsChanged, this, &SearchDialog::syncResults);
     connect(session_, &SearchSession::rowsRequested, this, &SearchDialog::rowsRequested);
 
-    // The standard destinations, selection-scoped (ADR-0153).
+    // The standard destinations, selection-scoped.
     connect(results_, &QListWidget::customContextMenuRequested, this, [this](const QPoint& point) {
         if (results_->selectedItems().isEmpty()) {
             return;

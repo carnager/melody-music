@@ -29,7 +29,7 @@ void isolateTestEngineState() {
     if (qEnvironmentVariableIsEmpty("MELODY_STATE_DIR")) {
         qputenv("MELODY_STATE_DIR", folder);
     }
-    // ADR-0339: and Melody's presets with the test's own data, not shared
+    // And Melody's presets with the test's own data, not shared
     // by every test that runs in the same home.
     if (qEnvironmentVariableIsEmpty("MELODY_DATA_DIR")) {
         qputenv("MELODY_DATA_DIR", folder);

@@ -13,7 +13,7 @@
 
 namespace trackknife::protocol {
 
-// ADR-0222: error.code is a stable machine-readable string from a closed set.
+// error.code is a stable machine-readable string from a closed set.
 // The strings are the wire contract, not the enumerator names -- renaming an
 // enumerator must not change what goes over the socket, so the mapping is
 // written out rather than derived.

@@ -1,5 +1,5 @@
 [Unit]
-# ADR-0228: speakers for the engines on the network. With no --server it
+# Speakers for the engines on the network. With no --server it
 # finds every engine that announces itself and plays for each, the newest to
 # start playing having the speakers. Not needed where an engine runs: that
 # engine plays for the others itself (melodyd --agent).

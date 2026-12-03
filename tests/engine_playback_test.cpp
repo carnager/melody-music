@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0220 Phase 2: playing a track in the workspace drives the engine's
+// Playing a track in the workspace drives the engine's
 // player rather than the window's own.
 //
 // This is the observable the whole phase exists for. Until now the engine
@@ -33,6 +33,8 @@
 #include "trackknife/protocol/message.hpp"
 #include "trackknife/protocol/version.hpp"
 #include "uicommon/track_row_roles.hpp"
+#include "workspace/desktop_presence.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QAction>
 #include <QComboBox>
@@ -129,14 +131,14 @@ class RecordingEngine final {
                 return core::Result<protocol::Json>{std::move(answer)};
             });
         }
-        // ADR-0355: and a library, as every engine has, which fills the
+        // And a library, as every engine has, which fills the
         // rows of its lists -- not recorded, it is not playback.
         catalogue_ = std::make_unique<engine::LocalCatalogue>(std::filesystem::path{
             library_.filePath(QStringLiteral("library.sqlite3")).toStdString()});
         static_cast<void>(catalogue_->prepare());
         engine::register_catalogue_methods(outer_, *catalogue_);
         // And file work, as every engine does: files opened in a window are
-        // walked and read by it (ADR-0356).
+        // walked and read by it.
         engine::register_file_work_methods(
             outer_, std::filesystem::path{
                         library_.filePath(QStringLiteral("state.sqlite3")).toStdString()});
@@ -196,7 +198,6 @@ class EnginePlaybackTest final : public QObject {
     void aQueueChangedElsewhereReachesTheList();
     void aSameSizeReplacementElsewhereReachesTheList();
     void consumeDropsTheRowFromTheList();
-    void listeningIsCreditedWhileTheEnginePlays();
     void theDesktopSeesWhatTheEnginePlays();
     void aNewWindowAttachesToWhatTheEngineIsPlaying();
     void anEngineQueueNoListHoldsBecomesATab();
@@ -219,7 +220,7 @@ void EnginePlaybackTest::initTestCase() {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings_directory_.path());
     QStandardPaths::setTestModeEnabled(true);
-    // ADR-0287: the engine keeps its state in the test's own folder, as the
+    // The engine keeps its state in the test's own folder, as the
     // window opens it: not the shared default, nor its socket.
     qputenv("MELODY_STATE_DIR",
             QFile::encodeName(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)));
@@ -256,7 +257,7 @@ void EnginePlaybackTest::playingATrackDrivesTheEnginesPlayer() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
 
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
@@ -277,7 +278,7 @@ void EnginePlaybackTest::playingATrackDrivesTheEnginesPlayer() {
     QTRY_VERIFY_WITH_TIMEOUT(!(*player)->queue().empty(), 5'000);
     QCOMPARE((*player)->queue().size(), std::size_t{1});
     QCOMPARE((*player)->queue().front().source.raw_path, raw_path);
-    // ADR-0221: the row's identity travelled, so the engine's queue and the
+    // The row's identity travelled, so the engine's queue and the
     // model name the same entry rather than each minting its own.
     QVERIFY2((*player)->queue().front().entry_id == expected,
              "the engine invented its own identity for the entry");
@@ -327,7 +328,7 @@ void EnginePlaybackTest::aFailureToPlaySaysWhy() {
     {
         BenchMainWindow window;
         window.show();
-        window.openLocalPaths({raw_path});
+        window.workspace().openLocalPaths({raw_path});
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);
@@ -380,7 +381,7 @@ void EnginePlaybackTest::transportControlsDriveTheEngine() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(raw_paths);
+    window.workspace().openLocalPaths(raw_paths);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -463,7 +464,7 @@ void EnginePlaybackTest::modesAndReplayGainReachTheEngine() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(
+    window.workspace().openLocalPaths(
         {std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())}});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
@@ -517,7 +518,7 @@ void EnginePlaybackTest::modesAndReplayGainReachTheEngine() {
     QCOMPARE(QSettings{}.value(QStringLiteral("playback/local-replaygain")).toString(),
              QStringLiteral("track"));
 
-    // ADR-0325: another window, its own setting album, connects while the
+    // Another window, its own setting album, connects while the
     // engine plays without gain -- as another client set it, the phone,
     // say. It shows that; it sends nothing of its own on connecting.
     QVERIFY((*other)
@@ -564,7 +565,7 @@ void EnginePlaybackTest::jumpToPlayingFindsTheEnginesTrack() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -627,7 +628,7 @@ void EnginePlaybackTest::editingThePlayingListReachesTheEngine() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(raw_paths);
+    window.workspace().openLocalPaths(raw_paths);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -687,7 +688,7 @@ void EnginePlaybackTest::aQueueChangedElsewhereReachesTheList() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_paths[0], raw_paths[1]});
+    window.workspace().openLocalPaths({raw_paths[0], raw_paths[1]});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -749,7 +750,7 @@ void EnginePlaybackTest::aSameSizeReplacementElsewhereReachesTheList() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_paths[0], raw_paths[1]});
+    window.workspace().openLocalPaths({raw_paths[0], raw_paths[1]});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -841,7 +842,7 @@ void EnginePlaybackTest::consumeDropsTheRowFromTheList() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths(raw_paths);
+    window.workspace().openLocalPaths(raw_paths);
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -876,60 +877,6 @@ void EnginePlaybackTest::consumeDropsTheRowFromTheList() {
     (*server)->stop();
 }
 
-// Last.fm is fed from the local player's snapshot, which on the engine path is
-// a player that is not running -- so nothing was ever credited. The engine
-// knows the path and the position; the tags a scrobble needs are in this
-// window's rows, and the two have to be put together.
-void EnginePlaybackTest::listeningIsCreditedWhileTheEnginePlays() {
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const auto media = directory.filePath(QStringLiteral("scrobbled.flac"));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-long-flac.b64"), media));
-    const auto encoded = QFile::encodeName(media);
-    const std::string raw_path{encoded.constData(), static_cast<std::size_t>(encoded.size())};
-
-    const std::filesystem::path socket{
-        (directory.path() + QStringLiteral("/engine.sock")).toStdString()};
-    auto player = engine::Player::create();
-    QVERIFY(player.has_value());
-    RecordingEngine recorder{**player};
-    auto server = engine::Server::listen(socket, recorder.dispatcher());
-    QVERIFY(server.has_value());
-    (*server)->start();
-    QSettings{}.setValue(QLatin1String(SettingsDialog::library_local_engine_socket_key),
-                         QString::fromStdString(socket.string()));
-
-    BenchMainWindow window;
-    window.show();
-    window.openLocalPaths({raw_path});
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    QVERIFY(tabs != nullptr);
-    QTRY_COMPARE(tabs->count(), 1);
-    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(view != nullptr);
-    auto* model = qobject_cast<LocalListModel*>(view->model());
-    QVERIFY(model != nullptr);
-    QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 5'000);
-    QTRY_VERIFY_WITH_TIMEOUT(model->rows().front().probed, 5'000);
-    const auto title = QString::fromStdString(model->rows().front().title);
-    QVERIFY(!title.isEmpty());
-
-    emit view->doubleClicked(model->index(0, 0));
-    QTRY_VERIFY_WITH_TIMEOUT(!(*player)->queue().empty(), 5'000);
-
-    // The tags travel with the sample, not just the path: a scrobble without
-    // an artist and a title is not a scrobble.
-    const auto credited = [&window, &title] {
-        const auto sample = window.findChild<trackknife::bench::Workspace*>()
-                                ->property("trackknife-lastfm-sample")
-                                .toString();
-        return sample.contains(title) && !sample.startsWith(QLatin1Char('|'));
-    };
-    QTRY_VERIFY2_WITH_TIMEOUT(credited(), "nothing was credited while the engine played", 5'000);
-
-    (*server)->stop();
-}
-
 // MPRIS and notifications read the local player, which on the engine path
 // is idle -- so media keys worked (they land on the transport actions) while
 // the desktop was told nothing was playing.
@@ -957,7 +904,7 @@ void EnginePlaybackTest::theDesktopSeesWhatTheEnginePlays() {
     auto* mpris = window.findChild<DesktopMediaSession*>();
     QVERIFY(mpris != nullptr);
 
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -1010,7 +957,7 @@ void EnginePlaybackTest::upNextDecidesWhatTheEnginePlaysNext() {
     BenchMainWindow window;
     window.show();
     // Two in the playing list, one that never enters it.
-    window.openLocalPaths({raw_paths[0], raw_paths[1]});
+    window.workspace().openLocalPaths({raw_paths[0], raw_paths[1]});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -1031,7 +978,7 @@ void EnginePlaybackTest::upNextDecidesWhatTheEnginePlaysNext() {
     QVERIFY(queue_next != nullptr);
     queue_next->trigger();
 
-    // The ask is an occurrence of its own (ADR-0221/0226): a new identity for
+    // The ask is an occurrence of its own: a new identity for
     // the same track, held by the engine apart from the list.
     QTRY_VERIFY2_WITH_TIMEOUT((*player)->requests().size() == 1U,
                               "the engine was never told about the request", 5'000);
@@ -1051,7 +998,7 @@ void EnginePlaybackTest::upNextDecidesWhatTheEnginePlaysNext() {
 
 // The engine keeps its asks -- across its own restarts, too. Once a window
 // stayed quiet about its empty Up Next, and the engine played a track the
-// panel did not show. ADR-0269: the panel shows what the engine holds -- an
+// panel did not show. The panel shows what the engine holds -- an
 // ask another client made while this window was away is taken, not erased.
 void EnginePlaybackTest::aNewWindowShowsTheEnginesSavedAsks() {
     QTemporaryDir directory;
@@ -1078,7 +1025,7 @@ void EnginePlaybackTest::aNewWindowShowsTheEnginesSavedAsks() {
     {
         BenchMainWindow window;
         window.show();
-        window.openLocalPaths(raw_paths);
+        window.workspace().openLocalPaths(raw_paths);
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);
@@ -1114,7 +1061,7 @@ void EnginePlaybackTest::aNewWindowShowsTheEnginesSavedAsks() {
     (*server)->stop();
 }
 
-// ADR-0220 Phase 2's whole point: the engine outlives the window. A window
+// The whole point: the engine outlives the window. A window
 // that only learns about playback by having started it shows nothing after a
 // restart while the music is still going.
 void EnginePlaybackTest::aNewWindowAttachesToWhatTheEngineIsPlaying() {
@@ -1140,7 +1087,7 @@ void EnginePlaybackTest::aNewWindowAttachesToWhatTheEngineIsPlaying() {
     {
         BenchMainWindow window;
         window.show();
-        window.openLocalPaths({raw_path});
+        window.workspace().openLocalPaths({raw_path});
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);
@@ -1247,7 +1194,7 @@ void EnginePlaybackTest::anEngineQueueNoListHoldsBecomesATab() {
 }
 
 // No engine reached: what is opened waits for this computer's engine to walk
-// and read it (ADR-0356), and nothing plays.
+// and read it, and nothing plays.
 void EnginePlaybackTest::withoutAnEngineNothingChanges() {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -1258,7 +1205,7 @@ void EnginePlaybackTest::withoutAnEngineNothingChanges() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -1268,7 +1215,7 @@ void EnginePlaybackTest::withoutAnEngineNothingChanges() {
     QVERIFY(model != nullptr);
     QTest::qWait(500);
     QCOMPARE(model->rowCount(), 0);
-    // ADR-0226: no engine, nothing plays -- the window has no player of its
+    // No engine, nothing plays -- the window has no player of its
     // own to fall back on, and says so rather than pretending.
     QCOMPARE(window.property("trackknife-engine-playback").toString(),
              QStringLiteral("unavailable"));
@@ -1309,7 +1256,7 @@ void EnginePlaybackTest::anOlderStateIsNotTakenOverANewerOne() {
     (*server)->stop();
 }
 
-// ADR-0253: the queue tells the engine its list, the tab's menu sets the rule
+// The queue tells the engine its list, the tab's menu sets the rule
 // the list continues with, the tab says so, and deleting the rule ends it.
 void EnginePlaybackTest::aListContinuesWithADynamicPlaylist() {
     QTemporaryDir directory;
@@ -1332,7 +1279,7 @@ void EnginePlaybackTest::aListContinuesWithADynamicPlaylist() {
     RecordingEngine recorder{**player};
     auto server = engine::Server::listen(socket, recorder.dispatcher());
     QVERIFY(server.has_value());
-    // ADR-0349: the rules are the engine's.
+    // The rules are the engine's.
     engine::DynamicRules rules{*store, (*server)->sink()};
     engine::DynamicPicker picker{*store, catalogue, {}};
     engine::JobRegistry jobs{(*server)->sink()};
@@ -1356,7 +1303,7 @@ void EnginePlaybackTest::aListContinuesWithADynamicPlaylist() {
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({raw_path});
+    window.workspace().openLocalPaths({raw_path});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
@@ -1396,7 +1343,7 @@ void EnginePlaybackTest::aListContinuesWithADynamicPlaylist() {
     QCOMPARE(continuation.all().at(list).query, std::string{"codec PRESENT"});
     QCOMPARE(continuation.all().at(list).groups, 0U);
 
-    // ADR-0258: the rules that ship are offered too, and a grouped one
+    // The rules that ship are offered too, and a grouped one
     // reaches the engine with its grouping.
     const auto choose = [&window, &tabs](const QString& name) {
         emit tabs->tabBar()->customContextMenuRequested(tabs->tabBar()->tabRect(0).center());
@@ -1441,7 +1388,7 @@ void EnginePlaybackTest::aListContinuesWithADynamicPlaylist() {
     (*server)->stop();
 }
 
-// ADR-0260: decided once, on connecting, from engine.info.
+// Decided once, on connecting, from engine.info.
 void EnginePlaybackTest::anEngineOfAnotherProtocolOrAnOlderLevelIsNotUsed() {
     // Tried again often, so the wait below sees several tries.
     qputenv("MELODY_ENGINE_RETRY_MS", "200");

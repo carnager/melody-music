@@ -13,6 +13,7 @@
 #include "workspace/open_list_session.hpp"
 #include "workspace/sources.hpp"
 #include "workspace/startup.hpp"
+#include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dynamic_playlist_dialog.hpp"
@@ -70,16 +71,18 @@
 
 namespace trackknife::bench {
 void BenchMainWindow::initializePersistence() {
-    workspace_.start();
-    connect(list_sync_, &EngineListSync::conflicted, this, &BenchMainWindow::settleListConflict);
-    connect(list_sync_, &EngineListSync::removedElsewhere, this, [this](const QString& id) {
-        // Deleted by another client: closed here too, with nothing to ask.
-        if (auto* tab = tabForDocument(id); tab != nullptr) {
-            tab->document.dirty = false;
-            tab->document.pinned = false;
-            closeTabAt(tabs_->indexOf(tab->view));
-        }
-    });
+    workspace_->start();
+    connect(workspace_->list_sync_, &EngineListSync::conflicted, this,
+            &BenchMainWindow::settleListConflict);
+    connect(workspace_->list_sync_, &EngineListSync::removedElsewhere, this,
+            [this](const QString& id) {
+                // Deleted by another client: closed here too, with nothing to ask.
+                if (auto* tab = workspace_->tabForDocument(id); tab != nullptr) {
+                    tab->document.dirty = false;
+                    tab->document.pinned = false;
+                    closeTabAt(tabs_->indexOf(tab->view));
+                }
+            });
 }
 
 int BenchMainWindow::currentRow(const ListTab& tab) {
@@ -96,7 +99,7 @@ void BenchMainWindow::workspaceRestored(const bool restored) {
         connect(localLibrary(), &LocalLibraryPanel::manageFoldersRequested, this,
                 [this] { showSettingsDialog(SettingsDialog::Page::engine); });
         source_stack_->addWidget(localLibrary());
-        workspace_.attachLibrary(&localLibrary()->browser());
+        workspace_->attachLibrary(&localLibrary()->browser());
         // An engine not answering when the window opened -- the network not
         // up yet, or the engine restarting for an update -- is asked again
         // when it connects, without a Refresh, which would scan.
@@ -105,17 +108,18 @@ void BenchMainWindow::workspaceRestored(const bool restored) {
                     &LibraryBrowser::engineConnected);
         }
         // "Add to list": this computer's lists, in tab order.
-        localLibrary()->setListTargets([this] { return listTargets(EngineKey::local()); });
+        localLibrary()->setListTargets(
+            [this] { return workspace_->listTargets(EngineKey::local()); });
         addLibraryPluginActions(localLibrary(), EngineKey::local());
         // Restored rows carry their identity hashes; load stored values
         // once the rating store is reachable.
-        refreshLocalRatings();
+        workspace_->refreshRatings();
         refreshActiveContext();
     }
 }
 
 void BenchMainWindow::backupWorkspace() {
-    if (persistence_ == nullptr) {
+    if (workspace_->persistence_ == nullptr) {
         return;
     }
     auto* dialog = new QFileDialog(this, tr("Back up Melody workspace"));
@@ -127,7 +131,7 @@ void BenchMainWindow::backupWorkspace() {
     dialog->setOption(QFileDialog::DontConfirmOverwrite);
     dialog->selectFile(QStringLiteral("melody-workspace.sqlite"));
     connect(dialog, &QFileDialog::fileSelected, this,
-            [this](const QString& path) { workspace_.backupWorkspace(path); });
+            [this](const QString& path) { workspace_->backupWorkspace(path); });
     dialog->open();
 }
 
@@ -205,18 +209,18 @@ void BenchMainWindow::chooseWorkspaceRestore(const QString& path) {
 }
 
 int BenchMainWindow::engineRank(const QWidget* view) const {
-    // ADR-0286: the library's tabs first -- the usual ones -- then the
+    // The library's tabs first -- the usual ones -- then the
     // others' in the order the engines are, this computer's among them.
     const auto engine = engineOfView(view);
-    if (workspace_.holdsLibrary(engine)) {
+    if (workspace_->holdsLibrary(engine)) {
         return 0;
     }
-    for (std::size_t index = 0; index < engines_.size(); ++index) {
-        if (engines_[index]->key == engine) {
+    for (std::size_t index = 0; index < workspace_->engines_.size(); ++index) {
+        if (workspace_->engines_[index]->key == engine) {
             return static_cast<int>(index) + 1;
         }
     }
-    return static_cast<int>(engines_.size()) + 1;
+    return static_cast<int>(workspace_->engines_.size()) + 1;
 }
 
 void BenchMainWindow::keepTabGroupsTogether() {
@@ -224,11 +228,11 @@ void BenchMainWindow::keepTabGroupsTogether() {
         return;
     }
     regrouping_tabs_ = true;
-    // ADR-0234: each engine's tabs together -- ADR-0286: the library's
+    // Each engine's tabs together -- the library's
     // first -- and within each group as they were left.
     // A tab dragged into another group goes back to its own.
     int next = 0;
-    for (int rank = 0; rank <= static_cast<int>(engines_.size()) + 1; ++rank) {
+    for (int rank = 0; rank <= static_cast<int>(workspace_->engines_.size()) + 1; ++rank) {
         for (int index = next; index < tabs_->count(); ++index) {
             if (engineRank(tabs_->widget(index)) == rank) {
                 if (index != next) {
@@ -252,7 +256,7 @@ void BenchMainWindow::showOpenListDialog() {
     dialog->setObjectName(QStringLiteral("bench-open-list"));
     dialog->setWindowTitle(QStringLiteral("Open list"));
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    auto* session = new OpenListSession(workspace_, dialog);
+    auto* session = new OpenListSession(*workspace_, dialog);
     auto* layout = new QVBoxLayout(dialog);
     auto* tree = new QTreeWidget(dialog);
     tree->setObjectName(QStringLiteral("bench-open-list-tree"));
@@ -297,8 +301,8 @@ void BenchMainWindow::showOpenListDialog() {
 }
 
 void BenchMainWindow::settleListConflict(const QString& id) {
-    auto* tab = tabForDocument(id);
-    if (tab == nullptr || list_sync_ == nullptr) {
+    auto* tab = workspace_->tabForDocument(id);
+    if (tab == nullptr || workspace_->list_sync_ == nullptr) {
         return;
     }
     auto* question = new QMessageBox(
@@ -319,12 +323,12 @@ void BenchMainWindow::settleListConflict(const QString& id) {
     question->setDefaultButton(copy);
     connect(question, &QMessageBox::buttonClicked, this,
             [this, id, theirs, mine](QAbstractButton* clicked) {
-                auto* conflicting = tabForDocument(id);
-                if (conflicting == nullptr || list_sync_ == nullptr) {
+                auto* conflicting = workspace_->tabForDocument(id);
+                if (conflicting == nullptr || workspace_->list_sync_ == nullptr) {
                     return;
                 }
                 if (clicked == mine) {
-                    list_sync_->keepMine(id);
+                    workspace_->list_sync_->keepMine(id);
                     return;
                 }
                 if (clicked != theirs) {
@@ -337,16 +341,16 @@ void BenchMainWindow::settleListConflict(const QString& id) {
                     copied.dirty = false;
                     copied.pinned = false;
                     copied.items.clear();
-                    auto* mine_tab = addListTab(std::move(copied), false);
+                    auto* mine_tab = workspace_->addList(std::move(copied), false);
                     auto rows = conflicting->model->rows();
                     for (auto& row : rows) {
                         row.entry_id = core::StableId::random();
                     }
                     mine_tab->model->replaceRows(std::move(rows));
-                    syncArtwork(*mine_tab);
-                    schedulePersist();
+                    workspace_->syncArtwork(*mine_tab);
+                    workspace_->schedulePersist();
                 }
-                list_sync_->takeTheirs(id);
+                workspace_->list_sync_->takeTheirs(id);
             });
     question->open();
 }
@@ -359,8 +363,8 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     auto* view = new ui::QueueTableView(tabs_);
     view->setObjectName(QStringLiteral("bench-list-%1").arg(id.left(8)));
     markViewEngine(view, EngineKey::of(document));
-    view->setEmptyMessage(emptyListTitle(EngineKey::of(document)),
-                          emptyListHint(EngineKey::of(document)));
+    view->setEmptyMessage(workspace_->emptyListTitle(EngineKey::of(document)),
+                          workspace_->emptyListHint(EngineKey::of(document)));
     if (!added.notice.isEmpty()) {
         view->setEmptyMessage(added.notice, {});
     }
@@ -421,19 +425,19 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     view->setDragDropMode(QAbstractItemView::DragDrop);
     view->setDefaultDropAction(Qt::MoveAction);
     view->setActivateCallback([this, id](const QModelIndex& index) {
-        auto* tab = tabForDocument(id);
+        auto* tab = workspace_->tabForDocument(id);
         if (tab != nullptr && index.isValid()) {
-            playRow(*tab, index.row());
+            workspace_->playRow(*tab, index.row());
         }
     });
     connect(view, &QTableView::doubleClicked, this, [this, id](const QModelIndex& index) {
-        auto* tab = tabForDocument(id);
+        auto* tab = workspace_->tabForDocument(id);
         if (tab != nullptr && index.isValid()) {
-            playRow(*tab, index.row());
+            workspace_->playRow(*tab, index.row());
         }
     });
     view->setReorderCallback([this, id](const QVariantList& rows, const int insertion_row) {
-        auto* tab = tabForDocument(id);
+        auto* tab = workspace_->tabForDocument(id);
         if (tab == nullptr) {
             return;
         }
@@ -443,7 +447,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
             row_indexes.push_back(row.toInt());
         }
         tab->model->reorderRows(std::move(row_indexes), insertion_row);
-        markTabDirty(*tab);
+        workspace_->markTabDirty(*tab);
     });
     view->setExternalDropCallback([this, id](QAbstractItemView* source, const QVariantList& rows,
                                              const int insertion_row, const Qt::DropAction action) {
@@ -453,7 +457,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     });
     view->setLocalFilesDropCallback(
         [this, id](const ui::LocalFilesMimeData& files, int insertion_row) {
-            auto* target = tabForDocument(id);
+            auto* target = workspace_->tabForDocument(id);
             if (target == nullptr) {
                 return false;
             }
@@ -462,10 +466,10 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
             dragged.resolve = [&files](std::function<void(std::vector<std::string>)> done) {
                 files.resolve(std::move(done));
             };
-            return workspace_.dropOnList(std::move(dragged), *target, insertion_row, true);
+            return workspace_->dropOnList(std::move(dragged), *target, insertion_row, true);
         });
     view->setLocalUrlDropCallback([this, id](const QList<QUrl>& urls, const int insertion_row) {
-        auto* target = tabForDocument(id);
+        auto* target = workspace_->tabForDocument(id);
         if (target == nullptr) {
             return false;
         }
@@ -479,10 +483,10 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
             }
         }
         return !dragged.paths.empty() &&
-               workspace_.dropOnList(std::move(dragged), *target, insertion_row, true);
+               workspace_->dropOnList(std::move(dragged), *target, insertion_row, true);
     });
 
-    // ADR-0233, ADR-0234: at the end of its engine's group.
+    // At the end of its engine's group.
     int insert_at = tabs_->count();
     const auto rank = engineRank(view);
     for (int other = 0; other < tabs_->count(); ++other) {
@@ -493,7 +497,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     }
     const auto index = tabs_->insertTab(insert_at, view, displayText(document.name));
     if (!EngineKey::of(document).isLocal()) {
-        // ADR-0227: which engine a tab plays on is visible, not remembered.
+        // Which engine a tab plays on is visible, not remembered.
         tabs_->setTabIcon(index, QIcon::fromTheme(QStringLiteral("network-server"),
                                                   style()->standardIcon(QStyle::SP_DriveNetIcon)));
         tabs_->setTabToolTip(index, tr("Plays on the remote engine"));
@@ -501,18 +505,18 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     added.view = view;
     auto* raw_tab = &added;
     view->setProperty("bench-tab-pointer", QVariant::fromValue<void*>(raw_tab));
-    const auto layout = workspace_.restoredTrackViewLayout(*raw_tab);
+    const auto layout = workspace_->restoredTrackViewLayout(*raw_tab);
     applyTrackViewLayout(*raw_tab, layout);
     connect(view->horizontalHeader(), &QHeaderView::sectionMoved, this,
             [this, id](const int, const int, const int) {
                 if (applying_track_view_layout_) {
                     return;
                 }
-                auto* moved_tab = tabForDocument(id);
+                auto* moved_tab = workspace_->tabForDocument(id);
                 if (moved_tab == nullptr) {
                     return;
                 }
-                // ADR-0282: the order is the view's, so every tab of it.
+                // The order is the view's, so every tab of it.
                 rearrangeListView(*moved_tab, captureTrackViewLayout(*moved_tab));
                 refreshTrackViewActions();
             });
@@ -521,34 +525,34 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
                 if (applying_track_view_layout_) {
                     return;
                 }
-                auto* resized_tab = tabForDocument(id);
+                auto* resized_tab = workspace_->tabForDocument(id);
                 if (resized_tab == nullptr) {
                     return;
                 }
                 resized_tab->view_layout = captureTrackViewLayout(*resized_tab);
                 resized_tab->view_layout_persistence_protected = false;
                 resized_tab->preserved_view_layout.clear();
-                schedulePersist();
+                workspace_->schedulePersist();
             });
-    // ADR-0283: a group folded or unfolded is kept with the tab.
+    // A group folded or unfolded is kept with the tab.
     static_cast<ui::QueueTableView*>(view)->setCollapseCallback([this, id] {
-        if (auto* folded_tab = tabForDocument(id)) {
+        if (auto* folded_tab = workspace_->tabForDocument(id)) {
             folded_tab->view_layout = captureTrackViewLayout(*folded_tab);
             folded_tab->view_layout_persistence_protected = false;
             folded_tab->preserved_view_layout.clear();
-            schedulePersist();
+            workspace_->schedulePersist();
         }
     });
-    // ADR-0282: a column's header sorts the list by it; an expression
+    // A column's header sorts the list by it; an expression
     // grouping's groups, once known, are drawn.
     view->horizontalHeader()->setSectionsClickable(true);
     connect(view->horizontalHeader(), &QHeaderView::sectionClicked, this,
             [this, view](const int logical) { sortListByColumn(view, logical); });
-    // ADR-0282: a view reading listening history has it fetched from the
+    // A view reading listening history has it fetched from the
     // list's engine.
     connect(raw_tab->model, &LocalListModel::historyWanted, this, [this, id] {
-        if (auto* wanting = tabForDocument(id)) {
-            workspace_.loadListHistory(*wanting);
+        if (auto* wanting = workspace_->tabForDocument(id)) {
+            workspace_->loadListHistory(*wanting);
         }
     });
     connect(raw_tab->model, &LocalListModel::expressionGroupsChanged, this, [this, id] {
@@ -556,7 +560,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
         if (applying_track_view_layout_) {
             return;
         }
-        if (auto* grouped_tab = tabForDocument(id)) {
+        if (auto* grouped_tab = workspace_->tabForDocument(id)) {
             applyTrackViewLayout(*grouped_tab, grouped_tab->view_layout);
         }
     });
@@ -570,10 +574,10 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
 }
 
 void BenchMainWindow::openSearchDialog() {
-    // ADR-0286: the library, on the engine holding it, whichever tab it is
+    // The library, on the engine holding it, whichever tab it is
     // opened from. One open on a library since moved is made anew.
-    const auto library = workspace_.libraryKey();
-    const auto* catalogues = catalogueOf(library);
+    const auto library = workspace_->libraryKey();
+    const auto* catalogues = workspace_->catalogueOf(library);
     if (catalogues == nullptr) {
         showMessage(QStringLiteral("The library's engine is not connected"), 4'000);
         return;
@@ -589,8 +593,8 @@ void BenchMainWindow::openSearchDialog() {
         search_dialog_->focusInput();
         return;
     }
-    // ADR-0153: database scope reads the library; tab scope snapshots the
-    // current tab's rows, which their engine filled (ADR-0355).
+    // Database scope reads the library; tab scope snapshots the
+    // current tab's rows, which their engine filled.
     search_dialog_ = new SearchDialog(
         *catalogues, library,
         [this]() -> std::optional<SearchDialog::TabSnapshot> {
@@ -598,8 +602,15 @@ void BenchMainWindow::openSearchDialog() {
             if (tab == nullptr) {
                 return std::nullopt;
             }
-            return SearchDialog::TabSnapshot{QString::fromUtf8(tab->document.name),
-                                             tab->model->rows()};
+            const auto engine = EngineKey::of(tab->document);
+            auto* source = workspace_->catalogueOf(engine);
+            return SearchDialog::TabSnapshot{
+                .title = QString::fromUtf8(tab->document.name),
+                .rows = tab->model->rows(),
+                .engine = engine,
+                .catalogue = source != nullptr
+                                 ? std::shared_ptr<engine::Catalogue>{source->openDeferred()}
+                                 : nullptr};
         },
         this);
     search_dialog_->setAttribute(Qt::WA_DeleteOnClose);
@@ -614,13 +625,13 @@ void BenchMainWindow::openSearchDialog() {
     connect(search_dialog_, &SearchDialog::rowsRequested, this,
             [this](const QString& name, std::vector<LocalTrackRow> rows,
                    const LocalLibraryAction action, const EngineKey& engine) {
-                workspace_.placeFoundRows(name, std::move(rows), action, engine);
+                workspace_->placeFoundRows(name, std::move(rows), action, engine);
             });
     search_dialog_->show();
     search_dialog_->focusInput();
 }
 
-BenchMainWindow::ListTab* BenchMainWindow::currentList() { return currentListTab(); }
+ListTab* BenchMainWindow::currentList() { return currentListTab(); }
 
 void BenchMainWindow::showList(ListTab& tab) {
     if (tab.view != nullptr) {
@@ -628,7 +639,7 @@ void BenchMainWindow::showList(ListTab& tab) {
     }
 }
 
-std::vector<BenchMainWindow::ListTab*> BenchMainWindow::listsInOrder() {
+std::vector<ListTab*> BenchMainWindow::listsInOrder() {
     std::vector<ListTab*> lists;
     for (int index = 0; index < tabs_->count(); ++index) {
         auto* view = qobject_cast<QTableView*>(tabs_->widget(index));
@@ -644,7 +655,7 @@ std::vector<BenchMainWindow::ListTab*> BenchMainWindow::listsInOrder() {
 
 QObject* BenchMainWindow::modelParent() { return tabs_; }
 
-BenchMainWindow::ListTab* BenchMainWindow::currentListTab() {
+ListTab* BenchMainWindow::currentListTab() {
     auto* view = qobject_cast<QTableView*>(tabs_->currentWidget());
     if (view == nullptr) {
         return nullptr;
@@ -665,11 +676,11 @@ void BenchMainWindow::refreshActiveContext() {
                            : static_cast<QWidget*>(library_missing_);
         const bool arriving = source_stack_->currentWidget() != source;
         source_stack_->setCurrentWidget(source);
-        // ADR-0296: the library's playlists, asked for when they come into
+        // The library's playlists, asked for when they come into
         // sight or the library moved; changes come on their own.
         if (source == playlists_panel_ &&
-            (arriving || !(playlists_engine_ == workspace_.libraryKey()))) {
-            playlists_engine_ = workspace_.libraryKey();
+            (arriving || !(playlists_engine_ == workspace_->libraryKey()))) {
+            playlists_engine_ = workspace_->libraryKey();
             fetchEngineLists();
             refreshListsPanel();
         }
@@ -738,16 +749,17 @@ bool BenchMainWindow::transferRows(QTableView* source, const QVariantList& rows,
     for (const auto& row : rows) {
         row_indexes.push_back(row.toInt());
     }
-    return workspace_.transferRows(source_tab, source_model, engineOfView(source),
-                                   source->property("definition-owned").toBool(),
-                                   std::move(row_indexes), target_id, move, insertion_row);
+    return workspace_->transferRows(source_tab, source_model, engineOfView(source),
+                                    source->property("definition-owned").toBool(),
+                                    std::move(row_indexes), target_id, move, insertion_row);
 }
 
 bool BenchMainWindow::transferRowsToNewTab(QTableView* source, const QVariantList& rows,
                                            const bool move, const QString& name) {
-    auto* source_tab = source == nullptr
-                           ? nullptr
-                           : tabForDocument(source->property("bench-document-id").toString());
+    auto* source_tab =
+        source == nullptr
+            ? nullptr
+            : workspace_->tabForDocument(source->property("bench-document-id").toString());
     auto* source_model = source ? qobject_cast<LocalListModel*>(source->model()) : nullptr;
     const bool dynamic = source && source->property("definition-owned").toBool();
     if (!dynamic && source_tab != nullptr && source_tab->view != source) {
@@ -761,7 +773,7 @@ bool BenchMainWindow::transferRowsToNewTab(QTableView* source, const QVariantLis
             return false;
         }
     }
-    auto* destination = workspace_.transferRowsToNewList(
+    auto* destination = workspace_->transferRowsToNewList(
         dynamic ? nullptr : source_tab, source_model, source ? engineOfView(source) : EngineKey{},
         dynamic, std::move(row_indexes), move, name);
     if (destination != nullptr) {
@@ -781,7 +793,7 @@ void BenchMainWindow::applyLocalLibraryVisibility() {
     const auto current = local_source_tabs_->currentIndex();
     const bool shown = localLibraryShown();
     local_source_tabs_->setTabVisible(library_tab, shown);
-    // ADR-0286: one library -- of the engines elsewhere, only the one that
+    // One library -- of the engines elsewhere, only the one that
     // holds it has a library tab.
     const auto library = libraryEngine();
     for (int index = 0; index < local_source_tabs_->count(); ++index) {
@@ -789,7 +801,7 @@ void BenchMainWindow::applyLocalLibraryVisibility() {
         if (key.isEmpty()) {
             continue;
         }
-        const auto* engine = link(EngineKey::fromText(key));
+        const auto* engine = workspace_->link(EngineKey::fromText(key));
         local_source_tabs_->setTabVisible(index,
                                           engine != nullptr && engine->setting.address == library);
     }
@@ -850,7 +862,7 @@ void BenchMainWindow::quitAndStopEngine() {
     // Nothing may start it again. The event loop runs on after this until
     // the process ends, and an engine connection's reconnect timer revives
     // an engine that stopped: it did, and quitting left it running.
-    workspace_.retireEngines();
+    workspace_->retireEngines();
     // Rather than waiting for the last window to be seen closing: a window
     // still open elsewhere -- a tag editor, say -- kept the process, and
     // with it anything that might start an engine.
@@ -865,8 +877,8 @@ void BenchMainWindow::refreshEmptyMessage(ListTab& tab) {
     if (!tab.notice.isEmpty()) {
         view->setEmptyMessage(tab.notice, {});
     } else {
-        view->setEmptyMessage(emptyListTitle(EngineKey::of(tab.document)),
-                              emptyListHint(EngineKey::of(tab.document)));
+        view->setEmptyMessage(workspace_->emptyListTitle(EngineKey::of(tab.document)),
+                              workspace_->emptyListHint(EngineKey::of(tab.document)));
     }
 }
 
@@ -876,7 +888,7 @@ void BenchMainWindow::refreshTabChrome(ListTab& tab) {
         return;
     }
     refreshListsPanel();
-    const auto chrome = workspace_.tabChrome(tab);
+    const auto chrome = workspace_->tabChrome(tab);
     tab.view->setProperty("bench-playback-active", chrome.playing);
     tabs_->tabBar()->setTabTextColor(index, QColor{});
     tabs_->tabBar()->setTabData(index, chrome.playing);
@@ -1004,7 +1016,7 @@ void BenchMainWindow::closeTabAt(const int index) {
     }
     tabs_->removeTab(index);
     view->deleteLater();
-    workspace_.closeList(*tab);
+    workspace_->closeList(*tab);
     refreshTabActions();
 }
 
@@ -1016,7 +1028,7 @@ void BenchMainWindow::createList() {
         QInputDialog::getText(this, QStringLiteral("New list"), QStringLiteral("Name:"),
                               QLineEdit::Normal, QString{}, &accepted);
     if (accepted) {
-        workspace_.createList(name);
+        workspace_->createList(name);
     }
 }
 
@@ -1025,14 +1037,14 @@ void BenchMainWindow::duplicateCurrentTab() {
     if (tab == nullptr) {
         return;
     }
-    if (auto* duplicated = workspace_.duplicateList(*tab); duplicated != nullptr) {
+    if (auto* duplicated = workspace_->duplicateList(*tab); duplicated != nullptr) {
         applyTrackViewLayout(*duplicated, duplicated->view_layout);
     }
 }
 
 void BenchMainWindow::toggleCurrentTabPinned() {
     if (auto* tab = currentListTab(); tab != nullptr) {
-        workspace_.togglePinned(*tab);
+        workspace_->togglePinned(*tab);
         refreshTabActions();
     }
 }
@@ -1052,7 +1064,7 @@ void BenchMainWindow::saveCurrentList() {
             return;
         }
     }
-    workspace_.saveList(*tab, name);
+    workspace_->saveList(*tab, name);
 }
 
 void BenchMainWindow::renameCurrentList() {
@@ -1065,7 +1077,7 @@ void BenchMainWindow::renameCurrentList() {
         QInputDialog::getText(this, QStringLiteral("Rename list"), QStringLiteral("Name:"),
                               QLineEdit::Normal, displayText(tab->document.name), &accepted);
     if (accepted) {
-        workspace_.renameList(*tab, name);
+        workspace_->renameList(*tab, name);
     }
 }
 
@@ -1091,11 +1103,11 @@ void BenchMainWindow::fillContinueMenu() {
         return;
     }
     const auto id = QString::fromStdString(tab->document.id.to_string());
-    const auto current = workspace_.continuationOf(*tab);
+    const auto current = workspace_->continuationOf(*tab);
     auto* group = new QActionGroup(continue_menu_);
     const auto choose = [this, id](const QString& rule_id) {
-        if (auto* chosen = workspace_.tabForDocument(id); chosen != nullptr) {
-            workspace_.setContinuation(*chosen, rule_id);
+        if (auto* chosen = workspace_->tabForDocument(id); chosen != nullptr) {
+            workspace_->setContinuation(*chosen, rule_id);
         }
     };
     auto* nothing = continue_menu_->addAction(tr("Nothing — the list ends"));
@@ -1104,7 +1116,7 @@ void BenchMainWindow::fillContinueMenu() {
     nothing->setChecked(!current);
     group->addAction(nothing);
     connect(nothing, &QAction::triggered, this, [choose] { choose({}); });
-    const auto choices = workspace_.continuationChoices(*tab);
+    const auto choices = workspace_->continuationChoices(*tab);
     if (!choices.empty()) {
         continue_menu_->addSeparator();
     }
@@ -1184,7 +1196,7 @@ void BenchMainWindow::showTrackContextMenu(QTableView* view, const QPoint& posit
     tools->addAction(convert_action_);
 
     auto* source_tab = static_cast<ListTab*>(view->property("bench-tab-pointer").value<void*>());
-    // ADR-0288: the tracks chosen, for a plugin's action.
+    // The tracks chosen, for a plugin's action.
     if (source_tab != nullptr) {
         std::vector<PluginTrack> chosen;
         for (const auto& index : view->selectionModel()->selectedRows()) {
@@ -1256,10 +1268,10 @@ void BenchMainWindow::showTrackContextMenu(QTableView* view, const QPoint& posit
                 }
                 transferRowsToNewTab(view, rows, move, name);
             });
-            if (list_tabs_.size() > 1U)
+            if (workspace_->list_tabs_.size() > 1U)
                 menu->addSeparator();
         }
-        for (const auto& destination : list_tabs_) {
+        for (const auto& destination : workspace_->list_tabs_) {
             if (destination.get() == source_tab) {
                 continue;
             }
@@ -1355,7 +1367,7 @@ void BenchMainWindow::addLocalRateMenus(QMenu* menu, QTableView* view) {
     // A rating belongs to the engine whose library holds the track: a
     // remote tab's ratings are stored there, where its queries see them.
     const auto engine = engineOfView(view);
-    const auto store_ready = workspace_.canRate(engine);
+    const auto store_ready = workspace_->canRate(engine);
     menu->addSeparator();
     auto* rate_menu = menu->addMenu(QStringLiteral("Rate"));
     rate_menu->setObjectName(QStringLiteral("bench-local-rate-menu"));
@@ -1385,14 +1397,14 @@ void BenchMainWindow::addLocalRateMenus(QMenu* menu, QTableView* view) {
         rate->setObjectName(QStringLiteral("action-local-rate-%1").arg(rating));
         rate->setChecked(ratings_match && common_rating == rating);
         connect(rate, &QAction::triggered, this, [this, engine, track_hashes, rating] {
-            workspace_.rate(engine, track_hashes, false, rating);
+            workspace_->rate(engine, track_hashes, false, rating);
         });
         auto* album_rate = make_rating_action(album_rate_menu, rating);
         album_rate_group->addAction(album_rate);
         album_rate->setObjectName(QStringLiteral("action-local-album-rate-%1").arg(rating));
         album_rate->setChecked(album_ratings_match && common_album_rating == rating);
         connect(album_rate, &QAction::triggered, this, [this, engine, album_hashes, rating] {
-            workspace_.rate(engine, album_hashes, true, rating);
+            workspace_->rate(engine, album_hashes, true, rating);
         });
     }
 }
@@ -1400,7 +1412,7 @@ void BenchMainWindow::addLocalRateMenus(QMenu* menu, QTableView* view) {
 void BenchMainWindow::playCurrentRow() {
     auto* tab = currentListTab();
     if (tab != nullptr && tab->view->currentIndex().isValid()) {
-        playRow(*tab, tab->view->currentIndex().row());
+        workspace_->playRow(*tab, tab->view->currentIndex().row());
     }
 }
 
@@ -1418,7 +1430,7 @@ void BenchMainWindow::refreshListHistoryActions() {
         reverse_list_action_->setEnabled(editable);
         deduplicate_list_action_->setEnabled(editable);
     }
-    const auto texts = workspace_.historyTexts(tab);
+    const auto texts = workspace_->historyTexts(tab);
     undo_list_action_->setEnabled(texts.can_undo);
     redo_list_action_->setEnabled(texts.can_redo);
     undo_list_action_->setText(texts.undo);
@@ -1426,7 +1438,7 @@ void BenchMainWindow::refreshListHistoryActions() {
 }
 
 void BenchMainWindow::replayListEdit(const bool undo) {
-    if (workspace_.replayListEdit(currentListTab(), undo)) {
+    if (workspace_->replayListEdit(currentListTab(), undo)) {
         refreshSelectionStatus();
     }
     refreshListHistoryActions();
@@ -1449,7 +1461,7 @@ void BenchMainWindow::removeSelectedRows() {
     for (const auto& index : selection) {
         rows.push_back(index.row());
     }
-    workspace_.removeRows(*tab, std::move(rows));
+    workspace_->removeRows(*tab, std::move(rows));
 }
 
 void BenchMainWindow::transferSelectedRows(QTableView* source, const QString& target_id,

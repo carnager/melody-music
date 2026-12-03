@@ -124,7 +124,7 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
     titles->addWidget(source_);
     heading->addLayout(titles, 1);
 
-    // ADR-0353: the looks, and the font and colours of the one chosen.
+    // The looks, and the font and colours of the one chosen.
     look_ = readLyricsLook();
     look_settings_ = readLyricsLookSettings(look_);
     look_menu_ = new QMenu(this);

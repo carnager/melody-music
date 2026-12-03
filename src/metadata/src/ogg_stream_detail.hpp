@@ -23,7 +23,7 @@ namespace trackknife::metadata::ogg_stream_detail {
 // Rewriting a Vorbis comment legitimately relayouts pages — lacing, page
 // sequence numbers, and CRCs all change — so preservation is proven at the
 // packet layer: every packet except the comment packet must be
-// byte-identical between the source and the prepared copy (ADR-0114).
+// byte-identical between the source and the prepared copy.
 struct OggPacketStream {
     std::uint32_t serial_number{0U};
     std::vector<std::vector<unsigned char>> packets;
@@ -129,7 +129,7 @@ comment_entries(const std::vector<unsigned char>& packet, const std::size_t magi
     return entries;
 }
 
-// ADR-0334: the comment entries that carry covers -- METADATA_BLOCK_PICTURE,
+// The comment entries that carry covers -- METADATA_BLOCK_PICTURE,
 // and the older COVERART with its COVERARTMIME -- as "KEY=value" with the
 // key upper-cased, in order.
 [[nodiscard]] inline std::vector<std::string>
@@ -259,7 +259,7 @@ read_leading_packets(const std::string& raw_path, const std::size_t count) {
     return packets;
 }
 
-// ADR-0337: which Ogg codec a file's first packet opens -- Opus or Vorbis;
+// Which Ogg codec a file's first packet opens -- Opus or Vorbis;
 // none for anything else (Ogg FLAC, Speex, Theora, …).
 enum class OggCodec : std::uint8_t { opus, vorbis };
 [[nodiscard]] inline std::optional<OggCodec>

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// ADR-0297: the playing track made a favourite -- into the Favorites
+// The playing track made a favourite -- into the Favorites
 // playlist of the engine playing it -- and, when asked, loved on Last.fm.
 
 #include "bench/bench_main_window.hpp"
 #include "bench/lastfm_service.hpp"
+#include "workspace/desktop_presence.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QAction>
 #include <QFile>
@@ -67,10 +69,10 @@ void BenchMainWindow::refreshFavorite(const EnginePlayback::State& state) {
     favorite_button_->setVisible(!entry.isEmpty());
     favorite_action_->setEnabled(!entry.isEmpty());
     showFavorite(false);
-    if (entry.isEmpty() || transport_ == nullptr || favorite_path_.empty()) {
+    if (entry.isEmpty() || workspace_->transport_ == nullptr || favorite_path_.empty()) {
         return;
     }
-    transport_->request(
+    workspace_->transport_->request(
         QStringLiteral("favorites.state"),
         protocol::Json{
             {"paths", protocol::Json::array({protocol::encode_raw_path(favorite_path_)})}},
@@ -87,28 +89,25 @@ void BenchMainWindow::refreshFavorite(const EnginePlayback::State& state) {
 }
 
 void BenchMainWindow::toggleFavorite() {
-    if (transport_ == nullptr || favorite_entry_.isEmpty() || favorite_path_.empty()) {
+    if (workspace_->transport_ == nullptr || favorite_entry_.isEmpty() || favorite_path_.empty()) {
         return;
     }
     // Named before it is asked: the track may change on the way.
     QString artist;
     QString title;
-    if (const auto* row = playingRow(favorite_entry_)) {
+    if (const auto* row = workspace_->playingRow(favorite_entry_)) {
         artist = QString::fromStdString(row->artist);
         title = QString::fromStdString(row->title);
     }
     favorite_action_->setEnabled(false);
-    transport_->request(
+    workspace_->transport_->request(
         QStringLiteral("favorites.toggle"),
         protocol::Json{{"path", protocol::encode_raw_path(favorite_path_)}},
         [this, entry = favorite_entry_, artist, title](core::Result<protocol::Json> answer) {
             favorite_action_->setEnabled(!favorite_entry_.isEmpty());
             if (!answer) {
-                showMessage(answer.error().code == core::ErrorCode::unsupported
-                                ? QStringLiteral("This engine is too old for favourites: update "
-                                                 "melodyd")
-                                : QStringLiteral("Not changed: %1")
-                                      .arg(QString::fromStdString(answer.error().message)),
+                showMessage(QStringLiteral("Not changed: %1")
+                                .arg(QString::fromStdString(answer.error().message)),
                             6'000);
                 return;
             }
@@ -120,10 +119,10 @@ void BenchMainWindow::toggleFavorite() {
                                  : QStringLiteral("Taken out of Favorites"),
                         3'000);
             // Loved on Last.fm too, when asked and signed in.
-            auto* lastfm = workspace_.lastfm_;
+            auto* lastfm = workspace_->desktop_->lastfm_;
             if (lastfm != nullptr && !artist.isEmpty() && !title.isEmpty() &&
                 QSettings{}.value(QStringLiteral("lastfm/love-favorites"), false).toBool() &&
-                !workspace_.lastfm_user_.isEmpty()) {
+                !workspace_->desktop_->lastfm_user_.isEmpty()) {
                 lastfm->execute(favorite ? QStringLiteral("love") : QStringLiteral("unlove"),
                                 {artist, title});
             }

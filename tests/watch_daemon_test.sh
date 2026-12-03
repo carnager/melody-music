@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# ADR-0232: melody-watch against a real engine over TCP with a password, as
+# melody-watch against a real engine over TCP with a password, as
 # on a NAS: what changed while it was not running is caught up, and what
 # changes while it runs reaches the library -- files, a folder moved in, a
 # folder moved out, a file deleted -- with no scan.

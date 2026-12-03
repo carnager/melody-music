@@ -1,30 +1,25 @@
 # Roadmap
 
-Updated on 2026-10-05, through ADR-0269.
-
-This page lists the work still to do. The [feature matrix](feature-matrix.md)
-records what is implemented; [the unified-engine plan](unified-engine.md) says
-how far each phase of the engine has got. An item here is not a release
-promise.
+This page lists the work still to do. An item here
+is not a release promise.
 
 **Proposal:** Keep the order below as a guide. Bugs in an existing workflow
 come before adding more features to it.
 
 ## Where things are
 
-The engine is in place (ADR-0220). `melodyd` owns the library, the lists and
-playback; Melody, the Android app and `melody-cli` are its clients; sound
-comes out of output agents. Melody holds a connection to every engine you
-list, each with its own library and lists (ADR-0234), and keeps no lists of
-its own (ADR-0259). The MPD client is gone (ADR-0224). File work -- tagging,
+The engine is in place. `melodyd` owns the library, the lists and
+playback; Melody, the Android app and `melody-cli` are its clients; it
+plays on its own speakers, on output agents and on UPnP renderers. Melody holds a connection to every engine you
+list, each with its own library and lists, and keeps no lists of
+its own. File work -- tagging,
 ReplayGain, conversion, moves -- is done by the engine whose files they are,
-on its machine (ADR-0237); what a write replaced can be undone (ADRs 0263,
-0266). What shows a library follows its changes as they happen (ADR-0268).
+on its machine; what a write replaced can be undone while the tag editor
+that made it is open. What shows a library follows its changes as they happen.
 
 ## Toward 1.0
 
-1.0 is cut when the conditions in [MILESTONES.md](../MILESTONES.md#toward-10)
-hold. What remains of them:
+1.0 is the first tagged release, cut when these are done:
 
 - [ ] **The quiet period:** a few weeks of everyday use with no protocol or
   schema change, counted from the last level bump (level 8 on 2026-10-06;
@@ -43,9 +38,9 @@ hold. What remains of them:
 ## 1. Engine and clients
 
 - [ ] **Online radio** (asked for): internet streams as something to play.
-  Needs an ADR first -- where stations live (the engine, like lists), playing
+  To be decided first: where stations live (the engine, like lists), playing
   a stream with no end, stream titles (ICY), what is scrobbled, and the phone.
-- [ ] The engine watching its own music folders. `melody-watch` (ADR-0232)
+- [ ] The engine watching its own music folders. `melody-watch`
   tells an engine about changes on a NAS; an engine noticing them itself is
   still open.
 - [ ] A terminal client (`melody-tui`). `melody-cli` covers scripting.
@@ -61,7 +56,7 @@ including a move between tabs. M3U8 import and export work. Searches can be
 kept in tabs, saved, and run against any engine's library.
 
 - [ ] Custom `tkfmt-1` columns and grouping in track views. Library tree
-  views are done (ADR-0254).
+  views are done.
 - [ ] Autoplaylists that update when the library changes. Saved searches run
   when opened; a result tab keeps a snapshot.
 - [ ] CUE, chapter and subsong titles indexed as tracks of their own.
@@ -90,9 +85,9 @@ New options must keep the converter's output checks and collision checks.
 ## 4. Tagging and artwork across formats
 
 Text editing supports FLAC, WavPack, MP3, Vorbis, Opus and MP4/M4A; artwork
-editing supports FLAC, MP3 and MP4/M4A.
+editing all of them but WavPack.
 
-- [ ] Artwork editing in more containers, Ogg first.
+- [ ] Artwork editing in WavPack.
 - [ ] An ALAC fixture for MP4 text-writing tests.
 - [ ] Deleting external cover files through a reviewed file operation.
 - [ ] More text writers, each backed by real-file tests showing that audio,
@@ -111,8 +106,8 @@ optional.
 
 Play counts, last played, resume, ratings on a 0–10 scale, album shuffle and
 history queries all live in the engine that plays the music, and scrobbling
-happens there too. Ratings can be written into the files (ADRs 0237, 0245),
-and a list can continue by a dynamic playlist's rule when it ends (ADR-0253).
+happens there too. Ratings can be written into the files,
+and a list can continue by a dynamic playlist's rule when it ends.
 
 - [ ] Calendar-relative time operators in queries.
 - [ ] Continuing a list with related tracks from Last.fm. Online similarity
@@ -133,16 +128,16 @@ not imply that one is safe to delete.
 
 MPRIS and media keys control the engine that plays; the playing album's
 cover reaches both MPRIS and notifications. On macOS, Now Playing does the
-same for the media keys, Bluetooth headsets and Control Center (ADR-0275).
+same for the media keys, Bluetooth headsets and Control Center.
 
 - [ ] Notifications on macOS need `Melody.app`: build or package the
   bundle.
 - [ ] A long Apply as one engine job the window can reattach to, so a
-  closed lid or a dropped connection does not stop it (ADR-0277 holds off
-  idle sleep meanwhile).
+  closed lid or a dropped connection does not stop it. Until then the window
+  holds off idle sleep while it works.
 
 Lyrics from the files -- an `.lrc` beside them or their tags -- show in a
-panel that follows the song (ADR-0276).
+panel that follows the song.
 
 - [ ] Lyrics fetched from the internet (LRCLIB), offered for review and
   saved as an `.lrc` or a tag: the first use of a plugin boundary.
@@ -153,19 +148,15 @@ panel that follows the song (ADR-0276).
 These are requirements or proposals on record, not commitments for the next
 release.
 
-- **Workspace:** a command palette, and job, diagnostic and queue-inspector
-  panels.
+- **Workspace:** job, diagnostic and queue-inspector panels.
 - **Metadata and paths:** further versioned sanitization policies, richer
-  typed matching, `TOTALTRACKS` when numbering, and moving companion files with
-  reviewed cleanup of empty folders.
-- **File undo:** offered beyond Identify albums… -- from the tag editor, and
-  for a move made on its own.
+  typed matching, `TOTALTRACKS` when numbering.
 - **Infrastructure:** secure credential storage, larger library, network and
   device test runs.
-- **Later:** release packaging, plugins, CD ripping.
+- **Later:** release packaging, CD ripping.
 
 ## Keeping this page
 
-Keep current support and its limits in the feature matrix. Take an item off
-this page when it is done rather than leaving it ticked. ADRs and the dated
-milestone notes remain the history of how decisions were made.
+Take an item off this page when it is done rather than leaving it ticked,
+and say what now works in the feature's own document. A rule that came with
+it and is easy to break goes in [decisions.md](decisions.md).

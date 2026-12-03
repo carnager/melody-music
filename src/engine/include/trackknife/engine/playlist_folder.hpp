@@ -20,7 +20,7 @@ namespace trackknife::engine {
 class LocalCatalogue;
 class Workspace;
 
-// ADR-0296: an engine's saved playlists are the files in its playlist
+// An engine's saved playlists are the files in its playlist
 // folder. The engine's list store is their index, as the library is its
 // files': a saved list changed by anyone -- a client's edit, a rename, a
 // move followed -- is written to its file, and a file another program put,
@@ -90,8 +90,7 @@ class PlaylistFolder {
     std::thread poller_;
 };
 
-// ADR-0296:
-//   playlists.folder {}                        -> {folder, default, chosen, style}
+// playlists.folder {}                        -> {folder, default, chosen, style}
 //   playlists.set_folder {folder?, style?}     -> the same, the folder read
 //   playlists.sync {}                          -> {} once the folder is read
 // `style` is "root" (relative to the music folder, MPD's), "playlist"

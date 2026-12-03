@@ -60,7 +60,7 @@ tags(std::initializer_list<std::pair<std::string, std::vector<std::string>>> fie
     view.group_title = "%label%";
     view.group_details = "%group_tracks% tracks · %group_length%";
     view.subgroup = lists::ViewSubgroup{.key = "%discnumber%", .label = "Disc %discnumber%"};
-    // ADR-0283: rows of one label quiet, and the label itself bold.
+    // Rows of one label quiet, and the label itself bold.
     view.row_style = "$if($eq(%label%,Warp),quiet,)";
     view.columns[view.columns.size() - 3].style = "bold";
     return view;
@@ -197,10 +197,10 @@ void rowsAreEvaluatedAndGrouped() {
     CHECK(groups->back().first == 3U && groups->back().subgroups.empty());
 }
 
-// ADR-0282: listening history read by expressions, under tkq-1's names; a
+// Listening history read by expressions, under tkq-1's names; a
 // view that reads it -- or shows a history column -- says so, so its list's
 // history is fetched first.
-// What a row says of itself: its technicals, its file, and (ADR-0283) when
+// What a row says of itself: its technicals, its file, and when
 // it came into the library.
 void rowsSayWhatTheyAre() {
     const auto document = tags({{"ALBUM", {"Mezzanine"}}});
@@ -243,7 +243,7 @@ void rowsSayWhatTheyAre() {
     CHECK(!cells[6].empty() && std::stoll(cells[6]) > 300);
 }
 
-// ADR-0283: style words as expressions answer them, a cell's over its row's.
+// Style words as expressions answer them, a cell's over its row's.
 void stylesAreWordsExpressionsAnswer() {
     const auto quiet_bold = lists::parse_cell_style("quiet, bold  sparkly");
     CHECK(quiet_bold.quiet && quiet_bold.bold && !quiet_bold.italic && !quiet_bold.warning);
@@ -274,7 +274,7 @@ void stylesAreWordsExpressionsAnswer() {
                                 &lists::ViewProblem::where));
 }
 
-// ADR-0284: rows of more than one line -- any column, built in or not, says
+// Rows of more than one line -- any column, built in or not, says
 // more beneath; the view says how many lines.
 void rowsHaveMoreLines() {
     auto view = user_view();
@@ -309,7 +309,7 @@ void rowsHaveMoreLines() {
                                 &lists::ViewProblem::where));
 }
 
-// ADR-0285: every column is an expression -- a built-in one shows its own
+// Every column is an expression -- a built-in one shows its own
 // where it is given one, keeps its sorting unless given a sort, and is saved
 // with only what it was given.
 void builtinColumnsShowExpressions() {
@@ -387,7 +387,7 @@ void oneExpressionSaysWhatItGives() {
     CHECK(!lists::evaluate_view_expression("$if(", FormatContextKind::list_item, row));
 }
 
-// ADR-0284: the shipped two-line view says, beneath each line, what its
+// The shipped two-line view says, beneath each line, what its
 // columns would have needed columns for.
 void twoLineTracksSayWhatTheyShow() {
     const auto* view = lists::shipped_list_view(lists::two_line_view_id);

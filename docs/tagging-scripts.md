@@ -2,12 +2,11 @@
 
 A tagging script is a list of steps run in order, each seeing the result of
 the ones before. The **Steps** tab builds it one step at a time; the **Raw
-script** tab shows the same script as text and accepts it typed or pasted
-(ADR-0241). Both edit one script: a change on either is the change on both.
+script** tab shows the same script as text and accepts it typed or pasted. Both edit one script: a change on either is the change on both.
 
 Each line is one step, written as a `$`-call. Values, conditions and groups
 are **tkfmt-1** expressions ([tkfmt-1 reference](title-formatting.md));
-capture patterns are **tkcapture-1** (ADR-0068). Nothing is executed: every
+capture patterns are **tkcapture-1**. Nothing is executed: every
 statement stands for one typed step, previewed before anything is written.
 
 ```text
@@ -64,6 +63,6 @@ has one, Preview and Save wait; the Steps tab keeps the last valid script.
 
 ## Picard scripts
 
-**Paste script…** imports a small Picard-style cleanup subset (ADR-0065) into
+**Paste script…** imports a small Picard-style cleanup subset into
 steps. It is a migration aid, not this language: after a paste the Raw tab
 shows the steps it made, in the statements above.

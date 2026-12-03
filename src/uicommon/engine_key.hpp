@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 
 #include <QHash>
 #include <QString>
@@ -13,7 +13,7 @@
 
 namespace trackknife::ui {
 
-// ADR-0234: which engine something belongs to, within this window: this
+// Which engine something belongs to, within this window: this
 // computer's ("local"), or another by the id it keeps -- or "remote", the
 // configured remote before it has been reached and said who it is. Code that
 // needs an engine is handed its key rather than a flag.

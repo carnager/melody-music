@@ -13,7 +13,7 @@
 
 namespace trackknife::metadata {
 
-// ADR-0141: one loudness record per logical source inside the audio
+// One loudness record per logical source inside the audio
 // file. A whole-file entry carries neither selection nor segment.
 struct LoudnessSidecarEntry {
     std::optional<int> stream_index;
@@ -24,7 +24,7 @@ struct LoudnessSidecarEntry {
     std::optional<double> track_peak;
     std::optional<double> album_gain_db;
     std::optional<double> album_peak;
-    // ADR-0148: true when the peak values are oversampled true peaks
+    // True when the peak values are oversampled true peaks
     // rather than sample peaks. Serialized only when set, so sample-peak
     // sidecars keep their existing bytes.
     bool true_peak{false};

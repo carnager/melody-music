@@ -261,17 +261,6 @@ void enforcesHostLimitsCancellationAndBatchIsolation() {
     const auto wrong_host = titleformat::evaluate(*compiled.program, queue_context);
     CHECK(!wrong_host && wrong_host.error().code == core::ErrorCode::invalid_argument);
 
-    TestContext first;
-    first.add("artist", "One");
-    TestContext second;
-    second.add("artist", "Two");
-    const std::array<titleformat::EvaluationContextRef, 2> contexts{std::cref(first),
-                                                                    std::cref(second)};
-    const auto batch = titleformat::evaluateBatch(*compiled.program, std::span{contexts});
-    CHECK(batch.size() == 2U);
-    CHECK(batch.at(0) && batch.at(0)->text == "One");
-    CHECK(batch.at(1) && batch.at(1)->text == "Two");
-
     std::array<std::future<core::Result<titleformat::EvalValue>>, 8> futures;
     for (std::size_t index = 0; index < futures.size(); ++index) {
         futures.at(index) = std::async(std::launch::async, [&program = *compiled.program, index]() {

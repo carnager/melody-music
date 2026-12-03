@@ -56,8 +56,8 @@ OutputProfilesManager::OutputProfilesManager(OutputProfileStore store, QTabWidge
     auto* layouts_row = new QVBoxLayout(layouts_box);
     layouts_row->setContentsMargins(16, 16, 16, 16);
     layouts_row->setSpacing(12);
-    // ADR-0264: the saved layouts listed, the selected one edited below --
-    // as the move destinations are. Global (ADR-0237): no engine.
+    // The saved layouts listed, the selected one edited below --
+    // as the move destinations are. Global: no engine.
     layout_list_ = new QTreeWidget(layouts_box);
     layout_list_->setObjectName(QStringLiteral("bench-output-layout-list"));
     layout_list_->setAccessibleName(QStringLiteral("Naming layouts"));
@@ -129,7 +129,7 @@ OutputProfilesManager::OutputProfilesManager(OutputProfileStore store, QTabWidge
     auto* destinations_row = new QVBoxLayout(destinations_box);
     destinations_row->setContentsMargins(16, 16, 16, 16);
     destinations_row->setSpacing(12);
-    // ADR-0237/0264: a destination is a folder on one engine's machine;
+    // A destination is a folder on one engine's machine;
     // every engine's are listed, each under its name.
     destination_list_ = new QTreeWidget(destinations_box);
     destination_list_->setObjectName(QStringLiteral("bench-destination-list"));

@@ -19,7 +19,7 @@ class QSpinBox;
 
 namespace trackknife::bench {
 
-// Converts the current selection below a destination root (ADR-0107): a
+// Converts the current selection below a destination root: a
 // view over a ConvertJob.
 class ConvertDialog final : public QDialog {
     Q_OBJECT

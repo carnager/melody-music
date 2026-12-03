@@ -99,7 +99,7 @@ struct FolderImageWritePlan {
 };
 
 // Where covers are fetched from (Cover settings): the Cover Art Archive, or
-// -- ADR-0326 -- the archive, then Bandcamp where it has no front cover.
+// -- the archive, then Bandcamp where it has no front cover.
 inline constexpr std::string_view artwork_fetch_source_archive = "coverartarchive";
 inline constexpr std::string_view artwork_fetch_source_with_bandcamp = "coverartarchive+bandcamp";
 [[nodiscard]] inline bool known_artwork_fetch_source(const std::string_view source) {
@@ -142,7 +142,6 @@ struct ArtworkWritePlan {
     std::size_t logical_intent_count{0U};
 
     [[nodiscard]] bool ready() const noexcept;
-    [[nodiscard]] std::size_t ready_source_count() const noexcept;
     [[nodiscard]] std::size_t blocking_issue_count() const noexcept;
 
     friend bool operator==(const ArtworkWritePlan&, const ArtworkWritePlan&) = default;
@@ -177,11 +176,11 @@ project_artwork_inventory(const LocalArtworkInventory& inventory,
 [[nodiscard]] core::Result<MetadataWritePlan> merge_artwork_write_plan(MetadataWritePlan metadata,
                                                                        ArtworkWritePlan artwork);
 
-// The embedded adapters with a qualified prepared-copy artwork writer
-// (ADR-0137): native FLAC pictures, ID3v2 APIC frames, and MP4 covr entries.
+// The embedded adapters with a qualified prepared-copy artwork writer:
+// native FLAC pictures, ID3v2 APIC frames, and MP4 covr entries.
 [[nodiscard]] bool is_qualified_artwork_adapter(std::string_view adapter_name);
 // The text adapter of the same container as an artwork adapter -- each pairs
-// with exactly one (ADR-0137); empty for none.
+// with exactly one; empty for none.
 [[nodiscard]] std::string_view text_adapter_for_artwork(std::string_view artwork_adapter);
 
 } // namespace trackknife::metadata

@@ -96,7 +96,7 @@ struct MetadataWritePlanSource {
                            const MetadataWritePlanSource&) = default;
 };
 
-// ADR-0139: one staged ReplayGain value routed into a CUE sheet REM
+// One staged ReplayGain value routed into a CUE sheet REM
 // line. Values stay in their staged text form; the committer parses and
 // canonicalizes them when it builds the rewrite.
 struct MetadataWritePlanLoudnessField {
@@ -137,13 +137,13 @@ struct MetadataWritePlanCueSheet {
                            const MetadataWritePlanCueSheet&) = default;
 };
 
-// ADR-0141: one loudness-sidecar entry gathering the staged ReplayGain
+// One loudness-sidecar entry gathering the staged ReplayGain
 // intents of a non-CUE logical track, keyed by its logical identity.
 struct MetadataWritePlanSidecarEntry {
     StagedLogicalIdentity identity;
     std::vector<std::size_t> occurrence_indexes;
     std::vector<MetadataWritePlanLoudnessField> fields;
-    // ADR-0148: the peak values in this entry are oversampled true peaks.
+    // The peak values in this entry are oversampled true peaks.
     bool true_peak{false};
 
     friend bool operator==(const MetadataWritePlanSidecarEntry&,
@@ -171,7 +171,6 @@ struct MetadataWritePlan {
     std::vector<MetadataWritePlanSidecar> sidecars{};
 
     [[nodiscard]] bool ready() const noexcept;
-    [[nodiscard]] std::size_t ready_source_count() const noexcept;
     [[nodiscard]] std::size_t blocking_issue_count() const noexcept;
 
     friend bool operator==(const MetadataWritePlan&, const MetadataWritePlan&) = default;
@@ -180,12 +179,12 @@ struct MetadataWritePlan {
 using MetadataWritePlanReader = std::function<core::Result<LocalMetadataRead>(
     const std::string&, const core::CancellationToken&)>;
 
-// ADR-0146: caller policy for the plan. sidecar_loudness routes staged
+// Caller policy for the plan. sidecar_loudness routes staged
 // conventional ReplayGain on every non-CUE source into the loudness
 // sidecar, writable or not — the "never modify audio files" preference.
 struct MetadataWritePlanOptions {
     bool sidecar_loudness{false};
-    // ADR-0148: planned sidecar peak values were measured as true peaks.
+    // Planned sidecar peak values were measured as true peaks.
     bool true_peak_loudness{false};
 
     friend bool operator==(const MetadataWritePlanOptions&,
@@ -201,7 +200,7 @@ struct MetadataWritePlanOptions {
     const MetadataWritePlanReader& reader, const core::CancellationToken& cancellation = {},
     const MetadataWritePlanOptions& options = {});
 // The same, reading every file -- tags, CUE sheets, sidecar audio -- through
-// `access`: this process, or (ADR-0237) the engine that holds the files.
+// `access`: this process, or the engine that holds the files.
 [[nodiscard]] core::Result<MetadataWritePlan>
 build_metadata_write_plan(const StagedMetadataSelection& selection,
                           const StagedMetadataPatchSet& patches, const MetadataFileAccess& access,

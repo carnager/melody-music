@@ -122,7 +122,7 @@ void PlaylistTransfer::importFile(std::string raw_path,
         QtConcurrent::run(&pool_, [path = path_, work = std::move(work),
                                    token = cancellation_.token(), progress = progress_] {
             Outcome result;
-            // ADR-0358: read by this computer's engine; the window reads no
+            // Read by this computer's engine; the window reads no
             // files.
             auto entries = work->read_playlist(path);
             if (!entries) {
@@ -146,7 +146,7 @@ void PlaylistTransfer::importFile(std::string raw_path,
                 LocalTrackRow row;
                 row.raw_path = std::move(entry.raw_path);
                 row.duration_ms = entry.duration_ms;
-                // ADR-0355: one physical playlist occurrence, filled by the
+                // One physical playlist occurrence, filled by the
                 // tab's engine as every row is; until then -- and where the
                 // file has no title -- the playlist's own words for it.
                 row.title = std::move(entry.title);

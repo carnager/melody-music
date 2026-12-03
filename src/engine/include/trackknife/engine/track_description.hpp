@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "trackknife/protocol/message.hpp"
 
 #include <optional>
@@ -9,7 +9,7 @@
 
 namespace trackknife::engine {
 
-// ADR-0259: an indexed track as `list.get {describe}` tells a client of it --
+// An indexed track as `list.get {describe}` tells a client of it --
 // its tags, technical facts, ratings and the file's revision -- leaner than
 // `catalogue.cached_tracks`, which also carries what a query matches on:
 //

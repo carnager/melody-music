@@ -1,6 +1,6 @@
 # Release measurements
 
-The 1.0 criteria in `MILESTONES.md` ask for a library of about 66,000 tracks
+The 1.0 criteria in the milestones asked for a library of about 66,000 tracks
 on a NAS engine to be measured end to end, with no step stalling the window,
 and the numbers kept with the release.
 
@@ -20,10 +20,10 @@ Measured on gemenon against its own socket, so without the network.
 | Search `ALL`, the first 200 rows | 168 ms | 0.03 MB |
 | Search `ALL`, every path | 204 ms | 7.7 MB |
 | Word search "love" | 489 ms | 0.3 MB |
-| Random album / ten random artists (ADR-0258) | 1.6 s / 1.4 s | -- |
+| Random album / ten random artists | 1.6 s / 1.4 s | -- |
 | Keep a search of everything as a list (`list.from_query`) | 1.8 s | -- |
 | Open that list (`list.get`) | 0.47 s | 24 MB |
-| Describe its first 2,000 rows (ADR-0259) | 91 ms | 2.4 MB |
+| Describe its first 2,000 rows | 91 ms | 2.4 MB |
 | Describe the remaining rows, in parts | 3.0 s | -- |
 | Delete the list | 0.41 s | -- |
 | Read tags of 256 random files from disk | 15.7 ms a file | -- |
@@ -31,12 +31,12 @@ Measured on gemenon against its own socket, so without the network.
 | ReplayGain scan of a random album, true peak (10 tracks) | 3.6 s | -- |
 
 Reading every file's tags from disk would take about 17 minutes; the tagger
-does not wait for it, opening on the library's tags (ADR-0257).
+does not wait for it, opening on the library's tags.
 
 ### The window
 
 On caprica, the first start after the window stopped keeping its own copy
-of the lists (ADR-0259), which moved its tabs to the new store -- among them
+of the lists, which moved its tabs to the new store -- among them
 a kept search of all 66,841 tracks, a tab cache of 103 MB.
 
 | What | How it went |
@@ -50,8 +50,7 @@ a kept search of all 66,841 tracks, a tab cache of 103 MB.
 | Starting again, the tabs read from their caches | a slight delay |
 
 The slight delay of the second start is the 103 MB cache of the kept search
-being read, off the window's thread: about a second in a debug build
-(ADR-0259). Compressing the cache is the remedy if it grows to matter.
+being read, off the window's thread: about a second in a debug build. Compressing the cache is the remedy if it grows to matter.
 
 ### Builds
 

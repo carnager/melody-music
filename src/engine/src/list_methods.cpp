@@ -21,7 +21,7 @@
 namespace trackknife::engine {
 namespace {
 
-// ADR-0259: entries described in one request.
+// Entries described in one request.
 constexpr std::size_t describe_limit = 2'000U;
 
 using protocol::Json;
@@ -95,7 +95,7 @@ using protocol::Json;
     return text;
 }
 
-// ADR-0259: a list item for an indexed track, named from the library.
+// A list item for an indexed track, named from the library.
 [[nodiscard]] persistence::EngineListItem item_of_track(persistence::LibraryTrackSnapshot track) {
     const auto first = [&track](const char* field) {
         const auto found = track.facts.fields.find(field);
@@ -247,11 +247,11 @@ using protocol::Json;
     return item;
 }
 
-// ADR-0286: a working list is a Trackknife tab now, not a list here.
+// A working list is a Trackknife tab now, not a list here.
 [[nodiscard]] core::Error working_refused() {
     return core::Error{.code = core::ErrorCode::unsupported,
                        .message = "working lists are Melody's tabs now; only saved "
-                                  "playlists live on the engine (ADR-0286)",
+                                  "playlists live on the engine",
                        .context = {}};
 }
 
@@ -338,7 +338,7 @@ using protocol::Json;
     return *parsed;
 }
 
-// One edit of list.edit, as ADR-0256 has it.
+// One edit of list.edit.
 [[nodiscard]] core::Result<persistence::ListEdit> edit_from_json(const Json& value) {
     using persistence::ListEdit;
     if (!value.is_object() || value.size() < 1U) {
@@ -420,7 +420,7 @@ void announce_list_change(const EventSink& sink, const persistence::EngineListSu
 }
 
 void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& player) {
-    // ADR-0286: the queue changed in place, with list.edit's edits -- how a
+    // The queue changed in place, with list.edit's edits -- how a
     // tab kept in a client sends a long list in parts, and its edits after.
     // An edit naming an entry the queue no longer holds -- consumed while it
     // was on its way -- leaves that entry out rather than refusing the rest;
@@ -528,7 +528,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         for (const auto& item : (*list)->items) {
             items.push_back(item_json(item));
         }
-        // ADR-0344: with a format, each item also as one line of text.
+        // With a format, each item also as one line of text.
         if (const auto format = params.find("format"); format != params.end()) {
             if (!format->is_string()) {
                 return std::unexpected(
@@ -579,7 +579,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         if (!revision) {
             return std::unexpected(std::move(revision.error()));
         }
-        // ADR-0286: only saved playlists live here; a working list is a
+        // Only saved playlists live here; a working list is a
         // Trackknife tab now.
         const auto kind_text = params.value("kind", std::string{"saved"});
         if (kind_text == "working") {
@@ -613,7 +613,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         return summary_json(*saved);
     });
 
-    // ADR-0256: what changed, not the list again. The queue played from the
+    // What changed, not the list again. The queue played from the
     // list follows it in the same request.
     dispatcher.on(
         "list.edit", [&workspace, &player, changed](const Json& params) -> core::Result<Json> {
@@ -738,7 +738,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         return Json{{"deleted", *deleted}};
     });
 
-    // ADR-0259: what the library knows of some of a list's entries, for a
+    // What the library knows of some of a list's entries, for a
     // client that shows the list's own names first and fills in the rest a
     // part at a time.
     dispatcher.on(
@@ -799,7 +799,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             return Json{{"revision", paths->first}, {"items", std::move(items)}};
         });
 
-    // ADR-0259: a kept search, made here: a working list of a query's
+    // A kept search, made here: a working list of a query's
     // matches -- a tkq-1 query, or with `words` a plain word search -- in
     // its order, so they do not travel to a client and back.
     dispatcher.on(
@@ -849,7 +849,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             return summary_json(*made);
         });
 
-    // ADR-0286: what the library knows of files, by path, as list.describe
+    // What the library knows of files, by path, as list.describe
     // answers for a list's entries -- for a tab kept in a client.
     dispatcher.on("catalogue.describe", [catalogue](const Json& params) -> core::Result<Json> {
         const auto asked = params.find("paths");
@@ -885,7 +885,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         return Json{{"items", std::move(items)}};
     });
 
-    // ADR-0286: where files a client saw at a path and revision are now,
+    // Where files a client saw at a path and revision are now,
     // by this engine's move journal: `moved` for those it moved since.
     dispatcher.on(
         "catalogue.resolve_moves", [&workspace](const Json& params) -> core::Result<Json> {
@@ -985,7 +985,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         for (const auto& item : (*list)->items) {
             queue.push_back(queue_entry(item));
         }
-        // ADR-0253: the queue knows its list, for the list's continuation.
+        // The queue knows its list, for the list's continuation.
         player.replace_queue(std::move(queue), id->to_string());
         if (auto played = player.play_entry(start); !played) {
             return std::unexpected(std::move(played.error()));

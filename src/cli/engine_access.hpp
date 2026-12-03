@@ -3,7 +3,7 @@
 #pragma once
 
 // What melody-cli and melody-pick share: which engine they talk to, and how
-// what was picked is put in its queue (ADR-0346). One implementation, so the
+// what was picked is put in its queue. One implementation, so the
 // two find the same engine from the same options and queue alike.
 
 #include "trackknife/core/result.hpp"

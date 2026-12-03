@@ -144,7 +144,17 @@ add_test(
     COMMAND trackknife_cover_fitting_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio"
 )
 
-# ADR-0302: melody-together is Go, for one binary to copy to a server; its
+# The official dropwatch and Karma plugins, each against a fake of
+# its service, where Python is -- as the plugins themselves need it.
+find_program(MELODY_PYTHON3 python3)
+if(MELODY_PYTHON3)
+    add_test(NAME plugin-scripts
+             COMMAND "${MELODY_PYTHON3}" -m unittest discover -s
+                     "${CMAKE_CURRENT_SOURCE_DIR}/plugin-scripts")
+    set_tests_properties(plugin-scripts PROPERTIES TIMEOUT 120)
+endif()
+
+# melody-together is Go, for one binary to copy to a server; its
 # tests run where Go is installed.
 find_program(MELODY_GO go)
 if(MELODY_GO)
@@ -330,7 +340,7 @@ add_test(
 add_executable(trackknife_list_repository_tests list_repository_test.cpp)
 target_link_libraries(
     trackknife_list_repository_tests
-    PRIVATE Trackknife::Persistence melody_cli_presets trackknife_project_options
+    PRIVATE PkgConfig::SQLITE3 Trackknife::Persistence melody_cli_presets trackknife_project_options
             trackknife_project_warnings
 )
 target_compile_definitions(
@@ -346,7 +356,7 @@ target_link_libraries(
 )
 add_test(NAME list-edits COMMAND trackknife_list_edits_tests)
 
-# ADR-0282: list views -- columns and groups of tkfmt-1 expressions.
+# List views -- columns and groups of tkfmt-1 expressions.
 add_executable(trackknife_list_view_tests list_view_test.cpp)
 target_link_libraries(
     trackknife_list_view_tests
@@ -354,7 +364,7 @@ target_link_libraries(
 )
 add_test(NAME list-view COMMAND trackknife_list_view_tests)
 
-# ADR-0296: playlist files in an engine's playlist folder, read and written.
+# Playlist files in an engine's playlist folder, read and written.
 add_executable(trackknife_playlist_file_tests playlist_file_test.cpp)
 target_link_libraries(
     trackknife_playlist_file_tests
@@ -432,7 +442,7 @@ set_tests_properties(file-publication-apply PROPERTIES TIMEOUT 30)
 add_executable(trackknife_metadata_commit_tests metadata_commit_test.cpp)
 target_link_libraries(
     trackknife_metadata_commit_tests
-    PRIVATE Trackknife::Operations Trackknife::Persistence Threads::Threads PkgConfig::TAGLIB
+    PRIVATE PkgConfig::SQLITE3 Trackknife::Operations Trackknife::Persistence Threads::Threads PkgConfig::TAGLIB
             trackknife_project_options trackknife_project_warnings
 )
 add_test(
@@ -491,9 +501,9 @@ target_link_libraries(
 )
 add_test(NAME cue-sheet COMMAND trackknife_cue_sheet_tests)
 
-# ADR-0220 Phase 0: links Trackknife::Audio only -- no Qt, no widgets -- which
+# Links Trackknife::Audio only -- no Qt, no widgets -- which
 # is the property this suite exists to hold.
-# ADR-0222: the protocol v1 golden corpus. Links no Qt; the same corpus file is
+# The protocol v1 golden corpus. Links no Qt; the same corpus file is
 # meant to be run by the Go implementation.
 add_executable(trackknife_protocol_message_tests protocol_message_test.cpp)
 target_link_libraries(
@@ -507,11 +517,11 @@ add_test(
             "${CMAKE_CURRENT_SOURCE_DIR}/protocol/protocol-v1-corpus.json"
 )
 
-# ADR-0222: the catalogue methods against a real database, over the wire
+# The catalogue methods against a real database, over the wire
 # format. Links no Qt.
-# ADR-0219/0222: jobs, including the fault injection proving a long job cannot
+# Jobs, including the fault injection proving a long job cannot
 # starve the control path.
-# ADR-0220: the same catalogue interface, local and remote, answering the same.
+# The same catalogue interface, local and remote, answering the same.
 add_executable(trackknife_remote_catalogue_tests remote_catalogue_test.cpp)
 target_link_libraries(
     trackknife_remote_catalogue_tests
@@ -521,7 +531,7 @@ target_link_libraries(
 add_test(NAME remote-catalogue COMMAND trackknife_remote_catalogue_tests
                                    "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio")
 
-# ADR-0254: library views, grouped by the engine from real tagged files.
+# Library views, grouped by the engine from real tagged files.
 add_executable(trackknife_library_views_tests library_views_test.cpp)
 target_link_libraries(
     trackknife_library_views_tests
@@ -532,7 +542,7 @@ add_test(NAME library-views COMMAND trackknife_library_views_tests
          "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio")
 set_tests_properties(library-views PROPERTIES TIMEOUT 60)
 
-# ADR-0222: the real client against the real server.
+# The real client against the real server.
 add_executable(trackknife_protocol_roundtrip_tests protocol_roundtrip_test.cpp)
 target_link_libraries(
     trackknife_protocol_roundtrip_tests
@@ -542,7 +552,7 @@ target_link_libraries(
 add_test(NAME protocol-roundtrip COMMAND trackknife_protocol_roundtrip_tests)
 set_tests_properties(protocol-roundtrip PROPERTIES TIMEOUT 60)
 
-# ADR-0220 Phase 2: playback owned by the engine.
+# Playback owned by the engine.
 add_executable(trackknife_now_playing_methods_tests now_playing_methods_test.cpp)
 target_link_libraries(
     trackknife_now_playing_methods_tests
@@ -562,7 +572,7 @@ add_test(
     COMMAND trackknife_engine_player_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio"
 )
 
-# ADR-0228: an engine playing on an output agent, both real, in one process.
+# An engine playing on an output agent, both real, in one process.
 add_executable(trackknife_list_continuation_tests list_continuation_test.cpp)
 target_link_libraries(trackknife_list_continuation_tests PRIVATE Trackknife::Engine
     trackknife_project_options trackknife_project_warnings)
@@ -570,7 +580,7 @@ add_test(NAME list-continuation COMMAND trackknife_list_continuation_tests
                                         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio")
 set_tests_properties(list-continuation PROPERTIES TIMEOUT 60)
 
-# ADR-0349: the dynamic playlist rules are the engine's.
+# The dynamic playlist rules are the engine's.
 add_executable(melody_dynamic_rules_tests dynamic_rules_test.cpp)
 target_link_libraries(melody_dynamic_rules_tests PRIVATE Trackknife::Engine
     trackknife_project_options trackknife_project_warnings)
@@ -602,7 +612,7 @@ add_test(
 )
 set_tests_properties(output-agent PROPERTIES TIMEOUT 90)
 
-# ADR-0361: outputs named as the user names them, and hidden from clients.
+# Outputs named as the user names them, and hidden from clients.
 add_executable(trackknife_output_names_tests output_names_test.cpp)
 target_link_libraries(
     trackknife_output_names_tests
@@ -614,7 +624,7 @@ add_test(
     COMMAND trackknife_output_names_tests
 )
 
-# ADR-0274: a speaker that drops plays on, and is taken as it is on return.
+# A speaker that drops plays on, and is taken as it is on return.
 add_executable(trackknife_speaker_plays_through_tests speaker_plays_through_test.cpp)
 target_link_libraries(
     trackknife_speaker_plays_through_tests
@@ -627,7 +637,7 @@ add_test(
 )
 set_tests_properties(speaker-plays-through PROPERTIES TIMEOUT 60)
 
-# ADR-0239: the original nearby, Opus from afar.
+# The original nearby, Opus from afar.
 add_executable(trackknife_stream_route_tests stream_route_test.cpp)
 target_link_libraries(
     trackknife_stream_route_tests
@@ -635,7 +645,7 @@ target_link_libraries(
 )
 add_test(NAME stream-route COMMAND trackknife_stream_route_tests)
 
-# ADR-0220: melodyd as a process, exercised the way an init system would.
+# melodyd as a process, exercised the way an init system would.
 add_test(
     NAME engine-daemon
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/engine_daemon_test.sh"
@@ -650,7 +660,7 @@ add_test(
 )
 set_tests_properties(engine-lists PROPERTIES TIMEOUT 60)
 
-# ADR-0296: the playlist folder, its files the saved playlists.
+# The playlist folder, its files the saved playlists.
 add_test(
     NAME engine-playlist-folder
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/engine_playlist_folder_test.sh"
@@ -696,7 +706,7 @@ add_test(
 )
 set_tests_properties(melody-musiclist PROPERTIES TIMEOUT 60)
 
-# ADR-0232: melody-watch, its parts and against a real engine.
+# melody-watch, its parts and against a real engine.
 if(TARGET melody_watch)
 add_executable(trackknife_watch_tests watch_test.cpp)
 target_link_libraries(
@@ -742,7 +752,7 @@ if(TARGET trackknife_bench_ui)
     set_tests_properties(engine-launcher PROPERTIES TIMEOUT 60)
 endif()
 
-# ADR-0222: the unix socket, talked to with plain POSIX calls and plain lines.
+# The unix socket, talked to with plain POSIX calls and plain lines.
 add_executable(trackknife_engine_server_tests engine_server_test.cpp)
 target_link_libraries(
     trackknife_engine_server_tests
@@ -993,13 +1003,20 @@ if(MELODY_BUILD_UI)
     add_test(NAME local-library COMMAND trackknife_local_library_tests)
     set_tests_properties(local-library PROPERTIES TIMEOUT 60 ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
-    # ADR-0321: deleted files confirmed gone through the real mount table;
+    # Deleted files confirmed gone through the real mount table;
     # what the macOS CI job runs.
     add_test(NAME local-library-mounts COMMAND trackknife_local_library_tests
         deletedSubfoldersArePrunedEvenByIncompleteScans aShareNotMountedKeepsItsFiles
         missingFilesOnARemountedShareArePruned)
     set_tests_properties(local-library-mounts PROPERTIES TIMEOUT 60 ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
+    qt_add_executable(trackknife_style_icon_cache_tests style_icon_cache_test.cpp)
+    target_link_libraries(trackknife_style_icon_cache_tests PRIVATE Trackknife::BenchUi Qt6::Test
+        trackknife_project_options trackknife_project_warnings)
+    add_test(NAME style-icon-cache COMMAND trackknife_style_icon_cache_tests)
+    set_tests_properties(style-icon-cache PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
     # The window's tests: a program for each feature, so that a case added or
     # changed rebuilds its feature's file alone. What they share is
     # window_test.hpp and the fixture, built once.
@@ -1068,8 +1085,8 @@ if(MELODY_BUILD_UI)
         MELODY_ENGINE_BINARY="$<TARGET_FILE:trackknife_engine_daemon>")
     add_dependencies(trackknife_m3u8_tests trackknife_engine_daemon)
     add_test(NAME m3u8 COMMAND trackknife_m3u8_tests)
-    # ADR-0220: the library panel routed through an engine by a setting.
-    # ADR-0361: Settings' outputs moved, dragged and given icons, on an engine.
+    # The library panel routed through an engine by a setting.
+    # Settings' outputs moved, dragged and given icons, on an engine.
     qt_add_executable(trackknife_output_names_widget_tests output_names_widget_test.cpp)
     target_link_libraries(
         trackknife_output_names_widget_tests
@@ -1099,7 +1116,7 @@ if(MELODY_BUILD_UI)
     set_tests_properties(library-panel-engine PROPERTIES TIMEOUT 60 ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
 
-    # ADR-0254: the library panel shows a view the engine grouped.
+    # The library panel shows a view the engine grouped.
     qt_add_executable(trackknife_library_views_panel_tests library_views_panel_test.cpp)
     target_link_libraries(
         trackknife_library_views_panel_tests
@@ -1112,7 +1129,7 @@ if(MELODY_BUILD_UI)
     set_tests_properties(library-views-panel PROPERTIES TIMEOUT 60 ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;LSAN_OPTIONS=suppressions=${CMAKE_CURRENT_SOURCE_DIR}/lsan.supp")
 
-    # ADR-0220 Phase 2: playing a track drives the engine's local player, not
+    # Playing a track drives the engine's local player, not
     # the window's own. Builds without a local audio backend exercise playback
     # through the output-specific integration tests instead.
     if(MELODY_ENABLE_LOCAL_AUDIO)
@@ -1224,12 +1241,23 @@ melody_isolate_tests()
 # The window's tests parse Qt and the standard library once, precompiled
 # (cmake/pch/ui.hpp), as the window's own code does -- not beside the
 # force-included qtry_narrowing.hpp, which would come before it.
-if(MELODY_QTRY_KEEPS_ITS_TYPES)
+# One precompiled header for all of them: each of its own took 23 s and 600 MB.
+if(MELODY_BUILD_UI AND MELODY_QTRY_KEEPS_ITS_TYPES AND NOT MELODY_ENABLE_CLANG_TIDY)
     get_property(test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/test_pch.cpp" CONTENT "int main() {}\n")
+    add_executable(trackknife_test_pch "${CMAKE_CURRENT_BINARY_DIR}/test_pch.cpp")
+    target_link_libraries(trackknife_test_pch PRIVATE Trackknife::BenchUi Qt6::Test
+        trackknife_project_options trackknife_project_warnings)
+    melody_precompile_ui_headers(trackknife_test_pch)
     foreach(target IN LISTS test_targets)
         get_target_property(linked ${target} LINK_LIBRARIES)
-        if(linked MATCHES "Trackknife::(BenchUi|Workspace)")
-            melody_precompile_ui_headers(${target})
+        if(linked MATCHES "Trackknife::BenchUi")
+            get_target_property(kind ${target} TYPE)
+            if(kind STREQUAL "EXECUTABLE")
+                target_precompile_headers(${target} REUSE_FROM trackknife_test_pch)
+            else()
+                melody_precompile_ui_headers(${target})
+            endif()
         endif()
     endforeach()
 endif()

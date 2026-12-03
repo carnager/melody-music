@@ -117,7 +117,7 @@ data class Report(
 
 /**
  * The engine's audition service, on a phone: what an output agent is from
- * the engine's side (ADR-0228). It plays what it is sent and says how that
+ * the engine's side. It plays what it is sent and says how that
  * goes; the queue, the order and what comes next stay the engine's.
  *
  * The numbers it reports are the ones the engine reads: the state as the

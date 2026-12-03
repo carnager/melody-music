@@ -6,7 +6,7 @@
 
 #include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_presets.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/startup.hpp"
 #include "workspace/tab_store.hpp"
@@ -1053,7 +1053,7 @@ void BenchMainWindowTest::TaggerEdits::
 
     BenchMainWindow window;
     window.show();
-    window.openLocalPaths({rich_raw, ordinary_raw});
+    window.workspace_->openLocalPaths({rich_raw, ordinary_raw});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
     auto* properties = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
     QVERIFY(tabs != nullptr);
@@ -1087,7 +1087,7 @@ void BenchMainWindowTest::TaggerEdits::
         window.findChild<MetadataPropertiesDialog*>(QStringLiteral("bench-metadata-properties"));
     QVERIFY(dialog != nullptr);
     QVERIFY(dialog->isVisible());
-    // ADR-0221: a window, and still non-modal so the workspace stays usable
+    // A window, and still non-modal so the workspace stays usable
     // while edits are staged.
     QVERIFY(!dialog->isModal());
     QVERIFY(dialog->isWindow());
@@ -1112,7 +1112,7 @@ void BenchMainWindowTest::TaggerEdits::
     QVERIFY2(summary->text().contains(QStringLiteral("2 of 2 files selected")),
              qPrintable(QStringLiteral("unexpected summary: %1").arg(summary->text())));
     QVERIFY(summary->text().contains(QStringLiteral("2 sources")));
-    // The files are read on opening, whatever the rows knew (ADR-0268) --
+    // The files are read on opening, whatever the rows knew --
     // shown first on the cached tags and then read ("Tags read"), or read
     // before the cached tags could be shown; which comes first is a race
     // (the cached path is theTaggerOpensOnCachedTagsAndReadsBehind's).
@@ -1273,7 +1273,7 @@ void BenchMainWindowTest::TaggerEdits::
     QTRY_VERIFY(dialog->findChild<QInputDialog*>(
                     QStringLiteral("bench-metadata-add-field-dialog")) == nullptr);
 
-    // ADR-0276: lyrics are many lines. Their editor takes Enter as a new
+    // Lyrics are many lines. Their editor takes Enter as a new
     // line, keeps the text on Ctrl+Enter and drops it on Escape; the row
     // shows the line breaks as marks.
     QTest::mouseClick(add_field, Qt::LeftButton);
@@ -1554,7 +1554,7 @@ void BenchMainWindowTest::TaggerEdits::
     QVERIFY(edit_values->isEnabled());
     QVERIFY(!summary->text().contains(QStringLiteral("staged change")));
     QVERIFY(!discard->isEnabled());
-    // ADR-0221: the tagger is closed as a window. Asking the tab strip to
+    // The tagger is closed as a window. Asking the tab strip to
     // close its current tab would now close a list, not the editor.
     QPointer<MetadataPropertiesDialog> lifetime = dialog;
     QVERIFY(dialog->close());

@@ -2,9 +2,13 @@
 
 #include "workspace/workspace.hpp"
 
+#include "workspace/desktop_presence.hpp"
+#include "workspace/file_opening.hpp"
+#include "workspace/output_choices.hpp"
+
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/core/environment.hpp"
-#include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/list_types.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dynamic_playlist_service.hpp"
@@ -27,9 +31,11 @@ constexpr int persist_debounce_ms = 1'000;
 
 } // namespace
 
-Workspace::Workspace(QObject* parent) : QObject(parent) {
+Workspace::Workspace(QObject* parent)
+    : QObject(parent), desktop_(new DesktopPresence(*this)), opening_(new FileOpening(*this)),
+      outputs_(std::make_unique<OutputChoices>(*this)) {
     catalogue_work_.setMaxThreadCount(1);
-    // ADR-0234: this computer's engine is always the first link, connected
+    // This computer's engine is always the first link, connected
     // or not; remotes follow when configured.
     engines_.push_back(std::make_unique<EngineLink>());
     engines_.front()->key = EngineKey::local();
@@ -51,7 +57,7 @@ Workspace::~Workspace() {
 
 void Workspace::start() {
     isolateTestEngineState();
-    // ADR-0339: Melody's presets are its own -- not the engine's database,
+    // Melody's presets are its own -- not the engine's database,
     // which this window no longer opens -- shared with melody-cli.
     database_path_ = core::presets_database_path();
     std::error_code ignored;
@@ -66,7 +72,7 @@ void Workspace::start() {
         refreshNewRatings();
     });
     tab_store_ = std::make_unique<TabStore>();
-    // ADR-0259: the window keeps its tabs itself (TabStore).
+    // The window keeps its tabs itself (TabStore).
     persistence_->initialize([this](const QString& error) {
         if (!error.isEmpty()) {
             view_->showMessage(QStringLiteral("List restore failed: %1").arg(error), 5'000);
@@ -90,7 +96,7 @@ void Workspace::restoreFromTabStore() {
     connect(preparing, &QFutureWatcherBase::finished, this, [this, preparing] {
         preparing->deleteLater();
         restoreLists(preparing->future().takeResult());
-        // ADR-0286: a tab's rows that could not be read are kept aside, and
+        // A tab's rows that could not be read are kept aside, and
         // said: for a tab that is no saved playlist they are its only copy.
         if (const auto unreadable = tab_store_->takeUnreadable(); !unreadable.empty()) {
             view_->showMessage(
@@ -130,11 +136,12 @@ void Workspace::restoreFromTabStore() {
 }
 
 void Workspace::restoredWorkspace(const QString& error) {
-    restoreUpNext();
+    // Empty until the engine says what waits: Up Next is the engine's.
+    view_->refreshUpNext();
     // After the lists, because the entry the engine names is looked for in
     // them before a tab is invented for it.
     reattachToEngine();
-    // ADR-0227: the remote engines too, after the lists for the same reason
+    // The remote engines too, after the lists for the same reason
     // -- their tabs may already be among them.
     for (const auto& setting : loadRemoteEngines()) {
         connectRemoteEngine(setting);
@@ -142,7 +149,7 @@ void Workspace::restoredWorkspace(const QString& error) {
     view_->workspaceRestored(error.isEmpty());
 }
 
-Workspace::EngineLink* Workspace::link(const EngineKey& key) const {
+EngineLink* Workspace::link(const EngineKey& key) const {
     const auto found = std::ranges::find(engines_, key, [](const auto& each) { return each->key; });
     return found != engines_.end() ? found->get() : nullptr;
 }
@@ -157,14 +164,14 @@ CatalogueSource* Workspace::catalogueOf(const EngineKey& key) const {
     return engine != nullptr ? engine->catalogue.get() : nullptr;
 }
 
-Workspace::ListTab* Workspace::tabForDocument(const core::StableId& document_id) {
+ListTab* Workspace::tabForDocument(const core::StableId& document_id) {
     if (document_id.is_nil()) {
         return nullptr;
     }
     return tabForDocument(QString::fromStdString(document_id.to_string()));
 }
 
-Workspace::ListTab* Workspace::tabForDocument(const QString& document_id) {
+ListTab* Workspace::tabForDocument(const QString& document_id) {
     for (const auto& tab : list_tabs_) {
         if (QString::fromStdString(tab->document.id.to_string()) == document_id) {
             return tab.get();

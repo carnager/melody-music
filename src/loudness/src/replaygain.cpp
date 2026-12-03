@@ -71,7 +71,7 @@ measure_replaygain(const metadata::StagedMetadataSelection& selection,
         return fixed_text(value, 2) + " dB";
     };
     const auto peak_text = [fixed_text](const double value) { return fixed_text(value, 6); };
-    // ADR-0148: the policy decides which measured peak becomes the
+    // The policy decides which measured peak becomes the
     // proposal; a missing true peak falls back to the sample peak.
     const auto track_peak_value = [&settings](const TrackLoudness& loudness) {
         return settings.true_peak ? loudness.true_peak.value_or(loudness.sample_peak)
@@ -120,7 +120,7 @@ measure_replaygain(const metadata::StagedMetadataSelection& selection,
             return found == albums.end() || !found->second->integrated_lufs ? nullptr
                                                                             : found->second;
         }();
-        // ADR-0147: the measurement, independent of later draft edits.
+        // The measurement, independent of later draft edits.
         measured.rows.push_back(ReplayGainRow{
             .title =
                 position < documents->size()
@@ -146,7 +146,7 @@ measure_replaygain(const metadata::StagedMetadataSelection& selection,
                 measured.problems.push_back(
                     ReplayGainProblem{.raw_path = track.raw_path, .message = track.issue->message});
             }
-            // ADR-0146: measurement failures and cancellations can be
+            // Measurement failures and cancellations can be
             // retried; structurally unmeasurable tracks cannot.
             if (track.state == LoudnessScanState::failed ||
                 track.state == LoudnessScanState::cancelled) {
@@ -166,7 +166,7 @@ measure_replaygain(const metadata::StagedMetadataSelection& selection,
             .fields = {},
             .artwork = {},
         };
-        // ADR-0149: Opus tag writes speak RFC 7845 — Q7.8 R128 comments
+        // Opus tag writes speak RFC 7845 — Q7.8 R128 comments
         // at the -23 LUFS reference, no peaks. The sidecar-only policy
         // outranks this: the sidecar is Trackbench-owned and keeps the
         // conventional -18 LUFS fields regardless of format.

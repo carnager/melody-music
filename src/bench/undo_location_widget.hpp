@@ -13,7 +13,7 @@ namespace trackknife::bench {
 
 class UndoLocationSession;
 
-// ADR-0266: where one engine keeps its undo copies, in Settings › File
+// Where one engine keeps its undo copies, in Settings › File
 // operations › Undo: its own folder, a folder chosen on its machine, or
 // beside each file. A choice is the engine's at once.
 class UndoLocationWidget final : public QWidget {

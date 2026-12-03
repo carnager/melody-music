@@ -41,7 +41,7 @@ private data class Playing(
 @UnstableApi
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private class EnginePlayer(
-    // ADR-0234: the engine the phone follows, whichever that is now.
+    // The engine the phone follows, whichever that is now.
     private val followed: kotlinx.coroutines.flow.StateFlow<EngineClient>,
     private val coversOf: (EngineClient) -> Covers,
     // This phone's speaker lost the engine mid-track and is getting it back.
@@ -144,7 +144,7 @@ private class EnginePlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         // Paused by hand while waiting for the speaker: it plays on from its
-        // buffer meanwhile (ADR-0274), so it is paused here, and the waiting
+        // buffer meanwhile, so it is paused here, and the waiting
         // stops; the engine hears it when the speaker is back.
         if (!playWhenReady && speakerReconnecting.value) {
             stopWaiting()

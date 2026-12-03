@@ -45,7 +45,7 @@ namespace trackknife::bench {
 
 namespace {
 
-// ADR-0261: what grouping by album needs of a file.
+// What grouping by album needs of a file.
 [[nodiscard]] musicbrainz::AlbumGroupInput
 album_group_input(const std::string& raw_path, const metadata::MetadataDocument& tags) {
     const auto first = [&tags](std::initializer_list<const char*> names) {
@@ -56,7 +56,7 @@ album_group_input(const std::string& raw_path, const metadata::MetadataDocument&
         }
         return std::string{};
     };
-    // ADR-0360: else the Discogs release, as [rN] -- how Identify is told it.
+    // Else the Discogs release, as [rN] -- how Identify is told it.
     auto release_id = first({"musicbrainz_albumid", "musicbrainzalbumid"});
     if (release_id.empty()) {
         if (const auto discogs = first({"discogs_release_id"}); !discogs.empty()) {
@@ -73,7 +73,7 @@ album_group_input(const std::string& raw_path, const metadata::MetadataDocument&
     };
 }
 
-// ADR-0238: what the Actions popover was last set to.
+// What the Actions popover was last set to.
 constexpr auto remembered_save_tags_key = "properties/actions/save-tags";
 constexpr auto remembered_rename_key = "properties/actions/rename-files";
 constexpr auto remembered_move_key = "properties/actions/move-files";
@@ -84,9 +84,10 @@ constexpr auto remembered_move_folder_prefix = "properties/actions/move-folder/"
 constexpr auto remembered_library_folder_prefix = "properties/actions/move-library-folder/";
 constexpr auto remembered_replaygain_key = "properties/actions/replaygain";
 constexpr auto remembered_skip_existing_gain_key = "properties/actions/replaygain-skip-existing";
+constexpr auto remembered_convert_key = "properties/actions/convert";
+constexpr auto remembered_convert_preset_key = "properties/actions/convert-preset";
 
 constexpr auto properties_geometry_key = "workspace/metadata-properties-geometry-v1";
-constexpr auto properties_window_key = "workspace/metadata-properties-window-v1";
 constexpr auto properties_metadata_splitter_key =
     "workspace/metadata-properties-metadata-splitter-v1";
 constexpr auto properties_field_layouts_key = "workspace/metadata-field-layouts-v1";
@@ -135,6 +136,9 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
             remembered.value(QLatin1String(remembered_replaygain_key), false).toBool();
         skip_existing_gain_ =
             remembered.value(QLatin1String(remembered_skip_existing_gain_key), true).toBool();
+        convert_on_apply_ = remembered.value(QLatin1String(remembered_convert_key), false).toBool();
+        encoder_preset_id_ =
+            remembered.value(QLatin1String(remembered_convert_preset_key)).toString();
         const auto id_of = [&remembered](const QString& key) -> std::optional<core::StableId> {
             auto id = core::StableId::parse(remembered.value(key).toString().toStdString());
             return id ? std::optional{*id} : std::nullopt;
@@ -225,6 +229,22 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
             &TaggerSession::finishProposals);
     connect(&write_plan_watcher_, &QFutureWatcherBase::finished, this,
             &TaggerSession::finishWritePlan);
+    connect(&convert_watcher_, &QFutureWatcherBase::finished, this,
+            &TaggerSession::finishConversion);
+    // The person's saved encoder presets, to convert with.
+    if (services_.load_encoder_presets) {
+        const QPointer self{this};
+        services_.load_encoder_presets(
+            [self](std::vector<persistence::SavedEncoderPreset> presets, const QString& error) {
+                if (self == nullptr || !error.isEmpty()) {
+                    return;
+                }
+                self->saved_encoder_presets_ = std::move(presets);
+                emit self->outputProfilesChanged();
+                self->updateApplySummary();
+                emit self->changed();
+            });
+    }
     connect(&metadata_apply_watcher_, &QFutureWatcherBase::finished, this,
             &TaggerSession::finishMetadataApply);
     connect(&file_apply_watcher_, &QFutureWatcherBase::finished, this,
@@ -240,7 +260,7 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
 }
 
 TaggerSession::~TaggerSession() {
-    // ADR-0289: closed without closing(), what it kept to undo goes all the
+    // Closed without closing(), what it kept to undo goes all the
     // same.
     releaseUndoCopies();
     write_plan_cancellation_.request_cancellation();
@@ -286,7 +306,7 @@ void TaggerSession::start() {
     audio_sources_->reserve(requested_item_count_);
     track_labels_.reserve(static_cast<qsizetype>(std::min(
         requested_item_count_, static_cast<std::size_t>(std::numeric_limits<qsizetype>::max()))));
-    // ADR-0177: stored field sets are left as they are but not applied; every
+    // Stored field sets are left as they are but not applied; every
     // field is shown.
     QTimer::singleShot(0, this, &TaggerSession::captureSources);
 }
@@ -314,7 +334,7 @@ ArtworkApplyObserver TaggerSession::artworkAppliedObserver() {
 }
 
 void TaggerSession::artworkApplied(const operations::ArtworkApplyResult& result) {
-    // ADR-0289: kept to undo while this is open, as a tag write is.
+    // Kept to undo while this is open, as a tag write is.
     std::vector<operations::UndoRequest> written;
     for (const auto& source : result.sources) {
         if (source.state == operations::ArtworkApplySourceState::committed && source.commit &&
@@ -383,7 +403,7 @@ std::optional<ArtworkCoverArtService> TaggerSession::coverArtService() {
         .fetch_listing =
             [self](const QString& release_id,
                    std::function<void(core::Result<musicbrainz::CoverArtListing>)> completion) {
-                // ADR-0360: a Discogs release's images, its primary the front.
+                // A Discogs release's images, its primary the front.
                 if (const auto discogs =
                         musicbrainz::discogs_release_id_in(release_id.toStdString())) {
                     const auto url = musicbrainz::build_discogs_release_url(*discogs);
@@ -424,7 +444,7 @@ std::optional<ArtworkCoverArtService> TaggerSession::coverArtService() {
                         }
                         auto listing = musicbrainz::parse_cover_art_listing(std::string_view{
                             body->constData(), static_cast<std::size_t>(body->size())});
-                        // ADR-0326, ADR-0332: where the archive has no front
+                        // Where the archive has no front
                         // cover for the release, the album's.
                         if (!listing || self.isNull() ||
                             std::ranges::any_of(listing->images,
@@ -456,7 +476,7 @@ std::optional<ArtworkCoverArtService> TaggerSession::coverArtService() {
     };
 }
 
-// ADR-0326, ADR-0332: a release without a front cover of its own, given its
+// A release without a front cover of its own, given its
 // album's, each source asked only while none has been found: the release's
 // Bandcamp page among its MusicBrainz links, the archive's cover for its
 // release group -- another release of the album -- then the release group's
@@ -665,33 +685,6 @@ void TaggerSession::storeLayoutState(const QByteArray& geometry, const QByteArra
     }
 }
 
-void TaggerSession::loadWindowState(std::function<void(QVariantMap)> loaded) {
-    if (!services_.layout_store.load) {
-        return;
-    }
-    const QPointer self{this};
-    services_.layout_store.load(
-        QString::fromLatin1(properties_window_key),
-        [self, loaded = std::move(loaded)](const QByteArray& state, const QString& error) {
-            if (!self || !error.isEmpty() || state.isEmpty()) {
-                return;
-            }
-            const auto document = QJsonDocument::fromJson(state);
-            if (document.isObject()) {
-                loaded(document.object().toVariantMap());
-            }
-        });
-}
-
-void TaggerSession::storeWindowState(const QVariantMap& state) {
-    if (!services_.layout_store.save) {
-        return;
-    }
-    services_.layout_store.save(
-        QString::fromLatin1(properties_window_key),
-        QJsonDocument(QJsonObject::fromVariantMap(state)).toJson(QJsonDocument::Compact), {});
-}
-
 // The files.
 
 void TaggerSession::captureSources() {
@@ -743,7 +736,7 @@ void TaggerSession::startSelection() {
     // it has got is shown, with a way to stop.
     reading_ = std::make_shared<Reading>();
     reading_progress_timer_.start();
-    // ADR-0257: rows a list holds cached tags for are shown on those at once,
+    // Rows a list holds cached tags for are shown on those at once,
     // while the files are read behind them.
     const bool unread = std::ranges::any_of(sources_, [](const auto& source) {
         return source.needs_metadata_capture && !source.source_revision && !source.logical_track;
@@ -912,7 +905,7 @@ void TaggerSession::finishSelection() {
     reading_progress_timer_.stop();
     const auto result = selection_watcher_.result();
     if (provisional_ && grid_model_ != nullptr) {
-        // ADR-0257: the grid is open on cached tags. Read, the files' own
+        // The grid is open on cached tags. Read, the files' own
         // take their place, drafts and all; not read, the cached ones stay
         // to be looked at, and nothing is saved from them.
         if (!result || !*result) {
@@ -926,13 +919,18 @@ void TaggerSession::finishSelection() {
             setStatus(sticky_status_);
             rewritten_items_.clear();
             reading_written_ = false;
+            reading_converted_ = false;
+            converted_items_.clear();
+            apply_after_convert_ = false;
             emit changed();
             return;
         }
         const auto rewritten = std::exchange(rewritten_items_, {});
         const auto after_own_write = std::exchange(reading_written_, false);
         const auto changed_since = std::exchange(reading_changed_, false);
-        auto adopted = grid_model_->adoptReadSelection(std::move(**result), rewritten);
+        // Rows read at what was converted from their files.
+        const auto converted = std::exchange(converted_items_, {});
+        auto adopted = grid_model_->adoptReadSelection(std::move(**result), rewritten, converted);
         if (!adopted) {
             sticky_status_ = QStringLiteral("The tags read could not replace the cached ones · %1")
                                  .arg(display_utf8(adopted.error().message));
@@ -941,8 +939,22 @@ void TaggerSession::finishSelection() {
             return;
         }
         provisional_ = false;
+        if (std::exchange(reading_converted_, false)) {
+            // What was converted, read, its draft carried: Apply
+            // goes on with it.
+            describeSelection(grid_model_->selection());
+            selectAllRows();
+            setStatus(converted_status_);
+            reportUnreadable();
+            updateTechnicalSummary();
+            emit changed();
+            if (std::exchange(apply_after_convert_, false)) {
+                startWritePlan();
+            }
+            return;
+        }
         if (after_own_write) {
-            // ADR-0289: written here; what it said stays said.
+            // Written here; what it said stays said.
             sticky_status_.clear();
             setStatus(std::exchange(written_status_, {}));
             reportUnreadable();
@@ -1180,7 +1192,7 @@ void TaggerSession::updateArtworkScope(const std::span<const std::size_t> select
 
     // Cover fetching needs one unambiguous release: every selected file must
     // carry the same MUSICBRAINZ_ALBUMID, draft or embedded — so an Identify
-    // result enables it before Apply has run. ADR-0360: or, carrying none,
+    // result enables it before Apply has run. Or, carrying none,
     // the same DISCOGS_RELEASE_ID, as [rN].
     std::optional<QString> release_id;
     auto release_consistent = !selected_items.empty();
@@ -1304,6 +1316,9 @@ void TaggerSession::updateDraftState(const int patch_count, const bool can_undo,
 
 void TaggerSession::updateApplySummary() {
     QStringList parts;
+    if (convert_on_apply_ && convertAvailable()) {
+        parts << QStringLiteral("convert");
+    }
     if (save_tags_ && draft_count_ > 0) {
         parts << QStringLiteral("tags");
     }
@@ -1351,8 +1366,9 @@ bool TaggerSession::canScanReplayGain() const { return canSuggest() && !replayga
 bool TaggerSession::canApply() const {
     const auto has_metadata_effect = save_tags_ && draft_count_ > 0;
     const auto has_path_effect = rename_files_ || move_files_;
+    const auto converts = convert_on_apply_ && convertAvailable();
     return grid_model_ != nullptr && !provisional_ && !replaygain_running_ &&
-           (has_metadata_effect || has_path_effect || replaygain_on_apply_ ||
+           (has_metadata_effect || has_path_effect || replaygain_on_apply_ || converts ||
             (artwork_ != nullptr && artwork_->hasPendingChanges())) &&
            !transformation_catalog_loading_ && !write_plan_running_ && !apply_running_ &&
            !artwork_operation_running_;
@@ -1710,7 +1726,7 @@ void TaggerSession::toggleAutomaticScript(const QString& script_id, const bool e
 // user's model: automatic scripts also stage over plain local baselines,
 // so every write is what the grid shows — never a hidden apply-time pass.
 void TaggerSession::stageAutomaticTransformations() {
-    // ADR-0257: scripts read the files' own tags; with cached ones shown they
+    // Scripts read the files' own tags; with cached ones shown they
     // run once those are in.
     if (grid_model_ == nullptr || provisional_ || automatic_stage_running_ || proposal_running_ ||
         write_plan_running_ || apply_running_) {
@@ -1937,12 +1953,8 @@ bool TaggerSession::canStageProposals() const {
            !automatic_stage_running_ && !waiting_proposals_;
 }
 
-std::shared_ptr<const metadata::StagedMetadataSelection> TaggerSession::sharedSelection() const {
-    return grid_model_ != nullptr ? grid_model_->sharedSelection() : nullptr;
-}
-
 void TaggerSession::readAgain(std::vector<Rewritten> written, std::vector<std::size_t> stale) {
-    // Read again as when opened over cached tags (ADR-0257): nothing saved
+    // Read again as when opened over cached tags: nothing saved
     // until read, and the draft carried onto what the files now hold.
     const auto& selection = grid_model_->selection();
     sources_.clear();
@@ -2141,7 +2153,7 @@ void TaggerSession::setReplayGainExpression(const QString& expression) {
     replaygain_expression_ = expression;
 }
 
-// The M7 scan (ADR-0100): measure the selection on the bounded parallel
+// The M7 scan: measure the selection on the bounded parallel
 // graph and stage REPLAYGAIN_* values as ordinary colored draft edits — the
 // grid is the write, exactly like every provider.
 void TaggerSession::startReplayGainScan(std::vector<std::size_t> forced_items) {
@@ -2181,7 +2193,7 @@ void TaggerSession::startReplayGainScan(std::vector<std::size_t> forced_items) {
     auto draft = grid_model_->patches();
     const std::shared_ptr<const std::vector<MetadataPropertiesAudioSource>> audio_sources{
         audio_sources_};
-    // ADR-0148/0149: captured before the worker starts.
+    // Captured before the worker starts.
     const QSettings stored;
     ReplayGainScanSettings settings;
     settings.grouping = std::move(grouping);
@@ -2369,7 +2381,7 @@ void TaggerSession::exportReplayGainResults(const QString& path) {
                          .arg(replayGainStatusLinks()));
 }
 
-// ADR-0147: per track, where each effective loudness value comes from —
+// Per track, where each effective loudness value comes from —
 // draft, sidecar, CUE segment, or embedded tags.
 TaggerSession::Provenance TaggerSession::loudnessProvenance() const {
     Provenance provenance;
@@ -2572,7 +2584,7 @@ std::vector<TaggerSession::Choice> TaggerSession::destinations() const {
             break;
         }
         case MoveTarget::library_folder: {
-            // ADR-0286: adding them to the library, on the engine holding it.
+            // Adding them to the library, on the engine holding it.
             const auto& folder = folders[row.index];
             auto name = QStringLiteral("Library on %1 · %2")
                             .arg(folder.engine,
@@ -2777,7 +2789,7 @@ void TaggerSession::reconcileOutputProfileChoices() {
     if (!moveAvailable() && move_files_) {
         setMoveFiles(false);
     }
-    // ADR-0238: chosen before, and possible now.
+    // Chosen before, and possible now.
     if (wants_rename_ && renameAvailable() && !rename_files_) {
         setRenameFiles(true);
     }
@@ -2794,6 +2806,10 @@ void TaggerSession::rememberActionChoices() const {
     settings.setValue(QLatin1String(remembered_move_key), wants_move_);
     settings.setValue(QLatin1String(remembered_replaygain_key), replaygain_on_apply_);
     settings.setValue(QLatin1String(remembered_skip_existing_gain_key), skip_existing_gain_);
+    settings.setValue(QLatin1String(remembered_convert_key), convert_on_apply_);
+    if (!encoder_preset_id_.isEmpty()) {
+        settings.setValue(QLatin1String(remembered_convert_preset_key), encoder_preset_id_);
+    }
     if (editing_output_layout_id_) {
         settings.setValue(QLatin1String(remembered_layout_key),
                           QString::fromStdString(editing_output_layout_id_->to_string()));
@@ -2832,10 +2848,16 @@ void TaggerSession::invalidateWritePlan() {
 }
 
 void TaggerSession::startWritePlan() {
-    // ADR-0257: never a plan from cached tags.
+    // Never a plan from cached tags.
     if (provisional_) {
         setStatus(QStringLiteral("Save waits for the tags to be read"));
         emit changed();
+        return;
+    }
+    // Converted first; the rest is done to what was made, once it
+    // is read (finishSelection calls this again).
+    if (convert_on_apply_ && convertAvailable() && !apply_running_ && !write_plan_running_) {
+        startConversion();
         return;
     }
     // ReplayGain first, into the draft; then this again, writing it all.
@@ -2965,7 +2987,7 @@ void TaggerSession::finishWritePlan() {
                 }
             }
         }
-        // ADR-0184: a folder cover is written beside the files where they
+        // A folder cover is written beside the files where they
         // are; one whose files would move away from it waits for them to be
         // moved first. A file renamed or moved to where it already is moves
         // nowhere: its cover, tags and gains are written as without them.
@@ -2996,7 +3018,7 @@ void TaggerSession::finishWritePlan() {
         return;
     }
 
-    // ADR-0268: blocked only because files changed since they were read --
+    // Blocked only because files changed since they were read --
     // another tagger wrote them, or another window: nothing to fix by hand.
     // They are read again and the draft carried over, for another look.
     if (plan->metadata && grid_model_ != nullptr) {
@@ -3285,6 +3307,16 @@ void TaggerSession::updateApplyProgress() {
     }
     std::size_t completed = 0U;
     std::size_t total = 0U;
+    if (converting_) {
+        progress_maximum_ = static_cast<int>(convert_total_->load());
+        progress_value_ = static_cast<int>(convert_completed_->load());
+        setStatus(QStringLiteral("Converting · %1 of %2 files%3")
+                      .arg(progress_value_)
+                      .arg(progress_maximum_)
+                      .arg(apply_stop_requested_ ? QStringLiteral(" · stopping…") : QString{}));
+        emit changed();
+        return;
+    }
     if (applying_file_paths_ && file_apply_progress_state_) {
         std::scoped_lock lock{file_apply_progress_state_->mutex};
         completed = file_apply_progress_state_->completed_sources;
@@ -3332,7 +3364,7 @@ void TaggerSession::finishMetadataApply() {
         return;
     }
     const auto& outcome = **result;
-    // ADR-0289: what it replaced kept to undo it, and the files written read
+    // What it replaced kept to undo it, and the files written read
     // again once said.
     {
         // Gathered until read: a retry adds to what the first try wrote.
@@ -3357,7 +3389,7 @@ void TaggerSession::finishMetadataApply() {
         std::ranges::reverse(written);
         rememberWrite(std::move(written));
     }
-    // ADR-0139/0141: committed CUE sheets and loudness sidecars count as
+    // Committed CUE sheets and loudness sidecars count as
     // saved files; any failure keeps the editor open with the problem listed.
     const auto saved_sheets = static_cast<std::size_t>(
         std::ranges::count(outcome.cue_sheets, operations::MetadataApplySourceState::committed,
@@ -3483,7 +3515,7 @@ void TaggerSession::finishFileApply() {
     {
         // Gathered until read: a retry adds to what the first try wrote.
         std::vector<operations::UndoRequest> written;
-        // ADR-0318: folder covers written in a moved album's folder, undone
+        // Folder covers written in a moved album's folder, undone
         // first -- the cover that travelled along is then back before it
         // moves back.
         std::vector<operations::UndoRequest> covers;
@@ -3522,7 +3554,7 @@ void TaggerSession::finishFileApply() {
     const auto changed_count = outcome.committed_source_count();
     const auto unchanged = outcome.unchanged_source_count();
     // Limited destination filesystems publish successfully but may skip
-    // preservation (ADR-0111): ownership on an NFS share, say, which is
+    // preservation: ownership on an NFS share, say, which is
     // refused for every file on every save and leaves nothing to do about
     // it. Said once in the status bar, per file in the debug log -- never a
     // window to close, which would teach closing windows unread.
@@ -3631,7 +3663,7 @@ void TaggerSession::closing(const bool discard) {
     releaseUndoCopies();
 }
 
-// ADR-0289: undo, while the tagger is open.
+// Undo, while the tagger is open.
 
 void TaggerSession::rememberWrite(std::vector<operations::UndoRequest> requests) {
     if (requests.empty()) {
@@ -3758,7 +3790,7 @@ void TaggerSession::writeUndone(
     readWrittenAgain();
 }
 
-// ADR-0152: the read-only technical summary, fed by a bounded background
+// The read-only technical summary, fed by a bounded background
 // prober with an editor-lifetime path cache.
 
 void TaggerSession::pumpTechnicalQueue() {
@@ -3819,7 +3851,7 @@ void TaggerSession::updateTechnicalSummary() {
     pumpTechnicalQueue();
 
     // Aggregate over analyzed paths: agreement shows the value,
-    // disagreement shows "mixed", unknowns stay silent (ADR-0152).
+    // disagreement shows "mixed", unknowns stay silent.
     const auto merge_text = [](std::optional<std::string>& slot, bool& mixed,
                                const std::string& value) {
         if (value.empty()) {

@@ -118,7 +118,7 @@ struct PlannedOutputPathSource {
     std::vector<std::size_t> item_indexes;
     bool sanitized{false};
     bool no_change{false};
-    // ADR-0318: an image, CUE sheet or playlist travelling with the audio of
+    // An image, CUE sheet or playlist travelling with the audio of
     // its folder -- no track of the selection, no item.
     bool companion{false};
 
@@ -164,7 +164,7 @@ validate_destination_profile(const DestinationProfile& profile,
 // deduplicating per source file.
 struct ConvertedPublicationPolicy {
     std::string target_extension;
-    // Mirror mode (ADR-0132): derive each relative directory from the source
+    // Mirror mode: derive each relative directory from the source
     // path's location below this normalized absolute root and each basename
     // from the source filename's stem, byte-exact, instead of evaluating the
     // layout expressions. Sources outside the root report a blocking

@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "Listen together",
   "description": "Listen along with friends: start a room or join one in the Listening room panel -- and, at a party, suggest tracks and vote",
+  "icon": "icon.svg",
   "actions": [
     {
       "id": "suggest",

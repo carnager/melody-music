@@ -67,7 +67,6 @@ void structuredQueriesParseWithPrecedence() {
     CHECK(compiled->predicates[2].comparison == TkqComparison::is);
     CHECK(compiled->predicates[2].text == "Miles Davis");
     CHECK(compiled->predicates[2].normalized == "miles davis");
-    CHECK(compiled->field_dependencies() == (std::vector<std::string>{"genre", "date", "artist"}));
 
     // Parentheses override precedence.
     const auto grouped = compile_tkq("genre HAS jazz AND (date GREATER 1990 OR date MISSING)");

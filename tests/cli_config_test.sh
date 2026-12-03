@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# ADR-0286: melody-cli config reads and changes melodyd.conf, checked as
+# melody-cli config reads and changes melodyd.conf, checked as
 # melodyd reads it, comments kept, and --edit takes only what it would.
 
 set -euo pipefail

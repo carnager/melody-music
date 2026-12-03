@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
 #
-# ADR-0220: melodyd as a process. A shell script is the right shape for this
+# melodyd as a process. A shell script is the right shape for this
 # one -- it exercises the daemon the way a person or an init system does, and
 # it is itself evidence for the "a shell script remains a debugging tool"
 # requirement.
@@ -110,7 +110,7 @@ stop_ms=$(( ($(date +%s%N) - stop_started) / 1000000 ))
 daemon_pid=""
 [ -S "${socket}" ] && fail "the socket must be removed on shutdown"
 
-# ADR-0223: TCP -- on by default when there is a password, --local-only
+# TCP -- on by default when there is a password, --local-only
 # turning it off -- always with a password. Also typed by hand: the handshake is one more
 # line in nc, not a binary preamble. (The default ports are not bound here:
 # a test must not take the ones a real engine on this machine uses.)
@@ -146,7 +146,7 @@ kill "${daemon_pid}"
 wait "${daemon_pid}" 2>/dev/null || true
 daemon_pid=""
 
-# ADR-0223, second amendment: no open TCP. Asked to listen without a
+# No open TCP. Asked to listen without a
 # password, the engine refuses to start; not asked, it stays on this machine
 # and says why.
 if "${binary}" --socket "${socket}" --state "${state}" --listen "127.0.0.1:${port}" \

@@ -3,9 +3,10 @@
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dynamic_playlist_dialog.hpp"
 #include "bench/local_library_panel.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "uicommon/list_persistence_service.hpp"
 #include "uicommon/queue_table_view.hpp"
+#include "workspace/workspace.hpp"
 #include <QAction>
 #include <QFutureWatcher>
 #include <QMenu>
@@ -18,8 +19,8 @@
 
 namespace trackknife::bench {
 void BenchMainWindow::showDynamicPlaylists() {
-    // ADR-0286: as Search, the library, on the engine holding it.
-    const auto from = workspace_.libraryKey();
+    // As Search, the library, on the engine holding it.
+    const auto from = workspace_->libraryKey();
     if (auto* existing = findChild<DynamicPlaylistDialog*>()) {
         // One open on a library since moved is made anew.
         if (existing->engine() == from) {
@@ -30,15 +31,15 @@ void BenchMainWindow::showDynamicPlaylists() {
         }
         existing->close();
     }
-    // ADR-0350: the engine picks -- from its library, or what Last.fm
+    // The engine picks -- from its library, or what Last.fm
     // suggests that its library has -- and its library names what it
     // picked, through the catalogue source like every other library read.
     DynamicPlaylistDialog::Picker pick =
         [this](const EngineKey& engine, DynamicPlaylistDefinition rule,
                core::CancellationToken cancellation, DynamicPlaylistService::Progress progress,
                DynamicPlaylistService::Completion completion) {
-            const auto* link = workspace_.link(engine);
-            auto* catalogues = catalogueOf(engine);
+            const auto* link = workspace_->link(engine);
+            auto* catalogues = workspace_->catalogueOf(engine);
             if (link == nullptr || link->playback == nullptr || catalogues == nullptr) {
                 completion(std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
                                                        .message = "That engine is not configured",
@@ -74,16 +75,16 @@ void BenchMainWindow::showDynamicPlaylists() {
                 });
         };
     std::vector<DynamicPlaylistDialog::Library> libraries;
-    if (const auto* holder = workspace_.link(from); holder != nullptr && holder->catalogue) {
+    if (const auto* holder = workspace_->link(from); holder != nullptr && holder->catalogue) {
         libraries.push_back(
             {from, from.isLocal()
                        ? QStringLiteral("Library")
                        : QStringLiteral("Library on %1").arg(holder->catalogue->name())});
     }
-    // ADR-0349: the rules are each engine's, asked of it.
+    // The rules are each engine's, asked of it.
     DynamicPlaylistDialog::Rules rules{
         .of = [this](const EngineKey& engine) -> std::optional<QVector<DynamicPlaylistDefinition>> {
-            const auto* link = workspace_.link(engine);
+            const auto* link = workspace_->link(engine);
             if (link == nullptr || link->playback == nullptr ||
                 !link->playback->dynamicRulesKnown()) {
                 return std::nullopt;
@@ -93,7 +94,7 @@ void BenchMainWindow::showDynamicPlaylists() {
         .save =
             [this](const EngineKey& engine, DynamicPlaylistDefinition rule,
                    std::function<void(core::Result<DynamicPlaylistDefinition>)> answer) {
-                const auto* link = workspace_.link(engine);
+                const auto* link = workspace_->link(engine);
                 if (link == nullptr || link->playback == nullptr) {
                     answer(std::unexpected(core::Error{.code = core::ErrorCode::io,
                                                        .message = "That engine is not connected",
@@ -105,7 +106,7 @@ void BenchMainWindow::showDynamicPlaylists() {
         .remove =
             [this](const EngineKey& engine, const QString& id,
                    std::function<void(core::Result<void>)> answer) {
-                const auto* link = workspace_.link(engine);
+                const auto* link = workspace_->link(engine);
                 if (link == nullptr || link->playback == nullptr) {
                     answer(std::unexpected(core::Error{.code = core::ErrorCode::io,
                                                        .message = "That engine is not connected",
@@ -116,7 +117,7 @@ void BenchMainWindow::showDynamicPlaylists() {
             }};
     auto* dialog =
         new DynamicPlaylistDialog(std::move(libraries), std::move(rules), std::move(pick), this);
-    for (const auto& engine : engines_) {
+    for (const auto& engine : workspace_->engines_) {
         if (engine->playback != nullptr) {
             connect(engine->playback, &EnginePlayback::dynamicRulesChanged, dialog,
                     [dialog, key = engine->key] { dialog->rulesChanged(key); });
@@ -128,11 +129,11 @@ void BenchMainWindow::showDynamicPlaylists() {
     auto layout = defaultTrackViewLayout(ui::TrackViewPresentation::plain_columns);
     applyTrackViewLayout(dialog->view(), layout, layout);
     auto* result_view = dialog->view();
-    // ADR-0282: play counts, where shown, from the engine the results come
+    // Play counts, where shown, from the engine the results come
     // from.
     if (auto* local_model = qobject_cast<LocalListModel*>(result_view->model()))
         connect(local_model, &LocalListModel::historyWanted, dialog, [this, dialog, local_model] {
-            workspace_.loadListHistory(*local_model, dialog->engine());
+            workspace_->loadListHistory(*local_model, dialog->engine());
         });
     for (const bool prepend : {true, false}) {
         auto* original = findChild<QAction*>(prepend ? QStringLiteral("action-queue-next")
@@ -155,15 +156,15 @@ void BenchMainWindow::showDynamicPlaylists() {
         const auto& rows = dialog->tracks();
         if (static_cast<std::size_t>(row) >= rows.size())
             return;
-        auto* destination = workspace_.openDynamicResult(name, rows, dialog->engine(), false);
+        auto* destination = workspace_->openDynamicResult(name, rows, dialog->engine(), false);
         dialog->setProperty("playback-context",
                             QString::fromStdString(destination->document.id.to_string()));
         applyTrackViewLayout(*destination, layout);
-        playRow(*destination, row);
+        workspace_->playRow(*destination, row);
     });
     const auto markers = [this, dialog] {
-        workspace_.markPlaying(*qobject_cast<LocalListModel*>(dialog->view()->model()),
-                               dialog->property("playback-context").toString());
+        workspace_->markPlaying(*qobject_cast<LocalListModel*>(dialog->view()->model()),
+                                dialog->property("playback-context").toString());
     };
     connect(dialog, &DynamicPlaylistDialog::resultsChanged, dialog, markers);
     auto* marker_timer = new QTimer(dialog);
@@ -217,7 +218,7 @@ void BenchMainWindow::showDynamicPlaylists() {
                         rows.push_back(selected_row.row());
                     transferRowsToNewTab(view, rows, false, tr("Selection"));
                 });
-                for (const auto& tab : list_tabs_) {
+                for (const auto& tab : workspace_->list_tabs_) {
                     auto* choice = copy->addAction(displayText(tab->document.name));
                     connect(
                         choice, &QAction::triggered, dialog,
@@ -237,7 +238,7 @@ void BenchMainWindow::showDynamicPlaylists() {
                 menu.exec(view->viewport()->mapToGlobal(position));
             });
     // Rules follow changes to the library they read, and only that one.
-    for (const auto& engine : engines_) {
+    for (const auto& engine : workspace_->engines_) {
         auto* library = engine->library;
         if (library == nullptr)
             continue;
@@ -252,7 +253,8 @@ void BenchMainWindow::showDynamicPlaylists() {
         dialog, &DynamicPlaylistDialog::snapshotRequested, this,
         [this, dialog, layout](const QString& name, const DynamicPlaylistService::Tracks& tracks) {
             const auto title = name.isEmpty() ? QStringLiteral("Dynamic playlist snapshot") : name;
-            auto* destination = workspace_.openDynamicResult(title, tracks, dialog->engine(), true);
+            auto* destination =
+                workspace_->openDynamicResult(title, tracks, dialog->engine(), true);
             applyTrackViewLayout(*destination, layout);
         });
     dialog->followLibrary(from);

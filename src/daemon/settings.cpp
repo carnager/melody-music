@@ -21,7 +21,7 @@ namespace {
 
 using core::ConfigFile;
 
-// ADR-0239's rates: 0 for the original files, else Opus at 16 to 512 kbps.
+// The rates: 0 for the original files, else Opus at 16 to 512 kbps.
 // The agent's own parse_kbps, here so melody-cli need not link the agent.
 [[nodiscard]] std::optional<int> parse_kbps(const std::string_view text) {
     int kbps = 0;

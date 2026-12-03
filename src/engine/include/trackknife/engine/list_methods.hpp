@@ -3,8 +3,8 @@
 #pragma once
 
 #include "trackknife/engine/job_registry.hpp"
-#include "trackknife/persistence/list_repository.hpp"
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
+#include "trackknife/persistence/list_types.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
 namespace trackknife::engine {
@@ -13,7 +13,7 @@ class LocalCatalogue;
 class Player;
 class Workspace;
 
-// ADR-0233: the engine's lists, working and saved, for every client.
+// The engine's lists, working and saved, for every client.
 //
 //   list.all                                   -> {"lists": [summary]}
 //   list.get {id}                              -> summary + {"items": [item]}
@@ -21,7 +21,7 @@ class Workspace;
 //   list.edit {id, revision, edits, name?, kind?} -> summary
 //   list.rename {id, name, revision?}          -> summary
 //   list.delete {id, revision?}                -> {"deleted": bool}
-//   list.draft {of}                            -> summary (ADR-0259)
+//   list.draft {of}                            -> summary
 //   list.commit {id, force?}                   -> summary of the saved list
 //   list.from_query {query, name, words?}      -> summary of a new working list
 //   list.describe {id, entries}                -> {revision, items: [{entry,
@@ -38,13 +38,13 @@ class Workspace;
 // `revision` is refused as a conflict when the list has moved on since; for a new list, `revision`
 // 0 refuses if the id is taken.
 //
-// ADR-0256: `edits` are applied in order, all or none, and the queue played
+// `edits` are applied in order, all or none, and the queue played
 // from the list follows them: {"remove": [entry]}, {"insert": [item],
 // "after": entry|null}, {"move": [entry], "after": entry|null},
 // {"update": [item]}. An item also carries album_artist, date and an optional
 // replay_gain {track_gain_db, track_peak, album_gain_db, album_peak}.
 //
-// ADR-0259: `list.describe` gives each entry the library indexes a "library"
+// `list.describe` gives each entry the library indexes a "library"
 // description (track_description.hpp), from `catalogue`; an item's own
 // title, artist and album are only for a file it does not.
 void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspace, EventSink sink,
@@ -55,9 +55,9 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
 // can have it too.
 void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& player);
 
-// A list item as the protocol says it, both ways (ADR-0256), and one for an
+// A list item as the protocol says it, both ways, and one for an
 // indexed track, named from the library -- for the playlist folder
-// (ADR-0296) as for list.from_query.
+// as for list.from_query.
 [[nodiscard]] protocol::Json list_item_json(const persistence::EngineListItem& item);
 [[nodiscard]] core::Result<persistence::EngineListItem>
 list_item_from_json(const protocol::Json& value);

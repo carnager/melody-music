@@ -154,15 +154,6 @@ QString formatTime(const qint64 milliseconds) {
     return QStringLiteral("%1:%2").arg(minutes).arg(seconds, 2, 10, QChar{'0'});
 }
 
-std::string lowercased_ascii(std::string name) {
-    for (auto& character : name) {
-        if (character >= 'A' && character <= 'Z') {
-            character = static_cast<char>(character - 'A' + 'a');
-        }
-    }
-    return name;
-}
-
 void remove_shadowed_probed_metadata(metadata::MetadataDocument& document) {
     std::unordered_set<std::string> embedded_semantic_names;
     embedded_semantic_names.reserve(document.fields.size());
@@ -244,7 +235,7 @@ LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot) {
     if (snapshot.facts.album_rating >= 0) {
         row.album_rating = static_cast<unsigned>(snapshot.facts.album_rating);
     }
-    // ADR-0355: the file as it was read, for the row to follow it by.
+    // The file as it was read, for the row to follow it by.
     row.source_revision = snapshot.revision;
     row.probed = true;
     return row;

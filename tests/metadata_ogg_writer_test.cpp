@@ -229,7 +229,7 @@ stored_covers(const std::filesystem::path& path, const bool opus) {
     return trackknife::metadata::ogg_stream_detail::cover_entries(*entries);
 }
 
-// ADR-0334: a tag write keeps every cover the file carries, as it was --
+// A tag write keeps every cover the file carries, as it was --
 // a picture TagLib reads, one it cannot read and would not write back, and
 // the older COVERART with its mime type.
 void keepsCoversThroughTagWrites(const std::filesystem::path& fixture_directory,
@@ -316,7 +316,7 @@ void keepsCoversThroughTagWrites(const std::filesystem::path& fixture_directory,
     CHECK(decoded_pcm_matches(source, prepared_path));
 }
 
-// ADR-0337: covers in Opus and Vorbis comments are read, replaced, removed
+// Covers in Opus and Vorbis comments are read, replaced, removed
 // and added like FLAC's -- each change in its place, the others as they
 // were, the audio packets byte-identical; a comment holding covers TagLib
 // cannot all read is shown, not written.

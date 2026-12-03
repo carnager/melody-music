@@ -1,6 +1,6 @@
 # M1 title-format foundation baseline — 2026-08-23
 
-> Historical baseline: ADR-0008 later replaced the foobar2000-compatible
+> Historical baseline: tkfmt-1 later replaced the foobar2000-compatible
 > evaluator measured here with the repository-specified `tkfmt-1` language.
 > Re-run before using these figures as a current performance claim.
 

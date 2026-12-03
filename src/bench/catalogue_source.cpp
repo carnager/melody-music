@@ -24,7 +24,7 @@ namespace {
     return QString::fromStdString(core::display_raw_path(endpoint.describe()));
 }
 
-// What a caller gets with no engine to ask. ADR-0226: there is no database
+// What a caller gets with no engine to ask. There is no database
 // of this process's to fall back on, so every question is answered with the
 // reason rather than with an empty library that looks real.
 class UnavailableCatalogue final : public engine::Catalogue {
@@ -236,7 +236,7 @@ struct CatalogueSource::Link {
     QString failure;
     // The name the engine gave for itself once connected (engine.info).
     QString announced;
-    // ADR-0234: the id the engine keeps, once it has said it.
+    // The id the engine keeps, once it has said it.
     QString announced_id;
     // Whether the engine answered and said no, as opposed to not answering.
     // Decided from the error code: a client must never parse the message.
@@ -252,7 +252,7 @@ CatalogueSource::CatalogueSource(std::filesystem::path database, const Role role
     : database_(std::move(database)), role_(role), link_(std::make_shared<Link>()) {
     const QSettings settings;
     if (role == Role::local) {
-        // ADR-0227: this computer's engine is always there -- the one the
+        // This computer's engine is always there -- the one the
         // workspace starts, or one named for development and tests.
         const auto running =
             settings.value(QLatin1String(SettingsKeys::library_local_engine_socket_key), QString{})
@@ -273,7 +273,7 @@ CatalogueSource::CatalogueSource(std::filesystem::path database, const Role role
                 .socket = local_engine_->socket, .host = {}, .port = 0, .token = {}};
         }
     } else {
-        // The first engine elsewhere, if one is configured (ADR-0227).
+        // The first engine elsewhere, if one is configured.
         const auto engines = loadRemoteEngines();
         const auto configured = engines.empty() ? RemoteEngineSetting{} : engines.front();
         if (!configureRemote(configured.address, configured.effectivePassword())) {
@@ -355,7 +355,7 @@ std::shared_ptr<protocol::Client> CatalogueSource::Link::connectLocked() {
         if (info->contains("id") && info->at("id").is_string()) {
             id = QString::fromStdString(info->at("id").get<std::string>());
         }
-        // ADR-0260: an engine of another protocol is not used.
+        // An engine of another protocol is not used.
         const auto peer = protocol::peer_version(*info);
         if (protocol::compatibility(peer) == protocol::Compatibility::incompatible) {
             made->close();

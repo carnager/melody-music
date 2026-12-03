@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "trackknife/persistence/local_library.hpp"
+#include "trackknife/persistence/library_types.hpp"
 #include "workspace/library_browser.hpp"
 
 #include <QFutureWatcher>
@@ -44,7 +44,7 @@ class QuickPickSession final : public QObject {
     [[nodiscard]] QString scope() const { return scope_; }
     [[nodiscard]] QString placeholder() const;
     // The keys, and Alt+Enter's new tab only where there are tabs -- not in
-    // melody-pick (ADR-0346).
+    // melody-pick.
     [[nodiscard]] static QString keysText(bool tabs = true);
     [[nodiscard]] const std::vector<Row>& rows() const { return rows_; }
     [[nodiscard]] QString status() const { return status_; }
