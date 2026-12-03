@@ -525,8 +525,8 @@ void Client::send_ping() {
     if (!writing.owns_lock()) {
         return;
     }
-    // Room for a whole line, or nothing sent: half a ping left in the socket
-    // would run into the next writer's request.
+    // Avoid a write if the socket is already backpressured. Even if poll
+    // says it is writable, the send can still be short.
     pollfd room{.fd = descriptor_, .events = POLLOUT, .revents = 0};
     if (::poll(&room, 1, 0) <= 0 || (room.revents & POLLOUT) == 0) {
         return;
@@ -537,10 +537,14 @@ void Client::send_ping() {
     std::size_t written = 0;
     while (written < line.size()) {
         const auto sent = ::send(descriptor_, line.data() + written, line.size() - written,
-                                 MSG_NOSIGNAL | (written == 0 ? MSG_DONTWAIT : 0));
-        if (sent < 0) {
-            if (errno == EINTR) {
-                continue;
+                                 MSG_NOSIGNAL | MSG_DONTWAIT);
+        if (sent < 0 && errno == EINTR) {
+            continue;
+        }
+        if (sent <= 0) {
+            // A partial ping would run into the next writer's request.
+            if (written != 0) {
+                ::shutdown(descriptor_, SHUT_RDWR);
             }
             return;
         }
