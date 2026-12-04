@@ -370,11 +370,12 @@ void PluginsTest::theExamplePluginReads() {
                             "Discogs": "https://www.discogs.com/master/67184"}})json")
                   .arg(group)
                   .toUtf8());
-    writeFile(kept + QStringLiteral("/artist-%1-en").arg(mbid),
+    writeFile(kept + QStringLiteral("/artist-told-%1-en").arg(mbid),
               QStringLiteral(R"json({"name": "Testament", "kind": "Group",
                   "where": "Berkeley, United States", "when": "since 1983",
                   "summary": "Testament is an American thrash metal band.",
-                  "page": "https://en.wikipedia.org/wiki/Testament_(band)", "image": "",
+                  "page": "https://en.wikipedia.org/wiki/Testament_(band)", "wikipedia_photo": "",
+                  "discogs": "",
                   "links": {"Wikipedia": "https://en.wikipedia.org/wiki/Testament_(band)",
                             "MusicBrainz": "https://musicbrainz.org/artist/%1"}})json")
                   .arg(mbid)

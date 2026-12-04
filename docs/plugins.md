@@ -93,12 +93,12 @@ dialog of its own:
 | `link` | A page about it, `http` or `https`, shown as a link beneath it -- for a feature, where to get what it works with. |
 
 An optional feature is a toggle and the settings that require it -- About's
-missing albums, a Discogs token beneath it:
+artist, a fanart.tv key beneath it:
 
 ```json
-{"key": "missing", "label": "Missing albums", "kind": "toggle", "default": true},
-{"key": "discogs_token", "label": "Discogs token", "kind": "secret",
- "requires": "missing", "link": "https://www.discogs.com/settings/developers"}
+{"key": "artist", "label": "About the artist", "kind": "toggle", "default": true},
+{"key": "fanart_key", "label": "fanart.tv key", "kind": "secret",
+ "requires": "artist", "link": "https://fanart.tv/get-an-api-key/"}
 ```
 
 The toggle is told like any other setting, and so are those requiring it,

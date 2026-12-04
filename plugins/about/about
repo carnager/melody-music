@@ -5,10 +5,13 @@ data.
 
 MusicBrainz finds the album playing and who made it -- the artist by name
 where the album is not found -- and their Wikidata entries name the
-Wikipedia articles, whose summaries the panel shows: the artist's with its
-photo, the album's with its date, kind and label. Links go to both, and to
+Wikipedia articles, whose summaries the panel shows: the artist's, the
+album's with its date, kind and label. The artist's photo is fanart.tv's
+liked most, with a fanart.tv key -- else Discogs's, with a Discogs token --
+else the article's, which shows the band as it is now. Links go to both, and to
 where else the album is: Discogs, Bandcamp, Rate Your Music, AllMusic.
-Nothing is asked of anyone's own server, and no account is needed. What is found is kept a week in the
+Nothing is asked of anyone's own server, and no account is needed but
+for the keys. What is found is kept a week in the
 cache folder, so the same artist or album is not looked up every track;
 MusicBrainz is asked at most once a second, as it asks -- by every run
 together, the panel being run anew for each track -- and a 503, its
@@ -433,9 +436,20 @@ def wikidata_of(relations):
     return None
 
 
+def discogs_artist_of(relations):
+    """The Discogs artist a MusicBrainz artist links to, or ""."""
+    for relation in relations or []:
+        url = (relation.get("url") or {}).get("resource") or ""
+        found = re.search(r"discogs\.com/(?:[a-z]{2}/)?artist/(\d+)", url)
+        if found:
+            return found.group(1)
+    return ""
+
+
 def about_artist(mbid, language):
-    """What is said of the artist, gathered once a week."""
-    key = "artist-%s-%s" % (mbid, language)
+    """What is said of the artist, gathered once a week: the photo apart,
+    for which sources may be asked depends on the keys set."""
+    key = "artist-told-%s-%s" % (mbid, language)
     known = cached(key)
     if known is not None:
         return known
@@ -447,19 +461,8 @@ def about_artist(mbid, language):
             links.setdefault("Official site", url)
     links["MusicBrainz"] = "https://musicbrainz.org/artist/" + mbid
     summary = wikipedia(wikidata_of(artist.get("relations")), language)
-    image = None
-    if summary:
-        if page_of(summary):
-            links = {"Wikipedia": page_of(summary), **links}
-        thumbnail = (summary.get("thumbnail") or {}).get("source")
-        if thumbnail:
-            picture = fetch(thumbnail, binary=True)
-            if picture:
-                os.makedirs(CACHE, exist_ok=True)
-                image = os.path.join(CACHE, "%s.jpg" % mbid)
-                with open(image + ".partial", "wb") as kept:
-                    kept.write(picture)
-                os.replace(image + ".partial", image)
+    if summary and page_of(summary):
+        links = {"Wikipedia": page_of(summary), **links}
     span = artist.get("life-span") or {}
     begun = (span.get("begin") or "")[:4]
     ended = (span.get("end") or "")[:4]
@@ -473,11 +476,84 @@ def about_artist(mbid, language):
         "when": "%s – %s" % (begun, ended) if ended else ("since %s" % begun if begun else ""),
         "summary": (summary or {}).get("extract") or "",
         "page": page_of(summary),
-        "image": image or "",
+        "wikipedia_photo": ((summary or {}).get("thumbnail") or {}).get("source") or "",
+        "discogs": discogs_artist_of(artist.get("relations")),
         "links": links,
     }
     keep(key, told)
     return told
+
+
+def fanart_photo(mbid, fanart_key):
+    """The artist photo on fanart.tv people liked most, "" where it has none,
+    None where it did not answer or refused the key. The article's
+    photo is the band as it is now; the one liked most is mostly the band as
+    it is remembered."""
+    if not fanart_key:
+        return ""
+    try:
+        found = fetch("https://webservice.fanart.tv/v3/music/%s?api_key=%s"
+                      % (mbid, urllib.parse.quote(fanart_key))) or {}
+    except SystemExit:
+        return None
+
+    def likes(image):
+        try:
+            return int(image.get("likes") or 0)
+        except ValueError:
+            return 0
+    thumbs = sorted(found.get("artistthumb") or [], key=likes, reverse=True)
+    return (thumbs[0].get("url") or "") if thumbs else ""
+
+
+def discogs_photo(artist, token):
+    """The primary image of a Discogs artist, "" where it has none, None
+    where Discogs did not answer: it gives images only to who sends a
+    token."""
+    if not artist or not token:
+        return ""
+    try:
+        found = fetch("https://api.discogs.com/artists/" + artist,
+                      headers={"Authorization": "Discogs token=" + token}) or {}
+    except SystemExit:
+        return None
+    images = found.get("images") or []
+    primary = next((i for i in images if i.get("type") == "primary"), images[0] if images else {})
+    return primary.get("uri") or ""
+
+
+def artist_photo(mbid, told, fanart_key, token):
+    """The artist's photo, kept: fanart.tv's, with a key; else Discogs's,
+    with a token; else the Wikipedia article's. Kept a week for the keys
+    set, so a key given is used at once -- an hour where a source better
+    than the one shown did not answer."""
+    sources = "".join(("f" if fanart_key else "", "d" if token else ""))
+    key = "photo-%s-%s" % (mbid, sources or "w")
+    image = os.path.join(CACHE, "%s.jpg" % mbid)
+    known = cached(key)
+    if known is not None and known.get("failed") and cached(key, RETRY) is None:
+        known = None
+    if known is not None and (not known.get("image") or os.path.exists(known["image"])):
+        return known.get("image") or ""
+    failed = False
+    for url in (fanart_photo(mbid, fanart_key), discogs_photo(told.get("discogs"), token),
+                told.get("wikipedia_photo") or ""):
+        if url:
+            try:
+                picture = fetch(url, binary=True)
+            except SystemExit:
+                picture = None
+            if picture:
+                os.makedirs(CACHE, exist_ok=True)
+                with open(image + ".partial", "wb") as kept:
+                    kept.write(picture)
+                os.replace(image + ".partial", image)
+                keep(key, {"image": image, "failed": failed})
+                return image
+        # No answer, or a picture that did not come.
+        failed = failed or url != ""
+    keep(key, {"image": "", "failed": failed})
+    return ""
 
 
 def about_album(mbid, language):
@@ -707,8 +783,11 @@ def main():
         if artist_id:
             told = about_artist(artist_id, language)
             title = told["name"] or artist
-            if told["image"] and os.path.exists(told["image"]):
-                parts.append({"image": told["image"],
+            image = artist_photo(artist_id, told,
+                                 str(settings.get("fanart_key") or "").strip(),
+                                 str(settings.get("discogs_token") or "").strip())
+            if image:
+                parts.append({"image": image,
                               **({"url": told["page"]} if told["page"] else {})})
             line = " from ".join(p for p in (told["kind"], told["where"]) if p)
             if line or told["when"]:
