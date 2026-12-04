@@ -6,9 +6,11 @@
 // contract would actually show.
 
 #include "test_checks.hpp"
+#include "trackknife/core/posix.hpp"
 #include "trackknife/engine/server.hpp"
 #include "trackknife/protocol/client.hpp"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -21,6 +23,10 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 namespace {
 
@@ -223,6 +229,81 @@ void a_vanished_engine_fails_rather_than_hangs(const std::filesystem::path& path
     require(!after, "calling a stopped engine fails");
 }
 
+// The engine's host forgot the connection, the
+// client's socket still said it was open, and the window showed the track that
+// was playing when it went quiet -- for hours, because nothing ever tried the
+// connection again. A peer that neither answers nor hangs up must still end
+// the connection, as a peer that hangs up does.
+void a_connection_that_stops_answering_is_ended() {
+    std::array<int, 2> pair{-1, -1};
+    require(core::socketpair_cloexec(AF_UNIX, SOCK_STREAM, 0, pair.data()) == 0,
+            "a socket pair opens");
+    // pair[1] is the forgotten end: kept open, never read from or answered.
+    std::promise<void> closed;
+    auto ended = closed.get_future();
+    auto client = protocol::Client::adopt(
+        pair[0], protocol::Client::Liveness{.idle = std::chrono::milliseconds{100},
+                                            .patience = std::chrono::milliseconds{200}});
+    std::atomic_bool told{false};
+    client->on_closed([&] {
+        if (!told.exchange(true)) {
+            closed.set_value();
+        }
+    });
+    require(client->connected(), "the connection starts open");
+    require(ended.wait_for(std::chrono::seconds{5}) == std::future_status::ready,
+            "a silent peer ends the connection rather than leaving it open for ever");
+    require(!client->connected(), "and the client says it is no longer connected");
+
+    // It was asked, rather than given up on unasked.
+    pollfd readable{.fd = pair[1], .events = POLLIN, .revents = 0};
+    require(::poll(&readable, 1, 0) > 0, "the client asked the peer something first");
+    std::array<char, 256> asked{};
+    const auto got = ::recv(pair[1], asked.data(), asked.size() - 1U, 0);
+    require(got > 0 && std::string_view{asked.data(), static_cast<std::size_t>(got)}.find(
+                           "session.ping") != std::string_view::npos,
+            "and what it asked was session.ping");
+
+    const auto failed =
+        client->call("anything", protocol::Json::object(), std::chrono::milliseconds{500});
+    require(!failed, "and a call on it fails at once rather than waiting");
+    client.reset();
+    ::close(pair[1]);
+}
+
+// The other half: an engine busy with a slow request is not dead. The ping is
+// answered ahead of the queue, so a request that takes longer than the whole
+// patience does not cost the connection.
+void a_busy_engine_is_not_mistaken_for_a_dead_one(const std::filesystem::path& path) {
+    protocol::Dispatcher dispatcher;
+    dispatcher.on("slow", [](const protocol::Json&) -> core::Result<protocol::Json> {
+        std::this_thread::sleep_for(std::chrono::milliseconds{900});
+        return protocol::Json{{"slow", true}};
+    });
+    auto server = engine::Server::listen(path, dispatcher);
+    require(server.has_value(), "the engine binds");
+    (*server)->start();
+
+    auto descriptor = protocol::open_connection(
+        protocol::Endpoint{.socket = path, .host = {}, .port = 0, .token = {}});
+    require(descriptor.has_value(), "the connection opens");
+    auto client = protocol::Client::adopt(
+        *descriptor, protocol::Client::Liveness{.idle = std::chrono::milliseconds{50},
+                                                .patience = std::chrono::milliseconds{300}});
+    std::atomic_bool dropped{false};
+    client->on_closed([&] { dropped.store(true); });
+
+    const auto slow = client->call("slow");
+    require(slow.has_value(), "a request slower than the patience is still answered");
+    require(client->connected() && !dropped.load(), "and the connection is kept");
+
+    // Idle well past several pings: each is answered, none ends it.
+    std::this_thread::sleep_for(std::chrono::milliseconds{400});
+    require(client->connected() && !dropped.load(), "an idle engine that answers is kept");
+
+    (*server)->stop();
+}
+
 } // namespace
 
 int main() {
@@ -233,8 +314,10 @@ int main() {
     events_reach_the_client(directory / "b.sock");
     a_vanished_engine_fails_rather_than_hangs(directory / "c.sock");
     a_job_done_before_its_submission_answers_is_not_lost(directory / "d.sock");
+    a_connection_that_stops_answering_is_ended();
+    a_busy_engine_is_not_mistaken_for_a_dead_one(directory / "e.sock");
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);
-    std::cout << "protocol round trip: 4 scenarios\n";
+    std::cout << "protocol round trip: 6 scenarios\n";
     return EXIT_SUCCESS;
 }

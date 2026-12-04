@@ -798,6 +798,18 @@ void Server::serve(Connection& connection_ref) {
                     connection->write_line(encode_answer(admitted));
                     continue;
                 }
+                if (request->method == "session.ping") {
+                    // A client making sure the connection is still
+                    // there. Answered here, not queued, so a slow request
+                    // ahead of it cannot make a live engine look dead.
+                    protocol::Response alive{
+                        .id = request->id,
+                        .result =
+                            std::optional<protocol::Json>{std::in_place, protocol::Json::object()},
+                        .error = std::nullopt};
+                    connection->write_line(encode_answer(alive));
+                    continue;
+                }
                 if (request->method == "agent.register" && agent_handler_) {
                     // An output agent. What it asked before is
                     // answered first; then the connection turns round and
