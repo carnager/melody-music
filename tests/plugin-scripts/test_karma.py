@@ -195,6 +195,16 @@ class KarmaPluginTest(unittest.TestCase):
         self.assertNotIn("buttons", said)
         # How far it has come: a bar along its foot.
         self.assertEqual(downloads["progress"], 50)
+        # Each file counts alike: one still queued, its size not yet known,
+        # holds the bar back rather than let it run back once it starts.
+        states = [d["state"] for d in FakeKarma.downloads]
+        FakeKarma.downloads[0]["state"] = {"state": "completed", "path": "/dl/Record/x.flac",
+                                           "size": 100}
+        FakeKarma.downloads[2]["state"] = {"state": "queued", "place": 3}
+        partly = self.items(self.run_plugin("panel"))[-1]
+        self.assertEqual((partly["detail"], partly["progress"]), ("1 of 3 files", 50))
+        for download, state in zip(FakeKarma.downloads, states):
+            download["state"] = state
         self.assertNotIn("buttons", downloads)
 
         # In the status bar while it comes.

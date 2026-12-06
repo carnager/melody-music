@@ -606,10 +606,12 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
         });
     });
     slot.view->showContent(*content, slot.keep_place);
-    // Asked again about the same, while it shows, as it asked --
-    // a few times running at most, so a plugin cannot keep it asking.
+    // Asked again about the same, while it shows, as it asked -- a side
+    // panel a few times running at most, so a plugin cannot keep it asking;
+    // a window, opened to follow what it shows, as long as it is open.
     constexpr int most_agains = 10;
-    if (content->again_after && slot.agains < most_agains && !slot.again.isNull()) {
+    if (content->again_after && (slot.window != nullptr || slot.agains < most_agains) &&
+        !slot.again.isNull()) {
         slot.again->start(*content->again_after * 1000);
     }
 }

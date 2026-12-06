@@ -247,8 +247,9 @@ not only with the track.
 An answer still waiting for something -- images it fetches meanwhile --
 says `"again_after": 3`, whole seconds from 1 to 60: the panel is asked
 again about the same after so long, if it still shows, keeping what it
-shows and where it was scrolled to until the new answer comes. Ten times
-running at most; a new track starts again. About answers at
+shows and where it was scrolled to until the new answer comes. A side
+panel ten times running at most, a new track starting again; a panel in a
+window of its own as long as the window is open -- downloads followed, say. About answers at
 once with the covers it has kept, and asks again while the others are
 fetched.
 
