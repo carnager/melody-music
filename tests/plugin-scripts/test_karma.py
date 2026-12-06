@@ -67,7 +67,7 @@ class FakeKarma(http.server.BaseHTTPRequestHandler):
             added = []
             for remote in body["files"]:
                 download = {"id": len(FakeKarma.downloads) + 1, "username": body["username"],
-                            "path": remote, "directory": "/dl/Record",
+                            "path": remote, "directory": "/dl/Record", "size": 100,
                             "state": {"state": "transferring", "bytes": 50, "size": 100}}
                 FakeKarma.downloads.append(download)
                 added.append(download)
@@ -188,21 +188,29 @@ class KarmaPluginTest(unittest.TestCase):
         self.assertEqual(rows[0]["buttons"][0]["text"], "Coming")
         downloads = rows[-1]
         self.assertEqual((downloads["track"], downloads["artist"]), ("Record", "fast"))
-        self.assertEqual(downloads["detail"], "0 of 3 files")
+        self.assertEqual(downloads["detail"], "0 of 3 files · 150 B of 300 B")
         said = [p for p in answer["parts"] if "status" in p][-1]
         self.assertEqual((said["status"], said["detail"], said["live"]),
                          ("Downloading", "1 coming", True))
         self.assertNotIn("buttons", said)
         # How far it has come: a bar along its foot.
         self.assertEqual(downloads["progress"], 50)
-        # Each file counts alike: one still queued, its size not yet known,
-        # holds the bar back rather than let it run back once it starts.
+        # By bytes, a file still queued counted by the size karmad knows of
+        # it from the search -- a large one holding the bar back.
         states = [d["state"] for d in FakeKarma.downloads]
         FakeKarma.downloads[0]["state"] = {"state": "completed", "path": "/dl/Record/x.flac",
                                            "size": 100}
         FakeKarma.downloads[2]["state"] = {"state": "queued", "place": 3}
+        FakeKarma.downloads[2]["size"] = 400
+        partly = self.items(self.run_plugin("panel"))[-1]
+        self.assertEqual((partly["detail"], partly["progress"]),
+                         ("1 of 3 files · 150 B of 600 B", 25))
+        # Its size not known -- an older karmad -- it counts as the others
+        # do on average, so the bar does not run back once it starts.
+        del FakeKarma.downloads[2]["size"]
         partly = self.items(self.run_plugin("panel"))[-1]
         self.assertEqual((partly["detail"], partly["progress"]), ("1 of 3 files", 50))
+        FakeKarma.downloads[2]["size"] = 100
         for download, state in zip(FakeKarma.downloads, states):
             download["state"] = state
         self.assertNotIn("buttons", downloads)

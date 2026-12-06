@@ -188,25 +188,31 @@ def download_groups(downloads):
 
 
 def progress(group):
-    """Files come, failed, how far the folder has come in percent, and what
-    it waits for. Each file counts alike: karmad knows a file's size only
-    once it starts, so bytes would let the bar run back as files start."""
+    """Files come, failed, bytes come and to come, and what it waits for.
+
+    karmad tells each file's size from the start -- the search's -- else
+    once it is offered; a file whose size is not known yet counts as the
+    others do on average, so the total does not grow under the bar."""
     done = sum(1 for d in group if d["state"]["state"] == "completed")
     failed = sum(1 for d in group if d["state"]["state"] in ("failed", "cancelled"))
-    come = 0.0
+    sizes = [d.get("size") or d["state"].get("size") or 0 for d in group]
+    known = [s for s in sizes if s]
+    usual = sum(known) // len(known) if known else 0
+    total = sum(s or usual for s in sizes)
+    got = 0
     waiting = None
-    for d in group:
+    for d, size in zip(group, sizes):
         state = d["state"]
         if state["state"] == "completed":
-            come += 1
+            got += size or usual
         elif state["state"] == "transferring":
-            size = state.get("size") or 0
-            come += min(1.0, (state.get("bytes") or 0) / size) if size else 0
+            got += state.get("bytes") or 0
         elif state["state"] == "queued" and waiting is None:
             waiting = "queued" + (" at %d" % state["place"] if state.get("place") else "")
         elif state["state"] in ("offline", "unreachable") and waiting is None:
             waiting = "the user is " + state["state"]
-    return done, failed, int(come * 100 // len(group)) if group else 0, waiting
+    # Every size known: what has come of how much can be said.
+    return done, failed, min(got, total), total, len(known) == len(group), waiting
 
 
 def files_text(count):
@@ -304,16 +310,20 @@ def download_parts(downloads, settings, parts):
     list_name = str(settings.get("list") or "Downloads").strip() or "Downloads"
     # The newest first.
     for directory, group in reversed(list(groups.items())):
-        done, failed, percent, waiting = progress(group)
+        done, failed, got, total, exact, waiting = progress(group)
         name = os.path.basename(directory.rstrip("/")) or directory
         users = sorted({d.get("username") or "" for d in group} - {""})
         row = {"track": name, "artist": ", ".join(users)}
         buttons = []
         if any(active(d) for d in group):
             # Coming: how far, a bar along its foot; what it waits for.
-            row["detail"] = "%d of %s%s" % (done, files_text(len(group)),
-                                            " · " + waiting if waiting and not percent else "")
-            row["progress"] = percent
+            said = ["%d of %s" % (done, files_text(len(group)))]
+            if waiting and not got:
+                said.append(waiting)
+            elif exact and total:
+                said.append("%s of %s" % (size_text(got), size_text(total)))
+            row["detail"] = " · ".join(said)
+            row["progress"] = got * 100 // total if total else 0
         else:
             row["detail"] = files_text(done) + (" · %d failed" % failed if failed else "")
             if failed:
