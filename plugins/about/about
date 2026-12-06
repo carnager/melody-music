@@ -769,8 +769,8 @@ def main():
     show_album = settings.get("album", True) is not False and bool(album)
     tags = playing.get("tags") or {}
     owned = given.get("artist_albums")
-    # Told no albums of the library -- an older Melody -- it cannot
-    # say which are missing.
+    # Told no albums of the library -- its engine could not be asked --
+    # it cannot say which are missing.
     show_missing = settings.get("missing", True) is not False and isinstance(owned, list)
     if not artist:
         print(json.dumps({"title": album, "parts": [

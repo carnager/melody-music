@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "workspace/library_browser.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
@@ -792,6 +793,7 @@ Workspace::lyricsOfPlaying(const EnginePlayback::State& state) {
 }
 
 std::optional<QFuture<PluginPanelLibrary>> Workspace::pluginLibraryOf(const std::string& raw_path,
+                                                                      const std::string& artist,
                                                                       const bool artist_albums) {
     const auto* link = linkOf(transport_);
     auto* source = link != nullptr ? catalogueOf(link->key) : nullptr;
@@ -799,7 +801,19 @@ std::optional<QFuture<PluginPanelLibrary>> Workspace::pluginLibraryOf(const std:
         return std::nullopt;
     }
     std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
-    return QtConcurrent::run([catalogue = std::move(catalogue), raw_path, artist_albums] {
+    // The artist's albums are the library's, wherever the file plays.
+    std::shared_ptr<engine::Catalogue> library;
+    std::vector<std::string> folders;
+    if (const auto* holder = this->link(libraryKey()); artist_albums && holder != nullptr) {
+        if (auto* held = catalogueOf(holder->key)) {
+            library = std::shared_ptr<engine::Catalogue>{held->openDeferred()};
+        }
+        if (holder->browser) {
+            folders = holder->browser->rootPaths();
+        }
+    }
+    return QtConcurrent::run([catalogue = std::move(catalogue), library = std::move(library),
+                              folders = std::move(folders), raw_path, artist] {
         // As many as an artist has, and not a whole library's "Various
         // Artists" read for a panel.
         constexpr std::size_t most_tracks = 2'000;
@@ -814,34 +828,38 @@ std::optional<QFuture<PluginPanelLibrary>> Workspace::pluginLibraryOf(const std:
             return tags;
         };
         PluginPanelLibrary told;
-        auto playing = catalogue->cached_tracks({raw_path});
-        if (!playing || playing->empty()) {
+        if (auto playing = catalogue->cached_tracks({raw_path}); playing && !playing->empty()) {
+            told.tags = tagsOf(playing->front());
+        }
+        if (!library) {
             return told;
         }
-        told.tags = tagsOf(playing->front());
-        if (!artist_albums) {
-            return told;
+        // A file the library does not have is still of an artist it may.
+        auto query = pluginArtistQuery(told.tags);
+        if (query.isEmpty() && !artist.empty()) {
+            query = pluginArtistQuery(PluginTags{{"albumartist", {artist}}});
         }
-        told.artist_tracks.emplace();
-        const auto query = pluginArtistQuery(told.tags);
         if (query.isEmpty()) {
+            told.artist_tracks.emplace();
             return told;
         }
         const auto compiled = query::compile_tkq(query.toStdString());
         if (!compiled) {
             return told;
         }
-        auto paths = catalogue->filter_paths(*compiled);
+        auto paths = library->filter_paths(*compiled);
         if (!paths) {
             return told;
         }
         if (paths->size() > most_tracks) {
             paths->resize(most_tracks);
         }
-        auto tracks = catalogue->cached_tracks(*paths);
+        auto tracks = library->cached_tracks(*paths);
         if (!tracks) {
             return told;
         }
+        told.artist_tracks.emplace();
+        told.artist_folders = folders;
         for (auto& track : *tracks) {
             told.artist_tracks->push_back(
                 PluginLibraryTrack{.path = track.raw_path, .tags = tagsOf(track)});

@@ -273,9 +273,11 @@ name them -- a field Melody knows folded, lowercase without spaces, `_` or
 each a list of its values. A file outside the library has none.
 
 A panel that says `"library": ["artist-albums"]` is told, too, the playing
-artist's albums in the library -- by album artist, else artist, and by
-MusicBrainz id where the track has one; one for each release group, else
-album and album artist; oldest first:
+artist's albums in the library -- the library's engine's, whichever engine
+plays the file -- by album artist, else artist, and by MusicBrainz id where
+the track has one; one for each release group, else album and album artist;
+oldest first. Where the library's engine could not be asked, there is no
+`artist_albums` at all, rather than none:
 
 ```json
 "artist_albums": [{"album": "Low", "album_artist": "Testament", "date": "1994",

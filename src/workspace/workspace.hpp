@@ -748,12 +748,13 @@ class Workspace final : public QObject {
     using LyricsAnswer = core::Result<std::optional<metadata::Lyrics>>;
     [[nodiscard]] std::optional<QFuture<LyricsAnswer>>
     lyricsOfPlaying(const EnginePlayback::State& state);
-    // What a panel is told of the library -- the playing file's
-    // tags and, asked for, the tracks of its artist's albums -- read on a
-    // worker from the engine that plays it. Nullopt when nothing plays on
-    // an engine; empty where the library does not have the file.
+    // What a panel is told of the library, read on a worker: the playing
+    // file's tags, from the engine that plays it -- none where it does not
+    // have the file -- and, asked for, the tracks of its artist's albums
+    // from the library's engine, whichever plays: by the artist the tags
+    // name, else `artist`. Nullopt when nothing plays on an engine.
     [[nodiscard]] std::optional<QFuture<PluginPanelLibrary>>
-    pluginLibraryOf(const std::string& raw_path, bool artist_albums);
+    pluginLibraryOf(const std::string& raw_path, const std::string& artist, bool artist_albums);
     // Settings changed: the buffer and ReplayGain preamps told to the engine.
     void reloadPlaybackPreferences();
     // Where it sounds, and with how much buffer.

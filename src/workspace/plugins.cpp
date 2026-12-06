@@ -1498,11 +1498,10 @@ QByteArray pluginPanelInput(const PluginPanel& panel, const PluginEngine& engine
     if (panel.discography && library.discography) {
         input.insert(QStringLiteral("discography"), *library.discography);
     }
-    if (panel.artist_albums) {
+    // Not asked, the library is not said to have none.
+    if (panel.artist_albums && library.artist_tracks) {
         input.insert(QStringLiteral("artist_albums"),
-                     library.artist_tracks
-                         ? pluginArtistAlbums(*library.artist_tracks, music_folders)
-                         : QJsonArray{});
+                     pluginArtistAlbums(*library.artist_tracks, library.artist_folders));
     }
     return QJsonDocument{input}.toJson(QJsonDocument::Compact);
 }

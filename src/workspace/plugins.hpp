@@ -352,7 +352,12 @@ struct PluginLibraryTrack {
 // for a panel that asks -- the tracks of the playing artist's albums.
 struct PluginPanelLibrary {
     PluginTags tags;
+    // The tracks of the artist's albums in the library -- the library's
+    // engine's, whichever plays -- and its music folders, which their
+    // folders are told relative to. Absent where the library could not
+    // be asked.
     std::optional<std::vector<PluginLibraryTrack>> artist_tracks;
+    std::vector<std::string> artist_folders;
     // The artist's albums a provider answered, for a panel that
     // asks: {"source", "albums"}.
     std::optional<QJsonObject> discography;

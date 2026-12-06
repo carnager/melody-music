@@ -446,7 +446,10 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
             }
             // And what the library says of it -- its tags, and the
             // artist's albums for a panel that asks.
-            auto library = workspace_->pluginLibraryOf(told.track.path, raw->panel.artist_albums);
+            auto library = workspace_->pluginLibraryOf(
+                told.track.path,
+                told.track.album_artist.empty() ? told.track.artist : told.track.album_artist,
+                raw->panel.artist_albums);
             if (!library) {
                 runPluginPanelWith(*raw, guard.data(), std::move(told));
                 return;
