@@ -700,26 +700,28 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    auto* heading = new QHBoxLayout;
+    heading_ = new QWidget(this);
+    auto* heading = new QHBoxLayout(heading_);
     heading->setContentsMargins(12, 10, 6, 8);
     auto* titles = new QVBoxLayout;
     titles->setSpacing(1);
-    auto* title = new QLabel(label, this);
-    title->setObjectName(QStringLiteral("bench-plugin-panel-name"));
-    title->setWordWrap(true);
-    auto font = title->font();
+    name_ = new QLabel(label, heading_);
+    name_->setObjectName(QStringLiteral("bench-plugin-panel-name"));
+    name_->setWordWrap(true);
+    auto font = name_->font();
     font.setWeight(QFont::DemiBold);
     font.setPointSizeF(font.pointSizeF() * 1.08);
-    title->setFont(font);
-    titles->addWidget(title);
-    subject_ = new QLabel(this);
+    name_->setFont(font);
+    titles->addWidget(name_);
+    subject_ = new QLabel(heading_);
     subject_->setObjectName(QStringLiteral("bench-plugin-panel-subject"));
     // Wrapped, a long title does not hold the panel wide.
     subject_->setWordWrap(true);
     subject_->setForegroundRole(QPalette::PlaceholderText);
     titles->addWidget(subject_);
     heading->addLayout(titles, 1);
-    auto* refresh = new QToolButton(this);
+    auto* refresh = new QToolButton(heading_);
+    refresh_ = refresh;
     refresh->setObjectName(QStringLiteral("bench-plugin-panel-refresh"));
     refresh->setAutoRaise(true);
     refresh->setIcon(QIcon::fromTheme(QStringLiteral("view-refresh")));
@@ -727,7 +729,7 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     refresh->setAccessibleName(refresh->toolTip());
     connect(refresh, &QToolButton::clicked, this, &PluginPanelView::refreshRequested);
     heading->addWidget(refresh);
-    layout->addLayout(heading);
+    layout->addWidget(heading_);
 
     auto* scroll = new QScrollArea(this);
     scroll_ = scroll;
@@ -747,12 +749,23 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     layout->addWidget(scroll, 1);
 }
 
-void PluginPanelView::setSubject(const QString& subject) { subject_->setText(subject); }
+void PluginPanelView::setSubject(const QString& subject) {
+    subject_->setText(subject);
+    showHeading();
+}
 
-void PluginPanelView::hideName() {
-    if (auto* name = findChild<QLabel*>(QStringLiteral("bench-plugin-panel-name"))) {
-        name->hide();
-    }
+void PluginPanelView::showInWindow() {
+    in_window_ = true;
+    name_->hide();
+    refresh_->hide();
+    showHeading();
+}
+
+void PluginPanelView::showHeading() {
+    const bool shown = !in_window_ || (!subject_->isHidden() && !subject_->text().isEmpty());
+    heading_->setVisible(shown);
+    // Without it, the parts keep the window's edge at a distance themselves.
+    parts_layout_->setContentsMargins(12, shown ? 0 : 12, 12, 12);
 }
 
 QJsonObject PluginPanelView::inputs() const {
@@ -776,6 +789,7 @@ void PluginPanelView::showMessage(const QString& message) {
     clearParts();
     has_content_ = false;
     subject_->show();
+    showHeading();
     auto* label = partLabel(message.toHtmlEscaped(), parts_);
     label->setObjectName(QStringLiteral("bench-plugin-panel-message"));
     label->setForegroundRole(QPalette::PlaceholderText);
@@ -791,6 +805,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
     // The answer's title as the page's, what it was asked about beneath --
     // not above as well.
     subject_->setVisible(content.title.isEmpty());
+    showHeading();
     if (!content.title.isEmpty()) {
         auto* title = partLabel(content.title.toHtmlEscaped(), parts_);
         title->setObjectName(QStringLiteral("bench-plugin-panel-title"));
@@ -818,6 +833,22 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                         emit actionRequested(action, value);
                     });
         }
+    };
+    const auto part_button = [this](const PluginPanelContent::Part& pressed, QWidget* parent) {
+        auto* button = new QPushButton(pressed.text, parent);
+        button->setObjectName(QStringLiteral("bench-plugin-panel-button"));
+        // The primary in the accent; a quiet one flat.
+        button->setDefault(pressed.role == PluginPanelContent::Role::primary);
+        button->setFlat(pressed.role == PluginPanelContent::Role::quiet);
+        button->setProperty("role", pressed.role == PluginPanelContent::Role::quiet
+                                        ? QStringLiteral("quiet")
+                                        : QString{});
+        button->setProperty("action", pressed.action);
+        connect(button, &QPushButton::clicked, this,
+                [this, action = pressed.action, value = pressed.value] {
+                    emit actionRequested(action, value);
+                });
+        return button;
     };
     for (std::size_t index = 0; index < parts.size(); ++index) {
         const auto& part = parts[index];
@@ -879,7 +910,22 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                         [this, action = part.action] { emit actionRequested(action, {}); });
             }
             inputs_.insert(part.key, edit);
-            add(edit);
+            // The buttons that follow it beside it: a search and its
+            // Search.
+            if (index + 1 < parts.size() && parts[index + 1].kind == Kind::button) {
+                auto* line = new QWidget(parts_);
+                auto* line_layout = new QHBoxLayout(line);
+                line_layout->setContentsMargins(0, 0, 0, 0);
+                line_layout->setSpacing(6);
+                edit->setParent(line);
+                line_layout->addWidget(edit, 1);
+                for (; index + 1 < parts.size() && parts[index + 1].kind == Kind::button; ++index) {
+                    line_layout->addWidget(part_button(parts[index + 1], line));
+                }
+                add(line);
+            } else {
+                add(edit);
+            }
             break;
         }
         case Kind::toggle: {
@@ -988,21 +1034,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
             auto* row = new QWidget(parts_);
             auto* flow = new FlowLayout(row);
             for (; index < parts.size() && parts[index].kind == Kind::button; ++index) {
-                const auto& pressed = parts[index];
-                auto* button = new QPushButton(pressed.text, row);
-                button->setObjectName(QStringLiteral("bench-plugin-panel-button"));
-                // The primary in the accent; a quiet one flat.
-                button->setDefault(pressed.role == PluginPanelContent::Role::primary);
-                button->setFlat(pressed.role == PluginPanelContent::Role::quiet);
-                button->setProperty("role", pressed.role == PluginPanelContent::Role::quiet
-                                                ? QStringLiteral("quiet")
-                                                : QString{});
-                button->setProperty("action", pressed.action);
-                connect(button, &QPushButton::clicked, this,
-                        [this, action = pressed.action, value = pressed.value] {
-                            emit actionRequested(action, value);
-                        });
-                flow->addWidget(button);
+                flow->addWidget(part_button(parts[index], row));
             }
             --index;
             add(row);

@@ -32,8 +32,9 @@ class PluginPanelView final : public QWidget {
     void showContent(const PluginPanelContent& content, bool keep_place = false);
     // The line under the panel's name: what it was asked about.
     void setSubject(const QString& subject);
-    // In a window of its own, whose title is its name already.
-    void hideName();
+    // In a window of its own, whose title is its name and whose button bar
+    // asks again: only what it is about stands above its parts.
+    void showInWindow();
     // Whether it shows an answer -- kept while it is asked again.
     [[nodiscard]] bool hasContent() const noexcept { return has_content_; }
     // Every input's text as it stands, by its key.
@@ -50,8 +51,14 @@ class PluginPanelView final : public QWidget {
 
   private:
     void clearParts();
+    // Its heading, shown unless in a window with nothing to say there.
+    void showHeading();
 
+    QWidget* heading_{nullptr};
+    QLabel* name_{nullptr};
     QLabel* subject_{nullptr};
+    QWidget* refresh_{nullptr};
+    bool in_window_{false};
     QScrollArea* scroll_{nullptr};
     QWidget* parts_{nullptr};
     QVBoxLayout* parts_layout_{nullptr};

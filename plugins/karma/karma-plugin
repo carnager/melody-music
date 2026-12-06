@@ -207,6 +207,10 @@ def progress(group):
     return done, failed, got, total_bytes, waiting
 
 
+def files_text(count):
+    return "%d file%s" % (count, "" if count == 1 else "s")
+
+
 def list_link(name, folder):
     return "melody://list/add?" + urllib.parse.urlencode({"name": name, "path": folder},
                                                          quote_via=urllib.parse.quote)
@@ -284,9 +288,17 @@ def download_parts(downloads, settings, parts):
     if not downloads:
         return False
     groups = download_groups(downloads)
-    coming = any(active(d) for d in downloads)
-    finished = any(not active(d) for d in downloads)
     parts.append({"heading": "Downloads"})
+    # How many folders are coming and how many have come, and Clear
+    # finished beside them, as the search's Clear is.
+    coming = sum(1 for group in groups.values() if any(active(d) for d in group))
+    finished = len(groups) - coming
+    said = ", ".join(p for p in ("%d coming" % coming if coming else "",
+                                 "%d finished" % finished if finished else "") if p)
+    parts.append({"status": "Downloading" if coming else "Done", "detail": said,
+                  "live": bool(coming),
+                  **({"buttons": [{"text": "Clear finished", "action": "clear-finished",
+                                   "role": "quiet"}]} if finished else {})})
     list_name = str(settings.get("list") or "Downloads").strip() or "Downloads"
     # The newest first.
     for directory, group in reversed(list(groups.items())):
@@ -297,11 +309,11 @@ def download_parts(downloads, settings, parts):
         buttons = []
         if any(active(d) for d in group):
             # Coming: how far, a bar along its foot; what it waits for.
-            row["detail"] = "%d of %d files%s" % (done, len(group),
-                                                 " · " + waiting if waiting and not got else "")
+            row["detail"] = "%d of %s%s" % (done, files_text(len(group)),
+                                            " · " + waiting if waiting and not got else "")
             row["progress"] = min(100, got * 100 // total) if total else 0
         else:
-            row["detail"] = "%d files" % done + (" · %d failed" % failed if failed else "")
+            row["detail"] = files_text(done) + (" · %d failed" % failed if failed else "")
             if failed:
                 buttons.append({"text": "Retry", "action": "retry", "value": directory})
             if done:
@@ -310,9 +322,7 @@ def download_parts(downloads, settings, parts):
         if buttons:
             row["buttons"] = buttons
         parts.append(row)
-    if finished:
-        parts.append({"button": "Clear finished", "action": "clear-finished", "role": "quiet"})
-    return coming
+    return bool(coming)
 
 
 def act(karma, state, action, inputs):

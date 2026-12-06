@@ -233,7 +233,6 @@ void BenchMainWindow::buildPluginPanels() {
                     panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
                 window->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
                 view = new PluginPanelView(panel.label, window);
-                view->hideName();
                 window->setContent(view);
                 slot->window = window;
                 connect(window, &PluginPanelWindow::closed, this, [raw] {

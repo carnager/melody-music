@@ -196,7 +196,9 @@ missing albums, a biography, credits:
 A panel that is a tool used now and then -- a search, say -- rather than
 something about what plays may say `"window": true`: it is then a window of
 its own, opened from Workspace, from its status or from a link, and asked
-while it is open -- not a side panel shown with the rest.
+while it is open -- not a side panel shown with the rest. Its title is the
+panel's label, and Ask again and Close stand at its foot, as a dialog's
+buttons do.
 
 A panel may name an `icon` of its own, as the plugin's above; without one it
 has the plugin's. A panel with an icon shows it alone on its tab, its label
@@ -209,7 +211,7 @@ A panel may hold controls:
 | --- | --- |
 | Input | `input` -- its key -- `label`, `value`, `placeholder`, `secret` (shown as dots), `action` (run on Enter) |
 | Toggle | `toggle` -- its key -- `label`, `detail`, `on` |
-| Button | `button` -- its text -- `action`, `value`, `role`; buttons side by side are a row |
+| Button | `button` -- its text -- `action`, `value`, `role`; buttons side by side are a row, and those right after an input stand beside it |
 
 and an item may carry `"buttons": [{"text", "action", "value", "on", "role"}]`
 at its right -- a vote, one that is on drawn as chosen. Pressed, the panel's program

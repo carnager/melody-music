@@ -11,6 +11,7 @@
 #include "workspace/sources.hpp"
 
 #include <QApplication>
+#include <QDialogButtonBox>
 #include <QGroupBox>
 #include <QMenu>
 #include <QMenuBar>
@@ -1616,7 +1617,11 @@ printf '{"title": "Searched %s", "parts": []}' "$value"
     QTRY_VERIFY((title = own->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))) !=
                 nullptr);
     QCOMPARE(title->text(), QStringLiteral("Searched"));
-    own->close();
+    // Closed as a dialog is: its Close button.
+    auto* buttons =
+        own->findChild<QDialogButtonBox*>(QStringLiteral("bench-plugin-panel-window-buttons"));
+    QVERIFY(buttons != nullptr);
+    buttons->button(QDialogButtonBox::Close)->click();
     QTRY_VERIFY(!own->isVisible());
 
     // Another panel's link opens it, told what to do.

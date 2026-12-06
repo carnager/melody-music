@@ -189,6 +189,10 @@ class KarmaPluginTest(unittest.TestCase):
         downloads = rows[-1]
         self.assertEqual((downloads["track"], downloads["artist"]), ("Record", "fast"))
         self.assertEqual(downloads["detail"], "0 of 3 files")
+        said = [p for p in answer["parts"] if "status" in p][-1]
+        self.assertEqual((said["status"], said["detail"], said["live"]),
+                         ("Downloading", "1 coming", True))
+        self.assertNotIn("buttons", said)
         # How far it has come: a bar along its foot.
         self.assertEqual(downloads["progress"], 50)
         self.assertNotIn("buttons", downloads)
@@ -207,6 +211,9 @@ class KarmaPluginTest(unittest.TestCase):
         self.assertEqual(self.items(answer)[0]["buttons"][0]["text"], "Downloaded")
         come = self.items(answer)[-1]
         self.assertEqual(come["detail"], "3 files")
+        said = [p for p in answer["parts"] if "status" in p][-1]
+        self.assertEqual((said["status"], said["detail"]), ("Done", "1 finished"))
+        self.assertEqual(said["buttons"][0]["action"], "clear-finished")
         self.assertNotIn("progress", come)
         add = come["buttons"][0]
         self.assertEqual(add["text"], "Add to From Soulseek")

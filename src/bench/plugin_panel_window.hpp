@@ -7,7 +7,10 @@
 namespace trackknife::bench {
 
 // A plugin's panel in a window of its own -- opened when it is
-// wanted, not among the side panels -- its size and place kept.
+// wanted, not among the side panels -- its size and place kept, closed as
+// a dialog is.
+class PluginPanelView;
+
 class PluginPanelWindow final : public QWidget {
     Q_OBJECT
 
@@ -15,7 +18,8 @@ class PluginPanelWindow final : public QWidget {
     // `key`: where its geometry is kept, as a side panel's width is.
     PluginPanelWindow(const QString& title, QString key, QWidget* parent);
 
-    void setContent(QWidget* content);
+    // Its panel, above a button bar: Ask again, and Close.
+    void setContent(PluginPanelView* content);
     // Shown, in front, and given the keyboard.
     void bringForward();
 
