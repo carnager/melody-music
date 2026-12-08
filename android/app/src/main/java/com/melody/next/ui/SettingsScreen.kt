@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import com.melody.next.engine.ConnectionState
 
@@ -92,18 +93,24 @@ fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () ->
                 )
             }
             var name by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(settings.speakerName) }
+            // Kept when the field is left or Settings closed, not only on Done.
+            val keepName = {
+                if (name.trim() != settings.speakerName) {
+                    settings.updateSpeakerName(name)
+                    vm.app.updateSpeaker()
+                }
+            }
+            androidx.compose.runtime.DisposableEffect(Unit) { onDispose { keepName() } }
             androidx.compose.material3.OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
                 label = { Text("Its name") },
                 singleLine = true,
                 enabled = settings.speaker,
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
-                    settings.updateSpeakerName(name)
-                    vm.app.updateSpeaker()
-                }),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { keepName() }),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
+                    .onFocusChanged { if (!it.isFocused) keepName() },
             )
             Section("Streaming to this phone")
             Text(

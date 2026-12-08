@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.Looper
 import android.os.SystemClock
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -36,6 +37,7 @@ private data class Playing(
     val queue: List<QueueEntry>,
     val upNext: List<QueueEntry>,
     val playing: QueueEntry?,
+    val outputs: List<com.melody.next.engine.Output>,
 )
 
 @UnstableApi
@@ -47,12 +49,16 @@ private class EnginePlayer(
     // This phone's speaker lost the engine mid-track and is getting it back.
     private val speakerReconnecting: kotlinx.coroutines.flow.StateFlow<Boolean>,
     private val stopWaiting: () -> Unit,
+    // This phone's name as a speaker: while the engine plays on it, the
+    // phone's own volume is the one the keys change.
+    private val speakerName: () -> String,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var state = PlaybackState()
     private var current: QueueEntry? = null
     private var hasBefore = false
     private var hasAfter = false
+    private var phoneIsOutput = false
     private var artwork: Pair<String, ByteArray>? = null
     private var fetching: Job? = null
 
@@ -61,14 +67,15 @@ private class EnginePlayer(
     init {
         scope.launch {
             followed.flatMapLatest { engine ->
-                combine(engine.state, engine.queue, engine.upNext, engine.playing, speakerReconnecting) {
-                        state, queue, upNext, playing, _ ->
-                    Playing(state, queue, upNext, playing)
-                }
+                combine(engine.state, engine.queue, engine.upNext, engine.playing, engine.outputs) {
+                        state, queue, upNext, playing, outputs ->
+                    Playing(state, queue, upNext, playing, outputs)
+                }.combine(speakerReconnecting) { playing, _ -> playing }
             }
-                .collect { (next, queue, upNext, playing) ->
+                .collect { (next, queue, upNext, playing, outputs) ->
                     state = next
                     current = playing
+                    phoneIsOutput = outputs.any { it.selected && !it.local && it.name == speakerName() }
                     val row = queue.indexOfFirst { it.entry == next.entry }
                     // The engine decides what is next -- Up Next, random,
                     // repeat -- so these only say whether skipping means
@@ -101,6 +108,13 @@ private class EnginePlayer(
         )
         if (hasAfter) commands.addAll(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         if (entry != null) commands.addAll(COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+        // The engine's volume is what the phone's volume keys change, as
+        // they would a cast device's -- unless the engine plays on this
+        // phone, whose own volume is then the one at hand.
+        val remote = !phoneIsOutput
+        if (remote) {
+            commands.addAll(COMMAND_GET_DEVICE_VOLUME, COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
+        }
         // The engine paused because this phone's speaker dropped away; it
         // resumes once the speaker is back. Shown as buffering, wanting to
         // play -- which keeps this service in front, and with it the network
@@ -109,6 +123,10 @@ private class EnginePlayer(
         val builder = State.Builder()
             .setAvailableCommands(commands.build())
             .setPlayWhenReady(state.playing || waiting, PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+        if (remote) {
+            builder.setDeviceInfo(DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(VOLUME_STEPS).build())
+                .setDeviceVolume((state.volume + VOLUME_STEP / 2) / VOLUME_STEP)
+        }
         if (entry == null) {
             return builder.setPlaybackState(STATE_IDLE).setPlaylist(emptyList()).build()
         }
@@ -163,6 +181,21 @@ private class EnginePlayer(
         return Futures.immediateVoidFuture()
     }
 
+    override fun handleSetDeviceVolume(deviceVolume: Int, flags: Int): ListenableFuture<*> {
+        client.setVolume(deviceVolume * VOLUME_STEP)
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleIncreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        client.setVolume(state.volume + VOLUME_STEP)
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleDecreaseDeviceVolume(flags: Int): ListenableFuture<*> {
+        client.setVolume(state.volume - VOLUME_STEP)
+        return Futures.immediateVoidFuture()
+    }
+
     override fun handleStop(): ListenableFuture<*> {
         client.stop()
         return Futures.immediateVoidFuture()
@@ -171,6 +204,12 @@ private class EnginePlayer(
     override fun handleRelease(): ListenableFuture<*> {
         scope.cancel()
         return Futures.immediateVoidFuture()
+    }
+
+    private companion object {
+        /** A press of a volume key: 5 %, twenty steps from silent to full. */
+        const val VOLUME_STEP = 5
+        const val VOLUME_STEPS = 100 / VOLUME_STEP
     }
 }
 
@@ -188,7 +227,7 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaSession.Builder(
-            this, EnginePlayer(app.followed, app::coversOf, app.speakerReconnecting, app::stopWaitingForSpeaker),
+            this, EnginePlayer(app.followed, app::coversOf, app.speakerReconnecting, app::stopWaitingForSpeaker) { app.settings.speakerName },
         )
             .setSessionActivity(open)
             .build()

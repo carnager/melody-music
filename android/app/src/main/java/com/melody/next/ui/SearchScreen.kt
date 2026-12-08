@@ -72,7 +72,7 @@ fun SearchScreen(vm: MainViewModel) {
                             IconButton(onClick = { vm.act(Target.Tracks(listOf(track))) }) { Icon(Icons.Default.MoreVert, "More") }
                         },
                         modifier = Modifier.combinedClickableCompat(
-                            onClick = { vm.perform(MainViewModel.Action.Play, Target.Tracks(listOf(track))) },
+                            onClick = { vm.playInAlbum(track) },
                             onLongClick = { vm.act(Target.Tracks(listOf(track))) },
                         ),
                     )

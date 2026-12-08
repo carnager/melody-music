@@ -256,7 +256,11 @@ fun AlbumRow(vm: MainViewModel, album: LibraryEntry, showArtist: Boolean, showAd
 /** An album: its cover and facts, what to do with it, and its tracks. */
 @Composable
 private fun AlbumPage(vm: MainViewModel, album: LibraryEntry, tracks: List<LibraryEntry>) {
-    val state by vm.client.state.collectAsState()
+    // What plays is marked only when it plays from this library's engine:
+    // another engine's paths are its own.
+    val engine by vm.app.followed.collectAsState()
+    val state by engine.state.collectAsState()
+    val here = engine === vm.client
     val tones = LocalTones.current
     // Artists named per track only when they differ from the album's:
     // a compilation shows them, a band's album does not repeat itself.
@@ -313,7 +317,7 @@ private fun AlbumPage(vm: MainViewModel, album: LibraryEntry, tracks: List<Libra
                 title = track.title.ifEmpty { track.label },
                 subtitle = if (mixed) track.artist else null,
                 durationMs = track.durationMs,
-                playing = track.key == state.path,
+                playing = here && track.key == state.path,
                 moving = state.playing,
                 onClick = { vm.playFrom(tracks, index, album.artist) },
                 onLongClick = { vm.act(Target.Tracks(listOf(track), album.artist)) },

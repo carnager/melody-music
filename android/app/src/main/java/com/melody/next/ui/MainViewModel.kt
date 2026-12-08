@@ -327,6 +327,26 @@ class MainViewModel : ViewModel() {
         client.play(tracks.map { it.toQueueEntry(albumArtist) }, startAt = index)
     }
 
+    /** A track found on its own plays in its album, from where it is there. */
+    fun playInAlbum(track: LibraryEntry) {
+        viewModelScope.launch {
+            try {
+                val album = client.query(EntryKind.Album, path = track.key, limit = 1).entries.firstOrNull()
+                val tracks = album?.let { client.tracksOf(it) }.orEmpty()
+                val index = tracks.indexOfFirst { it.key == track.key }
+                if (album == null || index < 0) {
+                    playFrom(listOf(track), 0, track.artist)
+                } else {
+                    playFrom(tracks, index, album.artist)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                message = failure.message
+            }
+        }
+    }
+
     private suspend fun entriesOf(on: Target): List<QueueEntry> = when (on) {
         is Target.Album -> client.tracksOf(on.album).map { it.toQueueEntry(on.album.artist) }
         is Target.Tracks -> on.tracks.map { it.toQueueEntry(on.albumArtist.ifEmpty { it.artist }) }
