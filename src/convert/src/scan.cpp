@@ -10,8 +10,11 @@
 #include <filesystem>
 #include <mutex>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -141,6 +144,17 @@ core::Result<ConversionScanResult> scan_conversion(const std::span<const Convers
         });
     }
 
+    // Two items written to one file: the first given writes it, the later
+    // fails -- decided here, not by which worker reaches the file first.
+    std::vector<bool> written_before(items.size(), false);
+    {
+        std::unordered_set<std::string_view> destinations;
+        for (std::size_t position = 0; position < items.size(); ++position) {
+            written_before[position] =
+                !destinations.insert(items[position].destination_raw_path).second;
+        }
+    }
+
     std::atomic_size_t next_item{0U};
     std::mutex progress_mutex;
     // Guarded by progress_mutex: the completed count and its delivery must
@@ -179,6 +193,14 @@ core::Result<ConversionScanResult> scan_conversion(const std::span<const Convers
                 entry.issue = scan_error(core::ErrorCode::cancelled,
                                          "the conversion was cancelled before this item started",
                                          entry.source_raw_path);
+                report(position, entry.state, true);
+                continue;
+            }
+            if (written_before[position]) {
+                entry.state = ConversionScanState::failed;
+                entry.issue = scan_error(core::ErrorCode::conflict,
+                                         "an item before it in this conversion writes that file",
+                                         entry.destination_raw_path);
                 report(position, entry.state, true);
                 continue;
             }

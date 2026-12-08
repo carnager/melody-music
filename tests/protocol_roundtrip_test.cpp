@@ -182,12 +182,11 @@ void a_job_done_before_its_submission_answers_is_not_lost(const std::filesystem:
     }
     std::vector<int> told;
     auto ran = std::async(std::launch::async, [&client, &told] {
-        return (*client)->run_job(
-            "quick", protocol::Json::object(),
-            [&told](const protocol::Json& progress) {
-                told.push_back(progress.value("completed", 0));
-            },
-            {});
+        return (*client)->run_job("quick", protocol::Json::object(),
+                                  [&told](const protocol::Json& progress) {
+                                      told.push_back(progress.value("completed", 0));
+                                  },
+                                  {});
     });
     require(ran.wait_for(std::chrono::seconds{5}) == std::future_status::ready,
             "a job finished before its submission answered is not waited on for ever");
