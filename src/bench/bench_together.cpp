@@ -28,6 +28,9 @@ bool BenchMainWindow::openLink(const QString& link, const bool inside) {
     if (url.host() == QStringLiteral("panel") || url.host() == QStringLiteral("list")) {
         return openPluginLink(url, inside);
     }
+    if (url.host() == QStringLiteral("choose")) {
+        return chooseReleaseForPlugin(url, inside);
+    }
     // A vote at a listening party, or -- the host -- a suggestion removed.
     if (url.host() == QStringLiteral("together") &&
         (url.path() == QStringLiteral("/vote") || url.path() == QStringLiteral("/remove"))) {

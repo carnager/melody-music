@@ -80,7 +80,9 @@ Choosing a version opens the pairing: the files on the left, the release's
 tracks on the right in album order, each file beside the track it gets. The
 suggested pairing is computed off the UI thread from titles, numbers and
 lengths and is coloured by fit (fits, worth a look, likely wrong); a file whose
-length is far from its track's says so. To change it:
+length is far from its track's says so. Files without disc numbers go on the
+disc of a set their titles and lengths fit, not disc 1 by their track numbers
+alone. To change it:
 
 - **Move file up/down** (**Alt+Up/Down**) swaps a file with its neighbour;
   a picked-up file can be clicked onto another track, or dropped on a gap.

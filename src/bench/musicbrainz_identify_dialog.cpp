@@ -30,6 +30,7 @@
 #include <QVBoxLayout>
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -108,7 +109,8 @@ void twoLines(QTreeWidget* list) {
 // chosen -- previewed as it is chosen, changed by dragging files.
 class IdentifyAlbumPage final : public QWidget {
   public:
-    IdentifyAlbumPage(IdentifySession* session, QWidget* parent)
+    // `fingerprints`: Fingerprint files offered -- not where there are no files.
+    IdentifyAlbumPage(IdentifySession* session, QWidget* parent, const bool fingerprints = true)
         : QWidget(parent), session_(session) {
         setObjectName(QStringLiteral("bench-musicbrainz-identify-album"));
         auto* layout = new QVBoxLayout(this);
@@ -144,6 +146,7 @@ class IdentifyAlbumPage final : public QWidget {
                            "tags at all; candidates are ranked by how many selected files "
                            "match each release"));
         form_row->addWidget(scan_, 0, Qt::AlignBottom);
+        scan_->setVisible(fingerprints);
         layout->addLayout(form_row);
 
         status_ = new QLabel(this);
@@ -497,7 +500,129 @@ class MusicBrainzIdentifyDialog final : public QDialog {
     bool showing_{false};
 };
 
+// A release for tracks that are no files yet -- a CD's, for a plugin
+// to rip -- chosen as Identify chooses one: searched for, every version a
+// candidate, the tracks paired with the version's to see how it fits.
+// Choose gives the release and the disc of it the tracks are on.
+class ReleaseChooserDialog final : public QDialog {
+  public:
+    ReleaseChooserDialog(MusicBrainzLookupService service, DiscForIdentify disc,
+                         std::function<void(ChosenRelease)> chosen, QWidget* parent)
+        : QDialog(parent), chosen_(std::move(chosen)) {
+        setObjectName(QStringLiteral("bench-release-chooser"));
+        setWindowTitle(QStringLiteral("Choose a release"));
+        setAttribute(Qt::WA_DeleteOnClose);
+        setMinimumSize(720, 480);
+        resize(1000, 700);
+        std::vector<std::size_t> items(disc.tracks.size());
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            items[index] = index;
+        }
+        const auto searching =
+            disc.release.isEmpty() && (!disc.artist.isEmpty() || !disc.album.isEmpty());
+        // Fingerprints need files: none asked for.
+        service.fingerprint = nullptr;
+        service.acoustid_lookup = nullptr;
+        // A Discogs release cannot be ripped with: MusicBrainz's only.
+        service.discogs = false;
+        session_ =
+            new IdentifySession(std::move(service), std::move(disc.tracks), std::move(disc.labels),
+                                std::move(items), disc.artist, disc.album, disc.release, this);
+        auto* root = new QVBoxLayout(this);
+        root->addWidget(new IdentifyAlbumPage(session_, this, false), 1);
+        auto* bottom = new QHBoxLayout;
+        note_ = new QLabel(this);
+        note_->setObjectName(QStringLiteral("bench-release-chooser-note"));
+        note_->setWordWrap(true);
+        bottom->addWidget(note_, 1);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+        choose_ = buttons->addButton(QStringLiteral("Choose"), QDialogButtonBox::AcceptRole);
+        choose_->setObjectName(QStringLiteral("bench-release-chooser-choose"));
+        choose_->setAutoDefault(false);
+        bottom->addWidget(buttons);
+        root->addLayout(bottom);
+        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
+        connect(choose_, &QPushButton::clicked, this, &ReleaseChooserDialog::choose);
+        connect(session_, &IdentifySession::changed, this, &ReleaseChooserDialog::sync);
+        connect(session_, &IdentifySession::matchOpened, this, [this](TrackMatchSession* match) {
+            connect(match, &TrackMatchSession::changed, this, &ReleaseChooserDialog::sync);
+            sync();
+        });
+        connect(session_, &IdentifySession::matchClosed, this, &ReleaseChooserDialog::sync);
+        sync();
+        if (!disc.release.isEmpty()) {
+            session_->start();
+        } else if (searching) {
+            session_->search(disc.artist, disc.album);
+        }
+    }
+
+  protected:
+    // Enter in a search field searches, and is not also Choose.
+    void keyPressEvent(QKeyEvent* event) override {
+        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
+            qobject_cast<QLineEdit*>(focusWidget()) != nullptr) {
+            event->accept();
+            return;
+        }
+        QDialog::keyPressEvent(event);
+    }
+
+  private:
+    // The release and disc the tracks are paired with, where it is one
+    // MusicBrainz release and one disc of it.
+    [[nodiscard]] std::optional<ChosenRelease> choice(QString* why) const {
+        const auto* match = session_->match();
+        if (match == nullptr || !match->ready()) {
+            *why = QStringLiteral("Choose a version to see how the disc's tracks fit it.");
+            return std::nullopt;
+        }
+        const auto id = musicbrainz::release_id_in(match->releaseId());
+        if (!id) {
+            *why = QStringLiteral("Only a MusicBrainz release can be ripped with.");
+            return std::nullopt;
+        }
+        const auto discs = match->discsWithFiles();
+        if (discs.size() != 1U) {
+            *why = discs.empty() ? QStringLiteral("No track of the disc is paired.")
+                                 : QStringLiteral("The disc's tracks are on several discs of "
+                                                  "this release: take them onto one.");
+            return std::nullopt;
+        }
+        return ChosenRelease{.release_id = QString::fromStdString(*id), .medium = discs.front()};
+    }
+
+    void sync() {
+        QString why;
+        const auto chosen = choice(&why);
+        choose_->setEnabled(chosen.has_value());
+        note_->setText(
+            chosen ? QStringLiteral("The disc is disc %1 of this release").arg(chosen->medium)
+                   : why);
+    }
+
+    void choose() {
+        QString why;
+        if (const auto chosen = choice(&why)) {
+            if (chosen_) {
+                chosen_(*chosen);
+            }
+            close();
+        }
+    }
+
+    IdentifySession* session_{nullptr};
+    QLabel* note_{nullptr};
+    QPushButton* choose_{nullptr};
+    std::function<void(ChosenRelease)> chosen_;
+};
+
 } // namespace
+
+QDialog* createReleaseChooserDialog(MusicBrainzLookupService service, DiscForIdentify disc,
+                                    std::function<void(ChosenRelease)> chosen, QWidget* parent) {
+    return new ReleaseChooserDialog(std::move(service), std::move(disc), std::move(chosen), parent);
+}
 
 QDialog* createMusicBrainzIdentifyDialog(TaggerSession& tagger, MusicBrainzLookupService service,
                                          std::vector<TaggerSession::Identify> albums,

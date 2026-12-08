@@ -16,6 +16,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
+#include <QUrlQuery>
 
 #include <algorithm>
 #include <array>
@@ -1490,9 +1491,10 @@ QByteArray pluginPanelInput(const PluginPanel& panel, const PluginEngine& engine
                       {QStringLiteral("playing"), told},
                       {QStringLiteral("settings"), settings}};
     if (action) {
-        input.insert(QStringLiteral("action"),
-                     QJsonObject{{QStringLiteral("id"), action->id},
-                                 {QStringLiteral("value"), action->value}});
+        auto told_action = action->more;
+        told_action.insert(QStringLiteral("id"), action->id);
+        told_action.insert(QStringLiteral("value"), action->value);
+        input.insert(QStringLiteral("action"), told_action);
         input.insert(QStringLiteral("inputs"), action->inputs);
     }
     if (panel.discography && library.discography) {
@@ -1504,6 +1506,58 @@ QByteArray pluginPanelInput(const PluginPanel& panel, const PluginEngine& engine
                      pluginArtistAlbums(*library.artist_tracks, library.artist_folders));
     }
     return QJsonDocument{input}.toJson(QJsonDocument::Compact);
+}
+
+std::optional<PluginReleaseChoice> parsePluginReleaseChoice(const QUrl& link, QString* why) {
+    const auto refuse = [why](const QString& said) {
+        if (why != nullptr) {
+            *why = said;
+        }
+        return std::nullopt;
+    };
+    if (link.scheme() != QStringLiteral("melody") || link.host() != QStringLiteral("choose") ||
+        link.path() != QStringLiteral("/release")) {
+        return refuse(QStringLiteral("not a melody://choose/release link"));
+    }
+    const QUrlQuery query{link};
+    const auto value = [&query](const QString& key) {
+        return query.queryItemValue(key, QUrl::FullyDecoded).trimmed();
+    };
+    const auto panel = value(QStringLiteral("panel")).split(QLatin1Char('/'));
+    if (panel.size() != 2 || panel.at(0).isEmpty() || panel.at(1).isEmpty()) {
+        return refuse(QStringLiteral("it names no panel to answer: panel=<plugin>/<panel>"));
+    }
+    PluginReleaseChoice choice{.plugin = panel.at(0),
+                               .panel = panel.at(1),
+                               .action = value(QStringLiteral("action")),
+                               .artist = value(QStringLiteral("artist")),
+                               .album = value(QStringLiteral("album")),
+                               .release = value(QStringLiteral("release")),
+                               .lengths_ms = {},
+                               .titles = {}};
+    if (choice.action.isEmpty()) {
+        return refuse(QStringLiteral("it names no action to answer with"));
+    }
+    // A CD holds at most 99 tracks.
+    const auto lengths = query.allQueryItemValues(QStringLiteral("length"));
+    if (lengths.isEmpty() || lengths.size() > 99) {
+        return refuse(QStringLiteral("it gives no tracks: length=<ms> for each"));
+    }
+    for (const auto& length : lengths) {
+        bool number = false;
+        const auto ms = length.toLongLong(&number);
+        if (!number || ms <= 0) {
+            return refuse(QStringLiteral("a track's length is not milliseconds: %1").arg(length));
+        }
+        choice.lengths_ms.push_back(ms);
+    }
+    choice.titles = query.allQueryItemValues(QStringLiteral("title"), QUrl::FullyDecoded);
+    if (!choice.titles.isEmpty() && choice.titles.size() != lengths.size()) {
+        return refuse(QStringLiteral("it gives %1 titles for %2 tracks")
+                          .arg(choice.titles.size())
+                          .arg(lengths.size()));
+    }
+    return choice;
 }
 
 QByteArray pluginStatusInput(const PluginStatus& status, const PluginEngine& engine,

@@ -549,11 +549,54 @@ void pairsAreRatedByLengthAndTitle() {
     CHECK(pair_fit(local("Machinehead", 202'000), track("Bomb", 202'000)) == PairFit::poor);
 }
 
+// Tracks naming no disc -- a CD's, or files without disc tags -- go on the
+// disc whose titles and lengths fit them, not disc 1 by their numbers alone;
+// with nothing to tell the discs apart, on the first.
+void tracksWithoutADiscGoOnTheDiscTheyFit() {
+    auto release = two_disc_release();
+    release.media[1].track_count = 2U;
+    release.media[1].tracks = {track("Three", 1U, 63'000), track("Four", 2U, 70'000)};
+    const auto local = [](std::string title, const std::size_t number,
+                          const std::optional<std::int64_t> length) {
+        return LocalTrackDescriptor{.title = std::move(title),
+                                    .artist = {},
+                                    .album = {},
+                                    .track_number = number,
+                                    .disc_number = std::nullopt,
+                                    .duration_ms = length};
+    };
+    const auto discs = [](const ReleaseAlignment& alignment) {
+        std::vector<std::size_t> on;
+        for (const auto& track : alignment.tracks) {
+            on.push_back(track.release_track_index
+                             ? alignment.release_tracks[*track.release_track_index].medium_position
+                             : 0U);
+        }
+        return on;
+    };
+    // By their lengths alone, as a CD without CD-Text has.
+    const std::vector second{local({}, 1U, 63'100), local({}, 2U, 69'900)};
+    auto alignment = align_release_tracks(second, release);
+    CHECK(alignment.method == AlignmentMethod::numbers);
+    CHECK((discs(alignment) == std::vector<std::size_t>{2U, 2U}));
+    // By titles too.
+    const std::vector titled{local("Three", 1U, std::nullopt), local("Four", 2U, std::nullopt)};
+    CHECK((discs(align_release_tracks(titled, release)) == std::vector<std::size_t>{2U, 2U}));
+    // Nothing to tell them apart: the first, as before.
+    const std::vector bare{local({}, 1U, std::nullopt), local({}, 2U, std::nullopt)};
+    CHECK((discs(align_release_tracks(bare, release)) == std::vector<std::size_t>{1U, 1U}));
+    // Numbered across both discs, as files of the whole set: each to its own.
+    const std::vector both{local("One", 1U, 61'000), local("Two", 2U, 59'000),
+                           local("Three", 1U, 63'000), local("Four", 2U, 70'000)};
+    CHECK((discs(align_release_tracks(both, release)) == std::vector<std::size_t>{1U, 1U, 2U, 2U}));
+}
+
 int main() {
     pairsAreRatedByLengthAndTitle();
     manualMappingValidatesIdentityAndAllowsUntaggedFiles();
     rankingCorroboratesTrackCount();
     alignsByDiscAndTrackNumberPermutation();
+    tracksWithoutADiscGoOnTheDiscTheyFit();
     alignsByOrderAndThenGreedyTitles();
     proposalsCarryTagsIdentifiersAndVersion();
     discogsReleasesProposeTheirOwnIds();

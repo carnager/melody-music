@@ -404,6 +404,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // melody://panel/<plugin>/<panel>?action=…&value=… and
     // melody://list/add?name=…&path=…, opened from within Melody.
     bool openPluginLink(const QUrl& url, bool inside);
+    // melody://choose/release: Identify for a plugin's tracks, the release
+    // chosen handed back to its panel.
+    bool chooseReleaseForPlugin(const QUrl& url, bool inside);
     // Each enabled plugin's triggers -- run on the library's news,
     // every so often, at start, or from Workspace › Run. One run of each at a
     // time; asked again while it runs, it runs once more after.

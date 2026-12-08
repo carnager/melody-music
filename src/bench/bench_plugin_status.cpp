@@ -8,6 +8,8 @@
 #include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
+#include "bench/file_work_tools.hpp"
+#include "bench/musicbrainz_identify_dialog.hpp"
 #include "bench/plugin_panel_view.hpp"
 #include "bench/plugin_panel_window.hpp"
 #include "bench/plugin_status_button.hpp"
@@ -146,6 +148,71 @@ bool BenchMainWindow::showPluginPanel(const QString& plugin, const QString& pane
     return true;
 }
 
+bool BenchMainWindow::chooseReleaseForPlugin(const QUrl& url, const bool inside) {
+    if (!inside) {
+        showMessage(QStringLiteral("A link from outside Melody cannot ask a plugin"), 10'000);
+        return true;
+    }
+    QString why;
+    auto asked = parsePluginReleaseChoice(url, &why);
+    if (!asked) {
+        showMessage(QStringLiteral("Melody cannot choose a release for that link: %1").arg(why),
+                    10'000);
+        return true;
+    }
+    // Any engine asks MusicBrainz as well as another: this computer's.
+    auto work = workspace_->fileWorkOf(EngineKey::local());
+    if (work == nullptr) {
+        showMessage(QStringLiteral("This computer's engine is not reached: MusicBrainz cannot be "
+                                   "asked"),
+                    10'000);
+        return true;
+    }
+    DiscForIdentify disc{.artist = asked->artist,
+                         .album = asked->album,
+                         .release = asked->release,
+                         .tracks = {},
+                         .labels = {}};
+    for (std::size_t index = 0; index < asked->lengths_ms.size(); ++index) {
+        const auto title = index < static_cast<std::size_t>(asked->titles.size())
+                               ? asked->titles.at(static_cast<qsizetype>(index))
+                               : QString{};
+        disc.tracks.push_back(
+            musicbrainz::LocalTrackDescriptor{.title = title.toStdString(),
+                                              .artist = asked->artist.toStdString(),
+                                              .album = asked->album.toStdString(),
+                                              .track_number = index + 1U,
+                                              .disc_number = std::nullopt,
+                                              .duration_ms = asked->lengths_ms[index]});
+        disc.labels.push_back(title.isEmpty()
+                                  ? QStringLiteral("Track %1").arg(index + 1U)
+                                  : QStringLiteral("%1 · %2").arg(index + 1U).arg(title));
+    }
+    // Over the plugin's window, where it has one.
+    QWidget* over = this;
+    for (const auto& slot : plugin_panels_) {
+        if (slot->plugin.name == asked->plugin && slot->panel.id == asked->panel &&
+            slot->window != nullptr) {
+            over = slot->window;
+        }
+    }
+    auto* dialog = createReleaseChooserDialog(
+        engineLookupService(work, this), std::move(disc),
+        [this, plugin = asked->plugin, panel = asked->panel,
+         action = asked->action](const ChosenRelease& chosen) {
+            showPluginPanel(
+                plugin, panel,
+                PluginPanelAction{.id = action,
+                                  .value = chosen.release_id,
+                                  .inputs = {},
+                                  .more = QJsonObject{{QStringLiteral("medium"),
+                                                       static_cast<qint64>(chosen.medium)}}});
+        },
+        over);
+    dialog->show();
+    return true;
+}
+
 bool BenchMainWindow::openPluginLink(const QUrl& url, const bool inside) {
     // From a browser, a page could have a plugin download or a list filled:
     // these are a panel's to open, within Melody.
@@ -168,7 +235,8 @@ bool BenchMainWindow::openPluginLink(const QUrl& url, const bool inside) {
             action = PluginPanelAction{
                 .id = query.queryItemValue(QStringLiteral("action"), QUrl::FullyDecoded),
                 .value = query.queryItemValue(QStringLiteral("value"), QUrl::FullyDecoded),
-                .inputs = {}};
+                .inputs = {},
+                .more = {}};
         }
         if (!showPluginPanel(parts.at(0), parts.at(1), std::move(action))) {
             showMessage(QStringLiteral("No plugin enabled has the panel %1: enable it under "

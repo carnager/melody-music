@@ -365,7 +365,7 @@ nothing else.
 
 ## Links a panel hands on
 
-A panel's link or button may open, besides web pages, two of Melody's own -- only from within Melody, never from a browser:
+A panel's link or button may open, besides web pages, three of Melody's own -- only from within Melody, never from a browser:
 
 - `melody://panel/<plugin>/<panel>?action=search&value=Band%20Record`
   shows another plugin's panel and asks it, told
@@ -377,6 +377,16 @@ A panel's link or button may open, besides web pages, two of Melody's own -- onl
   puts the files and folders -- on this computer, named whole, `path` once
   for each -- into this computer's list of that name, made when there is
   none, and shows it: from there they are tagged and moved like any other.
+- `melody://choose/release?panel=audiodump/rip&action=release&artist=Band&album=Record&length=245000&length=212400`
+  opens Melody's Identify for tracks that are no files yet -- a CD's: its
+  search by artist and album or a release's link, every version a
+  candidate, the tracks paired with the version chosen to show how they
+  fit. `length` is given once for each track, in milliseconds and in order;
+  `title` as often, or not at all; `release` (an MBID or link) starts on that
+  release and its album's other versions. Only MusicBrainz releases are
+  offered. **Choose** asks the panel named by `panel` again, told
+  `"action": {"id": "release", "value": "<release MBID>", "medium": 2}` --
+  `medium` the disc of the release the tracks are on.
 
 ## Lyrics providers
 

@@ -241,8 +241,50 @@ ReleaseAlignment align_release_tracks(const std::span<const LocalTrackDescriptor
     std::vector<std::optional<std::size_t>> assignment(local_tracks.size());
 
     // 1) Exact (disc, track-number) permutation: every local file names a
-    // distinct existing release position.
-    {
+    // distinct existing release position. Where no file names its disc --
+    // a CD's tracks, or files without disc tags -- every disc holding all
+    // their numbers is tried, and the one whose titles and lengths fit
+    // best wins: disc 2's tracks are not disc 1's by their numbers alone.
+    if (media_count > 1U && std::ranges::none_of(local_tracks, [](const auto& local) {
+            return local.disc_number.has_value();
+        })) {
+        double best = -1.0;
+        for (std::size_t medium_index = 0U; medium_index < media_count; ++medium_index) {
+            if (cancellation.is_cancellation_requested()) {
+                return {};
+            }
+            const auto& medium = release.media[medium_index];
+            const auto position = medium.position == 0U ? medium_index + 1U : medium.position;
+            std::vector<std::optional<std::size_t>> on_disc(local_tracks.size());
+            std::set<std::size_t> used;
+            double score = 0.0;
+            auto complete = true;
+            for (std::size_t local_index = 0U; local_index < local_tracks.size() && complete;
+                 ++local_index) {
+                const auto& local = local_tracks[local_index];
+                complete = false;
+                for (std::size_t release_index = 0U;
+                     release_index < alignment.release_tracks.size(); ++release_index) {
+                    const auto& release_track = alignment.release_tracks[release_index];
+                    if (release_track.medium_position == position &&
+                        !used.contains(release_index) &&
+                        position_matches(local, release_track, media_count)) {
+                        used.insert(release_index);
+                        on_disc[local_index] = release_index;
+                        score += pair_confidence(local, release_track, true);
+                        complete = true;
+                        break;
+                    }
+                }
+            }
+            if (complete && score > best) {
+                best = score;
+                assignment = std::move(on_disc);
+                alignment.method = AlignmentMethod::numbers;
+            }
+        }
+    }
+    if (alignment.method == AlignmentMethod::none) {
         std::set<std::size_t> used;
         auto complete = true;
         std::vector<std::optional<std::size_t>> by_number(local_tracks.size());

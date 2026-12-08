@@ -23,7 +23,10 @@ DIGITAL = "22222222-2222-4222-8222-222222222222"
 
 def disc(discid, tracks):
     return {"discid": discid, "leadout_lsn": 75 * 60 * 10, "cdtext": None,
-            "tracks": [{"number": n, "type": "audio"} for n in range(1, tracks + 1)]}
+            # 200 seconds each, as audiodump says where a track is.
+            "tracks": [{"number": n, "type": "audio", "start_lsn": (n - 1) * 15000,
+                        "end_lsn": n * 15000 - 1, "frames": 15000}
+                       for n in range(1, tracks + 1)]}
 
 
 def release(mbid, title, media):
@@ -213,12 +216,22 @@ class AudiodumpPluginTest(unittest.TestCase):
         answer = self.run_plugin("panel", {"id": "clear"})
         self.assertNotIn("Rips", [p.get("heading") for p in answer["parts"]])
 
-    def test_a_digital_release_is_given_by_its_link_and_kept_for_the_next_disc(self):
-        answer = self.run_plugin("panel", {"id": "choose"}, {
-            "release:sr0": "https://musicbrainz.org/release/%s?tab=x" % DIGITAL})
+    def test_any_release_is_chosen_in_identify_and_kept_for_the_next_disc(self):
+        FakeAudiodump.drive["disc"]["cdtext"] = {"title": "Record", "performer": "Band"}
+        FakeAudiodump.drive["disc"]["tracks"][0]["cdtext"] = {"title": "One"}
+        answer = self.run_plugin("panel")
+        # Melody's Identify, with the disc's tracks, started on its own release.
+        link = urllib.parse.urlparse(self.button(answer, "Choose release…")["url"])
+        self.assertEqual((link.scheme, link.netloc, link.path), ("melody", "choose", "/release"))
+        self.assertEqual(urllib.parse.parse_qs(link.query, keep_blank_values=True), {
+            "panel": ["audiodump/rip"], "action": ["release:sr0"], "artist": ["Band"],
+            "album": ["Record"], "release": [CD], "length": ["200000", "200000", "200000"],
+            "title": ["One", "", ""]})
+
+        # Chosen there: a digital release, its first disc.
+        answer = self.run_plugin("panel", {"id": "release:sr0", "value": DIGITAL, "medium": 1})
         rows = self.rows(answer)
         self.assertEqual(rows[1]["detail"], "2008 · XW · 2×Digital Media · Label")
-        # Only the medium with the disc's number of tracks.
         self.assertEqual([r["track"] for r in rows[2:]], ["Disc 1 of 2 · Digital Media"])
         value = json.loads(rows[2]["buttons"][0]["value"])
         self.assertEqual(value, {"drive": "sr0", "release": DIGITAL, "medium": 1})
@@ -233,7 +246,7 @@ class AudiodumpPluginTest(unittest.TestCase):
         self.assertIn({"heading": "Releases with this disc"}, answer["parts"])
 
     def test_what_audiodump_refuses_is_said(self):
-        answer = self.run_plugin("panel", {"id": "choose"}, {"release:sr0": "not a release"})
+        answer = self.run_plugin("panel", {"id": "release:sr0", "value": "not a release"})
         self.assertIn("no MusicBrainz release", answer["parts"][0]["paragraph"])
 
         FakeAudiodump.drive["offset"] = None

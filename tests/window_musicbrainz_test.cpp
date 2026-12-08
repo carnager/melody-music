@@ -12,6 +12,8 @@
 #include <QPainter>
 #include <QStandardItemModel>
 
+#include <tuple>
+
 namespace trackknife::bench {
 
 class BenchMainWindowTest::MusicBrainz final : public window_test::Fixture {
@@ -31,6 +33,7 @@ class BenchMainWindowTest::MusicBrainz final : public window_test::Fixture {
     void musicBrainzFingerprintScanRanksAndStages();
     void musicBrainzStagesFromCachedSearchMetadata();
     void identifyFetchesTheCoversOfTheAlbumsApplied();
+    void aReleaseIsChosenForACdsTracks();
 };
 
 void BenchMainWindowTest::MusicBrainz::musicBrainzMatchingHandlesUnequalCounts_data() {
@@ -1645,6 +1648,78 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
     QVERIFY(covered.contains(sources[0].source.raw_path));
     QVERIFY(covered.contains(sources[1].source.raw_path));
     delete properties;
+}
+
+// Identify for tracks that are no files yet -- a CD's, for a plugin: the
+// release named looked up, the tracks paired with it, and Choose giving the
+// release and the disc of it they are on: here its second.
+void BenchMainWindowTest::MusicBrainz::aReleaseIsChosenForACdsTracks() {
+    static constexpr auto release_body = R"json({
+      "id": "11111111-2222-3333-4444-555555555555", "title": "Set", "status": "Official",
+      "date": "2008", "country": "XW",
+      "artist-credit": [{"name": "Band",
+        "artist": {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "Band"}}],
+      "media": [
+        {"position": 1, "format": "Digital Media", "track-count": 2, "tracks": [
+          {"id": "aaaa1111-0000-0000-0000-000000000001", "position": 1, "number": "1",
+           "title": "One", "length": 300000,
+           "recording": {"id": "bbbb1111-0000-0000-0000-000000000001", "title": "One"}},
+          {"id": "aaaa1111-0000-0000-0000-000000000002", "position": 2, "number": "2",
+           "title": "Two", "length": 280000,
+           "recording": {"id": "bbbb1111-0000-0000-0000-000000000002", "title": "Two"}}]},
+        {"position": 2, "format": "Digital Media", "track-count": 2, "tracks": [
+          {"id": "aaaa1111-0000-0000-0000-000000000003", "position": 1, "number": "1",
+           "title": "Three", "length": 61000,
+           "recording": {"id": "bbbb1111-0000-0000-0000-000000000003", "title": "Three"}},
+          {"id": "aaaa1111-0000-0000-0000-000000000004", "position": 2, "number": "2",
+           "title": "Four", "length": 59000,
+           "recording": {"id": "bbbb1111-0000-0000-0000-000000000004", "title": "Four"}}]}]
+    })json";
+    const MusicBrainzLookupService service{
+        .fetch =
+            [](const QString& url, std::function<void(core::Result<QByteArray>)> completion) {
+                if (url.contains(QStringLiteral("11111111-2222-3333-4444-555555555555?inc="))) {
+                    completion(QByteArray{release_body});
+                    return;
+                }
+                completion(std::unexpected(core::Error{
+                    .code = core::ErrorCode::not_found, .message = "no such page", .context = {}}));
+            },
+        .fingerprint = {},
+        .acoustid_lookup = {},
+    };
+    DiscForIdentify disc{.artist = QStringLiteral("Band"),
+                         .album = QStringLiteral("Set"),
+                         .release = QStringLiteral("11111111-2222-3333-4444-555555555555"),
+                         .tracks = {},
+                         .labels = {QStringLiteral("Track 1"), QStringLiteral("Track 2")}};
+    for (const auto& [number, title, length] :
+         {std::tuple{1U, "Three", 61'000}, std::tuple{2U, "Four", 59'000}}) {
+        disc.tracks.push_back(musicbrainz::LocalTrackDescriptor{.title = title,
+                                                                .artist = "Band",
+                                                                .album = "Set",
+                                                                .track_number = number,
+                                                                .disc_number = std::nullopt,
+                                                                .duration_ms = length});
+    }
+    std::optional<ChosenRelease> chosen;
+    QWidget parent;
+    auto* dialog = createReleaseChooserDialog(
+        service, std::move(disc), [&chosen](const ChosenRelease& release) { chosen = release; },
+        &parent);
+    dialog->show();
+    auto* choose = dialog->findChild<QPushButton*>(QStringLiteral("bench-release-chooser-choose"));
+    auto* note = dialog->findChild<QLabel*>(QStringLiteral("bench-release-chooser-note"));
+    QVERIFY(choose != nullptr && note != nullptr);
+    // No files, so nothing to fingerprint.
+    QVERIFY(dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-scan"))
+                ->isHidden());
+    QTRY_VERIFY(choose->isEnabled());
+    QCOMPARE(note->text(), QStringLiteral("The disc is disc 2 of this release"));
+    QTest::mouseClick(choose, Qt::LeftButton);
+    QVERIFY(chosen.has_value());
+    QCOMPARE(chosen->release_id, QStringLiteral("11111111-2222-3333-4444-555555555555"));
+    QCOMPARE(chosen->medium, 2U);
 }
 
 } // namespace trackknife::bench

@@ -285,8 +285,10 @@ void BenchMainWindow::buildPluginPanels() {
             // Pressed, asked again -- told what was pressed.
             connect(view, &PluginPanelView::actionRequested, this,
                     [this, raw](const QString& action, const QString& value) {
-                        raw->action = PluginPanelAction{
-                            .id = action, .value = value, .inputs = raw->view->inputs()};
+                        raw->action = PluginPanelAction{.id = action,
+                                                        .value = value,
+                                                        .inputs = raw->view->inputs(),
+                                                        .more = {}};
                         askPluginPanel(*raw);
                     });
             connect(view, &PluginPanelView::refreshRequested, this,

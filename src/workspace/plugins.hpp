@@ -8,8 +8,10 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <QVariant>
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -380,6 +382,9 @@ struct PluginPanelAction {
     QString id;
     QString value;
     QJsonObject inputs;
+    // Said with the action besides its id and value: a release chosen
+    // in Melody's Identify gives the medium it is.
+    QJsonObject more;
 };
 [[nodiscard]] QByteArray pluginPanelInput(const PluginPanel& panel, const PluginEngine& engine,
                                           const std::optional<PluginTrack>& playing,
@@ -388,6 +393,25 @@ struct PluginPanelAction {
                                           const QJsonObject& settings,
                                           const PluginPanelLibrary& library = {},
                                           const std::optional<PluginPanelAction>& action = {});
+
+// melody://choose/release?panel=<plugin>/<panel>&action=<id>&artist=…&album=…
+// &release=…&length=<ms>&title=…: a panel asks Melody's Identify for a
+// release fitting tracks that are no files yet -- a CD's -- and is asked
+// again with the one chosen, `"action": {"id", "value": <MBID>, "medium"}`.
+// `length` once for each track, in order; `title` as often, or not at all.
+struct PluginReleaseChoice {
+    QString plugin;
+    QString panel;
+    QString action;
+    QString artist;
+    QString album;
+    // A release to start on: the one the panel thinks it is.
+    QString release;
+    std::vector<std::int64_t> lengths_ms;
+    QStringList titles;
+};
+[[nodiscard]] std::optional<PluginReleaseChoice> parsePluginReleaseChoice(const QUrl& link,
+                                                                          QString* why);
 
 // What a status answers -- a few words, a count drawn beside them
 // in the accent, and what it is about, said under the pointer. Neither

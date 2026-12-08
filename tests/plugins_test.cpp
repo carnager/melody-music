@@ -42,6 +42,7 @@ class PluginsTest final : public QObject {
     void statusesAreReadAndTheirAnswersToo();
     void iconsAndProgressAreRead();
     void officialPluginsReadWithTheirIcons();
+    void aReleaseIsChosenForAPanel();
     void theScriptsPluginRunsTheCommandsSet();
     void theTogetherPluginAsksTheEngine();
 
@@ -593,7 +594,7 @@ void PluginsTest::theExamplePluginReads() {
         return shown;
     };
     const auto ep = PluginPanelAction{
-        .id = QStringLiteral("filter"), .value = QStringLiteral("ep"), .inputs = {}};
+        .id = QStringLiteral("filter"), .value = QStringLiteral("ep"), .inputs = {}, .more = {}};
     QCOMPARE(shown_after(ep), (QStringList{QStringLiteral("album:on"), QStringLiteral("ep:off"),
                                            QStringLiteral("The New Order")}));
     QCOMPARE(shown_after(std::nullopt),
@@ -914,7 +915,8 @@ void PluginsTest::panelsHaveControls() {
                 PluginPanelAction{.id = QStringLiteral("vote"),
                                   .value = QStringLiteral("7"),
                                   .inputs =
-                                      QJsonObject{{QStringLiteral("room"), QStringLiteral("x")}}}))
+                                      QJsonObject{{QStringLiteral("room"), QStringLiteral("x")}},
+                                  .more = {}}))
             .object();
     QVERIFY(told.value(QStringLiteral("playing")).isNull());
     QCOMPARE(
@@ -1503,6 +1505,55 @@ void PluginsTest::iconsAndProgressAreRead() {
     QVERIFY(plain.has_value() && !plain->parts.front().progress.has_value());
 }
 
+// melody://choose/release: a panel's tracks -- a CD's -- read from the
+// link, and the release chosen told back to it with its medium.
+void PluginsTest::aReleaseIsChosenForAPanel() {
+    QString why;
+    const auto asked = parsePluginReleaseChoice(
+        QUrl{QStringLiteral("melody://choose/release?panel=audiodump/rip&action=release"
+                            "&artist=Girls%20Aloud&album=Out%20of%20Control"
+                            "&length=245000&length=212400&title=The%20Promise&title=")},
+        &why);
+    QVERIFY2(asked.has_value(), qPrintable(why));
+    QCOMPARE(asked->plugin, QStringLiteral("audiodump"));
+    QCOMPARE(asked->panel, QStringLiteral("rip"));
+    QCOMPARE(asked->action, QStringLiteral("release"));
+    QCOMPARE(asked->artist, QStringLiteral("Girls Aloud"));
+    QCOMPARE(asked->album, QStringLiteral("Out of Control"));
+    QVERIFY(asked->release.isEmpty());
+    QCOMPARE(asked->lengths_ms, (std::vector<std::int64_t>{245'000, 212'400}));
+    QCOMPARE(asked->titles, (QStringList{QStringLiteral("The Promise"), QString{}}));
+
+    // What cannot be answered, or has no tracks, is refused and said why.
+    for (const auto* wrong :
+         {"melody://choose/release?action=release&length=1000",
+          "melody://choose/release?panel=audiodump&action=release&length=1000",
+          "melody://choose/release?panel=audiodump/rip&length=1000",
+          "melody://choose/release?panel=audiodump/rip&action=release",
+          "melody://choose/release?panel=audiodump/rip&action=release&length=soon",
+          "melody://choose/release?panel=audiodump/rip&action=release&length=1000&title=a&title=b",
+          "melody://choose/artist?panel=audiodump/rip&action=release&length=1000"}) {
+        why.clear();
+        QVERIFY2(!parsePluginReleaseChoice(QUrl{QString::fromLatin1(wrong)}, &why), wrong);
+        QVERIFY2(!why.isEmpty(), wrong);
+    }
+
+    // Chosen: the panel is asked with the release and the disc of it.
+    PluginPanel panel;
+    panel.id = QStringLiteral("rip");
+    const auto input = QJsonDocument::fromJson(pluginPanelInput(
+        panel, PluginEngine{}, std::nullopt, std::nullopt, {}, {}, {},
+        PluginPanelAction{.id = QStringLiteral("release"),
+                          .value = QStringLiteral("e672ffc3-91d4-4cd3-8bd6-b032b96701d8"),
+                          .inputs = {},
+                          .more = QJsonObject{{QStringLiteral("medium"), 2}}}));
+    const auto action = input.object().value(QStringLiteral("action")).toObject();
+    QCOMPARE(action.value(QStringLiteral("id")).toString(), QStringLiteral("release"));
+    QCOMPARE(action.value(QStringLiteral("value")).toString(),
+             QStringLiteral("e672ffc3-91d4-4cd3-8bd6-b032b96701d8"));
+    QCOMPARE(action.value(QStringLiteral("medium")).toInt(), 2);
+}
+
 // Every official plugin reads, and the icons it names are there.
 void PluginsTest::officialPluginsReadWithTheirIcons() {
     const QDir official{QStringLiteral(MELODY_SOURCE_DIR "/plugins")};
@@ -1837,7 +1888,8 @@ esac
     drawn = show(PluginPanelAction{
         .id = QStringLiteral("join"),
         .value = {},
-        .inputs = QJsonObject{{QStringLiteral("room"), QStringLiteral("friday-doom")}}});
+        .inputs = QJsonObject{{QStringLiteral("room"), QStringLiteral("friday-doom")}},
+        .more = {}});
     QVERIFY(has(drawn, [](const auto& part) {
         return part.kind == Kind::paragraph && part.text.contains(QStringLiteral("password"));
     }));
@@ -1847,7 +1899,8 @@ esac
         .id = QStringLiteral("start"),
         .value = {},
         .inputs = QJsonObject{{QStringLiteral("room"), QStringLiteral("Friday-Doom")},
-                              {QStringLiteral("password"), QStringLiteral("letmein")}}});
+                              {QStringLiteral("password"), QStringLiteral("letmein")}},
+        .more = {}});
     QFile lines{asked};
     QVERIFY(lines.open(QIODevice::ReadOnly));
     QVERIFY(QString::fromUtf8(lines.readAll())
@@ -1889,7 +1942,7 @@ esac
     }));
     // A vote, pressed.
     static_cast<void>(show(PluginPanelAction{
-        .id = QStringLiteral("vote"), .value = QStringLiteral("7"), .inputs = {}}));
+        .id = QStringLiteral("vote"), .value = QStringLiteral("7"), .inputs = {}, .more = {}}));
     QFile again{asked};
     QVERIFY(again.open(QIODevice::ReadOnly));
     QVERIFY(QString::fromUtf8(again.readAll())
