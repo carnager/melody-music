@@ -37,6 +37,7 @@
 #include <iterator>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -429,7 +430,16 @@ int main(int argc, char** argv) {
         require(player->pause().has_value(), "and is paused");
         require(eventually([&] { return player->state().status == "paused"; }),
                 "the engine hears it paused");
-        const auto reached = player->state().position_ms;
+        // Where it stopped, once the agent has said: until then the engine
+        // reckons on from its last report, ahead of an agent a loaded
+        // machine held back.
+        auto reached = player->state().position_ms;
+        require(eventually([&] {
+                    std::this_thread::sleep_for(std::chrono::milliseconds{100});
+                    const auto now = player->state().position_ms;
+                    return std::exchange(reached, now) == now;
+                }),
+                "its place settles");
         returned->stop();
         returned.reset();
         require(eventually([&] { return !outputs.list().front().online; }), "the agent goes away");

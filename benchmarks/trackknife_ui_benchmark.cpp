@@ -189,11 +189,10 @@ int main(int argc, char* argv[]) {
     }
 
     const auto quick = application.arguments().contains(QStringLiteral("--quick"));
-    // Measured and reported, not judged: a sanitizer build is several times
-    // slower, and a shared CI machine's timings, taken once, are noise. Its
-    // timings say nothing about the budgets, which hold on real hardware.
-    const auto report_only = application.arguments().contains(QStringLiteral("--report-only")) ||
-                             qEnvironmentVariableIsSet("MELODY_BENCHMARK_REPORT_ONLY");
+    // Measured and reported, not judged: as a test beside others, on a
+    // loaded machine, its timings say nothing about the budgets, which are
+    // judged run by hand on an idle one.
+    const auto report_only = application.arguments().contains(QStringLiteral("--report-only"));
     const auto row_count = requestedRowCount(application.arguments(), quick);
     const auto sample_count = quick ? 12 : 120;
 

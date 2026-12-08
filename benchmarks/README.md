@@ -18,7 +18,9 @@ time, database queries, title formatting, or real metadata.
 
 The Trackbench benchmark renders the real local list components with long
 metadata, album groups, and cue-like rows sharing physical sources. Its default
-release corpus is 100,000 rows; the CTest smoke uses 10,000 rows.
+release corpus is 100,000 rows; the CTest smoke uses 10,000 rows and only
+checks that it runs, reporting the timings without judging them: beside the
+other tests they say nothing.
 
 ```sh
 QT_QPA_PLATFORM=offscreen ./build/release/benchmarks/trackbench_ui_benchmark
@@ -27,6 +29,6 @@ QT_QPA_PLATFORM=offscreen ./build/release/benchmarks/trackbench_ui_benchmark --q
 ```
 
 It reports p50, p95, and worst grouping, scroll, selection/status, cached-tab,
-and artwork-update times, and exits nonzero when a p95 exceeds the shared UI
-budget. The offscreen result is a deterministic regression baseline, not a
+and artwork-update times, and, run by hand on an idle machine, exits nonzero
+when a p95 exceeds the shared UI budget. The offscreen result is a deterministic regression baseline, not a
 claim about compositor presentation latency.

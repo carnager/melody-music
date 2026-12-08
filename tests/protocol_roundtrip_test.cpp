@@ -149,13 +149,19 @@ void events_reach_the_client(const std::filesystem::path& path) {
     (*server)->stop();
 }
 
-// A quick job -- a preflight -- can finish before job.submit's answer is
-// back: its job.finished arrives while nobody waits on it yet. run_job still
-// gets its outcome, rather than waiting for ever.
+// A quick job -- a preflight -- can report progress and finish before
+// job.submit's answer is back: its events arrive while nobody waits on it
+// yet. run_job still tells the progress, in order, and gets its outcome,
+// rather than waiting for ever.
 void a_job_done_before_its_submission_answers_is_not_lost(const std::filesystem::path& path) {
     protocol::Dispatcher dispatcher;
     std::shared_ptr<engine::EventSink> sink = std::make_shared<engine::EventSink>();
     dispatcher.on("job.submit", [sink](const protocol::Json&) -> core::Result<protocol::Json> {
+        for (const int completed : {1, 2}) {
+            (*sink)(protocol::Event{
+                .name = "job.progress",
+                .data = protocol::Json{{"job_id", "j1"}, {"completed", completed}}});
+        }
         (*sink)(protocol::Event{
             .name = "job.finished",
             .data = protocol::Json{{"job_id", "j1"}, {"outcome", {{"done", true}}}}});
@@ -174,14 +180,21 @@ void a_job_done_before_its_submission_answers_is_not_lost(const std::filesystem:
     while ((*server)->connections() == 0U && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds{2});
     }
-    auto ran = std::async(std::launch::async, [&client] {
-        return (*client)->run_job("quick", protocol::Json::object(), {}, {});
+    std::vector<int> told;
+    auto ran = std::async(std::launch::async, [&client, &told] {
+        return (*client)->run_job(
+            "quick", protocol::Json::object(),
+            [&told](const protocol::Json& progress) {
+                told.push_back(progress.value("completed", 0));
+            },
+            {});
     });
     require(ran.wait_for(std::chrono::seconds{5}) == std::future_status::ready,
             "a job finished before its submission answered is not waited on for ever");
     const auto outcome = ran.get();
     require(outcome.has_value() && outcome->value("done", false),
             "and its outcome is the one the engine said");
+    require(told == std::vector<int>{1, 2}, "its progress before that is told, in order");
 
     (*server)->stop();
 }

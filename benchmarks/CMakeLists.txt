@@ -22,12 +22,12 @@ if(MELODY_BUILD_UI)
         PRIVATE Trackknife::BenchUi Qt6::Test trackknife_project_options
                 trackknife_project_warnings
     )
-    set(trackknife_ui_benchmark_arguments --quick)
-    if(MELODY_ENABLE_SANITIZERS OR MELODY_ENABLE_THREAD_SANITIZER)
-        list(APPEND trackknife_ui_benchmark_arguments --report-only)
-    endif()
-    add_test(NAME trackknife-ui-benchmark-smoke
-             COMMAND trackknife_ui_benchmark ${trackknife_ui_benchmark_arguments})
+    # The smoke runs it, and does not judge its timings: beside the other
+    # tests, and on a loaded machine, they are noise, and a test that fails
+    # by the machine's load says nothing. The budgets are judged run by hand
+    # (benchmarks/README.md).
+    add_test(NAME trackknife-ui-benchmark-smoke COMMAND trackknife_ui_benchmark --quick
+                                                        --report-only)
     set_tests_properties(
         trackknife-ui-benchmark-smoke PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )

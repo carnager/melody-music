@@ -136,6 +136,9 @@ class Client final {
 
     struct RunningJob final {
         std::function<void(const Json&)> on_progress;
+        // Held while its progress is told: what came before run_job knew
+        // the job is told first, and nothing after it overtakes it.
+        std::mutex telling;
         std::optional<Json> outcome;
         bool abandoned{false};
     };
@@ -163,9 +166,10 @@ class Client final {
     std::int64_t next_id_{1};
     std::map<std::int64_t, std::shared_ptr<Pending>> pending_;
     std::map<std::string, std::shared_ptr<RunningJob>> jobs_;
-    // A job can finish before run_job, back from job.submit, waits on it:
-    // its outcome is kept here for it, the newest few only.
+    // A job can report progress, and finish, before run_job, back from
+    // job.submit, waits on it: both are kept here for it, the newest few.
     std::deque<std::pair<std::string, Json>> finished_early_;
+    std::deque<std::pair<std::string, Json>> progress_early_;
     std::string failure_;
 
     std::mutex handler_mutex_;

@@ -20,6 +20,7 @@
 #include <fstream>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace trackknife::protocol {
 namespace {
@@ -63,6 +64,9 @@ constexpr std::chrono::milliseconds connect_timeout{5'000};
 // Outcomes of jobs finished before anyone here waited on them, kept for
 // run_job: as many as can be on their way at once, and more.
 constexpr std::size_t max_finished_early = 64U;
+// Progress reported before anyone here waited on its job: a job's first
+// reports, while job.submit's answer is on its way.
+constexpr std::size_t max_progress_early = 256U;
 
 // connect(), but giving up after connect_timeout. The socket is left
 // blocking, as the rest of the client expects.
@@ -416,6 +420,7 @@ void Client::read_loop() {
                         }
                         if (waiting) {
                             if (event->name == "job.progress") {
+                                const std::lock_guard telling{waiting->telling};
                                 if (waiting->on_progress) {
                                     waiting->on_progress(event->data);
                                 }
@@ -423,6 +428,15 @@ void Client::read_loop() {
                                 const std::lock_guard guard{mutex_};
                                 waiting->outcome = event->data.value("outcome", Json::object());
                                 arrived_.notify_all();
+                            }
+                        } else if (event->name == "job.progress") {
+                            // Before run_job knew its name: kept for it, or
+                            // its first reports -- a short job's all -- were
+                            // never told.
+                            const std::lock_guard guard{mutex_};
+                            progress_early_.emplace_back(identity->get<std::string>(), event->data);
+                            while (progress_early_.size() > max_progress_early) {
+                                progress_early_.pop_front();
                             }
                         } else if (event->name == "job.finished") {
                             // Finished before run_job knew its name -- or a
@@ -547,16 +561,35 @@ core::Result<Json> Client::await_job(const std::string& job_id,
                                      const core::CancellationToken& cancellation) {
     auto slot = std::make_shared<RunningJob>();
     slot->on_progress = on_progress;
+    std::vector<Json> reported;
     {
-        const std::lock_guard guard{mutex_};
-        // Done already, while job.submit's answer was on its way here.
-        if (const auto early =
-                std::ranges::find(finished_early_, job_id, &std::pair<std::string, Json>::first);
-            early != finished_early_.end()) {
-            slot->outcome = std::move(early->second);
-            finished_early_.erase(early);
+        // Taken before the job is listed: progress arriving now waits until
+        // what came before is told.
+        const std::lock_guard telling{slot->telling};
+        {
+            const std::lock_guard guard{mutex_};
+            for (auto early = progress_early_.begin(); early != progress_early_.end();) {
+                if (early->first == job_id) {
+                    reported.push_back(std::move(early->second));
+                    early = progress_early_.erase(early);
+                } else {
+                    ++early;
+                }
+            }
+            // Done already, while job.submit's answer was on its way here.
+            if (const auto early = std::ranges::find(finished_early_, job_id,
+                                                     &std::pair<std::string, Json>::first);
+                early != finished_early_.end()) {
+                slot->outcome = std::move(early->second);
+                finished_early_.erase(early);
+            }
+            jobs_.emplace(job_id, slot);
         }
-        jobs_.emplace(job_id, slot);
+        if (on_progress) {
+            for (const auto& each : reported) {
+                on_progress(each);
+            }
+        }
     }
 
     // No overall timeout: a scan legitimately runs for minutes. What bounds
