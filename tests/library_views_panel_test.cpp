@@ -335,6 +335,13 @@ void LibraryViewsPanelTest::thePanelShowsAView() {
     QTRY_COMPARE(tree->currentIndex().data().toString(), QStringLiteral("One"));
     QCOMPARE(tree->currentIndex().parent().data().toString(), QStringLiteral("Alpha"));
 
+    // The tree loaded again while a locate is on its way -- a scan ended,
+    // the library changed -- does not drop it.
+    panel.locatePath(jazz_and_rock, false);
+    panel.browser().reload();
+    QTRY_COMPARE(tree->currentIndex().data().toString(), QStringLiteral("Alpha"));
+    QTRY_COMPARE(panel.browser().status(), QStringLiteral("Located in library."));
+
     (*server)->stop();
 }
 

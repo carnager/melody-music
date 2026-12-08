@@ -1666,6 +1666,9 @@ void LocalLibraryTest::localViewBrowsesSearchesAndOpensFiles() {
         QVERIFY(local_view);
         const auto second = fixture(root, "02.flac", "Second song");
         panel->findChild<QToolButton*>(QStringLiteral("local-library-scan"))->click();
+        // The scan's end reloads the tree: the rows below are those after it,
+        // not ones a refresh showed before it ended.
+        QTRY_VERIFY(!panel->property("scanning").toBool());
         QTRY_VERIFY(tree->model()
                         ->index(0, 0, tree->model()->index(0, 0))
                         .data(ui::LibraryTreeDelegate::secondaryTextRole)
@@ -1704,6 +1707,9 @@ void LocalLibraryTest::localViewBrowsesSearchesAndOpensFiles() {
         QCOMPARE(tabs->currentWidget(), elsewhere);
         tabs->setCurrentWidget(local_view);
         search->setText(QStringLiteral("Test album"));
+        // The search's own results, not the rows shown before it ran.
+        auto* status = panel->findChild<QLabel*>(QStringLiteral("local-library-status"));
+        QTRY_COMPARE(status->text(), QStringLiteral("Search results"));
         QTRY_VERIFY(album_index()
                         .data(ui::LibraryTreeDelegate::secondaryTextRole)
                         .toString()

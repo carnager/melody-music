@@ -251,6 +251,10 @@ class LibraryBrowser final : public QObject {
 
     void enqueue(Task task);
     void pump();
+    // Somewhere else asked for -- a search, another view: what was being
+    // located is forgotten, and the tree loaded again.
+    void forgetLocating();
+    void navigate();
     void loadChildren(const QPersistentModelIndex& parent, persistence::LibraryQuery query);
     static void prepareEntry(persistence::LibraryEntry& entry,
                              const persistence::LibraryQuery& query);
@@ -331,7 +335,10 @@ class LibraryBrowser final : public QObject {
     QByteArray current_entry_;
     // What is being located, as the rows loading meet it -- in
     // whichever layout shows; empty when nothing is.
+    // The way to what is being located, followed as the tree loads; kept
+    // over reloads, forgotten when the user goes elsewhere.
     Locating locating_;
+    std::size_t locate_ticket_{0};
     bool querying_{false};
     bool scanning_{false};
     bool stopped_{false};

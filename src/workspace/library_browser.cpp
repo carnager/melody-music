@@ -447,7 +447,18 @@ void LibraryBrowser::setSearch(const QString& text) {
     search_ = text;
     emit searchChanged();
     setStatus(tr("Searching…"));
+    forgetLocating();
     search_timer_.start();
+}
+
+void LibraryBrowser::forgetLocating() {
+    ++locate_ticket_;
+    locating_ = {};
+}
+
+void LibraryBrowser::navigate() {
+    forgetLocating();
+    reload();
 }
 
 void LibraryBrowser::setQueryMode(const bool enabled) {
@@ -458,7 +469,7 @@ void LibraryBrowser::setQueryMode(const bool enabled) {
     QSettings{}.setValue(QStringLiteral("library/query-mode"), enabled);
     setQueryError({});
     emit searchChanged();
-    reload();
+    navigate();
 }
 
 void LibraryBrowser::adoptView(const QString& id, const bool remember) {
@@ -487,7 +498,7 @@ void LibraryBrowser::setViewId(const QString& id) {
     expanded_entries_.clear();
     current_entry_.clear();
     emit searchChanged();
-    reload();
+    navigate();
 }
 
 void LibraryBrowser::previewLevels(std::vector<persistence::LibraryViewLevel> levels) {
@@ -495,14 +506,14 @@ void LibraryBrowser::previewLevels(std::vector<persistence::LibraryViewLevel> le
     view_ = std::move(levels);
     newest_first_ = false;
     folders_ = false;
-    reload();
+    navigate();
 }
 
 void LibraryBrowser::previewView(const QString& id) {
     adoptView(id, false);
     // Marked a preview, so an edit of the saved views leaves it alone.
     view_id_.clear();
-    reload();
+    navigate();
 }
 
 void LibraryBrowser::refreshViews() {
@@ -514,14 +525,14 @@ void LibraryBrowser::refreshViews() {
     adoptView(view_id_);
     if (std::make_pair(view_id_, view_) != shown) {
         emit searchChanged();
-        reload();
+        navigate();
     }
 }
 
 void LibraryBrowser::locatePath(std::string raw_path, bool album) {
     search_timer_.stop();
-    ++generation_;
-    const auto generation = generation_;
+    forgetLocating();
+    const auto ticket = locate_ticket_;
     setStatus(tr("Locating in library…"));
     // Found in the layout shown, not by switching to another --
     // a view asks the engine for the way to the file through its levels.
@@ -552,7 +563,7 @@ void LibraryBrowser::locatePath(std::string raw_path, bool album) {
                  }
                  return outcome;
              },
-             [this, generation, album, raw_path](Outcome outcome) {
+             [this, ticket, album, raw_path](Outcome outcome) {
                  // A failed or empty lookup is a fact about the queried path, true
                  // however the tree changed while the query ran. Reported before
                  // the staleness check, which guards the navigation below.
@@ -569,8 +580,12 @@ void LibraryBrowser::locatePath(std::string raw_path, bool album) {
                                   "Refresh first."));
                      return;
                  }
-                 if (generation != generation_)
+                 // Gone elsewhere meanwhile -- searched, another view, another
+                 // locate. A reload of what is shown -- a scan ended, the
+                 // library changed -- does not stop it.
+                 if (ticket != locate_ticket_) {
                      return;
+                 }
                  const auto found = outcome.page.entries.front();
                  auto locating = this->locating(found, raw_path, album, outcome.way);
                  if (!locating) {
@@ -666,7 +681,6 @@ QString LibraryBrowser::emptyLibraryText() const {
 }
 
 void LibraryBrowser::reload() {
-    locating_ = {};
     ++generation_;
     // Asked again for what is in view once it is shown again.
     covers_.keepOnly({});
@@ -1145,6 +1159,13 @@ void LibraryBrowser::loadChildren(const QPersistentModelIndex& parent,
                      empty->enabled = false;
                      empty->empty_state = top;
                      model_->append(*target, std::move(empty));
+                 }
+                 // The top read to its end with nothing on the way: what was
+                 // being located is not in what is shown, and is not looked
+                 // for again with every reload.
+                 if (locating_ && !on_the_way && !outcome.page.more && !parent.isValid()) {
+                     locating_ = {};
+                     setStatus(tr("This file is not in this view."));
                  }
                  emit levelLoaded();
              },
