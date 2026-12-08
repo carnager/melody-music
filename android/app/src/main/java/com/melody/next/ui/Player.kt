@@ -2,58 +2,70 @@ package com.melody.next.ui
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.automirrored.filled.VolumeDown
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.LooksOne
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material3.FilledIconButton
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,22 +75,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import com.melody.next.CoverKey
 import com.melody.next.engine.ConnectionState
+import com.melody.next.engine.EngineClient
 import com.melody.next.engine.LibraryEntry
+import com.melody.next.engine.Lyrics
 import com.melody.next.engine.PlaybackState
 import com.melody.next.engine.QueueEntry
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** The entry playing, as the engine client resolves it: queue, Up Next, or described. */
 @Composable
@@ -99,6 +128,109 @@ fun livePosition(state: PlaybackState): Long {
         value = SystemClock.elapsedRealtime()
     }
     return state.positionAt(now)
+}
+
+/**
+ * What a player shows and does, whichever plays: the engine the phone
+ * follows, or the phone's own player for albums kept on it. One screen and
+ * one mini player are made of it, so the two look and work alike.
+ */
+class Face(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val year: String,
+    val playing: Boolean,
+    val positionMs: Long,
+    val durationMs: Long,
+    /** Names the cover, for its colours; null with none. */
+    val coverIdentity: String?,
+    val loadCover: suspend () -> ImageBitmap?,
+    val cover: @Composable (size: Dp, corner: Dp) -> Unit,
+    val toggle: () -> Unit,
+    val next: () -> Unit,
+    val previous: () -> Unit,
+    val seek: (Long) -> Unit,
+    /** Said under the title in the mini player instead of the artist, when there is something to say. */
+    val note: String? = null,
+    val error: String? = null,
+    /** The engine playing; null for the phone's own player. */
+    val engine: EngineClient? = null,
+    /** The file playing on the engine, for its words, rating and favourite. */
+    val path: String? = null,
+)
+
+/** The engine's player as a face; null when it has nothing to show. */
+@Composable
+private fun engineFace(vm: MainViewModel): Face? {
+    val engine by vm.app.followed.collectAsState()
+    val state by engine.state.collectAsState()
+    val entry = currentEntry(vm)
+    if (state.entry.isEmpty() && state.error.isEmpty()) return null
+    val covers = vm.app.coversOf(engine)
+    val cover = entry?.let { CoverKey(path = it.path, group = it.albumGroup) }
+    return Face(
+        title = entry?.title ?: "—",
+        artist = entry?.artist.orEmpty(),
+        album = entry?.album.orEmpty(),
+        year = entry?.date?.take(4).orEmpty(),
+        playing = state.playing,
+        positionMs = livePosition(state),
+        durationMs = state.durationMs.takeIf { it > 0 } ?: entry?.durationMs ?: -1,
+        coverIdentity = cover?.identity,
+        loadCover = { cover?.let { covers.load(it, 128) } },
+        cover = { size, corner -> Cover(cover, size, corner = corner, covers = covers) },
+        toggle = engine::togglePlay,
+        next = engine::next,
+        previous = engine::previous,
+        seek = engine::seek,
+        note = state.speakersTakenBy.takeIf { it.isNotEmpty() && !state.playing }?.let { "Paused · $it is playing on these speakers" },
+        error = state.error.takeIf { it.isNotEmpty() && !state.playing },
+        engine = engine,
+        path = entry?.path,
+    )
+}
+
+/** The phone's own player, for an album kept on it, as a face. */
+@Composable
+private fun offlineFace(vm: MainViewModel): Face? {
+    val offline by vm.app.offlinePlayer.state.collectAsState()
+    val player = vm.app.offlinePlayer
+    val album = offline.album ?: return null
+    // ExoPlayer has no flow for its position: polled while shown.
+    val position by produceState(0L to 0L, offline) {
+        while (true) {
+            value = player.player.currentPosition to player.player.duration.coerceAtLeast(0)
+            delay(250)
+        }
+    }
+    val file = album.cover
+    return Face(
+        title = offline.track?.entry?.title?.ifEmpty { offline.track?.entry?.label } ?: "—",
+        artist = offline.track?.entry?.artist?.ifEmpty { null } ?: album.album.artist,
+        album = album.album.album,
+        year = album.album.year,
+        playing = offline.playing,
+        positionMs = position.first,
+        durationMs = position.second.takeIf { it > 0 } ?: -1,
+        coverIdentity = "kept:" + album.album.key,
+        loadCover = {
+            withContext(Dispatchers.IO) { runCatching { android.graphics.BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull() }
+        },
+        cover = { size, corner -> KeptCover(album, size, corner) },
+        toggle = player::toggle,
+        next = player::next,
+        previous = player::previous,
+        seek = player::seek,
+        note = "On this phone, from its own copy",
+    )
+}
+
+/** Whichever plays now: the phone's own player while it has an album, else the engine. */
+@Composable
+private fun currentFace(vm: MainViewModel): Face? {
+    val offline by vm.app.offlinePlayer.state.collectAsState()
+    return if (offline.active) offlineFace(vm) else engineFace(vm)
 }
 
 @Composable
@@ -126,7 +258,7 @@ fun ConnectionBanner(connection: ConnectionState) {
 @Composable
 fun rememberUnrestricted(): Boolean {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var unrestricted by remember { androidx.compose.runtime.mutableStateOf(com.melody.next.Background.unrestricted(context)) }
+    var unrestricted by remember { mutableStateOf(com.melody.next.Background.unrestricted(context)) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
         unrestricted = com.melody.next.Background.unrestricted(context)
         onPauseOrDispose {}
@@ -134,320 +266,615 @@ fun rememberUnrestricted(): Boolean {
     return unrestricted
 }
 
-/** This phone is a speaker, and Android may stop it in the background: said, with the way out. */
+/**
+ * This phone is a speaker, and Android may stop it in the background: said
+ * once, with the way out, until put away -- Settings keeps saying it.
+ */
 @Composable
 fun BackgroundBanner(vm: MainViewModel) {
-    if (!vm.app.settings.speaker || rememberUnrestricted()) return
+    val settings = vm.app.settings
+    if (!settings.speaker || settings.backgroundBannerDismissed || rememberUnrestricted()) return
     val context = androidx.compose.ui.platform.LocalContext.current
-    Surface(color = MaterialTheme.colorScheme.errorContainer) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(
-            Modifier.fillMaxWidth().clickable { com.melody.next.Background.ask(context) }
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().clickable { com.melody.next.Background.ask(context) }.padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "Android may stop this speaker in the background",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                "Allow", style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.padding(start = 12.dp),
+                "Allow", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
-        }
-    }
-}
-
-@Composable
-fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
-    val offline by vm.app.offlinePlayer.state.collectAsState()
-    if (offline.active) {
-        OfflineMiniPlayer(vm, onOpen)
-        return
-    }
-    val engine by vm.app.followed.collectAsState()
-    val state by engine.state.collectAsState()
-    val entry = currentEntry(vm)
-    if (state.entry.isEmpty() && state.error.isEmpty()) return
-    val position = livePosition(state)
-    val duration = state.durationMs.takeIf { it > 0 } ?: entry?.durationMs ?: -1
-    Surface(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpen),
-        color = LocalTones.current.raised,
-    ) {
-        Column {
-            Row(
-                Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Cover(entry?.let { CoverKey(path = it.path, group = it.albumGroup) }, 40.dp, covers = vm.app.coversOf(engine))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    if (state.error.isNotEmpty() && !state.playing) {
-                        Text("Could not play", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.error, maxLines = 1)
-                        Text(state.error, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    } else {
-                        Text(entry?.title ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            state.speakersTakenBy.takeIf { it.isNotEmpty() && !state.playing }
-                                ?.let { "Paused · $it is playing on these speakers" } ?: entry?.artist.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                IconButton(onClick = engine::togglePlay) {
-                    Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", Modifier.size(28.dp))
-                }
-                IconButton(onClick = engine::next) { Icon(Icons.Default.SkipNext, "Next") }
+            IconButton(onClick = settings::dismissBackgroundBanner) {
+                Icon(Icons.Default.Close, "Not now", Modifier.size(18.dp), tint = LocalTones.current.muted)
             }
-            MiniProgress(if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f)
-        }
-    }
-}
-
-@Composable
-fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
-    val offline by vm.app.offlinePlayer.state.collectAsState()
-    if (offline.active) {
-        OfflineNowPlaying(vm, onClose)
-        return
-    }
-    val engine by vm.app.followed.collectAsState()
-    val covers = vm.app.coversOf(engine)
-    val state by engine.state.collectAsState()
-    val outputs by engine.outputs.collectAsState()
-    val entry = currentEntry(vm)
-    val scope = rememberCoroutineScope()
-    val cover = entry?.let { CoverKey(path = it.path, group = it.albumGroup) }
-    val colours = coverColours(cover, covers)
-    // The library's view of this file: its rating and the key to set one.
-    var facts by remember { mutableStateOf<LibraryEntry?>(null) }
-    LaunchedEffect(entry?.path, engine) {
-        facts = entry?.path?.let { engine.track(it) }
-    }
-    // Rated elsewhere -- in the desktop app, from a script -- while it plays.
-    LaunchedEffect(engine) {
-        engine.ratings.collect { change ->
-            facts?.let { if (it.ratingHash == change.hash) facts = it.copy(rating = change.rating) }
-        }
-    }
-    // Whether it is a favourite -- asked again when any list on the
-    // engine changes, the Favorites playlist among them, a heart given in the
-    // desktop app showing here. Null: an engine without favourites.
-    val level by engine.level.collectAsState()
-    var favorite by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(entry?.path, engine, level) {
-        val path = entry?.path
-        favorite = path?.let { runCatching { engine.favorite(it) }.getOrNull() }
-        engine.listsChanged.collect {
-            if (path != null) runCatching { engine.favorite(path) }.getOrNull()?.let { favorite = it }
-        }
-    }
-
-    Surface(Modifier.fillMaxSize(), color = colours.ground, contentColor = colours.text) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose, modifier = Modifier.offset(x = (-12).dp)) {
-                    Icon(Icons.Default.KeyboardArrowDown, "Close", Modifier.size(30.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                // Where it plays, as a chip: tapping it is how to change it.
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colours.text.copy(alpha = 0.08f))
-                        .clickable(onClick = onOutputs)
-                        .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.Speaker, null, Modifier.size(18.dp), tint = colours.soft)
-                    Spacer(Modifier.width(6.dp))
-                    Text(outputs.firstOrNull { it.selected }?.name ?: "Outputs", style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold, color = colours.soft)
-                }
-            }
-            Spacer(Modifier.weight(0.35f))
-            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val side = maxWidth
-                Box(Modifier.shadow(28.dp, RoundedCornerShape(16.dp))) {
-                    Cover(cover, side, corner = 16.dp, covers = covers)
-                }
-            }
-            Spacer(Modifier.weight(0.3f))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f)) {
-                    Text(entry?.title ?: "Nothing playing", style = MaterialTheme.typography.headlineSmall,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        listOfNotNull(entry?.artist?.ifEmpty { null }, entry?.album?.ifEmpty { null }).joinToString(" · "),
-                        style = MaterialTheme.typography.bodyMedium, color = colours.soft,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                val path = entry?.path
-                favorite?.let { isFavorite ->
-                    if (path != null) {
-                        IconButton(
-                            onClick = {
-                                // Shown at once; put back if the engine refuses.
-                                favorite = !isFavorite
-                                scope.launch {
-                                    runCatching { engine.setFavorite(path, !isFavorite) }
-                                        .onSuccess { favorite = it }
-                                        .onFailure {
-                                            favorite = isFavorite
-                                            vm.say("Could not change the favourite: ${it.message}")
-                                        }
-                                }
-                            },
-                            modifier = Modifier.offset(y = 6.dp),
-                        ) {
-                            Icon(
-                                if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                if (isFavorite) "Remove from favourites" else "Add to favourites",
-                                Modifier.size(24.dp),
-                                tint = if (isFavorite) colours.accent else colours.muted,
-                            )
-                        }
-                    }
-                }
-                facts?.let { track ->
-                    Box(Modifier.padding(bottom = 2.dp)) {
-                        androidx.compose.runtime.CompositionLocalProvider(
-                            androidx.compose.material3.LocalContentColor provides colours.accent,
-                        ) {
-                            RatingBar(track.rating, onRate = { rating ->
-                                scope.launch {
-                                    runCatching { engine.setRating(track.ratingHash, false, rating) }
-                                        .onSuccess { facts = track.copy(rating = rating) }
-                                }
-                            }, starSize = 15.dp, tint = colours.accent, idle = colours.muted)
-                        }
-                    }
-                }
-            }
-            if (state.error.isNotEmpty() && !state.playing) {
-                Spacer(Modifier.height(8.dp))
-                Text("Could not play: ${state.error}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth())
-            }
-            Spacer(Modifier.height(22.dp))
-            SeekBar(vm, state, entry, colours)
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = engine::previous, modifier = Modifier.size(60.dp)) {
-                    Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(34.dp))
-                }
-                Spacer(Modifier.width(24.dp))
-                Box(
-                    Modifier.size(76.dp).clip(CircleShape).background(colours.text).clickable(onClick = engine::togglePlay),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause",
-                        Modifier.size(36.dp), tint = colours.ground)
-                }
-                Spacer(Modifier.width(24.dp))
-                IconButton(onClick = engine::next, modifier = Modifier.size(60.dp)) {
-                    Icon(Icons.Default.SkipNext, "Next", Modifier.size(34.dp))
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            val modes = state.modes
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                ModeToggle(Icons.Default.Repeat, "Repeat", modes.repeat, false, colours, engine::toggleRepeat)
-                ModeToggle(Icons.Default.Shuffle, "Random", modes.random, false, colours, engine::toggleRandom)
-                ModeToggle(Icons.Default.LooksOne, "Single", modes.single != 0, modes.single == 2, colours, engine::cycleSingle)
-                IconButton(onClick = engine::cycleConsume) {
-                    ConsumeMark(modes.consume != 0, modes.consume == 2, if (modes.consume != 0) colours.accent else colours.muted)
-                }
-                ReplayGainChoice(
-                    current = if (vm.app.settings.replayGainAuto) "auto" else state.replayGain,
-                    colours = colours,
-                    onChoose = vm.app::chooseReplayGain,
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            VolumeBar(state.volume, colours, engine::setVolume)
-            Spacer(Modifier.weight(0.35f))
         }
     }
 }
 
 /**
- * ReplayGain, as the desktop app offers it: off, the track's, the album's, or
- * Automatic -- track gain with Random, album gain otherwise. In the accent
- * when on, with a dot beneath when Automatic.
+ * What plays, along the foot of the screen: a tap or a swipe up opens the
+ * player, a swipe sideways skips.
  */
 @Composable
-private fun ReplayGainChoice(current: String, colours: CoverColours, onChoose: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        ModeToggle(androidx.compose.material.icons.Icons.Default.GraphicEq, "ReplayGain: $current",
-            on = current != "off", once = current == "auto", colours = colours) { open = true }
-        androidx.compose.material3.DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Text(
-                "ReplayGain",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            listOf("off" to "Off", "track" to "Track", "album" to "Album", "auto" to "Automatic").forEach { (mode, label) ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(label) },
-                    trailingIcon = {
-                        if (mode == current) Icon(androidx.compose.material.icons.Icons.Default.Check, null)
+fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
+    val face = currentFace(vm) ?: return
+    val density = LocalDensity.current
+    val threshold = with(density) { 72.dp.toPx() }
+    var shift by remember { mutableStateOf(0f) }
+    Surface(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .pointerInput(face.engine) {
+                var dx = 0f
+                var dy = 0f
+                detectDragGestures(
+                    onDragStart = { dx = 0f; dy = 0f },
+                    onDragEnd = {
+                        when {
+                            dy < -threshold && abs(dy) > abs(dx) -> onOpen()
+                            dx < -threshold -> face.next()
+                            dx > threshold -> face.previous()
+                        }
+                        shift = 0f
                     },
-                    onClick = {
-                        open = false
-                        onChoose(mode)
-                    },
-                )
+                    onDragCancel = { shift = 0f },
+                ) { change, amount ->
+                    change.consume()
+                    dx += amount.x
+                    dy += amount.y
+                    shift = if (abs(dx) > abs(dy)) dx / 3 else 0f
+                }
+            }
+            .clickable(onClick = onOpen),
+        color = LocalTones.current.raised,
+    ) {
+        Column {
+            Row(
+                Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).graphicsLayer { translationX = shift },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                face.cover(40.dp, 8.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    if (face.error != null) {
+                        Text("Could not play", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.error, maxLines = 1)
+                        Text(face.error, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        Text(face.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            face.note ?: face.artist,
+                            style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = if (face.engine == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = face.toggle) {
+                    Icon(if (face.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", Modifier.size(28.dp))
+                }
+                IconButton(onClick = face.next) { Icon(Icons.Default.SkipNext, "Next") }
+            }
+            MiniProgress(if (face.durationMs > 0) (face.positionMs.toFloat() / face.durationMs).coerceIn(0f, 1f) else 0f)
+        }
+    }
+}
+
+/**
+ * The player, whole screen: the cover -- or the words -- what plays and
+ * where, and the controls. Pulled down, it closes; the cover swiped
+ * sideways skips. Wide, the cover stands beside the controls.
+ */
+@Composable
+fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val face = currentFace(vm)
+    if (face == null) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+    val colours = coverColours(face.coverIdentity, face.loadCover)
+    var words by rememberSaveable { mutableStateOf(false) }
+    val showWords = words && face.engine != null
+    val scope = rememberCoroutineScope()
+    val pull = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val closeAt = with(density) { 160.dp.toPx() }
+
+    Surface(
+        Modifier
+            .fillMaxSize()
+            .offset { IntOffset(0, pull.value.roundToInt()) }
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = rememberDraggableState { delta -> scope.launch { pull.snapTo((pull.value + delta).coerceAtLeast(0f)) } },
+                onDragStopped = { velocity ->
+                    if (pull.value > closeAt || velocity > 2_500f) onClose() else pull.animateTo(0f)
+                },
+            ),
+        color = colours.ground,
+        contentColor = colours.text,
+    ) {
+        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            val wide = maxWidth > maxHeight
+            val width = maxWidth
+            val height = maxHeight
+            if (wide) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    Box(Modifier.fillMaxHeight().weight(1f), contentAlignment = Alignment.Center) {
+                        if (showWords) LyricsView(face, colours, Modifier.fillMaxSize())
+                        else SwipeableCover(face, min(height - 24.dp, width / 2 - 40.dp))
+                    }
+                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                        TopBar(vm, face, colours, words, onWords = { words = !words }, onOutputs = onOutputs, onClose = onClose)
+                        Details(vm, face, colours)
+                        Controls(vm, face, colours, compact = height < 480.dp)
+                    }
+                }
+            } else {
+                Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    TopBar(vm, face, colours, words, onWords = { words = !words }, onOutputs = onOutputs, onClose = onClose)
+                    if (showWords) {
+                        LyricsView(face, colours, Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp))
+                    } else {
+                        Spacer(Modifier.weight(0.35f))
+                        // As wide as the screen, unless that leaves the controls no room.
+                        SwipeableCover(face, min(width - 56.dp, height * 0.46f))
+                        Spacer(Modifier.weight(0.3f))
+                    }
+                    Details(vm, face, colours)
+                    Controls(vm, face, colours)
+                    Spacer(Modifier.weight(if (showWords) 0.05f else 0.35f))
+                }
             }
         }
     }
 }
 
-/** A mode: its icon in the accent when on, with a dot beneath when it's a one-shot. */
 @Composable
-private fun ModeToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, once: Boolean,
-                       colours: CoverColours, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(22.dp), tint = if (on) colours.accent else colours.muted)
-            if (on) Box(Modifier.offset(y = 16.dp).size(4.dp).clip(CircleShape).background(colours.accent.copy(alpha = if (once) 0.5f else 1f)))
+private fun TopBar(
+    vm: MainViewModel,
+    face: Face,
+    colours: CoverColours,
+    words: Boolean,
+    onWords: () -> Unit,
+    onOutputs: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onClose, modifier = Modifier.offset(x = (-12).dp)) {
+            Icon(Icons.Default.KeyboardArrowDown, "Close", Modifier.size(30.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        if (face.engine != null) {
+            IconButton(onClick = onWords) {
+                Icon(Icons.Default.Lyrics, if (words) "Show the cover" else "Show the words", tint = if (words) colours.accent else colours.soft)
+            }
+            IconButton(onClick = { vm.tab = Tabs.QUEUE; onClose() }) {
+                Icon(Icons.AutoMirrored.Filled.QueueMusic, "The queue", tint = colours.soft)
+            }
+            val outputs by face.engine.outputs.collectAsState()
+            // Where it plays, as a chip: tapping it is how to change it.
+            Chip(
+                Icons.Default.Speaker,
+                outputs.firstOrNull { it.selected }?.name ?: "Outputs",
+                colours,
+                onOutputs,
+            )
+        } else {
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                Chip(Icons.Default.PhoneAndroid, "This phone", colours) { menu = true }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Stop, and back to the engine") },
+                        onClick = { menu = false; vm.app.offlinePlayer.close(); onClose() },
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SeekBar(vm: MainViewModel, state: PlaybackState, entry: QueueEntry?, colours: CoverColours) {
-    val engine by vm.app.followed.collectAsState()
-    val duration = state.durationMs.takeIf { it > 0 } ?: entry?.durationMs ?: -1
-    val position = livePosition(state)
+private fun Chip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colours: CoverColours, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .widthIn(max = 180.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(colours.text.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, Modifier.size(18.dp), tint = colours.soft)
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colours.soft,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** The cover, which follows a sideways swipe a little and skips when it is long enough. */
+@Composable
+private fun SwipeableCover(face: Face, side: Dp) {
+    val threshold = with(LocalDensity.current) { 80.dp.toPx() }
+    var shift by remember { mutableStateOf(0f) }
+    Box(
+        Modifier
+            .graphicsLayer { translationX = shift; alpha = 1f - (abs(shift) / (threshold * 4)).coerceAtMost(0.4f) }
+            .pointerInput(face.engine) {
+                var moved = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { moved = 0f },
+                    onDragEnd = {
+                        if (moved < -threshold) face.next() else if (moved > threshold) face.previous()
+                        shift = 0f
+                    },
+                    onDragCancel = { shift = 0f },
+                ) { change, amount ->
+                    change.consume()
+                    moved += amount
+                    shift = moved / 2
+                }
+            }
+            .shadow(28.dp, RoundedCornerShape(16.dp)),
+    ) { face.cover(side, 16.dp) }
+}
+
+/**
+ * The title, then the artist and the album -- each a way to the library --
+ * with the heart and the rating beside them, and what plays next.
+ */
+@Composable
+private fun Details(vm: MainViewModel, face: Face, colours: CoverColours) {
+    val engine = face.engine
+    val scope = rememberCoroutineScope()
+    // The library's view of this file: its rating and the key to set one.
+    var facts by remember { mutableStateOf<LibraryEntry?>(null) }
+    var favorite by remember { mutableStateOf<Boolean?>(null) }
+    if (engine != null) {
+        LaunchedEffect(face.path, engine) { facts = face.path?.let { engine.track(it) } }
+        // Rated elsewhere -- in the desktop app, from a script -- while it plays.
+        LaunchedEffect(engine) {
+            engine.ratings.collect { change ->
+                facts?.let { if (it.ratingHash == change.hash) facts = it.copy(rating = change.rating) }
+            }
+        }
+        // Whether it is a favourite -- asked again when any list on the
+        // engine changes, the Favorites playlist among them. Null: an engine
+        // without favourites.
+        val level by engine.level.collectAsState()
+        LaunchedEffect(face.path, engine, level) {
+            val path = face.path
+            favorite = path?.let { runCatching { engine.favorite(it) }.getOrNull() }
+            engine.listsChanged.collect {
+                if (path != null) runCatching { engine.favorite(path) }.getOrNull()?.let { favorite = it }
+            }
+        }
+    }
+    // The library pages are the main engine's: another engine's track is
+    // looked up there by its path, which may well be the same files.
+    val toLibrary = engine != null
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        Column(Modifier.weight(1f)) {
+            Text(face.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (face.artist.isNotEmpty()) {
+                Text(
+                    face.artist, style = MaterialTheme.typography.bodyMedium, color = colours.soft,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = if (toLibrary) Modifier.clickable { vm.openArtist(face.artist) } else Modifier,
+                )
+            }
+            val album = listOf(face.album, face.year).filter { it.isNotEmpty() }.joinToString(" · ")
+            if (album.isNotEmpty()) {
+                Text(
+                    album, style = MaterialTheme.typography.bodySmall, color = colours.muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = if (toLibrary && face.path != null) Modifier.clickable { vm.openAlbumOf(face.path) } else Modifier,
+                )
+            }
+        }
+        val path = face.path
+        val isFavorite = favorite
+        if (engine != null && path != null && isFavorite != null) {
+            IconButton(
+                onClick = {
+                    // Shown at once; put back if the engine refuses.
+                    favorite = !isFavorite
+                    scope.launch {
+                        runCatching { engine.setFavorite(path, !isFavorite) }
+                            .onSuccess { favorite = it }
+                            .onFailure {
+                                favorite = isFavorite
+                                vm.say("Could not change the favourite: ${it.message}")
+                            }
+                    }
+                },
+            ) {
+                Icon(
+                    if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    if (isFavorite) "Remove from favourites" else "Add to favourites",
+                    Modifier.size(24.dp),
+                    tint = if (isFavorite) colours.accent else colours.muted,
+                )
+            }
+        }
+        val track = facts
+        if (engine != null && track != null) {
+            RatingStars(track.rating, face.title, onRate = { rating ->
+                scope.launch {
+                    runCatching { engine.setRating(track.ratingHash, false, rating) }
+                        .onSuccess { facts = track.copy(rating = rating) }
+                        .onFailure { vm.say("Could not rate: ${it.message}") }
+                }
+            }, starSize = 15.dp, tint = colours.accent, idle = colours.muted)
+        }
+    }
+    if (face.error != null) {
+        Spacer(Modifier.height(8.dp))
+        Text("Could not play: ${face.error}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth())
+    }
+    if (engine != null) NextUp(vm, engine, colours)
+}
+
+/** What plays next, said small -- a way to the queue. */
+@Composable
+private fun NextUp(vm: MainViewModel, engine: EngineClient, colours: CoverColours) {
+    val state by engine.state.collectAsState()
+    val queue by engine.queue.collectAsState()
+    val upNext by engine.upNext.collectAsState()
+    // Up Next first; then the queue's next row, unless Random or Single
+    // leave what is next to the engine.
+    val next = upNext.firstOrNull { it.entry != state.entry } ?: run {
+        if (state.modes.random || state.modes.single != 0) return@run null
+        val row = queue.indexOfFirst { it.entry == state.entry }
+        queue.getOrNull(row + 1) ?: if (state.modes.repeat) queue.firstOrNull() else null
+    } ?: return
+    Row(
+        Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(8.dp))
+            .clickable { vm.tab = Tabs.QUEUE; vm.nowPlaying = false }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Next", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colours.accent)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            listOf(next.title, next.artist).filter { it.isNotEmpty() }.joinToString(" · "),
+            style = MaterialTheme.typography.labelMedium, color = colours.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** The seek bar, the transport, the modes at hand and the volume. */
+/**
+ * The seek bar, the transport, the modes and the volume. [compact], for a
+ * screen too low for all of it (a phone on its side): the modes join the
+ * transport's row and the volume is left to the phone's keys.
+ */
+@Composable
+private fun ColumnScope.Controls(vm: MainViewModel, face: Face, colours: CoverColours, compact: Boolean = false) {
+    val engine = face.engine
+    var options by remember { mutableStateOf(false) }
+    val sleepEnds by vm.app.sleep.endsAt.collectAsState()
+    val modes = engine?.state?.collectAsState()?.value?.modes
+
+    @Composable
+    fun Repeat() {
+        if (engine != null && modes != null) ModeToggle(Icons.Default.Repeat, "Repeat", modes.repeat, colours, engine::toggleRepeat)
+    }
+
+    @Composable
+    fun Random() {
+        if (engine != null && modes != null) ModeToggle(Icons.Default.Shuffle, "Random", modes.random, colours, engine::toggleRandom)
+    }
+
+    @Composable
+    fun Options() {
+        sleepEnds?.let { SleepLeft(it, colours) { options = true } }
+        // The rest -- Single, Consume, ReplayGain, the sleep timer -- named, in a sheet.
+        val busy = modes != null && (modes.single != 0 || modes.consume != 0)
+        Box {
+            IconButton(onClick = { options = true }) {
+                Icon(Icons.Default.Tune, "Playback options", Modifier.size(22.dp), tint = if (busy) colours.accent else colours.muted)
+            }
+            if (busy) Box(Modifier.align(Alignment.BottomCenter).offset(y = (-6).dp).size(4.dp).clip(CircleShape).background(colours.accent))
+        }
+    }
+
+    Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
+    SeekBar(face, colours)
+    Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        // Each side as wide as the other, so the transport keeps the middle.
+        if (compact) Row(Modifier.weight(1f)) { Repeat(); Random() }
+        IconButton(onClick = face.previous, modifier = Modifier.size(60.dp)) {
+            Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(34.dp))
+        }
+        Spacer(Modifier.width(if (compact) 12.dp else 24.dp))
+        Box(
+            Modifier.size(if (compact) 64.dp else 76.dp).clip(CircleShape).background(colours.text).clickable(onClick = face.toggle),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (face.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause",
+                Modifier.size(36.dp), tint = colours.ground)
+        }
+        Spacer(Modifier.width(if (compact) 12.dp else 24.dp))
+        IconButton(onClick = face.next, modifier = Modifier.size(60.dp)) {
+            Icon(Icons.Default.SkipNext, "Next", Modifier.size(34.dp))
+        }
+        if (compact) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { Options() }
+    }
+    if (!compact) {
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Repeat()
+            Random()
+            Spacer(Modifier.weight(1f))
+            Options()
+        }
+        if (engine != null) {
+            val state by engine.state.collectAsState()
+            Spacer(Modifier.height(4.dp))
+            VolumeBar(state.volume, colours, engine::setVolume)
+        }
+    }
+    if (options) PlaybackSheet(vm, engine) { options = false }
+}
+
+/** The minutes the sleep timer has left, counting down. */
+@Composable
+private fun SleepLeft(endsAt: Long, colours: CoverColours, onClick: () -> Unit) {
+    val now by produceState(SystemClock.elapsedRealtime(), endsAt) {
+        while (true) {
+            value = SystemClock.elapsedRealtime()
+            delay(15_000)
+        }
+    }
+    val minutes = ((endsAt - now + 59_999) / 60_000).coerceAtLeast(0)
+    Text(
+        "Sleep in $minutes min", style = MaterialTheme.typography.labelMedium, color = colours.accent,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(8.dp),
+    )
+}
+
+/** A mode: its icon in the accent when on. */
+@Composable
+private fun ModeToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, colours: CoverColours, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, label, Modifier.size(22.dp), tint = if (on) colours.accent else colours.muted)
+            if (on) Box(Modifier.offset(y = 16.dp).size(4.dp).clip(CircleShape).background(colours.accent))
+        }
+    }
+}
+
+/**
+ * What the player's row has no room for, each by name: stopping after a
+ * track, taking played tracks away, ReplayGain, and the sleep timer.
+ */
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun PlaybackSheet(vm: MainViewModel, engine: EngineClient?, onDismiss: () -> Unit) {
+    val sleepEnds by vm.app.sleep.endsAt.collectAsState()
+    // Open in full: the sleep timer is the last choice, and should not start under the edge.
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            if (engine != null) {
+                val state by engine.state.collectAsState()
+                val modes = state.modes
+                Choices(
+                    "Stop after a track", "Off: play on. Once: stop after this one.",
+                    listOf(0 to "Off", 1 to "Always", 2 to "Once"), modes.single,
+                ) { engine.setModes(JSONObject().put("single", it)) }
+                Choices(
+                    "Take played tracks out", "Consume: what has played leaves the queue.",
+                    listOf(0 to "Off", 1 to "Always", 2 to "Once"), modes.consume,
+                ) { engine.setModes(JSONObject().put("consume", it)) }
+                val gain = if (vm.app.settings.replayGainAuto) "auto" else state.replayGain
+                Choices(
+                    "ReplayGain", "Automatic: the track's with Random, the album's otherwise.",
+                    listOf("off" to "Off", "track" to "Track", "album" to "Album", "auto" to "Automatic"), gain,
+                ) { vm.app.chooseReplayGain(it) }
+            }
+            val left = sleepEnds?.let { vm.app.sleep.minutesLeft() }
+            Choices(
+                "Sleep timer", left?.let { "Pauses in $it min." } ?: "Pauses what plays after a while.",
+                listOf(0 to "Off", 15 to "15 min", 30 to "30 min", 45 to "45 min", 60 to "1 h", 90 to "1½ h"),
+                if (sleepEnds == null) 0 else -1,
+            ) { vm.app.sleep.set(it) }
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Choices(title: String, detail: String, options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) {
+    Column(Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = LocalTones.current.muted)
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { (value, label) ->
+                FilterChip(selected = value == chosen, onClick = { onChoose(value) }, label = { Text(label) })
+            }
+        }
+    }
+}
+
+/**
+ * The track's words in place of the cover: the line sung now lit and kept
+ * in view when they are synced -- a tap on one goes there -- or simply
+ * scrolled when not.
+ */
+@Composable
+private fun LyricsView(face: Face, colours: CoverColours, modifier: Modifier) {
+    val engine = face.engine ?: return
+    val path = face.path
+    // null: still asked for; Result: what came.
+    val asked by produceState<Result<Lyrics?>?>(null, path, engine) {
+        value = null
+        value = if (path == null) Result.success(null) else runCatching { engine.lyrics(path) }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        val result = asked
+        when {
+            result == null -> Text("…", color = colours.muted)
+            result.isFailure -> Text("The words could not be read: ${result.exceptionOrNull()?.message}", color = colours.muted,
+                style = MaterialTheme.typography.bodyMedium)
+            result.getOrNull() == null -> Text("No words for this track", color = colours.muted, style = MaterialTheme.typography.bodyMedium)
+            else -> {
+                val lyrics = result.getOrThrow()!!
+                val current = lyrics.lineAt(face.positionMs)
+                val list = rememberLazyListState()
+                LaunchedEffect(current) { if (current >= 0) list.animateScrollToItem((current - 2).coerceAtLeast(0)) }
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 24.dp)) {
+                    itemsIndexed(lyrics.lines) { index, line ->
+                        val time = line.timeMs
+                        Text(
+                            line.text.ifBlank { "♪" },
+                            style = MaterialTheme.typography.titleLarge,
+                            color = when {
+                                !lyrics.synced -> colours.text
+                                index == current -> colours.text
+                                else -> colours.muted
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (lyrics.synced && time != null) Modifier.clickable { face.seek(time) } else Modifier)
+                                .padding(vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeekBar(face: Face, colours: CoverColours) {
+    val duration = face.durationMs
     var dragging by remember { mutableStateOf<Float?>(null) }
-    // Held after a seek until the engine's state catches up, or the thumb
-    // would jump back for a moment.
+    // Held after a seek until the player catches up, or the thumb would
+    // jump back for a moment.
     var sought by remember { mutableLongStateOf(-1L) }
-    LaunchedEffect(state.positionMs, state.entry) { sought = -1L }
+    LaunchedEffect(face.positionMs / 1000, face.title) { if (sought >= 0 && abs(face.positionMs - sought) < 2_000) sought = -1L }
+    LaunchedEffect(sought) { if (sought >= 0) { delay(3_000); sought = -1L } }
     val fraction = when {
         dragging != null -> dragging!!
         sought >= 0 && duration > 0 -> sought.toFloat() / duration
-        duration > 0 -> position.toFloat() / duration
+        duration > 0 -> face.positionMs.toFloat() / duration
         else -> 0f
     }.coerceIn(0f, 1f)
     ThinSlider(
@@ -460,22 +887,24 @@ private fun SeekBar(vm: MainViewModel, state: PlaybackState, entry: QueueEntry?,
         onDone = {
             dragging?.let { chosen ->
                 sought = (chosen * duration).toLong()
-                engine.seek(sought)
+                face.seek(sought)
             }
             dragging = null
         },
     )
     Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-        Text(formatTime(if (duration > 0) (fraction * duration).toLong() else position),
+        Text(formatTime(if (duration > 0) (fraction * duration).toLong() else face.positionMs),
             style = MaterialTheme.typography.labelMedium, color = colours.muted)
         Spacer(Modifier.weight(1f))
         Text(formatTime(duration), style = MaterialTheme.typography.labelMedium, color = colours.muted)
     }
 }
 
+/** The engine's volume, heard while it is dragged: sent a few times a second, and where it is let go. */
 @Composable
 private fun VolumeBar(volume: Int, colours: CoverColours, onVolume: (Int) -> Unit) {
     var dragging by remember { mutableStateOf<Float?>(null) }
+    var sentAt by remember { mutableLongStateOf(0L) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Filled.VolumeDown, "Volume", Modifier.size(18.dp), tint = colours.muted)
         Spacer(Modifier.width(12.dp))
@@ -487,9 +916,16 @@ private fun VolumeBar(volume: Int, colours: CoverColours, onVolume: (Int) -> Uni
                 track = colours.text.copy(alpha = 0.14f),
                 thumb = null,
                 height = 3.dp,
-                onChange = { dragging = it },
+                onChange = {
+                    dragging = it
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - sentAt >= 120) {
+                        sentAt = now
+                        onVolume((it * 100).roundToInt())
+                    }
+                },
                 onDone = {
-                    dragging?.let { onVolume((it * 100).toInt()) }
+                    dragging?.let { onVolume((it * 100).roundToInt()) }
                     dragging = null
                 },
             )
@@ -510,11 +946,11 @@ private fun ThinSlider(
     fill: Color,
     track: Color,
     thumb: Color?,
-    height: androidx.compose.ui.unit.Dp = 4.dp,
+    height: Dp = 4.dp,
     onChange: (Float) -> Unit,
     onDone: () -> Unit,
 ) {
-    var width by remember { mutableIntStateOf(1) }
+    var width by remember { mutableStateOf(1) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -533,7 +969,10 @@ private fun ThinSlider(
                     onDragStart = { onChange((it.x / width).coerceIn(0f, 1f)) },
                     onDragEnd = onDone,
                     onDragCancel = onDone,
-                ) { change, _ -> onChange((change.position.x / width).coerceIn(0f, 1f)) }
+                ) { change, _ ->
+                    change.consume()
+                    onChange((change.position.x / width).coerceIn(0f, 1f))
+                }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -542,111 +981,6 @@ private fun ThinSlider(
         if (thumb != null && enabled) {
             val offset = with(LocalDensity.current) { (value * width).toDp() - 7.dp }
             Box(Modifier.offset(x = offset.coerceAtLeast(0.dp)).size(14.dp).clip(CircleShape).background(thumb))
-        }
-    }
-}
-
-/** The offline player's position, polled while it plays: ExoPlayer has no flow for it. */
-@Composable
-private fun offlinePosition(vm: MainViewModel): Pair<Long, Long> {
-    val offline by vm.app.offlinePlayer.state.collectAsState()
-    val player = vm.app.offlinePlayer.player
-    val position by produceState(0L to 0L, offline) {
-        while (true) {
-            value = player.currentPosition to player.duration.coerceAtLeast(0)
-            delay(250)
-        }
-    }
-    return position
-}
-
-@Composable
-private fun OfflineMiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
-    val offline by vm.app.offlinePlayer.state.collectAsState()
-    val (position, duration) = offlinePosition(vm)
-    val album = offline.album ?: return
-    Surface(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-            .clickable(onClick = onOpen),
-        color = LocalTones.current.raised,
-    ) {
-        Column {
-            Row(Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                KeptCover(album, 40.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(offline.track?.entry?.title ?: "—", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("On this phone · ${album.album.artist}", style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary)
-                }
-                IconButton(onClick = vm.app.offlinePlayer::toggle) {
-                    Icon(if (offline.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", Modifier.size(28.dp))
-                }
-                IconButton(onClick = vm.app.offlinePlayer::next) { Icon(Icons.Default.SkipNext, "Next") }
-            }
-            MiniProgress(if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f)
-        }
-    }
-}
-
-@Composable
-private fun OfflineNowPlaying(vm: MainViewModel, onClose: () -> Unit) {
-    val offline by vm.app.offlinePlayer.state.collectAsState()
-    val (position, duration) = offlinePosition(vm)
-    val album = offline.album ?: return
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Close", Modifier.size(32.dp)) }
-                Spacer(Modifier.weight(1f))
-                // Back to the engine's controls: this player stops.
-                TextButton(onClick = { vm.app.offlinePlayer.close(); onClose() }) { Text("Stop playing offline") }
-            }
-            Spacer(Modifier.weight(0.4f))
-            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                KeptCover(album, maxWidth * 0.85f, corner = 20.dp)
-            }
-            Spacer(Modifier.height(28.dp))
-            Text(offline.track?.entry?.title ?: "—", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(4.dp))
-            Text(listOf(offline.track?.entry?.artist.orEmpty(), album.album.album).filter { it.isNotEmpty() }.joinToString(" — "),
-                style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-            Text("Playing on this phone, from its own copy", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(16.dp))
-            val fraction = dragging ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-            Slider(
-                value = fraction,
-                onValueChange = { dragging = it },
-                onValueChangeFinished = { dragging?.let { vm.app.offlinePlayer.seek((it * duration).toLong()) }; dragging = null },
-                enabled = duration > 0,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                Text(formatTime((fraction * duration).toLong()), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.weight(1f))
-                Text(formatTime(duration), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = vm.app.offlinePlayer::previous, modifier = Modifier.size(64.dp)) { Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(36.dp)) }
-                Spacer(Modifier.width(20.dp))
-                FilledIconButton(onClick = vm.app.offlinePlayer::toggle, modifier = Modifier.size(72.dp), shape = CircleShape) {
-                    Icon(if (offline.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", Modifier.size(40.dp))
-                }
-                Spacer(Modifier.width(20.dp))
-                IconButton(onClick = vm.app.offlinePlayer::next, modifier = Modifier.size(64.dp)) { Icon(Icons.Default.SkipNext, "Next", Modifier.size(36.dp)) }
-            }
-            Spacer(Modifier.weight(1f))
         }
     }
 }

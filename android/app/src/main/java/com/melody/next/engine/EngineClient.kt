@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.util.UUID
 
 sealed interface ConnectionState {
     data object Idle : ConnectionState
@@ -36,6 +37,9 @@ data class LibraryPage(val entries: List<LibraryEntry>, val more: Boolean)
  */
 /** The protocol level that brought favourites. */
 const val FAVORITES_LEVEL = 20
+
+/** The level from which dynamic playlists are the engine's. */
+const val DYNAMIC_LEVEL = 29
 
 class EngineClient(
     private val scope: CoroutineScope,
@@ -505,6 +509,117 @@ class EngineClient(
     suspend fun setFavorite(path: String, favorite: Boolean): Boolean =
         call("favorites.toggle", JSONObject().put("path", path).put("favorite", favorite))
             .optBoolean("favorite", favorite)
+
+    /** The words of a track, as the engine reads them beside the file; null when it has none. */
+    suspend fun lyrics(path: String): Lyrics? =
+        call("catalogue.lyrics", JSONObject().put("path", path)).optJSONObject("lyrics")?.let(Lyrics::from)
+
+    /** Every track of an artist, album by album as the library orders them. */
+    suspend fun tracksBy(artist: LibraryEntry): List<LibraryEntry> =
+        query(EntryKind.Track, artist = artist.key, limit = 20_000).entries
+
+    /**
+     * The tracks played last, newest first: the engine's listening history,
+     * asked as a search sorted by it.
+     */
+    suspend fun recentlyPlayed(limit: Int = 200): List<LibraryEntry> =
+        call(
+            "catalogue.filter",
+            JSONObject().put("query", "HISTORY(lastplayed) PRESENT SORT DESCENDING HISTORY(lastplayed)").put("limit", limit),
+        ).optJSONArray("entries").objects().map(LibraryEntry::from)
+
+    // --- Saved lists -------------------------------------------------------
+
+    private fun items(paths: List<String>) = JSONArray().apply {
+        paths.forEach { put(JSONObject().put("path", it).put("entry", UUID.randomUUID().toString())) }
+    }
+
+    /** These files at the end of a saved list. */
+    suspend fun addToList(id: String, paths: List<String>) {
+        val list = call("list.get", JSONObject().put("id", id))
+        val last = list.optJSONArray("items").objects().lastOrNull()?.text("entry")?.ifEmpty { null }
+        val insert = JSONObject().put("insert", items(paths))
+        if (last != null) insert.put("after", last)
+        call(
+            "list.edit",
+            JSONObject().put("id", id).put("revision", list.optLong("revision")).put("edits", JSONArray().put(insert)),
+        )
+    }
+
+    /** These entries out of a saved list. */
+    suspend fun removeFromList(id: String, entries: List<String>) {
+        val revision = call("list.get", JSONObject().put("id", id)).optLong("revision")
+        call(
+            "list.edit",
+            JSONObject().put("id", id).put("revision", revision)
+                .put("edits", JSONArray().put(JSONObject().put("remove", JSONArray(entries)))),
+        )
+    }
+
+    /** A new saved list of these files; the list as the engine keeps it. */
+    suspend fun createList(name: String, paths: List<String>): EngineList =
+        EngineList.from(call("list.save", JSONObject().put("name", name).put("items", items(paths))))
+
+    suspend fun renameList(id: String, name: String) {
+        call("list.rename", JSONObject().put("id", id).put("name", name))
+    }
+
+    suspend fun deleteList(id: String) {
+        call("list.delete", JSONObject().put("id", id))
+    }
+
+    // --- Dynamic playlists -------------------------------------------------
+
+    suspend fun dynamicRules(): List<DynamicRule> =
+        if (_level.value < DYNAMIC_LEVEL) emptyList()
+        else call("dynamic.rules").optJSONArray("rules").objects().map(DynamicRule::from)
+
+    /** The queue made of what the rule picks, playing. A Last.fm rule is the engine's job, and takes a moment. */
+    fun playDynamic(id: String) = command("dynamic.play", JSONObject().put("id", id))
+
+    // --- Undo --------------------------------------------------------------
+
+    /** The queue and what plays in it, to be put back as it was. */
+    fun snapshot(): QueueSnapshot {
+        val now = _state.value
+        return QueueSnapshot(_queue.value, now.entry, now.positionAt(clock()), now.playing)
+    }
+
+    /** The queue as it was taken, and playing again where it was, if it played. */
+    fun restore(snapshot: QueueSnapshot) {
+        scope.launch {
+            try {
+                adoptState(call("playback.replace_queue", JSONObject().put("entries", entries(snapshot.queue))))
+                if (snapshot.playing && snapshot.queue.any { it.entry == snapshot.entry }) {
+                    call("playback.play", JSONObject().put("entry", snapshot.entry))
+                    adoptState(call("playback.seek", JSONObject().put("position_ms", snapshot.positionMs.coerceAtLeast(0))))
+                }
+                refreshQueue()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                _problems.tryEmit(failure.message ?: "could not put the queue back")
+            }
+        }
+    }
+
+    /** Entries put back into Up Next where they were. */
+    fun restoreRequests(entries: List<QueueEntry>) {
+        if (entries.isEmpty()) return
+        scope.launch {
+            try {
+                val known = _upNext.value.map { it.entry }.toSet()
+                val missing = entries.filter { it.entry !in known }
+                if (missing.isNotEmpty()) call("playback.enqueue", JSONObject().put("entries", entries(missing)))
+                adoptState(call("playback.set_requests", JSONObject().put("entries", JSONArray(entries.map { it.entry }))))
+                refreshQueue()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                _problems.tryEmit(failure.message ?: "could not put Up Next back")
+            }
+        }
+    }
 
     /**
      * A cover, scaled by the engine to `size` pixels. Over a connection of

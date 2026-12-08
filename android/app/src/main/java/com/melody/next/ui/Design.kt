@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,12 +65,30 @@ fun ScreenHeader(title: String, subtitle: String? = null, actions: @Composable (
     }
 }
 
-/** Text tabs with an underline under the one shown: quieter than chips. */
+/**
+ * A heading over a part of a screen -- search's albums, Up Next, an engine's
+ * lists, a group of settings: the one way any screen names its parts.
+ */
+@Composable
+fun Section(title: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 4.dp).height(36.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+        action?.invoke()
+    }
+}
+
+/** Text tabs with an underline under the one shown: quieter than chips. Scroll sideways when they do not fit. */
 @Composable
 fun TextTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val tones = LocalTones.current
     Column {
-        Row(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        Row(
+            Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
             labels.forEachIndexed { index, label ->
                 val chosen = index == selected
                 Column(

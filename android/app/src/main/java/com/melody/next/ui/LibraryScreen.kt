@@ -1,8 +1,6 @@
 package com.melody.next.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,44 +14,53 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.melody.next.CoverKey
 import com.melody.next.engine.ConnectionState
 import com.melody.next.engine.EngineList
+import com.melody.next.engine.Endpoint
 import com.melody.next.engine.LibraryEntry
-
-private val topLevels = listOf(LibraryLevel.Artists, LibraryLevel.Latest, LibraryLevel.Lists, LibraryLevel.Offline)
+import com.melody.next.engine.RawPath
 
 @Composable
 fun LibraryScreen(vm: MainViewModel) {
@@ -61,7 +68,7 @@ fun LibraryScreen(vm: MainViewModel) {
         val level = vm.level
         val top = topLevels.indexOf(level)
         if (top >= 0) {
-            TextTabs(listOf("Artists", "Newest", "Lists", "On this phone"), top) { vm.showTop(topLevels[it]) }
+            TextTabs(listOf("Artists", "Newest", "Played", "Lists", "On this phone"), top) { vm.showTop(topLevels[it]) }
         }
         Box(Modifier.fillMaxSize()) {
             when {
@@ -75,12 +82,14 @@ fun LibraryScreen(vm: MainViewModel) {
                 }
                 vm.entries.isEmpty() && !vm.loading -> {
                     val connection by vm.client.connection.collectAsState()
-                    if (connection is ConnectionState.Connected) Centered("Nothing here") else Unreachable(vm, null)
+                    if (connection !is ConnectionState.Connected) Unreachable(vm, null)
+                    else Centered(if (level == LibraryLevel.Played) "Nothing played yet. What plays on this engine shows here." else "Nothing here")
                 }
                 else -> when (level) {
                     LibraryLevel.Artists -> ArtistList(vm)
                     LibraryLevel.Latest -> AlbumGrid(vm, vm.entries, newest = true)
-                    is LibraryLevel.Albums -> AlbumGrid(vm, vm.entries, newest = false)
+                    LibraryLevel.Played -> PlayedList(vm)
+                    is LibraryLevel.Albums -> AlbumGrid(vm, vm.entries, newest = false, artist = level.artist)
                     is LibraryLevel.Tracks -> AlbumPage(vm, level.album, vm.entries)
                     else -> Unit
                 }
@@ -151,23 +160,7 @@ private fun ArtistList(vm: MainViewModel) {
                         modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
                     )
                 } else if (artist != null) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .combinedClickableCompat(onClick = { vm.open(LibraryLevel.Albums(artist)) }),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        InitialsTile(artist.label.ifEmpty { "?" })
-                        Text(
-                            artist.label.ifEmpty { "Unknown artist" },
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text("${artist.albums}", style = MaterialTheme.typography.bodySmall, color = tones.muted)
-                    }
+                    ArtistRow(artist) { vm.open(LibraryLevel.Albums(artist)) }
                 }
             }
         }
@@ -178,78 +171,180 @@ private fun ArtistList(vm: MainViewModel) {
     }
 }
 
-/** Albums as covers, two across: the newest, or one artist's. */
+/** An artist: initials, name, and how many albums. */
 @Composable
-private fun AlbumGrid(vm: MainViewModel, albums: List<LibraryEntry>, newest: Boolean) {
+fun ArtistRow(artist: LibraryEntry, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).combinedClickableCompat(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        InitialsTile(artist.label.ifEmpty { "?" })
+        Text(
+            artist.label.ifEmpty { "Unknown artist" },
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            if (artist.albums == 1) "1 album" else "${artist.albums} albums",
+            style = MaterialTheme.typography.bodySmall, color = LocalTones.current.muted,
+        )
+    }
+}
+
+/** Albums as covers, two across: the newest, or one artist's -- with everything of theirs to play. */
+@Composable
+private fun AlbumGrid(vm: MainViewModel, albums: List<LibraryEntry>, newest: Boolean, artist: LibraryEntry? = null) {
+    val grid = rememberLazyGridState()
+    // The next page of the newest, asked for as the end comes into sight.
+    if (newest) {
+        val nearEnd by remember {
+            derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= grid.layoutInfo.totalItemsCount - 8 }
+        }
+        LaunchedEffect(nearEnd, albums.size) { if (nearEnd) vm.loadMore() }
+    }
     LazyVerticalGrid(
+        state = grid,
         columns = GridCells.Adaptive(150.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        if (!newest) {
+        if (artist != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Text("${albums.size} albums", style = MaterialTheme.typography.bodySmall, color = LocalTones.current.muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { vm.playArtist(artist, shuffle = false) }, contentPadding = PaddingValues(start = 16.dp, end = 22.dp)) {
+                        Icon(Icons.Default.PlayArrow, null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Play", fontWeight = FontWeight.ExtraBold)
+                    }
+                    FilledTonalButton(
+                        onClick = { vm.playArtist(artist, shuffle = true) },
+                        contentPadding = PaddingValues(start = 14.dp, end = 18.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = LocalTones.current.raised),
+                    ) {
+                        Icon(Icons.Default.Shuffle, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Shuffle")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (albums.size == 1) "1 album" else "${albums.size} albums",
+                        style = MaterialTheme.typography.bodySmall, color = LocalTones.current.muted,
+                    )
+                }
             }
         }
-        items(albums, key = { it.key }) { album -> AlbumTile(vm, album, newest) }
+        items(albums, key = { it.key }) { album ->
+            AlbumTile(
+                title = album.album.ifEmpty { album.label },
+                detail = if (newest) album.artist else listOf(album.year, "${album.tracks} tracks").filter { it.isNotEmpty() }.joinToString(" · "),
+                note = if (newest) formatAdded(album.added).replaceFirstChar { it.uppercase() } else null,
+                cover = { size -> Cover(CoverKey(albumKey = album.key), size, corner = 10.dp) },
+                onClick = { vm.open(LibraryLevel.Tracks(album)) },
+                onLongClick = { vm.act(Target.Album(album)) },
+            )
+        }
+        if (newest && vm.more) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeWidth = 2.dp) }
+            }
+        }
     }
 }
 
+/** An album as a cover with its name under it: the library's, or one kept on the phone. */
 @Composable
-private fun AlbumTile(vm: MainViewModel, album: LibraryEntry, newest: Boolean) {
+fun AlbumTile(
+    title: String,
+    detail: String,
+    note: String?,
+    cover: @Composable (androidx.compose.ui.unit.Dp) -> Unit,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     val tones = LocalTones.current
     Column(
-        Modifier.combinedClickableCompat(
-            onClick = { vm.open(LibraryLevel.Tracks(album)) },
-            onLongClick = { vm.act(Target.Album(album)) },
-        ),
+        Modifier.combinedClickableCompat(onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            Cover(CoverKey(albumKey = album.key), maxWidth, corner = 10.dp)
-        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) { cover(maxWidth) }
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(album.album.ifEmpty { album.label }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                if (newest) album.artist else listOf(album.year, "${album.tracks} tracks").filter { it.isNotEmpty() }.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall, color = tones.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            if (newest) {
-                Text(formatAdded(album.added).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodySmall, color = tones.muted)
-            }
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = tones.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-/** One album as a row: what search lists. Its options are one tap away, not a long press. */
+/** One album as a row: what search and Played list. Its options are one tap away, not a long press. */
 @Composable
-fun AlbumRow(vm: MainViewModel, album: LibraryEntry, showArtist: Boolean, showAdded: Boolean) {
+fun AlbumRow(
+    title: String,
+    detail: String,
+    cover: CoverKey,
+    onClick: () -> Unit,
+    onMore: (() -> Unit)?,
+) {
     val tones = LocalTones.current
     Row(
         Modifier
             .fillMaxWidth()
-            .combinedClickableCompat(
-                onClick = { vm.open(LibraryLevel.Tracks(album)) },
-                onLongClick = { vm.act(Target.Album(album)) },
-            )
+            .combinedClickableCompat(onClick = onClick, onLongClick = onMore)
             .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Cover(CoverKey(albumKey = album.key), 52.dp)
+        Cover(cover, 52.dp)
         Column(Modifier.weight(1f)) {
-            Text(album.album.ifEmpty { album.label }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val parts = buildList {
-                if (showArtist) add(album.artist)
-                if (album.year.isNotEmpty()) add(album.year)
-                add(if (album.tracks == 1) "1 track" else "${album.tracks} tracks")
-                if (showAdded) formatAdded(album.added).takeIf { it.isNotEmpty() }?.let { add(it) }
-            }
-            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = tones.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = tones.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = { vm.act(Target.Album(album)) }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
+        if (onMore != null) IconButton(onClick = onMore) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
+    }
+}
+
+/** An album of the library as search lists it. */
+@Composable
+fun LibraryAlbumRow(vm: MainViewModel, album: LibraryEntry) {
+    AlbumRow(
+        title = album.album.ifEmpty { album.label },
+        detail = listOf(album.artist, album.year, if (album.tracks == 1) "1 track" else "${album.tracks} tracks")
+            .filter { it.isNotEmpty() }.joinToString(" · "),
+        cover = CoverKey(albumKey = album.key),
+        onClick = { vm.open(LibraryLevel.Tracks(album)) },
+        onMore = { vm.act(Target.Album(album)) },
+    )
+}
+
+/** What a track's cover is asked for by when its album key is not at hand. */
+fun trackCover(track: LibraryEntry) = CoverKey(path = track.key, group = "${track.artist}\u0000${track.album}\u0000${track.date}")
+
+/**
+ * The albums played last, newest first: the history's tracks gathered by
+ * the folder and album they came from, each album once.
+ */
+@Composable
+private fun PlayedList(vm: MainViewModel) {
+    val albums = remember(vm.entries) {
+        vm.entries
+            .groupBy { track -> String(RawPath.decode(track.key), Charsets.UTF_8).substringBeforeLast('/') + "\u0000" + track.album }
+            .values.toList()
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp)) {
+        items(albums, key = { it.first().key }) { tracks ->
+            val first = tracks.first()
+            AlbumRow(
+                title = first.album.ifEmpty { first.title.ifEmpty { first.label } },
+                detail = listOf(first.artist, first.year, if (tracks.size == 1) "1 track played" else "${tracks.size} tracks played")
+                    .filter { it.isNotEmpty() }.joinToString(" · "),
+                cover = trackCover(first),
+                onClick = { vm.openAlbumOf(first.key) },
+                onMore = { vm.act(Target.Tracks(tracks)) },
+            )
+        }
     }
 }
 
@@ -268,47 +363,34 @@ private fun AlbumPage(vm: MainViewModel, album: LibraryEntry, tracks: List<Libra
     val total = tracks.sumOf { it.durationMs.coerceAtLeast(0) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
         item(key = "head") {
-            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Box(Modifier.shadow(18.dp, RoundedCornerShape(12.dp))) {
-                        Cover(CoverKey(albumKey = album.key), 148.dp, corner = 12.dp)
-                    }
-                    Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(album.album.ifEmpty { album.label }, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text(album.artist, style = MaterialTheme.typography.bodyMedium, color = tones.secondary)
-                        Text(
-                            listOfNotNull(album.year.ifEmpty { null }, "${tracks.size} tracks", total.takeIf { it > 0 }?.let(::formatMinutes)).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = tones.muted,
-                        )
-                        RatingBar(album.rating, onRate = { vm.rateAlbum(album, it) }, starSize = 16.dp)
-                    }
-                }
-                Row(
-                    Modifier.padding(top = 18.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            AlbumHead(
+                title = album.album.ifEmpty { album.label },
+                artist = album.artist,
+                facts = listOfNotNull(album.year.ifEmpty { null }, "${tracks.size} tracks", total.takeIf { it > 0 }?.let(::formatMinutes)).joinToString(" · "),
+                cover = { size -> Cover(CoverKey(albumKey = album.key), size, corner = 12.dp) },
+                onArtist = { vm.openArtist(album.artist) },
+                rating = { RatingStars(album.rating, album.album.ifEmpty { album.label }, onRate = { vm.rateAlbum(album, it) }) },
+            ) {
+                Button(
+                    onClick = { vm.perform(MainViewModel.Action.Play, Target.Album(album)) },
+                    contentPadding = PaddingValues(start = 16.dp, end = 22.dp),
                 ) {
-                    Button(
-                        onClick = { vm.perform(MainViewModel.Action.Play, Target.Album(album)) },
-                        contentPadding = PaddingValues(start = 16.dp, end = 22.dp),
-                    ) {
-                        Icon(Icons.Default.PlayArrow, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Play", fontWeight = FontWeight.ExtraBold)
-                    }
-                    FilledTonalButton(
-                        onClick = { vm.perform(MainViewModel.Action.UpNext, Target.Album(album)) },
-                        contentPadding = PaddingValues(start = 14.dp, end = 18.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = tones.raised),
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Up Next")
-                    }
-                    Spacer(Modifier.weight(1f))
-                    DownloadButton(vm, album)
-                    IconButton(onClick = { vm.act(Target.Album(album)) }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
+                    Icon(Icons.Default.PlayArrow, null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Play", fontWeight = FontWeight.ExtraBold)
                 }
+                FilledTonalButton(
+                    onClick = { vm.perform(MainViewModel.Action.UpNext, Target.Album(album)) },
+                    contentPadding = PaddingValues(start = 14.dp, end = 18.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = tones.raised),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Up Next")
+                }
+                Spacer(Modifier.weight(1f))
+                DownloadButton(vm, album)
+                IconButton(onClick = { vm.act(Target.Album(album)) }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
             }
         }
         itemsIndexed(tracks, key = { _, track -> track.key }) { index, track ->
@@ -320,58 +402,8 @@ private fun AlbumPage(vm: MainViewModel, album: LibraryEntry, tracks: List<Libra
                 playing = here && track.key == state.path,
                 moving = state.playing,
                 onClick = { vm.playFrom(tracks, index, album.artist) },
-                onLongClick = { vm.act(Target.Tracks(listOf(track), album.artist)) },
+                onLongClick = { vm.act(Target.Tracks(listOf(track), album.artist, inAlbum = true)) },
             )
-        }
-    }
-}
-
-/**
- * A track in a list: number, title, length. Playing, the number becomes the
- * bars and the title takes the accent; nothing else about the row changes.
- */
-@Composable
-fun TrackRow(
-    number: Int,
-    title: String,
-    subtitle: String?,
-    durationMs: Long,
-    playing: Boolean,
-    moving: Boolean,
-    dimmed: Boolean = false,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
-) {
-    val tones = LocalTones.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(if (subtitle != null) 56.dp else 48.dp)
-            .combinedClickableCompat(onClick = onClick, onLongClick = onLongClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-            if (playing) PlayingBars(moving)
-            else Text("$number", style = MaterialTheme.typography.bodySmall, color = if (dimmed) tones.faint else tones.muted)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = when {
-                    playing -> MaterialTheme.colorScheme.primary
-                    dimmed -> tones.muted
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-            )
-            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text(formatTime(durationMs), style = MaterialTheme.typography.bodySmall, color = tones.muted)
-        // What a long press offers, in sight.
-        if (onLongClick != null) {
-            IconButton(onClick = onLongClick, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.MoreVert, "More", tint = tones.muted, modifier = Modifier.size(20.dp))
-            }
         }
     }
 }
@@ -386,70 +418,129 @@ fun formatMinutes(ms: Long): String {
 fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier =
     combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
-
-/** The engine's lists -- saved ones first, working ones said to be. */
+/** The engine's dynamic playlists, then every engine's saved lists. */
 @Composable
 private fun ListsPage(vm: MainViewModel) {
     val tones = LocalTones.current
     val groups = vm.listGroups
-    if (vm.loading && groups.all { it.lists.isEmpty() }) {
+    val rules = vm.dynamicRules
+    if (vm.loading && groups.all { it.lists.isEmpty() } && rules.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeWidth = 2.dp) }
         return
     }
-    if (groups.all { it.lists.isEmpty() && it.problem.isEmpty() }) {
-        Centered("No lists yet. Lists saved in Melody show here.")
+    if (groups.all { it.lists.isEmpty() && it.problem.isEmpty() } && rules.isEmpty()) {
+        Centered("No lists yet. Lists saved in Melody, or from here with Add to list, show here.")
         return
     }
     // Each engine's lists under its name, the main one's first;
     // named only when there is more than one.
     val named = groups.size > 1
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
-        groups.forEach { group ->
-            if (named) {
-                item(key = "engine:${group.engine ?: "main"}") {
-                    Text(
-                        group.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
-                    )
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+        if (rules.isNotEmpty()) {
+            item(key = "dynamic") { Section("Dynamic") }
+            items(rules, key = { "rule:${it.id}" }) { rule ->
+                Row(
+                    Modifier.fillMaxWidth().combinedClickableCompat(onClick = { vm.playDynamic(rule) })
+                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(Icons.Default.AutoAwesome, null, tint = tones.muted)
+                    Column(Modifier.weight(1f)) {
+                        Text(rule.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (rule.fromLastFm) Text("From Last.fm", style = MaterialTheme.typography.bodySmall, color = tones.muted)
+                    }
+                    Icon(Icons.Default.PlayArrow, "Play", tint = tones.secondary)
                 }
+            }
+        }
+        groups.forEachIndexed { index, group ->
+            if (named || rules.isNotEmpty()) {
+                item(key = "engine:${group.engine ?: "main"}") { Section(if (named) group.name else "Saved") }
+            } else if (index == 0) {
+                item(key = "top") { Spacer(Modifier.height(8.dp)) }
             }
             if (group.lists.isEmpty()) {
                 item(key = "none:${group.engine ?: "main"}") {
                     Text(
                         if (group.problem.isEmpty()) "No lists" else "Not reached: ${group.problem}",
-                        style = MaterialTheme.typography.bodySmall, color = tones.muted, modifier = Modifier.padding(vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall, color = tones.muted,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     )
                 }
             }
-            itemsIndexed(group.lists, key = { _, list -> "${group.engine ?: "main"}:${list.id}" }) { _, list ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { vm.open(LibraryLevel.ListPage(list, group.engine)) }
-                        .padding(vertical = 10.dp),
-                ) {
-                    Text(list.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${list.tracks} tracks",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tones.muted,
-                    )
-                }
+            items(group.lists, key = { list -> "${group.engine ?: "main"}:${list.id}" }) { list ->
+                ListRow(vm, list, group.engine)
             }
         }
     }
 }
 
+/** A saved list: opened by a tap, renamed or deleted from its menu. */
+@Composable
+private fun ListRow(vm: MainViewModel, list: EngineList, engine: Endpoint?) {
+    val tones = LocalTones.current
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .combinedClickableCompat(onClick = { vm.open(LibraryLevel.ListPage(list, engine)) }, onLongClick = { menu = true })
+            .padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(list.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (list.tracks == 1) "1 track" else "${list.tracks} tracks", style = MaterialTheme.typography.bodySmall, color = tones.muted)
+        }
+        Box {
+            IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
+            ListMenu(menu, onDismiss = { menu = false }, onRename = { renaming = true }, onDelete = { deleting = true })
+        }
+    }
+    ListDialogs(vm, list, engine, renaming, deleting, onDone = { renaming = false; deleting = false })
+}
+
+@Composable
+private fun ListMenu(open: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+    DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        DropdownMenuItem(text = { Text("Rename") }, onClick = { onDismiss(); onRename() })
+        DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { onDismiss(); onDelete() })
+    }
+}
+
+@Composable
+private fun ListDialogs(vm: MainViewModel, list: EngineList, engine: Endpoint?, renaming: Boolean, deleting: Boolean, onDone: () -> Unit) {
+    if (renaming) {
+        NameDialog("Rename the list", initial = list.name, confirm = "Rename", onDone = { name -> onDone(); vm.renameList(list, engine, name) }, onDismiss = onDone)
+    }
+    if (deleting) {
+        AlertDialog(
+            onDismissRequest = onDone,
+            title = { Text("Delete ${list.name}?") },
+            text = { Text("The list goes, and its file in the engine's playlist folder; the music stays.") },
+            confirmButton = {
+                TextButton(onClick = { onDone(); vm.deleteList(list, engine) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+        )
+    }
+}
+
 /** One of the engine's lists: played whole, or from a track. */
 @Composable
-private fun ListPage(vm: MainViewModel, list: EngineList, engine: com.melody.next.engine.Endpoint?) {
+private fun ListPage(vm: MainViewModel, list: EngineList, engine: Endpoint?) {
     // Played by the engine it is on: another engine's list plays there.
     val owner = vm.clientFor(engine) ?: vm.client
     // What plays there, for the row it is.
+    val followed by vm.app.followed.collectAsState()
     val state by owner.state.collectAsState()
     val tones = LocalTones.current
     val entries = vm.listEntries
     val total = entries.sumOf { it.durationMs.coerceAtLeast(0) }
+    var menu by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     // Still on its way: not an empty list.
     if (vm.loading && entries.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeWidth = 2.dp) }
@@ -464,15 +555,20 @@ private fun ListPage(vm: MainViewModel, list: EngineList, engine: com.melody.nex
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = tones.muted,
                 )
-                Row(Modifier.padding(top = 14.dp, bottom = 10.dp)) {
+                Row(Modifier.padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(
-                        onClick = { vm.app.playOn(owner); owner.playList(list.id) },
+                        onClick = { vm.playList(list, engine) },
                         enabled = entries.isNotEmpty(),
                         contentPadding = PaddingValues(start = 16.dp, end = 22.dp),
                     ) {
                         Icon(Icons.Default.PlayArrow, null)
                         Spacer(Modifier.width(4.dp))
                         Text("Play", fontWeight = FontWeight.ExtraBold)
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
+                        ListMenu(menu, onDismiss = { menu = false }, onRename = { renaming = true }, onDelete = { deleting = true })
                     }
                 }
             }
@@ -483,11 +579,12 @@ private fun ListPage(vm: MainViewModel, list: EngineList, engine: com.melody.nex
                 title = entry.title,
                 subtitle = listOf(entry.artist, entry.album).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { null },
                 durationMs = entry.durationMs,
-                playing = entry.path == state.path,
+                playing = followed === owner && entry.path == state.path,
                 moving = state.playing,
-                onClick = { vm.app.playOn(owner); owner.playList(list.id, entry.entry) },
-                onLongClick = null,
+                onClick = { vm.playList(list, engine, entry.entry) },
+                onLongClick = { vm.act(Target.Tracks(listOf(entry.toLibraryEntry()), from = FromList(list, engine, listOf(entry.entry)))) },
             )
         }
     }
+    ListDialogs(vm, list, engine, renaming, deleting, onDone = { renaming = false; deleting = false })
 }

@@ -31,7 +31,12 @@ private val cache = HashMap<String, CoverColours>()
  * accent. Until they are known, and for an album with no cover, the theme's.
  */
 @Composable
-fun coverColours(key: CoverKey?, covers: com.melody.next.Covers = MelodyApp.instance.covers): CoverColours {
+fun coverColours(key: CoverKey?, covers: com.melody.next.Covers = MelodyApp.instance.covers): CoverColours =
+    coverColours(key?.identity) { key?.let { covers.load(it, 128) } }
+
+/** The same, for a cover however it is had: `identity` names it, `load` fetches it. */
+@Composable
+fun coverColours(identity: String?, load: suspend () -> androidx.compose.ui.graphics.ImageBitmap?): CoverColours {
     val fallback = CoverColours(
         ground = MaterialTheme.colorScheme.background,
         text = MaterialTheme.colorScheme.onBackground,
@@ -39,10 +44,13 @@ fun coverColours(key: CoverKey?, covers: com.melody.next.Covers = MelodyApp.inst
         muted = LocalTones.current.muted,
         accent = MaterialTheme.colorScheme.primary,
     )
-    val colours by produceState(key?.identity?.let { synchronized(cache) { cache[it] } } ?: fallback, key?.identity) {
-        val identity = key?.identity ?: return@produceState
+    val colours by produceState(identity?.let { synchronized(cache) { cache[it] } } ?: fallback, identity) {
+        if (identity == null) {
+            value = fallback
+            return@produceState
+        }
         synchronized(cache) { cache[identity] }?.let { value = it; return@produceState }
-        val bitmap = covers.load(key, 128) ?: return@produceState
+        val bitmap = load() ?: return@produceState
         val made = withContext(Dispatchers.Default) { fromPalette(Palette.from(bitmap.asAndroidBitmap()).generate()) } ?: return@produceState
         synchronized(cache) { cache[identity] = made }
         value = made

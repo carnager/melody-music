@@ -119,7 +119,7 @@ fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () ->
                 modifier = Modifier.padding(start = 16.dp, top = 4.dp),
             )
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0 to "Original", 192 to "Opus 192", 128 to "Opus 128").forEach { (kbps, label) ->
+                listOf(128 to "Opus 128", 192 to "Opus 192", 0 to "Original").forEach { (kbps, label) ->
                     FilterChip(selected = settings.wifiBitrate == kbps, onClick = { settings.updateWifiBitrate(kbps) }, label = { Text(label) })
                 }
             }
@@ -130,11 +130,11 @@ fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () ->
             )
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(64, 96, 128, 160).forEach { kbps ->
-                    FilterChip(selected = settings.mobileBitrate == kbps, onClick = { settings.updateMobileBitrate(kbps) }, label = { Text("$kbps") })
+                    FilterChip(selected = settings.mobileBitrate == kbps, onClick = { settings.updateMobileBitrate(kbps) }, label = { Text("Opus $kbps") })
                 }
             }
             Text(
-                "Opus kbps. What the phone cannot play itself is always sent as Opus.",
+                "What the phone cannot play itself is always sent as Opus.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

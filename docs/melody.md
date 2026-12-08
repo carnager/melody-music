@@ -157,6 +157,31 @@ engine reports ReplayGain as unsupported for these outputs. Renderers that
 reject `SetNextAVTransportURI` still advance, with a gap, and devices without
 usable events are tracked by polling.
 
+## The phone app
+
+The phone is a remote control for the engine it is set to, a speaker for
+it, and a player of its own for albums kept on it.
+
+- **Library**: Artists, Newest, Played (the albums played last, from the
+  engine's listening history), Lists (dynamic playlists, which play at once,
+  and every engine's saved lists) and On this phone. An artist's page plays
+  or shuffles everything of theirs.
+- **Search** finds artists, albums and tracks; a track plays in its album.
+- **Every row's ⋮** (or a long press) plays, adds to Up Next or the queue,
+  adds to a saved list or a new one, makes a favourite, goes to the album
+  or artist, and takes the row out of its list or the queue.
+- **Queue**: drag a row by its handle to move it, swipe it away to remove
+  it; the header saves the queue as a list or clears it. Replacing or
+  clearing the queue, or removing from it, can be undone from the message
+  that follows.
+- **Now Playing**: pull down to close, swipe the cover to skip; the artist
+  and album lead to the library, the line under them to the queue. The words
+  button shows the track's lyrics, lit line by line when they are synced.
+  The options button names Single, Consume, ReplayGain and the sleep timer.
+- **Volume keys** change the engine's volume, unless it plays on this phone.
+- **Outside the app**: a home-screen widget and a quick settings tile play,
+  pause and skip.
+
 ## melody-cli
 
 For scripts, key bindings and status bars. It finds the engine like the

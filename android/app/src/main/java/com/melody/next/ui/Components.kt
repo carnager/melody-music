@@ -1,6 +1,5 @@
 package com.melody.next.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,7 +14,6 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -117,36 +114,6 @@ fun RatingBar(
     }
 }
 
-@Composable
-fun ModeButton(icon: ImageVector, description: String, active: Boolean, once: Boolean = false, onClick: () -> Unit) {
-    val tint = if (active) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, modifier = Modifier.size(24.dp), tint = tint)
-            if (once) {
-                // A one-shot mode: a dot, as the desktop app marks it.
-                Canvas(Modifier.size(30.dp)) {
-                    drawCircle(tint, radius = 3.dp.toPx(), center = center.copy(x = size.width - 3.dp.toPx(), y = 3.dp.toPx()))
-                }
-            }
-        }
-    }
-}
-
-/** Consume, drawn as the old app drew it. */
-@Composable
-fun ConsumeButton(active: Boolean, once: Boolean, onClick: () -> Unit) {
-    val color = if (active) MaterialTheme.colorScheme.primary
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
-    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
-        Canvas(Modifier.size(24.dp)) {
-            drawArc(color = color, startAngle = 35f, sweepAngle = 290f, useCenter = true)
-            if (once) drawCircle(color, radius = 3.dp.toPx(), center = center.copy(x = size.width + 2.dp.toPx(), y = 0f))
-        }
-    }
-}
-
 fun formatTime(ms: Long): String {
     if (ms < 0) return "–:––"
     val seconds = ms / 1000
@@ -167,15 +134,5 @@ fun formatAdded(addedSeconds: Long, nowSeconds: Long = System.currentTimeMillis(
         minutes < 60 * 24 * 30 -> "${minutes / (60 * 24)} days ago"
         minutes < 60 * 24 * 365 -> "${minutes / (60 * 24 * 30)} months ago"
         else -> "${minutes / (60 * 24 * 365)} years ago"
-    }
-}
-
-/** Consume, drawn as the old app drew it, in a given colour. */
-@Composable
-fun ConsumeMark(active: Boolean, once: Boolean, color: androidx.compose.ui.graphics.Color) {
-    Canvas(Modifier.size(22.dp)) {
-        drawArc(color = color, startAngle = 35f, sweepAngle = 290f, useCenter = true,
-            style = if (active) androidx.compose.ui.graphics.drawscope.Fill else androidx.compose.ui.graphics.drawscope.Stroke(width = 1.8.dp.toPx()))
-        if (active) drawCircle(color.copy(alpha = if (once) 0.5f else 1f), radius = 2.dp.toPx(), center = center.copy(y = size.height + 6.dp.toPx()))
     }
 }

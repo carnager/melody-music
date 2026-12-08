@@ -4,17 +4,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,15 +24,12 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,7 +43,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.melody.next.engine.ConnectionState
@@ -75,6 +69,15 @@ fun KeptCover(album: OfflineAlbum, size: Dp, corner: Dp = 8.dp) {
     }
 }
 
+/** How a kept copy is kept: still coming, or in what form. */
+private fun keptAs(album: OfflineAlbum, going: com.melody.next.offline.Progress?): String = when {
+    going != null -> "downloading ${going.done}/${going.total}"
+    !album.complete -> "waiting to download"
+    album.bitrateKbps > 0 -> "Opus ${album.bitrateKbps}"
+    else -> "original files"
+}
+
+/** The albums kept on this phone, as covers, as the library shows its own. */
 @Composable
 fun OfflineAlbums(vm: MainViewModel) {
     val albums by vm.app.offline.albums.collectAsState()
@@ -83,27 +86,20 @@ fun OfflineAlbums(vm: MainViewModel) {
         Centered("Nothing kept on this phone yet. An album's download button keeps it here for listening without the engine.")
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(150.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
         items(albums, key = { it.album.key }) { album ->
-            val going = progress[album.album.key]
-            ListItem(
-                leadingContent = { KeptCover(album, 56.dp) },
-                headlineContent = { Text(album.album.album.ifEmpty { album.album.label }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium) },
-                supportingContent = {
-                    Text(
-                        listOfNotNull(
-                            album.album.artist, album.album.year.ifEmpty { null },
-                            when {
-                                going != null -> "downloading ${going.done}/${going.total}"
-                                !album.complete -> "waiting to download"
-                                album.bitrateKbps > 0 -> "Opus ${album.bitrateKbps}"
-                                else -> "original files"
-                            },
-                        ).joinToString(" · "),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-                modifier = Modifier.combinedClickableCompat(onClick = { vm.open(LibraryLevel.OfflineAlbum(album.album.key)) }),
+            AlbumTile(
+                title = album.album.album.ifEmpty { album.album.label },
+                detail = album.album.artist,
+                note = keptAs(album, progress[album.album.key]).replaceFirstChar { it.uppercase() },
+                cover = { size -> KeptCover(album, size, corner = 10.dp) },
+                onClick = { vm.open(LibraryLevel.OfflineAlbum(album.album.key)) },
             )
         }
     }
@@ -112,57 +108,52 @@ fun OfflineAlbums(vm: MainViewModel) {
 @Composable
 fun OfflineAlbumPage(vm: MainViewModel, key: String) {
     val albums by vm.app.offline.albums.collectAsState()
+    val progress by vm.app.offline.progress.collectAsState()
     val album = albums.firstOrNull { it.album.key == key } ?: run {
         Centered("No longer kept on this phone")
         return
     }
     val playing by vm.app.offlinePlayer.state.collectAsState()
     var removing by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    KeptCover(album, 128.dp, corner = 12.dp)
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(album.album.album, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text(album.album.artist, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            listOfNotNull(album.album.year.ifEmpty { null }, "${album.tracks.size} tracks",
-                                if (album.bitrateKbps > 0) "Opus ${album.bitrateKbps}" else "original files").joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+    val total = album.tracks.sumOf { it.entry.durationMs.coerceAtLeast(0) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+        item(key = "head") {
+            AlbumHead(
+                title = album.album.album.ifEmpty { album.album.label },
+                artist = album.album.artist,
+                facts = listOfNotNull(
+                    album.album.year.ifEmpty { null }, "${album.tracks.size} tracks",
+                    total.takeIf { it > 0 }?.let(::formatMinutes), keptAs(album, progress[key]),
+                ).joinToString(" · "),
+                cover = { size -> KeptCover(album, size, corner = 12.dp) },
+            ) {
+                Button(
+                    onClick = { vm.app.offlinePlayer.play(album) },
+                    enabled = album.tracks.any { it.file.isFile },
+                    contentPadding = PaddingValues(start = 16.dp, end = 22.dp),
+                ) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Play on this phone", fontWeight = FontWeight.ExtraBold)
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { vm.app.offlinePlayer.play(album) }, enabled = album.tracks.any { it.file.isFile }) {
-                        Icon(Icons.Default.PlayArrow, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("Play on this phone")
-                    }
-                    IconButton(onClick = { removing = true }) { Icon(Icons.Default.Delete, "Remove from this phone") }
-                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { removing = true }) { Icon(Icons.Default.Delete, "Remove from this phone", tint = LocalTones.current.secondary) }
             }
-            HorizontalDivider()
         }
         itemsIndexed(album.tracks, key = { _, track -> track.entry.key }) { index, track ->
             val current = playing.album?.album?.key == key && playing.track?.entry?.key == track.entry.key
-            ListItem(
-                leadingContent = { Text("${index + 1}", modifier = Modifier.width(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                headlineContent = {
-                    Text(track.entry.title.ifEmpty { track.entry.label }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = if (current) FontWeight.Bold else FontWeight.Normal)
-                },
-                trailingContent = {
-                    if (track.file.isFile) Text(formatTime(track.entry.durationMs), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    else CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                },
-                modifier = Modifier.combinedClickableCompat(onClick = {
+            TrackRow(
+                number = if (track.entry.trackNumber > 0) track.entry.trackNumber else index + 1,
+                title = track.entry.title.ifEmpty { track.entry.label },
+                subtitle = null,
+                durationMs = track.entry.durationMs,
+                playing = current,
+                moving = playing.playing,
+                dimmed = !track.file.isFile,
+                onClick = {
                     val kept = album.tracks.filter { it.file.isFile }
                     vm.app.offlinePlayer.play(album, kept.indexOfFirst { it.entry.key == track.entry.key }.coerceAtLeast(0))
-                }),
+                },
             )
         }
     }
@@ -202,6 +193,7 @@ fun DownloadButton(vm: MainViewModel, album: LibraryEntry) {
         else -> IconButton(onClick = {
             val engine = (connection as? ConnectionState.Connected)?.name ?: return@IconButton
             vm.app.offline.download(engine, album)
+            vm.say("${album.album.ifEmpty { album.label }}: kept on this phone once downloaded")
         }) { Icon(Icons.Default.Download, "Keep on this phone") }
     }
 }

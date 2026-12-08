@@ -115,6 +115,12 @@ class MelodyApp : Application() {
         private set
     lateinit var offlinePlayer: com.melody.next.offline.OfflinePlayer
         private set
+    /** The widget's and the quick settings tile's view of what plays. */
+    lateinit var controls: HomeControls
+        private set
+    /** Pauses what plays when the time is up. */
+    lateinit var sleep: SleepTimer
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -153,6 +159,12 @@ class MelodyApp : Application() {
             com.melody.next.offline.OfflineStore.Wanted(settings.downloadBitrate, settings.downloadOnWifiOnly, network.metered)
         }
         offlinePlayer = com.melody.next.offline.OfflinePlayer(this)
+        controls = HomeControls(this).also { it.start() }
+        sleep = SleepTimer(scope) {
+            Diagnostics.note("sleep timer ran out")
+            followed.value.let { if (it.state.value.playing) it.togglePlay() }
+            offlinePlayer.player.pause()
+        }
         audition = PhoneAudition(this, localCopy = { path -> offline.fileFor(path) }) { speaker.changed() }
         speaker = SharedSpeaker(audition)
         // Off Wi-Fi, Opus; on it, what Settings say. The engine hears the

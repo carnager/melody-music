@@ -90,6 +90,15 @@ class Settings(context: Context) {
         preferences.edit().putBoolean("speaker", on).apply()
     }
 
+    /** The banner that says Android may stop the speaker, put away: Settings still says so. */
+    var backgroundBannerDismissed by mutableStateOf(preferences.getBoolean("background_banner_dismissed", false))
+        private set
+
+    fun dismissBackgroundBanner() {
+        backgroundBannerDismissed = true
+        preferences.edit().putBoolean("background_banner_dismissed", true).apply()
+    }
+
     fun updateSpeakerName(name: String) {
         speakerName = name.trim().ifEmpty { android.os.Build.MODEL }
         preferences.edit().putString("speaker_name", speakerName).apply()

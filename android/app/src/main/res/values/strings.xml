@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Melody</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="play_pause">Play or pause</string>
+    <string name="widget_description">What plays, with play, pause and skip</string>
+    <string name="tile_label">Melody</string>
 </resources>

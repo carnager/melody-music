@@ -329,3 +329,47 @@ class AutomaticReplayGain {
         }
     }
 }
+
+/** A line of a track's words; `timeMs` when the lyrics are synced to it. */
+data class LyricLine(val timeMs: Long?, val text: String)
+
+/** A track's words, as `catalogue.lyrics` reads them. */
+data class Lyrics(val synced: Boolean, val lines: List<LyricLine>) {
+    /** The line sung at `positionMs`: the last one begun, or -1 before the first. */
+    fun lineAt(positionMs: Long): Int {
+        if (!synced) return -1
+        return lines.indexOfLast { (it.timeMs ?: Long.MAX_VALUE) <= positionMs }
+    }
+
+    companion object {
+        fun from(json: JSONObject): Lyrics? {
+            val lines = json.optJSONArray("lines").objects().map { line ->
+                LyricLine(if (line.has("time_ms") && !line.isNull("time_ms")) line.optLong("time_ms") else null, line.text("text"))
+            }
+            if (lines.none { it.text.isNotBlank() }) return null
+            return Lyrics(json.optBoolean("synced") && lines.any { it.timeMs != null }, lines)
+        }
+    }
+}
+
+/** One of the engine's dynamic playlists: a rule it runs, or a Last.fm source it asks. */
+data class DynamicRule(val id: String, val name: String, val source: String, val shipped: Boolean) {
+    val fromLastFm: Boolean get() = source != "rules"
+
+    companion object {
+        fun from(json: JSONObject) = DynamicRule(
+            id = json.text("id"),
+            name = json.text("name"),
+            source = json.text("source"),
+            shipped = json.optBoolean("shipped"),
+        )
+    }
+}
+
+/** The queue as it was, and what played in it: what Undo puts back. */
+data class QueueSnapshot(
+    val queue: List<QueueEntry>,
+    val entry: String,
+    val positionMs: Long,
+    val playing: Boolean,
+)

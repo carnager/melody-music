@@ -21,7 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,7 +102,10 @@ fun SetupScreen(onChosen: () -> Unit, onCancel: (() -> Unit)? = null) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.height(32.dp))
-            Icon(Icons.Default.MusicNote, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+            // The app's own mark, as the launcher shows it.
+            androidx.compose.foundation.Image(
+                androidx.compose.ui.res.painterResource(com.melody.next.R.drawable.ic_launcher_foreground), null, Modifier.size(112.dp),
+            )
             Spacer(Modifier.height(12.dp))
             Text("Melody", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
             Text("Choose an engine", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -128,7 +131,7 @@ fun SetupScreen(onChosen: () -> Unit, onCancel: (() -> Unit)? = null) {
                     ListItem(
                         headlineContent = { Text(engine.name) },
                         supportingContent = { Text("${engine.host}:${engine.port}") },
-                        leadingContent = { Icon(Icons.Default.Speaker, null) },
+                        leadingContent = { Icon(Icons.Default.Dns, null) },
                         trailingContent = { if (engine.wantsPassword) Icon(Icons.Default.Lock, "Wants a password") },
                         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                         modifier = Modifier.clickable {

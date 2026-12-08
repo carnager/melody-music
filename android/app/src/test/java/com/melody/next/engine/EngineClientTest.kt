@@ -43,6 +43,10 @@ private class FakeEngine(private val password: String = "", port: Int = 0, priva
     var requests = JSONArray()
     /** What `playback.now_playing` answers. */
     var nowPlaying: JSONObject? = null
+    /** Saved lists by id, as `list.get` answers them. */
+    val lists = mutableMapOf<String, JSONObject>()
+    /** `playback.play` plays, rather than finding no such entry. */
+    var plays = false
 
     init {
         thread(isDaemon = true) {
@@ -95,7 +99,10 @@ private class FakeEngine(private val password: String = "", port: Int = 0, priva
                 )
                 method == "playback.now_playing" -> answer.put("result", JSONObject().put("track", nowPlaying ?: JSONObject.NULL))
                 method == "outputs.list" -> answer.put("result", JSONObject().put("outputs", JSONArray()))
+                method == "playback.play" && plays -> answer.put("result", state)
                 method == "playback.play" -> answer.put("error", JSONObject().put("code", "not_found").put("message", "no such entry"))
+                method == "list.get" -> lists[params.optString("id")]?.let { answer.put("result", it) }
+                    ?: answer.put("error", JSONObject().put("code", "not_found").put("message", "no such list"))
                 method == "catalogue.artwork" -> answer.put("result", JSONObject().put("image", JSONObject.NULL))
                 else -> answer.put("result", JSONObject.NULL)
             }
@@ -380,5 +387,51 @@ class EngineClientTest {
         assertEquals(1_500, state.positionAt(10_500))
         assertEquals("never past the end", 3_000, state.positionAt(20_000))
         assertEquals("paused stays put", 1_000, state.copy(status = "paused").positionAt(20_000))
+    }
+
+    private fun asked(engine: FakeEngine, method: String) = engine.asked.filter { it.getString("method") == method }
+
+    @Test
+    fun tracksAddedToAListGoAfterItsLastWithFreshIdentities() = runBlocking {
+        FakeEngine().use { engine ->
+            engine.lists["L"] = JSONObject().put("id", "L").put("revision", 7)
+                .put("items", JSONArray().put(JSONObject().put("entry", "first").put("path", "cA==")).put(JSONObject().put("entry", "last").put("path", "cQ==")))
+            val client = EngineClient(scope, clock = { 0L })
+            client.connect(engine.endpoint)
+            eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
+            client.addToList("L", listOf("eA==", "eQ=="))
+            val edit = asked(engine, "list.edit").single().getJSONObject("params")
+            assertEquals("L", edit.getString("id"))
+            assertEquals(7, edit.getLong("revision"))
+            val insert = edit.getJSONArray("edits").getJSONObject(0)
+            assertEquals("last", insert.getString("after"))
+            val items = insert.getJSONArray("insert")
+            assertEquals(listOf("eA==", "eQ=="), (0 until items.length()).map { items.getJSONObject(it).getString("path") })
+            val ids = (0 until items.length()).map { items.getJSONObject(it).getString("entry") }
+            assertEquals(2, ids.toSet().size)
+            assertFalse(ids.any { it == "first" || it == "last" })
+            client.disconnect()
+        }
+    }
+
+    @Test
+    fun aQueuePutBackKeepsItsIdentitiesAndPlaysOnWhereItWas() = runBlocking {
+        FakeEngine().use { engine ->
+            engine.plays = true
+            val client = EngineClient(scope, clock = { 0L })
+            client.connect(engine.endpoint)
+            eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
+            eventually("queue read", { client.queue.value.size }) { it == 1 }
+            val before = QueueSnapshot(client.queue.value, client.queue.value.first().entry, 42_000, playing = true)
+            client.restore(before)
+            eventually("sought", { asked(engine, "playback.seek").size }) { it == 1 }
+            val replaced = asked(engine, "playback.replace_queue").single().getJSONObject("params").getJSONArray("entries")
+            assertEquals(before.queue.first().entry, replaced.getJSONObject(0).getString("entry"))
+            // What the client does not show -- a CUE segment -- goes back too.
+            assertEquals(5, replaced.getJSONObject(0).getJSONObject("segment").getInt("start_sample"))
+            assertEquals(before.entry, asked(engine, "playback.play").single().getJSONObject("params").getString("entry"))
+            assertEquals(42_000, asked(engine, "playback.seek").single().getJSONObject("params").getLong("position_ms"))
+            client.disconnect()
+        }
     }
 }
