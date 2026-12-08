@@ -117,7 +117,7 @@ fun TrackRow(
         Text(formatTime(durationMs), style = MaterialTheme.typography.bodySmall, color = tones.muted)
         if (onLongClick != null && more) {
             IconButton(onClick = onLongClick, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.MoreVert, "More", tint = tones.muted, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.MoreVert, "More", tint = tones.faint, modifier = Modifier.size(20.dp))
             }
         }
         trailing?.invoke()

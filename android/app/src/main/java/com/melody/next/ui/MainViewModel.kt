@@ -1,7 +1,6 @@
 package com.melody.next.ui
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -73,12 +72,8 @@ sealed interface Target {
     }
 }
 
-/** The screen's bottom tabs. */
-object Tabs {
-    const val LIBRARY = 0
-    const val SEARCH = 1
-    const val QUEUE = 2
-}
+/** Where a library page was opened from: back returns there. */
+enum class Origin { Library, Search, Queue }
 
 /** A list entry as a library track: what the actions take. */
 fun ListEntry.toLibraryEntry() = LibraryEntry(
@@ -97,14 +92,17 @@ class MainViewModel : ViewModel() {
     val client = app.client
 
     // --- Where the screen is ---
-    var tab by mutableIntStateOf(Tabs.LIBRARY)
+    /** The library's home shows search -- its field has been tapped. */
+    var searchOpen by mutableStateOf(false)
     /** Now Playing is open over everything. */
     var nowPlaying by mutableStateOf(false)
+    /** The queue is open, over Now Playing when it was opened from there. */
+    var queueOpen by mutableStateOf(false)
 
     // --- The library ---
     val levels = mutableStateListOf<LibraryLevel>(LibraryLevel.Artists)
-    /** The tab each level beyond the first was opened from: back returns there. */
-    private val origins = mutableListOf<Int>()
+    /** Where each level beyond the first was opened from: back returns there. */
+    private val origins = mutableListOf<Origin>()
     val level: LibraryLevel get() = levels.last()
     var entries by mutableStateOf<List<LibraryEntry>>(emptyList())
         private set
@@ -248,13 +246,20 @@ class MainViewModel : ViewModel() {
 
     // --- Moving around ---
 
-    /** A library page, shown whichever tab asked for it; back returns to that tab. */
+    /** A library page, shown wherever it was asked for; back returns there. */
     fun open(next: LibraryLevel) {
         // Another list's tracks are never shown under this one's name.
         if (next is LibraryLevel.ListPage) listEntries = emptyList()
-        origins.add(tab)
+        origins.add(
+            when {
+                queueOpen -> Origin.Queue
+                searchOpen -> Origin.Search
+                else -> Origin.Library
+            },
+        )
         levels.add(next)
-        tab = Tabs.LIBRARY
+        searchOpen = false
+        queueOpen = false
         nowPlaying = false
         reload()
     }
@@ -262,9 +267,19 @@ class MainViewModel : ViewModel() {
     fun back(): Boolean {
         if (levels.size <= 1) return false
         levels.removeAt(levels.lastIndex)
-        origins.removeLastOrNull()?.let { tab = it }
+        when (origins.removeLastOrNull()) {
+            Origin.Search -> searchOpen = true
+            Origin.Queue -> queueOpen = true
+            else -> Unit
+        }
         reload()
         return true
+    }
+
+    /** Back from search to the library, the words forgotten. */
+    fun closeSearch() {
+        searchOpen = false
+        search("")
     }
 
     /** The library's ways in: artists, the newest albums, or what is kept here. */

@@ -1,5 +1,6 @@
 package com.melody.next.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.StarHalf
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.Icon
@@ -24,6 +24,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -64,12 +66,24 @@ fun Cover(key: CoverKey?, size: Dp, modifier: Modifier = Modifier, corner: Dp = 
         if (shown != null) {
             Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
-            Icon(
-                Icons.Default.Album, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                modifier = Modifier.size(size * 0.45f),
-            )
+            NoCover()
         }
+    }
+}
+
+/**
+ * Where an album has no cover: a record, as Melody's icon has one -- black,
+ * its grooves, the orange label -- lying in its sleeve.
+ */
+@Composable
+fun NoCover(modifier: Modifier = Modifier) {
+    Canvas(modifier.fillMaxSize()) {
+        val radius = size.minDimension / 2 * 0.84f
+        drawCircle(Color(0xFF201F1D), radius)
+        val groove = Stroke(width = (radius * 0.012f).coerceAtLeast(1f))
+        listOf(0.86f, 0.74f, 0.62f, 0.5f).forEach { drawCircle(Color(0xFF3A3835), radius * it, style = groove) }
+        drawCircle(Color(0xFFF15A13), radius * 0.3f)
+        drawCircle(Color(0xFFF6EEDC), radius * 0.045f)
     }
 }
 

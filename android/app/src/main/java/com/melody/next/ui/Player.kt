@@ -462,7 +462,7 @@ private fun TopBar(
             IconButton(onClick = onWords) {
                 Icon(Icons.Default.Lyrics, if (words) "Show the cover" else "Show the words", tint = if (words) colours.accent else colours.soft)
             }
-            IconButton(onClick = { vm.tab = Tabs.QUEUE; onClose() }) {
+            IconButton(onClick = { vm.queueOpen = true }) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, "The queue", tint = colours.soft)
             }
             val outputs by face.engine.outputs.collectAsState()
@@ -645,7 +645,7 @@ private fun NextUp(vm: MainViewModel, engine: EngineClient, colours: CoverColour
     } ?: return
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(8.dp))
-            .clickable { vm.tab = Tabs.QUEUE; vm.nowPlaying = false }
+            .clickable { vm.queueOpen = true }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

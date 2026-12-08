@@ -13,28 +13,34 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,26 +52,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.melody.next.engine.ConnectionState
 
+/**
+ * One screen: the library, with search at its head, and what plays docked
+ * at its foot. Now Playing opens over it, and the queue over Now Playing.
+ */
 @Composable
 fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
     var settings by rememberSaveable { mutableStateOf(false) }
     var outputs by remember { mutableStateOf(false) }
     var savingQueue by remember { mutableStateOf(false) }
     val connection by vm.client.connection.collectAsState()
-    // The queue is the followed engine's: where the music is.
     val followed by vm.app.followed.collectAsState()
-    val queue by followed.queue.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    val tab = vm.tab
+    val drilling = vm.levels.size > 1
 
-    // Back leaves a drill-down first -- to the tab it was opened from -- then goes home to the library.
-    BackHandler(enabled = tab == Tabs.LIBRARY && vm.levels.size > 1) { vm.back() }
-    BackHandler(enabled = tab != Tabs.LIBRARY) { vm.tab = Tabs.LIBRARY }
+    // Back leaves a page first -- to wherever it was opened from -- then search.
+    BackHandler(enabled = drilling) { vm.back() }
+    BackHandler(enabled = !drilling && vm.searchOpen) { vm.closeSearch() }
 
     LaunchedEffect(vm.message) {
         val text = vm.message ?: return@LaunchedEffect
@@ -80,9 +95,6 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
     }
 
     val engineName = (connection as? ConnectionState.Connected)?.name
-    val upNext by followed.upNext.collectAsState()
-    val tones = LocalTones.current
-    val drilling = tab == Tabs.LIBRARY && vm.levels.size > 1
 
     Box(Modifier.fillMaxSize()) {
         Scaffold(
@@ -102,59 +114,27 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
                             }
                         }
                     } else {
-                        val all = queue.size + upNext.size
-                        ScreenHeader(
-                            title = when (tab) { Tabs.LIBRARY -> "Library"; Tabs.SEARCH -> "Search"; else -> "Queue" },
-                            subtitle = when (tab) {
-                                Tabs.LIBRARY -> engineName
-                                Tabs.QUEUE -> if (all == 0) null else "$all tracks · ${formatMinutes((queue + upNext).sumOf { it.durationMs.coerceAtLeast(0) })}"
-                                else -> null
-                            },
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (tab == Tabs.QUEUE && queue.isNotEmpty()) {
-                                IconButton(onClick = { savingQueue = true }) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Save as a list", tint = tones.secondary) }
-                                IconButton(onClick = { vm.clearQueue(followed) }) { Icon(Icons.Default.DeleteSweep, "Clear the queue", tint = tones.secondary) }
+                            SearchField(vm, engineName, Modifier.weight(1f))
+                            if (!vm.searchOpen) {
+                                val tones = LocalTones.current
+                                IconButton(onClick = { outputs = true }) { Icon(Icons.Default.Speaker, "Where it plays", tint = tones.secondary) }
+                                IconButton(onClick = { settings = true }) { Icon(Icons.Default.Tune, "Settings", tint = tones.secondary) }
+                            } else {
+                                Spacer(Modifier.width(12.dp))
                             }
-                            IconButton(onClick = { outputs = true }) { Icon(Icons.Default.Speaker, "Where it plays", tint = tones.secondary) }
-                            IconButton(onClick = { settings = true }) { Icon(Icons.Default.Tune, "Settings", tint = tones.secondary) }
                         }
                     }
                 }
             },
             bottomBar = {
-                Column {
+                Column(Modifier.navigationBarsPadding()) {
                     ConnectionBanner(connection)
                     BackgroundBanner(vm)
                     MiniPlayer(vm) { vm.nowPlaying = true }
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                        val colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onSurface,
-                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unselectedIconColor = tones.muted,
-                            unselectedTextColor = tones.muted,
-                            indicatorColor = Color.Transparent,
-                        )
-                        NavigationBarItem(
-                            selected = tab == Tabs.LIBRARY,
-                            onClick = { if (tab == Tabs.LIBRARY) vm.showTop(vm.levels.first()) else vm.tab = Tabs.LIBRARY },
-                            icon = { Icon(Icons.Default.LibraryMusic, null) },
-                            label = { Text("Library", style = MaterialTheme.typography.labelMedium) },
-                            colors = colors,
-                        )
-                        NavigationBarItem(
-                            selected = tab == Tabs.SEARCH, onClick = { vm.tab = Tabs.SEARCH },
-                            icon = { Icon(Icons.Default.Search, null) },
-                            label = { Text("Search", style = MaterialTheme.typography.labelMedium) },
-                            colors = colors,
-                        )
-                        NavigationBarItem(
-                            selected = tab == Tabs.QUEUE, onClick = { vm.tab = Tabs.QUEUE },
-                            icon = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
-                            label = { Text("Queue", style = MaterialTheme.typography.labelMedium) },
-                            colors = colors,
-                        )
-                    }
                 }
             },
             snackbarHost = { SnackbarHost(snackbar) },
@@ -162,11 +142,7 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
             containerColor = MaterialTheme.colorScheme.surface,
         ) { padding ->
             Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
-                when (tab) {
-                    Tabs.LIBRARY -> LibraryScreen(vm)
-                    Tabs.SEARCH -> SearchScreen(vm)
-                    else -> QueueScreen(vm, onBrowse = { vm.tab = Tabs.LIBRARY })
-                }
+                if (vm.searchOpen && !drilling) SearchScreen(vm) else LibraryScreen(vm)
             }
         }
 
@@ -180,8 +156,106 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
         AnimatedVisibility(vm.nowPlaying, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             NowPlayingScreen(vm, onOutputs = { outputs = true }) { vm.nowPlaying = false }
         }
+        AnimatedVisibility(vm.queueOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+            QueuePage(vm, onSave = { savingQueue = true }) { vm.queueOpen = false }
+        }
         AnimatedVisibility(settings, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             SettingsScreen(vm, onChangeEngine = { settings = false; onChangeEngine() }) { settings = false }
+        }
+    }
+}
+
+/**
+ * The library's search, at the head of its home: tapped, the screen below
+ * becomes the results; the arrow, or back, returns to browsing.
+ */
+@Composable
+private fun SearchField(vm: MainViewModel, engineName: String?, modifier: Modifier = Modifier) {
+    val focus = LocalFocusManager.current
+    val requester = remember { FocusRequester() }
+    val tones = LocalTones.current
+    // Opened by back from an album found here: the keyboard stays away.
+    LaunchedEffect(vm.searchOpen) { if (!vm.searchOpen) focus.clearFocus() }
+    BasicTextField(
+        value = vm.searchText,
+        onValueChange = vm::search,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        modifier = modifier
+            .focusRequester(requester)
+            .onFocusChanged { if (it.isFocused) vm.searchOpen = true },
+        decorationBox = { field ->
+            Row(
+                Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(start = 4.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (vm.searchOpen) {
+                    IconButton(onClick = { vm.closeSearch() }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to the library")
+                    }
+                } else {
+                    Icon(Icons.Default.Search, null, tint = tones.muted, modifier = Modifier.padding(horizontal = 8.dp))
+                }
+                Box(Modifier.weight(1f).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
+                    if (vm.searchText.isEmpty()) {
+                        Text(
+                            if (engineName != null) "Search $engineName" else "Search the library",
+                            style = MaterialTheme.typography.bodyLarge, color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    field()
+                }
+                if (vm.searchText.isNotEmpty()) {
+                    IconButton(onClick = { vm.search(""); requester.requestFocus() }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Default.Clear, "Clear")
+                    }
+                }
+            }
+        },
+    )
+}
+
+/**
+ * The queue, whole screen: over Now Playing when opened from there, which
+ * it returns to when closed.
+ */
+@Composable
+private fun QueuePage(vm: MainViewModel, onSave: () -> Unit, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    val followed by vm.app.followed.collectAsState()
+    val queue by followed.queue.collectAsState()
+    val upNext by followed.upNext.collectAsState()
+    val tones = LocalTones.current
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Close", Modifier.size(30.dp)) }
+                Column(Modifier.weight(1f).offset(x = 4.dp)) {
+                    Text("Queue", style = MaterialTheme.typography.titleLarge)
+                    val all = queue.size + upNext.size
+                    if (all > 0) {
+                        Text(
+                            "${tracksCount(all)} · ${formatMinutes((queue + upNext).sumOf { it.durationMs.coerceAtLeast(0) })}",
+                            style = MaterialTheme.typography.bodySmall, color = tones.muted,
+                        )
+                    }
+                }
+                if (queue.isNotEmpty()) {
+                    IconButton(onClick = onSave) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Save as a list", tint = tones.secondary) }
+                    IconButton(onClick = { vm.clearQueue(followed) }) { Icon(Icons.Default.DeleteSweep, "Clear the queue", tint = tones.secondary) }
+                }
+            }
+            // Clipped: a row scrolled half past the top would show through the header.
+            Box(Modifier.weight(1f).clipToBounds()) {
+                QueueScreen(vm, onBrowse = { vm.queueOpen = false; vm.nowPlaying = false })
+            }
         }
     }
 }
