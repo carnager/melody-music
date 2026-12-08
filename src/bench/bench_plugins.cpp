@@ -391,8 +391,9 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
     delete previous;
     auto* raw = &slot;
     if (entry.isEmpty()) {
-        slot.view->setSubject({});
+        slot.subject.clear();
         if (!slot.panel.always) {
+            slot.view->setSubject({});
             slot.view->showMessage(QStringLiteral("Nothing is playing"));
             return;
         }
@@ -412,12 +413,27 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
         return;
     }
     auto told = pluginPlaying(state);
-    showPluginPanelSubject(slot, told.track);
-    if (!again) {
-        slot.view->showMessage(QStringLiteral("Asking %1\u2026").arg(slot.plugin.title));
-    }
+    notePluginPanelSubject(slot, told.track);
     auto* context = new QObject(this);
     slot.run = context;
+    // Another track: what the panel shows stays until the answer comes --
+    // most come at once -- and only a slow one says it is being asked.
+    if (!again) {
+        const auto asking = [raw, context] {
+            // Answered meanwhile.
+            if (raw->run != context) {
+                return;
+            }
+            raw->view->setSubject(raw->subject);
+            raw->view->showMessage(QStringLiteral("Asking %1\u2026").arg(raw->plugin.title));
+        };
+        if (slot.view->hasContent()) {
+            constexpr int patience_ms = 700;
+            QTimer::singleShot(patience_ms, context, asking);
+        } else {
+            asking();
+        }
+    }
     // What plays is the engine's to say: the window's lists may not hold it
     // yet -- an album another client started is in none until its queue has
     // come -- and told no tags, the plugin would say the track has none.
@@ -444,7 +460,7 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
                 if (engine->duration_ms) {
                     told.duration_ms = engine->duration_ms;
                 }
-                showPluginPanelSubject(*raw, told.track);
+                notePluginPanelSubject(*raw, told.track);
             }
             // And what the library says of it -- its tags, and the
             // artist's albums for a panel that asks.
@@ -469,19 +485,19 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
         });
 }
 
-void BenchMainWindow::showPluginPanelSubject(PluginPanelDock& slot, const PluginTrack& playing) {
+void BenchMainWindow::notePluginPanelSubject(PluginPanelDock& slot, const PluginTrack& playing) {
     // A panel asked with nothing playing too -- a listening room
     // -- is not about the track, and does not say it.
     if (slot.panel.always) {
-        slot.view->setSubject({});
+        slot.subject.clear();
         return;
     }
     const auto artist = QString::fromStdString(playing.album_artist.empty() ? playing.artist
                                                                             : playing.album_artist);
-    slot.view->setSubject(
+    slot.subject =
         artist.isEmpty()
             ? QString::fromStdString(playing.title)
-            : QStringLiteral("%1 \u2014 %2").arg(artist, QString::fromStdString(playing.title)));
+            : QStringLiteral("%1 \u2014 %2").arg(artist, QString::fromStdString(playing.title));
 }
 
 void BenchMainWindow::runPluginPanelWith(PluginPanelDock& slot, QObject* context,
@@ -579,6 +595,7 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
     }
     slot.run = nullptr;
     context->deleteLater();
+    slot.view->setSubject(slot.subject);
     // A press answered -- what the plugin keeps in the status bar
     // may have changed with it: releases read, a download started.
     if (std::exchange(slot.pressed, false)) {

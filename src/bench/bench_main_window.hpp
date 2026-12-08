@@ -324,6 +324,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
         PluginPanelView* view{nullptr};
         // The entry last asked about; none, nothing current.
         std::optional<QString> asked;
+        // What the run on the way was asked about: shown with its
+        // answer, so heading and answer change together.
+        QString subject;
         // Its run on the way: deleted, it stops.
         QPointer<QObject> run;
         // What was pressed, told with its next run.
@@ -368,7 +371,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
         std::vector<std::string> music_folders;
     };
     [[nodiscard]] PluginPlaying pluginPlaying(const EnginePlayback::State& state);
-    void showPluginPanelSubject(PluginPanelDock& slot, const PluginTrack& playing);
+    static void notePluginPanelSubject(PluginPanelDock& slot, const PluginTrack& playing);
     // Runs the panel's program on what plays; its answer drawn unless
     // asked again since.
     void runPluginPanelWith(PluginPanelDock& slot, QObject* context, PluginPlaying told,
