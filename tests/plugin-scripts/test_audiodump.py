@@ -81,6 +81,9 @@ class FakeAudiodump(http.server.BaseHTTPRequestHandler):
                       else "does not fit"} for m in DIGITAL_RELEASE["media"]]
             media.sort(key=lambda m: not m["fits"])
             return self.answer(200, {"release": DIGITAL_RELEASE, "media": media})
+        if path == "/drives/sr0/eject" and method == "POST":
+            drive["disc"] = None
+            return self.answer(200, {"drive": "sr0", "ejected": True})
         if path == "/drives/sr0/offset" and method == "POST":
             return self.answer(202, {"id": 9, "kind": "offset", "state": "queued"})
         if path == "/rips" and method == "POST":
@@ -244,6 +247,32 @@ class AudiodumpPluginTest(unittest.TestCase):
         FakeAudiodump.drive["disc"] = disc("disc-three", 7)
         answer = self.run_plugin("panel")
         self.assertIn({"heading": "Releases with this disc"}, answer["parts"])
+
+    def ejects(self):
+        return [a for a in FakeAudiodump.asked if a[1] == "/drives/sr0/eject"]
+
+    def test_a_disc_ripped_is_ejected_once_its_rip_is_done(self):
+        found = self.run_plugin("panel")
+        self.run_plugin("panel", {"id": "rip", "value": self.button(found, "Rip")["value"]})
+        FakeAudiodump.rips[0]["state"] = "reading"
+        self.run_plugin("status")
+        self.assertEqual(self.ejects(), [])
+        # Done: the status bar's run, the first to see it, ejects it; once.
+        FakeAudiodump.rips[0]["state"] = "done"
+        self.run_plugin("status")
+        self.assertEqual(len(self.ejects()), 1)
+        self.assertIsNone(FakeAudiodump.drive["disc"])
+        self.run_plugin("panel")
+        self.assertEqual(len(self.ejects()), 1)
+
+    def test_another_disc_put_in_meanwhile_stays(self):
+        found = self.run_plugin("panel")
+        self.run_plugin("panel", {"id": "rip", "value": self.button(found, "Rip")["value"]})
+        FakeAudiodump.rips[0]["state"] = "done"
+        FakeAudiodump.drive["disc"] = disc("disc-two", 2)
+        self.run_plugin("panel")
+        self.assertEqual(self.ejects(), [])
+        self.assertEqual(FakeAudiodump.drive["disc"]["discid"], "disc-two")
 
     def test_what_audiodump_refuses_is_said(self):
         answer = self.run_plugin("panel", {"id": "release:sr0", "value": "not a release"})

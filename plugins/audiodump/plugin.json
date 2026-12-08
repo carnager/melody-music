@@ -42,6 +42,13 @@
       "help": "What ~/.config/audiodump/token holds"
     },
     {
+      "key": "eject",
+      "label": "Eject when ripped",
+      "kind": "toggle",
+      "default": true,
+      "help": "The disc comes out once its rip is done, ready for the next"
+    },
+    {
       "key": "list",
       "label": "List for rips",
       "default": "Rips",

@@ -7,8 +7,9 @@ disc in each drive and the releases MusicBrainz has for it, or any other --
 a digital release too -- chosen in Melody's Identify, which the window opens
 with the disc's tracks (melody://choose/release); Rip,
 then the rip track by track, with AccurateRip's word on each; a finished rip
-put into a list on this computer, to tag and move from there. "status" says
-in Melody's status bar how far a rip has come.
+put into a list on this computer, to tag and move from there; the disc
+ejected once its rip is done. "status" says in Melody's status bar how far a
+rip has come.
 
 What it keeps between runs -- the release chosen for a drive, what MusicBrainz
 answered for a disc, the rips cleared -- is in
@@ -455,6 +456,41 @@ def rip_parts(daemon, state, drives, settings, parts):
     return running
 
 
+def eject_ripped(daemon, state, settings, rips=None):
+    """The disc of a rip started here, ejected once the rip is done -- by
+    whichever run sees it first, the window's or the status bar's. Not while
+    the drive has more to rip, nor when another disc went in meanwhile."""
+    waiting = state.get("eject") or {}
+    if not waiting:
+        return
+    if rips is None:
+        rips = (daemon.ask("GET", "/rips") or {}).get("rips") or []
+    by_key = {rip_key(r): r for r in rips}
+    busy = {r.get("drive") for r in rips if r.get("state") in ACTIVE}
+    drives = None
+    for key, wanted in list(waiting.items()):
+        rip = by_key.get(key)
+        if rip is None or rip.get("state") in ("failed", "stopped"):
+            # Forgotten, or to be ripped again: the disc stays.
+            waiting.pop(key)
+            continue
+        if rip.get("state") != "done" or rip.get("drive") in busy:
+            continue
+        waiting.pop(key)
+        if settings.get("eject") is False:
+            continue
+        if drives is None:
+            drives = {d["id"]: d for d in
+                      (daemon.ask("GET", "/drives") or {}).get("drives") or []}
+        disc = (drives.get(rip.get("drive")) or {}).get("disc") or {}
+        if disc and disc.get("discid") == wanted.get("discid"):
+            try:
+                daemon.ask("POST", "/drives/%s/eject" % rip["drive"])
+            except (Refused, LookupError):
+                pass
+    state["eject"] = waiting
+
+
 def act(daemon, state, action, drives):
     """What was pressed, done; what to say about it, if anything."""
     what, value = action.get("id"), action.get("value") or ""
@@ -480,6 +516,8 @@ def act(daemon, state, action, drives):
     elif what == "rip":
         asked = json.loads(value)
         rip = daemon.ask("POST", "/rips", {k: v for k, v in asked.items() if v is not None})
+        disc = (drives.get(asked["drive"]) or {}).get("disc") or {}
+        state.setdefault("eject", {})[rip_key(rip)] = {"discid": disc.get("discid")}
         # The tracks' titles, for the rip's rows while it runs.
         release, medium = asked.get("release"), asked.get("medium") or 0
         sources = [((state.get("choice") or {}).get(asked["drive"]) or {}).get("fit") or {}]
@@ -509,6 +547,8 @@ def panel(given):
     state = load_state()
     parts = []
     try:
+        # First: the drive shows empty rather than the disc just ripped.
+        eject_ripped(daemon, state, settings)
         drives = {d["id"]: d for d in (daemon.ask("GET", "/drives") or {}).get("drives") or []}
         said = None
         if given.get("action"):
@@ -541,6 +581,10 @@ def status(given):
     daemon = Audiodump(str(settings.get("url") or ""), str(settings.get("token") or "").strip())
     try:
         rips = (daemon.ask("GET", "/rips") or {}).get("rips") or []
+        state = load_state()
+        if state.get("eject"):
+            eject_ripped(daemon, state, settings, rips)
+            save_state(state)
     except Unreachable as error:
         print(error, file=sys.stderr)
         return {}
