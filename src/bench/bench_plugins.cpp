@@ -417,21 +417,19 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
     auto* context = new QObject(this);
     slot.run = context;
     // Another track: what the panel shows stays until the answer comes --
-    // most come at once -- and only a slow one says it is being asked.
+    // most come at once -- and fades into it; a slow one dims it meanwhile.
     if (!again) {
-        const auto asking = [raw, context] {
-            // Answered meanwhile.
-            if (raw->run != context) {
-                return;
-            }
-            raw->view->setSubject(raw->subject);
-            raw->view->showMessage(QStringLiteral("Asking %1\u2026").arg(raw->plugin.title));
-        };
         if (slot.view->hasContent()) {
-            constexpr int patience_ms = 700;
-            QTimer::singleShot(patience_ms, context, asking);
+            constexpr int patience_ms = 500;
+            QTimer::singleShot(patience_ms, context, [raw, context] {
+                // Answered meanwhile.
+                if (raw->run == context) {
+                    raw->view->showWaiting();
+                }
+            });
         } else {
-            asking();
+            slot.view->setSubject(slot.subject);
+            slot.view->showMessage(QStringLiteral("Asking %1\u2026").arg(slot.plugin.title));
         }
     }
     // What plays is the engine's to say: the window's lists may not hold it

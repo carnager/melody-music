@@ -7,6 +7,7 @@
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFrame>
+#include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QImageReader>
@@ -16,6 +17,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPropertyAnimation>
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -750,6 +752,9 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
 }
 
 void PluginPanelView::setSubject(const QString& subject) {
+    if (subject_->text() != subject) {
+        holdPicture();
+    }
     subject_->setText(subject);
     showHeading();
 }
@@ -776,6 +781,60 @@ QJsonObject PluginPanelView::inputs() const {
     return told;
 }
 
+void PluginPanelView::holdPicture() {
+    if (holding_ || !isVisible() || size().isEmpty()) {
+        return;
+    }
+    holding_ = true;
+    // The picture taken holds a fade still running: it goes.
+    auto* picture = new QLabel(this);
+    picture->setPixmap(grab());
+    delete held_.data();
+    held_ = picture;
+    picture->setAttribute(Qt::WA_TransparentForMouseEvents);
+    picture->setGeometry(rect());
+    picture->show();
+    picture->raise();
+    QTimer::singleShot(0, this, [this, picture] {
+        holding_ = false;
+        auto* effect = new QGraphicsOpacityEffect(picture);
+        picture->setGraphicsEffect(effect);
+        auto* fade = new QPropertyAnimation(effect, "opacity", picture);
+        constexpr int fade_ms = 220;
+        fade->setDuration(fade_ms);
+        fade->setStartValue(1.0);
+        fade->setEndValue(0.0);
+        fade->setEasingCurve(QEasingCurve::OutCubic);
+        connect(fade, &QPropertyAnimation::finished, picture, &QObject::deleteLater);
+        fade->start();
+    });
+}
+
+void PluginPanelView::dim(const bool dimmed) {
+    if (!dimmed) {
+        scroll_->setGraphicsEffect(nullptr);
+        return;
+    }
+    if (scroll_->graphicsEffect() != nullptr) {
+        return;
+    }
+    auto* effect = new QGraphicsOpacityEffect(scroll_);
+    scroll_->setGraphicsEffect(effect);
+    auto* fade = new QPropertyAnimation(effect, "opacity", effect);
+    constexpr int dim_ms = 400;
+    fade->setDuration(dim_ms);
+    fade->setStartValue(1.0);
+    fade->setEndValue(0.4);
+    fade->setEasingCurve(QEasingCurve::InOutQuad);
+    fade->start();
+}
+
+void PluginPanelView::showWaiting() {
+    if (has_content_) {
+        dim(true);
+    }
+}
+
 void PluginPanelView::clearParts() {
     inputs_.clear();
     while (parts_layout_->count() > 1) {
@@ -786,6 +845,8 @@ void PluginPanelView::clearParts() {
 }
 
 void PluginPanelView::showMessage(const QString& message) {
+    holdPicture();
+    dim(false);
     clearParts();
     has_content_ = false;
     subject_->show();
@@ -798,6 +859,12 @@ void PluginPanelView::showMessage(const QString& message) {
 
 void PluginPanelView::showContent(const PluginPanelContent& content, const bool keep_place) {
     const auto place = keep_place ? scroll_->verticalScrollBar()->value() : 0;
+    // Asked again about the same, it changes in place: a rip's progress,
+    // every few seconds, does not fade each time.
+    if (!keep_place) {
+        holdPicture();
+    }
+    dim(false);
     clearParts();
     has_content_ = true;
     int at = 0;

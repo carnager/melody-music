@@ -6,6 +6,7 @@
 
 #include <QHash>
 #include <QJsonObject>
+#include <QPointer>
 #include <QWidget>
 
 class QLabel;
@@ -32,6 +33,9 @@ class PluginPanelView final : public QWidget {
     void showContent(const PluginPanelContent& content, bool keep_place = false);
     // The line under the panel's name: what it was asked about.
     void setSubject(const QString& subject);
+    // Its answer on the way and slow: what it shows dims, until the
+    // answer takes its place.
+    void showWaiting();
     // In a window of its own, whose title is its name and whose button bar
     // asks again: only what it is about stands above its parts.
     void showInWindow();
@@ -51,6 +55,11 @@ class PluginPanelView final : public QWidget {
 
   private:
     void clearParts();
+    // What it shows now, held over it and faded out once the change
+    // made in this turn of the event loop is drawn: one crossfade, not a
+    // flash of an empty panel.
+    void holdPicture();
+    void dim(bool dimmed);
     // Its heading, shown unless in a window with nothing to say there.
     void showHeading();
 
@@ -63,6 +72,8 @@ class PluginPanelView final : public QWidget {
     QWidget* parts_{nullptr};
     QVBoxLayout* parts_layout_{nullptr};
     bool has_content_{false};
+    QPointer<QWidget> held_;
+    bool holding_{false};
     // The inputs shown, and what was typed in them -- kept over an
     // answer that gives the same value as the last, so typing survives the
     // panel being asked again; one the plugin changes takes the plugin's.
