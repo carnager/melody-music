@@ -10,6 +10,13 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 39 (2026-12-03)
+
+- `session.ping {}` answers `{}` on an authenticated connection, ahead of
+  the regular request queue. TCP clients ask after 15 seconds without a
+  message and end the connection if nothing arrives in the next 10 seconds.
+  The usual reconnect path then fetches current playback and library state.
+
 ### Level 38 (2026-11-29)
 
 The tagger's Convert, by the engine holding the files.
