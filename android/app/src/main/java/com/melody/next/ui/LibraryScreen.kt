@@ -48,7 +48,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -161,7 +160,7 @@ private fun ArtistList(vm: MainViewModel) {
                         modifier = Modifier.padding(top = 22.dp, bottom = 6.dp),
                     )
                 } else if (artist != null) {
-                    ArtistRow(vm, artist) { vm.open(LibraryLevel.Albums(artist)) }
+                    ArtistRow(artist) { vm.open(LibraryLevel.Albums(artist)) }
                 }
             }
         }
@@ -172,27 +171,24 @@ private fun ArtistList(vm: MainViewModel) {
     }
 }
 
-/** An artist: one of their covers, their name, and how many albums. */
+/** An artist: their name, and how many albums. */
 @Composable
-fun ArtistRow(vm: MainViewModel, artist: LibraryEntry, onClick: () -> Unit) {
-    val cover by produceState(vm.knownArtistCover(artist), artist.key) { value = vm.artistCover(artist) }
+fun ArtistRow(artist: LibraryEntry, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().height(60.dp).combinedClickableCompat(onClick = onClick),
+        Modifier.fillMaxWidth().height(52.dp).combinedClickableCompat(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Cover(cover, 46.dp, corner = 6.dp)
-        Column(Modifier.weight(1f)) {
-            Text(
-                artist.label.ifEmpty { "Unknown artist" },
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                if (artist.albums == 1) "1 album" else "${artist.albums} albums",
-                style = MaterialTheme.typography.bodySmall, color = LocalTones.current.muted,
-            )
-        }
+        Text(
+            artist.label.ifEmpty { "Unknown artist" },
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            if (artist.albums == 1) "1 album" else "${artist.albums} albums",
+            style = MaterialTheme.typography.bodySmall, color = LocalTones.current.muted,
+        )
     }
 }
 
