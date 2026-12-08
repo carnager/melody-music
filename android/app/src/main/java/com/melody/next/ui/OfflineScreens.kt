@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -116,16 +117,20 @@ fun OfflineAlbumPage(vm: MainViewModel, key: String) {
     val playing by vm.app.offlinePlayer.state.collectAsState()
     var removing by remember { mutableStateOf(false) }
     val total = album.tracks.sumOf { it.entry.durationMs.coerceAtLeast(0) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+    val colours = coverColours("kept:$key") {
+        withContext(Dispatchers.IO) { runCatching { android.graphics.BitmapFactory.decodeFile(album.cover.path)?.asImageBitmap() }.getOrNull() }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item(key = "head") {
             AlbumHead(
                 title = album.album.album.ifEmpty { album.album.label },
                 artist = album.album.artist,
                 facts = listOfNotNull(
-                    album.album.year.ifEmpty { null }, "${album.tracks.size} tracks",
+                    album.album.year.ifEmpty { null }, tracksCount(album.tracks.size),
                     total.takeIf { it > 0 }?.let(::formatMinutes), keptAs(album, progress[key]),
                 ).joinToString(" · "),
-                cover = { size -> KeptCover(album, size, corner = 12.dp) },
+                cover = { size -> KeptCover(album, size, corner = 10.dp) },
+                colours = colours,
             ) {
                 Button(
                     onClick = { vm.app.offlinePlayer.play(album) },
@@ -142,7 +147,7 @@ fun OfflineAlbumPage(vm: MainViewModel, key: String) {
         }
         itemsIndexed(album.tracks, key = { _, track -> track.entry.key }) { index, track ->
             val current = playing.album?.album?.key == key && playing.track?.entry?.key == track.entry.key
-            TrackRow(
+            Box(Modifier.padding(horizontal = 20.dp)) { TrackRow(
                 number = if (track.entry.trackNumber > 0) track.entry.trackNumber else index + 1,
                 title = track.entry.title.ifEmpty { track.entry.label },
                 subtitle = null,
@@ -154,7 +159,7 @@ fun OfflineAlbumPage(vm: MainViewModel, key: String) {
                     val kept = album.tracks.filter { it.file.isFile }
                     vm.app.offlinePlayer.play(album, kept.indexOfFirst { it.entry.key == track.entry.key }.coerceAtLeast(0))
                 },
-            )
+            ) }
         }
     }
     if (removing) {

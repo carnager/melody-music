@@ -120,33 +120,6 @@ fun TextTabs(labels: List<String>, selected: Int, onSelect: (Int) -> Unit) {
 }
 
 /**
- * Initials on a muted tile, as the desktop app's library shows an artist: a tone
- * of its own per name, so a list reads as more than one grey column.
- */
-@Composable
-fun InitialsTile(name: String, size: androidx.compose.ui.unit.Dp = 36.dp) {
-    val words = name.replace(Regex("[^\\p{L}\\p{N} ]"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    val initials = when {
-        words.isEmpty() -> "?"
-        // "10 Minute Warning" is 10, not 1M.
-        words[0].first().isDigit() || words.size == 1 -> words[0].take(2)
-        else -> "${words[0].first()}${words[1].first()}"
-    }.uppercase()
-    val tint = tileTints[(name.hashCode() and 0x7fffffff) % tileTints.size]
-    Box(
-        Modifier.size(size).clip(RoundedCornerShape(10.dp)).background(tint),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(initials, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F1115), fontFamily = Manrope)
-    }
-}
-
-private val tileTints = listOf(
-    Color(0xFFC9B58F), Color(0xFF9FB9A4), Color(0xFFB7A4C7), Color(0xFFC7A39A),
-    Color(0xFF9FB2C9), Color(0xFFC2BD8E), Color(0xFFA9C3BD),
-)
-
-/**
  * What marks the playing track: three small bars where its number was,
  * moving while it plays and still while paused. Nothing else changes about
  * the row but the title's colour.

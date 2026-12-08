@@ -57,7 +57,7 @@ fun SearchScreen(vm: MainViewModel) {
                 item { Section("Artists") }
                 items(vm.foundArtists, key = { "artist:" + it.key }) { artist ->
                     Box(Modifier.padding(horizontal = 20.dp)) {
-                        ArtistRow(artist) { focus.clearFocus(); vm.open(LibraryLevel.Albums(artist)) }
+                        ArtistRow(vm, artist) { focus.clearFocus(); vm.open(LibraryLevel.Albums(artist)) }
                     }
                 }
             }

@@ -48,6 +48,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -152,15 +153,15 @@ private fun ArtistList(vm: MainViewModel) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 40.dp, bottom = 12.dp)) {
             itemsIndexed(rows, key = { index, (letter, artist) -> artist?.key ?: "letter:$letter:$index" }) { _, (letter, artist) ->
                 if (letter != null) {
+                    // A divider in a record crate: the letter, large.
                     Text(
                         letter.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(top = 14.dp, bottom = 4.dp),
+                        modifier = Modifier.padding(top = 22.dp, bottom = 6.dp),
                     )
                 } else if (artist != null) {
-                    ArtistRow(artist) { vm.open(LibraryLevel.Albums(artist)) }
+                    ArtistRow(vm, artist) { vm.open(LibraryLevel.Albums(artist)) }
                 }
             }
         }
@@ -171,25 +172,27 @@ private fun ArtistList(vm: MainViewModel) {
     }
 }
 
-/** An artist: initials, name, and how many albums. */
+/** An artist: one of their covers, their name, and how many albums. */
 @Composable
-fun ArtistRow(artist: LibraryEntry, onClick: () -> Unit) {
+fun ArtistRow(vm: MainViewModel, artist: LibraryEntry, onClick: () -> Unit) {
+    val cover by produceState(vm.knownArtistCover(artist), artist.key) { value = vm.artistCover(artist) }
     Row(
-        Modifier.fillMaxWidth().height(52.dp).combinedClickableCompat(onClick = onClick),
+        Modifier.fillMaxWidth().height(60.dp).combinedClickableCompat(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        InitialsTile(artist.label.ifEmpty { "?" })
-        Text(
-            artist.label.ifEmpty { "Unknown artist" },
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            if (artist.albums == 1) "1 album" else "${artist.albums} albums",
-            style = MaterialTheme.typography.bodySmall, color = LocalTones.current.muted,
-        )
+        Cover(cover, 46.dp, corner = 6.dp)
+        Column(Modifier.weight(1f)) {
+            Text(
+                artist.label.ifEmpty { "Unknown artist" },
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (artist.albums == 1) "1 album" else "${artist.albums} albums",
+                style = MaterialTheme.typography.bodySmall, color = LocalTones.current.muted,
+            )
+        }
     }
 }
 
@@ -240,7 +243,7 @@ private fun AlbumGrid(vm: MainViewModel, albums: List<LibraryEntry>, newest: Boo
         items(albums, key = { it.key }) { album ->
             AlbumTile(
                 title = album.album.ifEmpty { album.label },
-                detail = if (newest) album.artist else listOf(album.year, "${album.tracks} tracks").filter { it.isNotEmpty() }.joinToString(" · "),
+                detail = if (newest) album.artist else listOf(album.year, tracksCount(album.tracks)).filter { it.isNotEmpty() }.joinToString(" · "),
                 note = if (newest) formatAdded(album.added).replaceFirstChar { it.uppercase() } else null,
                 cover = { size -> Cover(CoverKey(albumKey = album.key), size, corner = 10.dp) },
                 onClick = { vm.open(LibraryLevel.Tracks(album)) },
@@ -311,7 +314,7 @@ fun AlbumRow(
 fun LibraryAlbumRow(vm: MainViewModel, album: LibraryEntry) {
     AlbumRow(
         title = album.album.ifEmpty { album.label },
-        detail = listOf(album.artist, album.year, if (album.tracks == 1) "1 track" else "${album.tracks} tracks")
+        detail = listOf(album.artist, album.year, tracksCount(album.tracks))
             .filter { it.isNotEmpty() }.joinToString(" · "),
         cover = CoverKey(albumKey = album.key),
         onClick = { vm.open(LibraryLevel.Tracks(album)) },
@@ -361,13 +364,15 @@ private fun AlbumPage(vm: MainViewModel, album: LibraryEntry, tracks: List<Libra
     // a compilation shows them, a band's album does not repeat itself.
     val mixed = tracks.map { it.artist }.distinct().size > 1
     val total = tracks.sumOf { it.durationMs.coerceAtLeast(0) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp)) {
+    val key = CoverKey(albumKey = album.key)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
         item(key = "head") {
             AlbumHead(
                 title = album.album.ifEmpty { album.label },
                 artist = album.artist,
-                facts = listOfNotNull(album.year.ifEmpty { null }, "${tracks.size} tracks", total.takeIf { it > 0 }?.let(::formatMinutes)).joinToString(" · "),
-                cover = { size -> Cover(CoverKey(albumKey = album.key), size, corner = 12.dp) },
+                facts = listOfNotNull(album.year.ifEmpty { null }, tracksCount(tracks.size), total.takeIf { it > 0 }?.let(::formatMinutes)).joinToString(" · "),
+                cover = { size -> Cover(key, size, corner = 10.dp) },
+                colours = coverColours(key),
                 onArtist = { vm.openArtist(album.artist) },
                 rating = { RatingStars(album.rating, album.album.ifEmpty { album.label }, onRate = { vm.rateAlbum(album, it) }) },
             ) {
@@ -394,19 +399,24 @@ private fun AlbumPage(vm: MainViewModel, album: LibraryEntry, tracks: List<Libra
             }
         }
         itemsIndexed(tracks, key = { _, track -> track.key }) { index, track ->
-            TrackRow(
-                number = if (track.trackNumber > 0) track.trackNumber else index + 1,
-                title = track.title.ifEmpty { track.label },
-                subtitle = if (mixed) track.artist else null,
-                durationMs = track.durationMs,
-                playing = here && track.key == state.path,
-                moving = state.playing,
-                onClick = { vm.playFrom(tracks, index, album.artist) },
-                onLongClick = { vm.act(Target.Tracks(listOf(track), album.artist, inAlbum = true)) },
-            )
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                TrackRow(
+                    number = if (track.trackNumber > 0) track.trackNumber else index + 1,
+                    title = track.title.ifEmpty { track.label },
+                    subtitle = if (mixed) track.artist else null,
+                    durationMs = track.durationMs,
+                    playing = here && track.key == state.path,
+                    moving = state.playing,
+                    onClick = { vm.playFrom(tracks, index, album.artist) },
+                    onLongClick = { vm.act(Target.Tracks(listOf(track), album.artist, inAlbum = true)) },
+                )
+            }
         }
     }
 }
+
+/** "1 track", "12 tracks". */
+fun tracksCount(count: Int): String = if (count == 1) "1 track" else "$count tracks"
 
 /** "40 min", "1 h 23 min": how long an album or a queue is. */
 fun formatMinutes(ms: Long): String {
@@ -491,7 +501,7 @@ private fun ListRow(vm: MainViewModel, list: EngineList, engine: Endpoint?) {
     ) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(list.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (list.tracks == 1) "1 track" else "${list.tracks} tracks", style = MaterialTheme.typography.bodySmall, color = tones.muted)
+            Text(tracksCount(list.tracks), style = MaterialTheme.typography.bodySmall, color = tones.muted)
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
@@ -551,7 +561,7 @@ private fun ListPage(vm: MainViewModel, list: EngineList, engine: Endpoint?) {
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(list.name, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Text(
-                    listOfNotNull("${entries.size} tracks", total.takeIf { it > 0 }?.let(::formatMinutes))
+                    listOfNotNull(tracksCount(entries.size), total.takeIf { it > 0 }?.let(::formatMinutes))
                         .joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall, color = tones.muted,
                 )

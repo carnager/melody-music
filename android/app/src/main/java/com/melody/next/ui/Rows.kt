@@ -47,6 +47,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.min
 
 /**
  * A track in any list -- an album, a saved list, the queue, Up Next, search:
@@ -126,30 +134,55 @@ fun AlbumHead(
     artist: String,
     facts: String,
     cover: @Composable (Dp) -> Unit,
+    colours: CoverColours,
     onArtist: (() -> Unit)? = null,
     rating: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit,
 ) {
     val tones = LocalTones.current
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Box(Modifier.shadow(18.dp, RoundedCornerShape(12.dp))) { cover(148.dp) }
-            Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                Text(
-                    artist, style = MaterialTheme.typography.bodyMedium, color = tones.secondary,
-                    modifier = if (onArtist != null) Modifier.clickable(onClick = onArtist) else Modifier,
-                )
+    val ground = MaterialTheme.colorScheme.background
+    // The sleeve held up against its own colour: the cover's tone around it,
+    // fading into the page above and below -- deep on the record-black ground, light on the cream.
+    val wash = if (ground.luminance() < 0.5f) colours.ground else lerp(ground, colours.accent, 0.42f)
+    val half = lerp(ground, wash, 0.6f)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val side = min(maxWidth * 0.68f, 300.dp)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    // Short of the last pixel row, where some GPUs draw the gradient's edge as a bright seam.
+                    drawRect(
+                        Brush.verticalGradient(0f to ground, 0.3f to wash, 0.6f to half, 1f to ground, endY = size.height - 1f),
+                        size = Size(size.width, size.height - 1f),
+                    )
+                }
+                .padding(start = 20.dp, end = 20.dp, top = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(Modifier.shadow(24.dp, RoundedCornerShape(10.dp))) { cover(side) }
+            Text(
+                title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+                maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 22.dp),
+            )
+            Text(
+                artist, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp).clip(RoundedCornerShape(6.dp))
+                    .then(if (onArtist != null) Modifier.clickable(onClick = onArtist) else Modifier)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(facts, style = MaterialTheme.typography.bodySmall, color = tones.muted)
                 rating?.invoke()
             }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = actions,
+            )
         }
-        Row(
-            Modifier.padding(top = 18.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions,
-        )
     }
 }
 

@@ -138,7 +138,7 @@ fun AddToListSheet(vm: MainViewModel, target: Target) {
                     ListItem(
                         leadingContent = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
                         headlineContent = { Text(list.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(if (list.tracks == 1) "1 track" else "${list.tracks} tracks") },
+                        supportingContent = { Text(tracksCount(list.tracks)) },
                         modifier = Modifier.clickable { vm.addToList(target, list) },
                     )
                 }

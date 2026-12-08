@@ -1,6 +1,7 @@
 package com.melody.next.ui
 
 import androidx.compose.runtime.getValue
+import com.melody.next.CoverKey
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -285,6 +286,27 @@ class MainViewModel : ViewModel() {
         } catch (failure: Throwable) {
             say(failure.message)
         }
+    }
+
+    // One cover per artist for the artist list, asked once each as rows come into sight.
+    private val artistCovers = HashMap<String, CoverKey?>()
+
+    /** An artist's cover if it has been asked for already, so a row scrolled back to has it at once. */
+    fun knownArtistCover(artist: LibraryEntry): CoverKey? = synchronized(artistCovers) { artistCovers[artist.key] }
+
+    /** The cover of one of the artist's albums, to show them by. */
+    suspend fun artistCover(artist: LibraryEntry): CoverKey? {
+        synchronized(artistCovers) { if (artist.key in artistCovers) return artistCovers[artist.key] }
+        val album = try {
+            client.query(EntryKind.Album, artist = artist.key, limit = 1).entries.firstOrNull()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Throwable) {
+            return null
+        }
+        val key = album?.let { CoverKey(albumKey = it.key) }
+        synchronized(artistCovers) { artistCovers[artist.key] = key }
+        return key
     }
 
     /** An artist's albums, found by name. */

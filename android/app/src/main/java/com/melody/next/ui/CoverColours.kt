@@ -1,6 +1,5 @@
 package com.melody.next.ui
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -25,6 +24,14 @@ data class CoverColours(
 
 private val cache = HashMap<String, CoverColours>()
 
+private val recordColours = CoverColours(
+    ground = Color(0xFF201F1D),
+    text = Color(0xFFF3EBDA),
+    soft = Color(0xFFCFC6B5),
+    muted = Color(0x99F3EBDA),
+    accent = Color(0xFFF47B42),
+)
+
 /**
  * The cover's colours, worked out off the main thread: its darkest usable
  * tone, darkened further, as the ground, and its lightest muted tone as the
@@ -37,13 +44,8 @@ fun coverColours(key: CoverKey?, covers: com.melody.next.Covers = MelodyApp.inst
 /** The same, for a cover however it is had: `identity` names it, `load` fetches it. */
 @Composable
 fun coverColours(identity: String?, load: suspend () -> androidx.compose.ui.graphics.ImageBitmap?): CoverColours {
-    val fallback = CoverColours(
-        ground = MaterialTheme.colorScheme.background,
-        text = MaterialTheme.colorScheme.onBackground,
-        soft = LocalTones.current.secondary,
-        muted = LocalTones.current.muted,
-        accent = MaterialTheme.colorScheme.primary,
-    )
+    // No cover (yet): the record itself -- warm black, cream, the label's orange.
+    val fallback = recordColours
     val colours by produceState(identity?.let { synchronized(cache) { cache[it] } } ?: fallback, identity) {
         if (identity == null) {
             value = fallback

@@ -304,6 +304,8 @@ fun BackgroundBanner(vm: MainViewModel) {
 @Composable
 fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
     val face = currentFace(vm) ?: return
+    // Now Playing in small, in its colours: the cover's dark tone, light text.
+    val colours = coverColours(face.coverIdentity, face.loadCover)
     val density = LocalDensity.current
     val threshold = with(density) { 72.dp.toPx() }
     var shift by remember { mutableStateOf(0f) }
@@ -334,7 +336,8 @@ fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
                 }
             }
             .clickable(onClick = onOpen),
-        color = LocalTones.current.raised,
+        color = colours.ground,
+        contentColor = colours.text,
     ) {
         Column {
             Row(
@@ -348,14 +351,14 @@ fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
                         Text("Could not play", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.error, maxLines = 1)
                         Text(face.error, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            overflow = TextOverflow.Ellipsis, color = colours.muted)
                     } else {
                         Text(face.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
                             face.note ?: face.artist,
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (face.engine == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (face.engine == null) colours.accent else colours.soft,
                         )
                     }
                 }
@@ -364,7 +367,7 @@ fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
                 }
                 IconButton(onClick = face.next) { Icon(Icons.Default.SkipNext, "Next") }
             }
-            MiniProgress(if (face.durationMs > 0) (face.positionMs.toFloat() / face.durationMs).coerceIn(0f, 1f) else 0f)
+            MiniProgress(if (face.durationMs > 0) (face.positionMs.toFloat() / face.durationMs).coerceIn(0f, 1f) else 0f, colours)
         }
     }
 }
@@ -987,8 +990,8 @@ private fun ThinSlider(
 
 /** The thin line along the mini player's bottom edge. */
 @Composable
-private fun MiniProgress(fraction: Float) {
-    Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))) {
-        Box(Modifier.fillMaxWidth(fraction).height(2.dp).background(MaterialTheme.colorScheme.primary))
+private fun MiniProgress(fraction: Float, colours: CoverColours) {
+    Box(Modifier.fillMaxWidth().height(2.dp).background(colours.text.copy(alpha = 0.15f))) {
+        Box(Modifier.fillMaxWidth(fraction).height(2.dp).background(colours.accent))
     }
 }
