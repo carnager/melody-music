@@ -71,8 +71,19 @@ std::vector<std::string> Dispatcher::methods() const {
     return names;
 }
 
+void Dispatcher::otherwise(Handler handler) { otherwise_ = std::move(handler); }
+
 Response Dispatcher::dispatch(const Request& request) const {
     const auto found = handlers_.find(request.method);
+    if (found == handlers_.end() && otherwise_) {
+        auto outcome = otherwise_(request.params);
+        if (!outcome) {
+            return {.id = request.id, .result = {}, .error = to_protocol_error(outcome.error())};
+        }
+        return {.id = request.id,
+                .result = std::optional<Json>{std::in_place, std::move(*outcome)},
+                .error = {}};
+    }
     if (found == handlers_.end()) {
         return {.id = request.id,
                 .result = {},

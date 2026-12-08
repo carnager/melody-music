@@ -181,7 +181,8 @@ core::Result<std::vector<persistence::LibraryRoot>> RemoteCatalogue::roots() con
         }
         roots.push_back({.raw_path = std::move(*raw),
                          .available = value.value("available", false),
-                         .error = value.value("error", std::string{})});
+                         .error = value.value("error", std::string{}),
+                         .tracks = value.value("tracks", std::size_t{0})});
     }
     return roots;
 }

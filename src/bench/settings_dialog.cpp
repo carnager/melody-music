@@ -577,7 +577,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     remote_folder_->setObjectName(QStringLiteral("bench-settings-remote-folder"));
     remote_folder_->setPlaceholderText(
         QStringLiteral("e.g. /mnt/nas/Music, as that engine sees it"));
-    engine_form->addRow(QStringLiteral("Its music folder:"), remote_folder_);
+    engine_form->addRow(QStringLiteral("Its music, as it sees it:"), remote_folder_);
     remote_mount_ = new QLineEdit(remote_box_);
     remote_mount_->setObjectName(QStringLiteral("bench-settings-remote-mount"));
     remote_mount_->setPlaceholderText(
@@ -585,7 +585,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     remote_mount_->setToolTip(QStringLiteral(
         "Where that folder is on this computer, if you have mounted it (NFS, SMB, …). "
         "Melody mounts nothing itself."));
-    engine_form->addRow(QStringLiteral("Also reachable here at:"), remote_mount_);
+    engine_form->addRow(QStringLiteral("The same, on this computer:"), remote_mount_);
     remote_stream_ = new QComboBox(remote_box_);
     remote_stream_->setObjectName(QStringLiteral("bench-settings-remote-stream"));
     remote_stream_->setToolTip(QStringLiteral(
@@ -1392,7 +1392,9 @@ void SettingsDialog::showLibraryFolders() {
             name = session_->engineAt(index).label();
         }
     }
-    folders_box_->setTitle(QStringLiteral("Music folders of %1").arg(name));
+    // Not to be taken for the paths above, which only say where its music
+    // is reached from here: these are what its library holds.
+    folders_box_->setTitle(QStringLiteral("Folders in the library of %1").arg(name));
     playlists_box_->setVisible(false);
     for (int index = 0; index < playlist_folders_->count(); ++index) {
         if (playlist_folders_->widget(index)->property("engine-address").toString() == library) {

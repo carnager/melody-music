@@ -10,6 +10,17 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 39 (2026-12-08)
+
+What a library folder holds, and an engine that cannot open its database.
+
+- `catalogue.roots` gives each folder's `tracks`: how many are indexed
+  under it, what removing it takes out of the library.
+- `engine.info` answers `problem` when the engine cannot open its database
+  -- too old to upgrade, or from a newer Melody -- and every other request
+  answers that as its error (`database`). The engine stays up saying so; a
+  client says it and does not use the engine.
+
 ### Level 38 (2026-11-29)
 
 The tagger's Convert, by the engine holding the files.

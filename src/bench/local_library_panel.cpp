@@ -31,6 +31,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
@@ -674,7 +675,7 @@ QWidget* LocalLibraryPanel::createFoldersWidget(QWidget* parent) {
     layout->addWidget(roots_error_);
     auto* buttons = new QDialogButtonBox(widget);
     auto* add = buttons->addButton(tr("Add folder…"), QDialogButtonBox::ActionRole);
-    auto* remove = buttons->addButton(tr("Remove"), QDialogButtonBox::ActionRole);
+    auto* remove = buttons->addButton(tr("Remove from library…"), QDialogButtonBox::ActionRole);
     add->setObjectName(QStringLiteral("local-library-folder-add"));
     remove->setObjectName(QStringLiteral("local-library-folder-remove"));
     remove->setEnabled(false);
@@ -702,12 +703,38 @@ QWidget* LocalLibraryPanel::createFoldersWidget(QWidget* parent) {
             browser_->addRoot(QFile::encodeName(path).toStdString());
         }
     });
-    connect(remove, &QPushButton::clicked, this, [this] {
+    connect(remove, &QPushButton::clicked, this, [this, widget] {
         if (!folders_widget_ || roots_list_->currentItem() == nullptr) {
             return;
         }
-        browser_->removeRoot(
-            roots_list_->currentItem()->data(Qt::UserRole).toByteArray().toStdString());
+        const auto raw_path =
+            roots_list_->currentItem()->data(Qt::UserRole).toByteArray().toStdString();
+        std::size_t tracks = 0;
+        for (const auto& root : browser_->rootList()) {
+            if (root.raw_path == raw_path) {
+                tracks = root.tracks;
+            }
+        }
+        // Its tracks leave the library at once: asked first, saying how many.
+        QMessageBox ask{QMessageBox::Warning, tr("Remove music folder"),
+                        tr("Remove %1 from the library of %2?")
+                            .arg(QString::fromLocal8Bit(QByteArray::fromStdString(raw_path)),
+                                 browser_->remote() ? browser_->name() : tr("this computer")),
+                        QMessageBox::Yes | QMessageBox::Cancel, widget};
+        ask.setObjectName(QStringLiteral("local-library-folder-remove-confirmation"));
+        ask.setInformativeText(
+            (tracks > 0U ? tr("Its %L1 tracks leave the library until the folder is added back "
+                              "and scanned. ")
+                               .arg(static_cast<qulonglong>(tracks))
+                         : QString{}) +
+            tr("The files stay where they are; ratings and the dates tracks were added are "
+               "kept for when it is added back."));
+        ask.button(QMessageBox::Yes)->setText(tr("Remove"));
+        ask.setDefaultButton(QMessageBox::Cancel);
+        ask.setEscapeButton(QMessageBox::Cancel);
+        if (ask.exec() == QMessageBox::Yes) {
+            browser_->removeRoot(raw_path);
+        }
     });
     layout->addWidget(buttons);
     refreshRoots();

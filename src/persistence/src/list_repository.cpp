@@ -34,7 +34,6 @@ namespace trackknife::persistence {
 namespace {
 
 using detail::current_schema_version;
-using detail::previous_schema_version;
 constexpr std::size_t maximum_items_per_document = 1'000'000U;
 constexpr std::size_t maximum_source_relocations = 1'000'000U;
 constexpr std::size_t maximum_metadata_transformation_chains = 256U;
@@ -322,7 +321,8 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
     // The copy is made before the write lock: VACUUM INTO cannot run inside
     // a transaction. Should another engine upgrade it meanwhile, the copy is
     // still of the version before, and the step below finds nothing to do.
-    if (unlocked == sqlite3_int64{previous_schema_version}) {
+    const auto oldest = sqlite3_int64{detail::upgrade_steps.front().from};
+    if (unlocked && *unlocked >= oldest && *unlocked < sqlite3_int64{current_schema_version}) {
         if (auto copied = back_up_before_upgrade(database, *unlocked); !copied) {
             return copied;
         }
@@ -370,23 +370,33 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
         // second per request, spent confirming that no migration had run.
         return execute(database, "COMMIT");
     }
-    if (version != 0 && version != previous_schema_version) {
-        // One step is kept, from the version before; an older
-        // database is left exactly as it is.
+    if (version != 0 && version < oldest) {
+        // Older than the first step kept: left exactly as it is.
         rollback();
         return std::unexpected(core::Error{
             .code = core::ErrorCode::unsupported,
             .message = "Melody state database is at schema " + std::to_string(version) +
-                       ", and this Melody upgrades only from schema " +
-                       std::to_string(previous_schema_version) + "; it was left unchanged",
+                       ", and this Melody upgrades from schema " + std::to_string(oldest) +
+                       " on; it was left unchanged",
             .context = {{"schema_version", std::to_string(version)}},
         });
     }
-    if (auto result = execute(database, version == 0 ? detail::current_schema_sql
-                                                     : detail::upgrade_from_previous_sql);
-        !result) {
-        rollback();
-        return result;
+    if (version == 0) {
+        if (auto result = execute(database, detail::current_schema_sql); !result) {
+            rollback();
+            return result;
+        }
+    }
+    // Each step from the database's version on, in one transaction: a step
+    // that fails leaves it as it was.
+    for (const auto& step : detail::upgrade_steps) {
+        if (version == 0 || sqlite3_int64{step.from} < version) {
+            continue;
+        }
+        if (auto result = execute(database, step.sql); !result) {
+            rollback();
+            return result;
+        }
     }
     // Foreign keys are off while the schema changes (see open()); a rebuild
     // that left a reference dangling is refused here rather than committed.

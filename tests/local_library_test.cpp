@@ -51,6 +51,8 @@
 #include <taglib/flacpicture.h>
 #include <taglib/tpropertymap.h>
 
+#include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 
@@ -140,6 +142,7 @@ class LocalLibraryTest final : public QObject {
   private slots:
     void initTestCase();
     void rootsRetainOfflineMusicAndRawPaths();
+    void aFolderAddedBackKeepsWhenItsTracksCame();
     void incrementalScanSearchAndPaging();
     void refreshRereadsNamedFilesWithoutAWalk();
     void scanWithinWalksOnlyThosePaths();
@@ -210,6 +213,42 @@ void LocalLibraryTest::rootsRetainOfflineMusicAndRawPaths() {
     QVERIFY(std::filesystem::exists(std::filesystem::path{path}));
     // Qt's temporary-directory cleanup cannot round-trip a non-UTF-8 name.
     QVERIFY(std::filesystem::remove(std::filesystem::path{path}));
+}
+
+// A folder removed and added back -- by mistake, or to be scanned anew --
+// brings its tracks back with the dates they first came, not the files'
+// times or the scan's: the newest albums stay as they were.
+void LocalLibraryTest::aFolderAddedBackKeepsWhenItsTracksCame() {
+    QTemporaryDir temporary;
+    QVERIFY(temporary.isValid());
+    const std::filesystem::path base{temporary.path().toStdString()};
+    const auto root = base / "music";
+    const auto path = fixture(root, "song.flac");
+    QVERIFY(!path.empty());
+    const auto set_time = [&path](const std::int64_t seconds) {
+        std::filesystem::last_write_time(
+            path, std::filesystem::file_time_type::clock::from_sys(
+                      std::chrono::sys_seconds{std::chrono::seconds{seconds}}));
+    };
+    constexpr std::int64_t came = 1'500'000'000;
+    set_time(came);
+    auto library = persistence::LocalLibrary::open(base / "state.sqlite");
+    QVERIFY(library);
+    QVERIFY(library->add_root(root.native()));
+    persistence::LibraryScanProgress first;
+    QVERIFY(library->scan({}, first));
+    QCOMPARE(library->query(tracks())->entries.front().added, came);
+    QCOMPARE(library->roots()->front().tracks, std::size_t{1});
+
+    QVERIFY(library->remove_root(root.native()));
+    QVERIFY(library->query(tracks())->entries.empty());
+    set_time(came + 1'000'000);
+    QVERIFY(library->add_root(root.native()));
+    QCOMPARE(library->roots()->front().tracks, std::size_t{0});
+    persistence::LibraryScanProgress again;
+    QVERIFY(library->scan({}, again));
+    QCOMPARE(library->query(tracks())->entries.front().added, came);
+    QCOMPARE(library->roots()->front().tracks, std::size_t{1});
 }
 
 void LocalLibraryTest::incrementalScanSearchAndPaging() {

@@ -81,7 +81,9 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 
 ## Library and schema
 
-- **One schema script and one automatic step from the version before.** Change the script, bump the version and replace the step and its fixture. Other versions are refused.
+- **One schema script and a chain of automatic upgrade steps.** A schema change edits the script, bumps the version and adds its step at the end; an engine updated after skipped builds runs every step it missed. Steps are cut only deliberately, replacing `tests/fixtures/state-schema-oldest.sql`. Until 2026-12-08 only the step from the version before was kept, and a user who skipped a build had an engine that would not start.
+- **An engine whose database will not open stays up and says why** -- in `engine.info`'s `problem` and to every other request -- rather than exiting into a restart loop that no window can explain.
+- **Removing a library folder keeps when its tracks were added** (`local_library_departed`, by path), so adding it back restores the newest albums. Ratings are kept by content anyway.
 - **The index is a cache; files are the truth for tags.** Queries read it only and never the filesystem. Exceeding a field limit is an error, or `MISSING` would answer wrongly.
 - **In the index, a file is unchanged when its size and time are.** Device and inode are left out, or a remount rereads the whole library.
 - **A missing file is dropped only when the folder above it is on the mount it was found on.** An unmounted share must never empty the library. melody-watch sends no deletions when over half of its files seem gone.

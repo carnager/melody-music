@@ -26,6 +26,8 @@ struct LibraryRoot {
     std::string raw_path;
     bool available{false};
     std::string error;
+    // The tracks indexed under it: what removing it takes out of the library.
+    std::size_t tracks{0};
 };
 
 struct LibraryHistorySource {

@@ -134,6 +134,45 @@ void wait_for_stop() {
     }
 }
 
+// An engine whose database will not open -- from a Melody too old to
+// upgrade, or a newer one -- stays up on its socket and says why to every
+// request, engine.info included, for the window to say it. Exiting, it was
+// started again on every connection and said nothing.
+int serve_unopened(const std::string& name, const std::string& id,
+                   const std::filesystem::path& socket_path, const std::string& problem) {
+    const auto activated = activated_socket();
+    const bool service =
+        activated.has_value() || trackknife::core::environment_variable("INVOCATION_ID") != nullptr;
+    trackknife::protocol::Dispatcher dispatcher;
+    dispatcher.on("engine.info",
+                  [&](const trackknife::protocol::Json&)
+                      -> trackknife::core::Result<trackknife::protocol::Json> {
+                      return trackknife::protocol::Json{
+                          {"name", name},
+                          {"id", id},
+                          {"protocol", trackknife::protocol::protocol_version},
+                          {"level", trackknife::protocol::protocol_level},
+                          {"release", MELODY_RELEASE},
+                          {"service", service},
+                          {"problem", problem}};
+                  });
+    dispatcher.otherwise([&problem](const trackknife::protocol::Json&)
+                             -> trackknife::core::Result<trackknife::protocol::Json> {
+        return std::unexpected(trackknife::core::Error{
+            .code = trackknife::core::ErrorCode::database, .message = problem, .context = {}});
+    });
+    auto server = activated ? trackknife::engine::Server::adopt(*activated, dispatcher)
+                            : trackknife::engine::Server::listen(socket_path, dispatcher);
+    if (!server) {
+        std::cerr << "melodyd: could not listen on " << socket_path.string() << ": "
+                  << server.error().message << "\n";
+        return EXIT_FAILURE;
+    }
+    wait_for_stop();
+    (*server)->stop();
+    return exit_status.load();
+}
+
 // Who this engine is, across restarts -- minted once and kept in
 // its state directory, beside the library and lists it identifies. An id
 // that cannot be kept still names the engine for this run, and says so.
@@ -466,7 +505,9 @@ int main(int argc, char** argv) {
     trackknife::engine::LocalCatalogue catalogue{database};
     if (const auto prepared = catalogue.prepare(); !prepared) {
         std::cerr << "melodyd: could not open the catalogue: " << prepared.error().message << "\n";
-        return EXIT_FAILURE;
+        return serve_unopened(engine_name, stable_engine_id(state_directory), socket_path,
+                              "The engine on " + engine_name +
+                                  " cannot open its database: " + prepared.error().message);
     }
     auto workspace = trackknife::engine::Workspace::open(database);
     if (!workspace) {

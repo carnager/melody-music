@@ -2,26 +2,62 @@
 
 #pragma once
 
+#include <array>
+
 namespace trackknife::persistence::detail {
 
-// The whole state schema, version 59, as one script. A database
-// is created from it; one at the version before is upgraded by the step
-// below, and one older than that is not opened. 59 gave encoder presets
-// their sample rate and bit depth.
-inline constexpr unsigned current_schema_version = 59U;
+// The whole state schema, version 60, as one script. A database is
+// created from it; one at an older version is upgraded by the steps below,
+// one after another; one older than the first step is not opened. 60 keeps
+// the date a track was added when its music folder is removed
+// (local_library_departed), for the folder to be added back.
+inline constexpr unsigned current_schema_version = 60U;
 
-// The one step from the version before.
-// A schema change edits the script above and replaces this step with its
-// own; tests/fixtures/state-schema-previous.sql is the schema it starts from.
-inline constexpr unsigned previous_schema_version = 58U;
+// One upgrade, from `from` to the version after it.
+struct UpgradeStep {
+    unsigned from;
+    const char* sql;
+};
 
-inline constexpr const char* upgrade_from_previous_sql = R"sql(
+// Every step from the oldest version still upgraded, in order: an engine
+// updated after skipping a few builds upgrades its database. A schema change
+// edits the script above and adds its step at the end; the oldest steps go
+// only when deliberately cut, with tests/fixtures/state-schema-oldest.sql
+// replaced by the schema the first step then starts from.
+inline constexpr std::array upgrade_steps{
+    // The lists, profiles, view presets and metadata cache the window kept
+    // before its tabs were its own go; the move journal keeps only the move.
+    UpgradeStep{57U, R"sql(
+DROP TABLE IF EXISTS list_item_fields;
+DROP TABLE IF EXISTS list_items;
+DROP TABLE IF EXISTS list_documents;
+DROP TABLE IF EXISTS connection_profiles;
+DROP TABLE IF EXISTS track_view_presets;
+DROP TABLE IF EXISTS local_metadata_cache_fields;
+DROP TABLE IF EXISTS local_metadata_cache;
+DROP TABLE IF EXISTS local_metadata_refreshes;
+DROP TABLE IF EXISTS retired_engine_list_items;
+DROP TABLE IF EXISTS retired_engine_lists;
+ALTER TABLE local_source_relocations DROP COLUMN affected_occurrences;
+ALTER TABLE local_source_relocations DROP COLUMN cache_rekeyed;
+ALTER TABLE local_source_relocations DROP COLUMN metadata_refreshed;
+UPDATE schema_version SET version = 58;
+)sql"},
+    // Encoder presets' sample rate and bit depth.
+    UpgradeStep{58U, R"sql(
 ALTER TABLE encoder_presets ADD COLUMN target_sample_rate INTEGER;
 ALTER TABLE encoder_presets ADD COLUMN sample_rate_cap INTEGER;
 ALTER TABLE encoder_presets ADD COLUMN target_bit_depth INTEGER;
 ALTER TABLE encoder_presets ADD COLUMN keep_source_bit_depth INTEGER NOT NULL DEFAULT 0 CHECK(keep_source_bit_depth IN (0, 1));
 UPDATE schema_version SET version = 59;
-)sql";
+)sql"},
+    // When the tracks of a removed music folder were added.
+    UpgradeStep{59U, R"sql(
+CREATE TABLE local_library_departed (raw_path BLOB PRIMARY KEY NOT NULL, added INTEGER NOT NULL);
+UPDATE schema_version SET version = 60;
+)sql"},
+};
+static_assert(upgrade_steps.back().from + 1U == current_schema_version);
 
 inline constexpr const char* current_schema_sql = R"sql(
 CREATE TABLE operation_journal_occurrences (journal_id TEXT NOT NULL REFERENCES operation_journal(id) ON DELETE CASCADE, position INTEGER NOT NULL, item_index INTEGER NOT NULL, PRIMARY KEY(journal_id, position));
@@ -40,6 +76,7 @@ CREATE TABLE musicbrainz_response_cache (url BLOB PRIMARY KEY NOT NULL, body BLO
 CREATE TABLE encoder_presets (id TEXT PRIMARY KEY NOT NULL, preset_id BLOB NOT NULL, preset_version INTEGER NOT NULL CHECK(preset_version >= 1), display_name BLOB NOT NULL UNIQUE, codec_name BLOB NOT NULL, container_name BLOB NOT NULL, file_extension BLOB NOT NULL, lossless INTEGER NOT NULL CHECK(lossless IN (0, 1)), bit_rate INTEGER, vbr_quality INTEGER, sample_format_hint BLOB NOT NULL, target_sample_rate INTEGER, sample_rate_cap INTEGER, target_bit_depth INTEGER, keep_source_bit_depth INTEGER NOT NULL DEFAULT 0 CHECK(keep_source_bit_depth IN (0, 1)));
 CREATE TABLE local_library_roots (raw_path BLOB PRIMARY KEY NOT NULL, available INTEGER NOT NULL DEFAULT 0 CHECK(available IN (0,1)), error TEXT NOT NULL DEFAULT '', scan_token TEXT NOT NULL DEFAULT '');
 CREATE TABLE local_library_tracks (raw_path BLOB PRIMARY KEY NOT NULL, root BLOB NOT NULL REFERENCES local_library_roots(raw_path) ON DELETE CASCADE, revision TEXT NOT NULL, title TEXT NOT NULL, artist TEXT NOT NULL, album TEXT NOT NULL, album_key TEXT NOT NULL, release_id TEXT NOT NULL, date TEXT NOT NULL, disc INTEGER NOT NULL, track INTEGER NOT NULL, search_track TEXT NOT NULL, search_album TEXT NOT NULL, available INTEGER NOT NULL CHECK(available IN (0,1)), seen TEXT NOT NULL, codec_name TEXT NOT NULL DEFAULT '', sample_rate INTEGER NOT NULL DEFAULT 0, bits INTEGER NOT NULL DEFAULT 0, channels INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT -1, field_index_complete INTEGER NOT NULL DEFAULT 0 CHECK(field_index_complete IN (0,1)), rating_hash TEXT NOT NULL DEFAULT '', album_rating_hash TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE local_library_departed (raw_path BLOB PRIMARY KEY NOT NULL, added INTEGER NOT NULL);
 CREATE TABLE local_library_fields (raw_path BLOB NOT NULL REFERENCES local_library_tracks(raw_path) ON DELETE CASCADE, canonical_name TEXT NOT NULL, position INTEGER NOT NULL, value BLOB NOT NULL, value_lower BLOB NOT NULL, PRIMARY KEY (raw_path, canonical_name, position));
 CREATE TABLE operation_journal_artwork (
     journal_id TEXT PRIMARY KEY NOT NULL
@@ -211,7 +248,7 @@ CREATE UNIQUE INDEX engine_lists_draft ON engine_lists(draft_of) WHERE draft_of 
 CREATE INDEX file_publication_backups_state_time
     ON file_publication_backups(state, completed_at_unix_seconds DESC);
 CREATE INDEX local_library_album_date ON local_library_tracks(album_key, date);
-UPDATE schema_version SET version = 59;
+UPDATE schema_version SET version = 60;
 )sql";
 
 } // namespace trackknife::persistence::detail

@@ -71,6 +71,7 @@ class LibraryBrowser final : public QObject {
         std::string raw_path;
         QString label;
         QString tooltip;
+        std::size_t tracks{0};
     };
 
     explicit LibraryBrowser(const CatalogueSource& catalogues, EngineKey engine,

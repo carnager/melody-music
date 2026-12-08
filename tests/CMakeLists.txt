@@ -345,7 +345,11 @@ target_link_libraries(
 )
 target_compile_definitions(
     trackknife_list_repository_tests
-    PRIVATE MELODY_STATE_SCHEMA_PREVIOUS="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/state-schema-previous.sql"
+    PRIVATE MELODY_STATE_SCHEMA_OLDEST="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/state-schema-oldest.sql"
+)
+# The upgrade steps themselves, run up to each version a step starts from.
+target_include_directories(
+    trackknife_list_repository_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/persistence/src"
 )
 add_test(NAME list-repository COMMAND trackknife_list_repository_tests)
 

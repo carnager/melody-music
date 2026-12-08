@@ -3,6 +3,7 @@
 #include "trackknife/persistence/list_edits.hpp"
 #include "trackknife/persistence/list_repository.hpp"
 
+#include "current_schema.hpp"
 #include "presets.hpp"
 #include "test_checks.hpp"
 #include <sqlite3.h>
@@ -540,7 +541,7 @@ void output_layout_and_destination_profiles_round_trip_transactionally() {
         auto opened = persistence::ListRepository::open(database_path);
         require(opened.has_value(), "output-profile repository must open");
         auto repository = std::move(*opened);
-        require(repository.schema_version() == 59U, "the state schema is at its version");
+        require(repository.schema_version() == 60U, "the state schema is at its version");
         require(repository.upsert_output_layout_profile(expected_layout).has_value() &&
                     repository.upsert_destination_profile(expected_destination).has_value(),
                 "validated output and destination profiles must persist atomically");
@@ -1302,74 +1303,89 @@ namespace {
                             "WHERE type IN ('index', 'trigger', 'view') ORDER BY name");
 }
 
-// A database at the version before is
-// upgraded where it is, its rows kept, after a copy of it is kept beside it;
-// the result has the shape of one made new. One older than that is refused
-// and left exactly as it was, with no copy made.
-void a_database_from_the_version_before_is_upgraded_after_a_copy() {
+// A database at any version a step starts from is upgraded where it is,
+// one step after another, its rows kept, after a copy of it is kept beside
+// it; the result has the shape of one made new. One older than the first
+// step is refused and left exactly as it was, with no copy made.
+void a_database_from_an_older_version_is_upgraded_after_a_copy() {
     namespace persistence = trackknife::persistence;
+    namespace detail = persistence::detail;
     const auto directory = std::filesystem::temp_directory_path() /
                            ("trackknife-schema-upgrade-" + std::to_string(::getpid()));
     std::filesystem::remove_all(directory);
     std::filesystem::create_directories(directory);
-    const auto path = directory / "lists.sqlite";
     const auto fresh = directory / "fresh.sqlite";
-
-    std::ifstream fixture{MELODY_STATE_SCHEMA_PREVIOUS};
-    const std::string previous{std::istreambuf_iterator<char>{fixture}, {}};
-    require(!previous.empty(), "the previous schema's script is read");
-    {
-        sqlite3* raw = nullptr;
-        require(sqlite3_open(path.c_str(), &raw) == SQLITE_OK, "a database is made");
-        require(sqlite3_exec(raw,
-                             "CREATE TABLE schema_version (version INTEGER NOT NULL "
-                             "CHECK(version >= 0)); INSERT INTO schema_version VALUES (0);",
-                             nullptr, nullptr, nullptr) == SQLITE_OK &&
-                    sqlite3_exec(raw, previous.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK,
-                "it is given the previous schema");
-        require(sqlite3_exec(raw,
-                             "INSERT INTO local_library_roots(raw_path, available) "
-                             "VALUES (x'2f6d75736963', 1);",
-                             nullptr, nullptr, nullptr) == SQLITE_OK,
-                "and a row");
-        sqlite3_close(raw);
-    }
     require(persistence::ListRepository::open(fresh).has_value(), "a new database is made");
 
-    auto upgraded = persistence::ListRepository::open(path);
-    require(upgraded && upgraded->schema_version() == 59U,
-            "the database from the version before opens, upgraded");
-    upgraded = std::unexpected(trackknife::core::Error{});
-    require(query_rows(path, "SELECT hex(raw_path), available FROM local_library_roots") ==
-                "2F6D75736963|1|\n",
-            "its rows are kept");
-    require(schema_shape(path) == schema_shape(fresh),
-            "it has the tables, columns, keys and indexes of a new one");
-    const auto copy = std::filesystem::path{path.native() + ".v58-backup"};
-    require(query_rows(copy, "SELECT version FROM schema_version") == "58|\n" &&
-                query_rows(copy, "SELECT hex(raw_path) FROM local_library_roots") ==
-                    "2F6D75736963|\n",
-            "a copy at the version before is kept beside it");
-    require(persistence::ListRepository::open(path).has_value() &&
-                !std::filesystem::exists(path.native() + ".v58-backup-2"),
-            "opening it again copies nothing");
+    std::ifstream fixture{MELODY_STATE_SCHEMA_OLDEST};
+    const std::string oldest{std::istreambuf_iterator<char>{fixture}, {}};
+    require(!oldest.empty(), "the oldest schema's script is read");
+    // Started at each version a step starts from: the oldest schema, and the
+    // steps before that version run on it.
+    for (std::size_t start = 0; start < detail::upgrade_steps.size(); ++start) {
+        const auto from = detail::upgrade_steps.at(start).from;
+        const auto path = directory / ("at-" + std::to_string(from) + ".sqlite");
+        {
+            sqlite3* raw = nullptr;
+            require(sqlite3_open(path.c_str(), &raw) == SQLITE_OK, "a database is made");
+            require(sqlite3_exec(raw,
+                                 "PRAGMA foreign_keys = OFF; "
+                                 "CREATE TABLE schema_version (version INTEGER NOT NULL "
+                                 "CHECK(version >= 0)); INSERT INTO schema_version VALUES (0);",
+                                 nullptr, nullptr, nullptr) == SQLITE_OK &&
+                        sqlite3_exec(raw, oldest.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK,
+                    "it is given the oldest schema");
+            for (std::size_t step = 0; step < start; ++step) {
+                require(sqlite3_exec(raw, detail::upgrade_steps.at(step).sql, nullptr, nullptr,
+                                     nullptr) == SQLITE_OK,
+                        "and the steps before its version");
+            }
+            require(sqlite3_exec(raw,
+                                 "INSERT INTO local_library_roots(raw_path, available) "
+                                 "VALUES (x'2f6d75736963', 1);",
+                                 nullptr, nullptr, nullptr) == SQLITE_OK,
+                    "and a row");
+            sqlite3_close(raw);
+        }
+        auto upgraded = persistence::ListRepository::open(path);
+        require(upgraded && upgraded->schema_version() == detail::current_schema_version,
+                "a database from an older version opens, upgraded");
+        upgraded = std::unexpected(trackknife::core::Error{});
+        require(query_rows(path, "SELECT hex(raw_path), available FROM local_library_roots") ==
+                    "2F6D75736963|1|\n",
+                "its rows are kept");
+        require(schema_shape(path) == schema_shape(fresh),
+                "it has the tables, columns, keys and indexes of a new one");
+        const auto version = std::to_string(from);
+        const auto copy = std::filesystem::path{path.native() + ".v" + version + "-backup"};
+        require(query_rows(copy, "SELECT version FROM schema_version") == version + "|\n" &&
+                    query_rows(copy, "SELECT hex(raw_path) FROM local_library_roots") ==
+                        "2F6D75736963|\n",
+                "a copy at its version is kept beside it");
+        require(persistence::ListRepository::open(path).has_value() &&
+                    !std::filesystem::exists(path.native() + ".v" + version + "-backup-2"),
+                "opening it again copies nothing");
+    }
 
+    const auto too_old = std::to_string(detail::upgrade_steps.front().from - 1U);
     const auto old = directory / "old.sqlite";
     {
         sqlite3* raw = nullptr;
         require(sqlite3_open(old.c_str(), &raw) == SQLITE_OK &&
                     sqlite3_exec(raw,
-                                 "CREATE TABLE schema_version (version INTEGER NOT NULL); "
-                                 "INSERT INTO schema_version VALUES (57);",
+                                 ("CREATE TABLE schema_version (version INTEGER NOT NULL); "
+                                  "INSERT INTO schema_version VALUES (" +
+                                  too_old + ");")
+                                     .c_str(),
                                  nullptr, nullptr, nullptr) == SQLITE_OK,
                 "an older database is made");
         sqlite3_close(raw);
     }
     const auto refused = persistence::ListRepository::open(old);
-    require(!refused && refused.error().message.find("schema 57") != std::string::npos,
-            "one older than the version before is refused, saying which it is");
-    require(query_rows(old, "SELECT version FROM schema_version") == "57|\n" &&
-                !std::filesystem::exists(old.native() + ".v57-backup"),
+    require(!refused && refused.error().message.find("schema " + too_old) != std::string::npos,
+            "one older than the first step is refused, saying which it is");
+    require(query_rows(old, "SELECT version FROM schema_version") == too_old + "|\n" &&
+                !std::filesystem::exists(old.native() + ".v" + too_old + "-backup"),
             "and left as it was, with no copy");
     std::filesystem::remove_all(directory);
 }
@@ -1386,7 +1402,7 @@ int main() {
     encoder_presets_round_trip_transactionally();
     a_move_is_journaled_and_followed_through_later_moves();
     an_up_to_date_database_is_opened_without_rechecking_it();
-    a_database_from_the_version_before_is_upgraded_after_a_copy();
+    a_database_from_an_older_version_is_upgraded_after_a_copy();
     engine_lists_round_trip_and_refuse_stale_writes();
     engine_lists_are_edited_in_place();
     a_saved_lists_draft_is_saved_into_it();

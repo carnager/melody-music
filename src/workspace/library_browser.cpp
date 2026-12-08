@@ -1581,12 +1581,16 @@ void LibraryBrowser::loadRoots() {
                  if (unavailable) {
                      ++offline;
                  }
-                 roots_.push_back(Root{.raw_path = root.raw_path,
-                                       .label = pathLabel(root.raw_path) +
-                                                (root.available ? QString{}
-                                                 : unavailable  ? tr(" — unavailable")
-                                                                : tr(" — not scanned")),
-                                       .tooltip = text(root.error)});
+                 roots_.push_back(Root{
+                     .raw_path = root.raw_path,
+                     .label = pathLabel(root.raw_path) +
+                              (unavailable ? tr(" — unavailable")
+                               : root.tracks > 0U
+                                   ? tr(" — %L1 tracks").arg(static_cast<qulonglong>(root.tracks))
+                               : root.available ? QString{}
+                                                : tr(" — not scanned")),
+                     .tooltip = text(root.error),
+                     .tracks = root.tracks});
              }
              emit rootsChanged();
              if (offline > 0U && !scanning_) {

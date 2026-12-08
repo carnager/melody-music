@@ -137,7 +137,8 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
         for (const auto& root : *roots) {
             rendered.push_back(Json{{"path", protocol::encode_raw_path(root.raw_path)},
                                     {"available", root.available},
-                                    {"error", root.error}});
+                                    {"error", root.error},
+                                    {"tracks", root.tracks}});
         }
         return Json{{"roots", std::move(rendered)}};
     });

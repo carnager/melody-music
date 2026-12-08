@@ -57,8 +57,8 @@ its files. Everything else is a client of one or more engines over protocol v1
 - **Everyone runs the latest.** A client uses an engine at its own protocol
   level or newer and refuses an older one
   ([protocol levels](protocol-levels.md)). The database has one schema and
-  one automatic upgrade step from the version before; a user never runs a
-  command after an update.
+  a chain of automatic upgrade steps, so builds can be skipped; a user never
+  runs a command after an update.
 
 ## The engine
 

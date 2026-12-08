@@ -12,9 +12,11 @@
 #include "workspace/startup.hpp"
 #include "workspace/tab_store.hpp"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QGroupBox>
 #include <QMessageBox>
+#include <QTimer>
 #include <sqlite3.h>
 
 namespace trackknife::bench {
@@ -443,6 +445,21 @@ void BenchMainWindowTest::Library::librarySettingsManageFoldersWithoutScanning()
     roots->setCurrentRow(0);
     auto* remove = dialog->findChild<QPushButton*>(QStringLiteral("local-library-folder-remove"));
     QVERIFY(remove && remove->isEnabled());
+    // Asked first; kept when not confirmed.
+    const auto answer = [dialog](const QMessageBox::StandardButton button) {
+        QTimer::singleShot(0, dialog, [button] {
+            auto* ask = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(ask);
+            QCOMPARE(ask->objectName(), QStringLiteral("local-library-folder-remove-confirmation"));
+            QCOMPARE(ask->standardButton(ask->defaultButton()), QMessageBox::Cancel);
+            ask->button(button)->click();
+        });
+    };
+    answer(QMessageBox::Cancel);
+    remove->click();
+    QCOMPARE(roots->count(), 1);
+    roots->setCurrentRow(0);
+    answer(QMessageBox::Yes);
     remove->click();
     QTRY_COMPARE(roots->count(), 0);
     QVERIFY(QFile::exists(path));

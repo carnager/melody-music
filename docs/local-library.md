@@ -53,8 +53,11 @@ requests resolving more than 100,000 file references are rejected. Overlapping
 artist/album/track selections insert each path once. Unavailable entries remain visible, and
 partially available selections report skipped files.
 
-The folder list reports disconnected folders. Removing a folder forgets its
-index entries without changing files, queues, or working lists. Overlapping
+The folder list reports disconnected folders and how many tracks each holds.
+Removing a folder asks first, saying how many tracks leave the library, and
+forgets its index entries without changing files, queues, or working lists;
+ratings and when each track was added are kept, so a folder added back and
+scanned brings its albums back where they were among the newest. Overlapping
 folders are rejected; add their common parent or separate non-overlapping roots.
 
 ## Searching by tags and audio properties
@@ -236,7 +239,7 @@ network mounts.
 
 Use **Settings → Engines**, or the sidebar’s **Folders…** shortcut, to add or
 remove indexed folders and see their scan/availability status. Changes save
-immediately; removing a folder leaves its files untouched. Only **Refresh** in
+immediately; removing a folder asks first and leaves its files untouched. Only **Refresh** in
 the Library sidebar starts a filesystem scan. These folders are separate from
 Folders-browser bookmarks and from where an engine elsewhere's music folder is
 mounted here (**Settings → Engines → Advanced**).

@@ -41,6 +41,9 @@ class Dispatcher final {
     using Handler = std::function<core::Result<Json>(const Json& params)>;
 
     void on(std::string method, Handler handler);
+    // What answers a method no handler is registered for, in place of
+    // `unsupported`: an engine that cannot work says why to every request.
+    void otherwise(Handler handler);
 
     [[nodiscard]] bool knows(std::string_view method) const;
 
@@ -56,6 +59,7 @@ class Dispatcher final {
 
   private:
     std::map<std::string, Handler, std::less<>> handlers_;
+    Handler otherwise_;
 };
 
 } // namespace trackknife::protocol

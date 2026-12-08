@@ -354,13 +354,13 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     holder->click();
     const auto folders_title = [dialog] {
         for (auto* box : dialog->findChildren<QGroupBox*>()) {
-            if (box->title().startsWith(QStringLiteral("Music folders of "))) {
+            if (box->title().startsWith(QStringLiteral("Folders in the library of "))) {
                 return box->title();
             }
         }
         return QString{};
     };
-    QCOMPARE(folders_title(), QStringLiteral("Music folders of 192.0.2.20:6603"));
+    QCOMPARE(folders_title(), QStringLiteral("Folders in the library of 192.0.2.20:6603"));
     QVERIFY(row(2).endsWith(QStringLiteral("holds the library")));
 
     QPointer<SettingsDialog> lifetime = dialog;

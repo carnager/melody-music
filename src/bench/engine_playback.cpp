@@ -75,8 +75,13 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
     if (auto info = client->call("engine.info")) {
         const auto peer = protocol::peer_version(*info);
         engine_level_.store(peer.level);
-        auto said = protocol::compatibility_message(
-            peer, protocol::displayable_text(info->value("name", std::string{})), "Melody");
+        // One that cannot open its database says why, and is not used.
+        const auto problem = protocol::displayable_text(info->value("problem", std::string{}));
+        auto said = !problem.empty()
+                        ? problem
+                        : protocol::compatibility_message(
+                              peer, protocol::displayable_text(info->value("name", std::string{})),
+                              "Melody");
         bool tell = false;
         {
             const std::lock_guard guard{mutex_};
@@ -94,7 +99,8 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
                 },
                 Qt::QueuedConnection);
         }
-        if (protocol::compatibility(peer) == protocol::Compatibility::incompatible) {
+        if (!problem.empty() ||
+            protocol::compatibility(peer) == protocol::Compatibility::incompatible) {
             client->close();
             return nullptr;
         }

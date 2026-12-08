@@ -21,7 +21,8 @@ the protocol or how files are written. Feature documents are listed in
 - **Music files are precious.** Every write is planned, previewed, checked
   again, journaled and undoable; unknown tags and container data survive it.
 - Nothing is released and everyone runs the latest: no compatibility code. The
-  database has one schema and one upgrade step from the version before.
+  database has one schema script and a chain of upgrade steps: a change adds
+  its step at the end.
 - Long work is asynchronous, cancellable and on bounded pools; the UI thread
   never waits on a disk, the network or a database.
 - `tkfmt-1` and `tkq-1` expressions people saved never change meaning.

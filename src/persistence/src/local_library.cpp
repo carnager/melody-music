@@ -1133,7 +1133,10 @@ std::vector<LibraryRoot> read_roots(sqlite3* db) {
                     "SELECT raw_path,available,error FROM local_library_roots ORDER BY raw_path"};
     std::vector<LibraryRoot> result;
     while (query.next()) {
-        result.push_back({query.bytes(0), query.number(1) != 0, query.bytes(2)});
+        result.push_back({.raw_path = query.bytes(0),
+                          .available = query.number(1) != 0,
+                          .error = query.bytes(2),
+                          .tracks = 0});
     }
     return result;
 }
@@ -1298,7 +1301,19 @@ core::Result<LocalLibrary> LocalLibrary::open(const std::filesystem::path& path)
 }
 
 core::Result<std::vector<LibraryRoot>> LocalLibrary::roots() const {
-    return checked([&] { return read_roots(implementation_->db); });
+    return checked([&] {
+        auto roots = read_roots(implementation_->db);
+        Statement count{implementation_->db,
+                        "SELECT count(*) FROM local_library_tracks WHERE root=?"};
+        for (auto& root : roots) {
+            count.blob(1, root.raw_path);
+            if (count.next()) {
+                root.tracks = static_cast<std::size_t>(count.number(0));
+            }
+            count.reset();
+        }
+        return roots;
+    });
 }
 
 core::Result<void> LocalLibrary::add_root(const std::string& raw_path) {
@@ -1338,9 +1353,21 @@ core::Result<void> LocalLibrary::add_root(const std::string& raw_path) {
 
 core::Result<void> LocalLibrary::remove_root(const std::string& path) {
     const auto result = checked([&] {
-        Statement remove{implementation_->db, "DELETE FROM local_library_roots WHERE raw_path=?"};
+        auto* db = implementation_->db;
+        Transaction transaction{db};
+        // Its tracks go with it, but not when they came: the folder
+        // added back -- removed by mistake, or to be scanned anew -- brings
+        // its albums back where they were among the newest.
+        Statement keep{db, "INSERT INTO local_library_departed(raw_path,added) "
+                           "SELECT raw_path,added FROM local_library_tracks "
+                           "WHERE root=? AND added>0 "
+                           "ON CONFLICT(raw_path) DO UPDATE SET added=excluded.added"};
+        keep.blob(1, path);
+        keep.next();
+        Statement remove{db, "DELETE FROM local_library_roots WHERE raw_path=?"};
         remove.blob(1, path);
         remove.next();
+        transaction.commit();
         return true;
     });
     if (!result) {
@@ -2588,7 +2615,8 @@ CommitOutcome commit_prepared_file(sqlite3* db, const PreparedFile& prepared,
                      "release_id,date,disc,track,search_track,search_album,available,seen,"
                      "codec_name,sample_rate,bits,channels,duration_ms,"
                      "rating_hash,album_rating_hash,added) "
-                     "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?) "
+                     "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,"
+                     "coalesce((SELECT added FROM local_library_departed WHERE raw_path=?1),?)) "
                      "ON CONFLICT(raw_path) DO UPDATE SET "
                      "root=excluded.root,revision=excluded.revision,title=excluded.title,artist="
                      "excluded.artist,album=excluded.album,album_key=excluded.album_key,"
@@ -2612,10 +2640,14 @@ CommitOutcome commit_prepared_file(sqlite3* db, const PreparedFile& prepared,
     upsert.text(20, identity.track_hash);
     upsert.text(21, identity.album_hash);
     // Only a new row takes it: a track rescanned or retagged keeps when it
-    // came, which the update below leaves alone.
+    // came, which the update below leaves alone; one whose folder was removed
+    // and added back, when it first came.
     upsert.number(22, first_scan ? prepared.before.modification_time_seconds
                                  : static_cast<std::int64_t>(std::time(nullptr)));
     upsert.next();
+    Statement returned{db, "DELETE FROM local_library_departed WHERE raw_path=?"};
+    returned.blob(1, prepared.raw_path);
+    returned.next();
     carry_ratings(db, before, identity);
     import_file_rating(db, prepared.raw_path, identity.track_hash,
                        file_evidence(prepared.document, prepared.popularimeter), known);
