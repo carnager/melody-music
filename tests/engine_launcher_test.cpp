@@ -11,6 +11,7 @@
 #include "remote_engine_settings.hpp"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
 #include <QRegularExpression>
@@ -42,6 +43,7 @@ class EngineLauncherTest final : public QObject {
     void sharingSettingsReachTheEngine();
     void theEnginePlaysForTheRemoteWithoutAnAgent();
     void anOutdatedEngineIsSeenAndStopped();
+    void anEngineThatDoesNotAnswerIsLeftAlone();
     void thisUsersEngineIsNotStartedHere();
 };
 
@@ -595,6 +597,33 @@ void EngineLauncherTest::anOutdatedEngineIsSeenAndStopped() {
     QVERIFY(!localEngineOutdated(scratch.engine));
     QVERIFY(stopLocalEngine(scratch.engine).has_value());
     QVERIFY(service.waitForFinished(10'000));
+}
+
+// An engine that does not answer -- starting, or crashing as it starts, over
+// and over -- is not taken for one no service runs: it would be restarted as
+// outdated, or handed over, on every connection. And it is asked briefly.
+void EngineLauncherTest::anEngineThatDoesNotAnswerIsLeftAlone() {
+    Scratch scratch;
+    QVERIFY(scratch.directory.isValid());
+    QVERIFY(connectLocalEngine(scratch.engine).has_value());
+    const auto pid = enginePid(scratch.engine);
+    QVERIFY(pid > 0);
+    // Not the program this build would start: outdated, did it answer
+    // that no service runs it.
+    const auto saved = qgetenv("MELODY_ENGINE");
+    qputenv("MELODY_ENGINE", QStandardPaths::findExecutable(QStringLiteral("true")).toLocal8Bit());
+    const auto restore = qScopeGuard([saved, pid] {
+        ::kill(pid, SIGCONT);
+        qputenv("MELODY_ENGINE", saved);
+    });
+    QVERIFY(localEngineOutdated(scratch.engine));
+    // Held still: its socket takes the connection, and nothing answers.
+    QVERIFY(::kill(pid, SIGSTOP) == 0);
+    QElapsedTimer asked;
+    asked.start();
+    QVERIFY(!localEngineOutdated(scratch.engine));
+    QVERIFY(!localEngineIsService(scratch.engine));
+    QVERIFY2(asked.elapsed() < 10'000, qPrintable(QString::number(asked.elapsed())));
 }
 
 } // namespace trackknife::bench

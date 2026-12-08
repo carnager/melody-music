@@ -191,15 +191,27 @@ namespace {
 // One request to this computer's engine, on a connection of its own.
 [[nodiscard]] core::Result<protocol::Json>
 ask(const LocalEngine& engine, const std::string& method,
-    const protocol::Json& params = protocol::Json::object()) {
+    const protocol::Json& params = protocol::Json::object(),
+    const std::chrono::milliseconds timeout = std::chrono::seconds{10}) {
     auto client = protocol::Client::connect(
         protocol::Endpoint{.socket = engine.socket, .host = {}, .port = 0, .token = {}});
     if (!client) {
         return std::unexpected(std::move(client.error()));
     }
-    auto answer = (*client)->call(method, params);
+    auto answer = (*client)->call(method, params, timeout);
     (*client)->close();
     return answer;
+}
+
+// Whether a service manager runs it -- nothing when it does not answer, soon:
+// an engine starting, or crashing as it starts, is not taken for one that
+// is no service's and acted on.
+[[nodiscard]] std::optional<bool> service_of(const LocalEngine& engine) {
+    const auto info = ask(engine, "engine.info", protocol::Json::object(), std::chrono::seconds{3});
+    if (!info) {
+        return std::nullopt;
+    }
+    return info->value("service", false);
 }
 
 // `systemctl --user ARGUMENTS`: its exit status and what it printed; -1 when
@@ -379,10 +391,7 @@ core::Result<void> configureLocalEngine(const LocalEngine& engine, const protoco
     return restartLocalEngine(engine);
 }
 
-bool localEngineIsService(const LocalEngine& engine) {
-    const auto info = ask(engine, "engine.info");
-    return info && info->value("service", false);
-}
+bool localEngineIsService(const LocalEngine& engine) { return service_of(engine) == true; }
 
 bool localEngineWantsService(const LocalEngine& engine) {
 #ifdef __APPLE__
@@ -390,7 +399,7 @@ bool localEngineWantsService(const LocalEngine& engine) {
     return false;
 #else
     // Cheapest first: under systemd, as it usually is, one question answers.
-    return engine.standard && !localEngineIsService(engine) &&
+    return engine.standard && service_of(engine) == false &&
            !lockHolders(engine.state / "engine.lock").empty() && socket_unit_enabled();
 #endif
 }
@@ -439,7 +448,7 @@ bool localEngineOutdated(const LocalEngine& engine) {
         // beside the installed service, every time it connects.
         if (!program.isEmpty() &&
             !std::filesystem::equivalent(running, path_from_text(program), error) && !error &&
-            !localEngineIsService(engine)) {
+            service_of(engine) == false) {
             return true;
         }
     }

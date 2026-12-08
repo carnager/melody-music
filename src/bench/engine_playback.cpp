@@ -22,10 +22,11 @@ EnginePlayback::EnginePlayback(const CatalogueSource& catalogues, QObject* paren
         return;
     }
     endpoint_ = *catalogues.endpoint();
-    if (catalogues.startsOwnEngine()) {
+    if (const auto& own = catalogues.ownEngine()) {
         // An engine this workspace started is started again if it
-        // stops, rather than waited for -- nothing else is going to.
-        revive_ = [&catalogues] { return catalogues.reviveLocalEngine(); };
+        // stops, rather than waited for -- nothing else is going to. On the
+        // worker: starting it waits on systemctl and on the engine.
+        revive_ = [engine = *own] { return connectLocalEngine(engine).has_value(); };
     }
     if (endpoint_.tcp()) {
         connectInBackground();
@@ -306,9 +307,13 @@ void EnginePlayback::connectInBackground() {
     }
     connecting_ = true;
     // On the command worker, which has nothing to do while there is no
-    // connection, and which the destructor already waits for.
-    static_cast<void>(QtConcurrent::run(&pool_, [this] {
+    // connection, and which the destructor already waits for. An engine of
+    // this computer's that does not answer is started again there too.
+    static_cast<void>(QtConcurrent::run(&pool_, [this, revive = revive_] {
         auto client = handshake();
+        if (!client && revive && revive()) {
+            client = handshake();
+        }
         {
             const std::lock_guard guard{mutex_};
             arrived_ = std::move(client);
@@ -351,17 +356,9 @@ void EnginePlayback::maintain() {
         }
         emit changed();
     }
-    if (endpoint_.tcp()) {
-        connectInBackground();
-        return;
-    }
-    if (!open() && !(revive_ && revive_() && open())) {
-        return;
-    }
-    refreshDynamicRules();
-    refreshContinuations();
-    emit connected();
-    emit changed();
+    // Never on this thread: an engine crashing as it starts answers late or
+    // not at all, and starting one waits on systemctl.
+    connectInBackground();
 }
 
 void EnginePlayback::request(const QString& method, protocol::Json params, Answer answer,

@@ -9,8 +9,6 @@
 #include "workspace/color_scheme.hpp"
 #include "workspace/workspace_view.hpp"
 
-#include <QCursor>
-#include <QGuiApplication>
 #include <QPointer>
 #include <QSettings>
 #include <QtConcurrent/QtConcurrentRun>
@@ -138,16 +136,43 @@ std::vector<LocalTrackRow> Workspace::crossEngineRows(std::vector<LocalTrackRow>
 
 void Workspace::renewOutdatedLocalEngine() {
     auto* local = localCatalogue();
-    if (local == nullptr) {
+    if (local == nullptr || !local->ownEngine()) {
         engine_renewal_pending_ = false;
         return;
     }
-    // What this computer's engine is owed. Started by an older
-    // Trackknife, it is handed over to systemd, once; outdated, restarted;
-    // and its sharing settings, kept in Settings until now, are handed to it
-    // as melodyd.conf settings, once -- unless there are none to hand over.
-    const bool hand_over = local->localEngineWantsService();
-    const bool outdated = !hand_over && local->localEngineOutdated();
+    if (engine_renewal_running_) {
+        return;
+    }
+    engine_renewal_running_ = true;
+    // What this computer's engine is owed, asked of it and of systemd on a
+    // worker: an engine that keeps crashing as it starts answers late, and
+    // the window does not wait on it.
+    struct Owed final {
+        bool hand_over{false};
+        bool outdated{false};
+    };
+    const QPointer self{this};
+    static_cast<void>(QtConcurrent::run([self, engine = *local->ownEngine()] {
+        Owed owed;
+        owed.hand_over = localEngineWantsService(engine);
+        owed.outdated = !owed.hand_over && localEngineOutdated(engine);
+        postBack(self, [self, owed] {
+            self->engine_renewal_running_ = false;
+            self->renewLocalEngine(owed.hand_over, owed.outdated);
+        });
+    }));
+}
+
+void Workspace::renewLocalEngine(const bool hand_over, const bool outdated) {
+    auto* local = localCatalogue();
+    if (local == nullptr || !local->ownEngine()) {
+        engine_renewal_pending_ = false;
+        return;
+    }
+    // Started by an older Trackknife, it is handed over to systemd, once;
+    // outdated, restarted; and its sharing settings, kept in Settings until
+    // now, are handed to it as melodyd.conf settings, once -- unless there
+    // are none to hand over.
     QSettings settings;
     const auto sharing = localEngineSharing();
     const bool nothing_shared =
@@ -159,7 +184,6 @@ void Workspace::renewOutdatedLocalEngine() {
         settings.setValue(QLatin1String(SettingsKeys::engine_settings_in_config_key), true);
     }
     const bool unconfigured =
-        local->startsOwnEngine() &&
         !settings.value(QLatin1String(SettingsKeys::engine_settings_in_config_key), false).toBool();
     if (!hand_over && !outdated && !unconfigured) {
         engine_renewal_pending_ = false;
@@ -179,34 +203,49 @@ void Workspace::renewOutdatedLocalEngine() {
         return;
     }
     engine_renewal_pending_ = false;
-    QGuiApplication::setOverrideCursor(QCursor{Qt::WaitCursor});
-    QString said;
-    bool renewed = true;
-    if (hand_over) {
-        renewed = local->handOverToService();
-        said = renewed ? QStringLiteral("This computer's engine now runs as a service "
-                                        "(melodyd.socket)")
-                       : QStringLiteral("This computer's engine could not move to its service: "
-                                        "systemctl --user start melodyd.socket");
-    } else if (outdated) {
-        renewed = local->restartLocalEngine();
-        said = renewed ? QStringLiteral("This computer's engine was out of date and has been "
-                                        "restarted")
-                       : QStringLiteral("This computer's engine is out of date and did not "
-                                        "restart; see its log");
-    }
-    if (renewed && unconfigured) {
-        if (auto configured = local->configureLocalEngine(sharingChanges(sharing, {}))) {
-            settings.setValue(QLatin1String(SettingsKeys::engine_settings_in_config_key), true);
-        } else {
-            said = QStringLiteral("This computer's engine was not given its settings: %1")
-                       .arg(QString::fromStdString(configured.error().message));
+    engine_renewal_running_ = true;
+    struct Renewed final {
+        QString said;
+        bool configured{false};
+    };
+    const QPointer self{this};
+    static_cast<void>(QtConcurrent::run([self, engine = *local->ownEngine(), hand_over, outdated,
+                                         unconfigured, changes = sharingChanges(sharing, {})] {
+        Renewed renewed;
+        bool done = true;
+        if (hand_over) {
+            done = handOverToService(engine).has_value();
+            renewed.said = done ? QStringLiteral("This computer's engine now runs as a service "
+                                                 "(melodyd.socket)")
+                                : QStringLiteral("This computer's engine could not move to its "
+                                                 "service: systemctl --user start melodyd.socket");
+        } else if (outdated) {
+            done = restartLocalEngine(engine).has_value();
+            renewed.said = done ? QStringLiteral("This computer's engine was out of date and has "
+                                                 "been restarted")
+                                : QStringLiteral("This computer's engine is out of date and did "
+                                                 "not restart; see its log");
         }
-    }
-    QGuiApplication::restoreOverrideCursor();
-    if (!said.isEmpty()) {
-        view_->showMessage(said, 8'000);
-    }
+        if (done && unconfigured) {
+            if (auto configured = configureLocalEngine(engine, changes)) {
+                renewed.configured = true;
+            } else {
+                renewed.said = QStringLiteral("This computer's engine was not given its "
+                                              "settings: %1")
+                                   .arg(QString::fromStdString(configured.error().message));
+            }
+        }
+        postBack(self, [self, renewed = std::move(renewed)] {
+            self->engine_renewal_running_ = false;
+            if (renewed.configured) {
+                QSettings{}.setValue(QLatin1String(SettingsKeys::engine_settings_in_config_key),
+                                     true);
+            }
+            if (!renewed.said.isEmpty()) {
+                self->view_->showMessage(renewed.said, 8'000);
+            }
+        });
+    }));
 }
 
 void Workspace::settingsSaved(const LocalEngineSharing& before) {
@@ -258,21 +297,31 @@ void Workspace::settingsSaved(const LocalEngineSharing& before) {
     syncRemoteEngines();
     // How this computer's engine is shared is its melodyd.conf;
     // a change is handed to it, and it restarts to use it.
+    // On a worker: the engine restarts, and Settings closes at once.
     if (const auto now = localEngineSharing();
-        now != before && localCatalogue() && localCatalogue()->startsOwnEngine()) {
-        QGuiApplication::setOverrideCursor(QCursor{Qt::WaitCursor});
-        auto configured = localCatalogue()->configureLocalEngine(sharingChanges(now, before));
-        QGuiApplication::restoreOverrideCursor();
-        if (configured) {
-            QSettings{}.setValue(QLatin1String(SettingsKeys::engine_settings_in_config_key), true);
-        }
-        view_->showMessage(configured
-                               ? QStringLiteral("This computer's engine restarted with its new "
-                                                "settings")
-                               : QStringLiteral("This computer's engine did not take its new "
-                                                "settings: %1")
-                                     .arg(QString::fromStdString(configured.error().message)),
-                           8'000);
+        now != before && localCatalogue() && localCatalogue()->ownEngine()) {
+        view_->showMessage(QStringLiteral("This computer's engine restarts with its new "
+                                          "settings\u2026"),
+                           0);
+        const QPointer self{this};
+        static_cast<void>(QtConcurrent::run([self, engine = *localCatalogue()->ownEngine(),
+                                             changes = sharingChanges(now, before)] {
+            auto configured = configureLocalEngine(engine, changes);
+            postBack(self, [self, ok = configured.has_value(),
+                            why = configured ? QString{}
+                                             : QString::fromStdString(configured.error().message)] {
+                if (ok) {
+                    QSettings{}.setValue(QLatin1String(SettingsKeys::engine_settings_in_config_key),
+                                         true);
+                }
+                self->view_->showMessage(
+                    ok ? QStringLiteral("This computer's engine restarted with its new settings")
+                       : QStringLiteral("This computer's engine did not take its new "
+                                        "settings: %1")
+                             .arg(why),
+                    8'000);
+            });
+        }));
     }
     reloadPlaybackPreferences();
     if (notifier_ != nullptr) {

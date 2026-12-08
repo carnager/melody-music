@@ -102,6 +102,8 @@ struct LocalEngineSharing final {
 
 // Whether a service manager runs it (engine.info's `service`).
 [[nodiscard]] bool localEngineIsService(const LocalEngine& engine);
+// These below block -- on the engine, systemctl, a process to end -- and are
+// asked off the UI thread.
 // This user's engine on Linux, running, but started by an older
 // Trackknife rather than systemd -- with melodyd.socket there to take over.
 [[nodiscard]] bool localEngineWantsService(const LocalEngine& engine);

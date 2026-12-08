@@ -74,23 +74,14 @@ class CatalogueSource final {
     [[nodiscard]] const std::filesystem::path& database() const noexcept { return database_; }
     // Whether the engine is the one this workspace starts for itself.
     [[nodiscard]] bool startsOwnEngine() const noexcept { return local_engine_.has_value(); }
-    // Starts the local engine again if it has stopped; false when there is
-    // none to start or it would not come up. Blocks while it starts.
-    [[nodiscard]] bool reviveLocalEngine() const;
-    // Stops this computer's engine and starts it with the settings as they
-    // are now. False when there is none, or it did not come back.
-    [[nodiscard]] bool restartLocalEngine() const;
-    // This computer's engine, when this source started it: stopped, and
-    // whether it runs an outdated program.
+    // That engine, for engine_launcher.hpp's functions -- which block, and
+    // are handed a copy of it on a worker.
+    [[nodiscard]] const std::optional<LocalEngine>& ownEngine() const noexcept {
+        return local_engine_;
+    }
+    // This computer's engine, when this source started it, stopped: on
+    // quitting.
     [[nodiscard]] bool stopLocalEngine() const;
-    [[nodiscard]] bool localEngineOutdated() const;
-    // Started by an older Trackknife where systemd should run it;
-    // and the hand-over, after which systemd's engine answers.
-    [[nodiscard]] bool localEngineWantsService() const;
-    [[nodiscard]] bool handOverToService() const;
-    // Its melodyd.conf changed (config.set) and the engine restarted to use
-    // it; the error, if any, said.
-    [[nodiscard]] core::Result<void> configureLocalEngine(const protocol::Json& changes) const;
 
     [[nodiscard]] Role role() const noexcept { return role_; }
     // Whether this names an engine at all: a remote role with nothing

@@ -508,9 +508,14 @@ class Workspace final : public QObject {
     [[nodiscard]] EnginePlayback* localPlayback() const { return localEngine().playback; }
     // This computer's engine outlives the window, so a rebuilt or
     // updated one keeps running the old program until it is restarted --
-    // done here, at once when nothing plays, else when playback stops.
+    // done here, at once when nothing plays, else when playback stops. Asked
+    // and done on a worker, one at a time: asked again while it runs, it
+    // is not started twice.
     void renewOutdatedLocalEngine();
+    // What the engine was found to be owed, acted on.
+    void renewLocalEngine(bool hand_over, bool outdated);
     bool engine_renewal_pending_{false};
+    bool engine_renewal_running_{false};
     // Quitting: no engine is to be started again, and this computer's stops.
     void retireEngines();
     // The link a connection belongs to; null for none of the workspace's.
