@@ -201,6 +201,7 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/plugins/web-search
                   ${PROJECT_SOURCE_DIR}/plugins/together
                   ${PROJECT_SOURCE_DIR}/plugins/dropwatch
                   ${PROJECT_SOURCE_DIR}/plugins/karma
+                  ${PROJECT_SOURCE_DIR}/plugins/audiodump
         DESTINATION ${CMAKE_INSTALL_DATADIR}/melody/plugins COMPONENT app
         USE_SOURCE_PERMISSIONS PATTERN "__pycache__" EXCLUDE)
 # The vinyl bird, for the desktop entry and the window.

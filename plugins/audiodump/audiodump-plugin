@@ -1,0 +1,541 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Melody's audiodump plugin: CDs ripped by an audiodump daemon.
+
+"panel" fills Melody's Rip a CD window -- Workspace -> Rip a CD...: the
+disc in each drive and the releases MusicBrainz has for it, or one given by
+its link -- a digital release too -- and how its media fit the disc; Rip,
+then the rip track by track, with AccurateRip's word on each; a finished rip
+put into a list on this computer, to tag and move from there. "status" says
+in Melody's status bar how far a rip has come.
+
+What it keeps between runs -- the release chosen for a drive, what MusicBrainz
+answered for a disc, the rips cleared -- is in
+$XDG_STATE_HOME/melody/plugins/audiodump/state.json. It talks to audiodump
+only: the address and token set in this plugin's settings in Melody.
+"""
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                     "melody", "plugins", "audiodump", "state.json")
+MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+ACTIVE = ("queued", "reading", "verifying")
+# Discs whose MusicBrainz answer is kept: a few, for discs taken out and put back.
+LOOKUPS_KEPT = 8
+
+
+class Unreachable(Exception):
+    pass
+
+
+class Refused(Exception):
+    """audiodump said no -- no disc, the offset unknown, a drive busy: its words."""
+
+
+class Audiodump:
+    def __init__(self, base, token):
+        self.base = (base or "http://127.0.0.1:5040").rstrip("/")
+        self.token = token
+
+    def ask(self, method, path, body=None, timeout=10):
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(self.base + "/api/v1" + path, data=data, method=method)
+        if self.token:
+            request.add_header("Authorization", "Bearer " + self.token)
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                payload = response.read()
+                return json.loads(payload) if payload else None
+        except urllib.error.HTTPError as error:
+            if error.code == 401:
+                raise Unreachable("audiodump refused the API token: set what "
+                                  "~/.config/audiodump/token holds under Settings -> Plugins -> "
+                                  "audiodump") from error
+            try:
+                said = json.loads(error.read()).get("error")
+            except (ValueError, AttributeError):
+                said = None
+            if error.code == 404:
+                raise LookupError(said or "not found") from error
+            if error.code in (400, 409, 502):
+                raise Refused(said or str(error)) from error
+            raise Unreachable("audiodump: %s" % (said or error)) from error
+        except (urllib.error.URLError, OSError) as error:
+            raise Unreachable("audiodump at %s: %s" % (self.base,
+                                                       getattr(error, "reason", error))) from error
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as file:
+            state = json.load(file)
+            return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    temporary = STATE + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as file:
+        json.dump(state, file)
+    os.replace(temporary, STATE)
+
+
+def mbid_of(text):
+    """A release's MBID from what was pasted: the MBID, or its MusicBrainz link."""
+    found = MBID.search(text or "")
+    return found.group(0).lower() if found else None
+
+
+def plural(count, word):
+    return "%d %s%s" % (count, word, "" if count == 1 else "s")
+
+
+def minutes(frames):
+    seconds = int(frames) // 75
+    return "%d:%02d" % (seconds // 60, seconds % 60)
+
+
+def list_link(name, folder):
+    return "melody://list/add?" + urllib.parse.urlencode({"name": name, "path": folder},
+                                                         quote_via=urllib.parse.quote)
+
+
+def rip_key(rip):
+    """A rip across audiodump's restarts, which number rips from 1 again."""
+    return "%s@%s" % (rip.get("id"), rip.get("created") or "")
+
+
+def disc_name(disc):
+    text = disc.get("cdtext") or {}
+    if text.get("title"):
+        return text["title"], text.get("performer") or ""
+    return "Audio CD", ""
+
+
+def audio_tracks(disc):
+    return [t for t in disc.get("tracks") or [] if t.get("type") == "audio"]
+
+
+def release_facts(release):
+    """Year, country, what it came on, the label: which of an album's
+    releases this one is."""
+    formats = {}
+    for medium in release.get("media") or []:
+        name = medium.get("format") or "?"
+        formats[name] = formats.get(name, 0) + 1
+    came_on = ", ".join(name if count == 1 else "%d×%s" % (count, name)
+                        for name, count in formats.items())
+    label = " ".join(p for p in (release.get("label"), release.get("catalog_number")) if p)
+    return " · ".join(p for p in (release.get("date"), release.get("country"), came_on, label,
+                                  release.get("disambiguation")) if p)
+
+
+def medium_name(release, fit):
+    media = release.get("media") or []
+    position = fit.get("medium") or 0
+    medium = media[position - 1] if 0 < position <= len(media) else {}
+    name = "Disc %d of %d" % (position, len(media)) if len(media) > 1 else "The release"
+    more = " · ".join(p for p in (medium.get("format"), medium.get("title")) if p)
+    return name + (" · " + more if more else "")
+
+
+def titles_of(release, position):
+    media = release.get("media") or []
+    if not 0 < position <= len(media):
+        return []
+    return [t.get("title") or "" for t in media[position - 1].get("tracks") or []]
+
+
+def lookup(daemon, state, drive, disc, again=False):
+    """The releases holding the disc's disc ID, asked once per disc: MusicBrainz is slow."""
+    discid = disc.get("discid")
+    if not discid:
+        return {"releases": []}
+    lookups = state.setdefault("lookups", {})
+    if discid in lookups and not again:
+        return lookups[discid]
+    try:
+        found = {"releases": daemon.ask("GET", "/drives/%s/releases" % drive["id"],
+                                        timeout=25).get("releases") or []}
+    except Refused as error:
+        # Not kept: asked again next time.
+        return {"error": str(error)}
+    lookups[discid] = found
+    while len(lookups) > LOOKUPS_KEPT:
+        lookups.pop(next(iter(lookups)))
+    return found
+
+
+def fit(daemon, drive, mbid):
+    return daemon.ask("GET", "/drives/%s/fit?release=%s" % (drive["id"], mbid), timeout=25)
+
+
+def chosen(daemon, state, drive, disc):
+    """The release chosen for this drive, set against the disc in it. A disc
+    changed -- the next of an album -- keeps it while one of its media fits."""
+    choice = (state.get("choice") or {}).get(drive["id"])
+    if not choice:
+        return None
+    if choice.get("discid") != disc.get("discid"):
+        try:
+            answer = fit(daemon, drive, choice["mbid"])
+        except (Refused, LookupError):
+            answer = None
+        if not answer or not any(m.get("fits") for m in answer.get("media") or []):
+            state["choice"].pop(drive["id"], None)
+            return None
+        choice.update({"discid": disc.get("discid"), "fit": answer})
+    return choice
+
+
+def rip_button(drive, mbid, fitted):
+    value = json.dumps({"drive": drive["id"], "release": mbid, "medium": fitted.get("medium")})
+    if fitted.get("fits"):
+        return {"text": "Rip", "action": "rip", "value": value, "role": "primary"}
+    return {"text": "Rip anyway", "action": "rip", "value": value, "role": "normal"}
+
+
+def disc_parts(daemon, state, drive, parts):
+    disc = drive.get("disc")
+    if not disc:
+        parts.append({"status": "No disc in the drive",
+                      "detail": "Put one in: it shows here."})
+        return
+    title, performer = disc_name(disc)
+    tracks = audio_tracks(disc)
+    parts.append({"track": title, "artist": performer,
+                  "detail": " · ".join(p for p in (plural(len(tracks), "track"),
+                                                   minutes(disc.get("leadout_lsn") or 0),
+                                                   disc.get("discid")) if p),
+                  "buttons": [{"text": "Eject", "action": "eject", "value": drive["id"],
+                               "role": "quiet"}]})
+    if drive.get("offset") is None and not drive.get("image"):
+        parts.append({"status": "The drive's read offset is not known",
+                      "detail": "audiodump finds it with a disc AccurateRip knows -- most "
+                                "pressed CDs do -- in a minute or two, once for this model.",
+                      "buttons": [{"text": "Find offset", "action": "offset",
+                                   "value": drive["id"], "role": "primary"}]})
+    choice = chosen(daemon, state, drive, disc)
+    if choice:
+        answer = choice["fit"]
+        release = answer.get("release") or {}
+        parts.append({"heading": "Release"})
+        parts.append({"track": release.get("title") or "", "artist": release.get("artist") or "",
+                      "detail": release_facts(release),
+                      "buttons": [{"text": "Change", "action": "unchoose", "value": drive["id"],
+                                   "role": "quiet"}]})
+        # A medium with another number of tracks than the disc's is not it.
+        likely = [m for m in answer.get("media") or []
+                  if m.get("fits") or m.get("track_count_matches")]
+        if not likely:
+            parts.append({"paragraph": "None of its media has %s, as the disc has." %
+                                       plural(len(tracks), "track")})
+        for fitted in likely:
+            parts.append({"track": medium_name(release, fitted), "detail": fitted.get("note") or "",
+                          "buttons": [rip_button(drive, release.get("id"), fitted)]})
+        return
+    parts.append({"input": "release:" + drive["id"],
+                  "placeholder": "A MusicBrainz release: its link or MBID",
+                  "action": "choose", "value": ""})
+    parts.append({"button": "Look up", "action": "choose", "value": drive["id"],
+                  "primary": True})
+    found = lookup(daemon, state, drive, disc)
+    parts.append({"heading": "Releases with this disc"})
+    if found.get("error"):
+        parts.append({"status": found["error"],
+                      "buttons": [{"text": "Ask again", "action": "lookup",
+                                   "value": drive["id"]}]})
+    elif not found["releases"]:
+        parts.append({"paragraph": "MusicBrainz knows no release with this disc. Give one by its "
+                                   "link above -- a digital release fits by its track lengths."})
+    for item in found.get("releases") or []:
+        release, fitted = item.get("release") or {}, item.get("medium") or {}
+        detail = release_facts(release)
+        if len(release.get("media") or []) > 1 and fitted.get("medium"):
+            detail += " · disc %d" % fitted["medium"]
+        parts.append({"track": release.get("title") or "", "artist": release.get("artist") or "",
+                      "detail": detail, "buttons": [rip_button(drive, release.get("id"), fitted)]})
+    parts.append({"button": "Rip without tags", "action": "rip",
+                  "value": json.dumps({"drive": drive["id"]}), "role": "quiet"})
+
+
+def track_detail(track, rip):
+    state = track.get("state")
+    if state == "pending":
+        return "Waiting"
+    if state == "reading":
+        if rip.get("state") == "verifying":
+            return "Reading again to verify, pass %d" % (track.get("pass") or 1)
+        return "Reading"
+    if state == "incomplete":
+        return "Not finished"
+    said = []
+    accurip = track.get("accurip") or {}
+    status = accurip.get("status")
+    if status == "match":
+        said.append("Accurate, confidence %d" % (accurip.get("confidence") or 0))
+    elif status == "mismatch":
+        said.append("Differs from AccurateRip")
+    elif status == "not_found":
+        said.append("Not in AccurateRip")
+    elif status == "error":
+        said.append("AccurateRip not reached")
+    if track.get("skips"):
+        said.append(plural(track["skips"], "sector") + " unverified")
+    elif track.get("errors"):
+        said.append(plural(track["errors"], "error"))
+    return " · ".join(said) or "Done"
+
+
+def accuracy(rip):
+    """What AccurateRip says of the whole rip, in one line."""
+    tracks = [t for t in rip.get("tracks") or [] if not t.get("data")]
+    counts = {}
+    for track in tracks:
+        status = (track.get("accurip") or {}).get("status") or "disabled"
+        counts[status] = counts.get(status, 0) + 1
+    if counts.get("match") == len(tracks) and tracks:
+        said = "All accurate"
+    elif counts.get("not_found") == len(tracks) and tracks:
+        said = "Not in AccurateRip"
+    else:
+        said = ", ".join(p for p in (
+            "%d accurate" % counts["match"] if counts.get("match") else "",
+            "%d differ" % counts["mismatch"] if counts.get("mismatch") else "",
+            "%d not in AccurateRip" % counts["not_found"] if counts.get("not_found") else "") if p)
+    if rip.get("skips"):
+        said += (" · " if said else "") + plural(rip["skips"], "sector") + " unverified"
+    return said
+
+
+def rip_progress(rip):
+    total = rip.get("tracks_total") or 0
+    if not total:
+        return 0
+    done = rip.get("tracks_done") or 0
+    for track in rip.get("tracks") or []:
+        if track.get("state") == "reading":
+            progress = track.get("progress") or {}
+            if progress.get("total"):
+                done += progress.get("done", 0) / progress["total"]
+    return min(100, int(done * 100 / total))
+
+
+def rip_row(rip, drives, list_name):
+    """A rip: what it is, how far it is, what can be done with it."""
+    drive = drives.get(rip.get("drive")) or {}
+    state = rip.get("state")
+    if rip.get("kind") == "offset":
+        row = {"track": "Finding the read offset", "artist": drive.get("model") or ""}
+        if state == "done":
+            row["detail"] = "%+d, confidence %d" % (rip.get("offset") or 0,
+                                                    rip.get("confidence") or 0)
+        elif state in ACTIVE:
+            row["detail"] = "Waiting for the drive" if state == "queued" else "Reading"
+            row["buttons"] = [{"text": "Stop", "action": "stop", "value": str(rip["id"])}]
+        else:
+            row["detail"] = rip.get("error") or state
+        return row
+    row = {"track": rip.get("album") or "A CD without tags",
+           "artist": rip.get("album_artist") or drive.get("model") or ""}
+    total = rip.get("tracks_total") or 0
+    done = rip.get("tracks_done") or 0
+    if state == "queued":
+        row["detail"] = "Waiting for the drive"
+        row["buttons"] = [{"text": "Drop", "action": "stop", "value": str(rip["id"])}]
+    elif state in ACTIVE:
+        if rip.get("stopping"):
+            row["detail"] = "Stopping…"
+        elif rip.get("phase") == "finishing":
+            row["detail"] = "Finishing: the cue sheet, the log, the cover"
+        elif rip.get("track"):
+            row["detail"] = "Track %d of %d" % (rip["track"], total)
+        else:
+            row["detail"] = "Starting"
+        if rip.get("errors"):
+            row["detail"] += " · " + plural(rip["errors"], "error")
+        row["progress"] = rip_progress(rip)
+        if not rip.get("stopping"):
+            row["buttons"] = [{"text": "Stop", "action": "stop", "value": str(rip["id"])}]
+    elif state == "done":
+        row["detail"] = " · ".join(p for p in (plural(done, "track"), accuracy(rip)) if p)
+        if rip.get("folder"):
+            row["buttons"] = [{"text": "Add to %s" % list_name,
+                               "url": list_link(list_name, rip["folder"]), "role": "primary"}]
+    elif state == "stopped":
+        row["detail"] = "Stopped · %d of %d tracks kept" % (done, total)
+    else:
+        row["detail"] = rip.get("error") or "Failed"
+    return row
+
+
+def rip_parts(daemon, state, drives, settings, parts):
+    """The rips, the newest first; the running one track by track. True
+    while any runs."""
+    hidden = set(state.get("cleared") or [])
+    rips = [r for r in (daemon.ask("GET", "/rips") or {}).get("rips") or []
+            if rip_key(r) not in hidden]
+    # audiodump forgot them on a restart: so does the plugin.
+    known = {rip_key(r) for r in rips}
+    state["cleared"] = sorted(hidden & known)
+    state["titles"] = {k: v for k, v in (state.get("titles") or {}).items() if k in known}
+    if not rips:
+        return False
+    running = any(r.get("state") in ACTIVE for r in rips)
+    ended = sum(1 for r in rips if r.get("state") not in ACTIVE)
+    parts.append({"heading": "Rips"})
+    parts.append({"status": "Ripping" if running else "Done",
+                  "detail": ", ".join(p for p in (
+                      "%d running" % sum(1 for r in rips if r.get("state") in ACTIVE)
+                      if running else "", "%d finished" % ended if ended else "") if p),
+                  "live": running,
+                  **({"buttons": [{"text": "Clear finished", "action": "clear",
+                                   "role": "quiet"}]} if ended else {})})
+    list_name = str(settings.get("list") or "Rips").strip() or "Rips"
+    for rip in sorted(rips, key=lambda r: r.get("id") or 0, reverse=True):
+        if rip.get("kind") != "offset" and (rip.get("state") in ACTIVE or
+                                            rip.get("state") == "done"):
+            rip = daemon.ask("GET", "/rips/%d" % rip["id"]) or rip
+        parts.append(rip_row(rip, drives, list_name))
+        if rip.get("state") in ("reading", "verifying") and rip.get("tracks"):
+            titles = (state.get("titles") or {}).get(rip_key(rip)) or []
+            audio = [t for t in rip["tracks"] if not t.get("data")]
+            for index, track in enumerate(audio):
+                row = {"track": "%d  %s" % (track.get("number") or index + 1,
+                                            titles[index] if index < len(titles) and titles[index]
+                                            else "Track %d" % (track.get("number") or index + 1)),
+                       "detail": track_detail(track, rip),
+                       "playing": track.get("state") == "reading"}
+                progress = track.get("progress") or {}
+                if track.get("state") == "reading" and progress.get("total"):
+                    row["progress"] = min(100, progress.get("done", 0) * 100 // progress["total"])
+                parts.append(row)
+    return running
+
+
+def act(daemon, state, action, inputs, drives):
+    """What was pressed, done; what to say about it, if anything."""
+    what, value = action.get("id"), action.get("value") or ""
+    if what == "choose":
+        # Each drive has its own field; Enter in one says only that it was pressed.
+        typed = {key.split(":", 1)[1]: text for key, text in (inputs or {}).items()
+                 if key.startswith("release:") and text}
+        drive_id = value if value in drives else next(iter(typed), None)
+        drive = drives.get(drive_id)
+        if drive is None or not drive.get("disc"):
+            return "There is no disc to set the release against."
+        mbid = mbid_of(typed.get(drive_id))
+        if not mbid:
+            return "That is no MusicBrainz release: paste its link, or its MBID."
+        answer = fit(daemon, drive, mbid)
+        state.setdefault("choice", {})[drive_id] = {
+            "mbid": mbid, "discid": drive["disc"].get("discid"), "fit": answer}
+    elif what == "unchoose":
+        (state.get("choice") or {}).pop(value, None)
+    elif what == "lookup":
+        drive = drives.get(value)
+        if drive and drive.get("disc"):
+            lookup(daemon, state, drive, drive["disc"], again=True)
+    elif what == "rip":
+        asked = json.loads(value)
+        rip = daemon.ask("POST", "/rips", {k: v for k, v in asked.items() if v is not None})
+        # The tracks' titles, for the rip's rows while it runs.
+        release, medium = asked.get("release"), asked.get("medium") or 0
+        sources = [((state.get("choice") or {}).get(asked["drive"]) or {}).get("fit") or {}]
+        sources += [{"release": item.get("release")} for found in
+                    (state.get("lookups") or {}).values() for item in found.get("releases") or []]
+        for source in sources:
+            if (source.get("release") or {}).get("id") == release and release:
+                state.setdefault("titles", {})[rip_key(rip)] = titles_of(
+                    source["release"], medium or rip.get("medium") or 1)
+                break
+    elif what == "stop":
+        daemon.ask("DELETE", "/rips/%d" % int(value))
+    elif what == "clear":
+        rips = (daemon.ask("GET", "/rips") or {}).get("rips") or []
+        state["cleared"] = sorted(set(state.get("cleared") or []) |
+                                  {rip_key(r) for r in rips if r.get("state") not in ACTIVE})
+    elif what == "eject":
+        daemon.ask("POST", "/drives/%s/eject" % value)
+    elif what == "offset":
+        daemon.ask("POST", "/drives/%s/offset" % value)
+    return None
+
+
+def panel(given):
+    settings = given.get("settings") or {}
+    daemon = Audiodump(str(settings.get("url") or ""), str(settings.get("token") or "").strip())
+    state = load_state()
+    parts = []
+    try:
+        drives = {d["id"]: d for d in (daemon.ask("GET", "/drives") or {}).get("drives") or []}
+        said = None
+        if given.get("action"):
+            try:
+                said = act(daemon, state, given["action"], given.get("inputs"), drives)
+            except (Refused, LookupError) as error:
+                said = str(error)
+            drives = {d["id"]: d for d in
+                      (daemon.ask("GET", "/drives") or {}).get("drives") or []}
+        if said:
+            parts.append({"paragraph": said})
+        if not drives:
+            parts.append({"status": "audiodump sees no drive",
+                          "detail": "It finds them with udev, or as `drives` in audiodump.conf."})
+        for drive in drives.values():
+            if len(drives) > 1:
+                parts.append({"heading": drive.get("model") or drive["id"]})
+            disc_parts(daemon, state, drive, parts)
+        running = rip_parts(daemon, state, drives, settings, parts)
+    except Unreachable as error:
+        return {"title": "", "parts": [{"status": str(error),
+                                        "buttons": [{"text": "Try again", "action": "refresh"}]}]}
+    save_state(state)
+    # Asked while the window is open: a disc put in shows, a rip moves on.
+    return {"title": "", "parts": parts, "again_after": 2 if running else 5}
+
+
+def status(given):
+    settings = given.get("settings") or {}
+    daemon = Audiodump(str(settings.get("url") or ""), str(settings.get("token") or "").strip())
+    try:
+        rips = (daemon.ask("GET", "/rips") or {}).get("rips") or []
+    except Unreachable as error:
+        print(error, file=sys.stderr)
+        return {}
+    running = [r for r in rips if r.get("kind") != "offset" and r.get("state") in ACTIVE]
+    reading = [r for r in running if r.get("state") != "queued"]
+    if not running:
+        return {}
+    rip = reading[0] if reading else running[0]
+    if not reading:
+        return {"text": "Rips waiting", "count": len(running),
+                "detail": "%s waiting for a drive" % plural(len(running), "rip")}
+    total = rip.get("tracks_total") or 0
+    text = "Ripping %d/%d" % (rip.get("track") or 0, total) if total else "Ripping"
+    detail = rip.get("album") or "A CD without tags"
+    if len(running) > 1:
+        detail += ", %d more waiting" % (len(running) - 1)
+    return {"text": text, "detail": detail}
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in ("panel", "status"):
+        print("usage: audiodump-plugin panel|status", file=sys.stderr)
+        sys.exit(2)
+    given = json.load(sys.stdin)
+    print(json.dumps(panel(given) if sys.argv[1] == "panel" else status(given)))
+
+
+if __name__ == "__main__":
+    main()

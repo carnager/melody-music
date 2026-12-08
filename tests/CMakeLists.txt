@@ -144,7 +144,7 @@ add_test(
     COMMAND trackknife_cover_fitting_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio"
 )
 
-# The official dropwatch and Karma plugins, each against a fake of
+# The official dropwatch, Karma and audiodump plugins, each against a fake of
 # its service, where Python is -- as the plugins themselves need it.
 find_program(MELODY_PYTHON3 python3)
 if(MELODY_PYTHON3)

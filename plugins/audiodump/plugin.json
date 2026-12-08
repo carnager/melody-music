@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "name": "audiodump",
+  "description": "Rip CDs with your audiodump daemon, tagged from the MusicBrainz release you choose -- a digital one too -- and put what was ripped into a list to tag and move",
+  "icon": "icon.svg",
+  "panels": [
+    {
+      "id": "rip",
+      "label": "Rip a CD",
+      "run": [
+        "./audiodump-plugin",
+        "panel"
+      ],
+      "timeout": 30,
+      "always": true,
+      "window": true
+    }
+  ],
+  "status": [
+    {
+      "id": "ripping",
+      "run": [
+        "./audiodump-plugin",
+        "status"
+      ],
+      "every": 1,
+      "panel": "rip",
+      "timeout": 15
+    }
+  ],
+  "settings": [
+    {
+      "key": "url",
+      "label": "Address",
+      "default": "http://127.0.0.1:5040",
+      "help": "Where audiodump answers: its address in audiodump.conf"
+    },
+    {
+      "key": "token",
+      "label": "API token",
+      "kind": "secret",
+      "help": "What ~/.config/audiodump/token holds"
+    },
+    {
+      "key": "list",
+      "label": "List for rips",
+      "default": "Rips",
+      "help": "The list on this computer a finished rip is put in, to tag and move from there. audiodump's folder has to be on this computer, or mounted at the same path"
+    }
+  ]
+}
