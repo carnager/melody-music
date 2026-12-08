@@ -500,10 +500,37 @@ struct OpenedPaths {
     bool truncated{false};
 };
 
+// A track that is its file whole -- the only one its FILE holds,
+// from the start -- as sheets beside one file per track have them (cyanrip,
+// EAC's non-compliant sheets). It is the file, with its own tags: a part of
+// a file could hold none, and the album could be neither tagged nor moved.
+[[nodiscard]] bool whole_file(const formats::ResolvedCueSheet& sheet,
+                              const formats::ResolvedCueTrack& track) {
+    return track.cue.start_cue_frame == 0 && !track.cue.end_cue_frame &&
+           std::ranges::count_if(sheet.tracks, [&track](const formats::ResolvedCueTrack& other) {
+               return other.raw_source_path == track.raw_source_path;
+           }) == 1;
+}
+
+[[nodiscard]] persistence::EngineListItem plain_item(std::string raw_path) {
+    return persistence::EngineListItem{.entry_id = core::StableId::random(),
+                                       .raw_path = std::move(raw_path),
+                                       .logical_reference = std::nullopt,
+                                       .segment = std::nullopt,
+                                       .source_selection = std::nullopt,
+                                       .duration_ms = std::nullopt,
+                                       .title = {},
+                                       .artist = {},
+                                       .album = {},
+                                       .album_artist = {},
+                                       .date = {},
+                                       .replay_gain = std::nullopt};
+}
+
 // Files and folders opened, as list items -- a folder's audio
 // files and CUE sheets, each sheet's tracks with their ranges and the files
 // they name not again, any other file bare, for the list to fill
-// (catalogue.read_tracks).
+// (catalogue.read_tracks). A sheet's track that is a whole file is that file.
 [[nodiscard]] OpenedPaths open_paths(const std::vector<std::string>& raw_paths,
                                      const core::CancellationToken& cancellation) {
     auto discovered =
@@ -527,11 +554,13 @@ struct OpenedPaths {
                 core::LocalSourceIssue{.raw_path = raw_path, .error = std::move(resolved.error())});
             continue;
         }
-        for (const auto& physical : resolved->physical_sources) {
-            named.insert(physical);
-            if (!embedded.contains(physical)) {
-                if (auto read = metadata::read_local_metadata(physical, cancellation)) {
-                    embedded.emplace(physical, std::move(read->document));
+        named.insert(resolved->physical_sources.begin(), resolved->physical_sources.end());
+        // The tags a part's empty fields fall back on; a whole file shows its own.
+        for (const auto& track : resolved->tracks) {
+            if (!whole_file(*resolved, track) && !embedded.contains(track.raw_source_path)) {
+                if (auto read =
+                        metadata::read_local_metadata(track.raw_source_path, cancellation)) {
+                    embedded.emplace(track.raw_source_path, std::move(read->document));
                 }
             }
         }
@@ -557,6 +586,10 @@ struct OpenedPaths {
                 if (full()) {
                     break;
                 }
+                if (whole_file(*sheets[index], track)) {
+                    opened.items.push_back(plain_item(track.raw_source_path));
+                    continue;
+                }
                 const auto found = embedded.find(track.raw_source_path);
                 opened.items.push_back(cue_item(
                     *sheets[index], track, found == embedded.end() ? nullptr : &found->second));
@@ -568,18 +601,7 @@ struct OpenedPaths {
         if (!ignored && named.contains(canonical.native())) {
             continue;
         }
-        opened.items.push_back(persistence::EngineListItem{.entry_id = core::StableId::random(),
-                                                           .raw_path = raw_path,
-                                                           .logical_reference = std::nullopt,
-                                                           .segment = std::nullopt,
-                                                           .source_selection = std::nullopt,
-                                                           .duration_ms = std::nullopt,
-                                                           .title = {},
-                                                           .artist = {},
-                                                           .album = {},
-                                                           .album_artist = {},
-                                                           .date = {},
-                                                           .replay_gain = std::nullopt});
+        opened.items.push_back(plain_item(raw_path));
     }
     return opened;
 }

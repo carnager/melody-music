@@ -80,8 +80,10 @@ computer's engine.
   truncated}`: a folder's audio files and CUE sheets, each sheet's tracks
   as items with their `logical` reference, `segment`, words and ReplayGain,
   the files a sheet names not again, any other file a bare item (`path`
-  and `entry`) for the list to fill through `catalogue.read_tracks`. At
-  most 100,000 items.
+  and `entry`) for the list to fill through `catalogue.read_tracks`. A
+  sheet's track that is its whole file -- the only one in its `FILE`, from
+  the start, as rippers write beside one file per track -- is that file, a
+  bare item. At most 100,000 items.
 
 ### Level 33 (2026-11-18)
 

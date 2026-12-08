@@ -981,6 +981,55 @@ void the_engine_moves_what_was_previewed(const std::filesystem::path& directory,
             "an interrupted move, with where it was going");
 }
 
+// A folder opened: a sheet beside one file per track names each file
+// whole, so the files are the tracks -- tags of their own, to be identified and
+// moved. An image's sheet still makes parts of its file.
+void a_sheet_of_whole_files_opens_the_files(const std::filesystem::path& directory,
+                                            const std::filesystem::path& fixtures) {
+    const auto ripped = directory / "ripped";
+    std::filesystem::create_directories(ripped);
+    const auto first = materialize(fixtures, "tagged-tone-flac", ripped / "1.01 One.flac");
+    const auto second = materialize(fixtures, "tagged-tone-flac", ripped / "1.02 Two.flac");
+    std::ofstream{ripped / "CD1.cue"} << "TITLE \"Ripped\"\nFILE \"1.01 One.flac\" WAVE\n"
+                                         "  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n"
+                                         "FILE \"1.02 Two.flac\" WAVE\n"
+                                         "  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n";
+    const auto imaged = directory / "imaged";
+    std::filesystem::create_directories(imaged);
+    const auto image = materialize(fixtures, "rich-metadata-long-flac", imaged / "image.flac");
+    std::ofstream{imaged / "image.cue"} << "FILE \"image.flac\" WAVE\n"
+                                           "TRACK 01 AUDIO\nINDEX 01 00:00:00\n"
+                                           "TRACK 02 AUDIO\nINDEX 01 00:00:38\n";
+
+    protocol::Dispatcher methods;
+    engine::register_file_work_methods(methods, directory / "opened.sqlite3", {});
+    const auto answer = methods.dispatch(
+        protocol::Request{.id = 1,
+                          .method = "files.open",
+                          .params = {{"paths",
+                                      {protocol::encode_raw_path(ripped.string()),
+                                       protocol::encode_raw_path(imaged.string())}}}});
+    require(answer.result.has_value(), "the folders open");
+    std::vector<std::string> plain;
+    std::size_t parts = 0U;
+    for (const auto& item : answer.result->at("items")) {
+        const auto path = protocol::decode_raw_path(item.at("path").get<std::string>());
+        require(path.has_value(), "an item names its file");
+        if (!item.at("logical").is_null()) {
+            require(*path == std::filesystem::canonical(image).native(),
+                    "only the image's tracks are parts of a file");
+            ++parts;
+        } else {
+            plain.push_back(*path);
+        }
+    }
+    std::ranges::sort(plain);
+    require(parts == 2U, "the image's sheet makes its two tracks");
+    require(plain == std::vector<std::string>{std::filesystem::canonical(first).native(),
+                                              std::filesystem::canonical(second).native()},
+            "each ripped file is a track of its own, once");
+}
+
 // Ratings copied into the files they rate, only when asked.
 void ratings_go_into_tags_when_asked(const std::filesystem::path& directory,
                                      const std::filesystem::path& fixtures) {
@@ -2389,6 +2438,7 @@ int main(int argc, char** argv) {
     the_engine_moves_what_was_previewed(directory, argv[1]);
     companions_travel_with_their_album(directory, argv[1]);
     a_cue_sheet_follows_its_renamed_track(directory, argv[1]);
+    a_sheet_of_whole_files_opens_the_files(directory, argv[1]);
     ratings_go_into_tags_when_asked(directory, argv[1]);
     ratings_visit_only_what_lacks_them(directory, argv[1]);
     ratings_in_files_are_imported(directory, argv[1]);
