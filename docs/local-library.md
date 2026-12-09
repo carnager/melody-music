@@ -241,5 +241,4 @@ Use **Settings → Engines**, or the sidebar’s **Folders…** shortcut, to add
 remove indexed folders and see their scan/availability status. Changes save
 immediately; removing a folder asks first and leaves its files untouched. Only **Refresh** in
 the Library sidebar starts a filesystem scan. These folders are separate from
-Folders-browser bookmarks and from where an engine elsewhere's music folder is
-mounted here (**Settings → Engines → Advanced**).
+Folders-browser bookmarks.

@@ -55,7 +55,6 @@ class OutputProfilesManager final : public QObject {
     QTabWidget* sections_{nullptr};
     QWidget* layouts_page_{nullptr};
     QWidget* destinations_page_{nullptr};
-    QPushButton* destination_copy_{nullptr};
     QTreeWidget* destination_list_{nullptr};
     QLineEdit* destination_name_{nullptr};
     QLineEdit* destination_root_{nullptr};

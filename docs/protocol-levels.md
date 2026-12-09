@@ -10,6 +10,28 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 40 (2026-12-09)
+
+Files sent into another engine's library; speakers always stream.
+
+- `files.receive_ticket {path, size} -> {id, port}`: the engine takes a
+  file at `path`, inside one of its library folders, not there yet. The
+  bytes come as `PUT /receive?id=` on its stream port (`Content-Length`
+  required; 204 when written), and `files.receive {id, sha256} ->
+  {revision}` publishes them -- never over a file that is there -- and
+  indexes them, or drops them when the digest differs.
+  `files.unreceive {path, revision}` takes one back while it is as it
+  came.
+- The `files.send` job `{address, password, files: [{path, target}]}`:
+  this engine sends its files to another, as above, answering `{sent:
+  [{path, target, revision}], failed: [{path, reason}]}`; what is sent
+  stays here.
+- `files.outbox {folders?: [name]} -> {path}`: where the tagger moves
+  files on their way to another engine, with the folders asked for made
+  in it; `files.release_sent {paths}` removes them, in the outbox only.
+- An output agent registers no `files` and a source has no `path`: every
+  agent plays from the engine's stream URL.
+
 ### Level 39 (2026-12-08)
 
 What a library folder holds, and an engine that cannot open its database.

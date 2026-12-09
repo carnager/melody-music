@@ -154,6 +154,41 @@ class RemoteFileWork final {
                                                        const std::filesystem::path& to,
                                                        const core::CancellationToken& cancellation);
 
+    // Files of this engine's sent into the library of the engine at
+    // `address` (files.send): each to its target there. What was sent is
+    // still here. `report` hears how many bytes of how many have gone.
+    struct SendFile final {
+        std::string raw_path;
+        std::string target;
+    };
+    struct SentFile final {
+        std::string raw_path;
+        std::string target;
+        core::LocalSourceRevision revision;
+    };
+    struct SendFailure final {
+        std::string raw_path;
+        std::string reason;
+    };
+    struct Sent final {
+        std::vector<SentFile> sent;
+        std::vector<SendFailure> failed;
+    };
+    using SendReport = std::function<void(std::int64_t completed, std::int64_t total)>;
+    [[nodiscard]] core::Result<Sent> send(const std::vector<SendFile>& files,
+                                          const std::string& address, const std::string& password,
+                                          const SendReport& report,
+                                          const core::CancellationToken& cancellation);
+    // Where the tagger moves files on their way to another engine
+    // (files.outbox), with `folders` made in it; and letting go of those
+    // sent (files.release_sent).
+    [[nodiscard]] core::Result<std::string> outbox(const std::vector<std::string>& folders = {});
+    [[nodiscard]] core::Result<void> release_sent(const std::vector<std::string>& raw_paths);
+    // A file this engine received, removed again unless it changed since
+    // (files.unreceive): undoing a send.
+    [[nodiscard]] core::Result<void> unreceive(const std::string& raw_path,
+                                               const core::LocalSourceRevision& revision);
+
     // The tagger's lookups, made by the engine (musicbrainz.fetch,
     // acoustid.fingerprint, acoustid.lookup): the bytes a service answered.
     [[nodiscard]] core::Result<std::string> fetch(const std::string& url,

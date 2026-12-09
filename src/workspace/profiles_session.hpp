@@ -63,7 +63,6 @@ class ProfilesSession final : public QObject {
     [[nodiscard]] const std::string& destinationRootRawPath() const { return root_raw_path_; }
     [[nodiscard]] QString status() const { return status_; }
     // Copying this computer's destinations here: how many, if any.
-    [[nodiscard]] int copyable() const { return copyable_; }
     // How a root is chosen on this place's machine; empty: this computer's
     // file dialog.
     [[nodiscard]] EngineFolderLister folders() const;
@@ -103,7 +102,6 @@ class ProfilesSession final : public QObject {
     void chooseRoot(std::string raw_path);
     void saveDestination();
     void removeDestination();
-    void copyDestinations();
 
   signals:
     void changed();
@@ -115,7 +113,6 @@ class ProfilesSession final : public QObject {
   private:
     void reload();
     void reloadDestinations(int place);
-    void countCopyable();
     [[nodiscard]] QString summary() const;
     [[nodiscard]] std::vector<persistence::SavedDestinationProfile>& shown() {
         return held_[static_cast<std::size_t>(place_)].destinations;
@@ -147,7 +144,6 @@ class ProfilesSession final : public QObject {
     QString destination_name_;
     std::string root_raw_path_;
     QString status_;
-    int copyable_{0};
     bool loading_{false};
     bool mutation_running_{false};
 };

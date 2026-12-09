@@ -148,10 +148,8 @@ There are two ways to convert.
 
 - **Convert…** on a selection opens the Convert window. The window converts
   in its own process, because the result lands on this computer. It reads
-  each file where this computer has it -- this computer's engine, or another
-  engine's files through a mount set for that engine -- and otherwise
-  downloads it from its engine first, into a temporary folder removed
-  afterwards.
+  this computer's files where they are, and downloads another engine's from
+  it first, into a temporary folder removed afterwards.
 - **Convert** in the tag editor is an Apply action done by the engine holding
   the files: each file is converted beside its original, the editor then
   holds what was made, and the rest of Apply works on that. Whole files only.

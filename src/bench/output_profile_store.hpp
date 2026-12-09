@@ -31,9 +31,6 @@ struct DestinationPlace {
     // Lists that engine's folders; empty for this computer, whose file
     // dialog is used.
     EngineFolderLister folders;
-    // This computer's destinations that lie under the engine's mount, as
-    // that engine names them, for copying there; empty when there is none.
-    std::function<std::vector<persistence::SavedDestinationProfile>()> copyable;
 };
 
 struct OutputProfileStore {

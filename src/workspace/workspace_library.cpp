@@ -26,6 +26,9 @@ void Workspace::attachLibrary(LibraryBrowser* browser) {
     if (auto* engine = link(browser->engine())) {
         engine->browser = browser;
     }
+    // The library's folders known: their folders in the outbox, for files
+    // on their way there.
+    connect(browser, &LibraryBrowser::rootsChanged, this, [this] { makeOutboxFolders(); });
     connect(browser, &LibraryBrowser::actionRequested, this,
             [this, guard](std::vector<persistence::LibraryEntry> entries,
                           const LocalLibraryAction action) {

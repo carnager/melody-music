@@ -135,25 +135,11 @@ void FileOpening::finish() {
         openNext();
         return;
     }
-    // This computer's files found for another engine's list: each as that
-    // engine reaches it -- the library's music mounted here, say. The rest
-    // can play only here: into a list of this computer's, not left out.
+    // This computer's files found for another engine's list can play only
+    // here: into a list of this computer's, not left out.
     if (const auto into = EngineKey::of(tab->document); !into.isLocal() && !result.rows.empty()) {
-        std::vector<LocalTrackRow> reached;
-        std::vector<LocalTrackRow> here;
-        for (auto& row : result.rows) {
-            if (auto translated =
-                    workspace_.crossEnginePath(row.raw_path, EngineKey::local(), into)) {
-                row.raw_path = std::move(*translated);
-                // Known of the file here says nothing of it there.
-                row.source_revision.reset();
-                reached.push_back(std::move(row));
-            } else {
-                here.push_back(std::move(row));
-            }
-        }
-        result.rows = std::move(reached);
-        if (!here.empty()) {
+        auto here = std::exchange(result.rows, {});
+        {
             const auto count = static_cast<int>(here.size());
             auto* local = workspace_.addList(
                 persistence::ListDocument{.id = core::StableId::random(),

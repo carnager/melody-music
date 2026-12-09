@@ -58,7 +58,6 @@ ProfilesSession::ProfilesSession(OutputProfileStore store, QObject* parent)
             .save = store_.save_destination,
             .remove = store_.remove_destination,
             .folders = {},
-            .copyable = {},
         });
     }
     held_.resize(places_.size());
@@ -242,20 +241,9 @@ void ProfilesSession::reloadDestinations(const int place) {
         } else {
             emit self->listsChanged();
         }
-        self->countCopyable();
         self->status_ = self->summary();
         emit self->changed();
     });
-}
-
-void ProfilesSession::countCopyable() {
-    const auto& place = shownPlace();
-    const auto copyable = place.copyable ? place.copyable() : decltype(place.copyable()){};
-    copyable_ = static_cast<int>(std::ranges::count_if(copyable, [this](const auto& candidate) {
-        return std::ranges::none_of(shown(), [&candidate](const auto& held) {
-            return held.profile.root_raw_path == candidate.profile.root_raw_path;
-        });
-    }));
 }
 
 QString ProfilesSession::summary() const {
@@ -337,7 +325,6 @@ void ProfilesSession::selectPlace(const int index) {
     }
     place_ = index;
     editing_destination_id_.reset();
-    countCopyable();
     rebuildLists(editing_layout_id_, {});
     if (!held_[static_cast<std::size_t>(index)].error.isEmpty()) {
         reloadDestinations(index);
@@ -350,7 +337,6 @@ void ProfilesSession::selectDestinationOn(const int place, const int row) {
     }
     if (place != place_) {
         place_ = place;
-        countCopyable();
     }
     selectDestination(row);
 }
@@ -378,52 +364,6 @@ void ProfilesSession::setDestinationName(const QString& text) {
 void ProfilesSession::chooseRoot(std::string raw_path) {
     root_raw_path_ = std::move(raw_path);
     emit changed();
-}
-
-void ProfilesSession::copyDestinations() {
-    const auto& place = shownPlace();
-    if (!place.copyable || !place.save || mutation_running_) {
-        return;
-    }
-    std::vector<persistence::SavedDestinationProfile> missing;
-    for (auto candidate : place.copyable()) {
-        if (std::ranges::none_of(shown(), [&candidate](const auto& held) {
-                return held.profile.root_raw_path == candidate.profile.root_raw_path;
-            })) {
-            candidate.id = core::StableId::random();
-            missing.push_back(std::move(candidate));
-        }
-    }
-    if (missing.empty()) {
-        return;
-    }
-    mutation_running_ = true;
-    emit changed();
-    // One after another, then the list as the engine has it.
-    auto remaining =
-        std::make_shared<std::vector<persistence::SavedDestinationProfile>>(std::move(missing));
-    auto next = std::make_shared<std::function<void(QString)>>();
-    const QPointer self{this};
-    const auto asked = place_;
-    *next = [self, asked, remaining, next](QString error) {
-        if (!self) {
-            return;
-        }
-        if (!error.isEmpty() || remaining->empty()) {
-            self->mutation_running_ = false;
-            self->reloadDestinations(asked);
-            if (!error.isEmpty()) {
-                self->status_ = QStringLiteral("Could not copy a move destination · %1").arg(error);
-            }
-            emit self->profilesChanged();
-            *next = {};
-            return;
-        }
-        auto destination = std::move(remaining->back());
-        remaining->pop_back();
-        self->places_[static_cast<std::size_t>(asked)].save(std::move(destination), *next);
-    };
-    (*next)(QString{});
 }
 
 void ProfilesSession::saveLayout() {

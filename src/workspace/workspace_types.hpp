@@ -134,6 +134,8 @@ struct EngineLink {
     // thread. Until it has said so, the tools do the work themselves.
     std::shared_ptr<engine::RemoteFileWork> file_work;
     bool does_file_work{false};
+    // Its outbox (files.outbox), as it said when it connected.
+    std::optional<std::string> outbox;
     // Its ratings as last heard -- answered, or told of -- by
     // hash, so a list's new rows are asked for and the rest are not
     // asked again; and the hashes asked for and not yet answered.

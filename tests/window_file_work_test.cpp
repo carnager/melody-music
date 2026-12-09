@@ -1145,8 +1145,6 @@ void BenchMainWindowTest::FileWork::theLibraryMenuMovesTheLibrary() {
     const auto server = QStringLiteral("192.0.2.10:6603");
     saveRemoteEngines({{.address = server,
                         .password = {},
-                        .music_folder = {},
-                        .reachable_at = {},
                         .id = {},
                         .stream_kbps = -1,
                         .name = QStringLiteral("gemenon")}});
@@ -1225,7 +1223,6 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
                     done({});
                 },
             .folders = {},
-            .copyable = {},
         };
     };
     auto local = place(QStringLiteral("local"), QStringLiteral("this computer"), here);
@@ -1239,18 +1236,6 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
                                          .linked = {},
                                          .home = {},
                                          .roots = {}});
-    };
-    remote.copyable = [] {
-        return std::vector{
-            persistence::SavedDestinationProfile{
-                .id = core::StableId::random(),
-                .profile =
-                    operations::DestinationProfile{
-                        .schema_version = 1U,
-                        .name = "Library here",
-                        .root_raw_path = "/srv/music/sorted",
-                        .containment_policy = {"lexical-beneath-root", 1U}}},
-        };
     };
     const OutputProfileStore store{
         .load = [&here](OutputProfileStore::LoadCompletion done) { done({}, here, {}); },
@@ -1266,7 +1251,6 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
     settings.showDestinationsOf(QStringLiteral("gemenon-id"));
     settings.show();
     auto* list = settings.findChild<QTreeWidget*>(QStringLiteral("bench-destination-list"));
-    auto* copy = settings.findChild<QPushButton*>(QStringLiteral("bench-destination-copy"));
     auto* browse = settings.findChild<QPushButton*>(QStringLiteral("bench-destination-browse"));
     auto* name = settings.findChild<QLineEdit*>(QStringLiteral("bench-destination-name"));
     auto* root = settings.findChild<QLineEdit*>(QStringLiteral("bench-destination-root"));
@@ -1275,7 +1259,7 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
     auto* remove = settings.findChild<QPushButton*>(QStringLiteral("bench-destination-remove"));
     auto* sections =
         settings.findChild<QTabWidget*>(QStringLiteral("bench-settings-file-operations"));
-    QVERIFY(list && copy && browse && name && root && create && save && remove && sections);
+    QVERIFY(list && browse && name && root && create && save && remove && sections);
     // Every engine's destinations in one list, under its name.
     QCOMPARE(sections->currentIndex(), 1);
     QTRY_COMPARE(list->topLevelItemCount(), 2);
@@ -1292,17 +1276,6 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
     QVERIFY(remove->isEnabled());
     // A heading is not a destination.
     QVERIFY(!(list->topLevelItem(1)->flags() & Qt::ItemIsSelectable));
-
-    // This computer's that lie under the engine's mount are offered.
-    QTRY_VERIFY(copy->isVisible());
-    QCOMPARE(copy->text(), QStringLiteral("Copy 1 from this computer"));
-    QTest::mouseClick(copy, Qt::LeftButton);
-    QTRY_COMPARE(there.size(), 2U);
-    QVERIFY(std::ranges::any_of(there, [](const auto& saved) {
-        return saved.profile.root_raw_path == "/srv/music/sorted";
-    }));
-    QTRY_VERIFY(!copy->isVisible());
-    QCOMPARE(here.size(), 1U);
 
     // A new one, on the engine asked for, its folder chosen on that machine.
     QVERIFY(create->menu() != nullptr);
@@ -1324,10 +1297,10 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
     QCOMPARE(root->text(), QStringLiteral("/srv/music/incoming"));
     QTRY_VERIFY(save->isEnabled());
     QTest::mouseClick(save, Qt::LeftButton);
-    QTRY_COMPARE(there.size(), 3U);
+    QTRY_COMPARE(there.size(), 2U);
     QCOMPARE(here.size(), 1U);
 
-    QTRY_COMPARE(list->topLevelItem(1)->childCount(), 3);
+    QTRY_COMPARE(list->topLevelItem(1)->childCount(), 2);
 
     // This computer's are its own: chosen in the list, edited and removed
     // on this computer.
@@ -1337,7 +1310,7 @@ void BenchMainWindowTest::FileWork::moveDestinationsArePerEngine() {
     QTRY_VERIFY(remove->isEnabled());
     QTest::mouseClick(remove, Qt::LeftButton);
     QTRY_COMPARE(here.size(), 0U);
-    QCOMPARE(there.size(), 3U);
+    QCOMPARE(there.size(), 2U);
     QTRY_COMPARE(list->topLevelItem(0)->childCount(), 1); // "None yet"
     QVERIFY(!list->topLevelItem(0)->child(0)->data(0, Qt::UserRole).isValid());
 

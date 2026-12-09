@@ -150,16 +150,9 @@ OutputProfilesManager::OutputProfilesManager(OutputProfileStore store, QTabWidge
     destination_remove_ = new QPushButton(QStringLiteral("Remove"), destinations_box);
     destination_remove_->setObjectName(QStringLiteral("bench-destination-remove"));
     destination_remove_->setToolTip(QStringLiteral("Remove the move destination selected"));
-    destination_copy_ = new QPushButton(destinations_box);
-    destination_copy_->setObjectName(QStringLiteral("bench-destination-copy"));
-    destination_copy_->setToolTip(
-        QStringLiteral("Save this computer's destinations that lie under this engine's music "
-                       "folder here too, as the engine names them"));
-    destination_copy_->hide();
     list_buttons->addWidget(destination_new_);
     list_buttons->addWidget(destination_remove_);
     list_buttons->addStretch(1);
-    list_buttons->addWidget(destination_copy_);
     destinations_row->addLayout(list_buttons);
     // A new one on which engine: asked when there is more than one.
     if (session_->placeCount() > 1) {
@@ -245,7 +238,6 @@ OutputProfilesManager::OutputProfilesManager(OutputProfileStore store, QTabWidge
             session_->setSanitization(sanitization_policy_->currentData().toString());
         }
     });
-    connect(destination_copy_, &QPushButton::clicked, session_, &ProfilesSession::copyDestinations);
     connect(destination_browse_, &QPushButton::clicked, this, [this] {
         const auto& start = session_->destinationRootRawPath();
         if (const auto folders = session_->folders()) {
@@ -378,9 +370,6 @@ void OutputProfilesManager::sync() {
         std::max(0, sanitization_policy_->findData(session_->sanitization())));
     show(destination_name_, session_->destinationName());
     show(destination_root_, session_->destinationRoot());
-    destination_copy_->setText(
-        QStringLiteral("Copy %1 from this computer").arg(session_->copyable()));
-    destination_copy_->setVisible(session_->copyable() > 0);
     layouts_status_->setText(session_->status());
     destinations_status_->setText(session_->status());
     syncing_ = false;
@@ -400,7 +389,6 @@ void OutputProfilesManager::updateButtons() {
     layout_new_->setEnabled(session_->canEditLayouts());
     layout_save_->setEnabled(session_->canSaveLayout());
     layout_remove_->setEnabled(session_->canRemoveLayout());
-    destination_copy_->setEnabled(available);
     destination_browse_->setEnabled(session_->canEditDestinations());
     destination_new_->setEnabled(destination_new_->menu() != nullptr
                                      ? session_->available()

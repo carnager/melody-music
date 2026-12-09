@@ -139,8 +139,6 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     QDoubleSpinBox* preamp_with_{nullptr};
     QDoubleSpinBox* preamp_without_{nullptr};
     QLineEdit* engine_socket_{nullptr};
-    QLineEdit* remote_folder_{nullptr};
-    QLineEdit* remote_mount_{nullptr};
     QComboBox* remote_stream_{nullptr};
     QListWidget* engines_view_{nullptr};
     QCheckBox* engine_upnp_{nullptr};

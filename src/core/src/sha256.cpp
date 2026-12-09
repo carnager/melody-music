@@ -2,6 +2,7 @@
 
 #include "trackknife/core/sha256.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 
@@ -65,50 +66,76 @@ void compress(std::array<std::uint32_t, 8>& state, const std::uint8_t* block) {
 
 } // namespace
 
-std::array<std::uint8_t, 32> sha256(const std::string_view bytes) {
-    std::array<std::uint32_t, 8> state{0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
-                                       0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U};
+void Sha256::update(const std::string_view bytes) {
     const auto* data = reinterpret_cast<const std::uint8_t*>(bytes.data());
-    std::size_t remaining = bytes.size();
+    auto remaining = bytes.size();
+    length_ += remaining;
+    if (held_ > 0U) {
+        const auto taken = std::min(remaining, block_.size() - held_);
+        std::memcpy(block_.data() + held_, data, taken);
+        held_ += taken;
+        data += taken;
+        remaining -= taken;
+        if (held_ < block_.size()) {
+            return;
+        }
+        compress(state_, block_.data());
+        held_ = 0U;
+    }
     while (remaining >= 64U) {
-        compress(state, data);
+        compress(state_, data);
         data += 64U;
         remaining -= 64U;
     }
+    std::memcpy(block_.data(), data, remaining);
+    held_ = remaining;
+}
 
+std::array<std::uint8_t, 32> Sha256::digest() {
     std::array<std::uint8_t, 128> tail{};
-    std::memcpy(tail.data(), data, remaining);
-    tail[remaining] = 0x80U;
-    const std::size_t tail_blocks = remaining + 9U <= 64U ? 1U : 2U;
-    const std::uint64_t bit_length = static_cast<std::uint64_t>(bytes.size()) * 8U;
+    std::memcpy(tail.data(), block_.data(), held_);
+    tail[held_] = 0x80U;
+    const std::size_t tail_blocks = held_ + 9U <= 64U ? 1U : 2U;
+    const std::uint64_t bit_length = length_ * 8U;
     for (std::size_t byte = 0; byte < 8U; ++byte) {
         tail[tail_blocks * 64U - 1U - byte] = static_cast<std::uint8_t>(bit_length >> (byte * 8U));
     }
-    compress(state, tail.data());
+    compress(state_, tail.data());
     if (tail_blocks == 2U) {
-        compress(state, tail.data() + 64U);
+        compress(state_, tail.data() + 64U);
     }
-
     std::array<std::uint8_t, 32> digest{};
-    for (std::size_t word = 0; word < state.size(); ++word) {
-        digest[word * 4U] = static_cast<std::uint8_t>(state[word] >> 24U);
-        digest[word * 4U + 1U] = static_cast<std::uint8_t>(state[word] >> 16U);
-        digest[word * 4U + 2U] = static_cast<std::uint8_t>(state[word] >> 8U);
-        digest[word * 4U + 3U] = static_cast<std::uint8_t>(state[word]);
+    for (std::size_t word = 0; word < state_.size(); ++word) {
+        digest[word * 4U] = static_cast<std::uint8_t>(state_[word] >> 24U);
+        digest[word * 4U + 1U] = static_cast<std::uint8_t>(state_[word] >> 16U);
+        digest[word * 4U + 2U] = static_cast<std::uint8_t>(state_[word] >> 8U);
+        digest[word * 4U + 3U] = static_cast<std::uint8_t>(state_[word]);
     }
     return digest;
 }
 
-std::string sha256_hex(const std::string_view bytes) {
+std::string Sha256::hex() {
     constexpr std::string_view alphabet = "0123456789abcdef";
-    const auto digest = sha256(bytes);
+    const auto bytes = digest();
     std::string hex;
-    hex.reserve(digest.size() * 2U);
-    for (const auto byte : digest) {
+    hex.reserve(bytes.size() * 2U);
+    for (const auto byte : bytes) {
         hex.push_back(alphabet[byte >> 4U]);
         hex.push_back(alphabet[byte & 0x0FU]);
     }
     return hex;
+}
+
+std::array<std::uint8_t, 32> sha256(const std::string_view bytes) {
+    Sha256 hash;
+    hash.update(bytes);
+    return hash.digest();
+}
+
+std::string sha256_hex(const std::string_view bytes) {
+    Sha256 hash;
+    hash.update(bytes);
+    return hash.hex();
 }
 
 } // namespace trackknife::core

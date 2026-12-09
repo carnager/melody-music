@@ -133,6 +133,14 @@ add_test(
     COMMAND trackknife_media_streams_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio"
 )
 
+add_executable(trackknife_sending_tests sending_test.cpp)
+target_link_libraries(
+    trackknife_sending_tests
+    PRIVATE Trackknife::Engine trackknife_project_options trackknife_project_warnings
+)
+add_test(NAME sending COMMAND trackknife_sending_tests "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio")
+set_tests_properties(sending PROPERTIES TIMEOUT 60)
+
 add_executable(trackknife_cover_fitting_tests cover_fitting_test.cpp)
 target_link_libraries(
     trackknife_cover_fitting_tests
@@ -730,10 +738,6 @@ set_tests_properties(melody-watch PROPERTIES TIMEOUT 90)
 endif()
 
 if(TARGET trackknife_bench_ui)
-    qt_add_executable(trackknife_remote_mount_tests remote_mount_test.cpp)
-    target_link_libraries(trackknife_remote_mount_tests PRIVATE Trackknife::BenchUi Qt6::Test
-        trackknife_project_options trackknife_project_warnings)
-    add_test(NAME remote-mount COMMAND trackknife_remote_mount_tests)
     qt_add_executable(trackknife_engine_launcher_tests engine_launcher_test.cpp)
     target_link_libraries(
         trackknife_engine_launcher_tests

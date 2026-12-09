@@ -38,7 +38,10 @@ machine. Or use the [Docker image](install.md#docker).
    the server's disk -- then click **Refresh** in the library panel.
 
 The library's tabs play on the server. The tagger, ReplayGain and Convert
-work on its files there; nothing needs mounting.
+work on its files there; nothing needs mounting. Files on this computer move
+into the library with the tagger's **Move**: choose one of the library's
+destinations and they are sent to the server -- **Undo** takes them back
+while the tagger is open.
 
 The sidebar's **This computer** shows this computer's own folders. Tabs of
 those files are marked with a computer and play here, on this computer's

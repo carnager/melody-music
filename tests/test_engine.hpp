@@ -14,6 +14,7 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStringList>
 #include <QTemporaryDir>
 
 #include <chrono>
@@ -33,9 +34,10 @@ class TestEngine final {
     // on the application's data directory, and names it as this computer's
     // engine in settings, so a window or catalogue built afterwards uses it. False if it never
     // listened; the process output is then in log().
-    // `remote`: name it as the remote engine instead.
+    // `remote`: name it as the remote engine instead. `more`: further
+    // arguments -- a stream port, say, for files sent to it.
     [[nodiscard]] bool start(const std::filesystem::path& state_directory = {},
-                             const bool remote = false) {
+                             const bool remote = false, const QStringList& more = {}) {
         stop();
         const auto state = state_directory.empty()
                                ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -43,8 +45,10 @@ class TestEngine final {
         QDir{}.mkpath(state);
         socket_ = runtime_.filePath(QStringLiteral("melodyd.sock"));
         process_.setProgram(QStringLiteral(MELODY_ENGINE_BINARY));
-        process_.setArguments({QStringLiteral("--socket"), socket_, QStringLiteral("--state"),
-                               state, QStringLiteral("--local-only")});
+        process_.setArguments(QStringList{QStringLiteral("--socket"), socket_,
+                                          QStringLiteral("--state"), state,
+                                          QStringLiteral("--local-only")} +
+                              more);
         process_.setProcessChannelMode(QProcess::MergedChannels);
         process_.start();
         if (!process_.waitForStarted()) {

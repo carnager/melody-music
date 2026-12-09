@@ -15,7 +15,6 @@
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/post_back.hpp"
 #include "bench/remote_engines.hpp"
-#include "bench/remote_mount.hpp"
 #include "bench/settings_keys.hpp"
 #include "workspace/workspace_view.hpp"
 
@@ -200,15 +199,6 @@ void Workspace::syncRemoteEngines() {
         });
         if (!connected) {
             connectRemoteEngine(setting);
-        }
-    }
-    // What mounts and names say now.
-    for (auto& engine : engines_) {
-        for (const auto& setting : wanted) {
-            if (!engine->key.isLocal() && setting.address == engine->setting.address) {
-                engine->setting.music_folder = setting.music_folder;
-                engine->setting.reachable_at = setting.reachable_at;
-            }
         }
     }
     view_->enginesSynced();
@@ -625,6 +615,7 @@ void Workspace::watchFileWork(EngineLink& link) {
         const QPointer workspace{this};
         static_cast<void>(QtConcurrent::run([workspace, work] {
             const bool does = work->supported();
+            std::optional<std::string> outbox;
             std::vector<EngineInterruption> interrupted;
             std::size_t recovered = 0U;
             if (does) {
@@ -660,6 +651,9 @@ void Workspace::watchFileWork(EngineLink& link) {
                 }
                 if (chosen.contains(QLatin1String(SettingsKeys::rating_backup_key))) {
                     static_cast<void>(work->set_rating_backup_tag(SettingsKeys::ratingBackupTag()));
+                }
+                if (auto named = work->outbox()) {
+                    outbox = std::move(*named);
                 }
                 if (auto answer = work->interrupted()) {
                     // What it finished or rolled back at its start, itself.
@@ -705,46 +699,49 @@ void Workspace::watchFileWork(EngineLink& link) {
                     }
                 }
             }
-            postBack(workspace,
-                     [workspace, work, does, recovered, interrupted = std::move(interrupted)] {
-                         if (!workspace) {
-                             return;
-                         }
-                         if (recovered > 0U) {
-                             workspace->view_->showMessage(
-                                 QStringLiteral("Recovered %1 interrupted file operation%2")
-                                     .arg(recovered)
-                                     .arg(recovered == 1U ? QString{} : QStringLiteral("s")),
-                                 5'000);
-                         }
-                         for (const auto& reported : interrupted) {
-                             if (std::ranges::none_of(workspace->engine_interruptions_,
-                                                      [&reported](const auto& known) {
-                                                          return known.id == reported.id;
-                                                      })) {
-                                 workspace->engine_interruptions_.push_back(reported);
-                             }
-                         }
-                         workspace->view_->engineInterruptionsChanged(!interrupted.empty());
-                         // By the connection, not the key: an engine's key changes
-                         // when it first says its id.
-                         for (const auto& candidate : workspace->engines_) {
-                             if (candidate->file_work == work) {
-                                 candidate->does_file_work = does;
-                                 // A scale handed over may have read the
-                                 // files' ratings again, untold: asked anew.
-                                 if (does) {
-                                     candidate->ratings.clear();
-                                 }
-                                 if (does && candidate->key.isLocal()) {
-                                     workspace->moveDestinationsToEngine(work);
-                                 }
-                             }
-                         }
-                         // What was opened before this computer's engine
-                         // was reached.
-                         workspace->opening_->openNext();
-                     });
+            postBack(workspace, [workspace, work, does, recovered, outbox = std::move(outbox),
+                                 interrupted = std::move(interrupted)] {
+                if (!workspace) {
+                    return;
+                }
+                if (recovered > 0U) {
+                    workspace->view_->showMessage(
+                        QStringLiteral("Recovered %1 interrupted file operation%2")
+                            .arg(recovered)
+                            .arg(recovered == 1U ? QString{} : QStringLiteral("s")),
+                        5'000);
+                }
+                for (const auto& reported : interrupted) {
+                    if (std::ranges::none_of(
+                            workspace->engine_interruptions_,
+                            [&reported](const auto& known) { return known.id == reported.id; })) {
+                        workspace->engine_interruptions_.push_back(reported);
+                    }
+                }
+                workspace->view_->engineInterruptionsChanged(!interrupted.empty());
+                // By the connection, not the key: an engine's key changes
+                // when it first says its id.
+                for (const auto& candidate : workspace->engines_) {
+                    if (candidate->file_work == work) {
+                        candidate->does_file_work = does;
+                        candidate->outbox = outbox;
+                        if (candidate->key.isLocal()) {
+                            workspace->makeOutboxFolders();
+                        }
+                        // A scale handed over may have read the
+                        // files' ratings again, untold: asked anew.
+                        if (does) {
+                            candidate->ratings.clear();
+                        }
+                        if (does && candidate->key.isLocal()) {
+                            workspace->moveDestinationsToEngine(work);
+                        }
+                    }
+                }
+                // What was opened before this computer's engine
+                // was reached.
+                workspace->opening_->openNext();
+            });
         }));
     };
     connect(link.playback, &EnginePlayback::connected, this, probe);
@@ -813,21 +810,13 @@ void Workspace::loadPendingRelocations() {
 }
 
 void Workspace::flushEngineRelocations() {
-    // What an engine calls a path here: this computer's the same; another's
-    // through its mount, or the same when its music is at the same place
-    // here. A file outside its mount is not its, and there is nothing to
-    // tell it.
-    const auto path_for = [this](const EngineLink& engine) {
-        return [mount = mountOf(engine), local = engine.key.isLocal()](
-                   const std::string& path) -> std::optional<std::string> {
-            if (local || mount.local_folder.empty()) {
-                return path;
-            }
-            if (!path_within(path, mount.local_folder)) {
-                return std::nullopt;
-            }
-            return mount.remote_folder + path.substr(mount.local_folder.size());
-        };
+    // A move here is this computer's engine's to follow: another engine's
+    // lists hold its own files, not this computer's.
+    const auto path_for = [](const EngineLink& engine) {
+        return
+            [local = engine.key.isLocal()](const std::string& path) -> std::optional<std::string> {
+                return local ? std::optional{path} : std::nullopt;
+            };
     };
     for (auto& move : pending_relocations_) {
         for (const auto& engine : engines_) {

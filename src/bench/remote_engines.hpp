@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "bench/remote_mount.hpp"
-
 #include <QString>
 
 #include <vector>
@@ -18,12 +16,6 @@ struct RemoteEngineSetting final {
     QString address;
     // Empty: this computer's engine's password, the usual case.
     QString password;
-    // Where that engine's music is, as it sees it, and where the same
-    // folder is reachable from this computer -- if it is, by a mount the
-    // user made. Empty `reachable_at`: the same path here. Only file work
-    // and moving tracks between engines need it.
-    QString music_folder;
-    QString reachable_at;
     // The id the engine gave when last reached; empty until then.
     QString id;
     // What it streams to this computer's speakers, whatever the
@@ -37,7 +29,6 @@ struct RemoteEngineSetting final {
     [[nodiscard]] QString label() const;
     // The password to use: its own, or this computer's engine's.
     [[nodiscard]] QString effectivePassword() const;
-    [[nodiscard]] RemoteMount mount() const;
 
     friend bool operator==(const RemoteEngineSetting&, const RemoteEngineSetting&) = default;
 };

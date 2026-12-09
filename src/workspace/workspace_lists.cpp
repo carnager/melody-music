@@ -673,19 +673,10 @@ bool Workspace::transferRows(ListTab* source_tab, LocalListModel* source_model,
         transferred.push_back(source_model->rows()[static_cast<std::size_t>(row_index)]);
         source_rows.push_back(row_index);
     }
+    // A list holds its engine's files only.
     if (crossing) {
-        // Between engines: each row as the target's engine sees the file.
-        // A move leaves behind what could not cross.
-        std::vector<LocalTrackRow> crossed;
-        std::vector<int> crossed_rows;
-        for (std::size_t index = 0; index < transferred.size(); ++index) {
-            if (crossEnginePath(transferred[index].raw_path, from, into)) {
-                crossed_rows.push_back(source_rows[index]);
-            }
-        }
-        crossed = crossEngineRows(std::move(transferred), from, into);
-        transferred = std::move(crossed);
-        source_rows = std::move(crossed_rows);
+        leftOutOfAnotherEngine(transferred.size(), from, into);
+        return false;
     }
     if (transferred.empty()) {
         return false;

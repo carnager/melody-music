@@ -23,11 +23,6 @@ QString RemoteEngineSetting::effectivePassword() const {
 
 QString RemoteEngineSetting::label() const { return name.isEmpty() ? address : name; }
 
-RemoteMount RemoteEngineSetting::mount() const {
-    return RemoteMount{.remote_folder = music_folder.toStdString(),
-                       .local_folder = reachable_at.toStdString()};
-}
-
 std::vector<RemoteEngineSetting> loadRemoteEngines() {
     QSettings settings;
     std::vector<RemoteEngineSetting> engines;
@@ -35,14 +30,11 @@ std::vector<RemoteEngineSetting> loadRemoteEngines() {
     engines.reserve(static_cast<std::size_t>(count));
     for (int index = 0; index < count; ++index) {
         settings.setArrayIndex(index);
-        RemoteEngineSetting engine{
-            .address = settings.value("address").toString().trimmed(),
-            .password = settings.value("password").toString().trimmed(),
-            .music_folder = settings.value("music-folder").toString().trimmed(),
-            .reachable_at = settings.value("reachable-at").toString().trimmed(),
-            .id = settings.value("id").toString().trimmed(),
-            .stream_kbps = settings.value("stream-kbps", -1).toInt(),
-            .name = settings.value("name").toString().trimmed()};
+        RemoteEngineSetting engine{.address = settings.value("address").toString().trimmed(),
+                                   .password = settings.value("password").toString().trimmed(),
+                                   .id = settings.value("id").toString().trimmed(),
+                                   .stream_kbps = settings.value("stream-kbps", -1).toInt(),
+                                   .name = settings.value("name").toString().trimmed()};
         if (!engine.address.isEmpty()) {
             engines.push_back(std::move(engine));
         }
@@ -60,8 +52,6 @@ void saveRemoteEngines(const std::vector<RemoteEngineSetting>& engines) {
         settings.setArrayIndex(index);
         settings.setValue("address", engine.address);
         settings.setValue("password", engine.password);
-        settings.setValue("music-folder", engine.music_folder);
-        settings.setValue("reachable-at", engine.reachable_at);
         settings.setValue("id", engine.id);
         settings.setValue("stream-kbps", engine.stream_kbps);
         settings.setValue("name", engine.name);

@@ -950,6 +950,116 @@ RemoteFileWork::undo(const std::span<const operations::UndoRequest> requests,
         *outcome, [](const Json& value) { return wire::decode_undo_outcomes(value); });
 }
 
+core::Result<RemoteFileWork::Sent>
+RemoteFileWork::send(const std::vector<SendFile>& files, const std::string& address,
+                     const std::string& password, const SendReport& report,
+                     const core::CancellationToken& cancellation) {
+    auto connection = client();
+    if (!connection) {
+        return std::unexpected(std::move(connection.error()));
+    }
+    auto listed = Json::array();
+    for (const auto& file : files) {
+        listed.push_back(Json{{"path", protocol::encode_raw_path(file.raw_path)},
+                              {"target", protocol::encode_raw_path(file.target)}});
+    }
+    auto outcome =
+        (*connection)
+            ->run_job(
+                "files.send",
+                Json{{"address", address}, {"password", password}, {"files", std::move(listed)}},
+                [&report](const Json& reported) {
+                    if (report && reported.is_object()) {
+                        report(reported.value("completed", std::int64_t{0}),
+                               reported.value("total", std::int64_t{0}));
+                    }
+                },
+                cancellation);
+    if (!outcome) {
+        return std::unexpected(std::move(outcome.error()));
+    }
+    return outcome_of<Sent>(*outcome, [](const Json& result) -> core::Result<Sent> {
+        Sent decoded;
+        const auto path = [](const Json& item, const char* key) {
+            return item.contains(key) && item.at(key).is_string()
+                       ? protocol::decode_raw_path(item.at(key).get<std::string>())
+                       : core::Result<std::string>{std::unexpected(core::Error{})};
+        };
+        for (const auto& item : result.value("sent", Json::array())) {
+            auto raw = path(item, "path");
+            auto target = path(item, "target");
+            auto revision =
+                item.contains("revision")
+                    ? wire::decode_revision(item.at("revision"))
+                    : core::Result<core::LocalSourceRevision>{std::unexpected(core::Error{})};
+            if (!raw || !target || !revision) {
+                return std::unexpected(unexpected_answer("files.send"));
+            }
+            decoded.sent.push_back(SentFile{
+                .raw_path = std::move(*raw), .target = std::move(*target), .revision = *revision});
+        }
+        for (const auto& item : result.value("failed", Json::array())) {
+            auto raw = path(item, "path");
+            if (!raw) {
+                return std::unexpected(unexpected_answer("files.send"));
+            }
+            decoded.failed.push_back(SendFailure{.raw_path = std::move(*raw),
+                                                 .reason = item.value("reason", std::string{})});
+        }
+        return decoded;
+    });
+}
+
+core::Result<std::string> RemoteFileWork::outbox(const std::vector<std::string>& folders) {
+    auto connection = client();
+    if (!connection) {
+        return std::unexpected(std::move(connection.error()));
+    }
+    auto answer = (*connection)->call("files.outbox", Json{{"folders", folders}});
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    const auto path = answer->find("path");
+    auto raw = path != answer->end() && path->is_string()
+                   ? protocol::decode_raw_path(path->get<std::string>())
+                   : core::Result<std::string>{std::unexpected(core::Error{})};
+    if (!raw) {
+        return std::unexpected(unexpected_answer("files.outbox"));
+    }
+    return raw;
+}
+
+core::Result<void> RemoteFileWork::release_sent(const std::vector<std::string>& raw_paths) {
+    auto connection = client();
+    if (!connection) {
+        return std::unexpected(std::move(connection.error()));
+    }
+    auto encoded = Json::array();
+    for (const auto& path : raw_paths) {
+        encoded.push_back(protocol::encode_raw_path(path));
+    }
+    auto answer = (*connection)->call("files.release_sent", Json{{"paths", std::move(encoded)}});
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    return {};
+}
+
+core::Result<void> RemoteFileWork::unreceive(const std::string& raw_path,
+                                             const core::LocalSourceRevision& revision) {
+    auto connection = client();
+    if (!connection) {
+        return std::unexpected(std::move(connection.error()));
+    }
+    auto answer = (*connection)
+                      ->call("files.unreceive", Json{{"path", protocol::encode_raw_path(raw_path)},
+                                                     {"revision", wire::encode(revision)}});
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    return {};
+}
+
 core::Result<void> RemoteFileWork::download_original(const std::string& raw_path,
                                                      const std::filesystem::path& to,
                                                      const core::CancellationToken& cancellation) {

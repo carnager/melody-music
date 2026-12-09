@@ -157,8 +157,6 @@ qt_add_library(
     ../bench/preparation_feedback.hpp
     ../bench/remote_engines.cpp
     ../bench/remote_engines.hpp
-    ../bench/remote_mount.cpp
-    ../bench/remote_mount.hpp
     ../bench/replaygain_scan.cpp
     ../bench/replaygain_scan.hpp
     ../bench/settings_keys.cpp

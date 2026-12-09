@@ -41,7 +41,9 @@
 #include "trackknife/engine/playback_store.hpp"
 #include "trackknife/engine/playlist_folder.hpp"
 #include "trackknife/engine/rating_tags.hpp"
+#include "trackknife/engine/receptions.hpp"
 #include "trackknife/engine/recorder.hpp"
+#include "trackknife/engine/sending.hpp"
 #include "trackknife/engine/server.hpp"
 #include "trackknife/engine/stream_server.hpp"
 #include "trackknife/engine/together.hpp"
@@ -735,6 +737,9 @@ int main(int argc, char** argv) {
     trackknife::engine::register_metadata_service_methods(dispatcher, metadata_services);
     trackknife::engine::register_file_work_methods(dispatcher, database,
                                                    std::move(file_work_recovery));
+    // Files on their way to another engine's library, and those arriving.
+    trackknife::engine::register_send_jobs(job_catalogue);
+    trackknife::engine::register_outbox_methods(dispatcher, state_directory / "outbox");
     trackknife::engine::register_job_methods(dispatcher, jobs, job_catalogue);
     // The engine's lists, working and saved, for every client.
     trackknife::engine::register_list_methods(dispatcher, *workspace, list_sink, *player,
@@ -824,6 +829,8 @@ int main(int argc, char** argv) {
 #endif
     std::unique_ptr<trackknife::engine::TranscodeCache> transcodes;
     std::unique_ptr<trackknife::engine::MediaStreams> media;
+    // Before the stream server, which hands it what arrives: gone after it.
+    trackknife::engine::Receptions receptions{catalogue};
     std::unique_ptr<trackknife::engine::StreamServer> streams;
     trackknife::output::AgentPaths agent_paths{
         .stream_port = 0U, .stream_host = {}, .stream_token = {}};
@@ -870,6 +877,12 @@ int main(int argc, char** argv) {
             agent_paths.stream_port = streams->port();
             trackknife::engine::register_stream_methods(dispatcher, *media, catalogue,
                                                         streams->port());
+            streams->on_receive([&receptions](const std::string_view query,
+                                              const std::int64_t length,
+                                              const trackknife::engine::StreamServer::Body& body) {
+                return receptions.write(query, length, body);
+            });
+            trackknife::engine::register_reception_methods(dispatcher, receptions, streams->port());
             agent_paths.stream_token = std::move(*token);
             // Served on every address, each agent fetches from the one it
             // reached the engine at; on one address, from that one.

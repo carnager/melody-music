@@ -554,25 +554,12 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     engine_form->addRow(QStringLiteral("Address:"), engine_socket_);
     // Where its music is, and where the same folder is reachable from this
     // computer -- if it is, by a mount made outside Trackknife.
-    remote_folder_ = new QLineEdit(remote_box_);
-    remote_folder_->setObjectName(QStringLiteral("bench-settings-remote-folder"));
-    remote_folder_->setPlaceholderText(
-        QStringLiteral("e.g. /mnt/nas/Music, as that engine sees it"));
-    engine_form->addRow(QStringLiteral("Its music, as it sees it:"), remote_folder_);
-    remote_mount_ = new QLineEdit(remote_box_);
-    remote_mount_->setObjectName(QStringLiteral("bench-settings-remote-mount"));
-    remote_mount_->setPlaceholderText(
-        QStringLiteral("optional; empty: the same path, or not reachable here"));
-    remote_mount_->setToolTip(QStringLiteral(
-        "Where that folder is on this computer, if you have mounted it (NFS, SMB, …). "
-        "Melody mounts nothing itself."));
-    engine_form->addRow(QStringLiteral("The same, on this computer:"), remote_mount_);
     remote_stream_ = new QComboBox(remote_box_);
     remote_stream_->setObjectName(QStringLiteral("bench-settings-remote-stream"));
-    remote_stream_->setToolTip(QStringLiteral(
-        "What it streams to this computer's speakers when its music is not reachable here. "
-        "Automatic: the rates below, by whether it is on this network or reached through a "
-        "VPN or a router."));
+    remote_stream_->setToolTip(
+        QStringLiteral("What it streams to this computer's speakers. Automatic: the rates below, "
+                       "by whether it is on this network or reached through a "
+                       "VPN or a router."));
     engine_form->addRow(QStringLiteral("Streamed here:"), remote_stream_);
     // One password for all; a password of its own kept from
     // before still works, and says so.
@@ -596,8 +583,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     });
     advanced_layout->addWidget(remote_box_);
 
-    // Streamed here, when the music is not reachable here, by
-    // route.
+    // Streamed here, by route.
     auto* rates_box = new QGroupBox(QStringLiteral("Streamed to this computer"), advanced);
     auto* rates_form = new QFormLayout(rates_box);
     stream_nearby_ = new QComboBox(rates_box);
@@ -634,15 +620,11 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         }
         auto chosen = session_->engine();
         chosen.address = engine_socket_->text();
-        chosen.music_folder = remote_folder_->text();
-        chosen.reachable_at = remote_mount_->text();
         chosen.stream_kbps = remote_stream_->currentData().toInt();
         session_->editEngine(chosen);
         refreshEngineRows();
     };
-    for (auto* field : {engine_socket_, remote_folder_, remote_mount_}) {
-        connect(field, &QLineEdit::textChanged, this, edited);
-    }
+    connect(engine_socket_, &QLineEdit::textChanged, this, edited);
     connect(remote_stream_, &QComboBox::currentIndexChanged, this, edited);
     // Row 0 is this computer; the rows after it, the engines elsewhere.
     connect(engines_view_, &QListWidget::currentRowChanged, this, [this](const int row) {
@@ -1242,8 +1224,6 @@ void SettingsDialog::refreshEngines() {
     }
     const auto engine = session_->engine();
     engine_socket_->setText(engine.address);
-    remote_folder_->setText(engine.music_folder);
-    remote_mount_->setText(engine.reachable_at);
     remote_stream_->clear();
     for (const auto& choice : session_->engineRates()) {
         remote_stream_->addItem(choice.label, choice.value);

@@ -10,6 +10,11 @@
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
 
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <QDirIterator>
 #include <QGroupBox>
 #include <QMessageBox>
 #include <QPainter>
@@ -207,8 +212,7 @@ void BenchMainWindowTest::RemoteEngines::remoteEnginesAreKeptAsAList() {
 
     engines.push_back({.address = QStringLiteral("198.51.100.3:6603"),
                        .password = QStringLiteral("other"),
-                       .music_folder = QStringLiteral("/srv/music"),
-                       .reachable_at = QStringLiteral("/media/galactica"),
+
                        .id = {}});
     saveRemoteEngines(engines);
     QCOMPARE(loadRemoteEngines(), engines);
@@ -242,13 +246,11 @@ void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
     QVERIFY(!first_id.isEmpty() && !second_id.isEmpty() && first_id != second_id);
     saveRemoteEngines({{.address = first.socket(),
                         .password = {},
-                        .music_folder = {},
-                        .reachable_at = {},
+
                         .id = {}},
                        {.address = second.socket(),
                         .password = {},
-                        .music_folder = {},
-                        .reachable_at = {},
+
                         .id = {}}});
 
     BenchMainWindow window;
@@ -294,8 +296,7 @@ void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
 void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
                         .password = {},
-                        .music_folder = QStringLiteral("/mnt/nas/Music"),
-                        .reachable_at = {},
+
                         .id = QStringLiteral("nas-id")}});
     BenchMainWindow window;
     window.show();
@@ -304,11 +305,9 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     QVERIFY(dialog != nullptr);
     auto* list = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-engines"));
     auto* address = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-socket"));
-    auto* folder = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-remote-folder"));
-    auto* reachable = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-remote-mount"));
     auto* add = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-add"));
     auto* remove = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-remove"));
-    QVERIFY(list && address && folder && reachable && add && remove);
+    QVERIFY(list && address && add && remove);
     // This computer first, then the engines elsewhere, each with
     // its "holds the library" choice.
     const auto row = [list](const int index) {
@@ -319,15 +318,12 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     QVERIFY(row(0).startsWith(QStringLiteral("This computer")));
     QVERIFY(row(1).startsWith(QStringLiteral("192.0.2.10:6603")));
     QCOMPARE(address->text(), QStringLiteral("192.0.2.10:6603"));
-    QCOMPARE(folder->text(), QStringLiteral("/mnt/nas/Music"));
 
     // One more, filled in.
     add->click();
     QCOMPARE(list->count(), 3);
     QVERIFY(address->text().isEmpty());
     address->setText(QStringLiteral("192.0.2.20:6603"));
-    folder->setText(QStringLiteral("/srv/music"));
-    reachable->setText(QStringLiteral("/media/desktop"));
     QVERIFY(row(2).startsWith(QStringLiteral("192.0.2.20:6603")));
     if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
         !directory.isEmpty()) {
@@ -336,7 +332,6 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     // Back to the first: its fields, untouched.
     list->setCurrentRow(1);
     QCOMPARE(address->text(), QStringLiteral("192.0.2.10:6603"));
-    QVERIFY(reachable->text().isEmpty());
     // This computer chosen: nothing of an engine elsewhere to edit or remove.
     list->setCurrentRow(0);
     QVERIFY(!remove->isEnabled());
@@ -373,8 +368,6 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     QCOMPARE(saved[0].address, QStringLiteral("192.0.2.10:6603"));
     QCOMPARE(saved[0].id, QStringLiteral("nas-id"));
     QCOMPARE(saved[1].address, QStringLiteral("192.0.2.20:6603"));
-    QCOMPARE(saved[1].music_folder, QStringLiteral("/srv/music"));
-    QCOMPARE(saved[1].reachable_at, QStringLiteral("/media/desktop"));
     QVERIFY(saved[1].id.isEmpty());
     QCOMPARE(QSettings{}.value(QLatin1String(SettingsDialog::library_engine_key)).toString(),
              QStringLiteral("192.0.2.20:6603"));
@@ -391,8 +384,7 @@ void BenchMainWindowTest::RemoteEngines::anEnginesOwnPasswordIsSaidAndCanGo() {
                          QStringLiteral("shared"));
     saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
                         .password = QStringLiteral("its own"),
-                        .music_folder = {},
-                        .reachable_at = {},
+
                         .id = {}}});
     BenchMainWindow window;
     window.show();
@@ -434,13 +426,11 @@ void BenchMainWindowTest::RemoteEngines::enginesAddedOrRemovedApplyAtOnce() {
     QVERIFY2(second.start(second_state.path().toStdString(), true), second.log().constData());
     const RemoteEngineSetting first_setting{.address = first.socket(),
                                             .password = {},
-                                            .music_folder = {},
-                                            .reachable_at = {},
+
                                             .id = {}};
     const RemoteEngineSetting second_setting{.address = second.socket(),
                                              .password = {},
-                                             .music_folder = {},
-                                             .reachable_at = {},
+
                                              .id = {}};
     saveRemoteEngines({first_setting});
     BenchMainWindow window;
@@ -514,8 +504,7 @@ void BenchMainWindowTest::RemoteEngines::aPasswordGivenLaterReachesTheEngine() {
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
-    const RemoteEngineSetting setting{
-        .address = address, .password = {}, .music_folder = {}, .reachable_at = {}, .id = {}};
+    const RemoteEngineSetting setting{.address = address, .password = {}, .id = {}};
     saveRemoteEngines({setting});
     window.workspace_->syncRemoteEngines();
     QCOMPARE(window.workspace_->engines_.size(), std::size_t{2});
@@ -554,8 +543,7 @@ void BenchMainWindowTest::RemoteEngines::thisComputersTabsAreMarkedWhenTheLibrar
     // The library on an engine elsewhere, reached or not.
     saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
                         .password = {},
-                        .music_folder = {},
-                        .reachable_at = {},
+
                         .id = {},
                         .stream_kbps = -1,
                         .name = QStringLiteral("gemenon")}});
@@ -1018,7 +1006,26 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() 
     QTemporaryDir media;
     QVERIFY(remote_state.isValid() && media.isValid());
     testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
+    // With a stream port: what is sent to it comes in there.
+    const auto stream_port = [] {
+        const auto probe = ::socket(AF_INET, SOCK_STREAM, 0);
+        if (probe < 0) {
+            return std::uint16_t{0};
+        }
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t length = sizeof(address);
+        ::bind(probe, reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+        ::getsockname(probe, reinterpret_cast<sockaddr*>(&address), &length);
+        ::close(probe);
+        return std::uint16_t{ntohs(address.sin_port)};
+    }();
+    QVERIFY(stream_port != 0);
+    QVERIFY2(
+        remote.start(remote_state.path().toStdString(), true,
+                     {QStringLiteral("--http"), QStringLiteral("127.0.0.1:%1").arg(stream_port)}),
+        remote.log().constData());
     const auto music = media.filePath(QStringLiteral("remote-music"));
     QVERIFY(QDir{}.mkpath(music));
     const auto here = media.filePath(QStringLiteral("here.flac"));
@@ -1104,9 +1111,11 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() 
     QTRY_VERIFY(apply->isEnabled());
     QTest::mouseClick(apply, Qt::LeftButton);
 
-    // Moved into the library's folder, and the library has it.
+    // Sent into the library's folder -- no folder shared between the two
+    // engines -- and the library has it.
     const auto target = music + QStringLiteral("/Added/moved.flac");
-    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(target), 10'000);
+    QTRY_VERIFY2_WITH_TIMEOUT(QFile::exists(target),
+                              qPrintable(window.statusBar()->currentMessage()), 10'000);
     QVERIFY(!QFile::exists(here));
     const auto in_library = [&window, &raw, &target] {
         persistence::LibraryQuery lookup;
@@ -1117,6 +1126,36 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() 
         return found && found->entries.size() == 1U;
     };
     QTRY_VERIFY_WITH_TIMEOUT(in_library(), 10'000);
+    QTRY_VERIFY(window.statusBar()->currentMessage().startsWith(QStringLiteral("Sent 1 file")));
+
+    // Undone while the tagger is open: taken back there, and here again.
+    QTRY_VERIFY(tagger->canUndoWrite());
+    tagger->undoWrite();
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(here), 10'000);
+    QVERIFY(!QFile::exists(target));
+    QTRY_VERIFY_WITH_TIMEOUT(!in_library(), 10'000);
+
+    // Sent again, and the tagger closed: the outbox lets go of its copy.
+    const auto outbox = window.localEngine().outbox;
+    QVERIFY(outbox.has_value());
+    const auto outbox_files = [&outbox] {
+        int count = 0;
+        QDirIterator files{QFile::decodeName(QByteArray::fromStdString(*outbox)), QDir::Files,
+                           QDirIterator::Subdirectories};
+        while (files.hasNext()) {
+            files.next();
+            ++count;
+        }
+        return count;
+    };
+    QTRY_VERIFY(apply->isEnabled());
+    QTest::mouseClick(apply, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(target), 10'000);
+    QTRY_VERIFY(window.statusBar()->currentMessage().startsWith(QStringLiteral("Sent 1 file")));
+    QCOMPARE(outbox_files(), 1);
+    properties->close();
+    QTRY_COMPARE_WITH_TIMEOUT(outbox_files(), 0, 10'000);
+    QVERIFY(QFile::exists(target));
     testing::holdLibraryHere();
 }
 
@@ -1386,10 +1425,8 @@ void BenchMainWindowTest::RemoteEngines::aRemoteTabGetsTagsAndCoversFromItsEngin
     QTRY_VERIFY(tab->model->rows()[2].probed);
     QCOMPARE(tab->model->rows()[2].title, std::string{"machine.flac"});
 
-    // Rows moving between the remote's tab and this computer's are translated
-    // to where this computer sees the file -- here the same path, as with the
-    // NAS mounted at the same place on both -- and what is not reachable here
-    // is left out, with a word why.
+    // A list holds its engine's tracks: rows of the remote's tab do not go
+    // into a list of this computer's, and a word says why.
     auto* local =
         window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
                                                              .kind = persistence::ListKind::scratch,
@@ -1400,45 +1437,9 @@ void BenchMainWindowTest::RemoteEngines::aRemoteTabGetsTagsAndCoversFromItsEngin
                                                              .engine = {}},
                                    true);
     const auto local_id = QString::fromStdString(local->document.id.to_string());
-    QVERIFY(window.transferRows(tab->view, {0, 2}, local_id, false, -1));
-    QCOMPARE(local->model->rowCount(), 1);
-    QCOMPARE(local->model->rows().front().raw_path, QFile::encodeName(art).toStdString());
-    QCOMPARE(local->model->rows().front().title, std::string{"Fixture Tone"});
-    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("1 of 2")));
-
-    // Mounted elsewhere here: the path is translated, not kept.
-    const auto mounted = media.filePath(QStringLiteral("mounted-here"));
-    QVERIFY(QFile::link(music, mounted));
-    const auto mounted_at = [](const QString& folder, const QString& here) {
-        auto engines = loadRemoteEngines();
-        engines.front().music_folder = folder;
-        engines.front().reachable_at = here;
-        saveRemoteEngines(engines);
-    };
-    mounted_at(music, mounted);
-    QVERIFY(window.transferRows(tab->view, {0}, local_id, false, -1));
-    QCOMPARE(local->model->rows().back().raw_path,
-             QFile::encodeName(mounted + QStringLiteral("/art.flac")).toStdString());
-
-    // And back: a file of this computer's goes to the remote only when the
-    // remote's library has it.
-    const auto remote_id = QString::fromStdString(tab->document.id.to_string());
-    const auto remote_rows = tab->model->rowCount();
-    QVERIFY(window.transferRows(local->view, {1}, remote_id, false, -1));
-    QCOMPARE(tab->model->rowCount(), remote_rows + 1);
-    QCOMPARE(tab->model->rows().back().raw_path, QFile::encodeName(art).toStdString());
-    const auto download = media.filePath(QStringLiteral("download.wav"));
-    write_wave(download, wave_sample_rate);
-    auto stray = local->model->rows().front();
-    stray.raw_path = QFile::encodeName(download).toStdString();
-    stray.entry_id = core::StableId::random();
-    local->model->appendRows({stray});
-    QVERIFY(
-        !window.transferRows(local->view, {local->model->rowCount() - 1}, remote_id, false, -1));
-    QCOMPARE(tab->model->rowCount(), remote_rows + 1);
-    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("not in")));
-
-    mounted_at({}, {});
+    QVERIFY(!window.transferRows(tab->view, {0, 2}, local_id, false, -1));
+    QCOMPARE(local->model->rowCount(), 0);
+    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("cannot go into")));
 
     // The search dialog searches the library on the engine holding
     // it -- here the remote -- as you type, with artists, albums and tracks
@@ -1562,10 +1563,9 @@ void BenchMainWindowTest::RemoteEngines::aRestoredRemoteTabGetsItsCovers() {
     QTRY_VERIFY(covered(remote_tab(restored)));
 }
 
-// The library on an engine elsewhere, its music mounted here: files from a
-// file manager dropped on its tab are its tracks where they are under its
-// music folder; the rest, which only this computer reaches, go into a list
-// of this computer's -- not left out.
+// The library on an engine elsewhere: files from a file manager dropped on
+// its tab are this computer's, even where the same folder is its music too,
+// and go into a list of this computer's -- not left out.
 void BenchMainWindowTest::RemoteEngines::thisComputersFilesDroppedOnARemoteTab() {
     QTemporaryDir remote_state;
     QTemporaryDir media;
@@ -1605,17 +1605,14 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesDroppedOnARemoteTab()
     QDropEvent drop{QPointF{10, 10}, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier};
     QApplication::sendEvent(viewport, &drop);
     QVERIFY(drop.isAccepted());
-    // The library's own, in its tab.
-    QTRY_COMPARE(remote_tab->model->rowCount(), rows_before + 1);
-    QCOMPARE(QString::fromStdString(remote_tab->model->rows().back().raw_path), there);
-    // The other, in a list of this computer's.
+    // Both in a list of this computer's, the library's tab as it was.
     QTRY_COMPARE(window.workspace_->list_tabs_.size(), before + 1U);
     auto* local = window.workspace_->list_tabs_.back().get();
     QVERIFY(EngineKey::of(local->document).isLocal());
     QCOMPARE(local->document.name, std::string{"On this computer"});
-    QTRY_COMPARE(local->model->rowCount(), 1);
-    QCOMPARE(QString::fromStdString(local->model->rows().front().raw_path), here);
+    QTRY_COMPARE(local->model->rowCount(), 2);
     QTRY_VERIFY(!window.workspace_->opening_->running());
+    QCOMPARE(remote_tab->model->rowCount(), rows_before);
     testing::holdLibraryHere();
 }
 

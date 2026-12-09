@@ -2484,8 +2484,8 @@ QString TaggerSession::moveTooltip() const {
     }
     if (move_target_ == MoveTarget::library_folder && layoutReady() && !destinationReady()) {
         const auto folder = chosenLibraryFolder();
-        return folder ? QStringLiteral("%1's music is not reachable from this computer: mount it "
-                                       "and say where under Settings → Engines → Advanced")
+        return folder ? QStringLiteral(
+                            "This computer's engine has not answered yet, to send files to %1")
                             .arg(folder->engine)
                       : QStringLiteral("That library folder is gone; choose another");
     }

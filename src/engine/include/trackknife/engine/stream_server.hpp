@@ -22,6 +22,10 @@ namespace trackknife::engine {
 //
 //   GET /stream?path=<encoded raw path>&token=<stream token>[&format=opus&bitrate=N]
 //
+// and takes the files another engine sends (Receptions):
+//
+//   PUT /receive?id=<id>
+//
 // This is the HTTP side only. What a request gets -- whether its token or
 // ticket opens anything, and which file answers it, a converted one
 // included -- is `resolve`'s to say (MediaStreams). Ranges are honoured;
@@ -35,6 +39,13 @@ class StreamServer final {
     // a descriptor whose lines are the engine's protocol, needing the
     // password as one on TCP does; -1 when there is none to give.
     using Connect = std::function<int()>;
+    // A request's body: up to `most` bytes into `into`, how many were read,
+    // 0 at its end and below 0 when the connection failed.
+    using Body = std::function<std::int64_t(char* into, std::size_t most)>;
+    // What a PUT to /receive brings, for its query string; an error says
+    // why it was not taken, as a status like Resolve's.
+    using Receive = std::function<core::Result<void>(std::string_view query, std::int64_t length,
+                                                     const Body& body)>;
 
     // Port 0 asks for an ephemeral port, which `port()` then reports.
     [[nodiscard]] static core::Result<std::unique_ptr<StreamServer>>
@@ -46,6 +57,9 @@ class StreamServer final {
     StreamServer& operator=(StreamServer&&) = delete;
     ~StreamServer();
 
+    // Before start(): files sent here are taken by `receive`. Without it,
+    // a PUT is not allowed.
+    void on_receive(Receive receive);
     void start();
     // Stops accepting, cuts every transfer short and joins. Safe to call twice.
     void stop();
@@ -60,6 +74,7 @@ class StreamServer final {
     void accept_loop();
     void serve(const std::shared_ptr<Transfer>& transfer);
     void reap();
+    void take(int descriptor, std::string_view head, std::string_view target);
 
     int listener_;
     int wakeup_read_;
@@ -67,6 +82,7 @@ class StreamServer final {
     std::uint16_t port_;
     const Resolve resolve_;
     const Connect connect_;
+    Receive receive_;
     std::atomic<bool> running_{false};
     std::thread acceptor_;
     std::mutex mutex_;

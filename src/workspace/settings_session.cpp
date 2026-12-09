@@ -366,8 +366,6 @@ void SettingsSession::editEngine(const RemoteEngineSetting& edited) {
     }
     chosen.address = address;
     chosen.password = edited.password.trimmed();
-    chosen.music_folder = edited.music_folder.trimmed();
-    chosen.reachable_at = edited.reachable_at.trimmed();
     chosen.stream_kbps = edited.stream_kbps;
     emit changed();
 }

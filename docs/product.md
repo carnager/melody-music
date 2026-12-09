@@ -10,7 +10,7 @@ client is closed. Melody is a client of engines -- this
 computer's, and any others you list, each with its own library and lists. Sound comes out of output agents: an engine's own speakers,
 another computer, a phone. Melody also does the collection work --
 tagging, MusicBrainz lookup, ReplayGain, conversion and file operations -- on
-files it can reach, including an engine's files over a mount.
+every engine's files, each through its engine.
 
 The main reference is foobar2000 for collection tools. The useful ideas are
 tabbed lists, fast keyboard access, gapless playback, and control over your
@@ -70,8 +70,7 @@ currently implemented, including restrictions, see the [feature documents](READM
   using a preset or `tkfmt-1` expression.
 - Channel/bit-depth policy, dither, metadata/artwork mapping, optional DSP,
   verification, and output ReplayGain.
-- Complete path/conflict preview and atomic publication, including into an
-  engine's music folder over a mount.
+- Complete path/conflict preview and atomic publication.
 
 ## Established requirements
 

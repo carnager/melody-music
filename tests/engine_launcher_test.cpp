@@ -463,8 +463,7 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
         const auto before = localEngineSharing();
         engines.push_back({.address = QStringLiteral("10.8.0.9:6603"),
                            .password = QStringLiteral("another"),
-                           .music_folder = {},
-                           .reachable_at = QStringLiteral("/media/other"),
+
                            .id = {},
                            .stream_kbps = 64});
         saveRemoteEngines(engines);

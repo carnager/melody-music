@@ -49,10 +49,10 @@ void Workspace::addDroppedPaths(const QString& id, const EngineKey& files_engine
         opening_->open(std::move(paths), id, row);
         return;
     }
-    // From another engine's library: as this list's engine sees those files,
-    // where it can.
+    // Another engine's files are not this list's engine's to play.
     if (files_engine != into) {
-        paths = crossEnginePaths(std::move(paths), files_engine, into);
+        leftOutOfAnotherEngine(paths.size(), files_engine, into);
+        return;
     }
     if (paths.empty()) {
         return;

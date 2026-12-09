@@ -9,7 +9,7 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/post_back.hpp"
-#include "bench/remote_mount.hpp"
+#include "trackknife/core/sha256.hpp"
 #include "trackknife/formats/cue_sheet.hpp"
 #include "trackknife/metadata/local_reader.hpp"
 #include "trackknife/operations/file_publication_apply.hpp"
@@ -53,11 +53,9 @@ Workspace::ConvertOpening Workspace::convertItems(LocalListModel& list, const En
     auto* model = &list;
     const auto* engine_link = link(engine);
     const auto remote = !engine.isLocal() && engine_link != nullptr;
-    // A remote tab's files are converted where this computer has them --
-    // through the mount -- and otherwise fetched from their engine first,
-    // as the phone downloads them.
+    // A remote tab's files are fetched from their engine first, as the
+    // phone downloads them.
     const auto work = remote && engine_link->does_file_work ? engine_link->file_work : nullptr;
-    const auto mount = remote ? mountOf(*engine_link) : RemoteMount{};
     for (const auto row_index : rows) {
         if (row_index < 0 || row_index >= static_cast<int>(model->rows().size())) {
             continue;
@@ -76,11 +74,7 @@ Workspace::ConvertOpening Workspace::convertItems(LocalListModel& list, const En
                                .label = std::move(label),
                                .fetch = {}};
         if (remote) {
-            if (auto here = mount.to_local(row.raw_path)) {
-                item.raw_path = std::move(*here);
-                // What was known of it came from the remote; read afresh here.
-                item.source_revision.reset();
-            } else if (work) {
+            if (work) {
                 item.fetch = [work,
                               from = row.raw_path](const std::filesystem::path& to,
                                                    const core::CancellationToken& cancellation) {
@@ -205,13 +199,12 @@ std::shared_ptr<engine::RemoteFileWork> Workspace::fileWorkOf(const EngineKey& e
 Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> work) {
     auto* const persistence_service = persistence_;
     // The engine holding the files does all the work on them. One
-    // elsewhere moves files to its own destinations, and its moves are
-    // followed here through its mount.
+    // elsewhere moves files to its own destinations; this computer's go to
+    // the library elsewhere through its outbox, and are sent from there.
     const auto* work_link = linkOfWork(work.get());
     const bool elsewhere = work_link == nullptr || !work_link->key.isLocal();
     const auto work_engine = work_link != nullptr ? work_link->key : EngineKey::local();
-    const auto mount = work_link != nullptr && elsewhere ? mountOf(*work_link) : RemoteMount{};
-    auto mounted = std::make_shared<MountedMoves>();
+    auto ledger = std::make_shared<SentLedger>();
     const auto unavailable = QStringLiteral("Melody persistence is unavailable");
     TaggerOpening opening{
         .services = TaggerServices{
@@ -255,39 +248,31 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
                 },
             .output_profile_store = buildOutputProfileStore(work_engine),
             .file_plan_applier_factory =
-                enginePublicationPlanApplierFactory(work, elsewhere, mount, mounted, true),
+                enginePublicationPlanApplierFactory(work, true),
             .file_apply_observer =
-                [this, elsewhere, work_engine,
-                 mounted](const operations::FilePublicationApplyResult& result) {
+                [this, elsewhere, work_engine, work,
+                 ledger](const operations::FilePublicationApplyResult& result) {
                     auto committed = false;
-                    // Moved on this computer: what landed in the library's
-                    // folders, through its engine's mount, it is told of.
-                    std::vector<std::string> moved_here;
+                    // Moved on this computer: what went into the outbox is
+                    // sent on to the library.
+                    std::vector<operations::FilePublicationCommitResult> moved_here;
                     for (const auto& source : result.sources) {
                         if (source.metadata_commit) {
                             applyCommittedMetadata(*source.metadata_commit);
                             committed = true;
                         }
                         if (source.commit && elsewhere) {
-                            const auto here = std::ranges::find(
-                                *mounted, source.commit->journal_id,
-                                &operations::FilePublicationCommitResult::journal_id);
-                            applyEngineRelocation(work_engine, *source.commit,
-                                                  here == mounted->end() ? nullptr : &*here);
+                            applyEngineRelocation(work_engine, *source.commit);
                             if (source.published_metadata) {
                                 applyCommittedPublicationMetadata(*source.commit,
                                                                   *source.published_metadata);
-                                if (here != mounted->end()) {
-                                    applyCommittedPublicationMetadata(*here,
-                                                                      *source.published_metadata);
-                                }
                             } else {
                                 readRowsAgain(source.commit->target_raw_path);
                             }
                             committed = true;
                         } else if (source.commit) {
                             applyCommittedRelocation(*source.commit);
-                            moved_here.push_back(source.commit->target_raw_path);
+                            moved_here.push_back(*source.commit);
                             if (source.published_metadata) {
                                 applyCommittedPublicationMetadata(*source.commit,
                                                                   *source.published_metadata);
@@ -297,7 +282,7 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
                             committed = true;
                         }
                     }
-                    libraryTakes(moved_here);
+                    sendToLibrary(std::move(moved_here), work, ledger);
                     if (committed) {
                         schedulePersist();
                     }
@@ -337,38 +322,69 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
                                 if (library == nullptr || !library->browser) {
                                     return folders;
                                 }
-                                const auto through = mountOf(*library);
                                 const auto name = library->catalogue != nullptr
                                                       ? library->catalogue->name()
                                                       : QString{};
                                 for (auto& root : library->browser->rootPaths()) {
-                                    auto here = through.local_path_of(root);
+                                    auto here = outboxFolderOf(root);
                                     folders.push_back({.engine = name,
                                                        .root = std::move(root),
                                                        .here = std::move(here)});
                                 }
                                 return folders;
                             },
-            .undo = [work](std::vector<operations::UndoRequest> requests,
-                           const core::CancellationToken& cancellation)
+            .undo = [work, ledger](std::vector<operations::UndoRequest> requests,
+                                   const core::CancellationToken& cancellation)
                 -> core::Result<std::vector<operations::UndoOutcome>> {
                 if (!work) {
                     return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
                                                        .message = "No engine to undo the write",
                                                        .context = {}});
                 }
-                return work->undo(requests, {}, cancellation);
+                // A file sent to the library is taken back there first; one
+                // that cannot be -- changed since -- stays where it went.
+                std::vector<operations::UndoOutcome> kept;
+                std::vector<operations::UndoRequest> here;
+                for (auto& request : requests) {
+                    if (auto sent = ledger->take(request.journal_id)) {
+                        if (auto back = sent->library->unreceive(sent->target, sent->revision);
+                            !back) {
+                            ledger->put(request.journal_id, std::move(*sent));
+                            kept.push_back(operations::UndoOutcome{.request = request,
+                                                                   .issue = std::move(back.error()),
+                                                                   .from_raw_path = {},
+                                                                   .to_raw_path = {},
+                                                                   .restored = {},
+                                                                   .moved_back = {},
+                                                                   .published_metadata = {}});
+                            continue;
+                        }
+                    }
+                    here.push_back(request);
+                }
+                auto undone = work->undo(here, {}, cancellation);
+                if (undone) {
+                    std::ranges::move(kept, std::back_inserter(*undone));
+                }
+                return undone;
             },
             .release_undo =
-                [work](std::vector<operations::UndoRequest> requests) {
+                [work, ledger](std::vector<operations::UndoRequest> requests) {
                     if (!work || requests.empty()) {
                         return;
                     }
+                    // What was sent goes from the outbox now: the library
+                    // has it, and there is no undo left to put it back.
+                    auto sent = ledger->letGo(requests);
                     // Off the window's thread, and whether or not it is
                     // still there: the engine is told when it can be.
-                    static_cast<void>(QtConcurrent::run([work, requests = std::move(requests)] {
-                        static_cast<void>(work->release_undo_copies(requests));
-                    }));
+                    static_cast<void>(QtConcurrent::run(
+                        [work, requests = std::move(requests), sent = std::move(sent)] {
+                            if (!sent.empty()) {
+                                static_cast<void>(work->release_sent(sent));
+                            }
+                            static_cast<void>(work->release_undo_copies(requests));
+                        }));
                 },
             // Converted where the files are, with Melody's preset.
             .convert = [work](std::vector<std::string> paths, convert::EncoderPreset preset,
@@ -404,34 +420,152 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
     return opening;
 }
 
-void Workspace::libraryTakes(const std::vector<std::string>& moved_here) {
+std::string Workspace::outboxFolderName(const std::string& library_root) const {
     const auto* library = libraryElsewhere();
-    if (moved_here.empty() || library == nullptr || library->catalogue == nullptr) {
+    return core::sha256_hex(
+               (library != nullptr ? library->setting.address.toStdString() : std::string{}) +
+               '\n' + library_root)
+        .substr(0, 16);
+}
+
+std::optional<std::string> Workspace::outboxFolderOf(const std::string& library_root) const {
+    const auto* local = link(EngineKey::local());
+    const auto name = outboxFolderName(library_root);
+    if (local == nullptr || !local->outbox || !outbox_folders_.contains(name)) {
+        return std::nullopt;
+    }
+    // One folder for each library folder: what lands in it is that
+    // folder's, below where it lands.
+    return *local->outbox + "/" + name;
+}
+
+void Workspace::makeOutboxFolders() {
+    const auto* library = libraryElsewhere();
+    const auto* local = link(EngineKey::local());
+    if (library == nullptr || !library->browser || local == nullptr || !local->file_work ||
+        !local->outbox) {
         return;
     }
-    // Its own paths for them, and only those in its library folders: it
-    // indexes those, and a move elsewhere on the mount is none of its.
-    const auto mount = mountOf(*library);
-    const auto roots =
-        library->browser ? library->browser->rootPaths() : std::vector<std::string>{};
-    std::vector<std::string> theirs;
-    for (const auto& path : moved_here) {
-        if (auto remote = mount.to_remote(path, roots)) {
-            theirs.push_back(std::move(*remote));
+    std::vector<std::string> wanted;
+    for (const auto& root : library->browser->rootPaths()) {
+        if (auto name = outboxFolderName(root); !outbox_folders_.contains(name)) {
+            wanted.push_back(std::move(name));
         }
     }
-    if (theirs.empty()) {
+    if (wanted.empty()) {
         return;
     }
     offThread(
-        this,
-        [catalogue = std::shared_ptr{library->catalogue->openDeferred()},
-         theirs = std::move(theirs)] { return catalogue->refresh(theirs); },
-        [](const auto& refreshed) {
-            if (!refreshed) {
-                qWarning().noquote() << "The library did not take in the files moved to it:"
-                                     << QString::fromStdString(refreshed.error().message);
+        this, [work = local->file_work, wanted] { return work->outbox(wanted); },
+        [this, wanted](auto made) {
+            if (made) {
+                outbox_folders_.insert(wanted.begin(), wanted.end());
             }
+        });
+}
+
+void Workspace::sendToLibrary(std::vector<operations::FilePublicationCommitResult> moved,
+                              std::shared_ptr<engine::RemoteFileWork> work,
+                              std::shared_ptr<SentLedger> ledger) {
+    const auto* library = libraryElsewhere();
+    if (moved.empty() || library == nullptr || !library->file_work || !library->browser || !work) {
+        return;
+    }
+    // Each file in the outbox to where it goes there: its library folder,
+    // below it as below its folder in the outbox.
+    std::vector<engine::RemoteFileWork::SendFile> files;
+    std::map<std::string, core::StableId> journal_of;
+    for (const auto& root : library->browser->rootPaths()) {
+        const auto folder = outboxFolderOf(root);
+        if (!folder) {
+            continue;
+        }
+        for (const auto& commit : moved) {
+            const auto& path = commit.target_raw_path;
+            if (path.size() <= folder->size() || !path.starts_with(*folder) ||
+                path[folder->size()] != '/') {
+                continue;
+            }
+            files.push_back({.raw_path = path,
+                             .target = (root.ends_with('/') ? root : root + "/") +
+                                       path.substr(folder->size() + 1U)});
+            journal_of.emplace(path, commit.journal_id);
+        }
+    }
+    if (files.empty()) {
+        return;
+    }
+    const auto name = engineName(library->key);
+    view_->showMessage(
+        tr("Sending %n file(s) to %1's library…", nullptr, static_cast<int>(files.size()))
+            .arg(name),
+        0);
+    offThread(
+        this,
+        [work, files, address = library->setting.address.toStdString(),
+         password = library->password.toStdString()] {
+            return work->send(files, address, password, {}, {});
+        },
+        [this, work, ledger, files, journal_of = std::move(journal_of),
+         library_work = library->file_work, name](auto sent) {
+            std::vector<operations::UndoRequest> back;
+            QString reason;
+            if (!sent) {
+                reason = QString::fromStdString(sent.error().message);
+                for (const auto& [path, journal] : journal_of) {
+                    back.push_back(
+                        {.kind = operations::UndoKind::publication, .journal_id = journal});
+                }
+            } else {
+                for (const auto& file : sent->sent) {
+                    if (const auto at = journal_of.find(file.raw_path); at != journal_of.end()) {
+                        ledger->put(at->second, SentToLibrary{.library = library_work,
+                                                              .target = file.target,
+                                                              .revision = file.revision,
+                                                              .outbox_path = file.raw_path});
+                    }
+                }
+                for (const auto& failed : sent->failed) {
+                    if (const auto at = journal_of.find(failed.raw_path); at != journal_of.end()) {
+                        back.push_back(
+                            {.kind = operations::UndoKind::publication, .journal_id = at->second});
+                    }
+                    reason = QString::fromStdString(failed.reason);
+                }
+            }
+            // The tagger closed while they went: let go of them now.
+            if (auto late = ledger->letGoLate(); !late.empty()) {
+                static_cast<void>(QtConcurrent::run([work, late = std::move(late)] {
+                    static_cast<void>(work->release_sent(late));
+                }));
+            }
+            if (back.empty()) {
+                view_->showMessage(
+                    tr("Sent %n file(s) to %1's library", nullptr, static_cast<int>(files.size()))
+                        .arg(name),
+                    5'000);
+                return;
+            }
+            // What did not go is put back where it was.
+            view_->showMessage(tr("%n file(s) could not be sent to %1 (%2); they were put back",
+                                  nullptr, static_cast<int>(back.size()))
+                                   .arg(name, reason),
+                               10'000);
+            offThread(
+                this, [work, back] { return work->undo(back, {}, {}); },
+                [this](auto undone) {
+                    if (!undone) {
+                        view_->showMessage(tr("Files that were not sent stay in the outbox: %1")
+                                               .arg(QString::fromStdString(undone.error().message)),
+                                           10'000);
+                        return;
+                    }
+                    for (const auto& outcome : *undone) {
+                        if (outcome.moved_back) {
+                            applyCommittedRelocation(*outcome.moved_back);
+                        }
+                    }
+                });
         });
 }
 
@@ -662,86 +796,66 @@ const EngineLink* Workspace::linkOfWork(const engine::RemoteFileWork* const work
     return nullptr;
 }
 
-FilePublicationPlanApplierFactory Workspace::enginePublicationPlanApplierFactory(
-    std::shared_ptr<engine::RemoteFileWork> work, const bool elsewhere, RemoteMount mount,
-    std::shared_ptr<MountedMoves> mounted, const bool keep_undo) {
-    return [this, work = std::move(work), elsewhere, mount = std::move(mount),
-            mounted = std::move(mounted), keep_undo] {
-        // What this computer's lists last saw of each file, for a move
-        // elsewhere to be followed here under its own revision: read from
-        // the lists themselves, not from a copy of every one.
-        std::map<std::string, core::LocalSourceRevision> seen_here;
-        if (elsewhere) {
-            for (const auto& tab : list_tabs_) {
-                for (const auto& row : tab->model->rows()) {
-                    if (row.source_revision) {
-                        seen_here.emplace(row.raw_path, *row.source_revision);
-                    }
-                }
-            }
-        }
+FilePublicationPlanApplierFactory
+Workspace::enginePublicationPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
+                                               const bool keep_undo) {
+    return [work = std::move(work), keep_undo] {
         return FilePublicationPlanApplier{
-            [work, elsewhere, mount, mounted, keep_undo, seen_here = std::move(seen_here)](
-                const operations::PreparationPlan& plan,
-                const operations::FilePublicationApplyProgressCallback& progress,
-                const core::CancellationToken& cancellation) mutable
+            [work, keep_undo](const operations::PreparationPlan& plan,
+                              const operations::FilePublicationApplyProgressCallback& progress,
+                              const core::CancellationToken& cancellation)
                 -> core::Result<operations::FilePublicationApplyResult> {
                 // The engine moves the files, and its lists, queue
                 // and library follow in the same commit; the open tabs follow
-                // from what it answers (there is no copy of the
-                // lists here to follow too).
-                auto applied = work->publish(plan, progress, cancellation, keep_undo);
-                if (!applied) {
-                    return applied;
-                }
-                mounted->clear();
-                if (!elsewhere) {
-                    return applied;
-                }
-                // Another machine's files, as this computer reaches them
-                // through its mount.
-                for (const auto& source : applied->sources) {
-                    if (!source.commit) {
-                        continue;
-                    }
-                    const auto from = mount.local_path_of(source.commit->source_raw_path);
-                    const auto to = mount.local_path_of(source.commit->target_raw_path);
-                    if (!from || !to) {
-                        continue;
-                    }
-                    auto observed = core::observe_local_source_revision(*to);
-                    if (!observed) {
-                        continue;
-                    }
-                    auto here = *source.commit;
-                    here.source_raw_path = *from;
-                    here.target_raw_path = *to;
-                    here.target_revision = *observed;
-                    if (const auto seen = seen_here.find(*from); seen != seen_here.end()) {
-                        here.source_revision = seen->second;
-                    }
-                    mounted->push_back(std::move(here));
-                }
-                return applied;
+                // from what it answers.
+                return work->publish(plan, progress, cancellation, keep_undo);
             }};
     };
 }
 
-void Workspace::applyEngineRelocation(const EngineKey& engine,
-                                      const operations::FilePublicationCommitResult& result,
-                                      const operations::FilePublicationCommitResult* here) {
-    if (here != nullptr) {
-        queueEngineRelocation(here->source_raw_path, here->target_raw_path);
-        refreshLocalLibrary();
+void Workspace::SentLedger::put(const core::StableId& journal, SentToLibrary sent) {
+    const std::lock_guard guard{mutex_};
+    if (released_.erase(journal) > 0U) {
+        late_.push_back(std::move(sent.outbox_path));
+        return;
     }
+    sent_.insert_or_assign(journal, std::move(sent));
+}
+
+std::optional<Workspace::SentToLibrary> Workspace::SentLedger::take(const core::StableId& journal) {
+    const std::lock_guard guard{mutex_};
+    auto found = sent_.extract(journal);
+    return found.empty() ? std::nullopt : std::optional{std::move(found.mapped())};
+}
+
+std::vector<std::string>
+Workspace::SentLedger::letGo(const std::vector<operations::UndoRequest>& requests) {
+    const std::lock_guard guard{mutex_};
+    std::vector<std::string> paths;
+    for (const auto& request : requests) {
+        if (auto found = sent_.extract(request.journal_id); !found.empty()) {
+            paths.push_back(std::move(found.mapped().outbox_path));
+        } else {
+            released_.insert(request.journal_id);
+        }
+    }
+    return paths;
+}
+
+std::vector<std::string> Workspace::SentLedger::letGoLate() {
+    const std::lock_guard guard{mutex_};
+    return std::exchange(late_, {});
+}
+
+void Workspace::applyEngineRelocation(const EngineKey& engine,
+                                      const operations::FilePublicationCommitResult& result) {
     for (auto& tab : list_tabs_) {
-        const auto* seen = EngineKey::of(tab->document) == engine ? &result : here;
-        if (seen == nullptr) {
+        if (EngineKey::of(tab->document) != engine) {
             continue;
         }
         auto applied =
-            tab->model->applyCommittedRelocation(seen->source_raw_path, seen->target_raw_path,
-                                                 seen->source_revision, seen->target_revision);
+            tab->model->applyCommittedRelocation(result.source_raw_path, result.target_raw_path,
+                                                 result.source_revision, result.target_revision);
         if (!applied) {
             view_->showMessage(QStringLiteral("File-path view refresh needs attention: %1")
                                    .arg(displayText(applied.error().message)),
@@ -750,18 +864,6 @@ void Workspace::applyEngineRelocation(const EngineKey& engine,
         }
         if (*applied > 0U) {
             syncArtwork(*tab);
-        }
-    }
-    if (here != nullptr) {
-        playback_.requests.updateSources([here](LocalTrackRow& row) {
-            if (row.raw_path == here->source_raw_path) {
-                row.raw_path = here->target_raw_path;
-                row.source_revision = here->target_revision;
-            }
-        });
-        view_->refreshUpNext();
-        if (playback_.anchors.source.raw_path == here->source_raw_path) {
-            playback_.anchors.source.raw_path = here->target_raw_path;
         }
     }
     // The moved entries go to the engine as updates -- what each
@@ -777,7 +879,6 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
     // Every engine keeps its own move destinations, this computer's too.
     const auto place_of = [this](const EngineLink& engine) -> DestinationPlace {
         const auto work = engine.file_work;
-        const auto mount = mountOf(engine);
         return DestinationPlace{
             .key = engine.key.text(),
             .name = engineName(engine.key),
@@ -808,26 +909,6 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
                 },
             // This computer's folders are chosen in its own file dialog.
             .folders = engine.key.isLocal() ? EngineFolderLister{} : engineFolderLister(work),
-            // Only through a mount: a folder of this computer is that
-            // engine's only where the mount says it is.
-            .copyable = engine.key.isLocal() || mount.local_folder.empty() ||
-                                mount.remote_folder.empty()
-                            ? std::function<std::vector<persistence::SavedDestinationProfile>()>{}
-                            : [this, mount] {
-                                  std::vector<persistence::SavedDestinationProfile> there;
-                                  for (auto destination : local_destinations_) {
-                                      if (!path_within(destination.profile.root_raw_path,
-                                                       mount.local_folder)) {
-                                          continue;
-                                      }
-                                      if (auto remote = mount.remote_path_of(
-                                              destination.profile.root_raw_path)) {
-                                          destination.profile.root_raw_path = std::move(*remote);
-                                          there.push_back(std::move(destination));
-                                      }
-                                  }
-                                  return there;
-                              },
         };
     };
 
@@ -860,7 +941,7 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
                           done(tr("this computer's engine is not reached"));
                       },
                   .folders = {},
-                  .copyable = {}};
+              };
     const bool elsewhere =
         !destinations.key.isEmpty() && destinations.key != EngineKey::local().text();
     // This computer's, for copying to an engine whose mount reaches them.

@@ -34,6 +34,8 @@ namespace {
 // decoder asking for a file.
 constexpr std::size_t maximum_head_bytes = 16U * 1024U;
 constexpr std::chrono::seconds head_timeout{10};
+// How long a file being sent may stall before it is given up.
+constexpr std::chrono::milliseconds body_timeout{30'000};
 // Agents are a handful of rooms. More transfers than this at once is
 // something other than agents.
 constexpr std::size_t maximum_transfers = 32U;
@@ -90,8 +92,8 @@ void answer_status(const int descriptor, const std::string_view status) {
         if (ready <= 0) {
             return std::nullopt;
         }
-        // The head is all a client sends; whatever follows it is nothing
-        // this server reads, so reading past it loses nothing.
+        // What follows the head -- a WebSocket's first frames, the start of
+        // a file sent -- is kept with it, for those who read on.
         const auto received = ::recv(descriptor, buffer.data(), buffer.size(), 0);
         if (received <= 0) {
             return std::nullopt;
@@ -298,6 +300,77 @@ StreamServer::~StreamServer() {
     ::close(wakeup_write_);
 }
 
+void StreamServer::on_receive(Receive receive) { receive_ = std::move(receive); }
+
+// A file sent here: its body read as it comes -- what came with the head
+// first -- and handed to `receive_`, which says whether it was taken.
+void StreamServer::take(const int descriptor, const std::string_view head,
+                        const std::string_view target) {
+    const auto question = target.find('?');
+    if (!receive_ || target.substr(0, question) != "/receive" ||
+        question == std::string_view::npos) {
+        answer_status(descriptor, "404 Not Found");
+        return;
+    }
+    const auto declared = header(head, "Content-Length");
+    std::int64_t length = -1;
+    if (declared) {
+        const auto* end = declared->data() + declared->size();
+        if (const auto parsed = std::from_chars(declared->data(), end, length);
+            parsed.ec != std::errc{} || parsed.ptr != end) {
+            length = -1;
+        }
+    }
+    if (length < 0) {
+        answer_status(descriptor, "411 Length Required");
+        return;
+    }
+    if (const auto expect = header(head, "Expect");
+        expect && equal_ignoring_case(*expect, "100-continue")) {
+        if (!send_all(descriptor, "HTTP/1.1 100 Continue\r\n\r\n")) {
+            return;
+        }
+    }
+    const auto body_at = head.find("\r\n\r\n") + 4U;
+    std::string early{head.substr(std::min(body_at, head.size()))};
+    std::size_t early_taken = 0;
+    const Body body = [this, descriptor, &early, &early_taken](char* into, const std::size_t most) {
+        if (early_taken < early.size()) {
+            const auto count = std::min(most, early.size() - early_taken);
+            std::memcpy(into, early.data() + early_taken, count);
+            early_taken += count;
+            return static_cast<std::int64_t>(count);
+        }
+        while (running_.load()) {
+            pollfd watched{.fd = descriptor, .events = POLLIN, .revents = 0};
+            const auto ready = ::poll(&watched, 1, static_cast<int>(body_timeout.count()));
+            if (ready < 0 && errno == EINTR) {
+                continue;
+            }
+            if (ready <= 0) {
+                return std::int64_t{-1};
+            }
+            const auto received = ::recv(descriptor, into, most, 0);
+            if (received < 0 && errno == EINTR) {
+                continue;
+            }
+            return received <= 0 ? std::int64_t{-1} : static_cast<std::int64_t>(received);
+        }
+        return std::int64_t{-1};
+    };
+    const auto taken = receive_(target.substr(question + 1U), length, body);
+    if (!taken) {
+        const auto code = taken.error().code;
+        answer_status(descriptor, code == core::ErrorCode::not_found  ? "404 Not Found"
+                                  : code == core::ErrorCode::conflict ? "409 Conflict"
+                                  : code == core::ErrorCode::invalid_argument
+                                      ? "400 Bad Request"
+                                      : "500 Internal Server Error");
+        return;
+    }
+    answer_status(descriptor, "204 No Content");
+}
+
 void StreamServer::start() {
     if (running_.exchange(true)) {
         return;
@@ -411,6 +484,11 @@ void StreamServer::serve(const std::shared_ptr<Transfer>& transfer) {
     const auto method = line.substr(0, method_end);
     const auto target = line.substr(method_end + 1U, target_end - method_end - 1U);
     const bool head_only = method == "HEAD";
+    if (method == "PUT") {
+        take(descriptor, text, target);
+        finish();
+        return;
+    }
     if (method != "GET" && !head_only) {
         answer_status(descriptor, "405 Method Not Allowed");
         finish();

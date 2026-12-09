@@ -14,7 +14,6 @@
 #include "bench/local_playback_service.hpp"
 #include "bench/output_profile_store.hpp"
 #include "bench/remote_engines.hpp"
-#include "bench/remote_mount.hpp"
 #include "trackknife/audio/local_playback.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/local_sources.hpp"
@@ -51,6 +50,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <span>
@@ -254,14 +254,48 @@ class Workspace final : public QObject {
     [[nodiscard]] ArtworkWritePlanApplierFactory
     engineArtworkPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
                                     bool keep_undo = false);
-    // Stage 5: moves and renames the engine makes. For an engine elsewhere,
-    // `mounted` receives each move as this computer sees it through the
-    // engine's mount -- this computer's paths and revisions -- for its own
-    // lists to follow.
-    using MountedMoves = std::vector<operations::FilePublicationCommitResult>;
-    [[nodiscard]] FilePublicationPlanApplierFactory enginePublicationPlanApplierFactory(
-        std::shared_ptr<engine::RemoteFileWork> work, bool elsewhere, RemoteMount mount,
-        std::shared_ptr<MountedMoves> mounted, bool keep_undo = false);
+    // Stage 5: moves and renames the engine makes.
+    [[nodiscard]] FilePublicationPlanApplierFactory
+    enginePublicationPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
+                                        bool keep_undo = false);
+    // A file of this computer's sent to the library elsewhere: moved into
+    // the outbox by the tagger, sent from there, and kept while that tagger
+    // is open -- taken back there on its undo, let go of here when it
+    // closes. By the journal id of the move into the outbox.
+    struct SentToLibrary {
+        std::shared_ptr<engine::RemoteFileWork> library;
+        std::string target;
+        core::LocalSourceRevision revision;
+        std::string outbox_path;
+    };
+    class SentLedger final {
+      public:
+        void put(const core::StableId& journal, SentToLibrary sent);
+        [[nodiscard]] std::optional<SentToLibrary> take(const core::StableId& journal);
+        // The outbox copies of these, let go of; one still on its way is let
+        // go of when it arrives (letGoLate).
+        [[nodiscard]] std::vector<std::string>
+        letGo(const std::vector<operations::UndoRequest>& requests);
+        [[nodiscard]] std::vector<std::string> letGoLate();
+
+      private:
+        std::mutex mutex_;
+        std::map<core::StableId, SentToLibrary> sent_;
+        std::set<core::StableId> released_;
+        std::vector<std::string> late_;
+    };
+    // Where in this computer's outbox a library folder's files wait to be
+    // sent: a folder for each, made by its engine when the library's
+    // folders are known (makeOutboxFolders); nothing until it is.
+    [[nodiscard]] std::string outboxFolderName(const std::string& library_root) const;
+    [[nodiscard]] std::optional<std::string> outboxFolderOf(const std::string& library_root) const;
+    void makeOutboxFolders();
+    std::set<std::string> outbox_folders_;
+    // Moved into the outbox: sent to the library, and put back where they
+    // were when they could not be.
+    void sendToLibrary(std::vector<operations::FilePublicationCommitResult> moved,
+                       std::shared_ptr<engine::RemoteFileWork> work,
+                       std::shared_ptr<SentLedger> ledger);
     // Naming layouts, and the move destinations of `destinations_of`; with
     // every engine's destinations as places for the manager.
     [[nodiscard]] OutputProfileStore
@@ -283,12 +317,9 @@ class Workspace final : public QObject {
     void applyCommittedRelocation(const operations::FilePublicationCommitResult& result);
     void applyCommittedPublicationMetadata(const operations::FilePublicationCommitResult& result,
                                            const metadata::MetadataDocument& document);
-    // An engine elsewhere moved a file: its own tabs follow at its paths,
-    // everything of this computer's at `here`, the move seen through the
-    // mount, when it is.
+    // An engine elsewhere moved a file: its own tabs follow.
     void applyEngineRelocation(const EngineKey& engine,
-                               const operations::FilePublicationCommitResult& result,
-                               const operations::FilePublicationCommitResult* here);
+                               const operations::FilePublicationCommitResult& result);
     // This computer's library, looked up again.
     void refreshLocalLibrary();
     // What the converter is given for rows of a list: a
@@ -488,18 +519,9 @@ class Workspace final : public QObject {
     [[nodiscard]] HistoryTexts historyTexts(const ListTab* tab);
     bool replayCrossTabMove(bool undo);
 
-    // Paths moving from one engine's list to another's,
-    // as the other engine sees them (RemoteMount). What cannot be -- not
-    // reachable here, or not in the remote's library -- is left out, and a
-    // message says how much and why.
-    [[nodiscard]] std::optional<std::string>
-    crossEnginePath(const std::string& path, const EngineKey& from, const EngineKey& to) const;
-    [[nodiscard]] std::vector<std::string>
-    crossEnginePaths(std::vector<std::string> paths, const EngineKey& from, const EngineKey& to);
-    [[nodiscard]] std::vector<LocalTrackRow>
-    crossEngineRows(std::vector<LocalTrackRow> rows, const EngineKey& from, const EngineKey& to);
-    [[nodiscard]] std::vector<std::string> rootsOf(const EngineLink& engine) const;
-    [[nodiscard]] RemoteMount mountOf(const EngineLink& engine) const;
+    // Tracks of one engine dropped on another's list: a list holds its
+    // engine's tracks only, and a message says how many were left out.
+    void leftOutOfAnotherEngine(std::size_t count, const EngineKey& from, const EngineKey& into);
     // How an engine is named to the user: "this computer", or its name.
     [[nodiscard]] QString engineName(const EngineKey& engine) const;
     // This computer's engine and its parts.
@@ -684,9 +706,6 @@ class Workspace final : public QObject {
     // The engine holding the library, this computer's or another: what
     // Search and the dynamic playlists search.
     [[nodiscard]] EngineKey libraryKey() const;
-    // Files this computer's engine moved: those now in the library's
-    // folders, through its engine's mount, are taken into its library.
-    void libraryTakes(const std::vector<std::string>& moved_here);
     struct Summary {
         QString text;
         QString tooltip;
