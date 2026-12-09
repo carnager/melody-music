@@ -10,6 +10,7 @@ namespace trackknife::bench {
 namespace {
 
 constexpr auto array_key = "engines/remote";
+constexpr auto forgotten_key = "engines/forgotten";
 
 [[nodiscard]] QString text(const QSettings& settings, const char* key) {
     return settings.value(QLatin1String(key), QString{}).toString().trimmed();
@@ -87,6 +88,19 @@ void rememberEngineName(const QString& address, const QString& name) {
     }
     if (changed) {
         saveRemoteEngines(engines);
+    }
+}
+
+QStringList forgottenEngines() {
+    return QSettings{}.value(QLatin1String(forgotten_key)).toStringList();
+}
+
+void saveForgottenEngines(const QStringList& ids) {
+    QSettings settings;
+    if (ids.isEmpty()) {
+        settings.remove(QLatin1String(forgotten_key));
+    } else {
+        settings.setValue(QLatin1String(forgotten_key), ids);
     }
 }
 

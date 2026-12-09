@@ -7,7 +7,8 @@ everything these leave out: [Engines, agents and the phone](melody.md).
 
 1. Install Melody and `melodyd` ([Installation](install.md)) and start
    Melody. The engine is a user service and starts on the first
-   connection; there is nothing to configure.
+   connection. On its first start Melody asks where the library is:
+   choose **This computer** -- or **Later**.
 2. In the library panel, click **Folders…** and add your music folder.
 3. Click **Refresh**.
 
@@ -29,13 +30,18 @@ loginctl enable-linger $USER    # keep it running when you're logged out
 every setting explained in it. Without a password the engine stays on its
 machine. Or use the [Docker image](install.md#docker).
 
-**In Melody**, under **Settings → Engines**:
+**In Melody**, on its first start:
 
-1. Enter the same password at the top.
-2. Pick the server from **On the network** (or **Add** it by address) and
-   choose it as the one that **holds the library**.
+1. Enter the same password.
+2. Choose the server from the engines found on the network. When none
+   answers, Melody says so -- something between the machines may block
+   multicast DNS (UDP port 5353) -- and the server is added by its address.
 3. Add its music folder as the server sees it -- the folder browser shows
    the server's disk -- then click **Refresh** in the library panel.
+
+Later, the same is under **Settings → Engines**. Engines on the network that
+take the password are added by themselves as they are found; one removed
+there stays removed.
 
 The library's tabs play on the server. The tagger, ReplayGain and Convert
 work on its files there; nothing needs mounting. Files on this computer move

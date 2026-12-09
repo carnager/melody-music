@@ -17,6 +17,7 @@
 #include "trackknife/audio/local_playback.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/discovery/mdns.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/metadata/lyrics.hpp"
 #include "trackknife/persistence/list_edits.hpp"
@@ -562,6 +563,17 @@ class Workspace final : public QObject {
     void connectRemoteEngine(const RemoteEngineSetting& setting);
     // Settings changed: engines no longer listed let go, new ones connected.
     void syncRemoteEngines();
+    // Engines announcing themselves on the network, watched from now on
+    // (the application's, not a test's); each that takes this computer's
+    // password is added, unless Settings removed it.
+    void findEngines();
+    void enginesFound(const std::vector<discovery::Found>& found);
+    void addFoundEngine(const RemoteEngineSetting& setting);
+    std::unique_ptr<discovery::Browser> engine_finder_;
+    std::vector<discovery::Found> found_engines_;
+    // Asked already, by id, with the password as it is.
+    std::set<QString> engines_tried_;
+    bool finding_again_{false};
     // Settings were saved: the engines, this computer's engine (restarted
     // when how it is shared changed from `before`) and playback follow.
     void settingsSaved(const LocalEngineSharing& before);

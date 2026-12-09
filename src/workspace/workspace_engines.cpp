@@ -197,8 +197,11 @@ void Workspace::settingsSaved(const LocalEngineSharing& before) {
                 }));
         }
     }
-    // Engines added, removed or pointed elsewhere, at once.
+    // Engines added, removed or pointed elsewhere, at once; and those
+    // found, asked again with the password as it is now.
     syncRemoteEngines();
+    engines_tried_.clear();
+    enginesFound(found_engines_);
     // How this computer's engine is shared is its melodyd.conf;
     // a change is handed to it, and it restarts to use it.
     // On a worker: the engine restarts, and Settings closes at once.

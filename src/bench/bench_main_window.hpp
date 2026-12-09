@@ -149,6 +149,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // tag editor on every row of the open list; "settings[-page]";
     // "quickpick", the quick add popup.
     void openForScreenshot(const QString& name);
+    // The application started, not a test: engines on the network are
+    // looked for from now on, and the first start asks how to set up.
+    void firstStart();
 
     // WorkspaceView
     void showMessage(const QString& text, int timeout_ms) override;

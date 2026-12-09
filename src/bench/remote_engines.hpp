@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 #include <vector>
 
@@ -40,5 +41,9 @@ void saveRemoteEngines(const std::vector<RemoteEngineSetting>& engines);
 void rememberEngineId(const QString& address, const QString& id);
 // And the name it goes by.
 void rememberEngineName(const QString& address, const QString& name);
+// Engines removed in Settings, by id: one found on the network again is not
+// added again by itself.
+[[nodiscard]] QStringList forgottenEngines();
+void saveForgottenEngines(const QStringList& ids);
 
 } // namespace trackknife::bench

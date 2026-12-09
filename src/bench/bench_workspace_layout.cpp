@@ -4,6 +4,7 @@
 #include "bench/lists_panel.hpp"
 #include "bench/output_names_widget.hpp"
 #include "bench/playlist_folder_widget.hpp"
+#include "bench/setup_dialog.hpp"
 #include "bench/themed_icon.hpp"
 #include "bench/undo_location_widget.hpp"
 #include "workspace/library_watch_session.hpp"
@@ -653,6 +654,22 @@ void trackknife::bench::BenchMainWindow::rebuildLibraryMenu() {
         }
     }
     library_menu_->menuAction()->setVisible(!engines.empty());
+}
+
+void trackknife::bench::BenchMainWindow::firstStart() {
+    workspace_->findEngines();
+    if (!SetupSession::wanted()) {
+        return;
+    }
+    auto* setup = new SetupDialog(std::make_unique<SetupSession>(), this);
+    setup->setAttribute(Qt::WA_DeleteOnClose);
+    connect(setup, &QDialog::accepted, this, [this, setup] {
+        const auto before = localEngineSharing();
+        setup->save();
+        applySavedSettings(before);
+    });
+    connect(setup, &QDialog::rejected, this, [] { SetupSession::passOver(); });
+    setup->open();
 }
 
 void trackknife::bench::BenchMainWindow::chooseLibraryEngine(const QString& address) {

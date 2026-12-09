@@ -2,8 +2,10 @@
 
 // The window test: engines elsewhere: their tabs, passwords and libraries.
 
+#include "bench/setup_dialog.hpp"
 #include "window_test.hpp"
 #include "workspace/file_opening.hpp"
+#include "workspace/settings_session.hpp"
 
 #include "trackknife/core/engine_state.hpp"
 #include "uicommon/library_tree_view.hpp"
@@ -46,6 +48,8 @@ class BenchMainWindowTest::RemoteEngines final : public window_test::Fixture {
     void aRemoteTabGetsTagsAndCoversFromItsEngine();
     void aRemoteTabRatesOnItsEngine();
     void thisComputersFilesMoveIntoTheLibrary();
+    void enginesFoundOnTheNetworkAreAdded();
+    void theFirstStartChoosesTheLibrary();
     void replacingARemoteTabFromItsLibraryPlays();
     void locateFindsARemoteTracksAlbumInTheRemoteLibrary();
     void remoteUpNextKeepsItsIdentityAcrossARestart();
@@ -244,14 +248,8 @@ void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
     const auto first_id = id_of(first_state);
     const auto second_id = id_of(second_state);
     QVERIFY(!first_id.isEmpty() && !second_id.isEmpty() && first_id != second_id);
-    saveRemoteEngines({{.address = first.socket(),
-                        .password = {},
-
-                        .id = {}},
-                       {.address = second.socket(),
-                        .password = {},
-
-                        .id = {}}});
+    saveRemoteEngines({{.address = first.socket(), .password = {}, .id = {}},
+                       {.address = second.socket(), .password = {}, .id = {}}});
 
     BenchMainWindow window;
     window.show();
@@ -296,7 +294,6 @@ void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
 void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
                         .password = {},
-
                         .id = QStringLiteral("nas-id")}});
     BenchMainWindow window;
     window.show();
@@ -424,14 +421,8 @@ void BenchMainWindowTest::RemoteEngines::enginesAddedOrRemovedApplyAtOnce() {
     testing::TestEngine second;
     QVERIFY2(first.start(first_state.path().toStdString(), true), first.log().constData());
     QVERIFY2(second.start(second_state.path().toStdString(), true), second.log().constData());
-    const RemoteEngineSetting first_setting{.address = first.socket(),
-                                            .password = {},
-
-                                            .id = {}};
-    const RemoteEngineSetting second_setting{.address = second.socket(),
-                                             .password = {},
-
-                                             .id = {}};
+    const RemoteEngineSetting first_setting{.address = first.socket(), .password = {}, .id = {}};
+    const RemoteEngineSetting second_setting{.address = second.socket(), .password = {}, .id = {}};
     saveRemoteEngines({first_setting});
     BenchMainWindow window;
     window.show();
@@ -543,7 +534,6 @@ void BenchMainWindowTest::RemoteEngines::thisComputersTabsAreMarkedWhenTheLibrar
     // The library on an engine elsewhere, reached or not.
     saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
                         .password = {},
-
                         .id = {},
                         .stream_kbps = -1,
                         .name = QStringLiteral("gemenon")}});
@@ -1614,6 +1604,147 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesDroppedOnARemoteTab()
     QTRY_VERIFY(!window.workspace_->opening_->running());
     QCOMPARE(remote_tab->model->rowCount(), rows_before);
     testing::holdLibraryHere();
+}
+
+// Engines find each other: one found on the network that takes this
+// computer's password is added and connected; one that does not, or this
+// computer's own, is not; and one removed in Settings is not added again.
+void BenchMainWindowTest::RemoteEngines::enginesFoundOnTheNetworkAreAdded() {
+    QTemporaryDir state;
+    QVERIFY(state.isValid());
+    const auto free_port = [] {
+        QTcpServer probe;
+        probe.listen(QHostAddress::LocalHost, 0);
+        return probe.serverPort();
+    };
+    const auto port = free_port();
+    const auto password = QStringLiteral("correct horse");
+    QProcess engine;
+    engine.setProgram(QStringLiteral(MELODY_ENGINE_BINARY));
+    engine.setArguments({QStringLiteral("--socket"), state.filePath(QStringLiteral("melodyd.sock")),
+                         QStringLiteral("--state"), state.path(), QStringLiteral("--listen"),
+                         QStringLiteral("127.0.0.1:%1").arg(port), QStringLiteral("--password"),
+                         password});
+    engine.setProcessEnvironment([] {
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("MELODYD_CONFIG"), QStringLiteral("empty"));
+        return environment;
+    }());
+    engine.setProcessChannelMode(QProcess::MergedChannels);
+    engine.start();
+    QVERIFY(engine.waitForStarted());
+    const auto address = QStringLiteral("127.0.0.1:%1").arg(port);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        protocol::Client::connect(
+            *protocol::Endpoint::parse(address.toStdString(), password.toStdString()))
+            .has_value(),
+        10'000);
+    saveRemoteEngines({});
+    QSettings{}.setValue(QLatin1String(SettingsDialog::engine_password_key), password);
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QTRY_VERIFY(!window.workspace_->localCatalogue()->engineId().isEmpty());
+    const auto own = window.workspace_->localCatalogue()->engineId().toStdString();
+
+    const auto found = [](const QString& name, std::uint16_t at, std::string id) {
+        return discovery::Found{.instance = name.toStdString(),
+                                .address = "127.0.0.1",
+                                .port = at,
+                                .txt = {{"id", std::move(id)}}};
+    };
+    window.workspace_->enginesFound({found(QStringLiteral("Shelf"), port, "shelf-id"),
+                                     found(QStringLiteral("Nobody"), free_port(), "nobody-id"),
+                                     found(QStringLiteral("Me"), free_port(), own)});
+    QVERIFY(!window.workspace_->engines_tried_.contains(QString::fromStdString(own)));
+    QTRY_COMPARE(loadRemoteEngines().size(), std::size_t{1});
+    QCOMPARE(loadRemoteEngines().front().address, address);
+    QTRY_COMPARE(window.workspace_->engines_.size(), std::size_t{2});
+    QTRY_VERIFY(window.workspace_->engines_[1]->playback->active());
+    // The one that did not answer stays out.
+    QVERIFY(window.workspace_->engines_tried_.contains(QStringLiteral("nobody-id")));
+    QTest::qWait(200);
+    QCOMPARE(loadRemoteEngines().size(), std::size_t{1});
+
+    // Removed in Settings: forgotten, and not asked again when found.
+    QTRY_VERIFY(!loadRemoteEngines().front().id.isEmpty());
+    {
+        SettingsSession settings;
+        settings.selectEngine(0);
+        settings.removeEngine();
+        QVERIFY(!settings.save().has_value());
+    }
+    QCOMPARE(forgottenEngines().size(), 1);
+    window.workspace_->syncRemoteEngines();
+    QCOMPARE(window.workspace_->engines_.size(), std::size_t{1});
+    window.workspace_->engines_tried_.clear();
+    window.workspace_->enginesFound(
+        {found(QStringLiteral("Shelf"), port, forgottenEngines().front().toStdString())});
+    QVERIFY(window.workspace_->engines_tried_.empty());
+    QVERIFY(loadRemoteEngines().empty());
+
+    saveForgottenEngines({});
+    QSettings{}.remove(QLatin1String(SettingsDialog::engine_password_key));
+    engine.terminate();
+    QVERIFY(engine.waitForFinished(5'000));
+}
+
+// The first start: the engines found offered for the library, with this
+// computer's; one elsewhere wants the password; one typed is offered too;
+// and when nothing answers, it says why that may be.
+void BenchMainWindowTest::RemoteEngines::theFirstStartChoosesTheLibrary() {
+    saveRemoteEngines({});
+    QSettings{}.remove(QLatin1String(SettingsDialog::engine_password_key));
+    QVERIFY(SetupSession::wanted());
+    SetupDialog setup{std::make_unique<SetupSession>(false, std::chrono::milliseconds{0})};
+    setup.show();
+    auto* engines = setup.findChild<QListWidget*>(QStringLiteral("bench-setup-engines"));
+    auto* password = setup.findChild<QLineEdit*>(QStringLiteral("bench-setup-password"));
+    auto* start = setup.findChild<QPushButton*>(QStringLiteral("bench-setup-start"));
+    auto* warning = setup.findChild<QLabel*>(QStringLiteral("bench-setup-warning"));
+    auto* typed = setup.findChild<QLineEdit*>(QStringLiteral("bench-setup-address"));
+    QVERIFY(engines && password && start && warning && typed);
+    // Nothing answered.
+    QTRY_VERIFY(warning->isVisible());
+    QVERIFY(warning->text().contains(QStringLiteral("5353")));
+    QCOMPARE(engines->count(), 1);
+    QVERIFY(start->isEnabled());
+
+    setup.session().take({discovery::Found{
+        .instance = "Shelf", .address = "192.0.2.7", .port = 6600, .txt = {{"id", "shelf-id"}}}});
+    QVERIFY(!warning->isVisible());
+    QCOMPARE(engines->count(), 2);
+    QCOMPARE(engines->item(1)->text(), QStringLiteral("Shelf — 192.0.2.7:6600"));
+    engines->setCurrentRow(1);
+    QVERIFY(!start->isEnabled());
+    password->setText(QStringLiteral("correct horse"));
+    QVERIFY(start->isEnabled());
+
+    // Typed: the engine's port when none is said; nonsense is not taken.
+    QVERIFY(!setup.session().addAddress(QStringLiteral("shelf:99999")));
+    typed->setText(QStringLiteral("gemenon"));
+    QTest::keyClick(typed, Qt::Key_Return);
+    QCOMPARE(engines->count(), 3);
+    QCOMPARE(engines->currentItem()->text(), QStringLiteral("gemenon:6600"));
+    // A new answer keeps it, and the choice.
+    setup.session().take({discovery::Found{
+        .instance = "Shelf", .address = "192.0.2.7", .port = 6600, .txt = {{"id", "shelf-id"}}}});
+    QCOMPARE(engines->count(), 3);
+    QCOMPARE(engines->currentItem()->text(), QStringLiteral("gemenon:6600"));
+
+    engines->setCurrentRow(1);
+    setup.save();
+    QCOMPARE(QSettings{}.value(QLatin1String(SettingsDialog::engine_password_key)).toString(),
+             QStringLiteral("correct horse"));
+    QCOMPARE(libraryEngine(), QStringLiteral("192.0.2.7:6600"));
+    const auto saved = loadRemoteEngines();
+    QCOMPARE(saved.size(), std::size_t{1});
+    QCOMPARE(saved.front().name, QStringLiteral("Shelf"));
+    QCOMPARE(saved.front().id, QStringLiteral("shelf-id"));
+    QVERIFY(!SetupSession::wanted());
+
+    saveRemoteEngines({});
+    QSettings{}.remove(QLatin1String(SettingsDialog::engine_password_key));
 }
 
 } // namespace trackknife::bench

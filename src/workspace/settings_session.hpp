@@ -128,6 +128,8 @@ class SettingsSession final : public QObject {
 
     QVariantMap values_;
     std::vector<RemoteEngineSetting> engines_;
+    // As they were when Settings opened.
+    std::vector<RemoteEngineSetting> opened_;
     int engine_current_{-1};
     std::vector<Found> found_;
     QString discovery_error_;

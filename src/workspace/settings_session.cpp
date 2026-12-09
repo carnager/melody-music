@@ -120,6 +120,7 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
     // Engines on other machines, each connected at once beside
     // this computer's. One to fill in when there are none.
     engines_ = loadRemoteEngines();
+    opened_ = engines_;
     if (engines_.empty()) {
         engines_.push_back({});
     }
@@ -441,6 +442,33 @@ std::optional<SettingsSession::Page> SettingsSession::save() {
             kept.push_back(entry);
         }
     }
+    // Those found on the network while this was open stay.
+    for (auto& added : loadRemoteEngines()) {
+        const auto same = [&added](const RemoteEngineSetting& other) {
+            return other.address == added.address;
+        };
+        if (std::ranges::none_of(opened_, same) && std::ranges::none_of(kept, same)) {
+            kept.push_back(std::move(added));
+        }
+    }
+    // Those removed here are not added again when they are found; those
+    // listed are not forgotten.
+    auto forgotten = forgottenEngines();
+    for (const auto& before : opened_) {
+        const bool gone = std::ranges::none_of(kept, [&before](const RemoteEngineSetting& other) {
+            return other.address == before.address ||
+                   (!before.id.isEmpty() && other.id == before.id);
+        });
+        if (gone && !before.id.isEmpty() && !forgotten.contains(before.id)) {
+            forgotten.push_back(before.id);
+        }
+    }
+    for (const auto& entry : kept) {
+        if (!entry.id.isEmpty()) {
+            forgotten.removeAll(entry.id);
+        }
+    }
+    saveForgottenEngines(forgotten);
     saveRemoteEngines(kept);
     return std::nullopt;
 }

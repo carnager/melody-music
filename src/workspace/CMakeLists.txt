@@ -22,6 +22,7 @@ qt_add_library(
     workspace_types.hpp
     workspace_connections.cpp
     workspace_continuation.cpp
+    workspace_discovery.cpp
     workspace_drops.cpp
     workspace_engines.cpp
     workspace_file_work.cpp
@@ -95,6 +96,8 @@ qt_add_library(
     search_session.cpp
     search_session.hpp
     settings_session.cpp
+    setup_session.cpp
+    setup_session.hpp
     settings_session.hpp
     sources.cpp
     sources.hpp

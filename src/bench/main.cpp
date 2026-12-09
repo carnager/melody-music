@@ -231,6 +231,9 @@ int main(int argc, char** argv) {
         window.resize(forced_size);
     }
     window.show();
+    if (screenshot_path.isEmpty()) {
+        window.firstStart();
+    }
     if (instance) {
         QObject::connect(&*instance, &trackknife::bench::SingleInstance::asked, &window,
                          [&window](std::vector<std::string> paths) {
