@@ -3,6 +3,7 @@
 // The window test: engines elsewhere: their tabs, passwords and libraries.
 
 #include "bench/setup_dialog.hpp"
+#include "bench/two_line_delegate.hpp"
 #include "window_test.hpp"
 #include "workspace/file_opening.hpp"
 #include "workspace/settings_session.hpp"
@@ -1690,8 +1691,9 @@ void BenchMainWindowTest::RemoteEngines::enginesFoundOnTheNetworkAreAdded() {
 }
 
 // The first start: the engines found offered for the library, with this
-// computer's; one elsewhere wants the password; one typed is offered too;
-// and when nothing answers, it says why that may be.
+// computer's; one elsewhere asks for its password, and Start checks it with
+// that engine; one typed is offered too; and when nothing answers, it says
+// why that may be.
 void BenchMainWindowTest::RemoteEngines::theFirstStartChoosesTheLibrary() {
     saveRemoteEngines({});
     QSettings{}.remove(QLatin1String(SettingsDialog::engine_password_key));
@@ -1702,23 +1704,30 @@ void BenchMainWindowTest::RemoteEngines::theFirstStartChoosesTheLibrary() {
     auto* password = setup.findChild<QLineEdit*>(QStringLiteral("bench-setup-password"));
     auto* start = setup.findChild<QPushButton*>(QStringLiteral("bench-setup-start"));
     auto* warning = setup.findChild<QLabel*>(QStringLiteral("bench-setup-warning"));
+    auto* problem = setup.findChild<QLabel*>(QStringLiteral("bench-setup-problem"));
     auto* typed = setup.findChild<QLineEdit*>(QStringLiteral("bench-setup-address"));
-    QVERIFY(engines && password && start && warning && typed);
-    // Nothing answered.
+    QVERIFY(engines && password && start && warning && problem && typed);
+    // Nothing answered: said, and the address offered at once.
     QTRY_VERIFY(warning->isVisible());
     QVERIFY(warning->text().contains(QStringLiteral("5353")));
+    QVERIFY(typed->isVisible());
     QCOMPARE(engines->count(), 1);
-    QVERIFY(start->isEnabled());
+    QVERIFY(!password->isVisible());
 
     setup.session().take({discovery::Found{
         .instance = "Shelf", .address = "192.0.2.7", .port = 6600, .txt = {{"id", "shelf-id"}}}});
     QVERIFY(!warning->isVisible());
     QCOMPARE(engines->count(), 2);
-    QCOMPARE(engines->item(1)->text(), QStringLiteral("Shelf — 192.0.2.7:6600"));
+    QCOMPARE(engines->item(1)->text(), QStringLiteral("Shelf"));
+    QCOMPARE(engines->item(1)->data(second_line_role).toString(), QStringLiteral("192.0.2.7:6600"));
+    // Chosen: its password asked for, and not started without it.
     engines->setCurrentRow(1);
-    QVERIFY(!start->isEnabled());
+    QVERIFY(password->isVisible());
+    QTest::mouseClick(start, Qt::LeftButton);
+    QVERIFY(setup.isVisible());
+    QVERIFY(problem->isVisible() && problem->text().contains(QStringLiteral("Shelf")));
     password->setText(QStringLiteral("correct horse"));
-    QVERIFY(start->isEnabled());
+    QVERIFY(!problem->isVisible());
 
     // Typed: the engine's port when none is said; nonsense is not taken.
     QVERIFY(!setup.session().addAddress(QStringLiteral("shelf:99999")));
@@ -1731,6 +1740,21 @@ void BenchMainWindowTest::RemoteEngines::theFirstStartChoosesTheLibrary() {
         .instance = "Shelf", .address = "192.0.2.7", .port = 6600, .txt = {{"id", "shelf-id"}}}});
     QCOMPARE(engines->count(), 3);
     QCOMPARE(engines->currentItem()->text(), QStringLiteral("gemenon:6600"));
+
+    // One that does not answer is said, and nothing is saved.
+    const auto silent = [] {
+        QTcpServer probe;
+        probe.listen(QHostAddress::LocalHost, 0);
+        return probe.serverPort();
+    }();
+    typed->setText(QStringLiteral("127.0.0.1:%1").arg(silent));
+    QTest::keyClick(typed, Qt::Key_Return);
+    password->setText(QStringLiteral("correct horse"));
+    QTest::mouseClick(start, Qt::LeftButton);
+    QTRY_VERIFY2(problem->text().contains(QStringLiteral("did not answer")),
+                 qPrintable(problem->text()));
+    QVERIFY(setup.isVisible());
+    QVERIFY(SetupSession::wanted());
 
     engines->setCurrentRow(1);
     setup.save();

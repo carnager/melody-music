@@ -2,11 +2,15 @@
 
 #include "workspace/setup_session.hpp"
 
+#include "bench/post_back.hpp"
 #include "bench/remote_engines.hpp"
 #include "bench/settings_keys.hpp"
 
 #include <QPointer>
 #include <QSettings>
+#include <QtConcurrent/QtConcurrentRun>
+
+#include "trackknife/protocol/client.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -126,6 +130,31 @@ QString SetupSession::warning() const {
                   "address. Without one, Melody uses this computer's engine.");
     }
     return {};
+}
+
+QString SetupSession::labelOf(const QString& address) const {
+    const auto found = std::ranges::find(found_, address, &Found::address);
+    return found != found_.end() && !found->name.isEmpty() ? found->name : address;
+}
+
+void SetupSession::check(const QString& address, const QString& password,
+                         std::function<void(const QString&)> done) {
+    const QPointer self{this};
+    static_cast<void>(QtConcurrent::run(
+        [self, address, password, label = labelOf(address), done = std::move(done)] {
+            QString problem;
+            if (auto endpoint =
+                    protocol::Endpoint::parse(address.toStdString(), password.toStdString());
+                !endpoint) {
+                problem = tr("%1 is no engine's address").arg(address);
+            } else if (auto client = protocol::Client::connect(*endpoint); !client) {
+                problem = client.error().code == core::ErrorCode::unauthorized
+                              ? tr("%1 did not take this password").arg(label)
+                              : tr("%1 did not answer: %2")
+                                    .arg(label, QString::fromStdString(client.error().message));
+            }
+            postBack(self, [done, problem] { done(problem); });
+        }));
 }
 
 void SetupSession::save(const QString& password, const QString& library) const {

@@ -9,6 +9,7 @@
 #include <QTimer>
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -51,6 +52,12 @@ class SetupSession final : public QObject {
     bool addAddress(const QString& typed);
     // Why there is nothing to choose, when there is not.
     [[nodiscard]] QString warning() const;
+    // What to call an engine found or typed, by its address.
+    [[nodiscard]] QString labelOf(const QString& address) const;
+    // Whether the engine at `address` takes `password`, asked off this
+    // thread: `done` with what is wrong, nothing when it does.
+    void check(const QString& address, const QString& password,
+               std::function<void(const QString&)> done);
 
     // Written: the password, the engine holding the library -- an address
     // found or typed, or "local" -- and that the first start is done.

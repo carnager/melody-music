@@ -131,8 +131,14 @@ void Workspace::renewLocalEngine(const bool hand_over, const bool outdated) {
                                                  "not restart; see its log");
         }
         if (done && unconfigured) {
+            // Written is handed over, restarted or not: never handed again.
             if (auto configured = configureLocalEngine(engine, changes)) {
                 renewed.configured = true;
+                if (auto restarted = restartLocalEngine(engine); !restarted) {
+                    renewed.said = QStringLiteral("This computer's engine has its settings, and "
+                                                  "did not restart to use them: %1")
+                                       .arg(QString::fromStdString(restarted.error().message));
+                }
             } else {
                 renewed.said = QStringLiteral("This computer's engine was not given its "
                                               "settings: %1")
@@ -214,10 +220,14 @@ void Workspace::settingsSaved(const LocalEngineSharing& before) {
         static_cast<void>(QtConcurrent::run([self, engine = *localCatalogue()->ownEngine(),
                                              changes = sharingChanges(now, before)] {
             auto configured = configureLocalEngine(engine, changes);
-            postBack(self, [self, ok = configured.has_value(),
+            const bool written = configured.has_value();
+            if (configured) {
+                configured = restartLocalEngine(engine);
+            }
+            postBack(self, [self, written, ok = configured.has_value(),
                             why = configured ? QString{}
                                              : QString::fromStdString(configured.error().message)] {
-                if (ok) {
+                if (written) {
                     QSettings{}.setValue(QLatin1String(SettingsKeys::engine_settings_in_config_key),
                                          true);
                 }

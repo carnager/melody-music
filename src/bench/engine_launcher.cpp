@@ -362,6 +362,19 @@ core::Result<void> restartLocalEngine(const LocalEngine& engine) {
         if (!wait_until_gone(holders, std::chrono::seconds{10})) {
             return std::unexpected(launch_error("the running engine did not restart"));
         }
+        // systemd starts it again by itself -- at once through its socket,
+        // or after a moment without one: waited for, not started a second
+        // way meanwhile.
+        const protocol::Endpoint endpoint{
+            .socket = engine.socket, .host = {}, .port = 0, .token = {}};
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+        while (std::chrono::steady_clock::now() < deadline) {
+            if (auto back = protocol::Client::connect(endpoint)) {
+                (*back)->close();
+                return {};
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds{200});
+        }
     } else if (auto stopped = stopLocalEngine(engine); !stopped) {
         return stopped;
     }
@@ -377,7 +390,7 @@ core::Result<void> configureLocalEngine(const LocalEngine& engine, const protoco
     if (auto set = ask(engine, "config.set", protocol::Json{{"changes", changes}}); !set) {
         return std::unexpected(std::move(set.error()));
     }
-    return restartLocalEngine(engine);
+    return {};
 }
 
 bool localEngineIsService(const LocalEngine& engine) { return service_of(engine) == true; }

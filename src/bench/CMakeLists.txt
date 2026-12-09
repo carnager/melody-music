@@ -107,6 +107,8 @@ qt_add_library(
     settings_dialog.hpp
     setup_dialog.cpp
     setup_dialog.hpp
+    two_line_delegate.cpp
+    two_line_delegate.hpp
     metadata_transformation_dialog.cpp
     metadata_transformation_dialog.hpp
     musicbrainz_identify_dialog.cpp

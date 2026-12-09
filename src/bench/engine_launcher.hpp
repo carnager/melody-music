@@ -83,7 +83,8 @@ struct LocalEngineSharing final {
 // [engine] sections of engines `before` played for and `now` does not.
 [[nodiscard]] protocol::Json sharingChanges(const LocalEngineSharing& now,
                                             const LocalEngineSharing& before);
-// Hands this computer's engine those changes and restarts it to use them.
+// Hands this computer's engine those changes, written to its melodyd.conf;
+// it uses them once restarted.
 [[nodiscard]] core::Result<void> configureLocalEngine(const LocalEngine& engine,
                                                       const protocol::Json& changes);
 

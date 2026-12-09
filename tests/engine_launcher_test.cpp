@@ -313,6 +313,8 @@ void EngineLauncherTest::sharingSettingsReachTheEngine() {
     const auto shared = localEngineSharing();
     auto configured = configureLocalEngine(scratch.engine, sharingChanges(shared, unshared));
     QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
+    configured = restartLocalEngine(scratch.engine);
+    QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
     // In its file, which only its owner can read; nothing in argv.
     const auto config = configOf(scratch.engine);
     QVERIFY(config.contains(QStringLiteral("listen = 127.0.0.1:%1\n").arg(port)));
@@ -333,6 +335,8 @@ void EngineLauncherTest::sharingSettingsReachTheEngine() {
     settings.remove(QLatin1String(SettingsDialog::engine_password_key));
     settings.sync();
     configured = configureLocalEngine(scratch.engine, sharingChanges(localEngineSharing(), shared));
+    QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
+    configured = restartLocalEngine(scratch.engine);
     QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
     QVERIFY(enginePid(scratch.engine) != first);
     QVERIFY(!tcp("correct horse").has_value());
@@ -423,6 +427,8 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
     QVERIFY2(started.has_value(), started ? "" : started.error().message.c_str());
     (*started)->close();
     auto configured = configureLocalEngine(scratch.engine, changes);
+    QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
+    configured = restartLocalEngine(scratch.engine);
     QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
     QVERIFY(configOf(scratch.engine).contains(QStringLiteral("[engine 127.0.0.1]\n")));
 
