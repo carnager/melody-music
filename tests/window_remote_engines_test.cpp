@@ -1707,6 +1707,15 @@ void BenchMainWindowTest::RemoteEngines::theFirstStartChoosesTheLibrary() {
     auto* problem = setup.findChild<QLabel*>(QStringLiteral("bench-setup-problem"));
     auto* typed = setup.findChild<QLineEdit*>(QStringLiteral("bench-setup-address"));
     QVERIFY(engines && password && start && warning && problem && typed);
+    // How it looks, chosen here too: kept at once.
+    auto* dark = setup.findChild<QToolButton*>(QStringLiteral("bench-setup-scheme-dark"));
+    auto* system = setup.findChild<QToolButton*>(QStringLiteral("bench-setup-scheme-system"));
+    QVERIFY(dark && system && system->isChecked());
+    dark->click();
+    QVERIFY(dark->isChecked() && !system->isChecked());
+    QCOMPARE(chosenColorScheme(), ColorScheme::dark);
+    system->click();
+    QCOMPARE(chosenColorScheme(), ColorScheme::system);
     // Nothing answered: said, and the address offered at once.
     QTRY_VERIFY(warning->isVisible());
     QVERIFY(warning->text().contains(QStringLiteral("5353")));

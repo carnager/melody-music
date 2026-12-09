@@ -229,7 +229,7 @@ struct Ran final {
 
 #ifndef __APPLE__
 // melodyd.socket is installed and enabled for this user: the package enables
-// it for everyone; one disabled or masked is left alone. Asked on Linux only.
+// it for everyone. Asked on Linux only.
 [[nodiscard]] bool socket_unit_enabled() {
     // Tests never touch the systemd of whoever runs them.
     if (!qEnvironmentVariableIsEmpty("MELODY_NO_SYSTEMD")) {
@@ -240,6 +240,28 @@ struct Ran final {
     return enabled.status == 0 && (enabled.output == QStringLiteral("enabled") ||
                                    enabled.output == QStringLiteral("static") ||
                                    enabled.output == QStringLiteral("enabled-runtime"));
+}
+
+// melodyd.socket can be started: installed, and not masked -- a masked one
+// is someone's choice. Disabled it may be started all the same: the package
+// links it into every user's sockets.target, which starts it at login; and
+// a session it was installed in has not heard of it yet, and is told.
+[[nodiscard]] bool socket_unit_startable() {
+    if (!qEnvironmentVariableIsEmpty("MELODY_NO_SYSTEMD")) {
+        return false;
+    }
+    const auto state = [] {
+        return systemctl({QStringLiteral("is-enabled"), QStringLiteral("melodyd.socket")}).output;
+    };
+    const auto known = [](const QString& said) {
+        return !said.isEmpty() && said != QStringLiteral("not-found") &&
+               !said.startsWith(QStringLiteral("masked"));
+    };
+    if (const auto said = state(); known(said) || said.startsWith(QStringLiteral("masked"))) {
+        return known(said);
+    }
+    static_cast<void>(systemctl({QStringLiteral("daemon-reload")}));
+    return known(state());
 }
 #endif
 
@@ -596,9 +618,9 @@ connectLocalEngine(const LocalEngine& engine, const std::chrono::milliseconds ti
     }
 #ifndef __APPLE__
     // This user's engine is systemd's, started on the socket's
-    // first connection. The socket itself is started if it is enabled and
-    // not running yet -- just installed, say -- and otherwise what to do is
-    // said.
+    // first connection. The socket itself is started if it is not running
+    // yet -- just installed, say, or stopped -- unless it is masked; failing
+    // that, where to look is said.
     if (engine.standard) {
         // Running by systemd's account, yet its socket file gone: an update
         // replaced the unit under it, systemd's engine started without the
@@ -614,7 +636,7 @@ connectLocalEngine(const LocalEngine& engine, const std::chrono::milliseconds ti
                    systemctl({QStringLiteral("restart"), QStringLiteral("melodyd.socket")})
                            .status == 0;
         };
-        if (socket_unit_enabled() && socket_unit()) {
+        if (socket_unit_startable() && socket_unit()) {
             const auto deadline = std::chrono::steady_clock::now() + timeout;
             while (std::chrono::steady_clock::now() < deadline) {
                 if (auto started = protocol::Client::connect(endpoint)) {
@@ -625,8 +647,8 @@ connectLocalEngine(const LocalEngine& engine, const std::chrono::milliseconds ti
         }
         return std::unexpected(core::Error{
             .code = core::ErrorCode::not_found,
-            .message = "no engine runs on this computer; start it with: systemctl --user "
-                       "enable --now melodyd.socket",
+            .message = "no engine runs on this computer, and melodyd.socket could not be "
+                       "started; see: systemctl --user status melodyd.socket",
             .context = {}});
     }
 #endif

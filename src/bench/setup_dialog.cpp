@@ -4,7 +4,9 @@
 
 #include "bench/settings_keys.hpp"
 #include "bench/two_line_delegate.hpp"
+#include "workspace/color_scheme.hpp"
 
+#include <QButtonGroup>
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -13,9 +15,12 @@
 #include <QListWidget>
 #include <QPointer>
 #include <QPushButton>
+#include <QSettings>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <tuple>
 
 namespace trackknife::bench {
 namespace {
@@ -122,13 +127,36 @@ SetupDialog::SetupDialog(std::unique_ptr<SetupSession> session, QWidget* parent)
     layout->addWidget(problem_);
 
     layout->addSpacing(12);
+    // How it looks, chosen here as well: shown at once, kept at once.
+    auto* bottom = new QHBoxLayout;
+    auto* schemes = new QButtonGroup(this);
+    const auto chosen_scheme = chosenColorScheme();
+    for (const auto& [label, name, scheme] :
+         {std::tuple{tr("Light"), QStringLiteral("light"), ColorScheme::light},
+          std::tuple{tr("Dark"), QStringLiteral("dark"), ColorScheme::dark},
+          std::tuple{tr("System"), QStringLiteral("system"), ColorScheme::system}}) {
+        auto* button = new QToolButton(this);
+        button->setObjectName(QStringLiteral("bench-setup-scheme-") + name);
+        button->setText(label);
+        button->setCheckable(true);
+        button->setChecked(scheme == chosen_scheme);
+        button->setAutoRaise(true);
+        schemes->addButton(button);
+        bottom->addWidget(button);
+        connect(button, &QToolButton::clicked, this, [name, scheme] {
+            QSettings{}.setValue(QLatin1String(color_scheme_key), name);
+            ColorSchemes::instance().apply(scheme);
+        });
+    }
+    bottom->addStretch(1);
     auto* buttons = new QDialogButtonBox(this);
     start_ = buttons->addButton(tr("Start"), QDialogButtonBox::AcceptRole);
     start_->setObjectName(QStringLiteral("bench-setup-start"));
     start_->setDefault(true);
     buttons->addButton(tr("Later"), QDialogButtonBox::RejectRole)
         ->setObjectName(QStringLiteral("bench-setup-later"));
-    layout->addWidget(buttons);
+    bottom->addWidget(buttons);
+    layout->addLayout(bottom);
     connect(buttons, &QDialogButtonBox::accepted, this, &SetupDialog::tryStart);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
 

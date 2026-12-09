@@ -508,8 +508,8 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
     remote.waitForFinished(5'000);
 }
 
-// This user's engine on Linux is systemd's: Trackknife does not
-// start it, and says how to.
+// This user's engine on Linux is systemd's: Melody does not start it
+// itself, and says where to look when systemd could not.
 void EngineLauncherTest::thisUsersEngineIsNotStartedHere() {
 #ifdef __APPLE__
     QSKIP("on macOS Melody starts it");
@@ -523,7 +523,7 @@ void EngineLauncherTest::thisUsersEngineIsNotStartedHere() {
     const auto result = connectLocalEngine(engine, std::chrono::seconds{2});
     QVERIFY(!result.has_value());
     QCOMPARE(result.error().code, core::ErrorCode::not_found);
-    QVERIFY(result.error().message.find("systemctl --user enable --now melodyd.socket") !=
+    QVERIFY(result.error().message.find("systemctl --user status melodyd.socket") !=
             std::string::npos);
     QVERIFY(lockHolders(engine.state / "engine.lock").empty());
     QVERIFY(!localEngineWantsService(engine));
