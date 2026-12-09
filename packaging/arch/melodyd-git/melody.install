@@ -26,12 +26,7 @@ post_install() {
   _new_melody
   cat <<'MESSAGE'
 
-On a desktop the engine starts with Melody: melodyd.socket is enabled
-for every user. If an older Trackknife had started one, Melody moves it
-over once; if it says no engine runs, start it:
-
-  systemctl --user daemon-reload
-  systemctl --user enable --now melodyd.socket
+On a desktop there is nothing to do: Melody starts the engine.
 
 On a server:
 
@@ -49,7 +44,5 @@ post_upgrade() {
   fi
   cat <<'MESSAGE'
 Restart the engine to use the new one: systemctl --user restart melodyd.service
-Its state moves once from ~/.local/share/trackknife/trackknife to
-~/.local/share/melody/engine as it starts.
 MESSAGE
 }
