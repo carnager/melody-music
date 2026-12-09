@@ -2985,13 +2985,25 @@ core::Result<std::size_t> LocalLibrary::refresh(const std::vector<std::string>& 
                 // Indexed as it is now -- a file read and closed
                 // unwritten, or one a scan read already -- is not read again;
                 // one stored unavailable is there after all.
-                Statement stored{db, "SELECT revision,field_index_complete,rating_hash,available "
+                // Read and let go before the write below: a lookup left on
+                // its row holds a snapshot the write could not follow.
+                bool indexed = false;
+                bool was_available = false;
+                std::string stored_revision;
+                {
+                    Statement stored{db,
+                                     "SELECT revision,field_index_complete,rating_hash,available "
                                      "FROM local_library_tracks WHERE raw_path=?"};
-                stored.blob(1, raw_path);
-                if (stored.next() && same_file_data(stored.bytes(0), revision) &&
-                    stored.number(1) == 1 && !stored.bytes(2).empty()) {
-                    const bool was_available = stored.number(3) != 0;
-                    if (!was_available || stored.bytes(0) != revision) {
+                    stored.blob(1, raw_path);
+                    if (stored.next()) {
+                        stored_revision = stored.bytes(0);
+                        indexed = same_file_data(stored_revision, revision) &&
+                                  stored.number(1) == 1 && !stored.bytes(2).empty();
+                        was_available = stored.number(3) != 0;
+                    }
+                }
+                if (indexed) {
+                    if (!was_available || stored_revision != revision) {
                         Statement touch{db, "UPDATE local_library_tracks SET available=1,"
                                             "revision=? WHERE raw_path=?"};
                         touch.text(1, revision);
@@ -3298,7 +3310,6 @@ core::Result<LibraryScanResult> LocalLibrary::scan(const core::CancellationToken
                 {
                     // A row without complete fields or a rating identity is
                     // read again even when the file itself is unchanged.
-                    previous.reset();
                     previous.blob(1, raw);
                     const bool stored = previous.next();
                     if (stored) {
@@ -3308,6 +3319,12 @@ core::Result<LibraryScanResult> LocalLibrary::scan(const core::CancellationToken
                                 (stored_revision == revision ||
                                  same_file_data(stored_revision, revision)) &&
                                 previous.number(1) == 1 && !previous.bytes(2).empty();
+                    // Left on its row, the lookup would hold this
+                    // connection's snapshot of the database; once anything
+                    // else wrote, the scan's next write would fail at once
+                    // with "database is locked", and the rest of the
+                    // library would go unread.
+                    previous.reset();
                 }
                 if (unchanged) {
                     const auto after = core::observe_local_source_revision(raw);
@@ -3323,10 +3340,11 @@ core::Result<LibraryScanResult> LocalLibrary::scan(const core::CancellationToken
                         seen_batch_started = std::chrono::steady_clock::now();
                         // Within the transaction the token cannot change, so
                         // once a batch is enough.
-                        exists.reset();
                         exists.blob(1, root.raw_path);
                         exists.text(2, generation);
-                        if (!exists.next()) {
+                        const bool scanning = exists.next();
+                        exists.reset();
+                        if (!scanning) {
                             seen_batch.reset();
                             complete = false;
                             break;

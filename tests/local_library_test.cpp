@@ -55,6 +55,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 namespace trackknife::bench {
 namespace {
@@ -159,6 +160,7 @@ class LocalLibraryTest final : public QObject {
     void scanRetainsFieldRowsAndTechnicals();
     void denseMetadataDoesNotProduceFalseMissingMatches();
     void parallelScanIndexesManyFiles();
+    void aScanOutlastsOtherWriters();
     void ratingsFollowContentIdentity();
     void scansOnlyOnRefresh_data();
     void scansOnlyOnRefresh();
@@ -1019,6 +1021,52 @@ void LocalLibraryTest::parallelScanIndexesManyFiles() {
     QCOMPARE(changed.indexed.load(), 1U);
     QCOMPARE(library->paths(tracks())->size(), 21U);
     QCOMPARE(library->query(tracks("Retitled"))->entries.size(), 1U);
+}
+
+// The engine writes its database while a scan runs -- playback state,
+// history, ratings. A scan reading the library from a snapshot older than
+// those writes could not write after them: it stopped at "database is
+// locked", and the rest of the library went unread.
+void LocalLibraryTest::aScanOutlastsOtherWriters() {
+    QTemporaryDir temporary;
+    const std::filesystem::path base{temporary.path().toStdString()};
+    const auto root = base / "music";
+    for (int index = 0; index < 120; ++index) {
+        const auto name = QStringLiteral("%1.flac").arg(index, 3, 10, QLatin1Char('0'));
+        QVERIFY(!fixture(root, name.toStdString(), "Before").empty());
+    }
+    const auto database = base / "state.sqlite";
+    auto library = persistence::LocalLibrary::open(database);
+    QVERIFY(library && library->add_root(root.native()));
+    persistence::LibraryScanProgress first;
+    QVERIFY(library->scan({}, first).has_value());
+    // Every other file changed: the walk goes on past them while they are read.
+    for (int index = 0; index < 120; index += 2) {
+        const auto name = QStringLiteral("%1.flac").arg(index, 3, 10, QLatin1Char('0'));
+        QVERIFY(!fixture(root, name.toStdString(), "After").empty());
+    }
+
+    sqlite3* other = nullptr;
+    QCOMPARE(sqlite3_open(database.c_str(), &other), SQLITE_OK);
+    sqlite3_busy_timeout(other, 5'000);
+    QCOMPARE(
+        sqlite3_exec(other, "CREATE TABLE elsewhere(value INTEGER)", nullptr, nullptr, nullptr),
+        SQLITE_OK);
+    std::atomic<bool> scanning{true};
+    std::thread writer{[&] {
+        while (scanning) {
+            sqlite3_exec(other, "INSERT INTO elsewhere VALUES(1)", nullptr, nullptr, nullptr);
+        }
+    }};
+    persistence::LibraryScanProgress second;
+    const auto scanned = library->scan({}, second);
+    scanning = false;
+    writer.join();
+    sqlite3_close(other);
+    QVERIFY2(scanned.has_value(), scanned ? "" : scanned.error().message.c_str());
+    QVERIFY(!scanned->incomplete);
+    QCOMPARE(second.indexed.load(), 60U);
+    QCOMPARE(library->query(tracks("After"))->entries.size(), 60U);
 }
 
 void LocalLibraryTest::ratingsFollowContentIdentity() {
