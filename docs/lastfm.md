@@ -4,9 +4,10 @@ Scrobbling is done by the engine that plays the music, so it happens with
 Melody closed too. You connect a Last.fm account once in Melody, then
 tell each engine to use it.
 
-1. Open **Settings → Last.fm** and follow the link to register a Last.fm API
-   application. Any name will do; no callback URL is needed. Paste the API key
-   and shared secret. No credentials ship with Melody.
+1. Open **Settings → Scrobbling**. Under **Last.fm**, follow the link to
+   register a Last.fm API application. Any name will do; no callback URL is
+   needed. Paste the API key and shared secret. No credentials ship with
+   Melody.
 2. Choose **Connect to Last.fm…** and approve access in your browser. Melody
    notices the approval by itself and shows the account. You never type your
    Last.fm password into Melody.

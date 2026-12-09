@@ -10,6 +10,21 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 41 (2026-12-09)
+
+Listens to ListenBrainz, or a server speaking its API.
+
+- `listenbrainz.set_account {server, token, library_only?} -> status`: the
+  engine checks the token with the server (`/1/validate-token`), then keeps
+  the account and submits what it plays. Write-only: the token never comes
+  back out.
+- `listenbrainz.status -> {user, server, enabled, pending, message,
+  library_only}`; `listenbrainz.set_options {library_only}`;
+  `listenbrainz.clear` forgets the account and drops unsent listens.
+- `listenbrainz.love {artist?, title?, recording_mbid?, loved}`: feedback for
+  a recording, by its MusicBrainz id, else by artist and title; with
+  neither, the one playing.
+
 ### Level 40 (2026-12-09)
 
 Files sent into another engine's library; speakers always stream.

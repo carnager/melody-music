@@ -3,10 +3,7 @@
 #include "trackknife/engine/lastfm.hpp"
 
 #include <curl/curl.h>
-#include <fcntl.h>
 #include <openssl/evp.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 #include <array>
 #include <fstream>
@@ -79,8 +76,8 @@ std::size_t collect(char* data, const std::size_t size, const std::size_t count,
 
 LastFm::LastFm(Player& player, Catalogue& catalogue, std::filesystem::path state_file,
                std::string endpoint)
-    : player_(&player), catalogue_(&catalogue), state_file_(std::move(state_file)),
-      endpoint_(std::move(endpoint)) {
+    : state_file_(std::move(state_file)), endpoint_(std::move(endpoint)),
+      sampler_(player, catalogue) {
     static const auto initialised = curl_global_init(CURL_GLOBAL_DEFAULT);
     static_cast<void>(initialised);
     load();
@@ -141,10 +138,12 @@ void LastFm::load() {
     if (const auto pending = document.find("pending");
         pending != document.end() && pending->is_array()) {
         for (const auto& item : *pending) {
-            pending_.push_back(Pending{.track = Track{.artist = item.value("artist", std::string{}),
-                                                      .title = item.value("title", std::string{}),
-                                                      .album = item.value("album", std::string{}),
-                                                      .duration = item.value("duration", 0.0)},
+            HeardTrack track;
+            track.artist = item.value("artist", std::string{});
+            track.title = item.value("title", std::string{});
+            track.album = item.value("album", std::string{});
+            track.duration = item.value("duration", 0.0);
+            pending_.push_back(Pending{.track = std::move(track),
                                        .timestamp = item.value("timestamp", std::int64_t{0})});
         }
     }
@@ -172,21 +171,7 @@ bool LastFm::save_locked() {
         pending.push_back(std::move(rendered));
     }
     document["pending"] = std::move(pending);
-    // Private from the first byte, and whole or not at all.
-    std::error_code ignored;
-    std::filesystem::create_directories(state_file_.parent_path(), ignored);
-    const auto temporary = state_file_.string() + ".new";
-    const auto descriptor =
-        ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (descriptor < 0) {
-        return false;
-    }
-    const auto text = document.dump();
-    const bool written =
-        ::write(descriptor, text.data(), text.size()) == static_cast<ssize_t>(text.size()) &&
-        ::fsync(descriptor) == 0;
-    ::close(descriptor);
-    return written && ::rename(temporary.c_str(), state_file_.c_str()) == 0;
+    return write_private_state(state_file_, document.dump());
 }
 
 core::Result<void> LastFm::set_session(Session session, const std::optional<bool> library_only) {
@@ -214,8 +199,7 @@ core::Result<void> LastFm::set_session(Session session, const std::optional<bool
     auth_failed_ = false;
     failures_ = 0;
     retry_at_ms_ = 0;
-    listen_.reset();
-    listen_identity_.clear();
+    sampler_.reset();
     now_playing_.reset();
     message_ = "Connected";
     if (!save_locked()) {
@@ -245,7 +229,7 @@ core::Result<void> LastFm::clear() {
     enabled_ = false;
     pending_.clear();
     now_playing_.reset();
-    listen_.reset();
+    sampler_.reset();
     message_ = "Signed out; unsent scrobbles dropped";
     if (!save_locked()) {
         return std::unexpected(lastfm_error("could not save the Last.fm state"));
@@ -262,82 +246,25 @@ LastFm::Status LastFm::status() const {
                   .library_only = library_only_};
 }
 
-std::optional<LastFm::Track> LastFm::playing_track(const Player::State& state) {
-    if (state.entry.is_nil()) {
-        return std::nullopt;
-    }
-    if (state.entry == cached_entry_) {
-        return cached_track_;
-    }
-    cached_entry_ = state.entry;
-    cached_track_.reset();
-    const auto duration =
-        state.duration_ms > 0 ? static_cast<double>(state.duration_ms) / 1000.0 : 0.0;
-    // The library's tags when the file is in it -- what every client shows --
-    // else what the client that queued it said.
-    bool in_library = false;
-    if (!state.source.raw_path.empty()) {
-        auto known = catalogue_->cached_tracks({state.source.raw_path});
-        if (known && !known->empty()) {
-            in_library = true;
-            if (const auto& facts = known->front().facts; !facts.title.empty()) {
-                cached_track_ = Track{.artist = facts.artist,
-                                      .title = facts.title,
-                                      .album = facts.album,
-                                      .duration = duration,
-                                      .in_library = true};
-                return cached_track_;
-            }
-        } else if (!known && known.error().code != core::ErrorCode::conflict) {
-            // The library could not be asked, which says nothing of whether
-            // the file is in it: asked again next time.
-            cached_entry_ = {};
-        }
-    }
-    if (const auto entry = player_->entry(state.entry); entry && !entry->title.empty()) {
-        cached_track_ = Track{.artist = entry->group.artist.empty() ? entry->group.album_artist
-                                                                    : entry->group.artist,
-                              .title = entry->title,
-                              .album = entry->group.album,
-                              .duration = duration,
-                              .in_library = in_library};
-    }
-    return cached_track_;
-}
-
 void LastFm::sample_locked(const std::int64_t now_ms, const std::int64_t wall_s) {
     if (blocked_ || !session_ || !enabled_) {
-        listen_.reset();
+        sampler_.reset();
         return;
     }
-    const auto state = player_->state();
-    auto track = playing_track(state);
-    // A track outside the library, when only the library's count, is
-    // nothing playing: no "now playing" and no listen.
-    const bool valid = track && !track->artist.empty() && !track->title.empty() &&
-                       (!library_only_ || track->in_library);
-    const bool playing = state.status == "playing";
-    // Which playback, not which track: the same track played twice is two
-    // listens.
-    const auto identity = valid ? std::to_string(state.instance) : std::string{};
-    const bool eligible =
-        listen_.observe(identity, valid ? track->duration : 0.0,
-                        static_cast<double>(state.position_ms) / 1000.0, playing, now_ms);
-    if (listen_.changed()) {
-        started_ = 0;
+    auto heard = sampler_.sample(now_ms, wall_s, library_only_);
+    if (heard.changed) {
         now_playing_.reset();
-        listen_track_ = valid ? track : std::nullopt;
     }
-    if (started_ == 0 && valid && playing) {
-        started_ = wall_s;
-        now_playing_ = track;
+    if (heard.now_playing) {
+        now_playing_ = std::move(heard.now_playing);
     }
-    if (eligible && listen_track_) {
+    if (heard.listen) {
         if (pending_.size() >= pending_limit) {
             message_ = "Scrobble outbox is full";
             return;
         }
-        pending_.push_back(Pending{.track = *listen_track_, .timestamp = started_});
+        pending_.push_back(
+            Pending{.track = std::move(heard.listen->track), .timestamp = heard.listen->started});
         if (!save_locked()) {
             message_ = "Could not save a pending scrobble";
         }
@@ -354,7 +281,7 @@ void LastFm::tick(const std::int64_t now_ms, const std::int64_t wall_s) {
 
 void LastFm::flush(const std::int64_t now_ms) {
     Session session;
-    Track track;
+    HeardTrack track;
     std::int64_t timestamp = 0;
     bool now_playing = false;
     {
@@ -513,7 +440,7 @@ core::Result<void> LastFm::love(std::optional<std::string> artist, std::optional
         session = *session_;
         if (!artist || !title) {
             // The one playing.
-            const auto track = playing_track(player_->state());
+            const auto track = sampler_.playing();
             if (!track || track->artist.empty() || track->title.empty()) {
                 return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
                                                    .message = "nothing is playing to love",

@@ -121,7 +121,7 @@ QStringList SettingsSession::pageTitles() {
             QStringLiteral("Engines"),           QStringLiteral("File operations"),
             QStringLiteral("Ratings"),           QStringLiteral("Covers"),
             QStringLiteral("Metadata services"), QStringLiteral("Plugins"),
-            QStringLiteral("Last.fm"),           QStringLiteral("Shortcuts")};
+            QStringLiteral("Scrobbling"),        QStringLiteral("Shortcuts")};
 }
 
 QString SettingsSession::saveNote(const Page page) {

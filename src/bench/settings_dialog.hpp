@@ -72,7 +72,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
         metadata_services,
         // The plugins found, each enabled here.
         plugins,
-        lastfm,
+        scrobbling,
         shortcuts,
         // Not pages: File operations, opened at its tab -- naming layouts,
         // ReplayGain, Undo. (Move destinations: showDestinationsOf.)
@@ -82,7 +82,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     };
     explicit SettingsDialog(QWidget* parent = nullptr, OutputProfileStore profile_store = {},
                             std::function<QWidget*(QWidget*)> library_folders = {},
-                            std::function<QWidget*(QWidget*)> lastfm = {},
+                            std::function<QWidget*(QWidget*)> scrobbling = {},
                             QList<QAction*> shortcuts = {},
                             std::function<QWidget*(QWidget*)> undo_locations = {},
                             std::function<QWidget*(QWidget*)> playlist_folders = {},

@@ -7,6 +7,8 @@
   `melodyd`, and `melody-cli`.
 - [The library](local-library.md#using-the-library): add folders, browse albums,
   search, and save searches.
+- [ListenBrainz](listenbrainz.md): listens to ListenBrainz, or a server of
+  your own speaking its API, from the engines you choose.
 - [Last.fm accounts and scrobbling](lastfm.md): one account, used by the
   engines you choose, and Love/Unlove.
 - [Dynamic playlists](dynamic-playlists.md): rules and Last.fm sources, kept

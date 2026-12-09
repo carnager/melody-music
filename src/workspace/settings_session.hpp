@@ -37,7 +37,7 @@ class SettingsSession final : public QObject {
         covers,
         metadata_services,
         plugins,
-        lastfm,
+        scrobbling,
         shortcuts
     };
     struct Choice {

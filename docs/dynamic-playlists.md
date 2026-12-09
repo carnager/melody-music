@@ -99,7 +99,7 @@ History rules may also order results, for example
 to retain query ordering. See [history ordering](query-language.md#history-ordering).
 
 Last.fm rules are run by the engine too. It asks Last.fm with the
-account it was given: sign in under **Settings → Last.fm** and use the account
+account it was given: sign in under **Settings → Scrobbling** and use the account
 on the engine (see [Last.fm accounts](lastfm.md)) -- the same step that makes
 it scrobble. Choose similar tracks, a user's loved/top tracks, or a tag.
 Enter the seed artist/title, username, or tag, then Refresh. The engine sends

@@ -889,9 +889,9 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
     };
     auto* dialog = new SettingsDialog(
         this, workspace_->buildOutputProfileStore(), std::move(library_folders),
-        [this](QWidget* parent) { return buildLastFmSettings(parent); }, configurable_shortcuts_,
-        std::move(undo_locations), std::move(playlist_folders), std::move(library_watch),
-        std::move(output_names));
+        [this](QWidget* parent) { return buildScrobblingSettings(parent); },
+        configurable_shortcuts_, std::move(undo_locations), std::move(playlist_folders),
+        std::move(library_watch), std::move(output_names));
     // Profile edits in Settings refresh every open tag editor's
     // selectors immediately.
     connect(dialog, &SettingsDialog::outputProfilesChanged, this, [this] {

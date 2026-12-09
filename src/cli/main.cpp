@@ -1937,6 +1937,37 @@ int run(const Options& options) {
         if (!options.json) {
             std::cout << (loved ? "loved: " : "unloved: ") << describe_track(track) << "\n";
         }
+    } else if (command == "listenbrainz") {
+        if (words.size() != 2U ||
+            (words[1] != "love" && words[1] != "unlove" && words[1] != "status")) {
+            fail("listenbrainz takes love, unlove or status");
+        }
+        if (words[1] == "status") {
+            const auto status = call(*client, "listenbrainz.status", Json::object());
+            if (options.json) {
+                std::cout << status.dump() << "\n";
+            } else if (!status.value("user", Json{}).is_string()) {
+                std::cout << "no ListenBrainz account\n";
+            } else {
+                std::cout << "submitting as " << text_of(status, "user") << " to "
+                          << text_of(status, "server")
+                          << (status.value("library_only", false) ? ", library only" : "") << "; "
+                          << status.value("pending", 0) << " waiting\n"
+                          << text_of(status, "message") << "\n";
+            }
+        } else {
+            const auto track = now_playing(*client, state());
+            if (track.is_null()) {
+                fail("nothing is playing");
+            }
+            // The engine's own account, and its own idea of the track
+            // playing: the library's MusicBrainz id goes with it.
+            const bool loved = words[1] == "love";
+            static_cast<void>(call(*client, "listenbrainz.love", Json{{"loved", loved}}));
+            if (!options.json) {
+                std::cout << (loved ? "loved: " : "unloved: ") << describe_track(track) << "\n";
+            }
+        }
     } else if (command == "fav" || command == "unfav") {
         const auto track = now_playing(*client, state());
         if (track.is_null()) {

@@ -25,7 +25,7 @@ constexpr std::array<std::string_view, 7> groups{
     "Playing", "The queue",        "The library", "Playlists", "Your music's files",
     "Sharing", "Engines and setup"};
 
-const std::array<Entry, 27> entries{{
+const std::array<Entry, 28> entries{{
     {{"status"},
      "Playing",
      "status",
@@ -209,6 +209,12 @@ const std::array<Entry, 27> entries{{
      "lastfm love | unlove",
      "love the playing track on Last.fm, or not",
      "  With the engine's Last.fm account, the one it scrobbles with.\n"},
+    {{"listenbrainz"},
+     "Sharing",
+     "listenbrainz love | unlove | status",
+     "love the playing track on ListenBrainz, or say how listens go",
+     "  With the engine's ListenBrainz account, the one it submits listens\n"
+     "  with; the track goes by its MusicBrainz recording id when it has one.\n"},
     {{"together"},
      "Sharing",
      "together host|join|leave|status|party|suggest|vote|remove",
@@ -279,7 +285,7 @@ struct Command final {
 };
 
 // Every command run() knows, with what it does in a few words.
-constexpr std::array<Command, 36> commands{{
+constexpr std::array<Command, 37> commands{{
     {"status", "what plays, where, and on which engine"},
     {"current", "the playing track on one line"},
     {"play", "resume, or play what words find"},
@@ -312,6 +318,7 @@ constexpr std::array<Command, 36> commands{{
     {"convert", "convert tracks with Melody's converter"},
     {"cover", "the playing track's cover, into a file or a pipe"},
     {"lastfm", "love the playing track on Last.fm, or not"},
+    {"listenbrainz", "love the playing track on ListenBrainz, or not"},
     {"together", "listen along with friends"},
     {"watch", "follow playback, or react to new albums"},
     {"engines", "the engines nearby, and which one is in use"},

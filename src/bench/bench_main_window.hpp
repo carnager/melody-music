@@ -686,6 +686,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     ui::QueueTableView* up_next_view_{nullptr};
     QLabel* up_next_status_{nullptr};
     QWidget* buildLastFmSettings(QWidget* parent);
+    QWidget* buildListenBrainzSettings(QWidget* parent);
+    // ListenBrainz and Last.fm, one page.
+    QWidget* buildScrobblingSettings(QWidget* parent);
     void addLastFmActions(QMenu* menu, QTableView* view);
     bool seeking_{false};
     QToolButton* mute_button_{nullptr};

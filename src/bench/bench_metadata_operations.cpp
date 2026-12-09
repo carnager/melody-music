@@ -202,7 +202,7 @@ void BenchMainWindow::openForScreenshot(const QString& name) {
             std::pair{"covers", SettingsDialog::Page::covers},
             std::pair{"metadata", SettingsDialog::Page::metadata_services},
             std::pair{"plugins", SettingsDialog::Page::plugins},
-            std::pair{"lastfm", SettingsDialog::Page::lastfm},
+            std::pair{"scrobbling", SettingsDialog::Page::scrobbling},
             std::pair{"shortcuts", SettingsDialog::Page::shortcuts},
         };
         auto page = SettingsDialog::Page::general;

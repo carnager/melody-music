@@ -39,6 +39,7 @@ class BenchMainWindowTest::Settings final : public window_test::Fixture {
     void theSettingsDialogKeepsItsSize();
     void settingsGroupWhatTheyAreAbout();
     void lastFmIsHandedToTheEngine();
+    void listenBrainzIsHandedToTheEngine();
     void lastFmSettingsAndTrackActions();
     void upnpSettingRoundTrip();
     void playbackSettingsApplyLiveAndCancel();
@@ -431,7 +432,7 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
         emit window.workspace_->desktop_->lastfm_->completed(
             op, QJsonDocument::fromJson(json).object(), {});
     };
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::lastfm);
+    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::scrobbling);
     auto* status = dialog->findChild<QLabel*>(QStringLiteral("lastfm-status"));
     auto* secret = dialog->findChild<QLineEdit*>(QStringLiteral("lastfm-account-secret"));
     QVERIFY(status && secret);
@@ -554,6 +555,60 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     }
     QFile::remove(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                   QStringLiteral("/lastfm-v1.json"));
+}
+
+// The ListenBrainz account typed here is handed to an engine, which checks
+// the token with the server and then submits what it plays; taken back, it
+// stops.
+void BenchMainWindowTest::Settings::listenBrainzIsHandedToTheEngine() {
+    // A server that takes any token, as "listener".
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    connect(&server, &QTcpServer::newConnection, &server, [&server] {
+        while (auto* socket = server.nextPendingConnection()) {
+            connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+                if (!socket->readAll().contains("\r\n\r\n")) {
+                    return;
+                }
+                const QByteArray body = R"({"code":200,"valid":true,"user_name":"listener"})";
+                socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                              "Connection: close\r\nContent-Length: " +
+                              QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        }
+    });
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
+
+    QWidget host;
+    auto* page = window.buildScrobblingSettings(&host);
+    auto* address = page->findChild<QLineEdit*>(QStringLiteral("listenbrainz-server"));
+    auto* token = page->findChild<QLineEdit*>(QStringLiteral("listenbrainz-token"));
+    auto* use = page->findChild<QPushButton*>(QStringLiteral("listenbrainz-engine-local-use"));
+    auto* stop = page->findChild<QPushButton*>(QStringLiteral("listenbrainz-engine-local-stop"));
+    auto* state = page->findChild<QLabel*>(QStringLiteral("listenbrainz-engine-local-state"));
+    QVERIFY(address && token && use && stop && state);
+    QCOMPARE(token->echoMode(), QLineEdit::Password);
+    QTRY_COMPARE(state->text(), QStringLiteral("Not submitting listens"));
+    QVERIFY(!use->isEnabled());
+    const auto at = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
+    address->clear();
+    QTest::keyClicks(address, at);
+    QTest::keyClicks(token, QStringLiteral("a-token"));
+    QVERIFY(use->isEnabled());
+    use->click();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        state->text(), QStringLiteral("Submitting as listener at %1 · 0 waiting").arg(at), 10'000);
+    QVERIFY(!stop->isHidden());
+    // Kept for the next engine, and the next time.
+    QCOMPARE(QSettings{}.value(QStringLiteral("listenbrainz/server")).toString(), at);
+    stop->click();
+    QTRY_COMPARE(state->text(), QStringLiteral("Not submitting listens"));
+    QVERIFY(stop->isHidden());
+    QSettings{}.remove(QStringLiteral("listenbrainz"));
 }
 
 // Writing ratings into the files is an option in

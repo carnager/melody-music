@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "trackknife/core/listen_accounting.hpp"
 #include "trackknife/core/result.hpp"
 #include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/interruptible_pause.hpp"
 #include "trackknife/engine/player.hpp"
+#include "trackknife/engine/scrobbling.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
 #include <atomic>
@@ -42,8 +42,7 @@ parse_lastfm_suggestions(const protocol::Json& answer, std::size_t limit);
 // Signing in needs a browser, so a client does it and hands the session over
 // (lastfm.set_session); one session serves every engine it is given to. The
 // session is kept in a file only its owner can read, and never sent back out.
-// The rules for what counts as a listen are core::ListenAccounting, the ones
-// Trackknife used when it scrobbled itself.
+// What counts as a listen is the ListenSampler's to say.
 class LastFm final {
   public:
     struct Session final {
@@ -101,31 +100,19 @@ class LastFm final {
     void tick(std::int64_t now_ms, std::int64_t wall_s);
 
   private:
-    struct Track final {
-        std::string artist;
-        std::string title;
-        std::string album;
-        double duration{0.0};
-        // The file is in this engine's library. Not kept with a pending
-        // scrobble: it was decided when the listen was.
-        bool in_library{false};
-    };
     struct Pending final {
-        Track track;
+        HeardTrack track;
         std::int64_t timestamp{0};
     };
 
     void load();
     [[nodiscard]] bool save_locked();
-    [[nodiscard]] std::optional<Track> playing_track(const Player::State& state);
     void sample_locked(std::int64_t now_ms, std::int64_t wall_s);
     void flush(std::int64_t now_ms);
     [[nodiscard]] core::Result<protocol::Json>
     call(const std::string& method, std::vector<std::pair<std::string, std::string>> params,
          const Session& session);
 
-    Player* player_;
-    Catalogue* catalogue_;
     std::filesystem::path state_file_;
     std::string endpoint_;
 
@@ -137,16 +124,10 @@ class LastFm final {
     std::string message_;
     bool blocked_{false};     // the state file could not be read; never overwrite it
     bool auth_failed_{false}; // the session was refused; wait for a new one
-    core::ListenAccounting listen_;
-    std::string listen_identity_;
-    std::optional<Track> listen_track_;
-    std::int64_t started_{0};
-    std::optional<Track> now_playing_;
+    ListenSampler sampler_;
+    std::optional<HeardTrack> now_playing_;
     std::int64_t retry_at_ms_{0};
     int failures_{0};
-    // The last entry's tags, so the library is not asked every second.
-    core::StableId cached_entry_;
-    std::optional<Track> cached_track_;
 
     std::atomic_bool running_{false};
     InterruptiblePause pause_;

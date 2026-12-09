@@ -98,7 +98,8 @@ SettingsDialog::~SettingsDialog() = default;
 
 SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store,
                                std::function<QWidget*(QWidget*)> library_folders,
-                               std::function<QWidget*(QWidget*)> lastfm, QList<QAction*> shortcuts,
+                               std::function<QWidget*(QWidget*)> scrobbling,
+                               QList<QAction*> shortcuts,
                                std::function<QWidget*(QWidget*)> undo_locations,
                                std::function<QWidget*(QWidget*)> playlist_folders,
                                std::function<QWidget*(QWidget*)> library_watch,
@@ -906,11 +907,11 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     plugins_layout->addLayout(open_row);
     plugins_layout->addStretch(1);
     add_page(QStringLiteral("Plugins"), plugins_page);
-    if (lastfm)
-        add_page(QStringLiteral("Last.fm"), lastfm(this));
+    if (scrobbling)
+        add_page(QStringLiteral("Scrobbling"), scrobbling(this));
     if (!shortcuts.isEmpty()) {
-        if (!lastfm)
-            add_page(QStringLiteral("Last.fm"), new QWidget(this));
+        if (!scrobbling)
+            add_page(QStringLiteral("Scrobbling"), new QWidget(this));
         shortcuts_ = new ShortcutSettings(shortcuts, this);
         add_page(tr("Shortcuts"), shortcuts_);
     }

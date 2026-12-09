@@ -32,6 +32,7 @@
 #include "trackknife/engine/lastfm.hpp"
 #include "trackknife/engine/list_continuation.hpp"
 #include "trackknife/engine/list_methods.hpp"
+#include "trackknife/engine/listenbrainz.hpp"
 #include "trackknife/engine/media_streams.hpp"
 #include "trackknife/engine/metadata_services.hpp"
 #include "trackknife/engine/naming_methods.hpp"
@@ -684,6 +685,10 @@ int main(int argc, char** argv) {
     // client (lastfm.set_session); it scrobbles with every window closed.
     // Made before the jobs, which ask it and are stopped first.
     trackknife::engine::LastFm lastfm{*player, catalogue, state_directory / "lastfm.json"};
+    // ListenBrainz, or a server speaking its API, likewise
+    // (listenbrainz.set_account).
+    trackknife::engine::ListenBrainz listenbrainz{*player, catalogue,
+                                                  state_directory / "listenbrainz.json"};
     // What a dynamic playlist's rule picks -- from the library, or
     // what Last.fm suggests that the library has.
     trackknife::engine::DynamicPicker dynamic_picker{
@@ -1007,6 +1012,8 @@ int main(int argc, char** argv) {
 
     trackknife::engine::register_lastfm_methods(dispatcher, lastfm);
     lastfm.start();
+    trackknife::engine::register_listenbrainz_methods(dispatcher, listenbrainz);
+    listenbrainz.start();
 
     // Listening together -- hosting a room, or following one --
     // with every window closed.
@@ -1212,6 +1219,7 @@ int main(int argc, char** argv) {
         watcher->stop();
     }
     lastfm.stop();
+    listenbrainz.stop();
     // Kept, not left: an engine restarting comes back into its room.
     together.suspend();
     if (streams) {
