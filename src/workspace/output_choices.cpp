@@ -299,8 +299,6 @@ OutputChoices::OutputMenu OutputChoices::outputMenu() const {
             // and starts when it is back.
             if (!output.online) {
                 tooltip = QStringLiteral("Not connected. Chosen, it plays as soon as it is back.");
-            } else if (!output.local && !output.files) {
-                tooltip = QStringLiteral("Streams the music from the engine");
             }
             menu.speakers.push_back(OutputMenu::Speaker{.id = output.id,
                                                         .label = std::move(label),

@@ -150,7 +150,7 @@ Agent::create(AgentConfig config, std::unique_ptr<audio::LocalAuditionService> a
 
 Agent::Agent(AgentConfig config, std::unique_ptr<audio::LocalAuditionService> audition)
     : config_(std::move(config)), instance_(random_instance()), audition_(std::move(audition)) {
-    output::register_audition_methods(dispatcher_, *audition_, config_.music_root);
+    output::register_audition_methods(dispatcher_, *audition_);
     server_ = engine::Server::detached(dispatcher_);
 }
 
@@ -200,21 +200,17 @@ core::Result<int> Agent::register_with_engine() {
             return fail(std::move(admitted.error()));
         }
     }
-    Json registration{{"name", config_.name},
-                      {"instance", instance_},
-                      {"files", !config_.stream_only},
-                      {"protocol", 1}};
-    stream_note_.clear();
     // The original nearby, Opus when the engine is far away --
     // decided from this connection, so again on every reconnect.
-    if (config_.stream_only) {
-        const auto route = route_of(descriptor);
-        const auto& format = config_.stream.on(route.route);
-        registration["stream"] = format
-                                     ? Json{{"format", "opus"}, {"bitrate", format->bitrate_kbps}}
-                                     : Json{{"format", "original"}};
-        stream_note_ = " (" + route.why + ": " + describe(format) + ")";
-    }
+    const auto route = route_of(descriptor);
+    const auto& format = config_.stream.on(route.route);
+    const Json registration{
+        {"name", config_.name},
+        {"instance", instance_},
+        {"protocol", 1},
+        {"stream", format ? Json{{"format", "opus"}, {"bitrate", format->bitrate_kbps}}
+                          : Json{{"format", "original"}}}};
+    stream_note_ = " (" + route.why + ": " + describe(format) + ")";
     auto registered = ask(descriptor, 2, "agent.register", registration);
     if (!registered) {
         return fail(std::move(registered.error()));

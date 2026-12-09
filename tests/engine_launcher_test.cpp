@@ -473,8 +473,6 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
         changes = sharingChanges(localEngineSharing(), before);
         QCOMPARE(change(changes, "address", "10.8.0.9")->at("value"),
                  protocol::Json("10.8.0.9:6603"));
-        QCOMPARE(change(changes, "music-root", "10.8.0.9")->at("value"),
-                 protocol::Json("/media/other"));
         QCOMPARE(change(changes, "password", "10.8.0.9")->at("value"), protocol::Json("another"));
         QCOMPARE(change(changes, "stream-home", "10.8.0.9")->at("value"),
                  protocol::Json("opus 64"));

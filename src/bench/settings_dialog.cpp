@@ -527,27 +527,8 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     engine_stream_port_->setRange(1, 65535);
     bind(engine_stream_port_, engine_stream_port_key);
     engine_stream_port_->setToolTip(
-        QStringLiteral("Where agents without a copy of the music fetch it, on the same address"));
+        QStringLiteral("Where speakers fetch the music, on the same address"));
     sharing_form->addRow(QStringLiteral("Stream port:"), engine_stream_port_);
-    engine_music_root_ = new QLineEdit(local_box);
-    engine_music_root_->setObjectName(QStringLiteral("bench-settings-engine-music-root"));
-    engine_music_root_->setPlaceholderText(QStringLiteral("optional"));
-    engine_music_root_->setToolTip(QStringLiteral(
-        "Agents started with their own --music-root are sent paths relative to this folder; "
-        "agents without one stream"));
-    bind(engine_music_root_, engine_music_root_key);
-    auto* music_root_row = new QHBoxLayout;
-    music_root_row->addWidget(engine_music_root_, 1);
-    auto* music_root_browse = new QPushButton(QStringLiteral("Browse…"), local_box);
-    connect(music_root_browse, &QPushButton::clicked, this, [this] {
-        const auto chosen = QFileDialog::getExistingDirectory(this, QStringLiteral("Music root"),
-                                                              engine_music_root_->text());
-        if (!chosen.isEmpty()) {
-            engine_music_root_->setText(chosen);
-        }
-    });
-    music_root_row->addWidget(music_root_browse);
-    sharing_form->addRow(QStringLiteral("Music root:"), music_root_row);
     // What to run on the machine with the speakers, kept in step with the
     // fields.
     engine_agent_command_ = new QLabel(local_box);

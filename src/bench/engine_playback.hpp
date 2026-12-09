@@ -139,8 +139,6 @@ class EnginePlayback final : public QObject {
             bool local{false};
             bool online{false};
             bool selected{false};
-            // False for an agent that streams from the engine.
-            bool files{true};
             // The icon chosen for it, or empty.
             std::string icon;
             friend bool operator==(const Output&, const Output&) = default;

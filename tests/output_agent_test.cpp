@@ -2,9 +2,8 @@
 
 // An engine playing on an output agent, both real and in one
 // process -- the engine's player, its outputs and a socket on one side; the
-// agent with this machine's audio on the other. The agent has its own copy of
-// the music under its own root, so every path it plays went through the
-// mapping.
+// agent with this machine's audio on the other, streaming what it plays from
+// the engine.
 
 #include "agent/agent.hpp"
 #include "agent/speaker_arbiter.hpp"
@@ -185,9 +184,9 @@ using checks::require;
 
 // Over TCP with the engine's token, as an agent on another machine connects.
 [[nodiscard]] std::unique_ptr<trackknife::agent::Agent>
-start_agent(const std::uint16_t port, const std::optional<std::filesystem::path>& root,
-            const std::string& token = "agent-test-token", const std::string& name = "bedside",
-            trackknife::agent::StreamChoice stream = {}, const double offline_speed = 0.0) {
+start_agent(const std::uint16_t port, const std::string& token = "agent-test-token",
+            const std::string& name = "bedside", trackknife::agent::StreamChoice stream = {},
+            const double offline_speed = 0.0) {
     // Above zero, the agent plays on no device, that many times as fast as
     // real time.
     std::unique_ptr<audio::LocalAuditionService> audition;
@@ -205,8 +204,6 @@ start_agent(const std::uint16_t port, const std::optional<std::filesystem::path>
             .server =
                 protocol::Endpoint{.socket = {}, .host = "127.0.0.1", .port = port, .token = token},
             .name = name,
-            .music_root = root,
-            .stream_only = !root.has_value(),
             .stream = stream},
         std::move(audition));
     if (!agent) {
@@ -223,17 +220,18 @@ int main(int argc, char** argv) {
     static_cast<void>(argv);
     const auto directory = std::filesystem::temp_directory_path() /
                            ("trackknife-output-agent-" + core::StableId::random().to_string());
-    // The engine's music and the agent's copy: the same files, different roots.
     const auto engine_root = directory / "engine-music";
-    const auto agent_root = directory / "agent-music";
     std::filesystem::create_directories(engine_root);
-    std::filesystem::create_directories(agent_root);
-    for (const auto& root : {engine_root, agent_root}) {
-        // A listen needs a track over 30 seconds, half of it heard.
-        require(write_silence(root / "one.wav", 30) && write_silence(root / "two.wav", 2) &&
-                    write_silence(root / "long.wav", 32),
-                "the test audio must be written");
-    }
+    // A listen needs a track over 30 seconds, half of it heard.
+    require(write_silence(engine_root / "one.wav", 30) &&
+                write_silence(engine_root / "two.wav", 2) &&
+                write_silence(engine_root / "long.wav", 32),
+            "the test audio must be written");
+    // Whether an agent's stream is of this file of the engine's.
+    const auto streams_file = [&engine_root](const std::string& url, const char* name) {
+        return url.find(percent_encoded(
+                   protocol::encode_raw_path((engine_root / name).string()))) != std::string::npos;
+    };
 
     auto workspace = engine::Workspace::open(directory / "lists.sqlite");
     require(workspace.has_value(), "the workspace must open");
@@ -255,8 +253,7 @@ int main(int argc, char** argv) {
     (*streams)->start();
     const auto stream_port = (*streams)->port();
     engine::Outputs outputs{*player,
-                            trackknife::output::AgentPaths{.music_root = engine_root,
-                                                           .stream_port = stream_port,
+                            trackknife::output::AgentPaths{.stream_port = stream_port,
                                                            .stream_host = {},
                                                            .stream_token = stream_token},
                             &*workspace, (*server)->sink()};
@@ -270,7 +267,7 @@ int main(int argc, char** argv) {
     // heard, which in real time took this test 16 seconds. The agent that
     // comes back later plays in real time, for what turns on real timing.
     constexpr double listening_speed = 8.0;
-    auto agent = start_agent(port, agent_root, "agent-test-token", "bedside", {}, listening_speed);
+    auto agent = start_agent(port, "agent-test-token", "bedside", {}, listening_speed);
     if (!agent) {
         std::cerr << "output agent: no audio output here; skipping\n";
         (*server)->stop();
@@ -279,7 +276,7 @@ int main(int argc, char** argv) {
     }
     // A wrong token is refused before the agent can register.
     {
-        auto impostor = start_agent(port, agent_root, "not-the-token");
+        auto impostor = start_agent(port, "not-the-token");
         require(impostor != nullptr, "a second agent starts");
         std::this_thread::sleep_for(std::chrono::milliseconds{500});
         require(!impostor->registered(), "an agent with the wrong token is refused");
@@ -289,14 +286,14 @@ int main(int argc, char** argv) {
     require(eventually([&] {
                 const auto listed = outputs.list();
                 return listed.size() == 1U && listed.front().id == "agent:bedside" &&
-                       listed.front().online && listed.front().files;
+                       listed.front().online;
             }),
-            "and is listed, online, with files of its own");
+            "and is listed, online");
     // An engine with no audio of its own plays on the first agent there is.
     require(eventually([&] { return outputs.list().front().selected; }),
             "the first agent is taken up when there is nothing else to play on");
 
-    // Played on the agent, from the agent's own copy.
+    // Played on the agent, streamed from the engine.
     require(outputs.select("agent:bedside").has_value(), "the agent can be chosen");
     // A track heard on an agent is a listen, as on the engine's own output:
     // the engine knows the revision of the file it gave, which listening is
@@ -326,10 +323,9 @@ int main(int argc, char** argv) {
                                                   entry(engine_root / "two.wav")};
     player->replace_queue(entries);
     require(player->play_entry(entries[0].entry_id).has_value(), "playing on the agent starts");
-    require(eventually([&] {
-                return agent->audition().snapshot().raw_path == (agent_root / "one.wav").string();
-            }),
-            "the agent opens the file under its own root");
+    require(
+        eventually([&] { return streams_file(agent->audition().snapshot().raw_path, "one.wav"); }),
+        "the agent streams the file");
     require(eventually([&] { return player->state().status == "playing"; }),
             "and the engine reports it playing");
     require(player->state().entry == entries[0].entry_id, "the entry it names");
@@ -370,12 +366,12 @@ int main(int argc, char** argv) {
     require(eventually([&] { return !outputs.list().front().online; }),
             "a gone agent is listed offline");
     require(player->state().status != "playing", "and nothing is taken for playing");
-    auto returned = start_agent(port, agent_root);
+    auto returned = start_agent(port);
     require(returned != nullptr && eventually([&] { return returned->registered(); }),
             "the agent comes back");
     require(eventually([&] {
                 const auto snapshot = returned->audition().snapshot();
-                return snapshot.raw_path == (agent_root / "one.wav").string() &&
+                return streams_file(snapshot.raw_path, "one.wav") &&
                        snapshot.state == audio::LocalAuditionState::paused;
             }),
             "and takes up the same track, paused");
@@ -401,11 +397,9 @@ int main(int argc, char** argv) {
                 },
                 std::chrono::seconds{20}),
             "the player moves to the next entry when the agent finishes one");
-    require(eventually([&] {
-                return returned->audition().snapshot().raw_path ==
-                       (agent_root / "two.wav").string();
-            }),
-            "which the agent plays from its own copy");
+    require(eventually(
+                [&] { return streams_file(returned->audition().snapshot().raw_path, "two.wav"); }),
+            "which the agent plays");
 
     // An agent that drops after a gapless handover, with the next track
     // armed, and comes back: a new agent process counts its handovers from
@@ -452,7 +446,7 @@ int main(int argc, char** argv) {
                 std::this_thread::sleep_for(std::chrono::milliseconds{1});
             }
         }};
-        returned = start_agent(port, agent_root);
+        returned = start_agent(port);
         const bool back = returned != nullptr && eventually([&] { return returned->registered(); });
         const bool taken_up = back && eventually([&] {
                                   const auto snapshot = returned->audition().snapshot();
@@ -464,7 +458,7 @@ int main(int argc, char** argv) {
         watcher.join();
         require(back, "and comes back");
         require(taken_up, "taking the music up, paused");
-        require(returned->audition().snapshot().raw_path == (agent_root / "one.wav").string(),
+        require(streams_file(returned->audition().snapshot().raw_path, "one.wav"),
                 "the track that was playing, not the one after");
         require(player->state().entry == chained[1].entry_id,
                 "the engine still names that track, not the one after");
@@ -472,19 +466,6 @@ int main(int argc, char** argv) {
         static_cast<void>(player->stop());
     }
 
-    // A file the agent has no copy of is streamed to it instead.
-    require(write_silence(engine_root / "three.wav", 5), "the test audio must be written");
-    const std::vector<engine::QueueEntry> missing{entry(engine_root / "three.wav")};
-    player->replace_queue(missing);
-    require(player->play_entry(missing[0].entry_id).has_value(),
-            "a file the agent lacks still plays");
-    require(eventually([&] {
-                const auto snapshot = returned->audition().snapshot();
-                return snapshot.raw_path.starts_with(
-                           "http://127.0.0.1:" + std::to_string(stream_port) + "/stream?") &&
-                       snapshot.state == audio::LocalAuditionState::playing;
-            }),
-            "streamed from the engine");
     static_cast<void>(player->stop());
     player->replace_queue(entries);
     returned->stop();
@@ -512,20 +493,20 @@ int main(int argc, char** argv) {
                 .starts_with("HTTP/1.1 416 "),
             "a range past the end is refused");
 
-    // An agent with no music of its own streams from the engine, seeks in
-    // the stream and moves on to the next entry as one with files does.
-    auto kitchen = start_agent(port, std::nullopt, "agent-test-token", "kitchen");
+    // Another agent streams too, seeks in the stream and moves on to the
+    // next entry.
+    auto kitchen = start_agent(port, "agent-test-token", "kitchen");
     require(kitchen != nullptr && eventually([&] { return kitchen->registered(); }),
             "a streaming agent registers");
     require(eventually([&] {
                 for (const auto& listed : outputs.list()) {
                     if (listed.id == "agent:kitchen") {
-                        return listed.online && !listed.files;
+                        return listed.online;
                     }
                 }
                 return false;
             }),
-            "and is listed as one that streams");
+            "and is listed");
     require(outputs.select("agent:kitchen").has_value(), "the streaming agent can be chosen");
     player->replace_queue(entries);
     require(player->play_entry(entries[0].entry_id).has_value(), "playing on it starts");
@@ -550,8 +531,7 @@ int main(int argc, char** argv) {
             "a streamed track ends and the next follows");
     require(eventually([&] {
                 const auto snapshot = kitchen->audition().snapshot();
-                return snapshot.raw_path.find(percent_encoded(protocol::encode_raw_path(
-                           (engine_root / "two.wav").string()))) != std::string::npos;
+                return streams_file(snapshot.raw_path, "two.wav");
             }),
             "streamed as well");
     // The engine is on this machine, so nearby: the original,
@@ -561,7 +541,7 @@ int main(int argc, char** argv) {
     {
         // One that wants Opus even nearby gets it, at its rate.
         auto porch =
-            start_agent(port, std::nullopt, "agent-test-token", "porch",
+            start_agent(port, "agent-test-token", "porch",
                         trackknife::agent::StreamChoice{
                             .nearby = output::StreamFormat{.bitrate_kbps = 96,
                                                            .codec = output::StreamCodec::opus,
@@ -644,7 +624,7 @@ int main(int argc, char** argv) {
                 return false;
             }),
             "the streaming agent goes away");
-    kitchen = start_agent(port, std::nullopt, "agent-test-token", "kitchen");
+    kitchen = start_agent(port, "agent-test-token", "kitchen");
     require(kitchen != nullptr && eventually([&] { return kitchen->registered(); }),
             "and comes back");
     require(eventually([&] {
@@ -663,7 +643,7 @@ int main(int argc, char** argv) {
         require((*host)->play_entry((*host)->queue().front().entry_id).has_value(),
                 "the host plays its own music");
         require(eventually([&] { return (*host)->state().status == "playing"; }), "playing");
-        auto built_in = start_agent(port, agent_root, "agent-test-token", "desk");
+        auto built_in = start_agent(port, "agent-test-token", "desk");
         require(built_in != nullptr && eventually([&] { return built_in->registered(); }),
                 "its built-in agent registers with the other engine");
         trackknife::agent::SpeakerArbiter arbiter{&**host};

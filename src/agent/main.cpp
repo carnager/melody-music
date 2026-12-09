@@ -30,7 +30,7 @@ void request_stop(int) { stop_requested.store(true); }
 void usage() {
     std::cerr
         << "usage: melody-agent [--server HOST:PORT] [--password PASS | --password-file FILE]\n"
-        << "                    [--name NAME] [--music-root DIR] [--stream]\n"
+        << "                    [--name NAME]\n"
         << "                    [--stream-home STREAM] [--stream-away STREAM]\n"
         << "\n"
         << "  --server        the engine: HOST:PORT (melodyd --listen), or a unix socket path.\n"
@@ -39,10 +39,6 @@ void usage() {
         << "  --password      the engine's password\n"
         << "  --password-file read the password from FILE instead\n"
         << "  --name          what the engine calls this output (default: the host name)\n"
-        << "  --music-root    where the engine's music is on this machine: files it names\n"
-        << "                  relative to its own root are opened under this one\n"
-        << "  --stream        this machine cannot open the files; the engine streams them\n"
-        << "                  (it needs --http for that)\n"
         << "  --stream-home, --stream-away\n"
         << "                  what is streamed when the engine is on this machine's own\n"
         << "                  network, and when it is reached through a VPN or a router:\n"
@@ -81,10 +77,6 @@ int main(int argc, char** argv) {
             token_file = value();
         } else if (argument == "--name") {
             config.name = value();
-        } else if (argument == "--music-root") {
-            config.music_root = std::filesystem::path{value()};
-        } else if (argument == "--stream") {
-            config.stream_only = true;
         } else if (argument == "--stream-home" || argument == "--stream-away") {
             // As melodyd's agent-stream-home and -away.
             const auto text = value();
@@ -122,14 +114,12 @@ int main(int argc, char** argv) {
         // No engine named: every engine on the network that announces itself,
         // the newest to start playing having the speakers.
         trackknife::agent::SpeakerArbiter arbiter{nullptr};
-        trackknife::agent::Guests guests{
-            trackknife::agent::Guests::Config{.name = config.name,
-                                              .password = token,
-                                              .music_root = config.music_root,
-                                              .own_id = {},
-                                              .already = {},
-                                              .stream = config.stream},
-            arbiter};
+        trackknife::agent::Guests guests{trackknife::agent::Guests::Config{.name = config.name,
+                                                                           .password = token,
+                                                                           .own_id = {},
+                                                                           .already = {},
+                                                                           .stream = config.stream},
+                                         arbiter};
         if (!guests.start()) {
             std::cerr << "melody-agent: name an engine with --server\n";
             return EXIT_FAILURE;
@@ -151,12 +141,6 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
     config.server = *endpoint;
-    if (!config.music_root && !config.stream_only) {
-        // Without a root the engine's paths mean nothing here: relative ones
-        // have nothing to join, and its absolute ones are its own machine's.
-        std::cerr << "melody-agent: no --music-root, so the engine streams the music here\n";
-        config.stream_only = true;
-    }
 
     auto agent = trackknife::agent::Agent::create(config);
     if (!agent) {

@@ -166,7 +166,6 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     QLineEdit* engine_listen_{nullptr};
     QSpinBox* engine_stream_port_{nullptr};
     QLineEdit* engine_password_{nullptr};
-    QLineEdit* engine_music_root_{nullptr};
     QLabel* engine_agent_command_{nullptr};
     QLineEdit* acoustid_key_{nullptr};
     QLineEdit* discogs_token_{nullptr};

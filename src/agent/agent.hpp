@@ -22,12 +22,7 @@ namespace trackknife::agent {
 struct AgentConfig final {
     protocol::Endpoint server;
     std::string name;
-    // Where the files are on this machine: relative paths the engine sends
-    // are under it. Without one, only absolute paths and streams play.
-    std::optional<std::filesystem::path> music_root;
-    // Asks for streams rather than files: this machine cannot open them.
-    bool stream_only{false};
-    // What a streaming agent asks for, by how it reaches the engine.
+    // What it asks streamed, by how it reaches the engine.
     StreamChoice stream{};
 };
 

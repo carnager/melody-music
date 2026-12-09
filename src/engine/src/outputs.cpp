@@ -380,7 +380,6 @@ void Outputs::admit(const Json& params, const int descriptor) {
         ::close(descriptor);
         return;
     }
-    const bool files = params.value("files", true);
     output::AgentAudition* agent = nullptr;
     bool selected = false;
     bool adopt_first = false;
@@ -408,7 +407,7 @@ void Outputs::admit(const Json& params, const int descriptor) {
     if (const auto report = params.find("report"); report != params.end() && report->is_object()) {
         returning.report = *report;
     }
-    const bool kept = agent->attach(protocol::Client::adopt(descriptor), files, std::move(reached),
+    const bool kept = agent->attach(protocol::Client::adopt(descriptor), std::move(reached),
                                     output::StreamWishes::from_json(params), std::move(returning));
     if (adopt_first) {
         static_cast<void>(select(std::string{agent_prefix} + name));
@@ -449,8 +448,7 @@ std::vector<Outputs::Listed> Outputs::list() const {
                                 .name = own_name_,
                                 .local = true,
                                 .online = true,
-                                .selected = selected_ == local_id,
-                                .files = true});
+                                .selected = selected_ == local_id});
     }
     for (const auto& [name, agent] : agents_) {
         const auto id = std::string{agent_prefix} + name;
@@ -458,8 +456,7 @@ std::vector<Outputs::Listed> Outputs::list() const {
                                 .name = name,
                                 .local = false,
                                 .online = agent->online(),
-                                .selected = selected_ == id,
-                                .files = agent->files()});
+                                .selected = selected_ == id});
     }
 #if MELODY_ENABLE_UPNP
     for (const auto& [udn, renderer] : renderers_) {
@@ -469,7 +466,6 @@ std::vector<Outputs::Listed> Outputs::list() const {
                                 .local = false,
                                 .online = renderer->online(),
                                 .selected = selected_ == id,
-                                .files = false,
                                 .replay_gain = false});
     }
 #endif
@@ -607,7 +603,6 @@ namespace {
                                {"local", output.local},
                                {"online", output.online},
                                {"selected", output.selected},
-                               {"files", output.files},
                                {"replay_gain", output.replay_gain}});
     }
     return outputs;

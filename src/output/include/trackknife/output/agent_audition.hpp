@@ -19,16 +19,11 @@
 
 namespace trackknife::output {
 
-// How the engine names its files to an agent.
+// Where an agent fetches what it plays.
 struct AgentPaths final {
-    // The engine's music root. A path under it goes to an agent with files as
-    // relative, to be joined to the agent's own root; any other path goes as
-    // it is, which suits a mount at the same place on both machines.
-    std::optional<std::filesystem::path> music_root;
-    // Where an agent without files fetches a path, and the token that lets
-    // it. Port 0 when the engine serves no streams. The host is the address
-    // the agent reached the engine at, unless the streams are served at one
-    // address only, which is then `stream_host`.
+    // Where it fetches a path, and the token that lets it. Port 0 when the engine serves no
+    // streams. The host is the address the agent reached the engine at, unless the streams are
+    // served at one address only, which is then `stream_host`.
     std::uint16_t stream_port{0};
     std::string stream_host;
     std::string stream_token;
@@ -56,24 +51,19 @@ class AgentAudition final : public audio::Audition {
   public:
     AgentAudition(std::string name, AgentPaths paths);
 
-    // A connection from this agent, replacing any earlier one. `files` is
-    // what it registered: whether it opens files itself or must stream.
-    // `reached` is the engine's address as this agent reached it, which is
-    // where it can fetch streams too.
-    // A speaker that comes back after a drop says which process it
-    // is and what it plays now. The same process, still holding what it was
-    // given -- having played on from its buffer, perhaps into what was
-    // armed -- is taken at its word: what the engine knew of it is kept and
-    // its report adopted. Anything else starts afresh. Answers whether it
-    // was kept.
+    // A connection from this agent, replacing any earlier one. `reached` is the engine's address as
+    // this agent reached it, which is where it can fetch streams too. A speaker that comes back
+    // after a drop says which process it is and what it plays now. The same process, still holding
+    // what it was given -- having played on from its buffer, perhaps into what was armed -- is
+    // taken at its word: what the engine knew of it is kept and its report adopted. Anything else
+    // starts afresh. Answers whether it was kept.
     struct Returning final {
         std::string instance;
         std::optional<protocol::Json> report;
     };
-    bool attach(std::unique_ptr<protocol::Client> client, bool files, std::string reached = {},
+    bool attach(std::unique_ptr<protocol::Client> client, std::string reached = {},
                 StreamWishes wishes = {}, Returning returning = {});
     [[nodiscard]] bool online() const;
-    [[nodiscard]] bool files() const;
     [[nodiscard]] const std::string& name() const noexcept { return name_; }
     // What it was doing when last heard from, for taking up where it left
     // off once it is back: the position, and whether it was playing.
@@ -132,12 +122,7 @@ class AgentAudition final : public audio::Audition {
     [[nodiscard]] core::Result<StreamUrl>
     stream_url(const std::string& raw_path, const formats::AudioSourceSelection& selection,
                const std::optional<formats::SampleRange>& segment) const;
-    // A load or arm; one naming a file the agent cannot open is sent again
-    // as a stream.
-    [[nodiscard]] core::Result<protocol::Json> call_with_fallback(const std::string& method,
-                                                                  protocol::Json params,
-                                                                  const std::string& raw_path);
-    // The engine's path, as this agent can play it.
+    // The engine's path, as a stream this agent plays.
     [[nodiscard]] core::Result<Source>
     source_for(const std::string& raw_path, formats::AudioSourceSelection selection,
                std::optional<formats::SampleRange> segment,
@@ -154,7 +139,6 @@ class AgentAudition final : public audio::Audition {
     const AgentPaths paths_;
     mutable std::mutex mutex_;
     std::shared_ptr<protocol::Client> client_;
-    bool files_{true};
     std::string reached_;
     StreamWishes wishes_;
     std::function<void()> offline_;

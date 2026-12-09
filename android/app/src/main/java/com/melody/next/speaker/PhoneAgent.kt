@@ -164,7 +164,7 @@ class PhoneAgent(
                 }
                 ask(
                     reader, 2, "agent.register",
-                    JSONObject().put("name", name).put("instance", instance).put("files", false).put("protocol", 1)
+                    JSONObject().put("name", name).put("instance", instance).put("protocol", 1)
                         .put("decodes", JSONArray(DECODES)).put("stream", wish())
                         .apply { if (holding != null) put("report", holding) },
                 )

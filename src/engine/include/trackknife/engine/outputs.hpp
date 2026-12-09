@@ -74,8 +74,6 @@ class Outputs final {
         bool local{false};
         bool online{false};
         bool selected{false};
-        // For an agent: whether it opens files itself rather than streaming.
-        bool files{true};
         bool replay_gain{true};
     };
     // Every output, hidden ones too, as each calls itself.

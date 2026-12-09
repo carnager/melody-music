@@ -27,7 +27,6 @@ struct ListedEngine final {
     // Where it is reached while the network does not find it (WireGuard).
     // Its token is the password to give.
     std::optional<protocol::Endpoint> address;
-    std::optional<std::filesystem::path> music_root;
     std::optional<StreamChoice> stream;
     // Empty: the one every engine is given.
     std::string password;
@@ -43,13 +42,11 @@ struct GuestsConfig final {
     std::string name;
     // For engines that want one (auth=1). Empty: none is sent.
     std::string password;
-    // Where the engines' music is mounted here; without it, it streams.
-    std::optional<std::filesystem::path> music_root;
     // This machine's own engine, which is not played for.
     std::string own_id;
     // Engines already played for another way (host:port), not twice.
     std::vector<std::string> already;
-    // What is asked streamed, when there is no music root.
+    // What is asked streamed.
     StreamChoice stream{};
     std::vector<ListedEngine> listed{};
     // Whether an engine found and not listed is played for.

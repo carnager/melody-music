@@ -56,16 +56,13 @@ connectLocalEngine(const LocalEngine& engine,
 struct LocalEngineSharing final {
     bool share{false};
     QString listen;     // host:port for clients and agents
-    int stream_port{0}; // the stream port for agents without the files
+    int stream_port{0}; // the stream port agents fetch the music from
     QString password;   // empty: open
-    QString music_root; // empty: none
     // The engines elsewhere this one plays for on this computer's speakers:
-    // each by address, with its password and where its
-    // music is reachable here.
+    // each by address, with its password.
     struct PlayFor final {
         QString address;
         QString password; // empty: open
-        QString music_root;
         // Kbps of Opus it streams here nearby and away; 0 the
         // original files.
         int nearby_kbps{0};

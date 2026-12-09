@@ -118,7 +118,6 @@ class Speaker final {
             {"id", 1}, {"method", "session.authenticate"}, {"params", {{"password", "token"}}}});
         Json registration{{"name", "phone"},
                           {"instance", instance},
-                          {"files", false},
                           {"protocol", 1},
                           {"stream", {{"format", "original"}}}};
         if (holding) {
@@ -222,9 +221,7 @@ int main() {
     auto server = engine::Server::listen_tcp("127.0.0.1", 0, dispatcher, "token");
     require(server.has_value(), "the engine listens");
     engine::Outputs outputs{
-        *player,
-        output::AgentPaths{
-            .music_root = directory, .stream_port = 1, .stream_host = {}, .stream_token = "stream"},
+        *player, output::AgentPaths{.stream_port = 1, .stream_host = {}, .stream_token = "stream"},
         &*workspace, (*server)->sink()};
     (*server)->on_agent([&outputs](const Json& params, const int descriptor) {
         outputs.admit(params, descriptor);

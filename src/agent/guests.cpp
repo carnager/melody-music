@@ -52,13 +52,8 @@ namespace {
 
 [[nodiscard]] AgentConfig agent_for(const GuestsConfig& config, const ListedEngine* listed,
                                     protocol::Endpoint server) {
-    auto music_root =
-        listed != nullptr && listed->music_root ? listed->music_root : config.music_root;
-    const bool stream_only = !music_root.has_value();
     return AgentConfig{.server = std::move(server),
                        .name = config.name,
-                       .music_root = std::move(music_root),
-                       .stream_only = stream_only,
                        .stream =
                            listed != nullptr && listed->stream ? *listed->stream : config.stream};
 }

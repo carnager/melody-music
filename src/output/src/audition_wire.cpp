@@ -61,12 +61,7 @@ template <typename T>
 
 Json to_json(const Source& source) {
     Json rendered = Json::object();
-    if (source.path) {
-        rendered["path"] = protocol::encode_raw_path(*source.path);
-    }
-    if (source.url) {
-        rendered["url"] = *source.url;
-    }
+    rendered["url"] = source.url;
     rendered["selection"] = Json{{"stream_index", optional_json(source.selection.stream_index)},
                                  {"subsong_index", optional_json(source.selection.subsong_index)}};
     if (source.segment) {
@@ -84,27 +79,11 @@ core::Result<Source> source_from_json(const Json& value) {
         return std::unexpected(malformed("source"));
     }
     Source source;
-    if (const auto path = value.find("path"); path != value.end()) {
-        if (!path->is_string()) {
-            return std::unexpected(malformed("path"));
-        }
-        auto decoded = protocol::decode_raw_path(path->get<std::string>());
-        if (!decoded) {
-            return std::unexpected(malformed("path"));
-        }
-        source.path = std::move(*decoded);
+    const auto url = value.find("url");
+    if (url == value.end() || !url->is_string() || url->get<std::string>().empty()) {
+        return std::unexpected(malformed("url"));
     }
-    if (const auto url = value.find("url"); url != value.end()) {
-        if (!url->is_string()) {
-            return std::unexpected(malformed("url"));
-        }
-        source.url = url->get<std::string>();
-    }
-    if (source.path.has_value() == source.url.has_value()) {
-        // One or the other: a load that names both, or neither, is a mistake
-        // rather than a choice to make on the agent.
-        return std::unexpected(malformed("path or url"));
-    }
+    source.url = url->get<std::string>();
     if (const auto selection = value.find("selection");
         selection != value.end() && selection->is_object()) {
         source.selection.stream_index = optional_value<int>(*selection, "stream_index");

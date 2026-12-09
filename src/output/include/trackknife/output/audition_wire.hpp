@@ -18,12 +18,9 @@ namespace trackknife::output {
 
 inline constexpr auto changed_event = "audition.changed";
 
-// What to play: a file the agent opens itself, or a stream it fetches.
+// What to play: a stream the agent fetches from the engine.
 struct Source final {
-    // A path. Relative ones are under the agent's music root; absolute ones
-    // are the same path on both machines, as a shared mount makes them.
-    std::optional<std::string> path;
-    std::optional<std::string> url;
+    std::string url;
     formats::AudioSourceSelection selection;
     std::optional<formats::SampleRange> segment;
     // Gain the engine knows and the file does not carry -- a

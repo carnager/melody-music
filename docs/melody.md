@@ -56,9 +56,7 @@ or with Docker ([Installation](install.md#docker)). Useful options:
 | `--name NAME` | What clients see it as. Default: the host name. |
 | `--password-file FILE` | The password every network connection must give. Without one the engine stays on this machine. |
 | `--local-only` | No network at all, just the local socket. The default without a password. |
-| `--music-root DIR` | Where its music is, so agents with their own copy can open the files directly (see below). |
 | `--agent` | Also lend this machine's speakers to other engines on the network. |
-| `--agent-music-root DIR` | Where those engines' music is mounted here. |
 | `--transcode-cache MB` | Space for converted tracks. Default 2048. |
 | `--upnp` | Discover UPnP MediaRenderers and offer them as outputs. Requires a LAN-reachable HTTP stream listener. |
 | `--upnp-interface NAME` | Enable UPnP and restrict discovery to one interface. |
@@ -130,11 +128,10 @@ There are three kinds:
 When two engines want the same speakers, the one that started playing last
 gets them and the other pauses.
 
-**Files or streams.** An agent that can see the music itself (the same NFS
-mount, say) opens the files directly: start the engine with `--music-root`
-and the agent with `--music-root` (or `--agent-music-root`) pointing at its
-own copy. Otherwise the engine streams the tracks. The phone on mobile data
-gets Opus instead of the original files.
+**Streams.** The engine streams every track to its speakers: the original
+files on its own network, Opus through a VPN or a router (`--agent-stream-home`
+and `--agent-stream-away` change that). The phone on mobile data gets Opus
+too.
 
 ## UPnP speakers
 

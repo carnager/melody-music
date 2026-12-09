@@ -251,13 +251,11 @@ void usage() {
         << "usage: melodyd [--config FILE] [--socket PATH] [--state DIR]\n"
         << "               [--listen HOST:PORT | --local-only]\n"
         << "               [--name NAME] [--password PASS | --password-file FILE]\n"
-        << "               [--http HOST:PORT] [--music-root DIR]\n"
+        << "               [--http HOST:PORT]\n"
         << "               [--play-for HOST:PORT [--play-for-name NAME]\n"
         << "                [--play-for-password PASS | --play-for-password-file FILE]\n"
-        << "                [--play-for-music-root DIR]\n"
         << "                [--play-for-bitrate-nearby KBPS] [--play-for-bitrate-away KBPS]]\n"
         << "               [--agent | --no-agent] [--agent-password PASS]\n"
-        << "               [--agent-music-root DIR]\n"
         << "               [--agent-stream-home STREAM] [--agent-stream-away STREAM]\n"
         << "\n"
         << "Every option but --config and --play-for can be set in melodyd.conf, as\n"
@@ -269,9 +267,6 @@ void usage() {
         << "  --socket PATH  where to listen (default $XDG_RUNTIME_DIR/melodyd.sock)\n"
         << "  --state DIR    where the database lives (default $MELODY_STATE_DIR, else\n"
         << "                 $XDG_DATA_HOME/melody/engine)\n"
-        << "  --music-root DIR\n"
-        << "                 where the music is: output agents with their own copy are\n"
-        << "                 sent paths relative to it\n"
         << "  --name NAME    what clients call this engine (default: the host name)\n"
         << "  --listen HOST:PORT\n"
         << "                 where to accept TCP connections, from clients and output\n"
@@ -291,8 +286,8 @@ void usage() {
         << "      Discover UPnP renderers (requires a LAN-reachable --http listener).\n"
 #endif
         << "  --http HOST:PORT\n"
-        << "                 serve the music being played to output agents that have\n"
-        << "                 no copy of their own (melody-agent --stream). Only what\n"
+        << "                 serve the music being played to output agents, which\n"
+        << "                 stream everything they play. Only what\n"
         << "                 the queue holds is served -- converted to Opus for an agent\n"
         << "                 that asks, and to clients with a ticket (offline copies).\n"
         << "  --transcode-cache MB\n"
@@ -309,8 +304,6 @@ void usage() {
         << "                 address)\n"
         << "  --play-for-password PASS, --play-for-password-file FILE\n"
         << "                 its password (default: this engine's own)\n"
-        << "  --play-for-music-root DIR\n"
-        << "                 where its music is mounted here; without one it streams\n"
         << "  --play-for-bitrate-nearby KBPS, --play-for-bitrate-away KBPS\n"
         << "                 what it streams here when it is on this machine's own\n"
         << "                 network, and when it is reached through a VPN or a router:\n"
@@ -324,8 +317,6 @@ void usage() {
         << "  --agent-password PASS, --agent-password-file FILE\n"
         << "                 for the engines it plays for (default: --play-for's, else\n"
         << "                 this engine's own)\n"
-        << "  --agent-music-root DIR\n"
-        << "                 where their music is mounted here; without one it streams\n"
         << "  --agent-stream-home STREAM, --agent-stream-away STREAM\n"
         << "                 what is asked streamed here on this machine's own network,\n"
         << "                 and through a VPN or a router: original, or opus and a bit\n"
@@ -403,13 +394,11 @@ int main(int argc, char** argv) {
     auto& password = settings.password;
     auto& password_file = settings.password_file;
     auto& engine_name = settings.engine_name;
-    auto& music_root = settings.music_root;
     using trackknife::daemon::PlayFor;
     auto& play_fors = settings.play_fors;
     auto& play_for_defaults = settings.play_for_defaults;
     auto& agent_password = settings.agent_password;
     auto& agent_password_file = settings.agent_password_file;
-    auto& agent_music_root = settings.agent_music_root;
     const auto agent_nearby_kbps = settings.agent_nearby_kbps;
     const auto agent_away_kbps = settings.agent_away_kbps;
     // The [engine NAME] sections, each password file read below.
@@ -457,9 +446,6 @@ int main(int argc, char** argv) {
         }
         if (target.password.empty()) {
             target.password = play_for_defaults.password;
-        }
-        if (!target.music_root) {
-            target.music_root = play_for_defaults.music_root;
         }
         if (!target.nearby_kbps) {
             target.nearby_kbps = play_for_defaults.nearby_kbps;
@@ -840,7 +826,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<trackknife::engine::MediaStreams> media;
     std::unique_ptr<trackknife::engine::StreamServer> streams;
     trackknife::output::AgentPaths agent_paths{
-        .music_root = music_root, .stream_port = 0U, .stream_host = {}, .stream_token = {}};
+        .stream_port = 0U, .stream_host = {}, .stream_token = {}};
     if (!http_address.empty()) {
         const auto endpoint = trackknife::protocol::Endpoint::parse(http_address, {});
         auto token = trackknife::engine::random_token();
@@ -874,8 +860,7 @@ int main(int argc, char** argv) {
             std::move(connect));
         if (!listening && listen_by_default) {
             std::cerr << "melodyd: " << http_address << " is taken (" << listening.error().message
-                      << "); agents with no copy of the music "
-                      << "cannot be streamed to\n";
+                      << "); output agents cannot be streamed to\n";
         } else if (!listening) {
             std::cerr << "melodyd: could not serve streams on " << http_address << ": "
                       << listening.error().message << "\n";
@@ -1035,8 +1020,6 @@ int main(int argc, char** argv) {
         auto made = trackknife::agent::Agent::create(
             trackknife::agent::AgentConfig{.server = endpoint,
                                            .name = engine_name,
-                                           .music_root = target.music_root,
-                                           .stream_only = !target.music_root.has_value(),
                                            .stream =
                                                stream_choice(target.nearby_kbps, target.away_kbps)},
             std::move(*audition));
@@ -1075,7 +1058,6 @@ int main(int argc, char** argv) {
         listed.push_back(trackknife::agent::ListedEngine{
             .name = engine.name,
             .address = std::move(address),
-            .music_root = engine.music_root,
             .stream = stream,
             .password = engine.password,
             // An engine listed with its address is one to play for; one
@@ -1097,7 +1079,6 @@ int main(int argc, char** argv) {
                 .password = !agent_password.empty()               ? agent_password
                             : !play_for_defaults.password.empty() ? play_for_defaults.password
                                                                   : password,
-                .music_root = agent_music_root,
                 .own_id = engine_id,
                 .already =
                     [&play_fors] {

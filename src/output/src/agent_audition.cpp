@@ -94,8 +94,8 @@ StreamWishes StreamWishes::from_json(const Json& params) {
 AgentAudition::AgentAudition(std::string name, AgentPaths paths)
     : name_(std::move(name)), paths_(std::move(paths)) {}
 
-bool AgentAudition::attach(std::unique_ptr<protocol::Client> client, const bool files,
-                           std::string reached, StreamWishes wishes, Returning returning) {
+bool AgentAudition::attach(std::unique_ptr<protocol::Client> client, std::string reached,
+                           StreamWishes wishes, Returning returning) {
     std::shared_ptr<protocol::Client> shared{std::move(client)};
     std::weak_ptr<protocol::Client> weak = shared;
     shared->on_event([this, weak](const protocol::Event& event) {
@@ -127,7 +127,6 @@ bool AgentAudition::attach(std::unique_ptr<protocol::Client> client, const bool 
     {
         const std::lock_guard guard{mutex_};
         previous = std::exchange(client_, std::move(shared));
-        files_ = files;
         reached_ = std::move(reached);
         wishes_ = std::move(wishes);
         // The same process, back with what it was given still
@@ -191,11 +190,6 @@ void AgentAudition::send_wanted_settings() {
 bool AgentAudition::online() const {
     const std::lock_guard guard{mutex_};
     return client_ && client_->connected();
-}
-
-bool AgentAudition::files() const {
-    const std::lock_guard guard{mutex_};
-    return files_;
 }
 
 std::optional<AgentAudition::LastHeard> AgentAudition::last_heard() const {
@@ -322,29 +316,6 @@ AgentAudition::stream_url(const std::string& raw_path,
                      .converted = request.format.has_value()};
 }
 
-core::Result<Json> AgentAudition::call_with_fallback(const std::string& method, Json params,
-                                                     const std::string& raw_path) {
-    auto answered = call(method, params);
-    const auto source = params.find("source");
-    if (answered || !online() || source == params.end() || !source->contains("path")) {
-        return answered;
-    }
-    // An agent with files that cannot open this one -- not under its root,
-    // not mounted -- is streamed it instead, when the engine streams at all:
-    // the file whole, as it would have opened it, its part still named.
-    auto url = stream_url(raw_path, {}, std::nullopt);
-    if (!url) {
-        std::cerr << "melodyd: " << name_ << " could not open " << raw_path << " ("
-                  << answered.error().message << ") and " << url.error().message << "\n";
-        return answered;
-    }
-    std::cerr << "melodyd: " << name_ << " could not open " << raw_path << " ("
-              << answered.error().message << "); streaming it\n";
-    source->erase("path");
-    (*source)["url"] = std::move(url->url);
-    return call(method, params);
-}
-
 core::Result<Source>
 AgentAudition::source_for(const std::string& raw_path, formats::AudioSourceSelection selection,
                           std::optional<formats::SampleRange> segment,
@@ -356,33 +327,14 @@ AgentAudition::source_for(const std::string& raw_path, formats::AudioSourceSelec
     if (!replay_gain) {
         replay_gain = file_replay_gain(raw_path, selection);
     }
-    Source source{.path = std::nullopt,
-                  .url = std::nullopt,
-                  .selection = selection,
-                  .segment = segment,
-                  .replay_gain = replay_gain};
-    bool files = true;
-    {
-        const std::lock_guard guard{mutex_};
-        files = files_;
-    }
-    if (files) {
-        const std::filesystem::path path{raw_path};
-        if (paths_.music_root) {
-            const auto relative = path.lexically_relative(*paths_.music_root);
-            if (!relative.empty() && *relative.begin() != "..") {
-                source.path = relative.native();
-                return source;
-            }
-        }
-        source.path = raw_path;
-        return source;
-    }
     auto url = stream_url(raw_path, selection, segment);
     if (!url) {
         return std::unexpected(std::move(url.error()));
     }
-    source.url = std::move(url->url);
+    Source source{.url = std::move(url->url),
+                  .selection = selection,
+                  .segment = segment,
+                  .replay_gain = replay_gain};
     if (url->converted) {
         // Converted, the part is the whole of what is sent.
         source.selection = {};
@@ -394,7 +346,7 @@ AgentAudition::source_for(const std::string& raw_path, formats::AudioSourceSelec
 core::Result<void> AgentAudition::load(std::string raw_path, Source source, const bool play,
                                        const std::int64_t position_ms) {
     Json params{{"source", to_json(source)}, {"play", play}, {"position_ms", position_ms}};
-    auto answered = call_with_fallback("audition.load", std::move(params), raw_path);
+    auto answered = call("audition.load", params);
     if (!answered) {
         return std::unexpected(std::move(answered.error()));
     }
@@ -410,9 +362,8 @@ core::Result<void> AgentAudition::load(std::string raw_path, Source source, cons
 
 core::Result<void> AgentAudition::arm(std::string raw_path, Source source,
                                       const std::uint64_t occurrence_token) {
-    auto answered = call_with_fallback(
-        "audition.queue_next", Json{{"source", to_json(source)}, {"token", occurrence_token}},
-        raw_path);
+    auto answered =
+        call("audition.queue_next", Json{{"source", to_json(source)}, {"token", occurrence_token}});
     if (!answered) {
         return std::unexpected(std::move(answered.error()));
     }

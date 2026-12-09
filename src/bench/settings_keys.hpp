@@ -50,7 +50,6 @@ struct SettingsKeys {
     // The password of the engines on this network: this computer's, and an
     // engine elsewhere's unless it has its own (RemoteEngineSetting).
     static constexpr auto engine_password_key = "engine/password";
-    static constexpr auto engine_music_root_key = "engine/music-root";
     // The remote engine may play on this computer's speakers
     // through this computer's engine -- no melody-agent needed here.
     static constexpr auto engine_play_for_remote_key = "engine/play-for-remote";

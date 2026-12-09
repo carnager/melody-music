@@ -142,9 +142,6 @@ LocalEngineSharing localEngineSharing() {
                            .toInt(),
         .password =
             settings.value(QLatin1String(SettingsKeys::engine_password_key), QString{}).toString(),
-        .music_root = settings.value(QLatin1String(SettingsKeys::engine_music_root_key), QString{})
-                          .toString()
-                          .trimmed(),
         .play_for =
             [&settings] {
                 std::vector<LocalEngineSharing::PlayFor> targets;
@@ -160,7 +157,6 @@ LocalEngineSharing localEngineSharing() {
                                        (engine.stream_kbps >= 16 && engine.stream_kbps <= 512);
                     targets.push_back({.address = engine.address,
                                        .password = engine.effectivePassword(),
-                                       .music_root = engine.reachable_at,
                                        .nearby_kbps = fixed ? engine.stream_kbps : nearby,
                                        .away_kbps = fixed ? engine.stream_kbps : away});
                 }
@@ -291,8 +287,6 @@ protocol::Json sharingChanges(const LocalEngineSharing& now, const LocalEngineSh
         http = QStringLiteral("0.0.0.0:%1").arg(now.stream_port).toStdString();
     }
     put("http", http);
-    put("music-root",
-        now.music_root.isEmpty() ? std::nullopt : std::optional{now.music_root.toStdString()});
     put("upnp", now.upnp ? std::optional<std::string>{"yes"} : std::nullopt);
     // Played for: every engine found, unless turned off; with a password
     // the engine does so by itself.
@@ -304,16 +298,12 @@ protocol::Json sharingChanges(const LocalEngineSharing& now, const LocalEngineSh
                                  ? std::nullopt
                                  : std::optional{stream_text(now.found_away_kbps)});
     // Each engine elsewhere: an [engine HOST] with its address, used while
-    // the network does not find it, its mount, its own password and streams.
+    // the network does not find it, its own password and streams.
     std::vector<std::string> kept;
     for (const auto& target : now.play_for) {
         const auto name = section_name(target.address);
         kept.push_back(name);
         put("address", target.address.toStdString(), name);
-        put("music-root",
-            target.music_root.isEmpty() ? std::nullopt
-                                        : std::optional{target.music_root.toStdString()},
-            name);
         // Its own password, unless it is the one this engine has: one not
         // shared has none, and gives the remote's as that engine's own.
         put("password",
@@ -336,8 +326,7 @@ protocol::Json sharingChanges(const LocalEngineSharing& now, const LocalEngineSh
         if (std::ranges::contains(kept, name)) {
             continue;
         }
-        for (const auto* key :
-             {"address", "music-root", "password", "stream-home", "stream-away"}) {
+        for (const auto* key : {"address", "password", "stream-home", "stream-away"}) {
             put(key, std::nullopt, name);
         }
     }

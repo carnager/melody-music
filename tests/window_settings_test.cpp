@@ -239,8 +239,7 @@ void BenchMainWindowTest::Settings::sharingSettingsAreHandedToTheEngineOnce() {
     settings.remove(QLatin1String(SettingsDialog::library_local_engine_socket_key));
     saveRemoteEngines({});
     settings.remove(QLatin1String(SettingsDialog::engine_settings_in_config_key));
-    settings.setValue(QLatin1String(SettingsDialog::engine_music_root_key),
-                      QStringLiteral("/srv/handed-over"));
+    settings.setValue(QLatin1String(SettingsDialog::engine_stream_away_key), 256);
     settings.sync();
     const auto program = qgetenv("MELODY_ENGINE");
     qputenv("MELODY_ENGINE", MELODY_ENGINE_BINARY);
@@ -268,7 +267,7 @@ void BenchMainWindowTest::Settings::sharingSettingsAreHandedToTheEngineOnce() {
             settings.value(QLatin1String(SettingsDialog::engine_settings_in_config_key), false)
                 .toBool(),
             20'000);
-        QVERIFY(config().contains(QStringLiteral("\nmusic-root = /srv/handed-over\n")));
+        QVERIFY(config().contains(QStringLiteral("\nagent-stream-away = opus 256\n")));
         // Restarted to use it, and answering again.
         QTRY_VERIFY_WITH_TIMEOUT(
             window.localPlayback() != nullptr && window.localPlayback()->active(), 15'000);
@@ -286,7 +285,7 @@ void BenchMainWindowTest::Settings::sharingSettingsAreHandedToTheEngineOnce() {
         const auto holders = lockHolders(engine->state / "engine.lock");
         QVERIFY(holders.size() == 1U && holders.front() == handed_to);
     }
-    settings.remove(QLatin1String(SettingsDialog::engine_music_root_key));
+    settings.remove(QLatin1String(SettingsDialog::engine_stream_away_key));
 }
 
 // Settings › Engines says where the engine's playlists are --

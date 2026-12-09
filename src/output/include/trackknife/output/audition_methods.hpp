@@ -5,16 +5,11 @@
 #include "trackknife/audio/local_audition.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
-#include <filesystem>
-#include <optional>
-
 namespace trackknife::output {
 
-// The agent's side. Serves `audition.*` on this machine's audio.
-// Relative paths are under `music_root`; an agent without one plays absolute
-// paths and streams only.
+// The agent's side. Serves `audition.*` on this machine's audio, playing
+// the streams the engine names.
 void register_audition_methods(protocol::Dispatcher& dispatcher,
-                               audio::LocalAuditionService& audition,
-                               std::optional<std::filesystem::path> music_root);
+                               audio::LocalAuditionService& audition);
 
 } // namespace trackknife::output

@@ -21,7 +21,6 @@ struct PlayFor {
     std::string name;
     std::string password;
     std::string password_file;
-    std::optional<std::filesystem::path> music_root;
     // Kbps asked streamed nearby and away; 0 the original.
     std::optional<int> nearby_kbps;
     std::optional<int> away_kbps;
@@ -34,7 +33,6 @@ struct ListedEngine {
     std::optional<std::string> address;
     std::string password;
     std::string password_file;
-    std::optional<std::filesystem::path> music_root;
     std::optional<int> nearby_kbps;
     std::optional<int> away_kbps;
     std::optional<bool> agent;
@@ -59,7 +57,6 @@ struct Settings {
     std::string password;
     std::string password_file;
     std::string engine_name;
-    std::optional<std::filesystem::path> music_root;
     std::vector<PlayFor> play_fors;
     PlayFor play_for_defaults;
     std::vector<ListedEngine> engines;
@@ -68,7 +65,6 @@ struct Settings {
     std::optional<bool> agent;
     std::string agent_password;
     std::string agent_password_file;
-    std::optional<std::filesystem::path> agent_music_root;
     std::optional<int> agent_nearby_kbps;
     std::optional<int> agent_away_kbps;
 

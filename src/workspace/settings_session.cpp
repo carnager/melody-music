@@ -98,7 +98,6 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
          QString::fromLatin1(SettingsKeys::engine_listen_default));
     read(QLatin1String(SettingsKeys::engine_stream_port_key),
          SettingsKeys::engine_stream_port_default);
-    read(QLatin1String(SettingsKeys::engine_music_root_key), QString{});
     read(QLatin1String(SettingsKeys::engine_play_for_remote_key), true);
     read(QLatin1String(SettingsKeys::engine_stream_nearby_key),
          SettingsKeys::engine_stream_nearby_default);
@@ -312,8 +311,7 @@ QString SettingsSession::agentCommand() const {
                               "must give it.");
     }
     const auto command = QStringLiteral("melody-agent --server %1:%2 --password …").arg(host, port);
-    return QStringLiteral("On a machine with speakers, run:\n%1\nAdd --music-root DIR where it has "
-                          "the music itself; without it, it streams. Changing these restarts this "
+    return QStringLiteral("On a machine with speakers, run:\n%1\nChanging these restarts this "
                           "computer's engine; playback comes back paused.")
         .arg(command);
 }
@@ -433,9 +431,9 @@ std::optional<SettingsSession::Page> SettingsSession::save() {
         }
         settings.setValue(entry.key(), entry.value());
     }
-    for (const auto* key : {SettingsKeys::acoustid_client_key, SettingsKeys::discogs_token_key,
-                            SettingsKeys::engine_listen_key, SettingsKeys::engine_music_root_key,
-                            SettingsKeys::artwork_folder_image_name_key}) {
+    for (const auto* key :
+         {SettingsKeys::acoustid_client_key, SettingsKeys::discogs_token_key,
+          SettingsKeys::engine_listen_key, SettingsKeys::artwork_folder_image_name_key}) {
         settings.setValue(QLatin1String(key), trimmed(QLatin1String(key)));
     }
     // The engines elsewhere, those with an address.

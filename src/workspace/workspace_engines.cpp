@@ -176,8 +176,7 @@ void Workspace::renewLocalEngine(const bool hand_over, const bool outdated) {
     QSettings settings;
     const auto sharing = localEngineSharing();
     const bool nothing_shared =
-        !sharing.share && !sharing.upnp && sharing.music_root.isEmpty() &&
-        sharing.play_for.empty() && sharing.play_for_found &&
+        !sharing.share && !sharing.upnp && sharing.play_for.empty() && sharing.play_for_found &&
         sharing.found_nearby_kbps == SettingsKeys::engine_stream_nearby_default &&
         sharing.found_away_kbps == SettingsKeys::engine_stream_away_default;
     if (nothing_shared) {

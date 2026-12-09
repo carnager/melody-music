@@ -75,7 +75,6 @@ void theFileAndFlagsOverIt() {
                                              "agent = no\n"
                                              "\n"
                                              "# How this machine plays for every engine.\n"
-                                             "agent-music-root = /mnt/nas/Music/Rips/flac\n"
                                              "agent-stream-home = original\n"
                                              "agent-stream-away = opus 128\n"
                                              "\n"
@@ -96,7 +95,6 @@ void theFileAndFlagsOverIt() {
     CHECK(read->engine_name == "caprica");
     CHECK(read->password == "shared secret");
     CHECK(read->agent == false);
-    CHECK(read->agent_music_root == std::filesystem::path{"/mnt/nas/Music/Rips/flac"});
     CHECK(read->agent_nearby_kbps == 0);
     CHECK(read->agent_away_kbps == 128);
     CHECK(read->engines.size() == 2U);
@@ -105,7 +103,7 @@ void theFileAndFlagsOverIt() {
         CHECK(read->engines[0].address == "192.168.0.200:6603");
         CHECK(read->engines[0].away_kbps == 64);
         CHECK(!read->engines[0].agent);
-        CHECK(read->engines[0].where == config.string() + ":12");
+        CHECK(read->engines[0].where == config.string() + ":11");
         CHECK(read->engines[1].name == "Pixel 10 Pro");
         CHECK(!read->engines[1].address);
         CHECK(read->engines[1].agent == false);
@@ -138,10 +136,10 @@ void refusesWithTheLine() {
     CHECK(refusal("[speaker kitchen]\n")
               .ends_with(":1: [speaker] is not a section melodyd.conf has; [engine NAME] is"));
     CHECK(refusal("[engine]\n").ends_with(":1: [engine] wants the name the engine goes by"));
-    CHECK(refusal("[engine a]\nname = b\n")
-              .ends_with(":2: name is not a setting of an [engine]; those are address, music-root, "
-                         "stream-home, "
-                         "stream-away, password, password-file, agent"));
+    CHECK(
+        refusal("[engine a]\nname = b\n")
+            .ends_with(":2: name is not a setting of an [engine]; those are address, stream-home, "
+                       "stream-away, password, password-file, agent"));
     CHECK(refusal("[engine a]\nstream-away = opus 600\n").find(":2: stream-away is") !=
           std::string::npos);
     CHECK(refusal("[engine a]\npassword = x\npassword-file = y\n")
@@ -230,9 +228,9 @@ void theSkeletonHolds() {
         }
         CHECK(taken.has_value());
     }
-    // Every key has its example: the 18 of the file and the 7 of an
+    // Every key has its example: the 16 of the file and the 6 of an
     // [engine]. A key added to melodyd and not here fails this.
-    CHECK(examples == 25U);
+    CHECK(examples == 22U);
 }
 
 } // namespace

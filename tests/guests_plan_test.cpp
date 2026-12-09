@@ -33,15 +33,13 @@ using checks::failures;
 [[nodiscard]] GuestsConfig config() {
     return GuestsConfig{.name = "caprica",
                         .password = "shared",
-                        .music_root = std::filesystem::path{"/mnt/nas"},
                         .own_id = "caprica-id",
                         .already = {},
                         .stream = {}};
 }
 
 [[nodiscard]] ListedEngine listed(const std::string& name) {
-    return ListedEngine{
-        .name = name, .address = {}, .music_root = {}, .stream = {}, .password = {}, .play = true};
+    return ListedEngine{.name = name, .address = {}, .stream = {}, .password = {}, .play = true};
 }
 
 [[nodiscard]] const Wanted* named(const std::vector<Wanted>& plan, const std::string& name) {
@@ -67,8 +65,6 @@ void playsForWhatIsFound() {
         CHECK(gemenon->where == "192.168.0.200:6603");
         CHECK(gemenon->agent.server.token == "shared");
         CHECK(gemenon->agent.name == "caprica");
-        CHECK(gemenon->agent.music_root == std::filesystem::path{"/mnt/nas"});
-        CHECK(!gemenon->agent.stream_only);
     }
 
     // Without a password, an engine that wants one is not played for.
@@ -87,7 +83,6 @@ void listedEnginesAreTheirOwn() {
     auto kitchen = listed("kitchen");
     kitchen.play = false;
     auto gemenon = listed("gemenon");
-    gemenon.music_root = std::filesystem::path{"/mnt/gemenon"};
     gemenon.password = "its own";
     gemenon.stream = trackknife::agent::StreamChoice{.nearby = {}, .away = {}};
     with.listed = {kitchen, gemenon};
@@ -102,7 +97,6 @@ void listedEnginesAreTheirOwn() {
     const auto* played = named(plan, "gemenon");
     CHECK(played != nullptr);
     if (played != nullptr) {
-        CHECK(played->agent.music_root == std::filesystem::path{"/mnt/gemenon"});
         CHECK(played->agent.server.token == "its own");
         CHECK(!played->agent.stream.away);
     }
@@ -151,13 +145,13 @@ void aSectionNamedAfterItsAddress() {
     host.address = trackknife::protocol::Endpoint{
         .socket = {}, .host = "192.168.0.200", .port = 6603, .token = {}};
     host.where = "192.168.0.200:6603";
-    host.music_root = std::filesystem::path{"/mnt/gemenon"};
+    host.password = "its own";
     with.listed = {host};
     const auto plan = plan_guests(with, {engine("gemenon", "gemenon-id", "192.168.0.200")}, true);
     CHECK(plan.size() == 1U);
     if (plan.size() == 1U) {
         CHECK(plan[0].identity == "gemenon-id");
-        CHECK(plan[0].agent.music_root == std::filesystem::path{"/mnt/gemenon"});
+        CHECK(plan[0].agent.server.token == "its own");
     }
 }
 

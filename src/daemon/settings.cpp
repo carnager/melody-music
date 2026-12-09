@@ -62,28 +62,24 @@ constexpr std::array known_keys{
     Known{"upnp-interface", Shape::value, true},
     Known{"http", Shape::value, true},
     Known{"transcode-cache", Shape::value, true},
-    Known{"music-root", Shape::value, true},
     Known{"agent", Shape::toggle, true},
     Known{"agent-password", Shape::value, true},
     Known{"agent-password-file", Shape::value, true},
-    Known{"agent-music-root", Shape::value, true},
     Known{"agent-stream-home", Shape::value, true},
     Known{"agent-stream-away", Shape::value, true},
     Known{"play-for", Shape::value, false},
     Known{"play-for-name", Shape::value, false},
     Known{"play-for-password", Shape::value, false},
     Known{"play-for-password-file", Shape::value, false},
-    Known{"play-for-music-root", Shape::value, false},
     Known{"play-for-bitrate-nearby", Shape::value, false},
     Known{"play-for-bitrate-away", Shape::value, false},
     Known{"config", Shape::value, false},
 };
 
 constexpr std::array section_keys{
-    std::string_view{"address"},     std::string_view{"music-root"},
-    std::string_view{"stream-home"}, std::string_view{"stream-away"},
-    std::string_view{"password"},    std::string_view{"password-file"},
-    std::string_view{"agent"}};
+    std::string_view{"address"},       std::string_view{"stream-home"},
+    std::string_view{"stream-away"},   std::string_view{"password"},
+    std::string_view{"password-file"}, std::string_view{"agent"}};
 
 [[nodiscard]] const Known* known(const std::string_view key) {
     const auto* found = std::ranges::find(known_keys, key, &Known::key);
@@ -179,8 +175,6 @@ constexpr std::array section_keys{
             return std::unexpected(refused(where + " wants megabytes, got " + value));
         }
         settings.transcode_cache_mb = megabytes;
-    } else if (key == "music-root") {
-        settings.music_root = std::filesystem::path{value};
     } else if (key == "agent") {
         auto on = toggle_value(where, given);
         if (!on) {
@@ -193,8 +187,6 @@ constexpr std::array section_keys{
     } else if (key == "agent-password-file") {
         settings.agent_password_file = value;
         settings.agent_password.clear();
-    } else if (key == "agent-music-root") {
-        settings.agent_music_root = std::filesystem::path{value};
     } else if (key == "agent-stream-home" || key == "agent-stream-away") {
         auto kbps = stream_value(where, value);
         if (!kbps) {
@@ -207,7 +199,6 @@ constexpr std::array section_keys{
                                              .name = {},
                                              .password = {},
                                              .password_file = {},
-                                             .music_root = {},
                                              .nearby_kbps = {},
                                              .away_kbps = {}});
     } else if (key == "play-for-name") {
@@ -216,8 +207,6 @@ constexpr std::array section_keys{
         play_for().password = value;
     } else if (key == "play-for-password-file") {
         play_for().password_file = value;
-    } else if (key == "play-for-music-root") {
-        play_for().music_root = std::filesystem::path{value};
     } else if (key == "play-for-bitrate-nearby" || key == "play-for-bitrate-away") {
         const auto kbps = parse_kbps(value);
         if (!kbps) {
@@ -238,7 +227,6 @@ constexpr std::array section_keys{
                         .address = {},
                         .password = {},
                         .password_file = {},
-                        .music_root = {},
                         .nearby_kbps = {},
                         .away_kbps = {},
                         .agent = {},
@@ -262,8 +250,6 @@ constexpr std::array section_keys{
         }
         if (entry.key == "address") {
             engine.address = entry.value;
-        } else if (entry.key == "music-root") {
-            engine.music_root = std::filesystem::path{entry.value};
         } else if (entry.key == "stream-home" || entry.key == "stream-away") {
             auto kbps = stream_value(where, entry.value);
             if (!kbps) {
