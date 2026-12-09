@@ -181,7 +181,7 @@ void Workspace::syncRemoteEngines() {
     const auto listed = [&wanted](const EngineLink& engine) {
         return std::ranges::any_of(wanted, [&engine](const RemoteEngineSetting& setting) {
             return setting.address == engine.setting.address &&
-                   setting.effectivePassword() == engine.password;
+                   sharedEnginePassword() == engine.password;
         });
     };
     std::vector<EngineKey> gone;
@@ -244,7 +244,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
                      ? EngineKey::fromText(setting.id)
                      : EngineKey::fromText(QStringLiteral("address:") + setting.address);
     added->setting = setting;
-    added->password = setting.effectivePassword();
+    added->password = sharedEnginePassword();
     added->catalogue =
         std::make_unique<CatalogueSource>(database_path_, setting.address, added->password);
     if (!added->catalogue->configured()) {

@@ -80,11 +80,8 @@ void Workspace::enginesFound(const std::vector<discovery::Found>& found) {
             continue;
         }
         engines_tried_.insert(id);
-        RemoteEngineSetting setting{.address = address,
-                                    .password = {},
-                                    .id = id,
-                                    .stream_kbps = -1,
-                                    .name = QString::fromStdString(engine.instance)};
+        RemoteEngineSetting setting{
+            .address = address, .id = id, .name = QString::fromStdString(engine.instance)};
         // Asked first, off this thread: one with another password is
         // someone else's, and is left alone.
         const QPointer self{this};

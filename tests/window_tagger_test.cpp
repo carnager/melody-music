@@ -1015,25 +1015,6 @@ void BenchMainWindowTest::Tagger::metadataServiceSettingsAndCompactPages() {
     auto* link = dialog->findChild<QLabel*>(QStringLiteral("bench-settings-acoustid-link"));
     QVERIFY(link && link->openExternalLinks());
     QVERIFY(link->text().contains(QStringLiteral("https://acoustid.org/new-application")));
-    // Which engine serves the library and owns playback, settable
-    // rather than hand-edited -- "is an engine in use" was otherwise
-    // unanswerable from the UI.
-    auto* engine_socket =
-        dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-socket"));
-    QVERIFY(engine_socket);
-    // The remote engine: none, until one is named. This computer's engine
-    // (the fixture's) is not configured here.
-    QVERIFY(engine_socket->text().isEmpty());
-    // Nowhere an engine runs: Save connects to it, and the key below is
-    // handed to whatever answers there.
-    const auto elsewhere = QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) +
-                           QStringLiteral("/no-engine-here.sock");
-    QVERIFY(!QFile::exists(elsewhere));
-    engine_socket->setText(elsewhere);
-    // One password for every engine -- none of its own to give.
-    QVERIFY(dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-token")) ==
-            nullptr);
-
     QCOMPARE(key->echoMode(), QLineEdit::Password);
     key->setText(QStringLiteral("  test-client-key  "));
     // And a Discogs token, masked the same way.
@@ -1082,8 +1063,6 @@ void BenchMainWindowTest::Tagger::metadataServiceSettingsAndCompactPages() {
         ->button(QDialogButtonBox::Save)
         ->click();
     QTRY_VERIFY(lifetime.isNull());
-    QVERIFY(!loadRemoteEngines().empty());
-    QCOMPARE(loadRemoteEngines().front().address, elsewhere);
     QCOMPARE(QSettings{}.value(QLatin1String(SettingsDialog::acoustid_client_key)).toString(),
              QStringLiteral("test-client-key"));
     QCOMPARE(QSettings{}.value(QLatin1String(SettingsDialog::discogs_token_key)).toString(),

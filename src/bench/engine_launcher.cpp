@@ -144,21 +144,13 @@ LocalEngineSharing localEngineSharing() {
             settings.value(QLatin1String(SettingsKeys::engine_password_key), QString{}).toString(),
         .play_for =
             [&settings] {
-                std::vector<LocalEngineSharing::PlayFor> targets;
+                std::vector<QString> targets;
                 if (!settings.value(QLatin1String(SettingsKeys::engine_play_for_remote_key), true)
                          .toBool()) {
                     return targets;
                 }
-                const auto nearby = streamNearbyKbps(settings);
-                const auto away = streamAwayKbps(settings);
                 for (const auto& engine : loadRemoteEngines()) {
-                    // One choice for this engine, or the two by route.
-                    const bool fixed = engine.stream_kbps == 0 ||
-                                       (engine.stream_kbps >= 16 && engine.stream_kbps <= 512);
-                    targets.push_back({.address = engine.address,
-                                       .password = engine.effectivePassword(),
-                                       .nearby_kbps = fixed ? engine.stream_kbps : nearby,
-                                       .away_kbps = fixed ? engine.stream_kbps : away});
+                    targets.push_back(engine.address);
                 }
                 return targets;
             }(),
@@ -320,37 +312,19 @@ protocol::Json sharingChanges(const LocalEngineSharing& now, const LocalEngineSh
                                  ? std::nullopt
                                  : std::optional{stream_text(now.found_away_kbps)});
     // Each engine elsewhere: an [engine HOST] with its address, used while
-    // the network does not find it, its own password and streams.
+    // the network does not find it.
     std::vector<std::string> kept;
     for (const auto& target : now.play_for) {
-        const auto name = section_name(target.address);
+        const auto name = section_name(target);
         kept.push_back(name);
-        put("address", target.address.toStdString(), name);
-        // Its own password, unless it is the one this engine has: one not
-        // shared has none, and gives the remote's as that engine's own.
-        put("password",
-            target.password.isEmpty() || (shared && target.password == now.password)
-                ? std::nullopt
-                : std::optional{target.password.toStdString()},
-            name);
-        put("stream-home",
-            target.nearby_kbps == now.found_nearby_kbps
-                ? std::nullopt
-                : std::optional{stream_text(target.nearby_kbps)},
-            name);
-        put("stream-away",
-            target.away_kbps == now.found_away_kbps ? std::nullopt
-                                                    : std::optional{stream_text(target.away_kbps)},
-            name);
+        put("address", target.toStdString(), name);
     }
     for (const auto& target : before.play_for) {
-        const auto name = section_name(target.address);
+        const auto name = section_name(target);
         if (std::ranges::contains(kept, name)) {
             continue;
         }
-        for (const auto* key : {"address", "password", "stream-home", "stream-away"}) {
-            put(key, std::nullopt, name);
-        }
+        put("address", std::nullopt, name);
     }
     return changes;
 }

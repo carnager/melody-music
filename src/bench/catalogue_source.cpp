@@ -276,7 +276,7 @@ CatalogueSource::CatalogueSource(std::filesystem::path database, const Role role
         // The first engine elsewhere, if one is configured.
         const auto engines = loadRemoteEngines();
         const auto configured = engines.empty() ? RemoteEngineSetting{} : engines.front();
-        if (!configureRemote(configured.address, configured.effectivePassword())) {
+        if (!configureRemote(configured.address, sharedEnginePassword())) {
             return;
         }
     }

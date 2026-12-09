@@ -18,9 +18,7 @@ constexpr auto forgotten_key = "engines/forgotten";
 
 } // namespace
 
-QString RemoteEngineSetting::effectivePassword() const {
-    return password.isEmpty() ? text(QSettings{}, SettingsKeys::engine_password_key) : password;
-}
+QString sharedEnginePassword() { return text(QSettings{}, SettingsKeys::engine_password_key); }
 
 QString RemoteEngineSetting::label() const { return name.isEmpty() ? address : name; }
 
@@ -32,9 +30,7 @@ std::vector<RemoteEngineSetting> loadRemoteEngines() {
     for (int index = 0; index < count; ++index) {
         settings.setArrayIndex(index);
         RemoteEngineSetting engine{.address = settings.value("address").toString().trimmed(),
-                                   .password = settings.value("password").toString().trimmed(),
                                    .id = settings.value("id").toString().trimmed(),
-                                   .stream_kbps = settings.value("stream-kbps", -1).toInt(),
                                    .name = settings.value("name").toString().trimmed()};
         if (!engine.address.isEmpty()) {
             engines.push_back(std::move(engine));
@@ -52,9 +48,7 @@ void saveRemoteEngines(const std::vector<RemoteEngineSetting>& engines) {
         const auto& engine = engines[static_cast<std::size_t>(index)];
         settings.setArrayIndex(index);
         settings.setValue("address", engine.address);
-        settings.setValue("password", engine.password);
         settings.setValue("id", engine.id);
-        settings.setValue("stream-kbps", engine.stream_kbps);
         settings.setValue("name", engine.name);
     }
     settings.endArray();

@@ -40,8 +40,9 @@ machine. Or use the [Docker image](install.md#docker).
    the server's disk -- then click **Refresh** in the library panel.
 
 Later, the same is under **Settings → Engines**. Engines on the network that
-take the password are added by themselves as they are found; one removed
-there stays removed.
+take the password are added by themselves as they are found; one forgotten
+there stays forgotten, and one the network does not find -- through a VPN --
+is added by its address.
 
 The library's tabs play on the server. The tagger, ReplayGain and Convert
 work on its files there; nothing needs mounting. Files on this computer move

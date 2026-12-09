@@ -2,6 +2,7 @@
 
 // The window test: the settings dialog, shortcuts, backup and restore.
 
+#include "bench/two_line_delegate.hpp"
 #include "window_test.hpp"
 #include "workspace/desktop_presence.hpp"
 
@@ -181,10 +182,11 @@ void BenchMainWindowTest::Settings::settingsGroupWhatTheyAreAbout() {
     auto* engines = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-engines"));
     QVERIFY(engines != nullptr);
     QCOMPARE(engines->count(), 1);
-    auto* holder =
-        dialog->findChild<QRadioButton*>(QStringLiteral("bench-settings-library-holder-0"));
-    QVERIFY(holder != nullptr && holder->isChecked());
-    QVERIFY(holder->text().startsWith(QStringLiteral("This computer")));
+    QCOMPARE(engines->item(0)->text(), QStringLiteral("This computer"));
+    QVERIFY(engines->item(0)
+                ->data(second_line_role)
+                .toString()
+                .contains(QStringLiteral("holds the library")));
     // Whether this computer's engine watches its library's
     // folders, as the engine itself says -- on, its default.
     auto* watch = dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-library-watch-box"));

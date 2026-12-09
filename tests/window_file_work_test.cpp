@@ -1143,11 +1143,7 @@ void BenchMainWindowTest::FileWork::pathOnlyPreparationUsesActualTagsAndAppliesR
 // leaving home: the server's library there, its own transcodes away.
 void BenchMainWindowTest::FileWork::theLibraryMenuMovesTheLibrary() {
     const auto server = QStringLiteral("192.0.2.10:6603");
-    saveRemoteEngines({{.address = server,
-                        .password = {},
-                        .id = {},
-                        .stream_kbps = -1,
-                        .name = QStringLiteral("gemenon")}});
+    saveRemoteEngines({{.address = server, .id = {}, .name = QStringLiteral("gemenon")}});
     QSettings{}.setValue(QLatin1String(SettingsDialog::library_engine_key),
                          QLatin1String(SettingsDialog::library_engine_local));
     BenchMainWindow window;

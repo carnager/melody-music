@@ -5,6 +5,7 @@
 #include "bench/output_icons.hpp"
 #include "bench/plugin_settings_dialog.hpp"
 #include "bench/shortcut_settings.hpp"
+#include "bench/two_line_delegate.hpp"
 #include "trackknife/audio/local_audition.hpp"
 #include "trackknife/audio/local_playback.hpp"
 #include "trackknife/discovery/mdns.hpp"
@@ -54,6 +55,9 @@
 
 namespace trackknife::bench {
 namespace {
+
+// An engine row's address: "local" for this computer's.
+constexpr int engine_address_role = Qt::UserRole + 2;
 
 class SettingsPageDelegate final : public QStyledItemDelegate {
   public:
@@ -319,9 +323,8 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     add_page(QStringLiteral("Playback"), playback);
 
     // --- Engines -----------------------------------------------------------
-    // One page for every engine -- the password they share, which
-    // of them holds the library and its music folders, and under Advanced
-    // what only an unusual setup changes.
+    // One page for every engine -- which of them there are, the one that
+    // holds the library and its music folders, and the password they share.
     auto* engine = new QWidget(this);
     auto* engine_layout = new QVBoxLayout(engine);
     auto* engine_intro = new QLabel(
@@ -332,9 +335,68 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     engine_intro->setForegroundRole(QPalette::PlaceholderText);
     engine_layout->addWidget(engine_intro);
 
+    // The engines: this computer's first, then those elsewhere -- found on
+    // the network by themselves, or added by their address. One of them
+    // holds the library; a row chosen shows what is its below.
+    engines_view_ = new QListWidget(engine);
+    engines_view_->setObjectName(QStringLiteral("bench-settings-engines"));
+    engines_view_->setAccessibleName(QStringLiteral("Engines"));
+    engines_view_->setItemDelegate(new TwoLineDelegate(engines_view_));
+    engines_view_->setIconSize(QSize{32, 32});
+    engines_view_->setMaximumHeight(4 * 46 + 4);
+    engine_layout->addWidget(engines_view_);
+    auto* engine_buttons = new QHBoxLayout;
+    library_here_ = new QPushButton(QStringLiteral("Keep the library here"), engine);
+    library_here_->setObjectName(QStringLiteral("bench-settings-library-here"));
+    forget_engine_ = new QPushButton(QStringLiteral("Forget"), engine);
+    forget_engine_->setObjectName(QStringLiteral("bench-settings-engine-forget"));
+    forget_engine_->setToolTip(QStringLiteral("Not added again when it is found on the network"));
+    auto* by_address = new QToolButton(engine);
+    by_address->setObjectName(QStringLiteral("bench-settings-engine-by-address"));
+    by_address->setText(QStringLiteral("Add one by its address…"));
+    by_address->setToolTip(
+        QStringLiteral("For an engine not found on this network: through a VPN, say"));
+    by_address->setAutoRaise(true);
+    engine_buttons->addWidget(library_here_);
+    engine_buttons->addWidget(forget_engine_);
+    engine_buttons->addStretch(1);
+    engine_buttons->addWidget(by_address);
+    engine_layout->addLayout(engine_buttons);
+    auto* address_row = new QWidget(engine);
+    auto* address_layout = new QHBoxLayout(address_row);
+    address_layout->setContentsMargins(0, 0, 0, 0);
+    engine_address_ = new QLineEdit(address_row);
+    engine_address_->setObjectName(QStringLiteral("bench-settings-engine-address"));
+    engine_address_->setPlaceholderText(QStringLiteral("host, or host:port"));
+    auto* add_engine = new QPushButton(QStringLiteral("Add"), address_row);
+    add_engine->setObjectName(QStringLiteral("bench-settings-engine-add"));
+    add_engine->setAutoDefault(false);
+    address_layout->addWidget(engine_address_, 1);
+    address_layout->addWidget(add_engine);
+    address_row->setVisible(false);
+    engine_layout->addWidget(address_row);
+    connect(by_address, &QToolButton::clicked, this, [this, by_address, address_row] {
+        by_address->setVisible(false);
+        address_row->setVisible(true);
+        engine_address_->setFocus();
+    });
+    const auto add_typed = [this, by_address, address_row] {
+        if (!session_->addEngineAt(engine_address_->text())) {
+            engine_address_->selectAll();
+            engine_address_->setFocus();
+            return;
+        }
+        engine_address_->clear();
+        address_row->setVisible(false);
+        by_address->setVisible(true);
+    };
+    connect(add_engine, &QPushButton::clicked, this, add_typed);
+    connect(engine_address_, &QLineEdit::returnPressed, this, add_typed);
+
     // One password for every engine and agent, as melodyd has one.
     // With it, this computer's engine is on the network too.
     auto* password_form = new QFormLayout;
+    password_form->setContentsMargins(0, 8, 0, 0);
     engine_password_ = new QLineEdit(engine);
     engine_password_->setObjectName(QStringLiteral("bench-settings-engine-password"));
     engine_password_->setEchoMode(QLineEdit::Password);
@@ -347,48 +409,9 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     password_form->addRow(QStringLiteral("Password:"), engine_password_);
     engine_layout->addLayout(password_form);
 
-    // The engines: this computer's first, then those elsewhere. The one that
-    // holds the library is chosen here; a row chosen is the one Advanced
-    // shows.
-    auto* engines_box = new QGroupBox(QStringLiteral("Engines"), engine);
-    auto* engines_layout = new QVBoxLayout(engines_box);
-    engines_view_ = new QListWidget(engines_box);
-    engines_view_->setObjectName(QStringLiteral("bench-settings-engines"));
-    engines_view_->setAccessibleName(QStringLiteral("Engines"));
-    engines_view_->setMaximumHeight(130);
-    engines_layout->addWidget(engines_view_);
-    library_holders_ = new QButtonGroup(this);
-    library_holders_->setExclusive(true);
-    auto* engine_buttons = new QHBoxLayout;
-    auto* add_engine = new QPushButton(QStringLiteral("Add"), engines_box);
-    add_engine->setObjectName(QStringLiteral("bench-settings-engine-add"));
-    auto* remove_engine = new QPushButton(QStringLiteral("Remove"), engines_box);
-    remove_engine->setObjectName(QStringLiteral("bench-settings-engine-remove"));
-    remove_engine_ = remove_engine;
-    engine_buttons->addWidget(add_engine);
-    engine_buttons->addWidget(remove_engine);
-    // Engines that announce themselves on the network, by name: chosen
-    // rather than typed. The list fills as they answer.
-    auto* found_engines = new QToolButton(engines_box);
-    found_engines->setObjectName(QStringLiteral("bench-settings-found-engines"));
-    found_engines->setText(QStringLiteral("On the network"));
-    found_engines->setToolTip(QStringLiteral("Engines that announce themselves on this network"));
-    found_engines->setPopupMode(QToolButton::InstantPopup);
-    found_menu_ = new QMenu(found_engines);
-    found_menu_->setObjectName(QStringLiteral("bench-settings-found-engines-menu"));
-    found_engines->setMenu(found_menu_);
-    if (!session_->discoveryError().isEmpty()) {
-        found_engines->setEnabled(false);
-        found_engines->setToolTip(session_->discoveryError());
-    }
-    connect(session_, &SettingsSession::foundChanged, this, &SettingsDialog::refreshFound);
-    refreshFound();
-    engine_buttons->addStretch(1);
-    engine_buttons->addWidget(found_engines);
-    engines_layout->addLayout(engine_buttons);
     // Whether the engine chosen above watches its library's
     // folders -- asked of it, and changed on it at once.
-    library_watch_ = new QStackedWidget(engines_box);
+    library_watch_ = new QStackedWidget(engine);
     library_watch_->setObjectName(QStringLiteral("bench-settings-library-watch"));
     if (library_watch) {
         auto* pages = library_watch(library_watch_);
@@ -401,8 +424,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         pages->deleteLater();
     }
     library_watch_->setVisible(false);
-    engines_layout->addWidget(library_watch_);
-    engine_layout->addWidget(engines_box);
+    engine_layout->addWidget(library_watch_);
 
     // The outputs of the engine chosen above -- its own audio, its
     // agents, the UPnP speakers it found -- each named and shown or not.
@@ -493,139 +515,6 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
 #endif
     engine_layout->addWidget(engine_upnp_);
 
-    // --- Advanced: what only an unusual setup changes --------------------
-    auto* advanced_toggle = new QToolButton(engine);
-    advanced_toggle->setObjectName(QStringLiteral("bench-settings-engines-advanced"));
-    advanced_toggle->setText(QStringLiteral("Advanced"));
-    advanced_toggle->setCheckable(true);
-    advanced_toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    advanced_toggle->setArrowType(Qt::RightArrow);
-    advanced_toggle->setAutoRaise(true);
-    engine_layout->addWidget(advanced_toggle);
-    auto* advanced = new QWidget(engine);
-    advanced->setObjectName(QStringLiteral("bench-settings-engines-advanced-fields"));
-    auto* advanced_layout = new QVBoxLayout(advanced);
-    advanced_layout->setContentsMargins(16, 0, 0, 0);
-    advanced->setVisible(false);
-    connect(advanced_toggle, &QToolButton::toggled, this, [advanced, advanced_toggle](bool on) {
-        advanced->setVisible(on);
-        advanced_toggle->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
-    });
-    engine_layout->addWidget(advanced);
-
-    // This computer's engine, on the network.
-    auto* local_box = new QGroupBox(QStringLiteral("This computer"), advanced);
-    auto* sharing_form = new QFormLayout(local_box);
-    engine_listen_ = new QLineEdit(local_box);
-    engine_listen_->setObjectName(QStringLiteral("bench-settings-engine-listen"));
-    bind(engine_listen_, engine_listen_key);
-    engine_listen_->setToolTip(
-        QStringLiteral("host:port; 0.0.0.0 listens on every network this computer is on"));
-    sharing_form->addRow(QStringLiteral("Address:"), engine_listen_);
-    engine_stream_port_ = new QSpinBox(local_box);
-    engine_stream_port_->setObjectName(QStringLiteral("bench-settings-engine-stream-port"));
-    engine_stream_port_->setRange(1, 65535);
-    bind(engine_stream_port_, engine_stream_port_key);
-    engine_stream_port_->setToolTip(
-        QStringLiteral("Where speakers fetch the music, on the same address"));
-    sharing_form->addRow(QStringLiteral("Stream port:"), engine_stream_port_);
-    // What to run on the machine with the speakers, kept in step with the
-    // fields.
-    engine_agent_command_ = new QLabel(local_box);
-    engine_agent_command_->setObjectName(QStringLiteral("bench-settings-engine-agent-command"));
-    engine_agent_command_->setWordWrap(true);
-    engine_agent_command_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    sharing_form->addRow(engine_agent_command_);
-    syncs_.push_back([this] {
-        const bool on = !engine_password_->text().isEmpty();
-        engine_listen_->setEnabled(on);
-        // UPnP speakers fetch the music from the stream port too.
-        engine_stream_port_->setEnabled(on || engine_upnp_->isChecked());
-        engine_agent_command_->setText(session_->agentCommand());
-    });
-    advanced_layout->addWidget(local_box);
-
-    // The engine elsewhere chosen in the list.
-    remote_box_ = new QGroupBox(advanced);
-    auto* engine_form = new QFormLayout(remote_box_);
-    engine_socket_ = new QLineEdit(remote_box_);
-    engine_socket_->setObjectName(QStringLiteral("bench-settings-engine-socket"));
-    engine_socket_->setPlaceholderText(QStringLiteral("host:port or socket path"));
-    engine_form->addRow(QStringLiteral("Address:"), engine_socket_);
-    // Where its music is, and where the same folder is reachable from this
-    // computer -- if it is, by a mount made outside Trackknife.
-    remote_stream_ = new QComboBox(remote_box_);
-    remote_stream_->setObjectName(QStringLiteral("bench-settings-remote-stream"));
-    remote_stream_->setToolTip(
-        QStringLiteral("What it streams to this computer's speakers. Automatic: the rates below, "
-                       "by whether it is on this network or reached through a "
-                       "VPN or a router."));
-    engine_form->addRow(QStringLiteral("Streamed here:"), remote_stream_);
-    // One password for all; a password of its own kept from
-    // before still works, and says so.
-    own_password_ = new QWidget(remote_box_);
-    own_password_->setObjectName(QStringLiteral("bench-settings-engine-own-password"));
-    auto* own_row = new QHBoxLayout(own_password_);
-    own_row->setContentsMargins(0, 0, 0, 0);
-    auto* own_note = new QLabel(QStringLiteral("It has a password of its own, not the one above."),
-                                own_password_);
-    own_note->setWordWrap(true);
-    auto* own_drop = new QPushButton(QStringLiteral("Use the shared password"), own_password_);
-    own_drop->setObjectName(QStringLiteral("bench-settings-engine-own-password-drop"));
-    own_row->addWidget(own_note, 1);
-    own_row->addWidget(own_drop);
-    engine_form->addRow(own_password_);
-    connect(own_drop, &QPushButton::clicked, this, [this] {
-        auto chosen = session_->engine();
-        chosen.password.clear();
-        session_->editEngine(chosen);
-        own_password_->setVisible(false);
-    });
-    advanced_layout->addWidget(remote_box_);
-
-    // Streamed here, by route.
-    auto* rates_box = new QGroupBox(QStringLiteral("Streamed to this computer"), advanced);
-    auto* rates_form = new QFormLayout(rates_box);
-    stream_nearby_ = new QComboBox(rates_box);
-    stream_nearby_->setObjectName(QStringLiteral("bench-settings-stream-nearby"));
-    bind(stream_nearby_, session_->nearbyRates(), engine_stream_nearby_key);
-    stream_nearby_->setToolTip(QStringLiteral("From an engine on this computer's own network"));
-    rates_form->addRow(QStringLiteral("On this network:"), stream_nearby_);
-    stream_away_ = new QComboBox(rates_box);
-    stream_away_->setObjectName(QStringLiteral("bench-settings-stream-away"));
-    bind(stream_away_, session_->awayRates(), engine_stream_away_key);
-    stream_away_->setToolTip(QStringLiteral(
-        "From an engine reached through WireGuard or another VPN, or through a router"));
-    rates_form->addRow(QStringLiteral("Through a VPN or router:"), stream_away_);
-    advanced_layout->addWidget(rates_box);
-    syncs_.push_back([this] {
-        const auto on = play_for_remote_->isChecked();
-        stream_nearby_->setEnabled(on);
-        stream_away_->setEnabled(on);
-        remote_stream_->setEnabled(on);
-    });
-    auto* engine_note = new QLabel(
-        QStringLiteral("A melodyd on a NAS or server, beside this computer's: set up with "
-                       "melody-cli config on its machine. Unencrypted: for a home network or "
-                       "WireGuard."),
-        advanced);
-    engine_note->setWordWrap(true);
-    engine_note->setForegroundRole(QPalette::PlaceholderText);
-    advanced_layout->addWidget(engine_note);
-
-    // The form edits the engine chosen in the list.
-    const auto edited = [this] {
-        if (syncing_) {
-            return;
-        }
-        auto chosen = session_->engine();
-        chosen.address = engine_socket_->text();
-        chosen.stream_kbps = remote_stream_->currentData().toInt();
-        session_->editEngine(chosen);
-        refreshEngineRows();
-    };
-    connect(engine_socket_, &QLineEdit::textChanged, this, edited);
-    connect(remote_stream_, &QComboBox::currentIndexChanged, this, edited);
     // Row 0 is this computer; the rows after it, the engines elsewhere.
     connect(engines_view_, &QListWidget::currentRowChanged, this, [this](const int row) {
         if (syncing_) {
@@ -638,19 +527,17 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
             showChosenEngine();
         }
     });
-    connect(library_holders_, &QButtonGroup::idClicked, this, [this](const int row) {
-        const auto chosen = engines_view_->item(row)->data(Qt::UserRole).toInt();
-        session_->setLibraryEngine(chosen < 0 ? QLatin1String(library_engine_local)
-                                              : session_->engineAt(chosen).address);
+    connect(library_here_, &QPushButton::clicked, this, [this] {
+        const auto* item = engines_view_->currentItem();
+        if (item == nullptr) {
+            return;
+        }
+        session_->setLibraryEngine(item->data(engine_address_role).toString());
         refreshEngineRows();
+        showChosenEngine();
         showLibraryFolders();
     });
-    connect(add_engine, &QPushButton::clicked, this, [this] {
-        adding_ = true;
-        session_->addEngine();
-        engine_socket_->setFocus();
-    });
-    connect(remove_engine, &QPushButton::clicked, session_, &SettingsSession::removeEngine);
+    connect(forget_engine_, &QPushButton::clicked, session_, &SettingsSession::removeEngine);
     connect(session_, &SettingsSession::enginesChanged, this, &SettingsDialog::refreshEngines);
     refreshEngines();
 
@@ -1211,7 +1098,7 @@ void SettingsDialog::refreshEngines() {
     refreshEngineRows();
     {
         const QSignalBlocker blocker{engines_view_};
-        // The engine elsewhere being edited -- one in the list -- else this
+        // The engine elsewhere chosen -- one in the list -- else this
         // computer.
         int row = 0;
         for (int index = 1; index < engines_view_->count(); ++index) {
@@ -1222,14 +1109,6 @@ void SettingsDialog::refreshEngines() {
         }
         engines_view_->setCurrentRow(row);
     }
-    const auto engine = session_->engine();
-    engine_socket_->setText(engine.address);
-    remote_stream_->clear();
-    for (const auto& choice : session_->engineRates()) {
-        remote_stream_->addItem(choice.label, choice.value);
-    }
-    remote_stream_->setCurrentIndex(
-        std::max(0, remote_stream_->findData(engine.stream_kbps < 0 ? -1 : engine.stream_kbps)));
     syncing_ = false;
     showChosenEngine();
     showLibraryFolders();
@@ -1237,66 +1116,44 @@ void SettingsDialog::refreshEngines() {
 
 void SettingsDialog::refreshEngineRows() {
     const auto library = session_->libraryEngine();
-    const auto describe = [this, &library](const QString& name, const QString& address) {
-        auto text = name;
+    // Beneath each name: where it is, how it is, and whether it holds the
+    // library.
+    const auto beneath = [this, &library](const QString& where, const QString& address) {
+        QStringList parts;
+        if (!where.isEmpty()) {
+            parts << where;
+        }
         if (const auto state = engineState(address); !state.isEmpty()) {
-            text += QStringLiteral("  ·  ") + state;
+            parts << state;
         }
         if (address == library) {
-            text += QStringLiteral("  ·  holds the library");
+            parts << QStringLiteral("holds the library");
         }
-        return text;
+        return parts.join(QStringLiteral("  \u00b7  "));
     };
-    // The rows wanted: this computer, then each engine elsewhere -- a blank
-    // one once Add asked for it, not before. Each knows its session index.
-    struct Row {
-        QString text;
-        QString address;
-        int engine;
-    };
-    std::vector<Row> rows{
-        {describe(QStringLiteral("This computer"), QLatin1String(library_engine_local)),
-         QLatin1String(library_engine_local), -1}};
-    const auto labels = session_->engineLabels();
-    for (int index = 0; index < session_->engineCount(); ++index) {
-        const auto address = session_->engineAt(index).address;
-        if (address.isEmpty() && !adding_) {
-            continue;
-        }
-        rows.push_back({describe(labels.value(index), address), address, index});
-    }
     const QSignalBlocker blocker{engines_view_};
-    // The same rows: updated where they are. A radio button is never taken
-    // away under the click that is choosing it.
-    if (engines_view_->count() != static_cast<int>(rows.size())) {
-        const auto current = engines_view_->currentRow();
-        for (auto* button : library_holders_->buttons()) {
-            library_holders_->removeButton(button);
-        }
-        engines_view_->clear();
-        for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
-            auto* item = new QListWidgetItem(engines_view_);
-            auto* holder = new QRadioButton(engines_view_);
-            holder->setObjectName(QStringLiteral("bench-settings-library-holder-%1").arg(row));
-            holder->setToolTip(QStringLiteral("Holds the library"));
-            library_holders_->addButton(holder, row);
-            // Choosing it picks its row for Advanced too, once the click is
-            // done.
-            connect(holder, &QRadioButton::clicked, this, [this, row] {
-                QTimer::singleShot(0, this, [this, row] { engines_view_->setCurrentRow(row); });
-            });
-            engines_view_->setItemWidget(item, holder);
-        }
-        engines_view_->setCurrentRow(std::clamp(current, 0, engines_view_->count() - 1));
+    const auto current = engines_view_->currentRow();
+    engines_view_->clear();
+    const auto add = [this](const QIcon& icon, const QString& name, const QString& second,
+                            const QString& address, const int engine) {
+        auto* item = new QListWidgetItem(icon, name, engines_view_);
+        item->setData(second_line_role, second);
+        item->setData(engine_address_role, address);
+        item->setData(Qt::UserRole, engine);
+    };
+    add(QIcon::fromTheme(QStringLiteral("computer"),
+                         style()->standardIcon(QStyle::SP_ComputerIcon)),
+        QStringLiteral("This computer"), beneath({}, QLatin1String(library_engine_local)),
+        QLatin1String(library_engine_local), -1);
+    const auto server = QIcon::fromTheme(QStringLiteral("network-server"),
+                                         style()->standardIcon(QStyle::SP_DriveNetIcon));
+    for (int index = 0; index < session_->engineCount(); ++index) {
+        const auto engine = session_->engineAt(index);
+        add(server, engine.label(),
+            beneath(engine.label() == engine.address ? QString{} : engine.address, engine.address),
+            engine.address, index);
     }
-    for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
-        auto* holder = qobject_cast<QRadioButton*>(library_holders_->button(row));
-        holder->setText(rows[static_cast<std::size_t>(row)].text);
-        holder->setChecked(rows[static_cast<std::size_t>(row)].address == library);
-        holder->setEnabled(!rows[static_cast<std::size_t>(row)].address.isEmpty());
-        engines_view_->item(row)->setSizeHint(holder->sizeHint() + QSize{0, 4});
-        engines_view_->item(row)->setData(Qt::UserRole, rows[static_cast<std::size_t>(row)].engine);
-    }
+    engines_view_->setCurrentRow(std::clamp(current, 0, engines_view_->count() - 1));
 }
 
 QString SettingsDialog::engineState(const QString& address) const {
@@ -1310,12 +1167,13 @@ QString SettingsDialog::engineState(const QString& address) const {
 }
 
 void SettingsDialog::showChosenEngine() {
-    // This computer chosen: nothing of an engine elsewhere to edit.
+    // This computer chosen: nothing of an engine elsewhere to forget.
     const bool elsewhere = engines_view_->currentRow() > 0;
-    remote_box_->setVisible(elsewhere);
-    remove_engine_->setEnabled(elsewhere);
-    const auto address =
-        elsewhere ? session_->engine().address : QString::fromLatin1(library_engine_local);
+    forget_engine_->setEnabled(elsewhere);
+    const auto* item = engines_view_->currentItem();
+    const auto address = item != nullptr ? item->data(engine_address_role).toString()
+                                         : QString::fromLatin1(library_engine_local);
+    library_here_->setEnabled(address != session_->libraryEngine());
     bool watched = false;
     for (int index = 0; index < library_watch_->count(); ++index) {
         if (library_watch_->widget(index)->property("engine-address").toString() == address) {
@@ -1335,13 +1193,6 @@ void SettingsDialog::showChosenEngine() {
                                ? QStringLiteral("Outputs of %1").arg(session_->engine().label())
                                : QStringLiteral("Outputs of this computer's engine"));
     outputs_box_->setVisible(outputs);
-    if (elsewhere) {
-        const auto engine = session_->engine();
-        remote_box_->setTitle(engine.address.isEmpty() ? QStringLiteral("New engine")
-                                                       : engine.label());
-        own_password_->setVisible(!engine.password.isEmpty() &&
-                                  engine.password != engine_password_->text());
-    }
 }
 
 void SettingsDialog::showLibraryFolders() {
@@ -1375,19 +1226,6 @@ void SettingsDialog::showLibraryFolders() {
                        "Save.")
             .arg(name));
     library_folders_->setCurrentWidget(folders_missing_);
-}
-
-void SettingsDialog::refreshFound() {
-    found_menu_->clear();
-    if (session_->found().empty()) {
-        found_menu_->addAction(QStringLiteral("None found yet"))->setEnabled(false);
-        return;
-    }
-    for (const auto& announced : session_->found()) {
-        auto* choice = found_menu_->addAction(announced.label);
-        connect(choice, &QAction::triggered, this,
-                [this, where = announced.address] { session_->chooseFoundEngine(where); });
-    }
 }
 
 } // namespace trackknife::bench

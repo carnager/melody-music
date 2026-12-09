@@ -166,11 +166,8 @@ void SetupSession::save(const QString& password, const QString& library) const {
         if (std::ranges::none_of(engines, [&library](const RemoteEngineSetting& other) {
                 return other.address == library;
             })) {
-            engines.push_back(RemoteEngineSetting{.address = chosen->address,
-                                                  .password = {},
-                                                  .id = chosen->id,
-                                                  .stream_kbps = -1,
-                                                  .name = chosen->name});
+            engines.push_back(RemoteEngineSetting{
+                .address = chosen->address, .id = chosen->id, .name = chosen->name});
             saveRemoteEngines(engines);
         }
         settings.setValue(QLatin1String(SettingsKeys::library_engine_key), library);

@@ -45,7 +45,10 @@ function(melody_isolate_tests)
     set(runtime "${CMAKE_BINARY_DIR}/test-runtime")
     file(MAKE_DIRECTORY "${runtime}")
     file(CHMOD "${runtime}" DIRECTORY_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-    set(environment "XDG_RUNTIME_DIR=set:${runtime}" "QT_QPA_PLATFORMTHEME=unset:")
+    # Nor the engine, password or password file the user's shell names for
+    # melody-cli: a test that reached for them read the user's own.
+    set(environment "XDG_RUNTIME_DIR=set:${runtime}" "QT_QPA_PLATFORMTHEME=unset:"
+        "MELODY_SERVER=unset:" "MELODY_PASSWORD=unset:" "MELODY_PASSWORD_FILE=unset:")
     if(DEFINED ENV{PIPEWIRE_RUNTIME_DIR})
         list(APPEND environment "PIPEWIRE_RUNTIME_DIR=set:$ENV{PIPEWIRE_RUNTIME_DIR}")
     elseif(DEFINED ENV{XDG_RUNTIME_DIR})

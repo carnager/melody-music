@@ -16,17 +16,12 @@
 #include <optional>
 #include <vector>
 
-namespace trackknife::discovery {
-class Browser;
-}
-
 namespace trackknife::bench {
 
 // The settings screen, as a draft of the values Save
 // writes: each by its QSettings key, read when the screen opens. Beside the
-// plain values: the playback buffer's presets, the command for an output
-// agent, the engines elsewhere with the ones announcing themselves on the
-// network, and what Save refuses. Pages that keep their own state -- library
+// plain values: the playback buffer's presets, the engines elsewhere, and
+// what Save refuses. Pages that keep their own state -- library
 // folders, naming profiles, Last.fm, shortcuts -- are drawn beside it. Both
 // windows' settings screens draw it.
 class SettingsSession final : public QObject {
@@ -49,11 +44,6 @@ class SettingsSession final : public QObject {
         QString label;
         QVariant value;
     };
-    // An engine announcing itself on the network.
-    struct Found {
-        QString label;
-        QString address;
-    };
 
     explicit SettingsSession(QObject* parent = nullptr);
     ~SettingsSession() override;
@@ -74,12 +64,6 @@ class SettingsSession final : public QObject {
     [[nodiscard]] static std::vector<Choice> fetchSources();
     [[nodiscard]] static QStringList folderImageNames();
     [[nodiscard]] static double maximumPreamp();
-    // The rates offered for streaming to this computer's speakers: from an
-    // engine nearby, through a VPN or router, and from one engine; with the
-    // value set now, when it is none of them.
-    [[nodiscard]] std::vector<Choice> nearbyRates() const;
-    [[nodiscard]] std::vector<Choice> awayRates() const;
-    [[nodiscard]] std::vector<Choice> engineRates() const;
 
     // The draft, by settings key.
     [[nodiscard]] QVariant value(const QString& key) const { return values_.value(key); }
@@ -88,7 +72,6 @@ class SettingsSession final : public QObject {
     // A preset fills the buffer's capacity and start; Custom leaves them to
     // be set.
     [[nodiscard]] bool bufferCustom() const;
-    [[nodiscard]] QString agentCommand() const;
 
     // The engine holding the library -- "local", or an engine
     // elsewhere by its address -- as edited.
@@ -105,13 +88,11 @@ class SettingsSession final : public QObject {
     }
     [[nodiscard]] RemoteEngineSetting engine() const;
     void selectEngine(int row);
-    void editEngine(const RemoteEngineSetting& edited);
-    void addEngine();
+    // One typed: HOST or HOST:PORT, added unless it is there, and chosen.
+    // False when it is neither.
+    bool addEngineAt(const QString& typed);
+    // The one chosen, forgotten: not added again when found.
     void removeEngine();
-    void chooseFoundEngine(const QString& address);
-    [[nodiscard]] const std::vector<Found>& found() const { return found_; }
-    // Why no engines can be found here, if they cannot.
-    [[nodiscard]] QString discoveryError() const { return discovery_error_; }
 
     // Written; or the page whose value Save refuses, untouched.
     [[nodiscard]] std::optional<Page> save();
@@ -121,19 +102,13 @@ class SettingsSession final : public QObject {
     void changed();
     // The engines' list changed; `current` is the one to show.
     void enginesChanged(int current);
-    void foundChanged();
 
   private:
-    [[nodiscard]] std::vector<Choice> rates(std::initializer_list<int> offered, int current) const;
-
     QVariantMap values_;
     std::vector<RemoteEngineSetting> engines_;
     // As they were when Settings opened.
     std::vector<RemoteEngineSetting> opened_;
     int engine_current_{-1};
-    std::vector<Found> found_;
-    QString discovery_error_;
-    std::unique_ptr<discovery::Browser> browser_;
 };
 
 } // namespace trackknife::bench

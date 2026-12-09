@@ -30,13 +30,11 @@ class BenchMainWindowTest::RemoteEngines final : public window_test::Fixture {
     Q_OBJECT
 
   private slots:
-    void settingsListEnginesFoundOnTheNetwork();
     void tabsAreGroupedByEngine();
     void theRemotesListsTakeItsIdOnceItSaysIt();
     void remoteEnginesAreKeptAsAList();
     void twoEnginesElsewhereSideBySide();
     void settingsListTheEnginesElsewhere();
-    void anEnginesOwnPasswordIsSaidAndCanGo();
     void enginesAddedOrRemovedApplyAtOnce();
     void aPasswordGivenLaterReachesTheEngine();
     void anotherEngineAtTheSameAddressLeavesTheOldOnesLists();
@@ -56,37 +54,6 @@ class BenchMainWindowTest::RemoteEngines final : public window_test::Fixture {
     void remoteUpNextKeepsItsIdentityAcrossARestart();
     void aRestoredRemoteTabGetsItsCovers();
 };
-
-void BenchMainWindowTest::RemoteEngines::settingsListEnginesFoundOnTheNetwork() {
-    // An engine announcing itself -- under this test's own service name, set
-    // by the test environment, so nothing real is listed or disturbed.
-    auto announcer = discovery::Announcer::start(discovery::Advertisement{
-        .instance = "lounge", .port = 6603, .txt = {{"id", "lounge-id"}, {"auth", "1"}}});
-    if (!announcer) {
-        QSKIP("no multicast DNS here");
-    }
-    BenchMainWindow window;
-    window.show();
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::engine);
-    auto* menu = dialog->findChild<QMenu*>(QStringLiteral("bench-settings-found-engines-menu"));
-    QVERIFY(menu != nullptr);
-    const auto lounge = [menu]() -> QAction* {
-        for (auto* action : menu->actions()) {
-            if (action->text().startsWith(QStringLiteral("lounge — "))) {
-                return action;
-            }
-        }
-        return nullptr;
-    };
-    QTRY_VERIFY_WITH_TIMEOUT(lounge() != nullptr, 8'000);
-    QVERIFY(lounge()->text().contains(QStringLiteral(":6603")));
-    QVERIFY(lounge()->text().endsWith(QStringLiteral("· password")));
-    // Chosen, not typed: its address fills the field.
-    lounge()->trigger();
-    auto* field = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-socket"));
-    QVERIFY(field->text().endsWith(QStringLiteral(":6603")));
-    dialog->reject();
-}
 
 // This computer's lists first, then the remote engine's -- kept
 // that way whatever order tabs are opened or dragged in.
@@ -207,21 +174,17 @@ void BenchMainWindowTest::RemoteEngines::anotherEngineAtTheSameAddressLeavesTheO
     QVERIFY(window.workspace_->remoteQueueTab() != old_tab);
 }
 
-// Several engines elsewhere, kept as a list in order, each with
-// its own password or this computer's, and the id each gave.
+// Several engines elsewhere, kept as a list in order, with the id each
+// gave.
 void BenchMainWindowTest::RemoteEngines::remoteEnginesAreKeptAsAList() {
     testing::configureRemoteEngine(QStringLiteral("192.0.2.7:6603"));
     auto engines = loadRemoteEngines();
     QCOMPARE(engines.size(), std::size_t{1});
     QCOMPARE(engines.front().address, QStringLiteral("192.0.2.7:6603"));
 
-    engines.push_back({.address = QStringLiteral("198.51.100.3:6603"),
-                       .password = QStringLiteral("other"),
-
-                       .id = {}});
+    engines.push_back({.address = QStringLiteral("198.51.100.3:6603"), .id = {}});
     saveRemoteEngines(engines);
     QCOMPARE(loadRemoteEngines(), engines);
-    QCOMPARE(loadRemoteEngines().back().effectivePassword(), QStringLiteral("other"));
 
     rememberEngineId(QStringLiteral("198.51.100.3:6603"), QStringLiteral("def"));
     QCOMPARE(loadRemoteEngines().back().id, QStringLiteral("def"));
@@ -249,8 +212,8 @@ void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
     const auto first_id = id_of(first_state);
     const auto second_id = id_of(second_state);
     QVERIFY(!first_id.isEmpty() && !second_id.isEmpty() && first_id != second_id);
-    saveRemoteEngines({{.address = first.socket(), .password = {}, .id = {}},
-                       {.address = second.socket(), .password = {}, .id = {}}});
+    saveRemoteEngines(
+        {{.address = first.socket(), .id = {}}, {.address = second.socket(), .id = {}}});
 
     BenchMainWindow window;
     window.show();
@@ -289,62 +252,70 @@ void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
     saveRemoteEngines({});
 }
 
-// Settings list the engines elsewhere; the form below edits the
-// one chosen, Add and Remove change the list, and what is saved is those
-// with an address, in order.
+// Settings list the engines: this computer's, then those elsewhere, each
+// with its address beneath. One is added by its address; one is forgotten;
+// one is chosen to keep the library; and what is saved is the list, in order.
 void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
-                        .password = {},
-                        .id = QStringLiteral("nas-id")}});
+                        .id = QStringLiteral("nas-id"),
+                        .name = QStringLiteral("nas")}});
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
     auto* dialog = window.showSettingsDialog(SettingsDialog::Page::engine);
     QVERIFY(dialog != nullptr);
     auto* list = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-engines"));
-    auto* address = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-socket"));
-    auto* add = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-add"));
-    auto* remove = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-remove"));
-    QVERIFY(list && address && add && remove);
-    // This computer first, then the engines elsewhere, each with
-    // its "holds the library" choice.
-    const auto row = [list](const int index) {
-        auto* holder = qobject_cast<QRadioButton*>(list->itemWidget(list->item(index)));
-        return holder != nullptr ? holder->text() : QString{};
-    };
+    auto* by_address =
+        dialog->findChild<QToolButton*>(QStringLiteral("bench-settings-engine-by-address"));
+    auto* address = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-address"));
+    auto* forget = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-forget"));
+    auto* here = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-library-here"));
+    QVERIFY(list && by_address && address && forget && here);
     QCOMPARE(list->count(), 2);
-    QVERIFY(row(0).startsWith(QStringLiteral("This computer")));
-    QVERIFY(row(1).startsWith(QStringLiteral("192.0.2.10:6603")));
-    QCOMPARE(address->text(), QStringLiteral("192.0.2.10:6603"));
+    QCOMPARE(list->item(0)->text(), QStringLiteral("This computer"));
+    QVERIFY(list->item(0)
+                ->data(second_line_role)
+                .toString()
+                .contains(QStringLiteral("holds the library")));
+    QCOMPARE(list->item(1)->text(), QStringLiteral("nas"));
+    QVERIFY(list->item(1)
+                ->data(second_line_role)
+                .toString()
+                .startsWith(QStringLiteral("192.0.2.10:6603")));
 
-    // One more, filled in.
-    add->click();
+    // One more, by its address: the engine's port when none is said.
+    QVERIFY(!address->isVisible());
+    by_address->click();
+    QVERIFY(address->isVisible());
+    address->setText(QStringLiteral("not an:address"));
+    QTest::keyClick(address, Qt::Key_Return);
+    QCOMPARE(list->count(), 2);
+    address->setText(QStringLiteral("192.0.2.20"));
+    QTest::keyClick(address, Qt::Key_Return);
     QCOMPARE(list->count(), 3);
-    QVERIFY(address->text().isEmpty());
-    address->setText(QStringLiteral("192.0.2.20:6603"));
-    QVERIFY(row(2).startsWith(QStringLiteral("192.0.2.20:6603")));
+    QCOMPARE(list->currentRow(), 2);
+    QCOMPARE(list->item(2)->text(), QStringLiteral("192.0.2.20:6600"));
     if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
         !directory.isEmpty()) {
         QVERIFY(dialog->grab().save(directory + QStringLiteral("/settings-engines.png")));
     }
-    // Back to the first: its fields, untouched.
-    list->setCurrentRow(1);
-    QCOMPARE(address->text(), QStringLiteral("192.0.2.10:6603"));
-    // This computer chosen: nothing of an engine elsewhere to edit or remove.
+    // This computer chosen: nothing to forget, and it keeps the library.
     list->setCurrentRow(0);
-    QVERIFY(!remove->isEnabled());
-    QVERIFY(!address->isVisibleTo(dialog));
-    list->setCurrentRow(2);
-    QVERIFY(remove->isEnabled());
-    // A third, left empty, and removed again.
-    add->click();
+    QVERIFY(!forget->isEnabled());
+    QVERIFY(!here->isEnabled());
+    // A third, added and forgotten again.
+    by_address->click();
+    address->setText(QStringLiteral("192.0.2.30:6603"));
+    QTest::keyClick(address, Qt::Key_Return);
     QCOMPARE(list->count(), 4);
-    remove->click();
+    QVERIFY(forget->isEnabled());
+    forget->click();
     QCOMPARE(list->count(), 3);
-    // The second engine elsewhere holds the library; its folders are shown.
-    auto* holder = qobject_cast<QRadioButton*>(list->itemWidget(list->item(2)));
-    QVERIFY(holder != nullptr);
-    holder->click();
+    // The second engine elsewhere keeps the library; its folders are shown.
+    list->setCurrentRow(2);
+    QVERIFY(here->isEnabled());
+    here->click();
+    QVERIFY(!here->isEnabled());
     const auto folders_title = [dialog] {
         for (auto* box : dialog->findChildren<QGroupBox*>()) {
             if (box->title().startsWith(QStringLiteral("Folders in the library of "))) {
@@ -353,8 +324,11 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
         }
         return QString{};
     };
-    QCOMPARE(folders_title(), QStringLiteral("Folders in the library of 192.0.2.20:6603"));
-    QVERIFY(row(2).endsWith(QStringLiteral("holds the library")));
+    QCOMPARE(folders_title(), QStringLiteral("Folders in the library of 192.0.2.20:6600"));
+    QVERIFY(list->item(2)
+                ->data(second_line_role)
+                .toString()
+                .endsWith(QStringLiteral("holds the library")));
 
     QPointer<SettingsDialog> lifetime = dialog;
     dialog->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
@@ -365,49 +339,11 @@ void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
     QCOMPARE(saved.size(), std::size_t{2});
     QCOMPARE(saved[0].address, QStringLiteral("192.0.2.10:6603"));
     QCOMPARE(saved[0].id, QStringLiteral("nas-id"));
-    QCOMPARE(saved[1].address, QStringLiteral("192.0.2.20:6603"));
+    QCOMPARE(saved[1].address, QStringLiteral("192.0.2.20:6600"));
     QVERIFY(saved[1].id.isEmpty());
-    QCOMPARE(QSettings{}.value(QLatin1String(SettingsDialog::library_engine_key)).toString(),
-             QStringLiteral("192.0.2.20:6603"));
-    QCOMPARE(libraryEngine(), QStringLiteral("192.0.2.20:6603"));
+    QCOMPARE(libraryEngine(), QStringLiteral("192.0.2.20:6600"));
     QVERIFY(!localLibraryShown());
     QSettings{}.remove(QLatin1String(SettingsDialog::library_engine_key));
-    saveRemoteEngines({});
-}
-
-// One password for every engine. One of its own kept from before
-// still works, is said under Advanced, and can go.
-void BenchMainWindowTest::RemoteEngines::anEnginesOwnPasswordIsSaidAndCanGo() {
-    QSettings{}.setValue(QLatin1String(SettingsDialog::engine_password_key),
-                         QStringLiteral("shared"));
-    saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
-                        .password = QStringLiteral("its own"),
-
-                        .id = {}}});
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::engine);
-    QVERIFY(dialog != nullptr);
-    auto* list = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-engines"));
-    auto* own = dialog->findChild<QWidget*>(QStringLiteral("bench-settings-engine-own-password"));
-    auto* drop =
-        dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-own-password-drop"));
-    QVERIFY(list && own && drop);
-    list->setCurrentRow(1);
-    QVERIFY(own->isVisibleTo(own->parentWidget()));
-    drop->click();
-    QVERIFY(!own->isVisibleTo(own->parentWidget()));
-    QPointer<SettingsDialog> lifetime = dialog;
-    dialog->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
-        ->button(QDialogButtonBox::Save)
-        ->click();
-    QTRY_VERIFY(lifetime.isNull());
-    const auto saved = loadRemoteEngines();
-    QCOMPARE(saved.size(), std::size_t{1});
-    QVERIFY(saved[0].password.isEmpty());
-    QCOMPARE(saved[0].effectivePassword(), QStringLiteral("shared"));
-    QSettings{}.remove(QLatin1String(SettingsDialog::engine_password_key));
     saveRemoteEngines({});
 }
 
@@ -422,8 +358,8 @@ void BenchMainWindowTest::RemoteEngines::enginesAddedOrRemovedApplyAtOnce() {
     testing::TestEngine second;
     QVERIFY2(first.start(first_state.path().toStdString(), true), first.log().constData());
     QVERIFY2(second.start(second_state.path().toStdString(), true), second.log().constData());
-    const RemoteEngineSetting first_setting{.address = first.socket(), .password = {}, .id = {}};
-    const RemoteEngineSetting second_setting{.address = second.socket(), .password = {}, .id = {}};
+    const RemoteEngineSetting first_setting{.address = first.socket(), .id = {}};
+    const RemoteEngineSetting second_setting{.address = second.socket(), .id = {}};
     saveRemoteEngines({first_setting});
     BenchMainWindow window;
     window.show();
@@ -496,7 +432,7 @@ void BenchMainWindowTest::RemoteEngines::aPasswordGivenLaterReachesTheEngine() {
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
-    const RemoteEngineSetting setting{.address = address, .password = {}, .id = {}};
+    const RemoteEngineSetting setting{.address = address, .id = {}};
     saveRemoteEngines({setting});
     window.workspace_->syncRemoteEngines();
     QCOMPARE(window.workspace_->engines_.size(), std::size_t{2});
@@ -534,9 +470,7 @@ void BenchMainWindowTest::RemoteEngines::aPasswordGivenLaterReachesTheEngine() {
 void BenchMainWindowTest::RemoteEngines::thisComputersTabsAreMarkedWhenTheLibraryIsElsewhere() {
     // The library on an engine elsewhere, reached or not.
     saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
-                        .password = {},
                         .id = {},
-                        .stream_kbps = -1,
                         .name = QStringLiteral("gemenon")}});
     QSettings{}.setValue(QLatin1String(SettingsDialog::library_engine_key),
                          QStringLiteral("192.0.2.10:6603"));

@@ -8,7 +8,6 @@
 
 #include "trackknife/audio/local_audition.hpp"
 #include "trackknife/audio/local_playback.hpp"
-#include "trackknife/discovery/mdns.hpp"
 #include "trackknife/metadata/ratings.hpp"
 #include "workspace/color_scheme.hpp"
 #include "workspace/sources.hpp"
@@ -22,15 +21,6 @@
 
 namespace trackknife::bench {
 namespace {
-
-// What is streamed to this computer's speakers, as kbps of Opus;
-// 0 the original files, -1 (where offered) by the route.
-[[nodiscard]] QString rateLabel(const int kbps) {
-    if (kbps < 0) {
-        return QStringLiteral("Automatic");
-    }
-    return kbps == 0 ? QStringLiteral("Original files") : QStringLiteral("Opus %1 kbps").arg(kbps);
-}
 
 const QString notifications_key = QStringLiteral("desktop/notifications");
 const QString notifications_background_key =
@@ -121,43 +111,7 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
     // this computer's. One to fill in when there are none.
     engines_ = loadRemoteEngines();
     opened_ = engines_;
-    if (engines_.empty()) {
-        engines_.push_back({});
-    }
-    engine_current_ = 0;
-
-    // Engines that announce themselves on the network, by name: chosen
-    // rather than typed. The list fills as they answer.
-    const QPointer self{this};
-    if (auto browser = discovery::Browser::start([self](
-                                                     const std::vector<discovery::Found>& found) {
-            QMetaObject::invokeMethod(
-                self,
-                [self, found] {
-                    if (!self) {
-                        return;
-                    }
-                    self->found_.clear();
-                    for (const auto& announced : found) {
-                        const auto where = QStringLiteral("%1:%2")
-                                               .arg(QString::fromStdString(announced.address))
-                                               .arg(announced.port);
-                        const bool locked =
-                            announced.txt.contains("auth") && announced.txt.at("auth") == "1";
-                        self->found_.push_back(Found{
-                            .label = QStringLiteral("%1 — %2%3")
-                                         .arg(QString::fromStdString(announced.instance), where,
-                                              locked ? QStringLiteral(" · password") : QString{}),
-                            .address = where});
-                    }
-                    emit self->foundChanged();
-                },
-                Qt::QueuedConnection);
-        })) {
-        browser_ = std::move(*browser);
-    } else {
-        discovery_error_ = QString::fromStdString(browser.error().message);
-    }
+    engine_current_ = engines_.empty() ? -1 : 0;
 }
 
 SettingsSession::~SettingsSession() = default;
@@ -242,34 +196,6 @@ double SettingsSession::maximumPreamp() {
     return static_cast<double>(audio::maximum_replay_gain_preamp_db);
 }
 
-std::vector<SettingsSession::Choice>
-SettingsSession::rates(const std::initializer_list<int> offered, const int current) const {
-    std::vector<Choice> choices;
-    for (const auto kbps : offered) {
-        choices.push_back({rateLabel(kbps), kbps});
-    }
-    // Set by hand to a rate not offered: kept, and shown as it is.
-    if (std::ranges::find(offered, current) == offered.end()) {
-        choices.push_back({rateLabel(current), current});
-    }
-    return choices;
-}
-
-std::vector<SettingsSession::Choice> SettingsSession::nearbyRates() const {
-    return rates({0, 192, 160, 128},
-                 values_.value(QLatin1String(SettingsKeys::engine_stream_nearby_key)).toInt());
-}
-
-std::vector<SettingsSession::Choice> SettingsSession::awayRates() const {
-    return rates({192, 160, 128, 96, 64, 0},
-                 values_.value(QLatin1String(SettingsKeys::engine_stream_away_key)).toInt());
-}
-
-std::vector<SettingsSession::Choice> SettingsSession::engineRates() const {
-    const auto current = engine().stream_kbps;
-    return rates({-1, 0, 192, 160, 128, 96, 64}, current < 0 ? -1 : current);
-}
-
 void SettingsSession::setValue(const QString& key, const QVariant& value) {
     values_.insert(key, value);
     if (key == buffer_profile_key) {
@@ -290,31 +216,6 @@ void SettingsSession::setValue(const QString& key, const QVariant& value) {
 bool SettingsSession::bufferCustom() const {
     return !audio::playback_buffer_preset_from_id(
         values_.value(buffer_profile_key).toString().toStdString());
-}
-
-// What to run on the machine with the speakers, kept in step with the
-// fields: the one thing the sharing part of the page is for, spelled out.
-QString SettingsSession::agentCommand() const {
-    if (values_.value(QLatin1String(SettingsKeys::engine_password_key)).toString().isEmpty()) {
-        return QStringLiteral("Without a password only Melody on this computer controls this "
-                              "engine. UPnP speakers can play when discovery is enabled.");
-    }
-    const auto listen =
-        values_.value(QLatin1String(SettingsKeys::engine_listen_key)).toString().trimmed();
-    const auto colon = listen.lastIndexOf(QLatin1Char(':'));
-    auto host = colon > 0 ? listen.left(colon) : listen;
-    if (host.isEmpty() || host == QStringLiteral("0.0.0.0") || host == QStringLiteral("::")) {
-        host = QSysInfo::machineHostName();
-    }
-    const auto port = colon > 0 ? listen.mid(colon + 1) : QString{};
-    if (values_.value(QLatin1String(SettingsKeys::engine_password_key)).toString().isEmpty()) {
-        return QStringLiteral("Set the password above to share: every connection from the network "
-                              "must give it.");
-    }
-    const auto command = QStringLiteral("melody-agent --server %1:%2 --password …").arg(host, port);
-    return QStringLiteral("On a machine with speakers, run:\n%1\nChanging these restarts this "
-                          "computer's engine; playback comes back paused.")
-        .arg(command);
 }
 
 // The engines elsewhere.
@@ -350,30 +251,30 @@ void SettingsSession::selectEngine(const int row) {
     emit enginesChanged(row);
 }
 
-void SettingsSession::editEngine(const RemoteEngineSetting& edited) {
-    if (engine_current_ < 0 || engine_current_ >= static_cast<int>(engines_.size())) {
-        return;
+bool SettingsSession::addEngineAt(const QString& typed) {
+    auto address = typed.trimmed();
+    if (address.isEmpty() || address.contains(QLatin1Char(' ')) ||
+        address.startsWith(QLatin1Char(':'))) {
+        return false;
     }
-    auto& chosen = engines_[static_cast<std::size_t>(engine_current_)];
-    const auto address = edited.address.trimmed();
-    // Another address may be another engine: its id and name are learned
-    // anew. Holding the library, it goes on holding it at its new address.
-    if (address != chosen.address) {
-        chosen.id.clear();
-        chosen.name.clear();
-        if (libraryEngine() == chosen.address && !chosen.address.isEmpty()) {
-            values_.insert(QLatin1String(SettingsKeys::library_engine_key), address);
+    // An engine's port, when none is said.
+    if (const auto colon = address.lastIndexOf(QLatin1Char(':')); colon < 0) {
+        address += QStringLiteral(":6600");
+    } else {
+        bool number = false;
+        const auto port = address.mid(colon + 1).toInt(&number);
+        if (!number || port < 1 || port > 65535) {
+            return false;
         }
     }
-    chosen.address = address;
-    chosen.password = edited.password.trimmed();
-    chosen.stream_kbps = edited.stream_kbps;
+    const auto known = std::ranges::find(engines_, address, &RemoteEngineSetting::address);
+    if (known == engines_.end()) {
+        engines_.push_back(RemoteEngineSetting{.address = address, .id = {}, .name = {}});
+    }
+    selectEngine(static_cast<int>(
+        std::ranges::find(engines_, address, &RemoteEngineSetting::address) - engines_.begin()));
     emit changed();
-}
-
-void SettingsSession::addEngine() {
-    engines_.push_back({});
-    selectEngine(static_cast<int>(engines_.size()) - 1);
+    return true;
 }
 
 void SettingsSession::removeEngine() {
@@ -386,32 +287,7 @@ void SettingsSession::removeEngine() {
                        QLatin1String(SettingsKeys::library_engine_local));
     }
     engines_.erase(engines_.begin() + engine_current_);
-    if (engines_.empty()) {
-        engines_.push_back({});
-    }
     selectEngine(std::min(engine_current_, static_cast<int>(engines_.size()) - 1));
-}
-
-void SettingsSession::chooseFoundEngine(const QString& address) {
-    // Known already: chosen. Otherwise into the one being filled in, if it
-    // is still empty, or as one more.
-    for (int row = 0; row < static_cast<int>(engines_.size()); ++row) {
-        if (engines_[static_cast<std::size_t>(row)].address == address) {
-            selectEngine(row);
-            return;
-        }
-    }
-    const bool blank = engine_current_ >= 0 &&
-                       engine_current_ < static_cast<int>(engines_.size()) &&
-                       engines_[static_cast<std::size_t>(engine_current_)].address.isEmpty();
-    if (!blank) {
-        engines_.push_back({});
-        engine_current_ = static_cast<int>(engines_.size()) - 1;
-    }
-    auto edited = engine();
-    edited.address = address;
-    editEngine(edited);
-    selectEngine(engine_current_);
 }
 
 // Saving.

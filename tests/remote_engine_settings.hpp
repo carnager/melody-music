@@ -13,12 +13,15 @@
 
 namespace trackknife::bench::testing {
 
-// `address` as the one engine elsewhere, with its own password if given.
+// `address` as the one engine elsewhere; with `password`, the one every
+// engine shares.
 inline void configureRemoteEngine(const QString& address, const QString& password = {}) {
     RemoteEngineSetting engine;
     engine.address = address;
-    engine.password = password;
     saveRemoteEngines({engine});
+    if (!password.isEmpty()) {
+        QSettings{}.setValue(QLatin1String(SettingsKeys::engine_password_key), password);
+    }
 }
 
 // The first engine elsewhere holds the library, as for someone whose music

@@ -58,18 +58,9 @@ struct LocalEngineSharing final {
     QString listen;     // host:port for clients and agents
     int stream_port{0}; // the stream port agents fetch the music from
     QString password;   // empty: open
-    // The engines elsewhere this one plays for on this computer's speakers:
-    // each by address, with its password.
-    struct PlayFor final {
-        QString address;
-        QString password; // empty: open
-        // Kbps of Opus it streams here nearby and away; 0 the
-        // original files.
-        int nearby_kbps{0};
-        int away_kbps{128};
-        friend bool operator==(const PlayFor&, const PlayFor&) = default;
-    };
-    std::vector<PlayFor> play_for;
+    // The engines elsewhere this one plays for on this computer's speakers,
+    // by address: reached with its password, streamed as below.
+    std::vector<QString> play_for;
     // Plays for every engine found on the network, too, streamed as these.
     bool play_for_found{false};
     int found_nearby_kbps{0};

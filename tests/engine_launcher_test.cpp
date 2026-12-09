@@ -393,34 +393,28 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
     QSettings settings;
     const auto remote_address = QStringLiteral("127.0.0.1:%1").arg(port);
     // One password everywhere, as melodyd has: this computer's reaches the
-    // remote too, with nothing entered for it -- and one entered for the
-    // remote alone wins when it differs.
+    // remote too. Shared, on ports of the test's own.
+    const auto free_port = [] {
+        QTcpServer free;
+        free.listen(QHostAddress::LocalHost, 0);
+        return free.serverPort();
+    };
     settings.setValue(QLatin1String(SettingsDialog::engine_password_key),
                       QStringLiteral("correct horse"));
+    settings.setValue(QLatin1String(SettingsDialog::engine_listen_key),
+                      QStringLiteral("127.0.0.1:%1").arg(free_port()));
+    settings.setValue(QLatin1String(SettingsDialog::engine_stream_port_key), free_port());
     settings.sync();
-    testing::configureRemoteEngine(remote_address, QStringLiteral("its own"));
-    QCOMPARE(loadRemoteEngines().front().effectivePassword(), QStringLiteral("its own"));
     testing::configureRemoteEngine(remote_address);
-    QCOMPARE(loadRemoteEngines().front().effectivePassword(), QStringLiteral("correct horse"));
-    // Shared, with that password, the remote's is this engine's own: the
-    // section needs none of its own.
-    QVERIFY(change(sharingChanges(localEngineSharing(), {}), "password", "127.0.0.1")
-                ->at("value")
-                .is_null());
-    // This computer's left without one -- not on the network -- and the
-    // remote's given as its own.
-    settings.remove(QLatin1String(SettingsDialog::engine_password_key));
-    settings.sync();
-    testing::configureRemoteEngine(remote_address, QStringLiteral("correct horse"));
+    QCOMPARE(sharedEnginePassword(), QStringLiteral("correct horse"));
 
     // The remote as an [engine] section named after its host, its address
-    // used while the network does not find it; this engine, not shared, has
-    // no password of its own, so the section carries the remote's.
+    // used while the network does not find it; the password is this
+    // engine's own.
     auto changes = sharingChanges(localEngineSharing(), {});
     QCOMPARE(change(changes, "address", "127.0.0.1")->at("value"),
              protocol::Json("127.0.0.1:" + std::to_string(port)));
-    QCOMPARE(change(changes, "password", "127.0.0.1")->at("value"),
-             protocol::Json("correct horse"));
+    QVERIFY(change(changes, "password", "127.0.0.1") == nullptr);
     QVERIFY(change(changes, "agent")->at("value").is_null());
 
     auto started = connectLocalEngine(scratch.engine);
@@ -461,28 +455,19 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
         QSKIP("no audio output here for the built-in agent");
     }
 
-    // One fixed for an engine, whatever the route; the engines
-    // found as Settings have it; another engine elsewhere its own section.
+    // Another engine elsewhere, its own section; what is streamed here, as
+    // the engines found have it.
     {
         auto engines = loadRemoteEngines();
         QCOMPARE(engines.size(), std::size_t{1});
         const auto before = localEngineSharing();
-        engines.push_back({.address = QStringLiteral("10.8.0.9:6603"),
-                           .password = QStringLiteral("another"),
-
-                           .id = {},
-                           .stream_kbps = 64});
+        engines.push_back({.address = QStringLiteral("10.8.0.9:6603"), .id = {}, .name = {}});
         saveRemoteEngines(engines);
         settings.setValue(QLatin1String(SettingsDialog::engine_stream_away_key), 96);
         settings.sync();
         changes = sharingChanges(localEngineSharing(), before);
         QCOMPARE(change(changes, "address", "10.8.0.9")->at("value"),
                  protocol::Json("10.8.0.9:6603"));
-        QCOMPARE(change(changes, "password", "10.8.0.9")->at("value"), protocol::Json("another"));
-        QCOMPARE(change(changes, "stream-home", "10.8.0.9")->at("value"),
-                 protocol::Json("opus 64"));
-        QCOMPARE(change(changes, "stream-away", "10.8.0.9")->at("value"),
-                 protocol::Json("opus 64"));
         QCOMPARE(change(changes, "agent-stream-away")->at("value"), protocol::Json("opus 96"));
         QVERIFY(change(changes, "agent-stream-home")->at("value").is_null());
 

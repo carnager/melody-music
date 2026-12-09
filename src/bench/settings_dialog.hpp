@@ -105,8 +105,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     void editPluginSettings(const Plugin& plugin);
     void refreshEngines();
     void refreshEngineRows();
-    void refreshFound();
-    // Advanced for the engine chosen in the list; the music
+    // What is the engine chosen in the list's; the music
     // folders of the one holding the library; what is known of an engine
     // ("connected"), by "local" or its address.
     void showChosenEngine();
@@ -122,7 +121,6 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     SettingsSession* session_{nullptr};
     std::vector<std::function<void()>> syncs_;
     bool syncing_{false};
-    QMenu* found_menu_{nullptr};
 
     QListWidget* pages_{nullptr};
     QStackedWidget* stack_{nullptr};
@@ -138,11 +136,8 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     QSpinBox* buffer_threshold_{nullptr};
     QDoubleSpinBox* preamp_with_{nullptr};
     QDoubleSpinBox* preamp_without_{nullptr};
-    QLineEdit* engine_socket_{nullptr};
-    QComboBox* remote_stream_{nullptr};
     QListWidget* engines_view_{nullptr};
     QCheckBox* engine_upnp_{nullptr};
-    QButtonGroup* library_holders_{nullptr};
     QGroupBox* folders_box_{nullptr};
     QStackedWidget* library_folders_{nullptr};
     QLabel* folders_missing_{nullptr};
@@ -154,17 +149,11 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     // The chosen engine's outputs, named and shown or not.
     QGroupBox* outputs_box_{nullptr};
     QStackedWidget* output_names_{nullptr};
-    QGroupBox* remote_box_{nullptr};
-    QWidget* own_password_{nullptr};
-    QPushButton* remove_engine_{nullptr};
-    bool adding_{false};
+    QPushButton* library_here_{nullptr};
+    QPushButton* forget_engine_{nullptr};
+    QLineEdit* engine_address_{nullptr};
     QCheckBox* play_for_remote_{nullptr};
-    QComboBox* stream_nearby_{nullptr};
-    QComboBox* stream_away_{nullptr};
-    QLineEdit* engine_listen_{nullptr};
-    QSpinBox* engine_stream_port_{nullptr};
     QLineEdit* engine_password_{nullptr};
-    QLabel* engine_agent_command_{nullptr};
     QLineEdit* acoustid_key_{nullptr};
     QLineEdit* discogs_token_{nullptr};
     QCheckBox* ratings_in_tags_{nullptr};
