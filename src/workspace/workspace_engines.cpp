@@ -174,6 +174,18 @@ void Workspace::settingsSaved(const LocalEngineSharing& before) {
                              .toString()
                              .trimmed()
                              .toStdString();
+    const auto fanart = chosen.value(QLatin1String(SettingsKeys::fanart_api_key))
+                            .toString()
+                            .trimmed()
+                            .toStdString();
+    const auto artist_image_store =
+        chosen.value(QLatin1String(SettingsKeys::artist_image_store_key), false).toBool();
+    const auto artist_image_location =
+        chosen
+            .value(QLatin1String(SettingsKeys::artist_image_location_key),
+                   QStringLiteral("artist-folder"))
+            .toString()
+            .toStdString();
     const auto rating_tags =
         chosen.value(QLatin1String(SettingsKeys::ratings_in_tags_key), false).toBool();
     const auto rating_scale =
@@ -185,9 +197,13 @@ void Workspace::settingsSaved(const LocalEngineSharing& before) {
         if (engine->does_file_work && engine->file_work) {
             static_cast<void>(
                 QtConcurrent::run([workspace = QPointer{this}, work = engine->file_work, key,
-                                   discogs, rating_tags, rating_scale, rating_backup] {
+                                   discogs, fanart, artist_image_store, artist_image_location,
+                                   rating_tags, rating_scale, rating_backup] {
                     static_cast<void>(work->set_acoustid_key(key));
                     static_cast<void>(work->set_discogs_token(discogs));
+                    static_cast<void>(work->set_fanart_key(fanart));
+                    static_cast<void>(
+                        work->set_artist_image_storage(artist_image_store, artist_image_location));
                     static_cast<void>(work->set_rating_tags(rating_tags));
                     static_cast<void>(work->set_rating_scale(rating_scale));
                     static_cast<void>(work->set_rating_backup_tag(rating_backup));

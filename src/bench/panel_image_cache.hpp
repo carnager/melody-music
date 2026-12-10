@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <QByteArray>
 #include <QCache>
 #include <QHash>
 #include <QImage>
@@ -13,6 +14,7 @@
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
+#include <QUrl>
 
 #include <chrono>
 #include <deque>
@@ -52,6 +54,12 @@ class PanelImageCache final : public QObject {
     void request(const QStringList& sources, const QSize& target_size, bool expand,
                  QObject* receiver, std::function<void(const QImage&)> callback);
 
+    // Resolves engine-served image URLs such as `melody://artist-image?...`.
+    // Must invoke `done` on the UI thread (with empty bytes when unavailable).
+    using EngineImageFetcher = std::function<void(const QUrl& url, int max_edge, QObject* receiver,
+                                                  std::function<void(QByteArray)> done)>;
+    void setEngineImageFetcher(EngineImageFetcher fetcher);
+
     void clear();
 
   private:
@@ -68,6 +76,7 @@ class PanelImageCache final : public QObject {
     [[nodiscard]] static QString cacheKey(const QString& source, const QSize& target_size,
                                           bool expand);
     [[nodiscard]] static bool isRemoteUrl(const QString& source);
+    [[nodiscard]] static bool isEngineUrl(const QString& source);
     [[nodiscard]] QString diskCachePath(const QString& url) const;
     [[nodiscard]] bool hasLiveWaiters(const QString& key) const;
     void enqueueRemoteFetch(const QString& url, const RemoteVariant& variant);
@@ -85,6 +94,7 @@ class PanelImageCache final : public QObject {
     int active_fetches_{0};
     QNetworkAccessManager network_;
     QThreadPool pool_;
+    EngineImageFetcher engine_fetcher_;
 };
 
 } // namespace trackknife::bench

@@ -636,9 +636,26 @@ void Workspace::watchFileWork(EngineLink& link) {
                 if (!token.isEmpty()) {
                     static_cast<void>(work->set_discogs_token(token.toStdString()));
                 }
+                // And the fanart.tv key and artist-image storage preference.
+                const QSettings chosen;
+                const auto fanart =
+                    chosen.value(QLatin1String(SettingsKeys::fanart_api_key)).toString().trimmed();
+                if (!fanart.isEmpty()) {
+                    static_cast<void>(work->set_fanart_key(fanart.toStdString()));
+                }
+                if (chosen.contains(QLatin1String(SettingsKeys::artist_image_store_key)) ||
+                    chosen.contains(QLatin1String(SettingsKeys::artist_image_location_key))) {
+                    static_cast<void>(work->set_artist_image_storage(
+                        chosen.value(QLatin1String(SettingsKeys::artist_image_store_key), false)
+                            .toBool(),
+                        chosen
+                            .value(QLatin1String(SettingsKeys::artist_image_location_key),
+                                   QStringLiteral("artist-folder"))
+                            .toString()
+                            .toStdString()));
+                }
                 // Once chosen in Settings, whether ratings go into the files
                 // is the same on every engine this window reaches.
-                const QSettings chosen;
                 if (chosen.contains(QLatin1String(SettingsKeys::ratings_in_tags_key))) {
                     static_cast<void>(work->set_rating_tags(
                         chosen.value(QLatin1String(SettingsKeys::ratings_in_tags_key)).toBool()));

@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+#pragma once
+
+#include "trackknife/core/cancellation.hpp"
+#include "trackknife/core/result.hpp"
+#include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/job_methods.hpp"
+#include "trackknife/engine/metadata_services.hpp"
+#include "trackknife/engine/workspace.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace trackknife::engine {
+
+// Where fetched artist images are saved when library storage is enabled.
+enum class ArtistImageLocation : std::uint8_t {
+    // `<Artist>/artist.<ext>` when the artist has one unambiguous folder inside
+    // a music root; falls back to `<music_root>/.melody/artists/` otherwise.
+    artist_folder,
+    // Always `<music_root>/.melody/artists/<key>.<ext>`.
+    library_hidden,
+};
+
+[[nodiscard]] std::string artist_image_location_name(ArtistImageLocation location);
+[[nodiscard]] std::optional<ArtistImageLocation>
+parse_artist_image_location(std::string_view value);
+
+struct DetectedImageFormat {
+    std::string extension; // ".jpg", ".png", ".webp", ".gif"
+    std::string mime;      // "image/jpeg", "image/png", ...
+};
+[[nodiscard]] std::optional<DetectedImageFormat>
+detect_image_format(std::span<const std::uint8_t> bytes);
+
+[[nodiscard]] bool is_musicbrainz_uuid(std::string_view value);
+[[nodiscard]] std::string folded_artist_name(std::string_view name);
+[[nodiscard]] std::string artist_image_key(std::string_view mbid, std::string_view artist);
+
+// Computes an unambiguous dedicated folder for an artist whose library tracks
+// are `track_paths` under `library_roots`, checking `has_other_artists` before
+// accepting the candidate folder. Returns nullopt for flat libraries, shared
+// genre/compilation folders, or artists spanning multiple folders.
+[[nodiscard]] std::optional<std::filesystem::path>
+find_artist_folder(const std::vector<std::string>& track_paths,
+                   const std::vector<std::string>& library_roots,
+                   const std::function<bool(const std::filesystem::path&)>& has_other_artists);
+
+struct ArtistImageRequest {
+    // Optional raw path of a track (resolves album artist / artist, MBID, and music root).
+    std::string raw_path;
+    // Optional explicit artist name.
+    std::string artist;
+    // Optional explicit MusicBrainz artist UUID.
+    std::string mbid;
+    // Optional maximum edge in pixels (0 = original).
+    int size{0};
+};
+
+struct ArtistImageResult {
+    // Encoded image bytes, or empty when no artist image is available.
+    std::vector<std::uint8_t> bytes;
+    // Where it came from: "local", "library", "cache", "fanart.tv", "discogs",
+    // "wikipedia", or empty when none was found.
+    std::string source;
+    // MIME type of `bytes`, or empty when none was found.
+    std::string mime;
+};
+
+// On-demand artist photo resolution, caching, and optional library storage
+// owned by the engine so desktop, CLI, and remote clients share one source.
+class ArtistImages final {
+  public:
+    struct HttpResponse {
+        long status{0};
+        std::string body;
+    };
+    using HttpGetter = std::function<core::Result<HttpResponse>(
+        const std::string& url, const std::string& authorization,
+        const core::CancellationToken& cancellation)>;
+
+    ArtistImages(const std::filesystem::path& state_directory, MetadataServices& metadata_services,
+                 LocalCatalogue& catalogue, Workspace& workspace, HttpGetter getter = {});
+
+    [[nodiscard]] bool store_in_library() const;
+    [[nodiscard]] ArtistImageLocation storage_location() const;
+    [[nodiscard]] core::Result<void> set_store_in_library(bool store);
+    [[nodiscard]] core::Result<void> set_storage_location(ArtistImageLocation location);
+
+    [[nodiscard]] core::Result<ArtistImageResult>
+    lookup(const ArtistImageRequest& request, const core::CancellationToken& cancellation = {});
+
+  private:
+    struct ResolvedIdentity {
+        std::string artist;
+        std::string mbid;
+        std::vector<std::string> artist_tracks;
+        std::vector<std::string> library_roots;
+        std::optional<std::filesystem::path> music_root;
+        std::optional<std::filesystem::path> artist_folder;
+    };
+
+    [[nodiscard]] ResolvedIdentity resolve_identity(const ArtistImageRequest& request,
+                                                    const core::CancellationToken& cancellation);
+    [[nodiscard]] std::optional<ArtistImageResult>
+    read_artist_folder_image(const std::filesystem::path& folder) const;
+    [[nodiscard]] std::optional<ArtistImageResult>
+    read_hidden_library_image(const std::filesystem::path& music_root,
+                              const std::string& key) const;
+    [[nodiscard]] std::optional<ArtistImageResult> read_cache(const std::string& cache_key,
+                                                              bool& negative_hit) const;
+    void write_cache(const std::string& cache_key, std::span<const std::uint8_t> bytes,
+                     const std::string& extension, const std::string& source, bool failed) const;
+    void maybe_store_in_library(const ResolvedIdentity& identity, const std::string& key,
+                                std::span<const std::uint8_t> bytes,
+                                const std::string& extension) const;
+    void prune_cache() const;
+
+    [[nodiscard]] core::Result<HttpResponse> http_get(const std::string& url,
+                                                      const std::string& authorization,
+                                                      const core::CancellationToken& cancellation);
+
+    [[nodiscard]] std::optional<std::string>
+    search_musicbrainz_artist_id(const std::string& artist,
+                                 const core::CancellationToken& cancellation, bool& failed);
+    [[nodiscard]] std::optional<std::string>
+    fanart_photo_url(const std::string& mbid, const std::string& fanart_key,
+                     const core::CancellationToken& cancellation, bool& failed);
+    [[nodiscard]] std::optional<std::string>
+    discogs_photo_url(const std::string& discogs_artist_id, const std::string& artist_name,
+                      const std::string& discogs_token, const core::CancellationToken& cancellation,
+                      bool& failed);
+    [[nodiscard]] std::optional<std::string>
+    wikipedia_photo_url(const std::string& wikidata_id, const core::CancellationToken& cancellation,
+                        bool& failed);
+
+    std::filesystem::path cache_dir_;
+    MetadataServices& metadata_services_;
+    LocalCatalogue& catalogue_;
+    Workspace& workspace_;
+    HttpGetter getter_;
+
+    mutable std::mutex settings_mutex_;
+    bool store_in_library_{false};
+    ArtistImageLocation location_{ArtistImageLocation::artist_folder};
+};
+
+// Registers the `artist.image` async job: `{path?, artist?, mbid?, size?}` ->
+// `{result: {image: base64|null, source: string|null, mime?: string}}`.
+void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images);
+
+} // namespace trackknife::engine

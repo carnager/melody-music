@@ -756,10 +756,11 @@ void PluginsTest::panelsHaveMelodysOwnParts() {
                                                        "url": "https://x"}]}]})"}) {
         QVERIFY2(!parsePluginPanel(broken, &problem), broken);
     }
-    // Image and cover accept fallback source arrays (up to 4 valid entries).
+    // Image and cover accept fallback source arrays (up to 4 valid entries),
+    // including engine-served `melody://artist-image?...` sources.
     const auto with_fallbacks = parsePluginPanel(
         R"({"parts": [
-             {"image": ["https://assets.fanart.tv/a.jpg", "https://upload.wikimedia.org/b.jpg"]},
+             {"image": ["melody://artist-image?artist=Testament", "https://upload.wikimedia.org/b.jpg"]},
              {"track": "Record",
               "cover": ["https://coverartarchive.org/release-group/1/front-250",
                         "https://i.discogs.com/thumb.jpg"]}
@@ -768,7 +769,7 @@ void PluginsTest::panelsHaveMelodysOwnParts() {
     QVERIFY2(with_fallbacks.has_value(), qPrintable(problem));
     QCOMPARE(with_fallbacks->parts.size(), std::size_t{2U});
     const auto& img = std::get<PluginPanelContent::Image>(with_fallbacks->parts[0]);
-    QCOMPARE(img.source, QStringLiteral("https://assets.fanart.tv/a.jpg"));
+    QCOMPARE(img.source, QStringLiteral("melody://artist-image?artist=Testament"));
     QCOMPARE(img.fallbacks, (QStringList{QStringLiteral("https://upload.wikimedia.org/b.jpg")}));
     const auto& trk = std::get<PluginPanelContent::Track>(with_fallbacks->parts[1]);
     QCOMPARE(trk.cover, QStringLiteral("https://coverartarchive.org/release-group/1/front-250"));

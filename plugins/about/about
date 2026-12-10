@@ -5,16 +5,17 @@
 MusicBrainz finds the album playing and who made it -- the artist by name
 where the album is not found -- and their Wikidata entries name the
 Wikipedia articles, whose summaries the panel shows: the artist's, the
-album's with its date, kind and label. The artist's photo is fanart.tv's
-liked most, with a fanart.tv key -- else Discogs's, with a Discogs token --
-else the article's, which shows the band as it is now. Links go to both, and to
-where else the album is: Discogs, Bandcamp, Rate Your Music, AllMusic.
-Nothing is asked of anyone's own server, and no account is needed but
-for the keys. What is found is kept a week in the cache folder, so the same
-artist or album is not looked up every track; MusicBrainz is asked at most
-once a second, as it asks -- by every run together, the panel being run anew
-for each track -- and a 503, its answer to being asked too often, is asked
-again after the wait it names.
+album's with its date, kind and label. The artist's photo is asked of the
+playing engine (`melody://artist-image?...`), which checks local artist
+folders, .melody/artists, its cache, fanart.tv, Discogs and Wikipedia,
+falling back to the Wikipedia summary thumbnail when available. Links go to
+both, and to where else the album is: Discogs, Bandcamp, Rate Your Music,
+AllMusic. Nothing is asked of anyone's own server, and no account is needed
+but for the keys. What is found is kept a week in the cache folder, so the
+same artist or album is not looked up every track; MusicBrainz is asked at
+most once a second, as it asks -- by every run together, the panel being run
+anew for each track -- and a 503, its answer to being asked too often, is
+asked again after the wait it names.
 
 Where the files carry their MusicBrainz ids -- Melody tells a panel every
 tag -- they are used, and nothing is searched for by name.
@@ -64,8 +65,6 @@ CACHE = os.environ.get("MELODY_PLUGIN_CACHE_DIR") or os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
     "melody", "plugins", "about")
 TRIES = 4
-# How long a photo source that did not answer is left before trying again.
-RETRY = 3600
 # How long the Discogs thumbnails of missing albums are waited for.
 THUMBS_WAIT = 3.0
 
@@ -398,19 +397,8 @@ def wikidata_of(relations):
     return None
 
 
-def discogs_artist_of(relations):
-    """The Discogs artist a MusicBrainz artist links to, or ""."""
-    for relation in relations or []:
-        url = (relation.get("url") or {}).get("resource") or ""
-        found = re.search(r"discogs\.com/(?:[a-z]{2}/)?artist/(\d+)", url)
-        if found:
-            return found.group(1)
-    return ""
-
-
 def about_artist(mbid, language):
-    """What is said of the artist, gathered once a week: the photo apart,
-    for which sources may be asked depends on the keys set."""
+    """What is said of the artist, gathered once a week."""
     key = "artist-told-%s-%s" % (mbid, language)
     known = cached(key)
     if known is not None:
@@ -439,85 +427,36 @@ def about_artist(mbid, language):
         "summary": (summary or {}).get("extract") or "",
         "page": page_of(summary),
         "wikipedia_photo": ((summary or {}).get("thumbnail") or {}).get("source") or "",
-        "discogs": discogs_artist_of(artist.get("relations")),
         "links": links,
     }
     keep(key, told)
     return told
 
 
-def fanart_photo(mbid, fanart_key):
-    """The artist photo on fanart.tv people liked most, "" where it has none,
-    None where it did not answer or refused the key. The article's
-    photo is the band as it is now; the one liked most is mostly the band as
-    it is remembered."""
-    if not fanart_key:
+def engine_artist_image(path, artist, mbid):
+    """Engine-resolved artist image URL handled asynchronously by Melody's host
+    image cache (reads local artist folders, .melody/artists, engine cache, and
+    configured online sources)."""
+    params = []
+    if path:
+        params.append(("path", path))
+    if artist:
+        params.append(("artist", artist))
+    if mbid:
+        params.append(("mbid", mbid))
+    if not params:
         return ""
-    try:
-        found = fetch("https://webservice.fanart.tv/v3/music/%s?api_key=%s"
-                      % (mbid, urllib.parse.quote(fanart_key))) or {}
-    except (FetchError, SystemExit):
-        return None
-
-    def likes(image):
-        try:
-            return int(image.get("likes") or 0)
-        except ValueError:
-            return 0
-    thumbs = sorted(found.get("artistthumb") or [], key=likes, reverse=True)
-    return (thumbs[0].get("url") or "") if thumbs else ""
+    return "melody://artist-image?" + urllib.parse.urlencode(
+        params, quote_via=urllib.parse.quote)
 
 
-def discogs_photo(artist, token):
-    """The primary image of a Discogs artist, "" where it has none, None
-    where Discogs did not answer: it gives images only to who sends a
-    token."""
-    if not artist or not token:
+def artist_photo_sources(path, artist, mbid, wiki_url=""):
+    """Primary engine-resolved artist image with optional Wikipedia fallback."""
+    choices = [u for u in dict.fromkeys((engine_artist_image(path, artist, mbid), wiki_url or ""))
+               if u]
+    if not choices:
         return ""
-    try:
-        found = fetch("https://api.discogs.com/artists/" + artist,
-                      headers={"Authorization": "Discogs token=" + token}) or {}
-    except (FetchError, SystemExit):
-        return None
-    images = found.get("images") or []
-    primary = next((i for i in images if i.get("type") == "primary"), images[0] if images else {})
-    return primary.get("uri") or ""
-
-
-def artist_photo(mbid, told, fanart_key, token):
-    """The artist's photo URL(s), kept: fanart.tv's, with a key; else Discogs's,
-    with a token; else the Wikipedia article's. Kept a week for the keys
-    set, so a key given is used at once -- an hour where a source better
-    than the one shown did not answer. Melody's image cache downloads and
-    falls back across the returned URLs asynchronously."""
-    sources = "".join(("f" if fanart_key else "", "d" if token else ""))
-    key = "photo-url-%s-%s" % (mbid, sources or "w")
-    known = cached(key)
-    if known is not None and known.get("failed") and cached(key, RETRY) is None:
-        known = None
-    if known is not None:
-        urls = known.get("urls") or []
-        return urls[0] if len(urls) == 1 else (urls or "")
-    failed = False
-    urls = []
-    wiki_url = told.get("wikipedia_photo") or ""
-    for candidate in (fanart_photo(mbid, fanart_key),
-                      discogs_photo(told.get("discogs"), token),
-                      wiki_url):
-        if candidate is None:
-            failed = True
-            continue
-        if candidate and candidate not in urls:
-            urls.append(candidate)
-            # Stop asking lower-priority APIs once we have a primary photo,
-            # keeping Wikipedia's already-known thumbnail as a free fallback.
-            if wiki_url and wiki_url not in urls:
-                urls.append(wiki_url)
-            break
-    keep(key, {"urls": urls, "failed": failed})
-    if not urls:
-        return ""
-    return urls[0] if len(urls) == 1 else urls
+    return choices[0] if len(choices) == 1 else choices
 
 
 def about_album(mbid, language):
@@ -814,12 +753,11 @@ def main():
                 prefs["hidden_albums"] = sorted(dismissed - keys_here)
                 save_prefs(prefs)
 
-    fanart_key = str(settings.get("fanart_key") or "").strip()
     discogs_token = str(settings.get("discogs_token") or "").strip()
 
     # Fetch artist, album and missing-album sections concurrently; MusicBrainz
-    # calls still serialize via musicbrainz_turn(), while Wikidata, Wikipedia,
-    # fanart.tv and Discogs overlap freely.
+    # calls still serialize via musicbrainz_turn(), while Wikidata, Wikipedia
+    # and Discogs overlap freely.
     artist_told = None
     artist_error = ""
     album_told = None
@@ -828,13 +766,12 @@ def main():
 
     def load_artist_section():
         if not show_artist or not artist_id:
-            return None, "", ""
+            return None, ""
         try:
             told = about_artist(artist_id, language)
         except FetchError as error:
-            return None, "", str(error)
-        image = artist_photo(artist_id, told, fanart_key, discogs_token)
-        return told, image, ""
+            return None, str(error)
+        return told, ""
 
     def load_album_section():
         if not show_album or not album_id:
@@ -853,7 +790,7 @@ def main():
         f_artist = pool.submit(load_artist_section)
         f_album = pool.submit(load_album_section)
         f_missing = pool.submit(load_missing_section)
-        artist_told, artist_image, artist_error = f_artist.result()
+        artist_told, artist_error = f_artist.result()
         album_told, album_error = f_album.result()
         missing_parts = f_missing.result()
 
@@ -862,8 +799,11 @@ def main():
         parts.append({"status": identify_error})
     if show_artist:
         parts.append({"heading": "Artist"})
+        playing_path = str(playing.get("path") or "")
         if artist_told is not None:
             artist_name = artist_told["name"] or artist
+            artist_image = artist_photo_sources(
+                playing_path, artist_name, artist_id or "", artist_told.get("wikipedia_photo") or "")
             if artist_image:
                 parts.append({"image": artist_image,
                               **({"url": artist_told["page"]} if artist_told["page"] else {})})
@@ -876,6 +816,9 @@ def main():
             parts += [{"link": name, "detail": artist_name, "url": url}
                       for name, url in artist_told["links"].items()]
         else:
+            artist_image = artist_photo_sources(playing_path, artist, artist_id or "")
+            if artist_image:
+                parts.append({"image": artist_image})
             parts.append({"text": artist})
             if artist_error:
                 parts.append({"paragraph": artist_error})

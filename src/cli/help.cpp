@@ -25,7 +25,7 @@ constexpr std::array<std::string_view, 7> groups{
     "Playing", "The queue",        "The library", "Playlists", "Your music's files",
     "Sharing", "Engines and setup"};
 
-const std::array<Entry, 28> entries{{
+const std::array<Entry, 29> entries{{
     {{"status"},
      "Playing",
      "status",
@@ -199,6 +199,15 @@ const std::array<Entry, 28> entries{{
      "  terminal. --size: PIXELS across at most.\n"
      "    melody-cli cover --size 300 /tmp/cover.jpg\n"
      "    melody-cli cover | feh -\n"},
+    {{"artist-image"},
+     "Your music's files",
+     "artist-image [--artist NAME] [--mbid ID] [--size PIXELS] [FILE|-]",
+     "the playing or named artist's photo, into FILE or a pipe",
+     "  Into FILE, or to standard output without one (or with -) -- not to a\n"
+     "  terminal. Checks artist folders and .melody/artists first, then the\n"
+     "  engine's cache and online sources. --size: PIXELS across at most.\n"
+     "    melody-cli artist-image --size 400 /tmp/artist.jpg\n"
+     "    melody-cli artist-image --artist \"Testament\" | feh -\n"},
     {{"fav", "unfav", "favorites"},
      "Playlists",
      "fav | unfav",
@@ -285,7 +294,7 @@ struct Command final {
 };
 
 // Every command run() knows, with what it does in a few words.
-constexpr std::array<Command, 37> commands{{
+constexpr std::array<Command, 38> commands{{
     {"status", "what plays, where, and on which engine"},
     {"current", "the playing track on one line"},
     {"play", "resume, or play what words find"},
@@ -317,6 +326,7 @@ constexpr std::array<Command, 37> commands{{
     {"replaygain", "measure loudness and write ReplayGain"},
     {"convert", "convert tracks with Melody's converter"},
     {"cover", "the playing track's cover, into a file or a pipe"},
+    {"artist-image", "the playing or named artist's photo, into a file or a pipe"},
     {"lastfm", "love the playing track on Last.fm, or not"},
     {"listenbrainz", "love the playing track on ListenBrainz, or not"},
     {"together", "listen along with friends"},

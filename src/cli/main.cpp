@@ -1771,6 +1771,102 @@ int run(const Options& options) {
         if (!options.json) {
             std::cout << target.string() << "\n";
         }
+    } else if (command == "artist-image") {
+        // The playing (or named) artist's photo: into a file -- for a bar
+        // widget or external tool, local or remote -- or to stdout for a pipe.
+        int size = 0;
+        std::string artist;
+        std::string mbid;
+        std::string file;
+        for (std::size_t at = 1; at < words.size(); ++at) {
+            if (words[at] == "--size" && at + 1 < words.size()) {
+                const auto& given = words[++at];
+                const auto* const end_of = given.data() + given.size();
+                if (const auto [rest, error] = std::from_chars(given.data(), end_of, size);
+                    error != std::errc{} || rest != end_of || size <= 0) {
+                    fail("artist-image's --size is a number of pixels");
+                }
+            } else if (words[at] == "--artist" && at + 1 < words.size()) {
+                artist = words[++at];
+            } else if (words[at] == "--mbid" && at + 1 < words.size()) {
+                mbid = words[++at];
+            } else if (file.empty() && (words[at] == "-" || !words[at].starts_with("--"))) {
+                file = words[at];
+            } else {
+                fail("artist-image takes [--artist NAME] [--mbid ID] [--size PIXELS] [FILE|-]");
+            }
+        }
+        const bool to_output = file.empty() || file == "-";
+        if (to_output && isatty(STDOUT_FILENO) != 0) {
+            fail("artist-image writes an image; give a FILE, or send it into a pipe");
+        }
+        Json params = Json::object();
+        if (!artist.empty()) {
+            params["artist"] = artist;
+        }
+        if (!mbid.empty()) {
+            params["mbid"] = mbid;
+        }
+        if (artist.empty() && mbid.empty()) {
+            const auto path = text_of(state(), "path");
+            if (path.empty()) {
+                fail("nothing is playing");
+            }
+            params["path"] = path;
+        }
+        if (size > 0) {
+            params["size"] = size;
+        }
+        auto outcome = client->run_job("artist.image", params, {}, {});
+        if (!outcome) {
+            fail(outcome.error().message);
+        }
+        if (outcome->contains("error") && (*outcome)["error"].is_object()) {
+            fail((*outcome)["error"].value("message", std::string{"artist image lookup failed"}));
+        }
+        const auto result = outcome->find("result");
+        if (result == outcome->end() || !result->is_object()) {
+            fail("the engine answered without an artist image result");
+        }
+        const auto image = result->find("image");
+        if (image == result->end() || !image->is_string()) {
+            fail("no artist image was found");
+        }
+        auto bytes = trackknife::protocol::decode_raw_path(image->get<std::string>());
+        if (!bytes) {
+            fail("the engine sent an artist image that does not decode");
+        }
+        if (to_output) {
+            std::cout.write(bytes->data(), static_cast<std::streamsize>(bytes->size()));
+            std::cout.flush();
+            return std::cout.good() ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        // Written whole, then renamed into place, so what reads it never
+        // reads half of one.
+        const std::filesystem::path target{file};
+        auto written = target;
+        written += ".part";
+        {
+            std::ofstream out{written, std::ios::binary | std::ios::trunc};
+            out.write(bytes->data(), static_cast<std::streamsize>(bytes->size()));
+            if (!out.good()) {
+                fail("cannot write " + written.string());
+            }
+        }
+        std::error_code error;
+        std::filesystem::rename(written, target, error);
+        if (error) {
+            std::filesystem::remove(written, error);
+            fail("cannot write " + target.string());
+        }
+        if (options.json) {
+            Json reported = *result;
+            reported["file"] = target.string();
+            reported.erase("image");
+            std::cout << reported.dump() << "\n";
+        } else {
+            std::cout << target.string() << "\n";
+        }
     } else if (command == "together") {
         // The engine hosts or follows; this only asks it to.
         const auto what = words.size() > 1U ? words[1] : std::string{"status"};

@@ -945,6 +945,35 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     covers_note->setForegroundRole(QPalette::PlaceholderText);
     covers_fetch->bodyLayout()->addWidget(covers_note);
     covers_layout->addWidget(covers_fetch);
+
+    auto* artist_images_card = new SectionCard(QStringLiteral("Artist images"), covers);
+    artist_image_store_ = new QCheckBox(
+        QStringLiteral("Save fetched artist images in the music library"), artist_images_card);
+    artist_image_store_->setObjectName(QStringLiteral("bench-artist-image-store"));
+    bind(artist_image_store_, artist_image_store_key);
+    artist_images_card->bodyLayout()->addWidget(artist_image_store_);
+    auto* artist_images_form = new QFormLayout;
+    artist_images_form->setVerticalSpacing(10);
+    artist_image_location_ = new QComboBox(artist_images_card);
+    artist_image_location_->setObjectName(QStringLiteral("bench-artist-image-location"));
+    bind(artist_image_location_, SettingsSession::artistImageLocations(),
+         artist_image_location_key);
+    artist_images_form->addRow(QStringLiteral("Location:"), artist_image_location_);
+    artist_images_card->bodyLayout()->addLayout(artist_images_form);
+    syncs_.push_back([this] {
+        artist_image_location_->setEnabled(
+            session_->value(QLatin1String(artist_image_store_key)).toBool());
+    });
+    auto* artist_images_note = new QLabel(
+        QStringLiteral("Engines always check artist folders (artist.jpg) and .melody/artists "
+                       "first. When saving is off, fetched photos stay in the engine's cache. "
+                       "Existing files are never overwritten."),
+        artist_images_card);
+    artist_images_note->setWordWrap(true);
+    artist_images_note->setForegroundRole(QPalette::PlaceholderText);
+    artist_images_card->bodyLayout()->addWidget(artist_images_note);
+    covers_layout->addWidget(artist_images_card);
+
     covers_layout->addStretch(1);
     add_page(QStringLiteral("Covers"), covers);
 
@@ -1040,6 +1069,47 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     discogs_link->setWordWrap(true);
     discogs_card->bodyLayout()->addWidget(discogs_link);
     metadata_layout->addWidget(discogs_card);
+
+    // fanart.tv, preferred for artist photos where a personal API key is set.
+    auto* fanart_card = new SectionCard(QStringLiteral("fanart.tv"), metadata_services);
+    auto* fanart_form = new QFormLayout;
+    fanart_key_ = new QLineEdit(fanart_card);
+    fanart_key_->setObjectName(QStringLiteral("bench-settings-fanart-key"));
+    fanart_key_->setEchoMode(QLineEdit::Password);
+    fanart_key_->setMaximumWidth(380);
+    fanart_key_->setPlaceholderText(QStringLiteral("Personal API key"));
+    bind(fanart_key_, fanart_api_key);
+    auto* fanart_row = new QHBoxLayout;
+    fanart_row->setSpacing(8);
+    fanart_row->addWidget(fanart_key_, 1);
+    auto* fanart_reveal = new QCheckBox(QStringLiteral("Show"), fanart_card);
+    fanart_reveal->setObjectName(QStringLiteral("bench-settings-fanart-show"));
+    fanart_reveal->setAccessibleName(QStringLiteral("Show fanart.tv API key"));
+    connect(fanart_reveal, &QCheckBox::toggled, this, [this](bool show) {
+        fanart_key_->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
+    });
+    fanart_row->addWidget(fanart_reveal);
+    fanart_row->addStretch(1);
+    fanart_form->addRow(QStringLiteral("API key:"), fanart_row);
+    fanart_card->bodyLayout()->addLayout(fanart_form);
+    auto* fanart_note = new QLabel(
+        QStringLiteral("When set, artist images prefer the highest-liked photo on fanart.tv "
+                       "before falling back to Discogs and Wikipedia. Clear the key to disable."),
+        fanart_card);
+    fanart_note->setWordWrap(true);
+    fanart_note->setForegroundRole(QPalette::PlaceholderText);
+    fanart_card->bodyLayout()->addWidget(fanart_note);
+    auto* fanart_link = new QLabel(
+        QStringLiteral("<a href=\"https://fanart.tv/get-an-api-key/\">Get a personal API key on "
+                       "fanart.tv</a>"),
+        fanart_card);
+    fanart_link->setObjectName(QStringLiteral("bench-settings-fanart-link"));
+    fanart_link->setOpenExternalLinks(true);
+    fanart_link->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    fanart_link->setWordWrap(true);
+    fanart_card->bodyLayout()->addWidget(fanart_link);
+    metadata_layout->addWidget(fanart_card);
+
     metadata_layout->addStretch(1);
     add_page(QStringLiteral("Metadata services"), metadata_services);
 

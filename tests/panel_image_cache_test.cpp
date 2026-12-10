@@ -131,6 +131,45 @@ void PanelImageCacheTest::fetchesCachesOnDiskAndNegativeCachesFailures() {
         QCOMPARE(from_disk.size(), QSize(40, 40));
         QCOMPARE(ok_hits, 1);
     }
+
+    // 3. Engine-served `melody://artist-image?...` URLs resolve asynchronously via the
+    //    injected fetcher and fall back cleanly when the engine returns no bytes.
+    {
+        PanelImageCache engine_cache{nullptr, cache_dir.path()};
+        int engine_hits = 0;
+        engine_cache.setEngineImageFetcher(
+            [&](const QUrl& url, const int, QObject*, std::function<void(QByteArray)> done) {
+                ++engine_hits;
+                if (url.toString().contains(QStringLiteral("found"))) {
+                    done(png_bytes);
+                } else {
+                    done({});
+                }
+            });
+        QImage from_engine;
+        bool got_engine = false;
+        const auto found_url = QStringLiteral("melody://artist-image?artist=found");
+        engine_cache.request(found_url, QSize{32, 32}, false, this, [&](const QImage& img) {
+            from_engine = img;
+            got_engine = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(got_engine, 5'000);
+        QVERIFY(!from_engine.isNull());
+        QCOMPARE(from_engine.size(), QSize(32, 32));
+        QCOMPARE(engine_hits, 1);
+
+        QImage fell_back;
+        bool got_fallback = false;
+        engine_cache.request(
+            QStringList{QStringLiteral("melody://artist-image?artist=none"), cover_url},
+            QSize{32, 32}, false, this, [&](const QImage& img) {
+                fell_back = img;
+                got_fallback = true;
+            });
+        QTRY_VERIFY_WITH_TIMEOUT(got_fallback, 5'000);
+        QVERIFY(!fell_back.isNull());
+        QCOMPARE(engine_hits, 2);
+    }
 }
 
 } // namespace trackknife::bench

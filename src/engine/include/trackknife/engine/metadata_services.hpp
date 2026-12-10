@@ -15,6 +15,8 @@
 
 namespace trackknife::engine {
 
+class ArtistImages;
+
 // The tagger's online lookups, made by the engine that holds the
 // files -- MusicBrainz and the Cover Art Archive, AcoustID with the key the
 // engine keeps, and Discogs with the token it keeps. The client still reads the answers;
@@ -49,6 +51,22 @@ class MetadataServices final {
     // forgets it.
     [[nodiscard]] core::Result<void> set_discogs_token(const std::string& token);
     [[nodiscard]] bool has_discogs_token();
+    [[nodiscard]] std::string discogs_token();
+    // Sent with artist-photo lookups on fanart.tv; an empty one forgets it.
+    [[nodiscard]] core::Result<void> set_fanart_key(const std::string& key);
+    [[nodiscard]] bool has_fanart_key();
+    [[nodiscard]] std::string fanart_key();
+
+    // One HTTPS GET on behalf of engine-internal lookups (never exposed to
+    // arbitrary client URLs). Follows HTTPS redirects only and respects
+    // cancellation and response size caps.
+    struct HttpAnswer {
+        long status{0};
+        std::string body;
+    };
+    [[nodiscard]] static core::Result<HttpAnswer>
+    https_get(const std::string& url, const core::CancellationToken& cancellation,
+              const std::string& authorization = {}, std::size_t max_bytes = 16U * 1024U * 1024U);
 
     // Whether a URL is one fetch() will reach.
     [[nodiscard]] static bool fetchable(std::string_view url);
@@ -77,7 +95,6 @@ class MetadataServices final {
     // Waits until `interval` has passed since the last dispatch of its kind.
     void pace(std::chrono::steady_clock::time_point& last, std::chrono::milliseconds interval);
     [[nodiscard]] std::string acoustid_key();
-    [[nodiscard]] std::string discogs_token();
     // A key or token kept in a file of its own, its owner's only.
     [[nodiscard]] std::string secret(const std::filesystem::path& file);
     [[nodiscard]] core::Result<void> keep_secret(const std::filesystem::path& file,
@@ -86,6 +103,7 @@ class MetadataServices final {
     std::filesystem::path database_;
     std::filesystem::path key_file_;
     std::filesystem::path discogs_file_;
+    std::filesystem::path fanart_file_;
     std::mutex pacing_;
     std::chrono::steady_clock::time_point last_musicbrainz_{};
     std::chrono::steady_clock::time_point last_acoustid_{};
@@ -100,10 +118,11 @@ class MetadataServices final {
 // network make them slow, and they must not hold a connection.
 void register_metadata_service_jobs(JobCatalog& jobs, MetadataServices& services);
 
-// metadata_services.set {acoustid_client_key?, discogs_token?} keeps what
-// it is given (an empty one forgets it); metadata_services.status answers
-// {acoustid: bool, discogs: bool}.
-void register_metadata_service_methods(protocol::Dispatcher& dispatcher,
-                                       MetadataServices& services);
+// metadata_services.set {acoustid_client_key?, discogs_token?, fanart_key?,
+// artist_image_store?, artist_image_location?} keeps what it is given (an
+// empty key forgets it); metadata_services.status answers {acoustid, discogs,
+// fanart, artist_image_store, artist_image_location}.
+void register_metadata_service_methods(protocol::Dispatcher& dispatcher, MetadataServices& services,
+                                       ArtistImages* artist_images = nullptr);
 
 } // namespace trackknife::engine

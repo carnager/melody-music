@@ -159,6 +159,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     QLineEdit* engine_password_{nullptr};
     QLineEdit* acoustid_key_{nullptr};
     QLineEdit* discogs_token_{nullptr};
+    QLineEdit* fanart_key_{nullptr};
     QCheckBox* ratings_in_tags_{nullptr};
     QCheckBox* rating_backup_{nullptr};
     QLineEdit* rating_backup_tag_{nullptr};
@@ -173,6 +174,8 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     QComboBox* artwork_fetch_source_{nullptr};
     QSpinBox* artwork_max_embedded_edge_{nullptr};
     QSpinBox* artwork_max_folder_edge_{nullptr};
+    QCheckBox* artist_image_store_{nullptr};
+    QComboBox* artist_image_location_{nullptr};
 };
 
 } // namespace trackknife::bench

@@ -106,6 +106,9 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
          SettingsKeys::artwork_default_max_edge);
     read(QLatin1String(SettingsKeys::acoustid_client_key), QString{});
     read(QLatin1String(SettingsKeys::discogs_token_key), QString{});
+    read(QLatin1String(SettingsKeys::fanart_api_key), QString{});
+    read(QLatin1String(SettingsKeys::artist_image_store_key), false);
+    read(QLatin1String(SettingsKeys::artist_image_location_key), QStringLiteral("artist-folder"));
 
     // Engines on other machines, each connected at once beside
     // this computer's. One to fill in when there are none.
@@ -186,6 +189,12 @@ std::vector<SettingsSession::Choice> SettingsSession::fetchSources() {
     return {{QStringLiteral("Cover Art Archive, then Bandcamp"),
              QStringLiteral("coverartarchive+bandcamp")},
             {QStringLiteral("Cover Art Archive only"), QStringLiteral("coverartarchive")}};
+}
+
+std::vector<SettingsSession::Choice> SettingsSession::artistImageLocations() {
+    return {{QStringLiteral("Artist folders (artist.jpg)"), QStringLiteral("artist-folder")},
+            {QStringLiteral("Hidden folder in the music library (.melody/artists)"),
+             QStringLiteral("library-hidden")}};
 }
 
 QStringList SettingsSession::folderImageNames() {
@@ -306,9 +315,9 @@ std::optional<SettingsSession::Page> SettingsSession::save() {
         }
         settings.setValue(entry.key(), entry.value());
     }
-    for (const auto* key :
-         {SettingsKeys::acoustid_client_key, SettingsKeys::discogs_token_key,
-          SettingsKeys::engine_listen_key, SettingsKeys::artwork_folder_image_name_key}) {
+    for (const auto* key : {SettingsKeys::acoustid_client_key, SettingsKeys::discogs_token_key,
+                            SettingsKeys::fanart_api_key, SettingsKeys::engine_listen_key,
+                            SettingsKeys::artwork_folder_image_name_key}) {
         settings.setValue(QLatin1String(key), trimmed(QLatin1String(key)));
     }
     // The engines elsewhere, those with an address.

@@ -202,6 +202,18 @@ class RemoteFileWork final {
     [[nodiscard]] core::Result<void> set_acoustid_key(const std::string& key);
     // The Discogs token the engine sends Discogs (empty: forgotten).
     [[nodiscard]] core::Result<void> set_discogs_token(const std::string& token);
+    // The fanart.tv API key for artist-photo lookups (empty: forgotten).
+    [[nodiscard]] core::Result<void> set_fanart_key(const std::string& key);
+    // Whether fetched artist images are also saved into the music library,
+    // and where ("artist-folder" or "library-hidden").
+    [[nodiscard]] core::Result<void> set_artist_image_storage(bool store,
+                                                              const std::string& location);
+    // Resolves an artist image on the engine (local artist folder, hidden
+    // library folder, cache, or on-demand network lookup). Empty bytes when
+    // no photo was found.
+    [[nodiscard]] core::Result<std::vector<std::uint8_t>>
+    artist_image(const std::string& raw_path, const std::string& artist, const std::string& mbid,
+                 int size = 0, const core::CancellationToken& cancellation = {});
     // Stage 2: whether the engine also writes track ratings into the files,
     // and the scale other players' plain RATING tags are read on ("off",
     // "5", "10", "100").

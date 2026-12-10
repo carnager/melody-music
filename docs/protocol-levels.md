@@ -10,6 +10,21 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 42 (2026-12-11)
+
+Artist images resolved and cached by the engine, for every client and `melody-cli`.
+
+- `metadata_services.set` accepts optional `fanart_key` (string, empty to forget),
+  `artist_image_store` (bool: save fetched artist images in the music library),
+  and `artist_image_location` (`"artist-folder"` or `"library-hidden"`).
+  `metadata_services.status` adds `fanart`, `artist_image_store`, and
+  `artist_image_location`.
+- The `artist.image` job `{path?, artist?, mbid?, size?}` resolves an artist
+  photo on demand -- checking `<Artist>/artist.*`, `<music_root>/.melody/artists/`,
+  the engine's `<state_dir>/artist-images/` cache, and then fanart.tv, Discogs
+  and Wikipedia -- and finishes with `{result: {image: base64|null, source:
+  string|null, mime?: string}}`.
+
 ### Level 41 (2026-12-09)
 
 Listens to ListenBrainz, or a server speaking its API.

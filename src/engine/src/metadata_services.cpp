@@ -3,6 +3,7 @@
 #include "trackknife/engine/metadata_services.hpp"
 
 #include "trackknife/core/posix.hpp"
+#include "trackknife/engine/artist_images.hpp"
 #include "trackknife/engine/file_work_wire.hpp"
 #include "trackknife/musicbrainz/acoustid.hpp"
 #include "trackknife/musicbrainz/bandcamp.hpp"
@@ -50,13 +51,18 @@ constexpr auto fingerprint_timeout = std::chrono::seconds{120};
     return core::Error{.code = code, .message = std::move(message), .context = {}};
 }
 
+struct CollectTarget {
+    std::string* body{nullptr};
+    std::size_t limit{response_limit};
+};
+
 std::size_t collect(char* data, const std::size_t size, const std::size_t count, void* target) {
-    auto& body = *static_cast<std::string*>(target);
+    auto* into = static_cast<CollectTarget*>(target);
     const auto bytes = size * count;
-    if (body.size() + bytes > response_limit) {
+    if (into->body->size() + bytes > into->limit) {
         return 0; // aborts the transfer
     }
-    body.append(data, bytes);
+    into->body->append(data, bytes);
     return bytes;
 }
 
@@ -79,12 +85,14 @@ int stop_when_cancelled(void* data, curl_off_t, curl_off_t, curl_off_t, curl_off
 [[nodiscard]] core::Result<std::string>
 perform(const std::string& url, const std::optional<std::string>& form,
         const core::CancellationToken& cancellation, long* status_out = nullptr,
-        std::int64_t* retry_after_seconds = nullptr, const std::string& authorization = {}) {
+        std::int64_t* retry_after_seconds = nullptr, const std::string& authorization = {},
+        const std::size_t max_bytes = response_limit) {
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl{curl_easy_init(), curl_easy_cleanup};
     if (!curl) {
         return std::unexpected(service_error(core::ErrorCode::backend, "curl did not start"));
     }
     std::string body;
+    CollectTarget target{.body = &body, .limit = max_bytes};
     Transfer transfer{.cancellation = &cancellation};
     curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_PROTOCOLS_STR, "https");
@@ -93,7 +101,7 @@ perform(const std::string& url, const std::optional<std::string>& form,
     curl_easy_setopt(curl.get(), CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, user_agent);
     curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &body);
+    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &target);
     curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, request_timeout_ms);
     // A server not taking the connection is asked again soon,
     // not after the whole request's time.
@@ -183,7 +191,23 @@ namespace {
 
 MetadataServices::MetadataServices(std::filesystem::path database, std::filesystem::path state)
     : database_(std::move(database)), key_file_(state / "acoustid.key"),
-      discogs_file_(state / "discogs.token") {}
+      discogs_file_(state / "discogs.token"), fanart_file_(state / "fanart.key") {}
+
+core::Result<MetadataServices::HttpAnswer>
+MetadataServices::https_get(const std::string& url, const core::CancellationToken& cancellation,
+                            const std::string& authorization, const std::size_t max_bytes) {
+    if (!url.starts_with("https://")) {
+        return std::unexpected(
+            service_error(core::ErrorCode::invalid_argument, "only HTTPS URLs are fetched"));
+    }
+    long status = 0;
+    auto body =
+        perform(url, std::nullopt, cancellation, &status, nullptr, authorization, max_bytes);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
+    }
+    return HttpAnswer{.status = status, .body = std::move(*body)};
+}
 
 MetadataServices::Throttle MetadataServices::throttle(const long status,
                                                       const std::int64_t retry_after_seconds,
@@ -481,6 +505,14 @@ core::Result<void> MetadataServices::set_discogs_token(const std::string& token)
     return keep_secret(discogs_file_, token);
 }
 
+std::string MetadataServices::fanart_key() { return secret(fanart_file_); }
+
+bool MetadataServices::has_fanart_key() { return !fanart_key().empty(); }
+
+core::Result<void> MetadataServices::set_fanart_key(const std::string& key) {
+    return keep_secret(fanart_file_, key);
+}
+
 core::Result<void> MetadataServices::keep_secret(const std::filesystem::path& file,
                                                  const std::string& key) {
     const std::lock_guard guard{key_mutex_};
@@ -567,37 +599,84 @@ void register_metadata_service_jobs(JobCatalog& jobs, MetadataServices& services
             });
 }
 
-void register_metadata_service_methods(protocol::Dispatcher& dispatcher,
-                                       MetadataServices& services) {
-    dispatcher.on("metadata_services.set", [&services](const Json& params) -> core::Result<Json> {
-        const auto key = params.find("acoustid_client_key");
-        const auto token = params.find("discogs_token");
-        const auto given = [&params](const Json::const_iterator found) {
-            return found != params.end() && found->is_string();
-        };
-        if (!given(key) && !given(token)) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invalid_argument,
-                .message = "acoustid_client_key or discogs_token is required (empty to forget it)",
-                .context = {{.key = "param", .value = "acoustid_client_key"}}});
+void register_metadata_service_methods(protocol::Dispatcher& dispatcher, MetadataServices& services,
+                                       ArtistImages* artist_images) {
+    const auto status_json = [&services, artist_images] {
+        Json answer{{"acoustid", services.has_acoustid_key()},
+                    {"discogs", services.has_discogs_token()},
+                    {"fanart", services.has_fanart_key()}};
+        if (artist_images != nullptr) {
+            answer["artist_image_store"] = artist_images->store_in_library();
+            answer["artist_image_location"] =
+                artist_image_location_name(artist_images->storage_location());
+        } else {
+            answer["artist_image_store"] = false;
+            answer["artist_image_location"] =
+                artist_image_location_name(ArtistImageLocation::artist_folder);
         }
-        if (given(key)) {
-            if (auto kept = services.set_acoustid_key(key->get<std::string>()); !kept) {
-                return std::unexpected(std::move(kept.error()));
+        return answer;
+    };
+    dispatcher.on(
+        "metadata_services.set",
+        [&services, artist_images, status_json](const Json& params) -> core::Result<Json> {
+            const auto key = params.find("acoustid_client_key");
+            const auto token = params.find("discogs_token");
+            const auto fanart = params.find("fanart_key");
+            const auto store = params.find("artist_image_store");
+            const auto location = params.find("artist_image_location");
+            const auto given_str = [&params](const Json::const_iterator found) {
+                return found != params.end() && found->is_string();
+            };
+            const auto given_bool = [&params](const Json::const_iterator found) {
+                return found != params.end() && found->is_boolean();
+            };
+            if (!given_str(key) && !given_str(token) && !given_str(fanart) && !given_bool(store) &&
+                !given_str(location)) {
+                return std::unexpected(
+                    core::Error{.code = core::ErrorCode::invalid_argument,
+                                .message = "at least one metadata service setting is required",
+                                .context = {{.key = "param", .value = "acoustid_client_key"}}});
             }
-        }
-        if (given(token)) {
-            if (auto kept = services.set_discogs_token(token->get<std::string>()); !kept) {
-                return std::unexpected(std::move(kept.error()));
+            std::optional<ArtistImageLocation> parsed_location;
+            if (given_str(location)) {
+                parsed_location = parse_artist_image_location(location->get<std::string>());
+                if (!parsed_location) {
+                    return std::unexpected(core::Error{
+                        .code = core::ErrorCode::invalid_argument,
+                        .message = "artist_image_location must be artist-folder or "
+                                   "library-hidden",
+                        .context = {{.key = "param", .value = "artist_image_location"}}});
+                }
             }
-        }
-        return Json{{"acoustid", services.has_acoustid_key()},
-                    {"discogs", services.has_discogs_token()}};
-    });
-    dispatcher.on("metadata_services.status", [&services](const Json&) -> core::Result<Json> {
-        return Json{{"acoustid", services.has_acoustid_key()},
-                    {"discogs", services.has_discogs_token()}};
-    });
+            if (given_str(key)) {
+                if (auto kept = services.set_acoustid_key(key->get<std::string>()); !kept) {
+                    return std::unexpected(std::move(kept.error()));
+                }
+            }
+            if (given_str(token)) {
+                if (auto kept = services.set_discogs_token(token->get<std::string>()); !kept) {
+                    return std::unexpected(std::move(kept.error()));
+                }
+            }
+            if (given_str(fanart)) {
+                if (auto kept = services.set_fanart_key(fanart->get<std::string>()); !kept) {
+                    return std::unexpected(std::move(kept.error()));
+                }
+            }
+            if (artist_images != nullptr && given_bool(store)) {
+                if (auto kept = artist_images->set_store_in_library(store->get<bool>()); !kept) {
+                    return std::unexpected(std::move(kept.error()));
+                }
+            }
+            if (artist_images != nullptr && parsed_location) {
+                if (auto kept = artist_images->set_storage_location(*parsed_location); !kept) {
+                    return std::unexpected(std::move(kept.error()));
+                }
+            }
+            return status_json();
+        });
+    dispatcher.on("metadata_services.status",
+                  [status_json](const Json&) -> core::Result<Json> { return status_json(); });
 }
 
 } // namespace trackknife::engine

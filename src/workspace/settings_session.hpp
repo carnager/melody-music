@@ -62,6 +62,7 @@ class SettingsSession final : public QObject {
     // replaces, or nothing.
     [[nodiscard]] static QString ratingBackupNote(const QString& name);
     [[nodiscard]] static std::vector<Choice> fetchSources();
+    [[nodiscard]] static std::vector<Choice> artistImageLocations();
     [[nodiscard]] static QStringList folderImageNames();
     [[nodiscard]] static double maximumPreamp();
 

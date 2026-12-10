@@ -902,9 +902,11 @@ namespace {
     return httpUrl(url) || url.startsWith(QStringLiteral("melody://"));
 }
 
-// An image or cover is either a local file path or a remote http/https image URL.
+// An image or cover is a local file path, an http/https URL, or an engine-served
+// melody://artist-image?… URL.
 [[nodiscard]] bool imageSourceOk(const QString& source) {
-    return QDir::isAbsolutePath(source) || httpUrl(source);
+    return QDir::isAbsolutePath(source) || httpUrl(source) ||
+           source.startsWith(QStringLiteral("melody://artist-image?"));
 }
 
 } // namespace

@@ -9,11 +9,14 @@
 #include "bench/animated_panel_dock.hpp"
 #include "bench/local_library_panel.hpp"
 #include "bench/output_icons.hpp"
+#include "bench/panel_image_cache.hpp"
 #include "bench/plugin_list_window.hpp"
 #include "bench/plugin_panel_view.hpp"
 #include "bench/plugin_panel_window.hpp"
+#include "bench/settings_keys.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
+#include "workspace/sources.hpp"
 
 #include <QClipboard>
 #include <QDebug>
@@ -22,10 +25,13 @@
 #include <QGuiApplication>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMetaObject>
 #include <QPointer>
 #include <QSettings>
 #include <QStatusBar>
 #include <QTimer>
+#include <QUrlQuery>
+#include <QtConcurrent>
 
 #include <algorithm>
 #include <functional>
@@ -228,6 +234,67 @@ bool BenchMainWindow::PluginPanelDock::active() const {
 }
 
 void BenchMainWindow::buildPluginPanels() {
+    // Wire engine-served panel image URLs (`melody://artist-image?...`) so
+    // panels can ask the engine asynchronously without blocking or local paths.
+    PanelImageCache::instance().setEngineImageFetcher(
+        [self = QPointer{this}](const QUrl& url, const int max_edge, QObject* receiver,
+                                std::function<void(QByteArray)> done) {
+            if (self.isNull() || self->workspace_ == nullptr ||
+                url.host() != QStringLiteral("artist-image")) {
+                done({});
+                return;
+            }
+            const QUrlQuery query{url};
+            const auto path = query.queryItemValue(QStringLiteral("path"), QUrl::FullyDecoded);
+            const auto artist = query.queryItemValue(QStringLiteral("artist"), QUrl::FullyDecoded);
+            const auto mbid = query.queryItemValue(QStringLiteral("mbid"), QUrl::FullyDecoded);
+            std::shared_ptr<engine::RemoteFileWork> work;
+            if (const auto* link = self->workspace_->linkOf(self->workspace_->transport_);
+                link != nullptr) {
+                work = self->workspace_->fileWorkOf(link->key);
+            }
+            if (!work) {
+                const auto library = bench::libraryEngine();
+                for (const auto& engine : self->workspace_->engines_) {
+                    if (engine->does_file_work && engine->file_work &&
+                        (library == QLatin1String(SettingsKeys::library_engine_local)
+                             ? engine->key.isLocal()
+                             : engine->setting.address == library)) {
+                        work = engine->file_work;
+                        break;
+                    }
+                }
+            }
+            if (!work) {
+                work = self->workspace_->fileWorkOf(EngineKey::local());
+            }
+            if (!work) {
+                done({});
+                return;
+            }
+            const QPointer<QObject> guard{receiver};
+            static_cast<void>(QtConcurrent::run(
+                [work = std::move(work), raw_path = path.toLocal8Bit().toStdString(),
+                 artist = artist.toStdString(), mbid = mbid.toStdString(), max_edge, guard,
+                 done = std::move(done)]() mutable {
+                    QByteArray bytes;
+                    if (auto found = work->artist_image(raw_path, artist, mbid, max_edge);
+                        found && !found->empty()) {
+                        bytes = QByteArray(reinterpret_cast<const char*>(found->data()),
+                                           static_cast<qsizetype>(found->size()));
+                    }
+                    if (!guard.isNull()) {
+                        QMetaObject::invokeMethod(
+                            guard.data(),
+                            [guard, bytes = std::move(bytes), done = std::move(done)]() mutable {
+                                if (!guard.isNull()) {
+                                    done(bytes);
+                                }
+                            },
+                            Qt::QueuedConnection);
+                    }
+                }));
+        });
     auto existing = std::move(plugin_panels_);
     plugin_panels_.clear();
     delete plugin_window_entries_.data();

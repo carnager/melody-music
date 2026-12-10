@@ -18,6 +18,7 @@
 #include "bench/local_library_panel.hpp"
 #include "bench/local_list_edit_bar.hpp"
 #include "bench/metadata_artwork_section.hpp"
+#include "bench/panel_image_cache.hpp"
 #include "bench/playback_tab_widget.hpp"
 #include "bench/quick_pick_popup.hpp"
 #include "bench/settings_dialog.hpp"
@@ -701,6 +702,9 @@ void trackknife::bench::BenchMainWindow::showCommandPalette() {
 // Settings saved -- by its dialog, or a choice the menus make of it.
 void trackknife::bench::BenchMainWindow::applySavedSettings(const LocalEngineSharing& before) {
     workspace_->settingsSaved(before);
+    // Drop cached panel images so updated metadata-service keys or artist-image
+    // settings take effect immediately on panel refresh.
+    PanelImageCache::instance().clear();
     // A plugin enabled or turned off brings or takes its panels.
     if (plugin_host_ != nullptr) {
         plugin_host_->reload();

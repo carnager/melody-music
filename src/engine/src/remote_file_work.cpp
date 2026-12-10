@@ -709,6 +709,81 @@ core::Result<void> RemoteFileWork::set_discogs_token(const std::string& token) {
     return {};
 }
 
+core::Result<void> RemoteFileWork::set_fanart_key(const std::string& key) {
+    auto connection = client();
+    if (!connection) {
+        return std::unexpected(std::move(connection.error()));
+    }
+    auto answer = (*connection)->call("metadata_services.set", Json{{"fanart_key", key}});
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    return {};
+}
+
+core::Result<void> RemoteFileWork::set_artist_image_storage(const bool store,
+                                                            const std::string& location) {
+    auto connection = client();
+    if (!connection) {
+        return std::unexpected(std::move(connection.error()));
+    }
+    auto answer = (*connection)
+                      ->call("metadata_services.set", Json{{"artist_image_store", store},
+                                                           {"artist_image_location", location}});
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    return {};
+}
+
+core::Result<std::vector<std::uint8_t>>
+RemoteFileWork::artist_image(const std::string& raw_path, const std::string& artist,
+                             const std::string& mbid, const int size,
+                             const core::CancellationToken& cancellation) {
+    auto connection = client();
+    if (!connection) {
+        return std::unexpected(std::move(connection.error()));
+    }
+    Json params = Json::object();
+    if (!raw_path.empty()) {
+        params["path"] = protocol::encode_raw_path(raw_path);
+    }
+    if (!artist.empty()) {
+        params["artist"] = artist;
+    }
+    if (!mbid.empty()) {
+        params["mbid"] = mbid;
+    }
+    if (size > 0) {
+        params["size"] = size;
+    }
+    auto outcome = (*connection)->run_job("artist.image", params, {}, cancellation);
+    if (!outcome) {
+        return std::unexpected(std::move(outcome.error()));
+    }
+    return outcome_of<std::vector<std::uint8_t>>(
+        *outcome, [](const Json& result) -> core::Result<std::vector<std::uint8_t>> {
+            const auto image = result.find("image");
+            if (image == result.end() || image->is_null()) {
+                return std::vector<std::uint8_t>{};
+            }
+            if (!image->is_string()) {
+                return std::unexpected(
+                    core::Error{.code = core::ErrorCode::backend,
+                                .message = "the engine returned a malformed artist image",
+                                .context = {}});
+            }
+            auto decoded = protocol::decode_raw_path(image->get<std::string>());
+            if (!decoded) {
+                return std::unexpected(
+                    core::Error{.code = core::ErrorCode::backend,
+                                .message = "the engine sent an artist image that does not decode",
+                                .context = {}});
+            }
+            return std::vector<std::uint8_t>(decoded->begin(), decoded->end());
+        });
+}
+
 namespace {
 
 // A call's answer, or the connection's failure, in one.

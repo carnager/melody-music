@@ -120,6 +120,14 @@ bool PanelImageCache::isRemoteUrl(const QString& source) {
            source.startsWith(QStringLiteral("http://"));
 }
 
+bool PanelImageCache::isEngineUrl(const QString& source) {
+    return source.startsWith(QStringLiteral("melody://"));
+}
+
+void PanelImageCache::setEngineImageFetcher(EngineImageFetcher fetcher) {
+    engine_fetcher_ = std::move(fetcher);
+}
+
 QString PanelImageCache::diskCachePath(const QString& url) const {
     const auto hash = QCryptographicHash::hash(url.toUtf8(), QCryptographicHash::Sha256).toHex();
     return QDir{disk_cache_dir_}.filePath(QString::fromLatin1(hash));
@@ -151,6 +159,7 @@ void PanelImageCache::request(const QString& source, const QSize& target_size, c
         callback(*image);
         return;
     }
+    const bool engine = isEngineUrl(source);
     const bool remote = isRemoteUrl(source);
     if (remote) {
         if (const auto failed = failed_remote_.constFind(source);
@@ -166,6 +175,28 @@ void PanelImageCache::request(const QString& source, const QSize& target_size, c
     const bool first = waiters.empty();
     waiters.push_back(Waiter{.receiver = receiver, .callback = std::move(callback)});
     if (!first) {
+        return;
+    }
+    if (engine) {
+        if (!engine_fetcher_) {
+            deliver(key, QImage{}, false);
+            return;
+        }
+        const int max_edge =
+            target_size.isValid() ? std::max(target_size.width(), target_size.height()) : 0;
+        engine_fetcher_(QUrl{source}, max_edge, this,
+                        [this, key, target_size, expand](const QByteArray& bytes) {
+                            if (bytes.isEmpty()) {
+                                deliver(key, QImage{}, false);
+                                return;
+                            }
+                            pool_.start([this, key, bytes, target_size, expand] {
+                                const auto image = decodeBytesImage(bytes, target_size, expand);
+                                QMetaObject::invokeMethod(
+                                    this, [this, key, image] { deliver(key, image, false); },
+                                    Qt::QueuedConnection);
+                            });
+                        });
         return;
     }
     if (!remote) {

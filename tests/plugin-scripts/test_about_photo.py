@@ -1,21 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""The official About plugin's artist photo, cover fallbacks, edition-suffix
-folding, and graceful partial failures.
+"""The official About plugin's engine artist photo URL, cover fallbacks,
+edition-suffix folding, and graceful partial failures.
 
     python3 -m unittest discover -s tests/plugin-scripts
 """
 import importlib.machinery
 import importlib.util
+import io
+import json
 import os
+import sys
 import tempfile
-import time
 import unittest
 
 PLUGIN = os.path.join(os.path.dirname(__file__), "..", "..", "plugins", "about", "about")
 MBID = "05106775-5d45-4131-aecc-1177f813ba11"
-TOLD = {"discogs": "250001", "wikipedia_photo": "https://upload.wikimedia.org/now.jpg"}
-FANART = "https://webservice.fanart.tv/v3/music/%s?api_key=key" % MBID
-DISCOGS = "https://api.discogs.com/artists/250001"
 
 
 def load():
@@ -34,12 +33,7 @@ class ArtistPhoto(unittest.TestCase):
         self.about.CACHE = self.cache.name
         self.about.STATE = self.state.name
         self.asked = []
-        self.answers = {
-            FANART: {"artistthumb": [{"url": "https://assets.fanart.tv/few.jpg", "likes": "2"},
-                                     {"url": "https://assets.fanart.tv/most.jpg", "likes": "11"}]},
-            DISCOGS: {"images": [{"type": "secondary", "uri": "https://i.discogs.com/b.jpg"},
-                                 {"type": "primary", "uri": "https://i.discogs.com/a.jpg"}]},
-        }
+        self.answers = {}
 
         def fetch(url, binary=False, headers=None):
             self.asked.append(url)
@@ -52,47 +46,25 @@ class ArtistPhoto(unittest.TestCase):
         self.cache.cleanup()
         self.state.cleanup()
 
-    def photo(self, fanart_key="", token=""):
-        return self.about.artist_photo(MBID, TOLD, fanart_key, token)
-
-    def test_the_photo_liked_most_on_fanart_tv_comes_first_with_wiki_fallback(self):
-        self.assertEqual(
-            self.photo("key", "token"),
-            ["https://assets.fanart.tv/most.jpg", "https://upload.wikimedia.org/now.jpg"],
+    def test_engine_artist_image_comes_first_with_wikipedia_fallback(self):
+        sources = self.about.artist_photo_sources(
+            "/srv/music/Testament/Low/01.flac", "Testament", MBID,
+            "https://upload.wikimedia.org/now.jpg",
         )
+        self.assertIsInstance(sources, list)
+        self.assertEqual(len(sources), 2)
+        self.assertTrue(sources[0].startswith("melody://artist-image?"))
+        self.assertIn("artist=Testament", sources[0])
+        self.assertIn("mbid=" + MBID, sources[0])
+        self.assertIn("path=%2Fsrv%2Fmusic%2FTestament%2FLow%2F01.flac", sources[0])
+        self.assertEqual(sources[1], "https://upload.wikimedia.org/now.jpg")
 
-    def test_discogs_where_fanart_tv_has_none_and_wikipedia_without_keys(self):
-        self.answers[FANART] = None
-        self.assertEqual(
-            self.photo("key", "token"),
-            ["https://i.discogs.com/a.jpg", "https://upload.wikimedia.org/now.jpg"],
-        )
-        self.assertEqual(self.photo(), "https://upload.wikimedia.org/now.jpg")
-
-    def test_kept_a_week_and_asked_anew_for_a_key_given(self):
-        self.assertEqual(self.photo(), "https://upload.wikimedia.org/now.jpg")
-        self.asked.clear()
-        self.assertEqual(self.photo(), "https://upload.wikimedia.org/now.jpg")
-        self.assertEqual(self.asked, [])
-        self.assertEqual(
-            self.photo("key"),
-            ["https://assets.fanart.tv/most.jpg", "https://upload.wikimedia.org/now.jpg"],
-        )
-
-    def test_a_source_that_did_not_answer_is_asked_again_after_an_hour(self):
-        del self.answers[FANART]
-        self.assertEqual(self.photo("key"), "https://upload.wikimedia.org/now.jpg")
-        self.asked.clear()
-        self.assertEqual(self.photo("key"), "https://upload.wikimedia.org/now.jpg")
-        self.assertEqual(self.asked, [])
-        self.answers[FANART] = {"artistthumb": [{"url": "https://assets.fanart.tv/most.jpg"}]}
-        kept = os.path.join(self.cache.name, "photo-url-%s-f" % MBID)
-        an_hour_ago = time.time() - self.about.RETRY - 1
-        os.utime(kept, (an_hour_ago, an_hour_ago))
-        self.assertEqual(
-            self.photo("key"),
-            ["https://assets.fanart.tv/most.jpg", "https://upload.wikimedia.org/now.jpg"],
-        )
+    def test_engine_artist_image_alone_without_wikipedia_photo(self):
+        source = self.about.artist_photo_sources("", "Testament", MBID, "")
+        self.assertIsInstance(source, str)
+        self.assertTrue(source.startswith("melody://artist-image?"))
+        self.assertIn("artist=Testament", source)
+        self.assertIn("mbid=" + MBID, source)
 
     def test_edition_suffixes_fold_to_base_title_and_cover_fallbacks_work(self):
         self.assertEqual(
@@ -145,10 +117,6 @@ class ArtistPhoto(unittest.TestCase):
         self.assertEqual([p["track"] for p in parts_restored if "track" in p], ["First"])
 
     def test_emits_three_clear_sections_with_empty_body_title(self):
-        import io
-        import json
-        import sys
-
         group = "rg-now"
         self.about.keep("artist-told-%s-en" % MBID, {
             "name": "Prong",
@@ -158,7 +126,6 @@ class ArtistPhoto(unittest.TestCase):
             "summary": "American metal band.",
             "page": "https://en.wikipedia.org/wiki/Prong",
             "wikipedia_photo": "",
-            "discogs": "",
             "links": {"MusicBrainz": "https://musicbrainz.org/artist/" + MBID},
         })
         self.about.keep("album-%s-en" % group, {
@@ -172,6 +139,7 @@ class ArtistPhoto(unittest.TestCase):
         })
         payload = {
             "playing": {
+                "path": "/srv/music/Prong/Prong/01.flac",
                 "title": "Our Continuance",
                 "artist": "Prong",
                 "album": "Prong",
@@ -205,6 +173,8 @@ class ArtistPhoto(unittest.TestCase):
         self.assertEqual(response["title"], "")
         headings = [p["heading"] for p in response["parts"] if "heading" in p]
         self.assertEqual(headings, ["Artist", "Album", "Missing albums (1)"])
+        image_part = next(p for p in response["parts"] if "image" in p)
+        self.assertTrue(image_part["image"].startswith("melody://artist-image?"))
         artist_item = next(p for p in response["parts"] if "text" in p)
         self.assertEqual(artist_item["text"], "Prong")
         self.assertEqual(artist_item["detail"], "Group from New York, United States · since 1986")

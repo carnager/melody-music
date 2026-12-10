@@ -27,14 +27,6 @@
       "default": true
     },
     {
-      "key": "fanart_key",
-      "label": "fanart.tv key",
-      "kind": "secret",
-      "requires": "artist",
-      "help": "A personal API key: the artist's photo liked most on fanart.tv rather than Wikipedia's, which mostly shows the band as it is now",
-      "link": "https://fanart.tv/get-an-api-key/"
-    },
-    {
       "key": "album",
       "label": "About the album",
       "kind": "toggle",
@@ -75,7 +67,7 @@
       "key": "discogs_token",
       "label": "Discogs token",
       "kind": "secret",
-      "help": "A personal access token: on Discogs's developer settings, Generate new token -- not an application's consumer key or secret. For the artist's photo where fanart.tv has none, for an artist MusicBrainz does not know, and for covers when the Cover Art Archive does not answer",
+      "help": "A personal access token: on Discogs's developer settings, Generate new token -- not an application's consumer key or secret. For missing albums of an artist MusicBrainz does not know, and for covers when the Cover Art Archive does not answer",
       "link": "https://www.discogs.com/settings/developers"
     }
   ]

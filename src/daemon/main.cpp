@@ -20,6 +20,7 @@
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/core/environment.hpp"
 #include "trackknife/engine/album_arrivals.hpp"
+#include "trackknife/engine/artist_images.hpp"
 #include "trackknife/engine/catalogue_methods.hpp"
 #include "trackknife/engine/change_batch.hpp"
 #ifdef MELODY_ENABLE_LIBRARY_WATCH
@@ -738,8 +739,12 @@ int main(int argc, char** argv) {
     trackknife::engine::register_artwork_methods(dispatcher, state_directory / "artwork-staging");
     // The tagger's online lookups, made here for this engine's files.
     trackknife::engine::MetadataServices metadata_services{database, state_directory};
+    trackknife::engine::ArtistImages artist_images{state_directory, metadata_services, catalogue,
+                                                   *workspace};
     trackknife::engine::register_metadata_service_jobs(job_catalogue, metadata_services);
-    trackknife::engine::register_metadata_service_methods(dispatcher, metadata_services);
+    trackknife::engine::register_artist_image_jobs(job_catalogue, artist_images);
+    trackknife::engine::register_metadata_service_methods(dispatcher, metadata_services,
+                                                          &artist_images);
     trackknife::engine::register_file_work_methods(dispatcher, database,
                                                    std::move(file_work_recovery));
     // Files on their way to another engine's library, and those arriving.
