@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "uicommon/command_palette.hpp"
+#include "uicommon/colour_mix.hpp"
 #include "workspace/command_search.hpp"
 
 #include <QAction>
 #include <QApplication>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -16,6 +18,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSet>
+#include <QSettings>
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
@@ -27,37 +30,114 @@ namespace trackknife::ui {
 namespace {
 constexpr int shortcut_role = Qt::UserRole + 1;
 
+class PaletteRule final : public QWidget {
+  public:
+    explicit PaletteRule(QWidget* parent) : QWidget(parent) { setFixedHeight(1); }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.fillRect(rect(), mix(palette().color(QPalette::Window),
+                                     palette().color(QPalette::WindowText), 0.14));
+    }
+};
+
 class CommandDelegate final : public QStyledItemDelegate {
   public:
     using QStyledItemDelegate::QStyledItemDelegate;
+
+    [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem& option,
+                                 const QModelIndex& index) const override {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        size.setHeight(std::max(30, option.fontMetrics.height() + 14));
+        return size;
+    }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& supplied,
                const QModelIndex& index) const override {
         QStyleOptionViewItem option(supplied);
         initStyleOption(&option, index);
-        const auto shortcut = index.data(shortcut_role).toString();
-        if (shortcut.isEmpty()) {
-            QStyledItemDelegate::paint(painter, supplied, index);
-            return;
-        }
-        const auto* style = option.widget ? option.widget->style() : QApplication::style();
-        const auto text_rect =
-            style->subElementRect(QStyle::SE_ItemViewItemText, &option, option.widget)
-                .adjusted(4, 0, -8, 0);
-        const auto shortcut_width = option.fontMetrics.horizontalAdvance(shortcut);
-        const auto label_width = std::max(0, text_rect.width() - shortcut_width - 24);
-        option.text = option.fontMetrics.elidedText(option.text, Qt::ElideRight, label_width);
-        // Keep the full item rect for selection/focus styling; only the label is elided.
-        style->drawControl(QStyle::CE_ItemViewItem, &option, painter, option.widget);
+        const auto& palette = option.palette;
+        const auto base = palette.color(QPalette::Base);
+        const auto ink = palette.color(QPalette::Text);
+        const auto accent = palette.color(QPalette::Highlight);
+        const bool selected = option.state.testFlag(QStyle::State_Selected);
+        const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
+
         painter->save();
-        painter->setFont(option.font);
-        const auto group =
-            option.state & QStyle::State_Enabled ? QPalette::Active : QPalette::Disabled;
-        const auto role =
-            option.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text;
-        painter->setPen(option.palette.color(group, role));
-        painter->setClipRect(text_rect);
-        painter->drawText(text_rect, Qt::AlignRight | Qt::AlignVCenter, shortcut);
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        if (selected) {
+            painter->fillRect(option.rect, mix(base, accent, 0.22));
+            painter->fillRect(
+                QRect{option.rect.left(), option.rect.top() + 4, 3, option.rect.height() - 8},
+                accent);
+        } else if (hovered) {
+            painter->fillRect(option.rect, mix(base, ink, 0.06));
+        } else {
+            painter->fillRect(option.rect, base);
+        }
+
+        auto area = option.rect.adjusted(12, 0, -12, 0);
+        if (!option.icon.isNull()) {
+            const int icon_extent = 16;
+            const QRect icon_rect{area.left(), area.center().y() - icon_extent / 2, icon_extent,
+                                  icon_extent};
+            option.icon.paint(painter, icon_rect);
+            area.setLeft(icon_rect.right() + 8);
+        }
+
+        // Right-aligned keycap pill for the shortcut, when present.
+        const auto shortcut = index.data(shortcut_role).toString();
+        if (!shortcut.isEmpty()) {
+            auto key_font = option.font;
+            key_font.setPointSizeF(std::max(7.5, key_font.pointSizeF() - 1.0));
+            const QFontMetrics key_metrics{key_font};
+            const int pill_w = key_metrics.horizontalAdvance(shortcut) + 14;
+            const int pill_h = std::min(area.height() - 8, key_metrics.height() + 6);
+            const QRectF pill_rect{static_cast<double>(area.right() - pill_w + 1),
+                                   area.center().y() - pill_h / 2.0, static_cast<double>(pill_w),
+                                   static_cast<double>(pill_h)};
+            painter->setPen(QPen{mix(base, ink, selected ? 0.28 : 0.18), 1.0});
+            painter->setBrush(mix(base, ink, selected ? 0.12 : 0.06));
+            painter->drawRoundedRect(pill_rect.adjusted(0.5, 0.5, -0.5, -0.5), 4.0, 4.0);
+            painter->setFont(key_font);
+            painter->setPen(selected ? ink : palette.color(QPalette::PlaceholderText));
+            painter->drawText(pill_rect, Qt::AlignCenter, shortcut);
+            area.setRight(static_cast<int>(pill_rect.left()) - 10);
+        }
+
+        // Split submenu breadcrumbs ("Workspace › Panels › ") from the leaf command name.
+        const auto full = option.text;
+        const auto sep = QStringLiteral(" › ");
+        const auto split = full.lastIndexOf(sep);
+        auto leaf_font = option.font;
+        leaf_font.setWeight(QFont::DemiBold);
+        const QFontMetrics leaf_metrics{leaf_font};
+
+        if (split > 0) {
+            const auto prefix = full.left(split + sep.size());
+            const auto leaf = full.mid(split + sep.size());
+            const auto prefix_max = std::max(0, area.width() / 2);
+            const auto shown_prefix =
+                option.fontMetrics.elidedText(prefix, Qt::ElideLeft, prefix_max);
+            const int prefix_w = option.fontMetrics.horizontalAdvance(shown_prefix);
+            painter->setFont(option.font);
+            painter->setPen(palette.color(QPalette::PlaceholderText));
+            painter->drawText(area, Qt::AlignLeft | Qt::AlignVCenter, shown_prefix);
+
+            const auto leaf_rect = area.adjusted(prefix_w, 0, 0, 0);
+            painter->setFont(leaf_font);
+            painter->setPen(ink);
+            painter->drawText(
+                leaf_rect, Qt::AlignLeft | Qt::AlignVCenter,
+                leaf_metrics.elidedText(leaf, Qt::ElideRight, std::max(0, leaf_rect.width())));
+        } else {
+            painter->setFont(leaf_font);
+            painter->setPen(ink);
+            painter->drawText(
+                area, Qt::AlignLeft | Qt::AlignVCenter,
+                leaf_metrics.elidedText(full, Qt::ElideRight, std::max(0, area.width())));
+        }
         painter->restore();
     }
 };
@@ -129,32 +209,58 @@ CommandPalette::CommandPalette(QList<PaletteCommand> commands, QWidget* parent)
                       [](const auto& command) { return shownName(command).toCaseFolded(); });
     setObjectName(QStringLiteral("command-palette"));
     setWindowTitle(tr("Commands"));
-    resize(620, 480);
+    static constexpr auto geometry_key = "dialogs/command-palette/geometry";
+    if (const auto saved = QSettings{}.value(QString::fromLatin1(geometry_key)).toByteArray();
+        saved.isEmpty() || !restoreGeometry(saved)) {
+        resize(620, 480);
+    }
+    connect(this, &QDialog::finished, this,
+            [this] { QSettings{}.setValue(QString::fromLatin1(geometry_key), saveGeometry()); });
 
     filter_ = new QLineEdit(this);
     filter_->setObjectName(QStringLiteral("command-filter"));
     filter_->setPlaceholderText(tr("Find a command by name or shortcut…"));
     filter_->setAccessibleName(tr("Command search"));
     filter_->setClearButtonEnabled(true);
+    auto filter_font = filter_->font();
+    filter_font.setPointSizeF(filter_font.pointSizeF() * 1.08);
+    filter_->setFont(filter_font);
     filter_->installEventFilter(this);
     results_ = new QListWidget(this);
     results_->setObjectName(QStringLiteral("command-results"));
     results_->setAccessibleName(tr("Matching commands"));
-    results_->setAlternatingRowColors(true);
+    results_->setFrameShape(QFrame::NoFrame);
+    results_->setMouseTracking(true);
+    results_->setUniformItemSizes(true);
+    results_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     results_->setItemDelegate(new CommandDelegate(results_));
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("command-status"));
     status_->setTextFormat(Qt::PlainText);
     status_->setWordWrap(true);
+    status_->setForegroundRole(QPalette::PlaceholderText);
+    auto* hint = new QLabel(tr("Change shortcuts in Settings → Shortcuts."), this);
+    hint->setForegroundRole(QPalette::PlaceholderText);
+    auto hint_font = hint->font();
+    hint_font.setPointSizeF(std::max(7.5, hint_font.pointSizeF() - 1.0));
+    hint->setFont(hint_font);
+    status_->setFont(hint_font);
     buttons_ = new QDialogButtonBox(QDialogButtonBox::Close, this);
     run_ = buttons_->addButton(tr("Run"), QDialogButtonBox::AcceptRole);
     run_->setObjectName(QStringLiteral("command-run"));
     run_->setDefault(true);
+    if (auto* close = buttons_->button(QDialogButtonBox::Close); close != nullptr) {
+        close->setAutoDefault(false);
+    }
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(14, 14, 14, 12);
+    layout->setSpacing(8);
     layout->addWidget(filter_);
+    layout->addWidget(new PaletteRule(this));
     layout->addWidget(results_, 1);
+    layout->addWidget(new PaletteRule(this));
     layout->addWidget(status_);
-    layout->addWidget(new QLabel(tr("Change shortcuts in Settings → Shortcuts."), this));
+    layout->addWidget(hint);
     layout->addWidget(buttons_);
 
     connect(filter_, &QLineEdit::textChanged, this, &CommandPalette::rebuild);

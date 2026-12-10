@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPointer>
@@ -12,9 +13,40 @@
 #include <functional>
 #include <utility>
 
+class QVBoxLayout;
 class QWidget;
 
 namespace trackknife::bench {
+
+// A 1px palette-reactive horizontal divider line.
+[[nodiscard]] QWidget* makeHairlineRule(QWidget* parent);
+
+// A QLabel styled as a subtle rounded error/warning banner that reacts to
+// light/dark palette changes. Works drop-in anywhere a QLabel* is expected.
+class ErrorBanner final : public QLabel {
+  public:
+    explicit ErrorBanner(QWidget* parent = nullptr);
+
+  protected:
+    void paintEvent(QPaintEvent* event) override;
+};
+
+// A subtle rounded card with an optional semibold heading, replacing heavy
+// QGroupBox frames across Settings and dialogs.
+class SectionCard final : public QWidget {
+  public:
+    explicit SectionCard(const QString& title = {}, QWidget* parent = nullptr);
+
+    void setTitle(const QString& title);
+    [[nodiscard]] QVBoxLayout* bodyLayout() const noexcept { return body_; }
+
+  protected:
+    void paintEvent(QPaintEvent* event) override;
+
+  private:
+    QLabel* title_{nullptr};
+    QVBoxLayout* body_{nullptr};
+};
 
 // Restores saved dialog geometry (or resizes to `default_size` when none is saved)
 // and persists geometry when the dialog hides.

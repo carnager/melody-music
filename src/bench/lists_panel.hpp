@@ -69,6 +69,7 @@ class ListsPanel final : public QTreeWidget {
     void otherChosen(QWidget* widget);
 
   protected:
+    void changeEvent(QEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dragMoveEvent(QDragMoveEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -76,6 +77,7 @@ class ListsPanel final : public QTreeWidget {
   private:
     bool offer(QDropEvent* event);
     void presentFlat(const Group& group, const QString& current_id);
+    void refreshPaletteColors();
 
     DropHandler drop_handler_;
     bool presenting_{false};

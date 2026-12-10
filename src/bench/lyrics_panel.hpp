@@ -33,6 +33,8 @@ class LyricsPanel final : public QWidget {
     void showLyrics(const metadata::Lyrics& lyrics);
     // A word in place of lyrics: none, on their way, or why not.
     void showMessage(const QString& message);
+    // Like showMessage, plus an animated top loading stripe while a provider is fetching.
+    void showLoading(const QString& message);
     // The engine's position, a moment old, as each refresh has it: carried
     // on here while it plays, so the highlight moves with the music between
     // reports. Small differences from a report are let be; a large one is a
@@ -87,6 +89,7 @@ class LyricsPanel final : public QWidget {
     QLabel* title_{nullptr};
     QLabel* source_{nullptr};
     QToolButton* look_button_{nullptr};
+    QWidget* loading_bar_{nullptr};
     QMenu* look_menu_{nullptr};
     LyricsLook look_{LyricsLook::page};
     LyricsLookSettings look_settings_;

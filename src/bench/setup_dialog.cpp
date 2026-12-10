@@ -2,6 +2,7 @@
 
 #include "bench/setup_dialog.hpp"
 
+#include "bench/dialog_helpers.hpp"
 #include "bench/settings_keys.hpp"
 #include "bench/two_line_delegate.hpp"
 #include "workspace/color_scheme.hpp"
@@ -107,11 +108,26 @@ SetupDialog::SetupDialog(std::unique_ptr<SetupSession> session, QWidget* parent)
     password_layout->setSpacing(4);
     password_label_ = new QLabel(password_row_);
     password_layout->addWidget(password_label_);
+    auto* password_line = new QHBoxLayout;
+    password_line->setContentsMargins(0, 0, 0, 0);
+    password_line->setSpacing(6);
     password_ = new QLineEdit(password_row_);
     password_->setObjectName(QStringLiteral("bench-setup-password"));
     password_->setEchoMode(QLineEdit::Password);
     password_label_->setBuddy(password_);
-    password_layout->addWidget(password_);
+    auto* reveal = new QToolButton(password_row_);
+    reveal->setObjectName(QStringLiteral("bench-setup-password-reveal"));
+    reveal->setText(tr("Show"));
+    reveal->setCheckable(true);
+    reveal->setAutoRaise(true);
+    reveal->setCursor(Qt::PointingHandCursor);
+    connect(reveal, &QToolButton::toggled, password_, [this, reveal](const bool shown) {
+        password_->setEchoMode(shown ? QLineEdit::Normal : QLineEdit::Password);
+        reveal->setText(shown ? tr("Hide") : tr("Show"));
+    });
+    password_line->addWidget(password_, 1);
+    password_line->addWidget(reveal);
+    password_layout->addLayout(password_line);
     auto* shared = new QLabel(tr("The one all your engines share. This computer's engine takes "
                                  "it too, so they can play for each other."),
                               password_row_);
@@ -120,9 +136,8 @@ SetupDialog::SetupDialog(std::unique_ptr<SetupSession> session, QWidget* parent)
     password_row_->setVisible(false);
     layout->addWidget(password_row_);
 
-    problem_ = new QLabel(this);
+    problem_ = new ErrorBanner(this);
     problem_->setObjectName(QStringLiteral("bench-setup-problem"));
-    problem_->setWordWrap(true);
     problem_->setVisible(false);
     layout->addWidget(problem_);
 

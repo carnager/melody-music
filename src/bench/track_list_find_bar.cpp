@@ -3,6 +3,7 @@
 #include "bench/track_list_find_bar.hpp"
 
 #include "bench/local_list_model.hpp"
+#include "bench/themed_icon.hpp"
 #include "uicommon/track_row_roles.hpp"
 
 #include <QAction>
@@ -11,7 +12,9 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QSizePolicy>
 #include <QTableView>
+#include <QWidget>
 
 namespace trackknife::bench {
 
@@ -20,6 +23,9 @@ TrackListFindBar::TrackListFindBar(QWidget* parent)
     setObjectName(QStringLiteral("bench-list-find-bar"));
     setMovable(false);
     setFloatable(false);
+    setIconSize(QSize{16, 16});
+    setToolButtonStyle(Qt::ToolButtonIconOnly);
+    setContentsMargins(8, 3, 6, 3);
     query_ = new QLineEdit(this);
     query_->setObjectName(QStringLiteral("bench-list-find-query"));
     query_->setPlaceholderText(tr("Find in current list"));
@@ -28,22 +34,28 @@ TrackListFindBar::TrackListFindBar(QWidget* parent)
         tr("Search any metadata value, the duration, the audio format, or the source path/URI"));
     query_->setClearButtonEnabled(true);
     query_->setMaxLength(1024);
-    query_->setMinimumWidth(180);
+    query_->setMinimumWidth(200);
+    query_->setMaximumWidth(320);
     query_->installEventFilter(this);
     addWidget(query_);
-    auto* previous = addAction(tr("Previous"));
+    auto* previous = addAction(themedIcon(u"go-up|arrow-up|sp:SP_ArrowUp"), tr("Previous"));
     previous->setObjectName(QStringLiteral("action-list-find-previous-button"));
     previous->setToolTip(tr("Previous match (Shift+Enter or Shift+F3)"));
     connect(previous, &QAction::triggered, this, [this] { findNext(true); });
-    auto* next = addAction(tr("Next"));
+    auto* next = addAction(themedIcon(u"go-down|arrow-down|sp:SP_ArrowDown"), tr("Next"));
     next->setObjectName(QStringLiteral("action-list-find-next-button"));
     next->setToolTip(tr("Next match (Enter or F3)"));
     connect(next, &QAction::triggered, this, [this] { findNext(); });
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("bench-list-find-status"));
+    status_->setForegroundRole(QPalette::PlaceholderText);
     status_->setContentsMargins(8, 0, 8, 0);
     addWidget(status_);
-    auto* close = addAction(tr("Close"));
+    auto* spacer = new QWidget(this);
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    addWidget(spacer);
+    auto* close =
+        addAction(themedIcon(u"window-close|dialog-close|sp:SP_TitleBarCloseButton"), tr("Close"));
     close->setObjectName(QStringLiteral("action-list-find-close"));
     close->setToolTip(tr("Close find (Escape)"));
     close->setShortcut(QKeySequence(Qt::Key_Escape));
@@ -77,7 +89,11 @@ void TrackListFindBar::sync() {
         const QSignalBlocker blocker{query_};
         query_->setText(find_->query());
     }
-    status_->setText(find_->status());
+    const auto text = find_->status();
+    status_->setText(text);
+    const bool no_match = !find_->query().trimmed().isEmpty() &&
+                          text.startsWith(QStringLiteral("No match"), Qt::CaseInsensitive);
+    status_->setForegroundRole(no_match ? QPalette::LinkVisited : QPalette::PlaceholderText);
     setVisible(find_->shown());
 }
 

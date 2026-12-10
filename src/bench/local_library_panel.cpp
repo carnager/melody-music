@@ -111,9 +111,8 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     view_row->addWidget(edit_views);
     layout->addLayout(view_row);
     layout->addLayout(search_row);
-    query_error_ = new QLabel(this);
+    query_error_ = new ErrorBanner(this);
     query_error_->setObjectName(QStringLiteral("local-library-query-error"));
-    query_error_->setWordWrap(true);
     query_error_->hide();
     layout->addWidget(query_error_);
     // Refresh and the library's folders are small icons in the footer

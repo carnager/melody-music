@@ -57,7 +57,18 @@ class EncoderPresetEditor final : public QDialog {
         : QDialog(parent) {
         setWindowTitle(QStringLiteral("New encoder preset"));
         setObjectName(QStringLiteral("bench-preset-editor"));
-        auto* form = new QFormLayout(this);
+        setMinimumWidth(400);
+        auto* root = new QVBoxLayout(this);
+        root->setContentsMargins(16, 14, 16, 14);
+        root->setSpacing(10);
+        root->addWidget(makeDialogHeader(
+            QStringLiteral("New encoder preset"),
+            QStringLiteral("Save a reusable format, quality, and resampling profile."), this));
+        root->addWidget(makeHairlineRule(this));
+        auto* form = new QFormLayout;
+        form->setHorizontalSpacing(12);
+        form->setVerticalSpacing(6);
+        root->addLayout(form);
 
         name_ = new QLineEdit(this);
         name_->setObjectName(QStringLiteral("bench-preset-editor-name"));
@@ -98,13 +109,15 @@ class EncoderPresetEditor final : public QDialog {
         bit_depth_->setItemText(0, QStringLiteral("Encoder default"));
         form->addRow(QStringLiteral("Bit depth:"), bit_depth_);
 
+        root->addWidget(makeHairlineRule(this));
         auto* buttons =
             new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
         buttons->setObjectName(QStringLiteral("bench-preset-editor-buttons"));
         connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        form->addRow(buttons);
+        root->addWidget(buttons);
         save_button_ = buttons->button(QDialogButtonBox::Save);
+        disableAutoDefault(this);
 
         const auto refresh_controls = [this] {
             const auto lossless = ConvertJob::editorFormatLossless(format_->currentIndex());

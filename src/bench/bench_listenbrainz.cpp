@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/bench_main_window.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "workspace/listenbrainz_settings_session.hpp"
 
 #include <QCheckBox>
 #include <QFormLayout>
 #include <QFrame>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -29,13 +29,13 @@ QWidget* BenchMainWindow::buildScrobblingSettings(QWidget* parent) {
     scroll->setFrameShape(QFrame::NoFrame);
     auto* page = new QWidget(scroll);
     auto* layout = new QVBoxLayout(page);
-    auto* listenbrainz = new QGroupBox(QStringLiteral("ListenBrainz"), page);
-    auto* listenbrainz_layout = new QVBoxLayout(listenbrainz);
-    listenbrainz_layout->addWidget(buildListenBrainzSettings(listenbrainz));
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(10);
+    auto* listenbrainz = new SectionCard(QStringLiteral("ListenBrainz"), page);
+    listenbrainz->bodyLayout()->addWidget(buildListenBrainzSettings(listenbrainz));
     layout->addWidget(listenbrainz);
-    auto* lastfm = new QGroupBox(QStringLiteral("Last.fm"), page);
-    auto* lastfm_layout = new QVBoxLayout(lastfm);
-    lastfm_layout->addWidget(buildLastFmSettings(lastfm));
+    auto* lastfm = new SectionCard(QStringLiteral("Last.fm"), page);
+    lastfm->bodyLayout()->addWidget(buildLastFmSettings(lastfm));
     layout->addWidget(lastfm);
     layout->addStretch(1);
     scroll->setWidget(page);

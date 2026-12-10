@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "bench/bench_main_window.hpp"
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "bench/local_library_panel.hpp"
 #include "bench/settings_dialog.hpp"
 #include "bench/trackknife_style.hpp"
@@ -69,6 +70,7 @@ void BenchMainWindow::buildUpNext() {
     connect(close, &QToolButton::clicked, toggle, [toggle] { toggle->setChecked(false); });
     heading->addWidget(close);
     layout->addLayout(heading);
+    layout->addWidget(makeHairlineRule(content));
     up_next_view_ = new ui::QueueTableView(content);
     up_next_view_->setObjectName(QStringLiteral("up-next-tracks"));
     up_next_view_->setModel(workspace_->up_next_local_model_);
@@ -120,6 +122,27 @@ void BenchMainWindow::buildUpNext() {
             workspace_->playUpNextRow(index.row());
     };
     up_next_view_->setActivateCallback(playRequest);
+    auto* empty_hint =
+        new QLabel(QStringLiteral("Up Next is empty\nDrop tracks here or use Play next"),
+                   up_next_view_->viewport());
+    empty_hint->setObjectName(QStringLiteral("up-next-empty-hint"));
+    empty_hint->setAlignment(Qt::AlignCenter);
+    empty_hint->setWordWrap(true);
+    empty_hint->setForegroundRole(QPalette::PlaceholderText);
+    empty_hint->setAttribute(Qt::WA_TransparentForMouseEvents);
+    auto* overlay_layout = new QVBoxLayout(up_next_view_->viewport());
+    overlay_layout->setContentsMargins(16, 16, 16, 16);
+    overlay_layout->addWidget(empty_hint, 1, Qt::AlignCenter);
+    const auto sync_empty_hint = [model = workspace_->up_next_local_model_, empty_hint] {
+        empty_hint->setVisible(model->rowCount() == 0);
+    };
+    connect(workspace_->up_next_local_model_, &QAbstractItemModel::rowsInserted, empty_hint,
+            sync_empty_hint);
+    connect(workspace_->up_next_local_model_, &QAbstractItemModel::rowsRemoved, empty_hint,
+            sync_empty_hint);
+    connect(workspace_->up_next_local_model_, &QAbstractItemModel::modelReset, empty_hint,
+            sync_empty_hint);
+    sync_empty_hint();
     layout->addWidget(up_next_view_, 1);
     // Footer: the edits on the left, the way back to the list on the right,
     // under a hairline.

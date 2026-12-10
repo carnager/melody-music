@@ -3,6 +3,7 @@
 #include "bench/lyrics_panel.hpp"
 
 #include "bench/lyrics_look_dialog.hpp"
+#include "uicommon/colour_mix.hpp"
 
 #include <QActionGroup>
 #include <QContextMenuEvent>
@@ -16,6 +17,8 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <QSettings>
+#include <QStyledItemDelegate>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
@@ -45,6 +48,84 @@ namespace {
     }
     return kind;
 }
+
+// Thin animated top accent stripe shown while a lyrics provider is answering.
+class LyricsLoadingBar final : public QWidget {
+  public:
+    explicit LyricsLoadingBar(QWidget* parent) : QWidget(parent) {
+        setFixedHeight(2);
+        timer_.setInterval(24);
+        connect(&timer_, &QTimer::timeout, this, [this] {
+            phase_ += 0.032;
+            if (phase_ >= 1.0) {
+                phase_ -= 1.0;
+            }
+            update();
+        });
+        hide();
+    }
+    void setActive(const bool active) {
+        if (active_ == active) {
+            return;
+        }
+        active_ = active;
+        if (active_) {
+            phase_ = 0.0;
+            show();
+            timer_.start();
+        } else {
+            timer_.stop();
+            hide();
+        }
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        if (!active_) {
+            return;
+        }
+        QPainter painter{this};
+        const auto accent = palette().color(QPalette::Highlight);
+        auto track = accent;
+        track.setAlphaF(0.18F);
+        painter.fillRect(rect(), track);
+        const double bar_width = std::max(36.0, width() * 0.32);
+        const double x = (width() + bar_width) * phase_ - bar_width;
+        painter.fillRect(QRectF{x, 0.0, bar_width, static_cast<double>(height())}, accent);
+    }
+
+  private:
+    QTimer timer_{this};
+    bool active_{false};
+    double phase_{0.0};
+};
+
+// Adds a soft rounded hover pill behind synced lyric lines to cue click-to-seek.
+class LyricsLineDelegate final : public QStyledItemDelegate {
+  public:
+    explicit LyricsLineDelegate(const LyricsPanel* panel, QObject* parent = nullptr)
+        : QStyledItemDelegate(parent), panel_(panel) {}
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override {
+        if (panel_ != nullptr && panel_->synced() &&
+            option.state.testFlag(QStyle::State_MouseOver) &&
+            !index.data().toString().trimmed().isEmpty()) {
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            auto hover = option.palette.color(QPalette::Highlight);
+            hover.setAlphaF(0.12F);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(hover);
+            painter->drawRoundedRect(QRectF{option.rect}.adjusted(2.0, 1.0, -2.0, -1.0), 6.0, 6.0);
+            painter->restore();
+        }
+        QStyledItemDelegate::paint(painter, option, index);
+    }
+
+  private:
+    const LyricsPanel* panel_{nullptr};
+};
 
 // The lines kept off the panel's edges, whatever a look's alignment: the
 // margin is the list's own ground, as the lines are.
@@ -155,12 +236,16 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
     look_button_->setMenu(look_menu_);
     heading->addWidget(look_button_, 0, Qt::AlignTop);
     layout->addLayout(heading);
+    loading_bar_ = new LyricsLoadingBar(this);
+    layout->addWidget(loading_bar_);
 
     lines_ = new LyricsLines(this);
     lines_->setObjectName(QStringLiteral("lyrics-lines"));
     lines_->setFrameShape(QFrame::NoFrame);
     lines_->setSelectionMode(QAbstractItemView::NoSelection);
     lines_->setFocusPolicy(Qt::NoFocus);
+    lines_->setMouseTracking(true);
+    lines_->setItemDelegate(new LyricsLineDelegate(this, lines_));
     lines_->setWordWrap(true);
     lines_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     lines_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -184,6 +269,9 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
 }
 
 void LyricsPanel::showLyrics(const metadata::Lyrics& lyrics) {
+    if (auto* bar = static_cast<LyricsLoadingBar*>(loading_bar_); bar != nullptr) {
+        bar->setActive(false);
+    }
     scroll_->stop();
     lines_->clear();
     times_.clear();
@@ -206,6 +294,9 @@ void LyricsPanel::showLyrics(const metadata::Lyrics& lyrics) {
 }
 
 void LyricsPanel::showMessage(const QString& message) {
+    if (auto* bar = static_cast<LyricsLoadingBar*>(loading_bar_); bar != nullptr) {
+        bar->setActive(false);
+    }
     scroll_->stop();
     lines_->clear();
     times_.clear();
@@ -217,6 +308,13 @@ void LyricsPanel::showMessage(const QString& message) {
     item->setTextAlignment(Qt::AlignCenter);
     item->setForeground(style_.messageColor());
     lines_->setCursor(Qt::ArrowCursor);
+}
+
+void LyricsPanel::showLoading(const QString& message) {
+    showMessage(message);
+    if (auto* bar = static_cast<LyricsLoadingBar*>(loading_bar_); bar != nullptr) {
+        bar->setActive(true);
+    }
 }
 
 void LyricsPanel::setPosition(const qint64 position_ms, const bool playing) {

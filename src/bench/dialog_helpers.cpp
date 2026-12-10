@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/dialog_helpers.hpp"
+#include "uicommon/colour_mix.hpp"
 
 #include <QAbstractButton>
 #include <QEvent>
 #include <QHideEvent>
 #include <QInputDialog>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QSettings>
 #include <QVBoxLayout>
@@ -16,6 +18,18 @@
 
 namespace trackknife::bench {
 namespace {
+
+class HairlineRule final : public QWidget {
+  public:
+    explicit HairlineRule(QWidget* parent) : QWidget(parent) { setFixedHeight(1); }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.fillRect(rect(), ui::mix(palette().color(QPalette::Window),
+                                         palette().color(QPalette::WindowText), 0.14));
+    }
+};
 
 class GeometrySaver final : public QObject {
   public:
@@ -39,6 +53,58 @@ class GeometrySaver final : public QObject {
 };
 
 } // namespace
+
+QWidget* makeHairlineRule(QWidget* parent) { return new HairlineRule(parent); }
+
+ErrorBanner::ErrorBanner(QWidget* parent) : QLabel(parent) {
+    setWordWrap(true);
+    setContentsMargins(10, 6, 10, 6);
+}
+
+void ErrorBanner::paintEvent(QPaintEvent* event) {
+    if (!text().isEmpty()) {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto window = palette().color(QPalette::Window);
+        const QColor danger{205, 65, 65};
+        painter.setPen(QPen{ui::mix(window, danger, 0.45), 1.0});
+        painter.setBrush(ui::mix(window, danger, 0.10));
+        painter.drawRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 6.0, 6.0);
+    }
+    QLabel::paintEvent(event);
+}
+
+SectionCard::SectionCard(const QString& title, QWidget* parent) : QWidget(parent) {
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(14, 12, 14, 12);
+    root->setSpacing(8);
+    title_ = new QLabel(title, this);
+    title_->setTextFormat(Qt::PlainText);
+    auto font = title_->font();
+    font.setWeight(QFont::DemiBold);
+    title_->setFont(font);
+    title_->setVisible(!title.isEmpty());
+    root->addWidget(title_);
+    body_ = new QVBoxLayout;
+    body_->setContentsMargins(0, 0, 0, 0);
+    body_->setSpacing(8);
+    root->addLayout(body_, 1);
+}
+
+void SectionCard::setTitle(const QString& title) {
+    title_->setText(title);
+    title_->setVisible(!title.isEmpty());
+}
+
+void SectionCard::paintEvent(QPaintEvent*) {
+    QPainter painter{this};
+    painter.setRenderHint(QPainter::Antialiasing);
+    const auto window = palette().color(QPalette::Window);
+    const auto ink = palette().color(QPalette::WindowText);
+    painter.setPen(QPen{ui::mix(window, ink, 0.12), 1.0});
+    painter.setBrush(ui::mix(window, ink, 0.03));
+    painter.drawRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0);
+}
 
 void rememberDialogGeometry(QDialog* dialog, const QString& settings_key,
                             const QSize default_size) {

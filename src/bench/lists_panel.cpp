@@ -6,6 +6,7 @@
 
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEvent>
 #include <QHeaderView>
 #include <QScrollBar>
 
@@ -69,14 +70,20 @@ void ListsPanel::present(const std::vector<Group>& groups, const std::vector<Oth
     presenting_ = true;
     const auto scrolled = verticalScrollBar()->value();
     clear();
-    const auto quiet = palette().color(QPalette::Disabled, QPalette::Text);
-    const auto heading = [this](const QString& text) {
+    const auto quiet = palette().color(QPalette::PlaceholderText);
+    const auto height = fontMetrics().height() + 12;
+    const auto playlist_icon = themedIcon(u"view-media-playlist|audio-x-generic|sp:SP_FileIcon");
+    const auto favourite_icon = themedIcon(u"emblem-favorite|starred|sp:SP_DialogYesButton");
+    const auto playing_icon = themedIcon(u"media-playback-start|sp:SP_MediaPlay");
+    const auto heading = [this, &quiet](const QString& text) {
         auto* item = new QTreeWidgetItem(this, {text});
         item->setFlags(Qt::ItemIsEnabled);
         auto font = item->font(0);
-        font.setBold(true);
-        font.setPointSizeF(font.pointSizeF() * 0.85);
+        font.setWeight(QFont::DemiBold);
+        font.setPointSizeF(font.pointSizeF() * 0.88);
         item->setFont(0, font);
+        item->setForeground(0, quiet);
+        item->setSizeHint(0, QSize{0, fontMetrics().height() + 8});
         item->setFirstColumnSpanned(true);
         return item;
     };
@@ -90,15 +97,22 @@ void ListsPanel::present(const std::vector<Group>& groups, const std::vector<Oth
             item->setData(0, id_role, list.id);
             item->setData(0, engine_role, group.engine.text());
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled);
+            item->setSizeHint(0, QSize{0, height});
             item->setForeground(1, quiet);
             item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
-            if (list.playing) {
-                item->setIcon(0, QIcon::fromTheme(QStringLiteral("media-playback-start")));
-            }
+            item->setIcon(0,
+                          list.playing ? playing_icon
+                          : list.name.compare(QStringLiteral("Favorites"), Qt::CaseInsensitive) == 0
+                              ? favourite_icon
+                              : playlist_icon);
             // A working list is one nobody has named to keep.
             if (!list.saved) {
                 auto font = item->font(0);
                 font.setItalic(true);
+                item->setFont(0, font);
+            } else if (list.open) {
+                auto font = item->font(0);
+                font.setWeight(QFont::DemiBold);
                 item->setFont(0, font);
             }
             item->setToolTip(0, QStringLiteral("%1%2%3").arg(
@@ -114,6 +128,7 @@ void ListsPanel::present(const std::vector<Group>& groups, const std::vector<Oth
             auto* note = new QTreeWidgetItem(
                 parent, {group.note.isEmpty() ? QStringLiteral("No lists") : group.note});
             note->setFlags(Qt::NoItemFlags);
+            note->setForeground(0, quiet);
             note->setFirstColumnSpanned(true);
         }
         parent->setExpanded(true);
@@ -194,6 +209,35 @@ void ListsPanel::presentFlat(const Group& group, const QString& current_id) {
     setFilter(filter_);
     verticalScrollBar()->setValue(scrolled);
     presenting_ = false;
+}
+
+void ListsPanel::changeEvent(QEvent* event) {
+    QTreeWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange ||
+        event->type() == QEvent::ApplicationPaletteChange) {
+        refreshPaletteColors();
+    }
+}
+
+void ListsPanel::refreshPaletteColors() {
+    const auto quiet = palette().color(QPalette::PlaceholderText);
+    const auto apply = [&](QTreeWidgetItem* item, auto& self) -> void {
+        if (item == nullptr) {
+            return;
+        }
+        if (!item->text(1).isEmpty()) {
+            item->setForeground(1, quiet);
+        }
+        if (!(item->flags() & Qt::ItemIsSelectable)) {
+            item->setForeground(0, quiet);
+        }
+        for (int i = 0; i < item->childCount(); ++i) {
+            self(item->child(i), self);
+        }
+    };
+    for (int i = 0; i < topLevelItemCount(); ++i) {
+        apply(topLevelItem(i), apply);
+    }
 }
 
 void ListsPanel::setFilter(const QString& text) {

@@ -6,7 +6,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -65,20 +64,19 @@ ReplayGainDialog::ReplayGainDialog(const std::size_t item_count, ReplayGainItemR
     groups_->setSelectionMode(QAbstractItemView::NoSelection);
     layout->addWidget(groups_, 1);
 
-    auto* storage = new QGroupBox(QStringLiteral("Storage and peak measurement"), this);
-    auto* storage_layout = new QVBoxLayout(storage);
+    auto* storage = new SectionCard(QStringLiteral("Storage and peak measurement"), this);
     sidecar_only_ =
         new QCheckBox(QStringLiteral("Keep audio files untouched — store in sidecar files"), this);
     sidecar_only_->setObjectName(QStringLiteral("bench-replaygain-dialog-sidecar-only"));
     sidecar_only_->setToolTip(
         QStringLiteral("Otherwise write tags where safely supported, with sidecar fallback. CUE "
                        "tracks store gains in their CUE sheet."));
-    storage_layout->addWidget(sidecar_only_);
+    storage->bodyLayout()->addWidget(sidecar_only_);
     true_peak_ = new QCheckBox(QStringLiteral("Use true peak for clipping protection"), this);
     true_peak_->setToolTip(QStringLiteral("Uses inter-sample peak estimates instead of sample "
                                           "peaks for the saved ReplayGain peak values."));
     true_peak_->setObjectName(QStringLiteral("bench-replaygain-dialog-true-peak"));
-    storage_layout->addWidget(true_peak_);
+    storage->bodyLayout()->addWidget(true_peak_);
     layout->addWidget(storage);
 
     status_ = new QLabel(this);

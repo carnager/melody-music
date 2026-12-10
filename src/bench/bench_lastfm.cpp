@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "bench/bench_main_window.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "bench/lastfm_service.hpp"
 #include "trackknife/audio/local_audition.hpp"
 #include "workspace/desktop_presence.hpp"
@@ -10,7 +11,6 @@
 #include <QDesktopServices>
 #include <QFormLayout>
 #include <QFutureWatcher>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -112,11 +112,13 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     status->setWordWrap(true);
     layout->addWidget(status);
 
-    auto* engines = new QGroupBox(QStringLiteral("Engines scrobble what they play"), page);
+    auto* engines = new SectionCard(QStringLiteral("Engines scrobble what they play"), page);
     engines->setObjectName(QStringLiteral("lastfm-engines"));
-    auto* engines_form = new QFormLayout(engines);
+    auto* engines_form = new QFormLayout;
+    engines->bodyLayout()->addLayout(engines_form);
     auto* another = new QPushButton(QStringLiteral("Another engine…"), engines);
     another->setObjectName(QStringLiteral("lastfm-engine-another"));
+    another->setAutoDefault(false);
     engines_form->addRow(another);
     layout->addWidget(engines);
     layout->addStretch();

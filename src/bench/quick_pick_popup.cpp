@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/quick_pick_popup.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "uicommon/colour_mix.hpp"
 
 #include <QGuiApplication>
@@ -14,12 +15,40 @@
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace trackknife::bench {
 namespace {
 
-constexpr int row_height = 30;
 constexpr int name_role = Qt::UserRole + 1;
 constexpr int details_role = Qt::UserRole + 2;
+
+// Compact subtle pill showing which library/engine is being searched.
+class ScopeBadge final : public QLabel {
+  public:
+    ScopeBadge(const QString& text, QWidget* parent) : QLabel(text, parent) {
+        setTextFormat(Qt::PlainText);
+        setForegroundRole(QPalette::PlaceholderText);
+        setContentsMargins(8, 2, 8, 2);
+        auto f = font();
+        f.setPointSizeF(std::max(7.5, f.pointSizeF() - 1.0));
+        f.setWeight(QFont::Medium);
+        setFont(f);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* event) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto window = palette().color(QPalette::Window);
+        const auto ink = palette().color(QPalette::WindowText);
+        const QRectF area = QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5);
+        painter.setPen(QPen{ui::mix(window, ink, 0.14), 1.0});
+        painter.setBrush(ui::mix(window, ink, 0.055));
+        painter.drawRoundedRect(area, area.height() / 2.0, area.height() / 2.0);
+        QLabel::paintEvent(event);
+    }
+};
 
 // One line per album: its title, then quieter who, when and how long.
 class AlbumRowDelegate final : public QStyledItemDelegate {
@@ -29,18 +58,24 @@ class AlbumRowDelegate final : public QStyledItemDelegate {
     [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem& option,
                                  const QModelIndex& index) const override {
         auto size = QStyledItemDelegate::sizeHint(option, index);
-        size.setHeight(row_height);
+        size.setHeight(std::max(30, option.fontMetrics.height() + 12));
         return size;
     }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override {
         const auto& palette = option.palette;
+        const auto base = palette.color(QPalette::Base);
+        const auto ink = palette.color(QPalette::Text);
+        const auto accent = palette.color(QPalette::Highlight);
         painter->save();
         if (option.state.testFlag(QStyle::State_Selected)) {
-            const auto base = palette.color(QPalette::Base);
-            const auto accent = palette.color(QPalette::Highlight);
-            painter->fillRect(option.rect, ui::mix(base, accent, 0.32));
+            painter->fillRect(option.rect, ui::mix(base, accent, 0.24));
+            painter->fillRect(
+                QRect{option.rect.left(), option.rect.top() + 4, 3, option.rect.height() - 8},
+                accent);
+        } else if (option.state.testFlag(QStyle::State_MouseOver)) {
+            painter->fillRect(option.rect, ui::mix(base, ink, 0.06));
         }
         const auto area = option.rect.adjusted(12, 0, -12, 0);
         const auto album = index.data(name_role).toString(); // the album or the title
@@ -90,15 +125,17 @@ QuickPickPopup::QuickPickPopup(const QuickPickKind kind,
     row->addWidget(input_, 1);
     // Which library is searched, so a remote tab's albums are not expected
     // from this computer's.
-    auto* where = new QLabel(scope, this);
+    auto* where = new ScopeBadge(scope, this);
     where->setObjectName(QStringLiteral("bench-quick-album-scope"));
-    where->setForegroundRole(QPalette::PlaceholderText);
-    row->addWidget(where);
+    row->addWidget(where, 0, Qt::AlignVCenter);
     layout->addLayout(row);
+    layout->addWidget(makeHairlineRule(this));
 
     results_ = new QListWidget(this);
     results_->setObjectName(QStringLiteral("bench-quick-album-results"));
     results_->setFrameShape(QFrame::NoFrame);
+    results_->setMouseTracking(true);
+    results_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     results_->setItemDelegate(new AlbumRowDelegate(results_));
     results_->setUniformItemSizes(true);
     results_->setFocusPolicy(Qt::NoFocus);
@@ -106,6 +143,7 @@ QuickPickPopup::QuickPickPopup(const QuickPickKind kind,
     connect(results_, &QListWidget::itemActivated, this,
             [this] { session_->choose(results_->currentRow(), LocalLibraryAction::append); });
     layout->addWidget(results_, 1);
+    layout->addWidget(makeHairlineRule(this));
 
     status_ = new QLabel(session_->status(), this);
     status_->setObjectName(QStringLiteral("bench-quick-album-status"));

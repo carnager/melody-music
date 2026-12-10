@@ -225,7 +225,7 @@ void BenchMainWindow::askLyricsProviders(const QString& entry, const EnginePlayb
             return;
         }
         const auto& asked = (*providers)[at];
-        lyrics_panel_->showMessage(QStringLiteral("Asking %1\u2026").arg(asked.plugin.title));
+        lyrics_panel_->showLoading(QStringLiteral("Asking %1\u2026").arg(asked.plugin.title));
         const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(asked.plugin)
                                                       : pluginSettings(asked.plugin);
         runPluginProvider(

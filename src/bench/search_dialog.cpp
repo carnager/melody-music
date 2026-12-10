@@ -4,21 +4,27 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dialog_helpers.hpp"
+#include "uicommon/colour_mix.hpp"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QSettings>
 #include <QShowEvent>
 #include <QSignalBlocker>
+#include <QStyledItemDelegate>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -29,6 +35,60 @@
 #include <utility>
 
 namespace trackknife::bench {
+namespace {
+
+class SearchResultDelegate final : public QStyledItemDelegate {
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem& option,
+                                 const QModelIndex& index) const override {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        size.setHeight(std::max(28, option.fontMetrics.height() + 10));
+        return size;
+    }
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+               const QModelIndex& index) const override {
+        const auto& palette = option.palette;
+        const auto base = palette.color(QPalette::Base);
+        const auto ink = palette.color(QPalette::Text);
+        const auto accent = palette.color(QPalette::Highlight);
+        const bool heading = !(index.flags() & Qt::ItemIsSelectable);
+        const bool selected = !heading && option.state.testFlag(QStyle::State_Selected);
+        const bool hovered = !heading && option.state.testFlag(QStyle::State_MouseOver);
+
+        painter->save();
+        if (selected) {
+            painter->fillRect(option.rect, ui::mix(base, accent, 0.22));
+            painter->fillRect(
+                QRect{option.rect.left(), option.rect.top() + 3, 3, option.rect.height() - 6},
+                accent);
+        } else if (hovered) {
+            painter->fillRect(option.rect, ui::mix(base, ink, 0.06));
+        } else {
+            painter->fillRect(option.rect, base);
+        }
+
+        const auto area = option.rect.adjusted(10, 0, -10, 0);
+        auto font = option.font;
+        if (heading) {
+            font.setWeight(QFont::DemiBold);
+            font.setPointSizeF(std::max(7.5, font.pointSizeF() - 0.5));
+            painter->setPen(palette.color(QPalette::PlaceholderText));
+        } else {
+            painter->setPen(ink);
+        }
+        painter->setFont(font);
+        const QFontMetrics metrics{font};
+        painter->drawText(
+            area, Qt::AlignLeft | Qt::AlignVCenter,
+            metrics.elidedText(index.data().toString(), Qt::ElideRight, std::max(0, area.width())));
+        painter->restore();
+    }
+};
+
+} // namespace
 
 SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_engine,
                            TabAccess tab_access, QWidget* parent)
@@ -40,7 +100,7 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
     rememberDialogGeometry(this, QStringLiteral("dialogs/search"), {720, 480});
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setContentsMargins(14, 14, 14, 12);
     layout->setSpacing(8);
     auto* top = new QHBoxLayout;
     scope_ = new QComboBox(this);
@@ -64,7 +124,7 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
     top->addWidget(query_mode_);
     layout->addLayout(top);
 
-    auto* presets = new QPushButton(QStringLiteral("Browse presets"), this);
+    auto* presets = new QPushButton(QStringLiteral("Presets"), this);
     presets->setObjectName(QStringLiteral("bench-search-presets"));
     presets->setToolTip(
         QStringLiteral("Choose a starting point; adjust the query and Save as… to keep it"));
@@ -75,29 +135,43 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
             [this, preset_menu] { populatePresets(preset_menu); });
 
     auto* saved = new QHBoxLayout;
+    saved->setSpacing(6);
     saved->addWidget(presets);
     saved_searches_ = new QComboBox(this);
     saved_searches_->setObjectName(QStringLiteral("bench-search-saved"));
     saved_searches_->setAccessibleName(QStringLiteral("Saved searches"));
     saved_searches_->addItem(QStringLiteral("Saved searches…"));
     saved->addWidget(saved_searches_, 1);
-    const auto saved_button = [this, saved](const QString& label, const QString& name) {
-        auto* button = new QPushButton(label, this);
-        button->setObjectName(name);
-        saved->addWidget(button);
-        return button;
-    };
-    save_search_ = saved_button(QStringLiteral("Save as…"), QStringLiteral("bench-search-save"));
-    update_search_ = saved_button(QStringLiteral("Update"), QStringLiteral("bench-search-update"));
+    save_search_ = new QPushButton(QStringLiteral("Save as…"), this);
+    save_search_->setObjectName(QStringLiteral("bench-search-save"));
+    saved->addWidget(save_search_);
+
+    saved_more_ = new QToolButton(this);
+    saved_more_->setObjectName(QStringLiteral("bench-search-saved-more"));
+    saved_more_->setText(QStringLiteral("\u22EF"));
+    saved_more_->setToolTip(QStringLiteral("Manage selected saved search"));
+    saved_more_->setAccessibleName(saved_more_->toolTip());
+    saved_more_->setPopupMode(QToolButton::InstantPopup);
+    auto* saved_menu = new QMenu(saved_more_);
+    update_search_ = saved_menu->addAction(QStringLiteral("Update saved search"));
+    update_search_->setObjectName(QStringLiteral("bench-search-update"));
     update_search_->setToolTip(QStringLiteral(
         "Replace the selected saved search with the current query, mode, and scope"));
-    rename_search_ = saved_button(QStringLiteral("Rename…"), QStringLiteral("bench-search-rename"));
-    delete_search_ = saved_button(QStringLiteral("Delete…"), QStringLiteral("bench-search-delete"));
+    rename_search_ = saved_menu->addAction(QStringLiteral("Rename…"));
+    rename_search_->setObjectName(QStringLiteral("bench-search-rename"));
+    saved_menu->addSeparator();
+    delete_search_ = saved_menu->addAction(QStringLiteral("Delete…"));
+    delete_search_->setObjectName(QStringLiteral("bench-search-delete"));
+    saved_more_->setMenu(saved_menu);
+    saved->addWidget(saved_more_);
     layout->addLayout(saved);
+
     saved_status_ = new QLabel(session_->savedStatus(), this);
     saved_status_->setObjectName(QStringLiteral("bench-search-saved-status"));
     saved_status_->setTextFormat(Qt::PlainText);
     saved_status_->setWordWrap(true);
+    saved_status_->setForegroundRole(QPalette::PlaceholderText);
+    saved_status_->setVisible(!saved_status_->text().isEmpty());
     layout->addWidget(saved_status_);
     connect(saved_searches_, &QComboBox::currentIndexChanged, session_,
             &SearchSession::selectSaved);
@@ -110,33 +184,39 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
                              }
                          });
     });
-    connect(update_search_, &QPushButton::clicked, session_, &SearchSession::update);
-    connect(rename_search_, &QPushButton::clicked, this, [this] {
+    connect(update_search_, &QAction::triggered, session_, &SearchSession::update);
+    connect(rename_search_, &QAction::triggered, this, [this] {
         promptTextDialog(this, QStringLiteral("Rename search"), QStringLiteral("Name:"),
                          session_->selectedName(),
                          [this](const QString& value) { session_->rename(value.trimmed()); });
     });
-    connect(delete_search_, &QPushButton::clicked, this, [this] {
+    connect(delete_search_, &QAction::triggered, this, [this] {
         confirmDialog(this, QStringLiteral("Delete saved search"), session_->deleteQuestion(),
                       QStringLiteral("Delete"), [this] { session_->remove(); });
     });
 
-    error_ = new QLabel(this);
+    error_ = new ErrorBanner(this);
     error_->setObjectName(QStringLiteral("bench-search-error"));
-    error_->setWordWrap(true);
     error_->hide();
     layout->addWidget(error_);
 
+    layout->addWidget(makeHairlineRule(this));
     results_ = new QListWidget(this);
     results_->setObjectName(QStringLiteral("bench-search-results"));
+    results_->setFrameShape(QFrame::NoFrame);
+    results_->setMouseTracking(true);
+    results_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    results_->setItemDelegate(new SearchResultDelegate(results_));
     results_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     results_->setUniformItemSizes(true);
     results_->setLayoutMode(QListView::Batched);
     results_->setContextMenuPolicy(Qt::CustomContextMenu);
     layout->addWidget(results_, 1);
+    layout->addWidget(makeHairlineRule(this));
 
     status_ = new QLabel(this);
     status_->setObjectName(QStringLiteral("bench-search-status"));
+    status_->setForegroundRole(QPalette::PlaceholderText);
     status_->setWordWrap(true);
     layout->addWidget(status_);
 
@@ -283,11 +363,13 @@ void SearchDialog::syncSaved() {
         saved_searches_->setCurrentIndex(session_->savedIndex());
     }
     saved_status_->setText(session_->savedStatus());
+    saved_status_->setVisible(!saved_status_->text().isEmpty());
     saved_searches_->setEnabled(session_->savedAvailable());
     save_search_->setEnabled(session_->canSave());
     update_search_->setEnabled(session_->canUpdate());
     rename_search_->setEnabled(session_->canRenameOrDelete());
     delete_search_->setEnabled(session_->canRenameOrDelete());
+    saved_more_->setEnabled(session_->canUpdate() || session_->canRenameOrDelete());
 }
 
 void SearchDialog::syncResults() {

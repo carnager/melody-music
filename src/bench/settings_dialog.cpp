@@ -2,6 +2,7 @@
 
 #include "settings_dialog.hpp"
 #include "bench/desktop_notifier.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "bench/output_icons.hpp"
 #include "bench/plugin_settings_dialog.hpp"
 #include "bench/shortcut_settings.hpp"
@@ -28,7 +29,6 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeySequenceEdit>
 #include <QLabel>
@@ -578,9 +578,8 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
 
     // The outputs of the engine chosen above -- its own audio, its
     // agents, the UPnP speakers it found -- each named and shown or not.
-    outputs_box_ = new QGroupBox(QStringLiteral("Outputs"), engine);
+    outputs_box_ = new SectionCard(QStringLiteral("Outputs"), engine);
     outputs_box_->setObjectName(QStringLiteral("bench-settings-outputs"));
-    auto* outputs_layout = new QVBoxLayout(outputs_box_);
     output_names_ = new QStackedWidget(outputs_box_);
     output_names_->setObjectName(QStringLiteral("bench-settings-output-names"));
     if (output_names) {
@@ -593,14 +592,13 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         }
         pages->deleteLater();
     }
-    outputs_layout->addWidget(output_names_);
+    outputs_box_->bodyLayout()->addWidget(output_names_);
     outputs_box_->setVisible(false);
     engine_layout->addWidget(outputs_box_);
 
     // The library's music folders: the same folders its Folders… opens,
     // shown for the engine that holds it.
-    folders_box_ = new QGroupBox(QStringLiteral("Music folders"), engine);
-    auto* folders_layout = new QVBoxLayout(folders_box_);
+    folders_box_ = new SectionCard(QStringLiteral("Music folders"), engine);
     library_folders_ = new QStackedWidget(folders_box_);
     library_folders_->setObjectName(QStringLiteral("bench-settings-library-folders"));
     if (library_folders) {
@@ -619,13 +617,12 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     folders_missing_->setWordWrap(true);
     folders_missing_->setForegroundRole(QPalette::PlaceholderText);
     library_folders_->addWidget(folders_missing_);
-    folders_layout->addWidget(library_folders_, 1);
+    folders_box_->bodyLayout()->addWidget(library_folders_, 1);
     engine_layout->addWidget(folders_box_, 1);
 
     // Where its playlists are -- each file there a playlist.
-    playlists_box_ = new QGroupBox(QStringLiteral("Playlists"), engine);
+    playlists_box_ = new SectionCard(QStringLiteral("Playlists"), engine);
     playlists_box_->setObjectName(QStringLiteral("bench-settings-playlists"));
-    auto* playlists_layout = new QVBoxLayout(playlists_box_);
     playlist_folders_ = new QStackedWidget(playlists_box_);
     playlist_folders_->setObjectName(QStringLiteral("bench-settings-playlist-folders"));
     if (playlist_folders) {
@@ -638,7 +635,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         }
         pages->deleteLater();
     }
-    playlists_layout->addWidget(playlist_folders_);
+    playlists_box_->bodyLayout()->addWidget(playlist_folders_);
     engine_layout->addWidget(playlists_box_);
 
     // This computer's speakers, offered to every engine.
@@ -755,10 +752,9 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     undo_layout->addWidget(undo_note);
     // Where each engine keeps them -- its own, said by it.
     if (undo_locations) {
-        auto* where = new QGroupBox(QStringLiteral("Where undo copies are kept"), undo);
+        auto* where = new SectionCard(QStringLiteral("Where undo copies are kept"), undo);
         where->setObjectName(QStringLiteral("bench-settings-undo-location"));
-        auto* where_layout = new QVBoxLayout(where);
-        where_layout->addWidget(undo_locations(where));
+        where->bodyLayout()->addWidget(undo_locations(where));
         undo_layout->addWidget(where);
     }
     undo_layout->addStretch(1);
@@ -771,8 +767,9 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     auto* ratings_layout = new QVBoxLayout(ratings_page);
     // Ratings in the files: written, their backup copy, and read
     // from other players' tags.
-    auto* ratings = new QGroupBox(QStringLiteral("Ratings in the files"), ratings_page);
-    auto* ratings_form = new QFormLayout(ratings);
+    auto* ratings = new SectionCard(QStringLiteral("Ratings in the files"), ratings_page);
+    auto* ratings_form = new QFormLayout;
+    ratings->bodyLayout()->addLayout(ratings_form);
     ratings_in_tags_ = new QCheckBox(QStringLiteral("Write track ratings into the files"), ratings);
     ratings_in_tags_->setObjectName(QStringLiteral("bench-settings-ratings-in-tags"));
     ratings_in_tags_->setToolTip(

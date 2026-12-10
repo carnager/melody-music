@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+class QAction;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -32,6 +33,7 @@ class QListWidget;
 class QPushButton;
 class QTimer;
 class QMenu;
+class QToolButton;
 
 namespace trackknife::bench {
 
@@ -78,9 +80,10 @@ class SearchDialog final : public QDialog {
     SearchSession* session_;
     QComboBox* saved_searches_{nullptr};
     QPushButton* save_search_{nullptr};
-    QPushButton* update_search_{nullptr};
-    QPushButton* rename_search_{nullptr};
-    QPushButton* delete_search_{nullptr};
+    QToolButton* saved_more_{nullptr};
+    QAction* update_search_{nullptr};
+    QAction* rename_search_{nullptr};
+    QAction* delete_search_{nullptr};
     QLabel* saved_status_{nullptr};
     QComboBox* scope_{nullptr};
     QLineEdit* input_{nullptr};

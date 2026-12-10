@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/about_dialog.hpp"
+#include "bench/dialog_helpers.hpp"
 
+#include <QClipboard>
 #include <QDialogButtonBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
+#include <QPushButton>
 #include <QSvgRenderer>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace trackknife::bench {
@@ -49,13 +54,14 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     layout->addWidget(name);
 
     const QString commit = QStringLiteral(MELODY_COMMIT);
-    auto* version = new QLabel(
+    const auto version_text =
         commit.isEmpty()
             ? QStringLiteral("Version %1").arg(QStringLiteral(MELODY_RELEASE))
-            : QStringLiteral("Version %1 · %2").arg(QStringLiteral(MELODY_RELEASE), commit),
-        this);
+            : QStringLiteral("Version %1 · %2").arg(QStringLiteral(MELODY_RELEASE), commit);
+    auto* version = new QLabel(version_text, this);
     version->setObjectName(QStringLiteral("bench-about-version"));
     version->setAlignment(Qt::AlignHCenter);
+    version->setForegroundRole(QPalette::PlaceholderText);
     version->setTextInteractionFlags(Qt::TextSelectableByMouse);
     layout->addWidget(version);
 
@@ -72,10 +78,19 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog(parent) {
     text->setWordWrap(true);
     text->setOpenExternalLinks(true);
     layout->addWidget(text);
+    layout->addWidget(makeHairlineRule(this));
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    auto* copy = buttons->addButton(QStringLiteral("Copy version"), QDialogButtonBox::ActionRole);
+    copy->setObjectName(QStringLiteral("bench-about-copy-version"));
+    connect(copy, &QPushButton::clicked, this, [copy, version_text] {
+        QGuiApplication::clipboard()->setText(QStringLiteral("Melody ") + version_text);
+        copy->setText(QStringLiteral("Copied"));
+        QTimer::singleShot(1'500, copy, [copy] { copy->setText(QStringLiteral("Copy version")); });
+    });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
+    disableAutoDefault(this);
     setFixedWidth(sizeHint().width() < 360 ? 360 : sizeHint().width());
 }
 

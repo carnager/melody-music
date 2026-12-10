@@ -770,13 +770,15 @@ void BenchMainWindow::styleHeader() {
     // The one control that is always the next thing to do; with nothing to
     // play, a shade off the header rather than a dark hole.
     if (auto* play = findChild<QToolButton*>(QStringLiteral("bench-play"))) {
+        const auto accent = palette().color(QPalette::Highlight);
         play->setStyleSheet(
             QStringLiteral("QToolButton#bench-play { border: none; border-radius: 18px;"
-                           " background: palette(highlight); }"
-                           "QToolButton#bench-play:hover { background: "
-                           "palette(highlight); border: 1px solid palette(light); }"
-                           "QToolButton#bench-play:disabled { background: %1; }")
-                .arg(shade(0.12)));
+                           " background: %1; }"
+                           "QToolButton#bench-play:hover { background: %2; }"
+                           "QToolButton#bench-play:pressed { background: %3; }"
+                           "QToolButton#bench-play:disabled { background: %4; }")
+                .arg(accent.name(), accent.lighter(112).name(), accent.darker(108).name(),
+                     shade(0.12)));
     }
     // Where the sound goes and what is waiting: pills, so they read as
     // places to click rather than as more labels: background at 6 % toward

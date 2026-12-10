@@ -20,7 +20,6 @@ class QAction;
 class QButtonGroup;
 class QCheckBox;
 class QComboBox;
-class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -40,6 +39,7 @@ namespace trackknife::bench {
 struct Plugin;
 
 class OutputProfilesManager;
+class SectionCard;
 
 // The application settings screen: a paged dialog —
 // General (notifications, appearance), Playback (local
@@ -138,16 +138,16 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     QDoubleSpinBox* preamp_without_{nullptr};
     QListWidget* engines_view_{nullptr};
     QCheckBox* engine_upnp_{nullptr};
-    QGroupBox* folders_box_{nullptr};
+    SectionCard* folders_box_{nullptr};
     QStackedWidget* library_folders_{nullptr};
     QLabel* folders_missing_{nullptr};
     // The library engine's playlist folder, a page per engine.
-    QGroupBox* playlists_box_{nullptr};
+    SectionCard* playlists_box_{nullptr};
     QStackedWidget* playlist_folders_{nullptr};
     // Whether the engine chosen watches its library's folders.
     QStackedWidget* library_watch_{nullptr};
     // The chosen engine's outputs, named and shown or not.
-    QGroupBox* outputs_box_{nullptr};
+    SectionCard* outputs_box_{nullptr};
     QStackedWidget* output_names_{nullptr};
     QPushButton* library_here_{nullptr};
     QPushButton* forget_engine_{nullptr};
