@@ -3,16 +3,16 @@
 #include "bench/search_dialog.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/dialog_helpers.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QSettings>
@@ -37,9 +37,11 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
     setWindowTitle(QStringLiteral("Search"));
     setObjectName(QStringLiteral("bench-search-dialog"));
     setModal(false);
-    resize(720, 480);
+    rememberDialogGeometry(this, QStringLiteral("dialogs/search"), {720, 480});
 
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(8);
     auto* top = new QHBoxLayout;
     scope_ = new QComboBox(this);
     scope_->setObjectName(QStringLiteral("bench-search-scope"));
@@ -63,7 +65,6 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
     layout->addLayout(top);
 
     auto* presets = new QPushButton(QStringLiteral("Browse presets"), this);
-    presets->setAutoDefault(false);
     presets->setObjectName(QStringLiteral("bench-search-presets"));
     presets->setToolTip(
         QStringLiteral("Choose a starting point; adjust the query and Save as… to keep it"));
@@ -102,32 +103,22 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
             &SearchSession::selectSaved);
     connect(saved_searches_, &QComboBox::activated, session_, &SearchSession::useSaved);
     connect(save_search_, &QPushButton::clicked, this, [this] {
-        bool accepted = false;
-        const auto name =
-            QInputDialog::getText(this, QStringLiteral("Save search"), QStringLiteral("Name:"),
-                                  QLineEdit::Normal, session_->suggestedName(), &accepted)
-                .trimmed();
-        if (accepted && !name.isEmpty()) {
-            session_->saveAs(name);
-        }
+        promptTextDialog(this, QStringLiteral("Save search"), QStringLiteral("Name:"),
+                         session_->suggestedName(), [this](const QString& value) {
+                             if (const auto name = value.trimmed(); !name.isEmpty()) {
+                                 session_->saveAs(name);
+                             }
+                         });
     });
     connect(update_search_, &QPushButton::clicked, session_, &SearchSession::update);
     connect(rename_search_, &QPushButton::clicked, this, [this] {
-        bool accepted = false;
-        const auto name =
-            QInputDialog::getText(this, QStringLiteral("Rename search"), QStringLiteral("Name:"),
-                                  QLineEdit::Normal, session_->selectedName(), &accepted)
-                .trimmed();
-        if (accepted) {
-            session_->rename(name);
-        }
+        promptTextDialog(this, QStringLiteral("Rename search"), QStringLiteral("Name:"),
+                         session_->selectedName(),
+                         [this](const QString& value) { session_->rename(value.trimmed()); });
     });
     connect(delete_search_, &QPushButton::clicked, this, [this] {
-        if (QMessageBox::question(this, QStringLiteral("Delete saved search"),
-                                  session_->deleteQuestion(), QMessageBox::Yes | QMessageBox::No,
-                                  QMessageBox::No) == QMessageBox::Yes) {
-            session_->remove();
-        }
+        confirmDialog(this, QStringLiteral("Delete saved search"), session_->deleteQuestion(),
+                      QStringLiteral("Delete"), [this] { session_->remove(); });
     });
 
     error_ = new QLabel(this);
@@ -149,19 +140,19 @@ SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_eng
     status_->setWordWrap(true);
     layout->addWidget(status_);
 
-    auto* buttons = new QHBoxLayout;
-    open_button_ = new QPushButton(QStringLiteral("Open results in tab"), this);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    if (auto* close = buttons->button(QDialogButtonBox::Close); close != nullptr) {
+        close->setObjectName(QStringLiteral("bench-search-close"));
+    }
+    open_button_ =
+        buttons->addButton(QStringLiteral("Open results in tab"), QDialogButtonBox::ActionRole);
     open_button_->setObjectName(QStringLiteral("bench-search-open-tab"));
     open_button_->setEnabled(false);
     connect(open_button_, &QPushButton::clicked, this,
             [this] { session_->openAll(LocalLibraryAction::new_list); });
-    buttons->addWidget(open_button_);
-    buttons->addStretch();
-    auto* close = new QPushButton(QStringLiteral("Close"), this);
-    close->setObjectName(QStringLiteral("bench-search-close"));
-    connect(close, &QPushButton::clicked, this, &QDialog::close);
-    buttons->addWidget(close);
-    layout->addLayout(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
+    layout->addWidget(buttons);
+    disableAutoDefault(this);
 
     connect(input_, &QLineEdit::textChanged, session_, &SearchSession::setText);
     connect(scope_, &QComboBox::currentIndexChanged, session_, &SearchSession::setScope);
@@ -233,22 +224,24 @@ void SearchDialog::populatePresets(QMenu* menu) {
 
 void SearchDialog::usePreset(const int preset) {
     const auto input = SearchSession::presetInput(preset);
-    auto value = input.value;
-    if (input.kind != SearchSession::PresetInput::Kind::none) {
-        bool accepted = false;
-        if (input.kind == SearchSession::PresetInput::Kind::integer) {
-            value = QString::number(QInputDialog::getInt(this, input.title, input.prompt,
-                                                         value.toInt(), input.minimum,
-                                                         input.maximum, input.step, &accepted));
-        } else {
-            value = QInputDialog::getText(this, input.title, input.prompt, QLineEdit::Normal, value,
-                                          &accepted);
-        }
-        if (!accepted)
-            return;
+    if (input.kind == SearchSession::PresetInput::Kind::none) {
+        session_->usePreset(preset, input.value);
+        focusInput();
+        return;
     }
-    session_->usePreset(preset, value);
-    focusInput();
+    if (input.kind == SearchSession::PresetInput::Kind::integer) {
+        promptIntDialog(this, input.title, input.prompt, input.value.toInt(), input.minimum,
+                        input.maximum, input.step, [this, preset](const int number) {
+                            session_->usePreset(preset, QString::number(number));
+                            focusInput();
+                        });
+        return;
+    }
+    promptTextDialog(this, input.title, input.prompt, input.value,
+                     [this, preset](const QString& value) {
+                         session_->usePreset(preset, value);
+                         focusInput();
+                     });
 }
 
 void SearchDialog::sync() {

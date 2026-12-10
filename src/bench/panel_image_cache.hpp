@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+#pragma once
+
+#include <QCache>
+#include <QHash>
+#include <QImage>
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QPointer>
+#include <QSet>
+#include <QSize>
+#include <QString>
+#include <QThreadPool>
+
+#include <chrono>
+#include <deque>
+#include <functional>
+#include <optional>
+#include <vector>
+
+namespace trackknife::bench {
+
+// Decodes plugin panel images off the UI thread on a bounded pool, caches
+// recently decoded images in memory, and fetches remote http/https images with
+// bounded concurrency and a persistent disk cache.
+class PanelImageCache final : public QObject {
+    Q_OBJECT
+
+  public:
+    static PanelImageCache& instance();
+
+    explicit PanelImageCache(QObject* parent = nullptr, QString disk_cache_dir = {});
+    ~PanelImageCache() override;
+    PanelImageCache(const PanelImageCache&) = delete;
+    PanelImageCache& operator=(const PanelImageCache&) = delete;
+
+    // Look up an already-decoded image in memory; nullopt on cache miss.
+    [[nodiscard]] std::optional<QImage> cached(const QString& source, const QSize& target_size,
+                                               bool expand = false) const;
+
+    // Decode `source` (absolute file path or http/https URL) off the UI thread,
+    // or deliver immediately if cached. `callback` runs on the UI thread if
+    // `receiver` is still alive.
+    void request(const QString& source, const QSize& target_size, bool expand, QObject* receiver,
+                 std::function<void(const QImage&)> callback);
+
+    void clear();
+
+  private:
+    struct Waiter {
+        QPointer<QObject> receiver;
+        std::function<void(const QImage&)> callback;
+    };
+    struct RemoteVariant {
+        QString key;
+        QSize target_size;
+        bool expand{false};
+    };
+
+    [[nodiscard]] static QString cacheKey(const QString& source, const QSize& target_size,
+                                          bool expand);
+    [[nodiscard]] static bool isRemoteUrl(const QString& source);
+    [[nodiscard]] QString diskCachePath(const QString& url) const;
+    [[nodiscard]] bool hasLiveWaiters(const QString& key) const;
+    void enqueueRemoteFetch(const QString& url, const RemoteVariant& variant);
+    void pumpRemoteFetches();
+    void deliver(const QString& key, const QImage& image, bool cache_empty);
+
+    QString disk_cache_dir_;
+    QCache<QString, QImage> cache_;
+    QHash<QString, std::vector<Waiter>> inflight_;
+    QHash<QString, std::vector<RemoteVariant>> remote_waiters_;
+    QHash<QString, std::chrono::steady_clock::time_point> failed_remote_;
+    std::deque<QString> remote_queue_;
+    QSet<QString> remote_queued_;
+    QSet<QString> remote_inflight_;
+    int active_fetches_{0};
+    QNetworkAccessManager network_;
+    QThreadPool pool_;
+};
+
+} // namespace trackknife::bench

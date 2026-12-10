@@ -6,6 +6,8 @@ qt_add_library(
     about_dialog.hpp
     apply_actions_popover.cpp
     apply_actions_popover.hpp
+    dialog_helpers.cpp
+    dialog_helpers.hpp
     bench_main_window.cpp
     bench_main_window.hpp
     bench_list_tabs.cpp
@@ -17,6 +19,8 @@ qt_add_library(
     bench_plugin_status.cpp
     bench_together.cpp
     bench_favorites.cpp
+    panel_image_cache.cpp
+    panel_image_cache.hpp
     plugin_list_window.cpp
     plugin_panel_view.cpp
     plugin_settings_dialog.cpp

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "bench/apply_actions_popover.hpp"
 
+#include "bench/dialog_helpers.hpp"
 #include "bench/engine_folder_dialog.hpp"
 #include "workspace/tagger_session.hpp"
 
@@ -10,7 +11,6 @@
 #include <QFileDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QScreen>
 #include <QSignalBlocker>
@@ -159,14 +159,14 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     connect(grouping_, &QComboBox::activated, this, [this](const int index) {
         session_->setReplayGainGrouping(index);
         if (index == 4) {
-            bool accepted = false;
-            const auto expression =
-                QInputDialog::getText(parentWidget(), QStringLiteral("Group by expression"),
-                                      QStringLiteral("tkfmt-1 expression:"), QLineEdit::Normal,
-                                      session_->replayGainExpression(), &accepted);
-            if (accepted && session_) {
-                session_->setReplayGainExpression(expression);
-            }
+            promptTextDialog(parentWidget(), QStringLiteral("Group by expression"),
+                             QStringLiteral("tkfmt-1 expression:"),
+                             session_->replayGainExpression(),
+                             [session = session_](const QString& expression) {
+                                 if (session) {
+                                     session->setReplayGainExpression(expression);
+                                 }
+                             });
         }
     });
     skip_gain_ = new QCheckBox(QStringLiteral("Skip existing"), this);

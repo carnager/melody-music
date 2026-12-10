@@ -24,8 +24,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-                     "melody", "plugins", "audiodump", "state.json")
+STATE = os.path.join(
+    os.environ.get("MELODY_PLUGIN_STATE_DIR")
+    or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                    "melody", "plugins", "audiodump"),
+    "state.json")
 MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 ACTIVE = ("queued", "reading", "verifying")
 # Discs whose MusicBrainz answer is kept: a few, for discs taken out and put back.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/plugin_list_window.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "uicommon/colour_mix.hpp"
 
 #include <QClipboard>
@@ -120,8 +121,10 @@ PluginListWindow::PluginListWindow(const QString& plugin, const PluginList& list
     setObjectName(QStringLiteral("bench-plugin-list"));
     setWindowTitle(plugin);
     setModal(false);
-    resize(520, 420);
+    rememberDialogGeometry(this, QStringLiteral("dialogs/plugin-list"), {520, 420});
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(8);
     auto* heading = new QLabel(list.title.isEmpty() ? plugin : list.title, this);
     heading->setObjectName(QStringLiteral("bench-plugin-list-title"));
     auto font = heading->font();
@@ -169,6 +172,7 @@ PluginListWindow::PluginListWindow(const QString& plugin, const PluginList& list
             [this] { QGuiApplication::clipboard()->setText(text()); });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
     layout->addWidget(buttons);
+    disableAutoDefault(this);
 }
 
 QString PluginListWindow::text() const {

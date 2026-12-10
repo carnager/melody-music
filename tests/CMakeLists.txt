@@ -1099,6 +1099,13 @@ if(MELODY_BUILD_UI)
         MELODY_ENGINE_BINARY="$<TARGET_FILE:trackknife_engine_daemon>")
     add_dependencies(trackknife_m3u8_tests trackknife_engine_daemon)
     add_test(NAME m3u8 COMMAND trackknife_m3u8_tests)
+
+    qt_add_executable(trackknife_panel_image_cache_tests panel_image_cache_test.cpp)
+    target_link_libraries(trackknife_panel_image_cache_tests PRIVATE Trackknife::BenchUi
+        Qt6::Network Qt6::Test trackknife_project_options trackknife_project_warnings)
+    add_test(NAME panel-image-cache COMMAND trackknife_panel_image_cache_tests)
+    set_tests_properties(panel-image-cache PROPERTIES TIMEOUT 60 ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen")
     # The library panel routed through an engine by a setting.
     # Settings' outputs moved, dragged and given icons, on an engine.
     qt_add_executable(trackknife_output_names_widget_tests output_names_widget_test.cpp)

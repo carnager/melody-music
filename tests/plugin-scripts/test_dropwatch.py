@@ -7,7 +7,6 @@ and Find handed on to the Karma plugin.
     python3 -m unittest discover -s tests/plugin-scripts
 """
 import datetime
-import hashlib
 import http.server
 import json
 import os
@@ -114,14 +113,6 @@ class DropwatchPluginTest(unittest.TestCase):
             release(5, "Samael", "Europa", primary="Single"),
             release(1, "Oathbreaker", "Rheia", unread=False),
         ]
-        # Every cover known to be missing: nothing is fetched from the
-        # Cover Art Archive, and the panel is not asked again for covers.
-        covers = os.path.join(self.home.name, "cache", "melody", "plugins", "dropwatch", "covers")
-        os.makedirs(covers)
-        for group in (GROUP, MISSING, "a-group-not-told", "b-group"):
-            url = "https://coverartarchive.org/release-group/%s/front-250" % group
-            open(os.path.join(covers, hashlib.sha1(url.encode()).hexdigest() + ".none"),
-                 "w").close()
 
     def tearDown(self):
         self.home.cleanup()
@@ -153,7 +144,8 @@ class DropwatchPluginTest(unittest.TestCase):
         self.assertEqual([(r["track"], r["artist"]) for r in rows],
                          [("Neverland II", "Ulver"), ("Collapsing Empires", "DEAFCULT"),
                           ("Rheia", "Oathbreaker")])
-        self.assertTrue(all(r["cover"].endswith(".jpg") for r in rows))
+        expected_cover = "https://coverartarchive.org/release-group/%s/front-250" % GROUP
+        self.assertTrue(all(r["cover"] == expected_cover for r in rows))
         # The year said only when it is not this one.
         day = "27 Nov" + ("" if datetime.date.today().year == 2026 else " 2026")
         self.assertEqual(rows[1]["detail"], "Album · " + day)

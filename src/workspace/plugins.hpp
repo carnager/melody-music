@@ -16,6 +16,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace trackknife::bench {
@@ -120,15 +121,17 @@ struct PluginStatus {
 // What a plugin asks to be set, shown under it in Settings › Plugins and
 // handed to it with every run: an address, an account's token.
 struct PluginSetting {
-    enum class Kind : std::uint8_t { text, secret, toggle, choice };
+    enum class Kind : std::uint8_t { text, secret, toggle, choice, number, multiline, folder };
 
     QString key;
     QString label;
     QString help;
     Kind kind{Kind::text};
-    // Its value until one is set: text, a choice, or on/off; a secret has none.
+    // Its value until one is set: text, a choice, an int, or on/off; a secret has none.
     QVariant fallback;
     QStringList choices;
+    std::optional<int> min;
+    std::optional<int> max;
     // The key of a toggle listed before it -- an optional feature
     // -- without which it is greyed out; empty, it always applies.
     QString needs;
@@ -165,6 +168,11 @@ struct Plugin {
 // data folder first, then the system's ($XDG_DATA_DIRS), then the one
 // installed beside the program. $MELODY_PLUGIN_PATH, set, names them instead.
 [[nodiscard]] QStringList pluginFolders();
+
+// Host-managed per-plugin state and cache folders, passed to every plugin run
+// as `state_dir` / `cache_dir` in the input JSON and via MELODY_PLUGIN_*_DIR.
+[[nodiscard]] QString pluginStateDir(const QString& plugin_name);
+[[nodiscard]] QString pluginCacheDir(const QString& plugin_name);
 
 struct FoundPlugin {
     // The folder's name, and the plugin when its manifest reads.
@@ -271,66 +279,84 @@ struct PluginPanelContent {
         QString text;
         QString action;
         QString value;
-        // Drawn as chosen -- a vote of one's own -- or as the one to press.
+        // Drawn as chosen -- a vote of one's own or active filter.
         bool on{false};
         Role role{Role::normal};
         // A page it opens instead -- http, https or melody.
         QString url;
     };
-    struct Part {
-        enum class Kind : std::uint8_t {
-            heading,
-            paragraph,
-            item,
-            image,
-            link,
-            input,
-            toggle,
-            button,
-            // Drawn as Melody draws its own -- a track's row, a
-            // status line, the people somewhere.
-            track,
-            status,
-            people,
-            // Badges in a row, each on or off: what a list beneath shows.
-            filters,
-        };
-        Kind kind{Kind::item};
+    struct Heading {
+        QString text;
+    };
+    struct Paragraph {
+        QString text;
+    };
+    struct Item {
         QString text;
         QString detail;
-        // http or https only.
         QString url;
-        // An image's, an absolute path on this computer.
-        QString image;
-        // An input's or a toggle's key -- what its value is told as.
+        std::vector<Button> buttons;
+    };
+    struct Image {
+        // An absolute path on this computer, or an http/https URL.
+        QString source;
+        QString caption;
+        QString url;
+    };
+    struct Link {
+        QString text;
+        QString detail;
+        QString url;
+    };
+    struct Input {
         QString key;
-        // An input's text, or placeholder; a button's action and value; a
-        // toggle's state.
+        QString label;
         QString value;
         QString placeholder;
         QString action;
         bool secret{false};
-        // A toggle's state; a track that plays; a status that is live.
+    };
+    struct Toggle {
+        QString key;
+        QString label;
+        QString detail;
         bool on{false};
-        // An item's or a track's buttons, at its right; a filters part's
-        // badges.
-        std::vector<Button> buttons;
-        // A track's artist, under its title (`text`).
-        QString artist;
-        // A track's cover, an absolute path on this computer.
-        QString cover;
-        // How far a track's row has come, 0 to 100: a bar along
-        // its foot -- a download, say.
-        std::optional<int> progress;
-        // The people a `people` part names.
-        std::vector<QString> people;
-        // A button's.
+    };
+    struct ActionButton {
+        QString text;
+        QString action;
+        QString value;
         Role role{Role::normal};
     };
+    struct Track {
+        QString title;
+        QString artist;
+        QString detail;
+        // An absolute path on this computer, or an http/https URL.
+        QString cover;
+        QString url;
+        bool playing{false};
+        std::optional<int> progress;
+        std::vector<Button> buttons;
+    };
+    struct Status {
+        QString text;
+        QString detail;
+        bool live{false};
+        std::vector<Button> buttons;
+    };
+    struct People {
+        std::vector<QString> names;
+    };
+    struct Filters {
+        std::vector<Button> buttons;
+    };
+    using Part = std::variant<Heading, Paragraph, Item, Image, Link, Input, Toggle, ActionButton,
+                              Track, Status, People, Filters>;
     QString title;
     std::vector<Part> parts;
     // Asked again about the same after so many seconds, 1 to 60
-    // -- what it shows still on its way, its covers -- while it shows.
+    // -- what it shows still on its way -- while it shows.
     std::optional<int> again_after;
 };
 // The buttons that open another plugin's panel --

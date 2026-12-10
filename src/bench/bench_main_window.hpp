@@ -28,6 +28,7 @@
 #include "trackknife/persistence/saved_presets.hpp"
 #include "uicommon/track_view_layout.hpp"
 #include "workspace/convert_job.hpp"
+#include "workspace/plugin_host.hpp"
 #include "workspace/plugins.hpp"
 #include "workspace/workspace_types.hpp"
 #include "workspace/workspace_view.hpp"
@@ -322,8 +323,10 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
         // A side panel's; or a window of its own.
         AnimatedPanelDock* dock{nullptr};
         PluginPanelWindow* window{nullptr};
-        // Whichever holds it: hidden, it asks nothing.
+        // Whichever holds it: hidden or obscured behind another tab, it asks nothing.
         [[nodiscard]] QWidget* holder() const;
+        [[nodiscard]] bool active() const;
+        bool shown{false};
         PluginPanelView* view{nullptr};
         // The entry last asked about; none, nothing current.
         std::optional<QString> asked;
@@ -610,7 +613,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QSlider* volume_{nullptr};
     QToolButton* device_button_{nullptr};
     QMenu* device_menu_{nullptr};
+    QMenu* workspace_menu_{nullptr};
     QMenu* library_menu_{nullptr};
+    PluginHost* plugin_host_{nullptr};
     QActionGroup* device_group_{nullptr};
     QMenu* buffer_menu_{nullptr};
     QActionGroup* buffer_group_{nullptr};
@@ -668,14 +673,18 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QActionGroup* local_replaygain_group_{nullptr};
     // Up Next, under the lists.
     QWidget* up_next_section_{nullptr};
-    // The side panels, all at once.
+    // The side panels, all at once or individually.
     QToolButton* panels_button_{nullptr};
+    QMenu* panels_menu_{nullptr};
+    QAction* toggle_panels_action_{nullptr};
     void togglePanels();
     void refreshPanelsButton();
+    void rebuildPanelsMenu();
     // Each side panel told to keep the Panels button true when it shows or
     // hides.
     void watchSidePanel(QDockWidget* dock);
     QDockWidget* lyrics_dock_{nullptr};
+    bool lyrics_shown_{false};
     LyricsPanel* lyrics_panel_{nullptr};
     // The entry whose lyrics the panel shows or awaits -- empty, nothing
     // plays; none, the panel shows nothing current.

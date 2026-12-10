@@ -5,13 +5,13 @@
 
 #include "bench/bench_main_window.hpp"
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "bench/lists_panel.hpp"
 #include "bench/playback_tab_widget.hpp"
 #include "workspace/lists_catalog.hpp"
 #include "workspace/workspace.hpp"
 
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -149,14 +149,13 @@ void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
             }
         }
         menu.addAction(QStringLiteral("Rename…"), this, [this, engine, id, name] {
-            bool accepted = false;
-            const auto chosen =
-                QInputDialog::getText(this, QStringLiteral("Rename list"), QStringLiteral("Name:"),
-                                      QLineEdit::Normal, name, &accepted)
-                    .trimmed();
-            if (accepted && !chosen.isEmpty() && chosen != name) {
-                lists_catalog_->rename(engine, id, chosen);
-            }
+            promptTextDialog(this, QStringLiteral("Rename list"), QStringLiteral("Name:"), name,
+                             [this, engine, id, name](const QString& value) {
+                                 const auto chosen = value.trimmed();
+                                 if (!chosen.isEmpty() && chosen != name) {
+                                     lists_catalog_->rename(engine, id, chosen);
+                                 }
+                             });
         });
         menu.addAction(QStringLiteral("Delete…"), this, [this, engine, id, name] {
             auto* question =

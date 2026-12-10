@@ -18,7 +18,7 @@ class PluginPanelWindow final : public QWidget {
     // `key`: where its geometry is kept, as a side panel's width is.
     PluginPanelWindow(const QString& title, QString key, QWidget* parent);
 
-    // Its panel, above a button bar: Ask again, and Close.
+    // Its panel, above a Close button bar (Ask again lives in the panel header).
     void setContent(PluginPanelView* content);
     // Shown, in front, and given the keyboard.
     void bringForward();
@@ -28,7 +28,6 @@ class PluginPanelWindow final : public QWidget {
 
   protected:
     void hideEvent(QHideEvent* event) override;
-    void closeEvent(QCloseEvent* event) override;
 
   private:
     QString key_;

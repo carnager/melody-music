@@ -453,6 +453,7 @@ void BenchMainWindow::buildWorkspace() {
             &BenchMainWindow::removeSelectedRows);
 
     auto* workspace_menu = menuBar()->addMenu(QStringLiteral("&Workspace"));
+    workspace_menu_ = workspace_menu;
     auto* commands = workspace_menu->addAction(tr("Commands…"));
     commands->setObjectName(QStringLiteral("action-command-palette"));
     commands->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+P")));
@@ -575,6 +576,10 @@ void BenchMainWindow::buildWorkspace() {
         setNewListsViewId(on && tab != nullptr ? tab->view_layout.view : QString{});
         refreshTrackViewActions();
     });
+
+    panels_menu_ = workspace_menu->addMenu(QStringLiteral("Panels"));
+    panels_menu_->setObjectName(QStringLiteral("menu-panels"));
+    connect(panels_menu_, &QMenu::aboutToShow, this, &BenchMainWindow::rebuildPanelsMenu);
 
     tab_context_menu_ = new QMenu(tabs_);
     tab_context_menu_->setObjectName(QStringLiteral("bench-tab-context-menu"));
@@ -702,6 +707,9 @@ void trackknife::bench::BenchMainWindow::showCommandPalette() {
 void trackknife::bench::BenchMainWindow::applySavedSettings(const LocalEngineSharing& before) {
     workspace_->settingsSaved(before);
     // A plugin enabled or turned off brings or takes its panels.
+    if (plugin_host_ != nullptr) {
+        plugin_host_->reload();
+    }
     buildPluginPanels();
     buildPluginStatuses();
     buildPluginTriggers();

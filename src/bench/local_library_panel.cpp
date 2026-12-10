@@ -7,6 +7,7 @@
 #include "workspace/library_view_definitions.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "bench/settings_dialog.hpp"
 #include "bench/themed_icon.hpp"
 #include "uicommon/library_tree_view.hpp"
@@ -453,17 +454,15 @@ void LocalLibraryPanel::showContextMenu(const QPoint& position) {
             auto* create = lists->addAction(tr("New list…"));
             create->setObjectName(QStringLiteral("action-local-library-add-to-new-list"));
             connect(create, &QAction::triggered, this, [this, entries] {
-                bool accepted = false;
-                const auto name =
-                    QInputDialog::getText(this, tr("New list"), tr("Name:"), QLineEdit::Normal,
-                                          entries.size() == 1U
-                                              ? QString::fromStdString(entries.front().label)
-                                              : tr("Library selection"),
-                                          &accepted)
-                        .trimmed();
-                if (accepted && !name.isEmpty()) {
-                    emit browser_->newListRequested(entries, name);
-                }
+                promptTextDialog(this, tr("New list"), tr("Name:"),
+                                 entries.size() == 1U
+                                     ? QString::fromStdString(entries.front().label)
+                                     : tr("Library selection"),
+                                 [this, entries](const QString& value) {
+                                     if (const auto name = value.trimmed(); !name.isEmpty()) {
+                                         emit browser_->newListRequested(entries, name);
+                                     }
+                                 });
             });
             const auto targets =
                 list_targets_ ? list_targets_() : std::vector<std::pair<QString, QString>>{};
@@ -687,21 +686,30 @@ QWidget* LocalLibraryPanel::createFoldersWidget(QWidget* parent) {
             // here yet -- this computer's file dialog would offer this
             // computer's folders. Until the engine can list its own, the path
             // is typed as that machine sees it, and the engine checks it.
-            bool accepted = false;
-            const auto path = QInputDialog::getText(
-                folders_widget_, tr("Add music folder"),
-                tr("Folder on %1, as that machine sees it:").arg(browser_->name()),
-                QLineEdit::Normal, {}, &accepted);
-            if (accepted && !path.trimmed().isEmpty()) {
-                browser_->addRoot(QFile::encodeName(path.trimmed()).toStdString());
-            }
+            promptTextDialog(folders_widget_, tr("Add music folder"),
+                             tr("Folder on %1, as that machine sees it:").arg(browser_->name()), {},
+                             [self = QPointer<LocalLibraryPanel>{this}](const QString& path) {
+                                 if (!self) {
+                                     return;
+                                 }
+                                 if (const auto trimmed = path.trimmed(); !trimmed.isEmpty()) {
+                                     self->browser_->addRoot(
+                                         QFile::encodeName(trimmed).toStdString());
+                                 }
+                             });
             return;
         }
-        const auto path =
-            QFileDialog::getExistingDirectory(folders_widget_, tr("Add music folder"));
-        if (!path.isEmpty()) {
-            browser_->addRoot(QFile::encodeName(path).toStdString());
-        }
+        auto* picker = new QFileDialog(folders_widget_, tr("Add music folder"));
+        picker->setFileMode(QFileDialog::Directory);
+        picker->setOption(QFileDialog::ShowDirsOnly, true);
+        picker->setWindowModality(Qt::WindowModal);
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        connect(picker, &QFileDialog::fileSelected, this, [this](const QString& path) {
+            if (!path.isEmpty()) {
+                browser_->addRoot(QFile::encodeName(path).toStdString());
+            }
+        });
+        picker->open();
     });
     connect(remove, &QPushButton::clicked, this, [this, widget] {
         if (!folders_widget_ || roots_list_->currentItem() == nullptr) {
@@ -716,25 +724,26 @@ QWidget* LocalLibraryPanel::createFoldersWidget(QWidget* parent) {
             }
         }
         // Its tracks leave the library at once: asked first, saying how many.
-        QMessageBox ask{QMessageBox::Warning, tr("Remove music folder"),
-                        tr("Remove %1 from the library of %2?")
-                            .arg(QString::fromLocal8Bit(QByteArray::fromStdString(raw_path)),
-                                 browser_->remote() ? browser_->name() : tr("this computer")),
-                        QMessageBox::Yes | QMessageBox::Cancel, widget};
-        ask.setObjectName(QStringLiteral("local-library-folder-remove-confirmation"));
-        ask.setInformativeText(
+        confirmDialog(
+            widget, tr("Remove music folder"),
+            tr("Remove %1 from the library of %2?")
+                .arg(QString::fromLocal8Bit(QByteArray::fromStdString(raw_path)),
+                     browser_->remote() ? browser_->name() : tr("this computer")),
+            tr("Remove"),
+            [self = QPointer<LocalLibraryPanel>{this}, raw_path] {
+                if (self) {
+                    self->browser_->removeRoot(raw_path);
+                }
+            },
+            QMessageBox::Warning,
             (tracks > 0U ? tr("Its %L1 tracks leave the library until the folder is added back "
                               "and scanned. ")
                                .arg(static_cast<qulonglong>(tracks))
                          : QString{}) +
-            tr("The files stay where they are; ratings and the dates tracks were added are "
-               "kept for when it is added back."));
-        ask.button(QMessageBox::Yes)->setText(tr("Remove"));
-        ask.setDefaultButton(QMessageBox::Cancel);
-        ask.setEscapeButton(QMessageBox::Cancel);
-        if (ask.exec() == QMessageBox::Yes) {
-            browser_->removeRoot(raw_path);
-        }
+                tr("The files stay where they are; ratings and the dates tracks were added are "
+                   "kept for when it is added back."),
+            QStringLiteral("local-library-folder-remove-confirmation"), QMessageBox::Yes,
+            QMessageBox::Cancel);
     });
     layout->addWidget(buttons);
     refreshRoots();

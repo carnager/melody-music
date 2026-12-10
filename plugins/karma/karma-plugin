@@ -30,8 +30,11 @@ LOSSLESS = {"flac", "wav", "aif", "aiff", "ape", "wv", "alac", "dsf"}
 # Seconds a search keeps gathering answers worth waiting for.
 SEARCH_SECONDS = 25
 
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-                     "melody", "plugins", "karma", "state.json")
+STATE = os.path.join(
+    os.environ.get("MELODY_PLUGIN_STATE_DIR")
+    or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                    "melody", "plugins", "karma"),
+    "state.json")
 
 
 class Unreachable(Exception):
@@ -381,7 +384,7 @@ def act(karma, state, action, inputs):
 def search_box(state):
     return [{"input": "query", "placeholder": "Artist and album",
              "value": state.get("query") or "", "action": "search"},
-            {"button": "Search", "action": "search", "primary": True}]
+            {"button": "Search", "action": "search", "role": "primary"}]
 
 
 def panel(given):

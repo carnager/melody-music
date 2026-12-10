@@ -257,19 +257,22 @@ void BenchMainWindowTest::Tabs::persistsPinnedDuplicatedAndDirtyTabs() {
             }
         });
         save->trigger();
-        QCOMPARE(tabs->tabText(copied_index), QStringLiteral("Saved copy"));
+        QTRY_COMPARE(tabs->tabText(copied_index), QStringLiteral("Saved copy"));
 
         // A later edit makes the explicitly saved list dirty again. Closing
         // must offer discard and honor both answers.
         window.workspace_->openLocalPaths({raw_path});
         QTRY_COMPARE(copied->model()->rowCount(), 2);
         QTRY_VERIFY(tabs->tabText(copied_index).endsWith(QStringLiteral(" *")));
-        QTimer::singleShot(0, [] {
+        bool declined = false;
+        QTimer::singleShot(0, [&declined] {
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
                 box->done(QMessageBox::No);
+                declined = true;
             }
         });
         close->trigger();
+        QTRY_VERIFY(declined);
         QCOMPARE(tabs->count(), 2);
         QTimer::singleShot(0, [] {
             if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
@@ -277,7 +280,7 @@ void BenchMainWindowTest::Tabs::persistsPinnedDuplicatedAndDirtyTabs() {
             }
         });
         close->trigger();
-        QCOMPARE(tabs->count(), 1);
+        QTRY_COMPARE(tabs->count(), 1);
         QCOMPARE(tabs->currentWidget(), source);
         QVERIFY(pin->isChecked());
         QVERIFY(window.close());

@@ -10,6 +10,7 @@
 #include <QDebug>
 #include <QFutureWatcher>
 #include <QKeySequence>
+#include <QMenu>
 #include <QSettings>
 #include <QSlider>
 #include <QStringList>
@@ -48,8 +49,18 @@ void BenchMainWindow::buildLyrics() {
     panels->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+L")));
     connect(panels, &QAction::triggered, this, &BenchMainWindow::togglePanels);
     addAction(panels);
+    toggle_panels_action_ = panels;
     watchSidePanel(lyrics_dock_);
+    connect(lyrics_dock_, &QDockWidget::visibilityChanged, this, [this](const bool visible) {
+        lyrics_shown_ = visible;
+        if (visible) {
+            refreshLyrics(plugin_panel_state_);
+        } else if (lyrics_dock_->isHidden()) {
+            lyrics_entry_.reset();
+        }
+    });
     paintPanelIcons();
+    rebuildPanelsMenu();
 }
 
 void BenchMainWindow::watchSidePanel(QDockWidget* dock) {
@@ -65,6 +76,25 @@ void BenchMainWindow::refreshPanelsButton() {
     panels_button_->setChecked(std::ranges::any_of(docks, [](const QDockWidget* dock) {
         return dynamic_cast<const AnimatedPanelDock*>(dock) != nullptr && dock->isVisible();
     }));
+}
+
+void BenchMainWindow::rebuildPanelsMenu() {
+    if (panels_menu_ == nullptr) {
+        return;
+    }
+    panels_menu_->clear();
+    if (auto* lyrics = dynamic_cast<AnimatedPanelDock*>(lyrics_dock_)) {
+        panels_menu_->addAction(lyrics->panelToggleAction());
+    }
+    for (const auto& slot : plugin_panels_) {
+        if (slot->dock != nullptr) {
+            panels_menu_->addAction(slot->dock->panelToggleAction());
+        }
+    }
+    if (toggle_panels_action_ != nullptr) {
+        panels_menu_->addSeparator();
+        panels_menu_->addAction(toggle_panels_action_);
+    }
 }
 
 bool BenchMainWindow::panelsShown() const {
@@ -92,8 +122,9 @@ void BenchMainWindow::togglePanels() {
         }
     }
     if (!shown) {
+        tabOpenSidePanels();
         QTimer::singleShot(0, this, &BenchMainWindow::tabOpenSidePanels);
-        // In sight again: each asked about what plays now.
+        // In sight again: whichever tab is in front asks about what plays now.
         refreshLyrics(plugin_panel_state_);
         refreshPluginPanels(plugin_panel_state_);
     }
@@ -110,9 +141,11 @@ void BenchMainWindow::seekToMs(const qint64 position_ms) {
 }
 
 void BenchMainWindow::refreshLyrics(const EnginePlayback::State& state) {
-    // Hidden, it asks nothing; shown again, it asks for what plays then.
-    if (lyrics_panel_ == nullptr || lyrics_dock_ == nullptr || lyrics_dock_->isHidden()) {
-        lyrics_entry_.reset();
+    // Hidden or behind another tab, it asks nothing; shown again, it asks for what plays then.
+    if (lyrics_panel_ == nullptr || lyrics_dock_ == nullptr || !lyrics_shown_) {
+        if (lyrics_dock_ != nullptr && lyrics_dock_->isHidden()) {
+            lyrics_entry_.reset();
+        }
         return;
     }
     const auto stopped = state.status == QStringLiteral("stopped") || state.entry.isEmpty();
@@ -159,15 +192,15 @@ void BenchMainWindow::refreshLyrics(const EnginePlayback::State& state) {
 
 void BenchMainWindow::askLyricsProviders(const QString& entry, const EnginePlayback::State& state,
                                          const QString& otherwise) {
-    struct Asked {
-        Plugin plugin;
-        PluginProvider provider;
-    };
-    auto providers = std::make_shared<std::vector<Asked>>();
-    for (const auto& plugin : enabledPlugins()) {
-        for (const auto& provider : plugin.providers) {
-            if (provider.provides == QStringLiteral("lyrics")) {
-                providers->push_back({plugin, provider});
+    auto providers = std::make_shared<std::vector<PluginHost::Provided>>();
+    if (plugin_host_ != nullptr) {
+        *providers = plugin_host_->providersFor(QStringLiteral("lyrics"));
+    } else {
+        for (const auto& plugin : enabledPlugins()) {
+            for (const auto& provider : plugin.providers) {
+                if (provider.provides == QStringLiteral("lyrics")) {
+                    providers->push_back({plugin, provider});
+                }
             }
         }
     }
@@ -193,10 +226,12 @@ void BenchMainWindow::askLyricsProviders(const QString& entry, const EnginePlayb
         }
         const auto& asked = (*providers)[at];
         lyrics_panel_->showMessage(QStringLiteral("Asking %1\u2026").arg(asked.plugin.title));
+        const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(asked.plugin)
+                                                      : pluginSettings(asked.plugin);
         runPluginProvider(
             asked.plugin, asked.provider,
             pluginProviderInput(asked.provider, told->engine, told->track, told->duration_ms,
-                                told->music_folders, pluginSettings(asked.plugin)),
+                                told->music_folders, settings),
             context,
             [this, providers, context, entry, at,
              next = weak.lock()](const PluginOutcome& outcome) {

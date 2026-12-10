@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
@@ -21,9 +22,15 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <memory>
 #include <utility>
+
+#ifdef Q_OS_UNIX
+#include <csignal>
+#include <unistd.h>
+#endif
 
 namespace trackknife::bench {
 namespace {
@@ -265,12 +272,26 @@ constexpr int max_trigger_seconds = 6 * 3600;
     return std::nullopt;
 }
 
+[[nodiscard]] std::optional<int> wholeInt(const QJsonValue& value) {
+    if (!value.isDouble()) {
+        return std::nullopt;
+    }
+    const auto number = value.toDouble();
+    if (!std::isfinite(number) || number != std::floor(number) ||
+        number < static_cast<double>(std::numeric_limits<int>::min()) ||
+        number > static_cast<double>(std::numeric_limits<int>::max())) {
+        return std::nullopt;
+    }
+    return static_cast<int>(number);
+}
+
 [[nodiscard]] std::optional<QString> readSettings(const QJsonArray& listed,
                                                   std::vector<PluginSetting>& settings) {
     static const QStringList setting_keys{QStringLiteral("key"),      QStringLiteral("label"),
                                           QStringLiteral("kind"),     QStringLiteral("default"),
                                           QStringLiteral("choices"),  QStringLiteral("help"),
-                                          QStringLiteral("requires"), QStringLiteral("link")};
+                                          QStringLiteral("requires"), QStringLiteral("link"),
+                                          QStringLiteral("min"),      QStringLiteral("max")};
     static const QRegularExpression key_shape{QStringLiteral("^[a-z0-9][a-z0-9_-]*$")};
     for (const auto& value : listed) {
         if (!value.isObject()) {
@@ -305,6 +326,18 @@ constexpr int max_trigger_seconds = 6 * 3600;
                 return wrong("its default is text");
             }
             setting.fallback = given.toString();
+        } else if (kind == QStringLiteral("multiline")) {
+            setting.kind = PluginSetting::Kind::multiline;
+            if (has_default && !given.isString()) {
+                return wrong("its default is text");
+            }
+            setting.fallback = given.toString();
+        } else if (kind == QStringLiteral("folder")) {
+            setting.kind = PluginSetting::Kind::folder;
+            if (has_default && !given.isString()) {
+                return wrong("its default is a folder path");
+            }
+            setting.fallback = given.toString();
         } else if (kind == QStringLiteral("secret")) {
             setting.kind = PluginSetting::Kind::secret;
             if (has_default) {
@@ -332,12 +365,52 @@ constexpr int max_trigger_seconds = 6 * 3600;
                 return wrong("its default is one of its choices");
             }
             setting.fallback = has_default ? given.toString() : setting.choices.front();
+        } else if (kind == QStringLiteral("number")) {
+            setting.kind = PluginSetting::Kind::number;
+            if (entry.contains(QStringLiteral("min"))) {
+                setting.min = wholeInt(entry.value(QStringLiteral("min")));
+                if (!setting.min) {
+                    return wrong("\"min\" is a whole number");
+                }
+            }
+            if (entry.contains(QStringLiteral("max"))) {
+                setting.max = wholeInt(entry.value(QStringLiteral("max")));
+                if (!setting.max) {
+                    return wrong("\"max\" is a whole number");
+                }
+            }
+            if (setting.min && setting.max && *setting.min > *setting.max) {
+                return wrong("\"min\" is at most \"max\"");
+            }
+            int fallback = 0;
+            if (setting.min && fallback < *setting.min) {
+                fallback = *setting.min;
+            }
+            if (setting.max && fallback > *setting.max) {
+                fallback = *setting.max;
+            }
+            if (has_default) {
+                const auto parsed = wholeInt(given);
+                if (!parsed) {
+                    return wrong("its default is a whole number");
+                }
+                if ((setting.min && *parsed < *setting.min) ||
+                    (setting.max && *parsed > *setting.max)) {
+                    return wrong("its default is within its min and max");
+                }
+                fallback = *parsed;
+            }
+            setting.fallback = fallback;
         } else {
-            return wrong("\"kind\" is text, secret, toggle or choice");
+            return wrong("\"kind\" is text, multiline, secret, toggle, choice, number or folder");
         }
         if (setting.kind != PluginSetting::Kind::choice &&
             entry.contains(QStringLiteral("choices"))) {
             return wrong("only a choice has choices");
+        }
+        if (setting.kind != PluginSetting::Kind::number &&
+            (entry.contains(QStringLiteral("min")) || entry.contains(QStringLiteral("max")))) {
+            return wrong("only a number has min or max");
         }
         if (entry.contains(QStringLiteral("requires"))) {
             setting.needs = entry.value(QStringLiteral("requires")).toString();
@@ -693,37 +766,34 @@ QString pluginTriggerWhenName(const PluginTrigger::When when) {
     return {};
 }
 
+namespace {
+
+[[nodiscard]] int settingMinutes(const Plugin& plugin, const QString& key) {
+    const auto setting = std::ranges::find(plugin.settings, key, &PluginSetting::key);
+    if (setting == plugin.settings.end()) {
+        return 0;
+    }
+    const auto value = pluginSettingValue(plugin.name, *setting);
+    bool number = false;
+    const auto minutes = setting->kind == PluginSetting::Kind::number
+                             ? value.toInt(&number)
+                             : value.toString().trimmed().toInt(&number);
+    return number && minutes > 0 && minutes <= max_trigger_minutes ? minutes : 0;
+}
+
+} // namespace
+
 int pluginTriggerMinutes(const Plugin& plugin, const PluginTrigger& trigger) {
     if (!std::ranges::contains(trigger.on, PluginTrigger::When::every)) {
         return 0;
     }
-    if (trigger.every_setting.isEmpty()) {
-        return trigger.every_minutes;
-    }
-    const auto setting =
-        std::ranges::find(plugin.settings, trigger.every_setting, &PluginSetting::key);
-    if (setting == plugin.settings.end()) {
-        return 0;
-    }
-    bool number = false;
-    const auto minutes =
-        pluginSettingValue(plugin.name, *setting).toString().trimmed().toInt(&number);
-    return number && minutes > 0 && minutes <= max_trigger_minutes ? minutes : 0;
+    return trigger.every_setting.isEmpty() ? trigger.every_minutes
+                                           : settingMinutes(plugin, trigger.every_setting);
 }
 
 int pluginStatusMinutes(const Plugin& plugin, const PluginStatus& status) {
-    if (status.every_setting.isEmpty()) {
-        return status.every_minutes;
-    }
-    const auto setting =
-        std::ranges::find(plugin.settings, status.every_setting, &PluginSetting::key);
-    if (setting == plugin.settings.end()) {
-        return 0;
-    }
-    bool number = false;
-    const auto minutes =
-        pluginSettingValue(plugin.name, *setting).toString().trimmed().toInt(&number);
-    return number && minutes > 0 && minutes <= max_trigger_minutes ? minutes : 0;
+    return status.every_setting.isEmpty() ? status.every_minutes
+                                          : settingMinutes(plugin, status.every_setting);
 }
 
 std::optional<PluginStatusContent> parsePluginStatus(const QByteArray& json, QString* problem) {
@@ -820,11 +890,19 @@ std::optional<PluginList> parsePluginList(const QByteArray& json, QString* probl
 
 namespace {
 
+[[nodiscard]] bool httpUrl(const QString& url) {
+    return url.startsWith(QStringLiteral("https://")) || url.startsWith(QStringLiteral("http://"));
+}
+
 // A link is a web page's -- or one of Melody's own, a vote at a
 // listening party: nothing else is opened from a plugin.
 [[nodiscard]] bool openableUrl(const QString& url) {
-    return url.startsWith(QStringLiteral("https://")) ||
-           url.startsWith(QStringLiteral("http://")) || url.startsWith(QStringLiteral("melody://"));
+    return httpUrl(url) || url.startsWith(QStringLiteral("melody://"));
+}
+
+// An image or cover is either a local file path or a remote http/https image URL.
+[[nodiscard]] bool imageSourceOk(const QString& source) {
+    return QDir::isAbsolutePath(source) || httpUrl(source);
 }
 
 } // namespace
@@ -832,16 +910,34 @@ namespace {
 void leaveOutPanelsNotThere(
     PluginPanelContent& content,
     const std::function<bool(const QString& plugin, const QString& panel)>& there) {
-    const auto missing = [&there](const PluginPanelContent::Button& button) {
-        const QUrl url{button.url};
+    const auto missing_url = [&there](const QString& raw) {
+        const QUrl url{raw};
         if (url.scheme() != QStringLiteral("melody") || url.host() != QStringLiteral("panel")) {
             return false;
         }
         const auto path = url.path().split(QLatin1Char('/'), Qt::SkipEmptyParts);
         return path.size() != 2 || !there(path.at(0), path.at(1));
     };
+    const auto missing_button = [&missing_url](const PluginPanelContent::Button& button) {
+        return missing_url(button.url);
+    };
+    std::erase_if(content.parts, [&missing_url](const PluginPanelContent::Part& part) {
+        const auto* link = std::get_if<PluginPanelContent::Link>(&part);
+        return link != nullptr && missing_url(link->url);
+    });
     for (auto& part : content.parts) {
-        std::erase_if(part.buttons, missing);
+        std::visit(
+            [&missing_button, &missing_url](auto& item) {
+                if constexpr (requires { item.buttons; }) {
+                    std::erase_if(item.buttons, missing_button);
+                }
+                if constexpr (requires { item.url; }) {
+                    if (!item.url.isEmpty() && missing_url(item.url)) {
+                        item.url.clear();
+                    }
+                }
+            },
+            part);
     }
 }
 
@@ -880,7 +976,6 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
         }
         content.again_after = static_cast<int>(seconds);
     }
-    using Kind = PluginPanelContent::Part::Kind;
     using Role = PluginPanelContent::Role;
     // A button's role, normal when it names none.
     const auto role_of = [](const QJsonObject& button) -> std::optional<Role> {
@@ -897,7 +992,8 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
         return std::nullopt;
     };
     // An item's or a track's buttons; false when one is not a button.
-    const auto read_buttons = [&role_of](const QJsonObject& part, PluginPanelContent::Part& read,
+    const auto read_buttons = [&role_of](const QJsonObject& part,
+                                         std::vector<PluginPanelContent::Button>& into,
                                          const QString& key = QStringLiteral("buttons")) {
         for (const auto& listed : part.value(key).toArray()) {
             const auto button = listed.toObject();
@@ -915,7 +1011,7 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 (!made.url.isEmpty() && !openableUrl(made.url))) {
                 return false;
             }
-            read.buttons.push_back(std::move(made));
+            into.push_back(std::move(made));
         }
         return true;
     };
@@ -925,90 +1021,96 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
         }
         const auto part = value.toObject();
         // What a part is, by the one key that names it.
-        PluginPanelContent::Part read;
+        std::optional<PluginPanelContent::Part> read;
         QStringList allowed;
+        QString url;
         if (part.contains(QStringLiteral("heading"))) {
-            read.kind = Kind::heading;
-            read.text = part.value(QStringLiteral("heading")).toString();
+            read = PluginPanelContent::Heading{
+                .text = part.value(QStringLiteral("heading")).toString()};
             allowed = {QStringLiteral("heading")};
         } else if (part.contains(QStringLiteral("paragraph"))) {
-            read.kind = Kind::paragraph;
-            read.text = part.value(QStringLiteral("paragraph")).toString();
+            read = PluginPanelContent::Paragraph{
+                .text = part.value(QStringLiteral("paragraph")).toString()};
             allowed = {QStringLiteral("paragraph")};
         } else if (part.contains(QStringLiteral("image"))) {
-            read.kind = Kind::image;
-            read.image = part.value(QStringLiteral("image")).toString();
-            read.text = part.value(QStringLiteral("caption")).toString();
-            read.url = part.value(QStringLiteral("url")).toString();
+            PluginPanelContent::Image image{
+                .source = part.value(QStringLiteral("image")).toString(),
+                .caption = part.value(QStringLiteral("caption")).toString(),
+                .url = part.value(QStringLiteral("url")).toString()};
             allowed = {QStringLiteral("image"), QStringLiteral("caption"), QStringLiteral("url")};
-            if (!QDir::isAbsolutePath(read.image)) {
-                return fail(
-                    QStringLiteral("an image is a file's absolute path: %1").arg(read.image));
+            if (!imageSourceOk(image.source)) {
+                return fail(QStringLiteral("an image is a file's absolute path or http(s) URL: %1")
+                                .arg(image.source));
             }
+            url = image.url;
+            read = std::move(image);
         } else if (part.contains(QStringLiteral("link"))) {
             // A link alone, drawn as a small button among its
             // neighbours; `detail` says what it is about.
-            read.kind = Kind::link;
-            read.text = part.value(QStringLiteral("link")).toString();
-            read.detail = part.value(QStringLiteral("detail")).toString();
-            read.url = part.value(QStringLiteral("url")).toString();
+            PluginPanelContent::Link link{.text = part.value(QStringLiteral("link")).toString(),
+                                          .detail = part.value(QStringLiteral("detail")).toString(),
+                                          .url = part.value(QStringLiteral("url")).toString()};
             allowed = {QStringLiteral("link"), QStringLiteral("detail"), QStringLiteral("url")};
-            if (read.url.isEmpty()) {
-                return fail(QStringLiteral("a link needs its url: %1").arg(read.text));
+            if (link.url.isEmpty()) {
+                return fail(QStringLiteral("a link needs its url: %1").arg(link.text));
             }
+            url = link.url;
+            read = std::move(link);
         } else if (part.contains(QStringLiteral("input"))) {
             // A field to type in, its text told with every action.
-            read.kind = Kind::input;
-            read.key = part.value(QStringLiteral("input")).toString();
-            read.text = part.value(QStringLiteral("label")).toString();
-            read.value = part.value(QStringLiteral("value")).toString();
-            read.placeholder = part.value(QStringLiteral("placeholder")).toString();
-            read.secret = part.value(QStringLiteral("secret")).toBool(false);
-            read.action = part.value(QStringLiteral("action")).toString();
+            PluginPanelContent::Input input{
+                .key = part.value(QStringLiteral("input")).toString(),
+                .label = part.value(QStringLiteral("label")).toString(),
+                .value = part.value(QStringLiteral("value")).toString(),
+                .placeholder = part.value(QStringLiteral("placeholder")).toString(),
+                .action = part.value(QStringLiteral("action")).toString(),
+                .secret = part.value(QStringLiteral("secret")).toBool(false)};
             allowed = {QStringLiteral("input"),  QStringLiteral("label"),
                        QStringLiteral("value"),  QStringLiteral("placeholder"),
                        QStringLiteral("secret"), QStringLiteral("action")};
-            if (read.key.isEmpty()) {
+            if (input.key.isEmpty()) {
                 return fail(QStringLiteral("an input needs its key"));
             }
+            read = std::move(input);
         } else if (part.contains(QStringLiteral("toggle"))) {
-            read.kind = Kind::toggle;
-            read.key = part.value(QStringLiteral("toggle")).toString();
-            read.text = part.value(QStringLiteral("label")).toString();
-            read.detail = part.value(QStringLiteral("detail")).toString();
-            read.on = part.value(QStringLiteral("on")).toBool(false);
+            PluginPanelContent::Toggle toggle{
+                .key = part.value(QStringLiteral("toggle")).toString(),
+                .label = part.value(QStringLiteral("label")).toString(),
+                .detail = part.value(QStringLiteral("detail")).toString(),
+                .on = part.value(QStringLiteral("on")).toBool(false)};
             allowed = {QStringLiteral("toggle"), QStringLiteral("label"), QStringLiteral("detail"),
                        QStringLiteral("on")};
-            if (read.key.isEmpty()) {
+            if (toggle.key.isEmpty()) {
                 return fail(QStringLiteral("a toggle needs its key"));
             }
+            read = std::move(toggle);
         } else if (part.contains(QStringLiteral("button"))) {
-            read.kind = Kind::button;
-            read.text = part.value(QStringLiteral("button")).toString();
-            read.action = part.value(QStringLiteral("action")).toString();
-            read.value = part.value(QStringLiteral("value")).toString();
-            read.on = part.value(QStringLiteral("primary")).toBool(false);
-            allowed = {QStringLiteral("button"), QStringLiteral("action"), QStringLiteral("value"),
-                       QStringLiteral("primary"), QStringLiteral("role")};
-            if (read.action.isEmpty()) {
-                return fail(QStringLiteral("a button needs its action: %1").arg(read.text));
-            }
             const auto role = role_of(part);
             if (!role) {
                 return fail(QStringLiteral("a button's role is primary, normal or quiet"));
             }
-            // `primary: true`, the older form, is the primary role.
-            read.role = read.on && *role == Role::normal ? Role::primary : *role;
-            read.on = read.role == Role::primary;
+            PluginPanelContent::ActionButton button{
+                .text = part.value(QStringLiteral("button")).toString(),
+                .action = part.value(QStringLiteral("action")).toString(),
+                .value = part.value(QStringLiteral("value")).toString(),
+                .role = *role};
+            allowed = {QStringLiteral("button"), QStringLiteral("action"), QStringLiteral("value"),
+                       QStringLiteral("role")};
+            if (button.action.isEmpty()) {
+                return fail(QStringLiteral("a button needs its action: %1").arg(button.text));
+            }
+            read = std::move(button);
         } else if (part.contains(QStringLiteral("track"))) {
             // A track's row, its title over its artist, as Melody's.
-            read.kind = Kind::track;
-            read.text = part.value(QStringLiteral("track")).toString();
-            read.artist = part.value(QStringLiteral("artist")).toString();
-            read.detail = part.value(QStringLiteral("detail")).toString();
-            read.cover = part.value(QStringLiteral("cover")).toString();
-            read.url = part.value(QStringLiteral("url")).toString();
-            read.on = part.value(QStringLiteral("playing")).toBool(false);
+            PluginPanelContent::Track track{
+                .title = part.value(QStringLiteral("track")).toString(),
+                .artist = part.value(QStringLiteral("artist")).toString(),
+                .detail = part.value(QStringLiteral("detail")).toString(),
+                .cover = part.value(QStringLiteral("cover")).toString(),
+                .url = part.value(QStringLiteral("url")).toString(),
+                .playing = part.value(QStringLiteral("playing")).toBool(false),
+                .progress = std::nullopt,
+                .buttons = {}};
             allowed = {QStringLiteral("track"),   QStringLiteral("artist"),
                        QStringLiteral("detail"),  QStringLiteral("cover"),
                        QStringLiteral("url"),     QStringLiteral("playing"),
@@ -1019,37 +1121,42 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 if (progress < 0.0 || progress > 100.0 || progress != std::floor(progress)) {
                     return fail(QStringLiteral("a track's progress is a whole number, 0 to 100"));
                 }
-                read.progress = static_cast<int>(progress);
+                track.progress = static_cast<int>(progress);
             }
-            if (!read.cover.isEmpty() && !QDir::isAbsolutePath(read.cover)) {
-                return fail(
-                    QStringLiteral("a cover is a file's absolute path: %1").arg(read.cover));
+            if (!track.cover.isEmpty() && !imageSourceOk(track.cover)) {
+                return fail(QStringLiteral("a cover is a file's absolute path or http(s) URL: %1")
+                                .arg(track.cover));
             }
-            if (!read_buttons(part, read)) {
+            if (!read_buttons(part, track.buttons)) {
                 return fail(
                     QStringLiteral("a row's button is {text, action or url, value?, on?, role?}"));
             }
+            url = track.url;
+            read = std::move(track);
         } else if (part.contains(QStringLiteral("status"))) {
-            read.kind = Kind::status;
-            read.text = part.value(QStringLiteral("status")).toString();
-            read.detail = part.value(QStringLiteral("detail")).toString();
-            read.on = part.value(QStringLiteral("live")).toBool(false);
+            PluginPanelContent::Status status{
+                .text = part.value(QStringLiteral("status")).toString(),
+                .detail = part.value(QStringLiteral("detail")).toString(),
+                .live = part.value(QStringLiteral("live")).toBool(false),
+                .buttons = {}};
             allowed = {QStringLiteral("status"), QStringLiteral("detail"), QStringLiteral("live"),
                        QStringLiteral("buttons")};
-            if (!read_buttons(part, read)) {
+            if (!read_buttons(part, status.buttons)) {
                 return fail(QStringLiteral(
                     "a status's button is {text, action or url, value?, on?, role?}"));
             }
+            read = std::move(status);
         } else if (part.contains(QStringLiteral("filters"))) {
             // Badges that say what the list beneath shows.
-            read.kind = Kind::filters;
+            PluginPanelContent::Filters filters;
             allowed = {QStringLiteral("filters")};
             if (!part.value(QStringLiteral("filters")).isArray() ||
-                !read_buttons(part, read, QStringLiteral("filters"))) {
+                !read_buttons(part, filters.buttons, QStringLiteral("filters"))) {
                 return fail(QStringLiteral("filters are a list of {text, action, value?, on?}"));
             }
+            read = std::move(filters);
         } else if (part.contains(QStringLiteral("people"))) {
-            read.kind = Kind::people;
+            PluginPanelContent::People people;
             allowed = {QStringLiteral("people")};
             const auto named = part.value(QStringLiteral("people"));
             if (!named.isArray()) {
@@ -1060,20 +1167,23 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                     return fail(QStringLiteral("people are a list of names"));
                 }
                 if (const auto name = each.toString().trimmed(); !name.isEmpty()) {
-                    read.people.push_back(name);
+                    people.names.push_back(name);
                 }
             }
+            read = std::move(people);
         } else if (part.contains(QStringLiteral("text"))) {
-            read.kind = Kind::item;
-            read.text = part.value(QStringLiteral("text")).toString();
-            read.detail = part.value(QStringLiteral("detail")).toString();
-            read.url = part.value(QStringLiteral("url")).toString();
+            PluginPanelContent::Item item{.text = part.value(QStringLiteral("text")).toString(),
+                                          .detail = part.value(QStringLiteral("detail")).toString(),
+                                          .url = part.value(QStringLiteral("url")).toString(),
+                                          .buttons = {}};
             allowed = {QStringLiteral("text"), QStringLiteral("detail"), QStringLiteral("url"),
                        QStringLiteral("buttons")};
-            if (!read_buttons(part, read)) {
+            if (!read_buttons(part, item.buttons)) {
                 return fail(QStringLiteral(
                     "an item's button is {text, action or url, value?, on?, role?}"));
             }
+            url = item.url;
+            read = std::move(item);
         } else {
             return fail(QStringLiteral("a part is a heading, paragraph, text, track, status, "
                                        "people, filters, link, image, input, toggle or button"));
@@ -1083,10 +1193,10 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 return fail(QStringLiteral("a part has an unknown key \"%1\"").arg(key));
             }
         }
-        if (!read.url.isEmpty() && !openableUrl(read.url)) {
-            return fail(QStringLiteral("a link is not http, https or melody: %1").arg(read.url));
+        if (!url.isEmpty() && !openableUrl(url)) {
+            return fail(QStringLiteral("a link is not http, https or melody: %1").arg(url));
         }
-        content.parts.push_back(std::move(read));
+        content.parts.push_back(std::move(*read));
     }
     return content;
 }
@@ -1112,6 +1222,22 @@ QStringList pluginFolders() {
     add(QDir{QCoreApplication::applicationDirPath()}.filePath(
         QStringLiteral("../share/melody/plugins")));
     return folders;
+}
+
+QString pluginStateDir(const QString& plugin_name) {
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
+    const auto xdg = qEnvironmentVariable("XDG_STATE_HOME");
+    const auto base = xdg.isEmpty() ? QDir::home().filePath(QStringLiteral(".local/state")) : xdg;
+    return QDir{base}.filePath(QStringLiteral("melody/plugins/") + plugin_name);
+#else
+    return QDir{QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)}.filePath(
+        QStringLiteral("melody/plugins/") + plugin_name);
+#endif
+}
+
+QString pluginCacheDir(const QString& plugin_name) {
+    return QDir{QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)}.filePath(
+        QStringLiteral("melody/plugins/") + plugin_name);
 }
 
 std::vector<FoundPlugin> discoverPlugins() {
@@ -1215,6 +1341,20 @@ QVariant pluginSettingValue(const QString& plugin, const PluginSetting& setting)
     if (setting.kind == PluginSetting::Kind::toggle) {
         return stored.toBool();
     }
+    if (setting.kind == PluginSetting::Kind::number) {
+        bool ok = false;
+        int value = stored.toInt(&ok);
+        if (!ok) {
+            return setting.fallback;
+        }
+        if (setting.min && value < *setting.min) {
+            value = *setting.min;
+        }
+        if (setting.max && value > *setting.max) {
+            value = *setting.max;
+        }
+        return value;
+    }
     // A choice no longer offered is the fallback's.
     if (setting.kind == PluginSetting::Kind::choice &&
         !setting.choices.contains(stored.toString())) {
@@ -1225,11 +1365,45 @@ QVariant pluginSettingValue(const QString& plugin, const PluginSetting& setting)
 
 QJsonObject pluginSettings(const Plugin& plugin) {
     QJsonObject settings;
+    std::unique_ptr<QSettings> secrets;
+    const QSettings stored_all;
     for (const auto& setting : plugin.settings) {
-        const auto value = pluginSettingValue(plugin.name, setting);
-        settings.insert(setting.key, setting.kind == PluginSetting::Kind::toggle
-                                         ? QJsonValue{value.toBool()}
-                                         : QJsonValue{value.toString()});
+        if (setting.kind == PluginSetting::Kind::secret) {
+            if (!secrets) {
+                secrets = openSecrets(false);
+            }
+            settings.insert(
+                setting.key,
+                secrets->value(QStringLiteral("%1/%2").arg(plugin.name, setting.key), QString{})
+                    .toString());
+            continue;
+        }
+        const auto stored = stored_all.value(pluginSettingKey(plugin.name, setting.key));
+        if (setting.kind == PluginSetting::Kind::toggle) {
+            settings.insert(setting.key,
+                            stored.isValid() ? stored.toBool() : setting.fallback.toBool());
+        } else if (setting.kind == PluginSetting::Kind::number) {
+            bool ok = false;
+            int value = stored.isValid() ? stored.toInt(&ok) : setting.fallback.toInt();
+            if (stored.isValid() && !ok) {
+                value = setting.fallback.toInt();
+            }
+            if (setting.min && value < *setting.min) {
+                value = *setting.min;
+            }
+            if (setting.max && value > *setting.max) {
+                value = *setting.max;
+            }
+            settings.insert(setting.key, value);
+        } else if (setting.kind == PluginSetting::Kind::choice) {
+            const auto chosen = stored.isValid() ? stored.toString() : setting.fallback.toString();
+            settings.insert(setting.key, setting.choices.contains(chosen)
+                                             ? chosen
+                                             : setting.fallback.toString());
+        } else {
+            settings.insert(setting.key,
+                            stored.isValid() ? stored.toString() : setting.fallback.toString());
+        }
     }
     return settings;
 }
@@ -1712,20 +1886,38 @@ void runPluginStatus(const Plugin& plugin, const PluginStatus& status, QByteArra
 
 namespace {
 
-// Gone with its context -- the window closing -- it tells no one: QProcess
-// ends its program as it is destroyed and says so, when what would be told
-// is gone already.
+void killProcessTree(QProcess* process) {
+    if (process == nullptr || process->state() == QProcess::NotRunning) {
+        return;
+    }
+#ifdef Q_OS_UNIX
+    if (const qint64 pid = process->processId(); pid > 0) {
+        ::kill(-static_cast<pid_t>(pid), SIGKILL);
+    }
+#endif
+    process->kill();
+}
+
+// Parented to QCoreApplication rather than the caller's context so cancelling
+// an in-flight run never calls waitForFinished() synchronously on the UI
+// thread. At final application teardown, any straggler is reaped cleanly.
 class PluginProcess final : public QProcess {
   public:
     using QProcess::QProcess;
     PluginProcess(const PluginProcess&) = delete;
     PluginProcess& operator=(const PluginProcess&) = delete;
-    ~PluginProcess() override { disconnect(); }
+    ~PluginProcess() override {
+        disconnect();
+        if (state() != QProcess::NotRunning) {
+            killProcessTree(this);
+            waitForFinished(200);
+        }
+    }
 };
 
 void runPluginProgram(const Plugin& plugin, const QStringList& run, const int timeout_seconds,
                       QByteArray input, QObject* context, std::function<void(PluginOutcome)> done) {
-    auto* process = new PluginProcess(context);
+    auto* process = new PluginProcess(QCoreApplication::instance());
     process->setWorkingDirectory(plugin.folder);
     auto program = run.front();
     if (program.startsWith(QStringLiteral("./"))) {
@@ -1733,20 +1925,54 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
     }
     process->setProgram(program);
     process->setArguments(run.mid(1));
+    const auto state_dir = pluginStateDir(plugin.name);
+    const auto cache_dir = pluginCacheDir(plugin.name);
+    if (const auto doc = QJsonDocument::fromJson(input); doc.isObject()) {
+        auto object = doc.object();
+        object.insert(QStringLiteral("state_dir"), state_dir);
+        object.insert(QStringLiteral("cache_dir"), cache_dir);
+        input = QJsonDocument{object}.toJson(QJsonDocument::Compact);
+    }
+    auto env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("MELODY_PLUGIN_STATE_DIR"), state_dir);
+    env.insert(QStringLiteral("MELODY_PLUGIN_CACHE_DIR"), cache_dir);
+    process->setProcessEnvironment(env);
+#ifdef Q_OS_UNIX
+    process->setChildProcessModifier([] { ::setpgid(0, 0); });
+#endif
+    auto* timer = new QTimer(process);
+    timer->setSingleShot(true);
     auto finished = std::make_shared<bool>(false);
-    auto finish = [process, finished, done = std::move(done)](PluginOutcome outcome) {
+    const QPointer<QObject> guard{context};
+    const bool has_context = context != nullptr;
+    auto finish = [process, timer, finished, guard, has_context,
+                   done = std::move(done)](PluginOutcome outcome) {
         if (*finished) {
             return;
         }
         *finished = true;
-        done(std::move(outcome));
-        process->deleteLater();
+        timer->stop();
+        if (!has_context || !guard.isNull()) {
+            done(std::move(outcome));
+        }
+        if (process->state() == QProcess::NotRunning) {
+            process->deleteLater();
+        }
     };
-    auto* timer = new QTimer(process);
-    timer->setSingleShot(true);
+    if (context != nullptr) {
+        QObject::connect(context, &QObject::destroyed, process, [process, timer, finished] {
+            *finished = true;
+            timer->stop();
+            if (process->state() == QProcess::NotRunning) {
+                process->deleteLater();
+            } else {
+                killProcessTree(process);
+            }
+        });
+    }
     QObject::connect(
         timer, &QTimer::timeout, process, [process, finish, seconds = timeout_seconds] {
-            process->kill();
+            killProcessTree(process);
             finish(PluginOutcome{.succeeded = false,
                                  .text = QStringLiteral("stopped after %1 seconds").arg(seconds)});
         });
@@ -1761,7 +1987,11 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
         });
     QObject::connect(
         process, &QProcess::finished, process,
-        [process, finish](const int code, const QProcess::ExitStatus status) {
+        [process, finish, finished](const int code, const QProcess::ExitStatus status) {
+            if (*finished) {
+                process->deleteLater();
+                return;
+            }
             const auto out = QString::fromUtf8(process->readAllStandardOutput()).trimmed();
             const auto err = QString::fromUtf8(process->readAllStandardError()).trimmed();
             if (status == QProcess::NormalExit && code == 0) {

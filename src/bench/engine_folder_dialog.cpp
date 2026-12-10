@@ -3,13 +3,13 @@
 #include "bench/engine_folder_dialog.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "trackknife/core/local_sources.hpp"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -144,14 +144,9 @@ bool EngineFolderDialog::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void EngineFolderDialog::makeFolder() {
-    bool accepted = false;
-    const auto name =
-        QInputDialog::getText(this, QStringLiteral("New folder"),
-                              QStringLiteral("A new folder in %1:").arg(session_->path()),
-                              QLineEdit::Normal, {}, &accepted);
-    if (accepted) {
-        session_->make(name);
-    }
+    promptTextDialog(this, QStringLiteral("New folder"),
+                     QStringLiteral("A new folder in %1:").arg(session_->path()), {},
+                     [this](const QString& name) { session_->make(name); });
 }
 
 void EngineFolderDialog::sync() {

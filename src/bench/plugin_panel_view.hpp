@@ -31,27 +31,28 @@ class PluginPanelView final : public QWidget {
     // `keep_place`: an answer about what it showed already -- asked again --
     // shown where it was scrolled to.
     void showContent(const PluginPanelContent& content, bool keep_place = false);
+    // The panel's name at the top.
+    void setLabel(const QString& label);
     // The line under the panel's name: what it was asked about.
     void setSubject(const QString& subject);
     // Its answer on the way and slow: what it shows dims, until the
     // answer takes its place.
     void showWaiting();
-    // In a window of its own, whose title is its name and whose button bar
-    // asks again: only what it is about stands above its parts.
+    // In a window of its own, whose title is its name: only what it is
+    // about and its Ask again button stand above its parts.
     void showInWindow();
     // Whether it shows an answer -- kept while it is asked again.
     [[nodiscard]] bool hasContent() const noexcept { return has_content_; }
     // Every input's text as it stands, by its key.
     [[nodiscard]] QJsonObject inputs() const;
+    // Forget local edits so the next plugin answer populates inputs afresh.
+    void resetInputs();
 
   signals:
     void refreshRequested();
     // A button or a toggle pressed -- its action, or a toggle's
     // key, and its value ("on" or "off" for a toggle).
     void actionRequested(const QString& action, const QString& value);
-
-  protected:
-    bool eventFilter(QObject* watched, QEvent* event) override;
 
   private:
     void clearParts();

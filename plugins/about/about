@@ -63,12 +63,14 @@ KEPT = 7 * 24 * 3600
 LISTED = 24 * 3600
 # What is chosen to be shown -- the missing albums' filters -- kept apart
 # from the cache, which may be cleared.
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-                     "melody", "plugins", "about")
+STATE = os.environ.get("MELODY_PLUGIN_STATE_DIR") or os.path.join(
+    os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+    "melody", "plugins", "about")
 # The kinds the missing albums are filtered by, and their badges.
 KINDS = (("album", "Albums"), ("ep", "EPs"))
-CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
-                     "melody", "plugins", "about")
+CACHE = os.environ.get("MELODY_PLUGIN_CACHE_DIR") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+    "melody", "plugins", "about")
 TRIES = 4
 # How long a cover is waited for, in the process that fetches covers.
 FETCH_TIMEOUT = 10

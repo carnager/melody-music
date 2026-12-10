@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/replaygain_dialog.hpp"
+#include "bench/dialog_helpers.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -28,16 +30,16 @@ ReplayGainDialog::ReplayGainDialog(const std::size_t item_count, ReplayGainItemR
     setObjectName(QStringLiteral("bench-replaygain-dialog"));
     setAttribute(Qt::WA_DeleteOnClose);
     setModal(false);
-    resize(640, 500);
+    rememberDialogGeometry(this, QStringLiteral("dialogs/replaygain"), {640, 500});
 
     auto* layout = new QVBoxLayout(this);
-    auto* explanation =
-        new QLabel(QStringLiteral("<b>Calculate ReplayGain tags</b><br>"
-                                  "Measure loudness and save track and album volume adjustments. "
-                                  "Audio samples are not changed."),
-                   this);
-    explanation->setWordWrap(true);
-    layout->addWidget(explanation);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(8);
+    layout->addWidget(makeDialogHeader(
+        QStringLiteral("Calculate ReplayGain tags"),
+        QStringLiteral("Measure loudness and save track and album volume adjustments. "
+                       "Audio samples are not changed."),
+        this));
     auto* grouping_row = new QHBoxLayout;
     grouping_row->addWidget(new QLabel(QStringLiteral("Scan mode:"), this));
     grouping_ = new QComboBox(this);
@@ -55,7 +57,6 @@ ReplayGainDialog::ReplayGainDialog(const std::size_t item_count, ReplayGainItemR
     group_header->addStretch();
     preview_ = new QPushButton(QStringLiteral("Preview groups"), this);
     preview_->setObjectName(QStringLiteral("bench-replaygain-dialog-preview"));
-    preview_->setAutoDefault(false);
     group_header->addWidget(preview_);
     layout->addLayout(group_header);
     groups_ = new QListWidget(this);
@@ -95,21 +96,19 @@ ReplayGainDialog::ReplayGainDialog(const std::size_t item_count, ReplayGainItemR
     problems_->hide();
     layout->addWidget(problems_);
 
-    auto* buttons = new QHBoxLayout;
-    run_ = new QPushButton(QStringLiteral("Scan and write tags"), this);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    if (auto* close = buttons->button(QDialogButtonBox::Close); close != nullptr) {
+        close->setObjectName(QStringLiteral("bench-replaygain-dialog-close"));
+    }
+    run_ = buttons->addButton(QStringLiteral("Scan and write tags"), QDialogButtonBox::AcceptRole);
     run_->setObjectName(QStringLiteral("bench-replaygain-dialog-run"));
     run_->setDefault(true);
-    buttons->addWidget(run_);
-    stop_ = new QPushButton(QStringLiteral("Stop"), this);
+    stop_ = buttons->addButton(QStringLiteral("Stop"), QDialogButtonBox::ActionRole);
     stop_->setObjectName(QStringLiteral("bench-replaygain-dialog-stop"));
     stop_->hide();
-    buttons->addWidget(stop_);
-    buttons->addStretch();
-    auto* close = new QPushButton(QStringLiteral("Close"), this);
-    close->setObjectName(QStringLiteral("bench-replaygain-dialog-close"));
-    connect(close, &QPushButton::clicked, this, &QDialog::close);
-    buttons->addWidget(close);
-    layout->addLayout(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
+    layout->addWidget(buttons);
+    disableAutoDefault(this);
 
     connect(grouping_, &QComboBox::currentIndexChanged, job_, &ReplayGainJob::setGrouping);
     connect(expression_, &QLineEdit::textChanged, job_, &ReplayGainJob::setExpression);

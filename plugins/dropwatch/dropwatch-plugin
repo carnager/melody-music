@@ -18,42 +18,30 @@ MusicBrainz and says what they release. Here:
   watch, it answers nothing for, and About asks MusicBrainz.
 - "open" opens the chosen artists' pages in dropwatch.
 
-Each release is drawn as Melody draws an album, its cover from the Cover Art
-Archive, fetched by a process of its own, never waited for: the panel asks
-Melody to ask again while they come, and keeps them a week.
+Each release is drawn as Melody draws an album, with its Cover Art Archive URL
+fetched and cached asynchronously by Melody itself.
 dropwatch's address and its API token (dropwatch: settings -> Account) are
 this plugin's settings in Melody.
 """
 import datetime
-import hashlib
 import json
 import os
-import queue
 import re
 import subprocess
 import sys
-import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
 
 AGENT = "Melody-dropwatch/1 (https://github.com/carnager/melody-music)"
-STATE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
-                     "melody", "plugins", "dropwatch", "state.json")
-CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
-                     "melody", "plugins", "dropwatch")
+STATE = os.path.join(
+    os.environ.get("MELODY_PLUGIN_STATE_DIR")
+    or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                    "melody", "plugins", "dropwatch"),
+    "state.json")
 TYPES = ("Album", "EP", "Single")
 # What the New releases panel lists of those already read.
 READ_SHOWN = 30
-# Covers: kept a week, and knowing there is none; one that could not be
-# fetched is tried again after an hour; waited for ten seconds each.
-KEPT = 7 * 24 * 3600
-RETRY = 3600
-FETCH_TIMEOUT = 10
-# Covers on their way, and how soon to be asked again while they come.
-COMING = set()
-AGAIN_AFTER = 3
 
 BASE = ""
 TOKEN = ""
@@ -117,98 +105,6 @@ def chosen(state, key, kinds, default):
     return [t for t in state.get(key) or default if t in kinds] or list(kinds)
 
 
-# Covers ---------------------------------------------------------------------
-
-def cover_files(url):
-    """Where the cover at `url` is kept, and what is known of it: the image;
-    that there is none; that fetching it failed; that it is being fetched."""
-    name = hashlib.sha1(url.encode("utf-8")).hexdigest()
-    folder = os.path.join(CACHE, "covers")
-    return tuple(os.path.join(folder, name + suffix)
-                 for suffix in (".jpg", ".none", ".tried", ".fetching"))
-
-
-def fresh(path, kept_for):
-    try:
-        return time.time() - os.path.getmtime(path) < kept_for
-    except OSError:
-        return False
-
-
-def fetch_cover(url):
-    path, none, tried, fetching = cover_files(url)
-    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT) as response:
-            body = response.read()
-        if body:
-            partial = "%s.%d.partial" % (path, os.getpid())
-            with open(partial, "wb") as kept:
-                kept.write(body)
-            os.replace(partial, path)
-        else:
-            open(tried, "w").close()
-    except urllib.error.HTTPError as error:
-        open(none if error.code == 404 else tried, "w").close()
-    except Exception:
-        open(tried, "w").close()
-    finally:
-        try:
-            os.remove(fetching)
-        except OSError:
-            pass
-
-
-def fetch_covers(urls):
-    """The covers of `urls`, four at a time."""
-    waiting = queue.Queue()
-    for url in urls:
-        waiting.put(url)
-
-    def work():
-        while True:
-            try:
-                url = waiting.get_nowait()
-            except queue.Empty:
-                return
-            fetch_cover(url)
-
-    threads = [threading.Thread(target=work) for _ in range(min(4, waiting.qsize()))]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-
-def covers_of(groups):
-    """Where the covers of these release groups are kept, by group -- a path
-    for each, there or not yet: Melody draws an empty square until it is, so
-    the rows do not shift. Those not kept are fetched by a process left
-    running after this one answers, and said to be coming (COMING)."""
-    paths = {}
-    wanted = []
-    for group in dict.fromkeys(g for g in groups if g):
-        url = "https://coverartarchive.org/release-group/%s/front-250" % group
-        path, none, tried, fetching = cover_files(url)
-        paths[group] = path
-        if fresh(path, KEPT) or fresh(none, KEPT) or fresh(tried, RETRY):
-            continue
-        COMING.add(url)
-        # Being fetched already, by an earlier run's process: not again.
-        if not fresh(fetching, FETCH_TIMEOUT + 5):
-            os.makedirs(os.path.dirname(fetching), exist_ok=True)
-            open(fetching, "w").close()
-            wanted.append(url)
-    if wanted:
-        fetcher = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--fetch-covers"],
-                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, start_new_session=True,
-                                   close_fds=True)
-        fetcher.stdin.write("\n".join(wanted).encode("utf-8"))
-        fetcher.stdin.close()
-    return paths
-
-
 # Rows -----------------------------------------------------------------------
 
 def is_group(value):
@@ -233,12 +129,12 @@ def find_link(artist, title):
         {"action": "search", "value": words}, quote_via=urllib.parse.quote)
 
 
-def album_row(title, artist, detail, group, covers, url, buttons):
+def album_row(title, artist, detail, cover, url, buttons):
     row = {"track": title or "?", "detail": detail}
     if artist:
         row["artist"] = artist
-    if group in covers:
-        row["cover"] = covers[group]
+    if cover:
+        row["cover"] = cover
     if url:
         row["url"] = url
     if buttons:
@@ -246,7 +142,7 @@ def album_row(title, artist, detail, group, covers, url, buttons):
     return row
 
 
-def release_row(release, covers):
+def release_row(release):
     upcoming = release.get("kind") == "upcoming"
     when = day(release.get("releaseDate"))
     detail = " · ".join(p for p in (release.get("primaryType") or "",
@@ -261,7 +157,9 @@ def release_row(release, covers):
     if release.get("unread"):
         buttons.append({"text": "Read", "action": "read", "value": str(release.get("id")),
                         "role": "quiet"})
-    return album_row(release.get("title"), release.get("artistName"), detail, group, covers,
+    cover = ("https://coverartarchive.org/release-group/%s/front-250" % group
+             if is_group(group) else "")
+    return album_row(release.get("title"), release.get("artistName"), detail, cover,
                      "https://musicbrainz.org/release-group/" + group if is_group(group) else "",
                      buttons)
 
@@ -312,7 +210,6 @@ def releases_panel(given):
     found = listed.get("notifications") or []
     unread = [n for n in found if n.get("unread")]
     read = [n for n in found if not n.get("unread")][:READ_SHOWN]
-    covers = covers_of(n.get("releaseId") for n in unread + read if is_group(n.get("releaseId")))
     count = int(listed.get("unread") or 0)
     parts = []
     if count:
@@ -324,17 +221,14 @@ def releases_panel(given):
         parts.append({"status": "Nothing new"})
     parts.append({"filters": [{"text": "%ss" % t, "action": "type", "value": t,
                                "on": t in types} for t in TYPES]})
-    parts += [release_row(n, covers) for n in unread]
+    parts += [release_row(n) for n in unread]
     if read:
         parts.append({"heading": "Earlier"})
-        parts += [release_row(n, covers) for n in read]
+        parts += [release_row(n) for n in read]
     if not found:
         parts.append({"paragraph": "dropwatch has no new releases of these kinds by the artists "
                                    "it watches."})
-    answer = {"title": "", "parts": parts}
-    if COMING:
-        answer["again_after"] = AGAIN_AFTER
-    return answer
+    return {"title": "", "parts": parts}
 
 
 def status(_given):
@@ -465,7 +359,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--fetch-covers"]:
-        fetch_covers([line.strip() for line in sys.stdin if line.strip()])
-    else:
-        main()
+    main()

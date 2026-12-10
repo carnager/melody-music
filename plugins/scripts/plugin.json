@@ -17,7 +17,7 @@
      "help": "Run once the library has been still for half a minute after a change -- a scan, a write, a move."},
     {"key": "every", "label": "Every so often",
      "help": "Run every so many minutes, as set below, while Melody runs."},
-    {"key": "minutes", "label": "Every (minutes)", "default": "60"},
+    {"key": "minutes", "label": "Every (minutes)", "kind": "number", "min": 0, "max": 10080, "default": 60},
     {"key": "start", "label": "When Melody starts"},
     {"key": "hand", "label": "By hand",
      "help": "Run from Workspace › Run › Run my command."}

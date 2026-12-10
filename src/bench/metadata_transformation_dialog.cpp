@@ -2,6 +2,7 @@
 
 #include "bench/metadata_transformation_dialog.hpp"
 
+#include "bench/dialog_helpers.hpp"
 #include "bench/metadata_dialog_helpers.hpp"
 #include "bench/metadata_rule_script_import_dialog.hpp"
 #include "bench/metadata_transformation_preview_model.hpp"
@@ -603,50 +604,60 @@ class MetadataTransformationDialog final : public QDialog {
         focus(where);
     }
 
-    [[nodiscard]] bool confirmDiscardBeforeImport() {
-        if (!session_->unsaved()) {
-            return true;
-        }
-        QMessageBox confirmation{
-            QMessageBox::Warning,
-            QStringLiteral("Discard unsaved script changes?"),
-            QStringLiteral("Importing a native tagging script replaces the current unsaved "
-                           "editor contents. Explicitly discard those changes to continue."),
-            QMessageBox::Discard | QMessageBox::Cancel,
-            this,
-        };
-        confirmation.setDefaultButton(QMessageBox::Cancel);
-        confirmation.setOption(QMessageBox::Option::DontUseNativeDialog);
-        return confirmation.exec() == QMessageBox::Discard;
+    void openNativeImportFile() {
+        auto* picker = new QFileDialog(
+            this, QStringLiteral("Import Melody tagging script"), {},
+            QStringLiteral("Melody tagging scripts (*.tbtags.json *.json);;All files (*)"));
+        picker->setFileMode(QFileDialog::ExistingFile);
+        picker->setWindowModality(Qt::WindowModal);
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        connect(picker, &QFileDialog::fileSelected, this,
+                [this](const QString& path) { session_->importNative(path); });
+        picker->open();
     }
 
     void importNative() {
-        if (!session_->canImport() || !confirmDiscardBeforeImport()) {
+        if (!session_->canImport()) {
             return;
         }
-        session_->importNative(QFileDialog::getOpenFileName(
-            this, QStringLiteral("Import Melody tagging script"), {},
-            QStringLiteral("Melody tagging scripts (*.tbtags.json *.json);;All files (*)")));
+        if (!session_->unsaved()) {
+            openNativeImportFile();
+            return;
+        }
+        confirmDialog(
+            this, QStringLiteral("Discard unsaved script changes?"),
+            QStringLiteral("Importing a native tagging script replaces the current unsaved "
+                           "editor contents. Explicitly discard those changes to continue."),
+            {}, [this] { openNativeImportFile(); }, QMessageBox::Warning, {}, {},
+            QMessageBox::Discard, QMessageBox::Cancel);
     }
 
     void exportNative() {
         if (!session_->canExport()) {
             return;
         }
-        session_->exportNative(QFileDialog::getSaveFileName(
+        auto* picker = new QFileDialog(
             this, QStringLiteral("Export Melody tagging script"), session_->suggestedExportName(),
             QStringLiteral("Melody tagging scripts (*.tbtags.json);;JSON files (*.json);;All "
-                           "files (*)")));
+                           "files (*)"));
+        picker->setAcceptMode(QFileDialog::AcceptSave);
+        picker->setWindowModality(Qt::WindowModal);
+        picker->setAttribute(Qt::WA_DeleteOnClose);
+        connect(picker, &QFileDialog::fileSelected, this,
+                [this](const QString& path) { session_->exportNative(path); });
+        picker->open();
     }
 
     void importRules() {
-        MetadataRuleScriptImportDialog dialog{this};
-        if (dialog.exec() != QDialog::Accepted) {
-            return;
-        }
-        session_->importRuleScript(dialog.sourceText(),
-                                   dialog.importMode() ==
-                                       MetadataRuleScriptImportDialog::ImportMode::append);
+        auto* dialog = new MetadataRuleScriptImportDialog(this);
+        dialog->setWindowModality(Qt::WindowModal);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &QDialog::accepted, this, [this, dialog] {
+            session_->importRuleScript(dialog->sourceText(),
+                                       dialog->importMode() ==
+                                           MetadataRuleScriptImportDialog::ImportMode::append);
+        });
+        dialog->open();
     }
 
     void sync() {

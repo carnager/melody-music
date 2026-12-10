@@ -85,6 +85,8 @@ BenchMainWindow::BenchMainWindow(QWidget* parent)
 
     buildWorkspace();
     buildTransport();
+    plugin_host_ = new PluginHost(this);
+    plugin_host_->reload();
     buildPluginPanels();
     buildPluginStatuses();
     buildPluginTriggers();
@@ -480,11 +482,19 @@ void BenchMainWindow::buildTransport() {
     panels_button_ = new QToolButton(header);
     panels_button_->setObjectName(QStringLiteral("action-panels"));
     panels_button_->setText(QStringLiteral("Panels"));
-    panels_button_->setToolTip(QStringLiteral("Show or hide the side panels"));
+    panels_button_->setToolTip(
+        QStringLiteral("Show or hide the side panels (right-click to choose individual panels)"));
     panels_button_->setCheckable(true);
     panels_button_->setFixedHeight(26);
     panels_button_->setFont(pill_font);
+    panels_button_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(panels_button_, &QToolButton::clicked, this, &BenchMainWindow::togglePanels);
+    connect(panels_button_, &QWidget::customContextMenuRequested, this, [this](const QPoint&) {
+        if (panels_menu_ != nullptr) {
+            rebuildPanelsMenu();
+            panels_menu_->popup(panels_button_->mapToGlobal(QPoint{0, panels_button_->height()}));
+        }
+    });
     header_layout->addWidget(panels_button_);
     bar->addWidget(header);
     styleHeader();

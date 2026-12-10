@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "convert_dialog.hpp"
+#include "bench/dialog_helpers.hpp"
 
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -155,7 +156,7 @@ ConvertDialog::ConvertDialog(std::vector<ConvertDialogItem> items, ConvertProfil
     setWindowTitle(job_->title());
     setObjectName(QStringLiteral("bench-convert-dialog"));
     setAttribute(Qt::WA_DeleteOnClose);
-    resize(720, 520);
+    rememberDialogGeometry(this, QStringLiteral("dialogs/convert"), {720, 520});
 
     auto* layout = new QVBoxLayout(this);
     auto* form = new QFormLayout;
@@ -440,16 +441,12 @@ void ConvertDialog::startConversion() {
         return;
     }
     if (job_->gain() != 0) {
-        QMessageBox confirmation{
-            QMessageBox::Warning, QStringLiteral("Permanently change audio volume?"),
-            job_->gainConfirmation(), QMessageBox::Yes | QMessageBox::Cancel, this};
-        confirmation.setObjectName(QStringLiteral("bench-convert-gain-confirmation"));
-        confirmation.button(QMessageBox::Yes)->setText(QStringLiteral("Convert and change volume"));
-        confirmation.setDefaultButton(QMessageBox::Cancel);
-        confirmation.setEscapeButton(QMessageBox::Cancel);
-        if (confirmation.exec() != QMessageBox::Yes) {
-            return;
-        }
+        confirmDialog(
+            this, QStringLiteral("Permanently change audio volume?"), job_->gainConfirmation(),
+            QStringLiteral("Convert and change volume"), [this] { job_->run(); },
+            QMessageBox::Warning, {}, QStringLiteral("bench-convert-gain-confirmation"),
+            QMessageBox::Yes, QMessageBox::Cancel);
+        return;
     }
     job_->run();
 }

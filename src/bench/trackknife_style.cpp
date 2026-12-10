@@ -36,12 +36,26 @@ namespace {
         return {};
     }
     const auto title = bar->tabText(tab->tabIndex);
+    int occurrence = 0;
+    for (int i = 0; i < tab->tabIndex; ++i) {
+        if (bar->tabText(i) == title) {
+            ++occurrence;
+        }
+    }
+    const QDockWidget* fallback = nullptr;
+    int seen = 0;
     for (const auto* dock :
          window->findChildren<QDockWidget*>(QString{}, Qt::FindDirectChildrenOnly)) {
-        // One without an icon of its own answers the application's.
-        if (dock->windowTitle() == title) {
+        if (dock->windowTitle() != title || dock->isHidden()) {
+            continue;
+        }
+        fallback = dock;
+        if (seen++ == occurrence) {
             return dock->testAttribute(Qt::WA_SetWindowIcon) ? dock->windowIcon() : QIcon{};
         }
+    }
+    if (fallback != nullptr) {
+        return fallback->testAttribute(Qt::WA_SetWindowIcon) ? fallback->windowIcon() : QIcon{};
     }
     return {};
 }

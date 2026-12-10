@@ -38,7 +38,9 @@ void BenchMainWindow::buildPluginStatuses() {
     }
     plugin_statuses_.clear();
     plugin_statuses_box_->hide();
-    for (const auto& plugin : enabledPlugins()) {
+    const auto plugins =
+        plugin_host_ != nullptr ? plugin_host_->enabledPlugins() : enabledPlugins();
+    for (const auto& plugin : plugins) {
         for (const auto& status : plugin.statuses) {
             auto slot = std::make_unique<PluginStatusSlot>();
             slot->plugin = plugin;
@@ -89,9 +91,10 @@ void BenchMainWindow::askPluginStatus(PluginStatusSlot& slot) {
     slot.run = context;
     auto* raw = &slot;
     const auto told = pluginPlaying(plugin_panel_state_);
+    const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(slot.plugin)
+                                                  : pluginSettings(slot.plugin);
     runPluginStatus(
-        slot.plugin, slot.status,
-        pluginStatusInput(slot.status, told.engine, pluginSettings(slot.plugin)), context,
+        slot.plugin, slot.status, pluginStatusInput(slot.status, told.engine, settings), context,
         [this, raw, context](const PluginOutcome& outcome) {
             if (raw->run != context) {
                 return;
@@ -142,6 +145,7 @@ bool BenchMainWindow::showPluginPanel(const QString& plugin, const QString& pane
     }
     if (action) {
         action->inputs = slot.view->inputs();
+        slot.view->resetInputs();
         slot.action = std::move(action);
     }
     askPluginPanel(slot);

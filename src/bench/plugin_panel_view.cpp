@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/plugin_panel_view.hpp"
+#include "bench/panel_image_cache.hpp"
 #include "uicommon/colour_mix.hpp"
 
 #include <QAbstractButton>
@@ -10,7 +11,6 @@
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QImageReader>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -22,7 +22,6 @@
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
-#include <QStyleOptionToolButton>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -59,18 +58,82 @@ constexpr int folded_lines = 6;
                                .arg(url.toHtmlEscaped(), text.toHtmlEscaped());
 }
 
-[[nodiscard]] QColor faded(const QWidget* widget, const int alpha) {
-    auto colour = widget->palette().color(QPalette::WindowText);
-    colour.setAlpha(alpha);
-    return colour;
-}
+// A thin horizontal rule painted from the current palette so theme switches apply at once.
+class SectionRule final : public QWidget {
+  public:
+    explicit SectionRule(QWidget* parent) : QWidget(parent) { setFixedHeight(1); }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.fillRect(rect(), ui::mix(palette().color(QPalette::Window),
+                                         palette().color(QPalette::WindowText), 0.16));
+    }
+};
+
+// A status indicator dot painted from the current palette.
+class StatusDot final : public QWidget {
+  public:
+    StatusDot(const int extent, const bool live, QWidget* parent) : QWidget(parent), live_(live) {
+        setFixedSize(extent, extent);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        const auto colour = live_ ? palette().color(QPalette::Highlight)
+                                  : ui::mix(palette().color(QPalette::Window),
+                                            palette().color(QPalette::WindowText), 0.35);
+        painter.setBrush(colour);
+        painter.drawEllipse(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5));
+    }
+
+  private:
+    bool live_{false};
+};
+
+// A status line ("Bold · muted detail") whose detail tint refreshes on palette changes.
+class StatusTextLabel final : public QLabel {
+  public:
+    StatusTextLabel(QString text, QString detail, QWidget* parent)
+        : QLabel(parent), text_(std::move(text)), detail_(std::move(detail)) {
+        setObjectName(QStringLiteral("bench-plugin-panel-status-text"));
+        setTextFormat(Qt::RichText);
+        setWordWrap(true);
+        refreshText();
+    }
+
+  protected:
+    void changeEvent(QEvent* event) override {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange ||
+            event->type() == QEvent::ApplicationPaletteChange) {
+            refreshText();
+        }
+    }
+
+  private:
+    void refreshText() {
+        setText(QStringLiteral("<span style=\"font-weight: 600\">%1</span>")
+                    .arg(text_.toHtmlEscaped()) +
+                (detail_.isEmpty() ? QString{}
+                                   : QStringLiteral(" <span style=\"color: %1\">· %2</span>")
+                                         .arg(palette().color(QPalette::PlaceholderText).name(),
+                                              detail_.toHtmlEscaped())));
+    }
+
+    QString text_;
+    QString detail_;
+};
 
 // An image as wide as the panel -- no wider than it is -- its corners
 // rounded, a link on it.
 class FittedImage final : public QWidget {
   public:
-    FittedImage(QImage image, QString url, QWidget* parent)
-        : QWidget(parent), image_(std::move(image)), url_(std::move(url)) {
+    FittedImage(QString url, QWidget* caption, QWidget* parent)
+        : QWidget(parent), url_(std::move(url)), caption_(caption) {
         setObjectName(QStringLiteral("bench-plugin-panel-image"));
         QSizePolicy policy{QSizePolicy::Preferred, QSizePolicy::Preferred};
         policy.setHeightForWidth(true);
@@ -79,6 +142,22 @@ class FittedImage final : public QWidget {
         if (!url_.isEmpty()) {
             setCursor(Qt::PointingHandCursor);
         }
+        hide();
+        if (caption_ != nullptr) {
+            caption_->hide();
+        }
+    }
+    void setImage(const QImage& image) {
+        image_ = image;
+        const bool ok = !image_.isNull();
+        setVisible(ok);
+        if (caption_ != nullptr) {
+            caption_->setVisible(ok);
+        }
+        if (ok) {
+            updateGeometry();
+            update();
+        }
     }
     [[nodiscard]] bool hasHeightForWidth() const override { return true; }
     [[nodiscard]] int heightForWidth(const int width) const override {
@@ -86,11 +165,15 @@ class FittedImage final : public QWidget {
         return image_.width() > 0 ? shown * image_.height() / image_.width() : 0;
     }
     [[nodiscard]] QSize sizeHint() const override {
-        return {image_.width(), heightForWidth(image_.width())};
+        return image_.isNull() ? QSize{0, 0}
+                               : QSize{image_.width(), heightForWidth(image_.width())};
     }
 
   protected:
     void paintEvent(QPaintEvent*) override {
+        if (image_.isNull()) {
+            return;
+        }
         const auto width = std::min(this->width(), image_.width());
         const QRectF area{0, 0, static_cast<double>(width),
                           static_cast<double>(heightForWidth(width))};
@@ -111,6 +194,7 @@ class FittedImage final : public QWidget {
   private:
     QImage image_;
     QString url_;
+    QPointer<QWidget> caption_;
 };
 
 // Its items side by side, a line for as many as fit -- links in a row.
@@ -456,8 +540,8 @@ class ButtonedLine : public QWidget {
 // buttons only under the pointer.
 class TrackRow final : public ButtonedLine {
   public:
-    TrackRow(const PluginPanelContent::Part& part, QWidget* parent)
-        : ButtonedLine(parent), playing_(part.on), progress_(part.progress), url_(part.url) {
+    TrackRow(const PluginPanelContent::Track& part, QWidget* parent)
+        : ButtonedLine(parent), playing_(part.playing), progress_(part.progress), url_(part.url) {
         setObjectName(QStringLiteral("bench-plugin-panel-track"));
         setProperty("playing", playing_);
         setAttribute(Qt::WA_Hover);
@@ -465,28 +549,25 @@ class TrackRow final : public ButtonedLine {
         line()->setContentsMargins(6, 4, 6, progress_.has_value() ? 9 : 4);
         const auto extent = fontMetrics().height() * 2 + 2;
         if (!part.cover.isEmpty()) {
-            QImageReader reader{part.cover};
-            reader.setAutoTransform(true);
-            if (const auto size = reader.size(); size.isValid()) {
-                reader.setScaledSize(size.scaled(QSize{extent, extent} * devicePixelRatioF(),
-                                                 Qt::KeepAspectRatioByExpanding));
-            }
-            cover_ = reader.read();
             auto* space = new QWidget(this);
             space->setFixedSize(extent, extent);
             space->setAttribute(Qt::WA_TransparentForMouseEvents);
             cover_space_ = space;
             setLeading(space);
+            const auto target = QSize{extent, extent} * devicePixelRatioF();
+            PanelImageCache::instance().request(part.cover, target, true, this,
+                                                [this](const QImage& image) {
+                                                    cover_ = image;
+                                                    update();
+                                                });
         }
-        auto* title = plainLabel(part.text, this);
+        auto* title = plainLabel(part.title, this);
         title->setObjectName(QStringLiteral("bench-plugin-panel-track-title"));
         title->setWordWrap(true);
         auto font = title->font();
         if (playing_) {
             font.setWeight(QFont::DemiBold);
-            auto colours = title->palette();
-            colours.setColor(QPalette::WindowText, palette().color(QPalette::Highlight));
-            title->setPalette(colours);
+            title->setForegroundRole(QPalette::Highlight);
         }
         title->setFont(font);
         words()->addWidget(title);
@@ -578,19 +659,26 @@ class TrackRow final : public ButtonedLine {
     QWidget* cover_space_{nullptr};
 };
 
-// A row's button, its words cut short where the panel is narrower than they
-// are -- "Add to" a list of a long name -- rather than out of reach.
+// A row's or link's pill button, painted directly from the palette so theme
+// changes apply immediately and words elide cleanly in narrow panels.
 class RowButton final : public QToolButton {
   public:
-    explicit RowButton(QWidget* parent) : QToolButton(parent) {
-        // A tool button's own, Fixed, has no layout make it narrower.
+    RowButton(const PluginPanelContent::Role role, const bool chosen, const bool bold,
+              QWidget* parent)
+        : QToolButton(parent), role_(role), chosen_(chosen) {
         setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+        setAttribute(Qt::WA_Hover);
+        if (bold && role_ != PluginPanelContent::Role::quiet) {
+            auto f = font();
+            f.setWeight(QFont::DemiBold);
+            setFont(f);
+        }
     }
     [[nodiscard]] QSize sizeHint() const override {
-        const bool before = std::exchange(measuring_, true);
-        const auto hint = QToolButton::sizeHint();
-        measuring_ = before;
-        return hint;
+        const auto pad_x = role_ == PluginPanelContent::Role::quiet ? 6 : 10;
+        constexpr int pad_y = 3;
+        const auto fm = fontMetrics();
+        return {fm.horizontalAdvance(text()) + pad_x * 2 + 2, fm.height() + pad_y * 2 + 2};
     }
     [[nodiscard]] QSize minimumSizeHint() const override {
         auto hint = sizeHint();
@@ -601,33 +689,78 @@ class RowButton final : public QToolButton {
     }
 
   protected:
-    void initStyleOption(QStyleOptionToolButton* option) const override {
-        QToolButton::initStyleOption(option);
-        // The size hint asks for this option too: it is told the whole words.
-        if (measuring_) {
-            return;
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto& colours = palette();
+        const bool hovered = underMouse() && isEnabled();
+        const bool pressed = isDown() && isEnabled();
+        const bool quiet = role_ == PluginPanelContent::Role::quiet;
+        const bool accent = role_ == PluginPanelContent::Role::primary || chosen_;
+        const QRectF area = QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5);
+        const double radius = quiet ? 10.0 : 11.0;
+
+        QColor fill{Qt::transparent};
+        QColor border{Qt::transparent};
+        QColor foreground = colours.color(QPalette::WindowText);
+        if (quiet) {
+            foreground = hovered ? colours.color(QPalette::WindowText)
+                                 : colours.color(QPalette::PlaceholderText);
+            if (pressed) {
+                fill = colours.color(QPalette::Mid);
+            } else if (hovered) {
+                fill = colours.color(QPalette::Midlight);
+            }
+        } else if (accent) {
+            fill = colours.color(QPalette::Highlight);
+            if (pressed) {
+                fill = fill.darker(110);
+            } else if (hovered) {
+                fill = fill.lighter(108);
+            }
+            border = fill;
+            foreground = colours.color(QPalette::HighlightedText);
+        } else {
+            border = colours.color(QPalette::Mid);
+            if (pressed) {
+                fill = colours.color(QPalette::Mid);
+            } else if (hovered) {
+                fill = colours.color(QPalette::Midlight);
+            }
         }
-        const auto whole = sizeHint().width();
-        if (width() < whole) {
-            const auto words = fontMetrics().horizontalAdvance(text());
-            option->text = fontMetrics().elidedText(text(), Qt::ElideRight,
-                                                    std::max(0, width() - (whole - words)));
+        if (!isEnabled()) {
+            fill.setAlphaF(fill.alphaF() * 0.5F);
+            border.setAlphaF(border.alphaF() * 0.5F);
+            foreground.setAlphaF(foreground.alphaF() * 0.5F);
         }
+
+        painter.setPen(border.alpha() > 0 ? QPen{border, 1.0} : Qt::NoPen);
+        painter.setBrush(fill.alpha() > 0 ? QBrush{fill} : Qt::NoBrush);
+        painter.drawRoundedRect(area, radius, radius);
+
+        const auto pad_x = quiet ? 6 : 10;
+        const auto text_rect = rect().adjusted(pad_x, 0, -pad_x, 0);
+        const auto shown =
+            fontMetrics().elidedText(text(), Qt::ElideRight, std::max(0, text_rect.width()));
+        painter.setPen(foreground);
+        painter.drawText(text_rect, Qt::AlignCenter, shown);
     }
 
   private:
-    mutable bool measuring_{false};
+    PluginPanelContent::Role role_{PluginPanelContent::Role::normal};
+    bool chosen_{false};
 };
 
-// An item's or a track's button: a pill -- a vote, its own drawn as chosen
-// -- or, quiet, a bare glyph.
+// An item's or a track's button: a pill -- primary or chosen in the accent --
+// or, quiet, a bare glyph.
 [[nodiscard]] QToolButton* rowButton(const PluginPanelContent::Button& each, QWidget* parent) {
-    auto* button = new RowButton(parent);
+    auto* button = new RowButton(each.role, each.on, true, parent);
     button->setObjectName(QStringLiteral("bench-plugin-panel-item-button"));
     button->setText(each.text);
     button->setToolTip(each.text);
     button->setCursor(Qt::PointingHandCursor);
     button->setProperty("action", each.action);
+    button->setProperty("on", each.on);
     if (!each.url.isEmpty()) {
         // A page it opens, not its plugin run again.
         button->setToolTip(each.url);
@@ -637,19 +770,11 @@ class RowButton final : public QToolButton {
     if (each.role == PluginPanelContent::Role::quiet) {
         button->setAutoRaise(true);
         button->setProperty("role", QStringLiteral("quiet"));
-        button->setStyleSheet(QStringLiteral(
-            "QToolButton { border: none; border-radius: 10px; padding: 2px 6px;"
-            " color: palette(placeholder-text); }"
-            "QToolButton:hover { background: palette(midlight); color: palette(window-text); }"));
-        return button;
+    } else if (each.role == PluginPanelContent::Role::primary) {
+        button->setProperty("role", QStringLiteral("primary"));
+    } else {
+        button->setProperty("role", QStringLiteral("normal"));
     }
-    button->setCheckable(true);
-    button->setChecked(each.on);
-    button->setStyleSheet(
-        QStringLiteral("QToolButton { border: 1px solid palette(mid); border-radius: 11px;"
-                       " padding: 2px 10px; font-weight: 600; }"
-                       "QToolButton:checked { background: palette(highlight);"
-                       " color: palette(highlighted-text); border-color: palette(highlight); }"));
     return button;
 }
 
@@ -751,6 +876,8 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     layout->addWidget(scroll, 1);
 }
 
+void PluginPanelView::setLabel(const QString& label) { name_->setText(label); }
+
 void PluginPanelView::setSubject(const QString& subject) {
     if (subject_->text() != subject) {
         holdPicture();
@@ -762,15 +889,16 @@ void PluginPanelView::setSubject(const QString& subject) {
 void PluginPanelView::showInWindow() {
     in_window_ = true;
     name_->hide();
-    refresh_->hide();
+    refresh_->show();
     showHeading();
 }
 
 void PluginPanelView::showHeading() {
-    const bool shown = !in_window_ || (!subject_->isHidden() && !subject_->text().isEmpty());
-    heading_->setVisible(shown);
-    // Without it, the parts keep the window's edge at a distance themselves.
-    parts_layout_->setContentsMargins(12, shown ? 0 : 12, 12, 12);
+    heading_->setVisible(true);
+    if (auto* layout = heading_->layout(); layout != nullptr) {
+        layout->setContentsMargins(12, in_window_ ? 6 : 10, 6, in_window_ ? 4 : 8);
+    }
+    parts_layout_->setContentsMargins(12, 0, 12, 12);
 }
 
 QJsonObject PluginPanelView::inputs() const {
@@ -779,6 +907,11 @@ QJsonObject PluginPanelView::inputs() const {
         told.insert(input.key(), input.value()->text());
     }
     return told;
+}
+
+void PluginPanelView::resetInputs() {
+    typed_.clear();
+    given_.clear();
 }
 
 void PluginPanelView::holdPicture() {
@@ -859,6 +992,21 @@ void PluginPanelView::showMessage(const QString& message) {
 
 void PluginPanelView::showContent(const PluginPanelContent& content, const bool keep_place) {
     const auto place = keep_place ? scroll_->verticalScrollBar()->value() : 0;
+    // Remember which input had keyboard focus (and caret/selection) so periodic
+    // in-place refreshes do not knock the user out of a field they are typing in.
+    QString focused_key;
+    int focused_cursor = 0;
+    int focused_sel_start = -1;
+    int focused_sel_len = 0;
+    for (auto it = inputs_.cbegin(); it != inputs_.cend(); ++it) {
+        if (it.value()->hasFocus()) {
+            focused_key = it.key();
+            focused_cursor = it.value()->cursorPosition();
+            focused_sel_start = it.value()->selectionStart();
+            focused_sel_len = static_cast<int>(it.value()->selectedText().size());
+            break;
+        }
+    }
     // Asked again about the same, it changes in place: a rip's progress,
     // every few seconds, does not fade each time.
     if (!keep_place) {
@@ -890,7 +1038,6 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
             add(asked);
         }
     }
-    using Kind = PluginPanelContent::Part::Kind;
     const auto& parts = content.parts;
     // A row's button runs its plugin again -- one that opens a page opens it.
     const auto run_on_press = [this](QToolButton* button, const PluginPanelContent::Button& each) {
@@ -901,7 +1048,8 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                     });
         }
     };
-    const auto part_button = [this](const PluginPanelContent::Part& pressed, QWidget* parent) {
+    const auto part_button = [this](const PluginPanelContent::ActionButton& pressed,
+                                    QWidget* parent) {
         auto* button = new QPushButton(pressed.text, parent);
         button->setObjectName(QStringLiteral("bench-plugin-panel-button"));
         // The primary in the accent; a quiet one flat.
@@ -918,277 +1066,272 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
         return button;
     };
     for (std::size_t index = 0; index < parts.size(); ++index) {
-        const auto& part = parts[index];
-        switch (part.kind) {
-        case Kind::heading: {
-            // A section: quieter and smaller than the text, a rule beneath.
-            auto* section = new QWidget(parts_);
-            auto* section_layout = new QVBoxLayout(section);
-            section_layout->setContentsMargins(0, 12, 0, 2);
-            section_layout->setSpacing(3);
-            // In small capitals, spaced, as a sidebar's sections.
-            auto* heading = partLabel(part.text.toHtmlEscaped(), section);
-            auto font = heading->font();
-            font.setWeight(QFont::DemiBold);
-            font.setPointSizeF(font.pointSizeF() * 0.8);
-            font.setCapitalization(QFont::AllUppercase);
-            font.setLetterSpacing(QFont::PercentageSpacing, 108);
-            heading->setFont(font);
-            auto palette = heading->palette();
-            palette.setColor(QPalette::WindowText, faded(heading, 150));
-            heading->setPalette(palette);
-            heading->setProperty("part", QStringLiteral("heading"));
-            section_layout->addWidget(heading);
-            auto* rule = new QFrame(section);
-            rule->setFrameShape(QFrame::HLine);
-            rule->setFrameShadow(QFrame::Plain);
-            auto rule_palette = rule->palette();
-            rule_palette.setColor(QPalette::WindowText, faded(rule, 40));
-            rule->setPalette(rule_palette);
-            section_layout->addWidget(rule);
-            add(section);
-            break;
-        }
-        case Kind::paragraph:
-            add(new FoldingParagraph(part.text, parts_));
-            break;
-        case Kind::input: {
-            // A field, its label above; Enter runs its action.
-            if (!part.text.isEmpty()) {
-                auto* label = partLabel(part.text.toHtmlEscaped(), parts_);
-                label->setForegroundRole(QPalette::PlaceholderText);
-                add(label);
-            }
-            auto* edit = new QLineEdit(parts_);
-            edit->setObjectName(QStringLiteral("bench-plugin-panel-input-%1").arg(part.key));
-            edit->setPlaceholderText(part.placeholder);
-            edit->setEchoMode(part.secret ? QLineEdit::Password : QLineEdit::Normal);
-            // What was typed stays, unless the plugin gives a new value.
-            const bool changed = given_.value(part.key) != part.value;
-            given_.insert(part.key, part.value);
-            if (changed) {
-                typed_.remove(part.key);
-            }
-            edit->setText(typed_.contains(part.key) ? typed_.value(part.key) : part.value);
-            connect(edit, &QLineEdit::textEdited, this,
-                    [this, key = part.key](const QString& text) { typed_.insert(key, text); });
-            if (!part.action.isEmpty()) {
-                connect(edit, &QLineEdit::returnPressed, this,
-                        [this, action = part.action] { emit actionRequested(action, {}); });
-            }
-            inputs_.insert(part.key, edit);
-            // The buttons that follow it beside it: a search and its
-            // Search.
-            if (index + 1 < parts.size() && parts[index + 1].kind == Kind::button) {
-                auto* line = new QWidget(parts_);
-                auto* line_layout = new QHBoxLayout(line);
-                line_layout->setContentsMargins(0, 0, 0, 0);
-                line_layout->setSpacing(6);
-                edit->setParent(line);
-                line_layout->addWidget(edit, 1);
-                for (; index + 1 < parts.size() && parts[index + 1].kind == Kind::button; ++index) {
-                    line_layout->addWidget(part_button(parts[index + 1], line));
+        std::visit(
+            [&](const auto& part) {
+                using T = std::decay_t<decltype(part)>;
+                if constexpr (std::is_same_v<T, PluginPanelContent::Heading>) {
+                    // A section: quieter and smaller than the text, a rule beneath.
+                    auto* section = new QWidget(parts_);
+                    auto* section_layout = new QVBoxLayout(section);
+                    section_layout->setContentsMargins(0, 12, 0, 2);
+                    section_layout->setSpacing(3);
+                    // In small capitals, spaced, as a sidebar's sections.
+                    auto* heading = partLabel(part.text.toHtmlEscaped(), section);
+                    auto font = heading->font();
+                    font.setWeight(QFont::DemiBold);
+                    font.setPointSizeF(font.pointSizeF() * 0.8);
+                    font.setCapitalization(QFont::AllUppercase);
+                    font.setLetterSpacing(QFont::PercentageSpacing, 108);
+                    heading->setFont(font);
+                    heading->setForegroundRole(QPalette::PlaceholderText);
+                    heading->setProperty("part", QStringLiteral("heading"));
+                    section_layout->addWidget(heading);
+                    section_layout->addWidget(new SectionRule(section));
+                    add(section);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Paragraph>) {
+                    add(new FoldingParagraph(part.text, parts_));
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Input>) {
+                    // A field, its label above; Enter runs its action.
+                    if (!part.label.isEmpty()) {
+                        auto* label = partLabel(part.label.toHtmlEscaped(), parts_);
+                        label->setForegroundRole(QPalette::PlaceholderText);
+                        add(label);
+                    }
+                    auto* edit = new QLineEdit(parts_);
+                    edit->setObjectName(
+                        QStringLiteral("bench-plugin-panel-input-%1").arg(part.key));
+                    edit->setPlaceholderText(part.placeholder);
+                    edit->setEchoMode(part.secret ? QLineEdit::Password : QLineEdit::Normal);
+                    // What was typed stays, unless the plugin gives a new value.
+                    const bool changed = given_.value(part.key) != part.value;
+                    given_.insert(part.key, part.value);
+                    if (changed) {
+                        typed_.remove(part.key);
+                    }
+                    edit->setText(typed_.contains(part.key) ? typed_.value(part.key) : part.value);
+                    connect(
+                        edit, &QLineEdit::textEdited, this,
+                        [this, key = part.key](const QString& text) { typed_.insert(key, text); });
+                    if (!part.action.isEmpty()) {
+                        connect(edit, &QLineEdit::returnPressed, this,
+                                [this, action = part.action] { emit actionRequested(action, {}); });
+                    }
+                    inputs_.insert(part.key, edit);
+                    // The buttons that follow it beside it: a search and its Search.
+                    if (index + 1 < parts.size() &&
+                        std::holds_alternative<PluginPanelContent::ActionButton>(
+                            parts[index + 1])) {
+                        auto* line = new QWidget(parts_);
+                        auto* line_layout = new QHBoxLayout(line);
+                        line_layout->setContentsMargins(0, 0, 0, 0);
+                        line_layout->setSpacing(6);
+                        edit->setParent(line);
+                        line_layout->addWidget(edit, 1);
+                        for (; index + 1 < parts.size(); ++index) {
+                            const auto* next =
+                                std::get_if<PluginPanelContent::ActionButton>(&parts[index + 1]);
+                            if (next == nullptr) {
+                                break;
+                            }
+                            line_layout->addWidget(part_button(*next, line));
+                        }
+                        add(line);
+                    } else {
+                        add(edit);
+                    }
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Toggle>) {
+                    // Its label, and a switch at the right.
+                    auto* line = new QWidget(parts_);
+                    auto* line_layout = new QHBoxLayout(line);
+                    line_layout->setContentsMargins(0, 2, 0, 2);
+                    line_layout->setSpacing(8);
+                    auto* label = plainLabel(part.label, line);
+                    label->setWordWrap(true);
+                    if (part.detail.isEmpty()) {
+                        line_layout->addWidget(label, 1);
+                    } else {
+                        // What it does, smaller, beneath its name.
+                        auto* lines = new QVBoxLayout;
+                        lines->setSpacing(0);
+                        lines->addWidget(label);
+                        auto* detail = plainLabel(part.detail, line);
+                        detail->setWordWrap(true);
+                        detail->setFont(smaller(detail->font()));
+                        detail->setForegroundRole(QPalette::PlaceholderText);
+                        lines->addWidget(detail);
+                        line_layout->addLayout(lines, 1);
+                    }
+                    auto* toggle = new PanelSwitch(line);
+                    toggle->setObjectName(
+                        QStringLiteral("bench-plugin-panel-toggle-%1").arg(part.key));
+                    toggle->setAccessibleName(part.label);
+                    toggle->setToolTip(part.label);
+                    toggle->setChecked(part.on);
+                    label->setBuddy(toggle);
+                    connect(toggle, &QAbstractButton::toggled, this,
+                            [this, key = part.key](const bool on) {
+                                emit actionRequested(key, on ? QStringLiteral("on")
+                                                             : QStringLiteral("off"));
+                            });
+                    line_layout->addWidget(toggle, 0, Qt::AlignVCenter);
+                    add(line);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Status>) {
+                    // A dot -- the accent while it is live -- and a line.
+                    auto* line = new ButtonedLine(parts_);
+                    line->setObjectName(QStringLiteral("bench-plugin-panel-status"));
+                    line->line()->setContentsMargins(0, 2, 0, 2);
+                    line->line()->setSpacing(7);
+                    line->setLeading(new StatusDot(8, part.live, line), true);
+                    // Its words and what they are about, one text that wraps.
+                    line->words()->addWidget(new StatusTextLabel(part.text, part.detail, line));
+                    // Its buttons at the right, quiet ones too: there is no row to
+                    // hover here.
+                    for (const auto& each : part.buttons) {
+                        auto* button = rowButton(each, line);
+                        run_on_press(button, each);
+                        line->addButton(button, false);
+                    }
+                    add(line);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Filters>) {
+                    // Badges in a row, those on drawn as chosen.
+                    auto* row = new QWidget(parts_);
+                    row->setObjectName(QStringLiteral("bench-plugin-panel-filters"));
+                    auto* flow = new FlowLayout(row);
+                    for (const auto& each : part.buttons) {
+                        auto* button = rowButton(each, row);
+                        button->setObjectName(QStringLiteral("bench-plugin-panel-filter"));
+                        run_on_press(button, each);
+                        flow->addWidget(button);
+                    }
+                    add(row);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::People>) {
+                    auto* row = new QWidget(parts_);
+                    row->setObjectName(QStringLiteral("bench-plugin-panel-people"));
+                    auto* flow = new FlowLayout(row);
+                    for (const auto& name : part.names) {
+                        flow->addWidget(new PersonChip(name, row));
+                    }
+                    add(row);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Track>) {
+                    auto* row = new TrackRow(part, parts_);
+                    for (const auto& each : part.buttons) {
+                        auto* button = rowButton(each, row);
+                        run_on_press(button, each);
+                        row->addButton(button, each.role == PluginPanelContent::Role::quiet);
+                    }
+                    add(row);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::ActionButton>) {
+                    // Buttons side by side, as links are; the primary one stands out.
+                    auto* row = new QWidget(parts_);
+                    auto* flow = new FlowLayout(row);
+                    for (; index < parts.size(); ++index) {
+                        const auto* next =
+                            std::get_if<PluginPanelContent::ActionButton>(&parts[index]);
+                        if (next == nullptr) {
+                            break;
+                        }
+                        flow->addWidget(part_button(*next, row));
+                    }
+                    --index;
+                    add(row);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Item>) {
+                    auto* item = new QWidget(parts_);
+                    auto* item_layout = new QVBoxLayout(item);
+                    item_layout->setContentsMargins(0, 0, 0, 0);
+                    item_layout->setSpacing(0);
+                    auto* text = partLabel(linked(part.text, part.url), item);
+                    text->setProperty("part", QStringLiteral("item"));
+                    text->setToolTip(part.url);
+                    item_layout->addWidget(text);
+                    if (!part.detail.isEmpty()) {
+                        auto* detail = partLabel(part.detail.toHtmlEscaped(), item);
+                        detail->setObjectName(QStringLiteral("bench-plugin-panel-detail"));
+                        detail->setForegroundRole(QPalette::PlaceholderText);
+                        auto font = detail->font();
+                        font.setPointSizeF(std::max(7.0, font.pointSizeF() - 1.0));
+                        detail->setFont(font);
+                        item_layout->addWidget(detail);
+                    }
+                    if (part.buttons.empty()) {
+                        add(item);
+                        return;
+                    }
+                    // Its buttons at its right -- a vote, say -- one's own
+                    // drawn as chosen.
+                    auto* line = new ButtonedLine(parts_);
+                    line->line()->setSpacing(6);
+                    line->words()->addWidget(item);
+                    for (const auto& each : part.buttons) {
+                        auto* button = rowButton(each, line);
+                        run_on_press(button, each);
+                        line->addButton(button, false);
+                    }
+                    add(line);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Link>) {
+                    // Links side by side: a row of small buttons, wrapping.
+                    auto* row = new QWidget(parts_);
+                    row->setObjectName(QStringLiteral("bench-plugin-panel-links"));
+                    auto* flow = new FlowLayout(row);
+                    for (; index < parts.size(); ++index) {
+                        const auto* link = std::get_if<PluginPanelContent::Link>(&parts[index]);
+                        if (link == nullptr) {
+                            break;
+                        }
+                        auto* button =
+                            new RowButton(PluginPanelContent::Role::normal, false, false, row);
+                        button->setObjectName(QStringLiteral("bench-plugin-panel-link"));
+                        button->setText(link->text);
+                        button->setCursor(Qt::PointingHandCursor);
+                        button->setToolTip(link->detail.isEmpty() ? link->url
+                                                                  : QStringLiteral("%1 · %2").arg(
+                                                                        link->detail, link->url));
+                        connect(button, &QToolButton::clicked, button,
+                                [url = link->url] { QDesktopServices::openUrl(QUrl{url}); });
+                        flow->addWidget(button);
+                    }
+                    --index;
+                    add(row);
+                } else if constexpr (std::is_same_v<T, PluginPanelContent::Image>) {
+                    QLabel* caption = nullptr;
+                    if (!part.caption.isEmpty()) {
+                        caption = partLabel(part.caption.toHtmlEscaped(), parts_);
+                        caption->setForegroundRole(QPalette::PlaceholderText);
+                    }
+                    auto* picture = new FittedImage(part.url, caption, parts_);
+                    add(picture);
+                    if (caption != nullptr) {
+                        add(caption);
+                    }
+                    constexpr int max_panel_image_extent = 1200;
+                    PanelImageCache::instance().request(
+                        part.source, QSize{max_panel_image_extent, max_panel_image_extent}, false,
+                        picture, [picture](const QImage& image) { picture->setImage(image); });
                 }
-                add(line);
-            } else {
-                add(edit);
-            }
-            break;
-        }
-        case Kind::toggle: {
-            // Its label, and a switch at the right.
-            auto* line = new QWidget(parts_);
-            auto* line_layout = new QHBoxLayout(line);
-            line_layout->setContentsMargins(0, 2, 0, 2);
-            line_layout->setSpacing(8);
-            auto* label = plainLabel(part.text, line);
-            label->setWordWrap(true);
-            if (part.detail.isEmpty()) {
-                line_layout->addWidget(label, 1);
-            } else {
-                // What it does, smaller, beneath its name.
-                auto* lines = new QVBoxLayout;
-                lines->setSpacing(0);
-                lines->addWidget(label);
-                auto* detail = plainLabel(part.detail, line);
-                detail->setWordWrap(true);
-                detail->setFont(smaller(detail->font()));
-                detail->setForegroundRole(QPalette::PlaceholderText);
-                lines->addWidget(detail);
-                line_layout->addLayout(lines, 1);
-            }
-            auto* toggle = new PanelSwitch(line);
-            toggle->setObjectName(QStringLiteral("bench-plugin-panel-toggle-%1").arg(part.key));
-            toggle->setAccessibleName(part.text);
-            toggle->setToolTip(part.text);
-            toggle->setChecked(part.on);
-            label->setBuddy(toggle);
-            connect(toggle, &QAbstractButton::toggled, this, [this, key = part.key](const bool on) {
-                emit actionRequested(key, on ? QStringLiteral("on") : QStringLiteral("off"));
-            });
-            line_layout->addWidget(toggle, 0, Qt::AlignVCenter);
-            add(line);
-            break;
-        }
-        case Kind::status: {
-            // A dot -- the accent while it is live -- and a line.
-            auto* line = new ButtonedLine(parts_);
-            line->setObjectName(QStringLiteral("bench-plugin-panel-status"));
-            line->line()->setContentsMargins(0, 2, 0, 2);
-            line->line()->setSpacing(7);
-            const auto dot_colour =
-                part.on ? palette().color(QPalette::Highlight) : faded(this, 90);
-            line->setLeading(new Dot(8, dot_colour, {}, line), true);
-            // Its words and what they are about, one text that wraps.
-            auto* words = new QLabel(line);
-            words->setObjectName(QStringLiteral("bench-plugin-panel-status-text"));
-            words->setTextFormat(Qt::RichText);
-            words->setWordWrap(true);
-            words->setText(QStringLiteral("<span style=\"font-weight: 600\">%1</span>")
-                               .arg(part.text.toHtmlEscaped()) +
-                           (part.detail.isEmpty()
-                                ? QString{}
-                                : QStringLiteral(" <span style=\"color: %1\">· %2</span>")
-                                      .arg(palette().color(QPalette::PlaceholderText).name(),
-                                           part.detail.toHtmlEscaped())));
-            line->words()->addWidget(words);
-            // Its buttons at the right, quiet ones too: there is no row to
-            // hover here.
-            for (const auto& each : part.buttons) {
-                auto* button = rowButton(each, line);
-                run_on_press(button, each);
-                line->addButton(button, false);
-            }
-            add(line);
-            break;
-        }
-        case Kind::filters: {
-            // Badges in a row, those on drawn as chosen.
-            auto* row = new QWidget(parts_);
-            row->setObjectName(QStringLiteral("bench-plugin-panel-filters"));
-            auto* flow = new FlowLayout(row);
-            for (const auto& each : part.buttons) {
-                auto* button = rowButton(each, row);
-                button->setObjectName(QStringLiteral("bench-plugin-panel-filter"));
-                run_on_press(button, each);
-                flow->addWidget(button);
-            }
-            add(row);
-            break;
-        }
-        case Kind::people: {
-            auto* row = new QWidget(parts_);
-            row->setObjectName(QStringLiteral("bench-plugin-panel-people"));
-            auto* flow = new FlowLayout(row);
-            for (const auto& name : part.people) {
-                flow->addWidget(new PersonChip(name, row));
-            }
-            add(row);
-            break;
-        }
-        case Kind::track: {
-            auto* row = new TrackRow(part, parts_);
-            for (const auto& each : part.buttons) {
-                auto* button = rowButton(each, row);
-                run_on_press(button, each);
-                row->addButton(button, each.role == PluginPanelContent::Role::quiet);
-            }
-            add(row);
-            break;
-        }
-        case Kind::button: {
-            // Buttons side by side, as links are; the primary one stands out.
-            auto* row = new QWidget(parts_);
-            auto* flow = new FlowLayout(row);
-            for (; index < parts.size() && parts[index].kind == Kind::button; ++index) {
-                flow->addWidget(part_button(parts[index], row));
-            }
-            --index;
-            add(row);
-            break;
-        }
-        case Kind::item: {
-            auto* item = new QWidget(parts_);
-            auto* item_layout = new QVBoxLayout(item);
-            item_layout->setContentsMargins(0, 0, 0, 0);
-            item_layout->setSpacing(0);
-            auto* text = partLabel(linked(part.text, part.url), item);
-            text->setProperty("part", QStringLiteral("item"));
-            text->setToolTip(part.url);
-            item_layout->addWidget(text);
-            if (!part.detail.isEmpty()) {
-                auto* detail = partLabel(part.detail.toHtmlEscaped(), item);
-                detail->setObjectName(QStringLiteral("bench-plugin-panel-detail"));
-                detail->setForegroundRole(QPalette::PlaceholderText);
-                auto font = detail->font();
-                font.setPointSizeF(std::max(7.0, font.pointSizeF() - 1.0));
-                detail->setFont(font);
-                item_layout->addWidget(detail);
-            }
-            if (part.buttons.empty()) {
-                add(item);
-                break;
-            }
-            // Its buttons at its right -- a vote, say -- one's own
-            // drawn as chosen.
-            auto* line = new ButtonedLine(parts_);
-            line->line()->setSpacing(6);
-            line->words()->addWidget(item);
-            for (const auto& each : part.buttons) {
-                auto* button = rowButton(each, line);
-                run_on_press(button, each);
-                line->addButton(button, false);
-            }
-            add(line);
-            break;
-        }
-        case Kind::link: {
-            // Links side by side: a row of small buttons, wrapping.
-            auto* row = new QWidget(parts_);
-            row->setObjectName(QStringLiteral("bench-plugin-panel-links"));
-            auto* flow = new FlowLayout(row);
-            row->setStyleSheet(
-                QStringLiteral("QToolButton { border: 1px solid palette(mid); border-radius: 10px;"
-                               " padding: 2px 9px; }"
-                               "QToolButton:hover { background: palette(midlight); }"));
-            for (; index < parts.size() && parts[index].kind == Kind::link; ++index) {
-                const auto& link = parts[index];
-                auto* button = new QToolButton(row);
-                button->setObjectName(QStringLiteral("bench-plugin-panel-link"));
-                button->setText(link.text);
-                button->setCursor(Qt::PointingHandCursor);
-                button->setToolTip(link.detail.isEmpty()
-                                       ? link.url
-                                       : QStringLiteral("%1 · %2").arg(link.detail, link.url));
-                connect(button, &QToolButton::clicked, button,
-                        [url = link.url] { QDesktopServices::openUrl(QUrl{url}); });
-                flow->addWidget(button);
-            }
-            --index;
-            add(row);
-            break;
-        }
-        case Kind::image: {
-            QImageReader reader{part.image};
-            reader.setAutoTransform(true);
-            const auto image = reader.read();
-            if (image.isNull()) {
-                break;
-            }
-            add(new FittedImage(image, part.url, parts_));
-            if (!part.text.isEmpty()) {
-                auto* caption = partLabel(part.text.toHtmlEscaped(), parts_);
-                caption->setForegroundRole(QPalette::PlaceholderText);
-                add(caption);
-            }
-            break;
-        }
-        }
+            },
+            parts[index]);
     }
     if (content.parts.empty()) {
         auto* nothing = partLabel(QStringLiteral("Nothing"), parts_);
         nothing->setForegroundRole(QPalette::PlaceholderText);
         add(nothing);
+    }
+    if (!focused_key.isEmpty()) {
+        if (auto* restored = inputs_.value(focused_key, nullptr)) {
+            if (isVisible()) {
+                if (auto* parent = restored->parentWidget();
+                    parent != nullptr && parent != parts_) {
+                    parent->show();
+                }
+                restored->show();
+            }
+            restored->setFocus(Qt::OtherFocusReason);
+            if (focused_sel_start >= 0 && focused_sel_len > 0) {
+                restored->setSelection(focused_sel_start, focused_sel_len);
+            } else {
+                restored->setCursorPosition(
+                    std::min(focused_cursor, static_cast<int>(restored->text().size())));
+            }
+        }
     }
     // Where it was, once the parts are laid out: now, and again once they
     // have their sizes.
@@ -1198,16 +1341,6 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
             scroll->verticalScrollBar()->setValue(place);
         });
     }
-}
-
-bool PluginPanelView::eventFilter(QObject* watched, QEvent* event) {
-    if (event->type() == QEvent::MouseButtonRelease) {
-        if (const auto url = watched->property("url").toString(); !url.isEmpty()) {
-            QDesktopServices::openUrl(QUrl{url});
-            return true;
-        }
-    }
-    return QWidget::eventFilter(watched, event);
 }
 
 } // namespace trackknife::bench

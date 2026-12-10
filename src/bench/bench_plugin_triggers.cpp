@@ -44,22 +44,17 @@ void BenchMainWindow::buildPluginTriggers() {
     }
     // The menu the hand-run ones are in: Workspace › Run.
     QMenu* run_menu = findChild<QMenu*>(QStringLiteral("menu-run-plugins"));
-    if (run_menu == nullptr) {
-        auto* search = findChild<QAction*>(QStringLiteral("action-search-dialog"));
-        for (auto* menu : menuBar()->findChildren<QMenu*>()) {
-            if (search != nullptr && menu->actions().contains(search)) {
-                menu->addSeparator();
-                run_menu = menu->addMenu(tr("Run"));
-                run_menu->setObjectName(QStringLiteral("menu-run-plugins"));
-                break;
-            }
-        }
+    if (run_menu == nullptr && workspace_menu_ != nullptr) {
+        workspace_menu_->addSeparator();
+        run_menu = workspace_menu_->addMenu(tr("Run"));
+        run_menu->setObjectName(QStringLiteral("menu-run-plugins"));
     }
 
     // What runs now, of a trigger still there, goes on: Settings saved does
     // not stop a conversion half done.
     std::vector<std::unique_ptr<PluginTriggerRun>> kept;
-    const auto plugins = enabledPlugins();
+    const auto plugins =
+        plugin_host_ != nullptr ? plugin_host_->enabledPlugins() : enabledPlugins();
     for (const auto& plugin : plugins) {
         for (const auto& trigger : plugin.triggers) {
             std::unique_ptr<PluginTriggerRun> slot;
@@ -176,9 +171,11 @@ void BenchMainWindow::runPluginTrigger(PluginTriggerRun& slot, const PluginTrigg
                                          .track_number = {}});
         }
     }
+    const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(slot.plugin)
+                                                  : pluginSettings(slot.plugin);
     const auto input =
         pluginTriggerInput(slot.trigger, when, told, pluginAlbums(std::move(tracks), music_folders),
-                           music_folders, pluginSettings(slot.plugin));
+                           music_folders, settings);
     const bool by_hand = when == PluginTrigger::When::hand;
     const auto label = slot.trigger.label.isEmpty() ? slot.plugin.title : slot.trigger.label;
     if (by_hand) {

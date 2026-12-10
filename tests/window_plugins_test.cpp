@@ -4,8 +4,11 @@
 
 #include "window_test.hpp"
 
+#include "bench/plugin_panel_view.hpp"
+#include "bench/plugin_panel_window.hpp"
 #include "bench/plugin_status_button.hpp"
 
+#include <QDialogButtonBox>
 #include <QMenu>
 #include <QToolButton>
 #include <QUrlQuery>
@@ -24,6 +27,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void aPluginPanelIsToldWhatAnotherClientStarted();
     void aPluginStatusShowsItsPanel();
     void aPanelsLinksAskAnotherPanelAndFillAList();
+    void panelRefreshPreservesFocusAndReloadKeepsDocks();
 };
 
 // An enabled plugin's action in a tab's context menu, handed what is
@@ -118,7 +122,7 @@ input=$(cat)
 printf '%s\n' "$input" >> '%1'
 did=$(printf '%s' "$input" | grep -o '"action":{"id":"[^"]*","value":"[^"]*"}' | sed 's/.*"id":"\([^"]*\)","value":"\([^"]*\)".*/\1:\2/')
 printf '{"title": "did %s", "parts": [{"input": "room", "label": "Room"},
-  {"button": "Start", "action": "start", "primary": true},
+  {"button": "Start", "action": "start", "role": "primary"},
   {"text": "Glow", "buttons": [{"text": "vote", "action": "vote", "value": "7"}]}]}' "$did"
 )sh")
                          .arg(out.filePath(QStringLiteral("told")))
@@ -136,6 +140,7 @@ printf '{"title": "did %s", "parts": [{"input": "room", "label": "Room"},
     if (dock->isHidden()) {
         window.findChild<QAction*>(QStringLiteral("action-toggle-panels"))->trigger();
     }
+    dock->raise();
     QTRY_VERIFY(dock->isVisible());
     QTest::qWait(500);
     window.transport_timer_->stop();
@@ -237,6 +242,7 @@ void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
     if (dock->isHidden()) {
         window.findChild<QAction*>(QStringLiteral("action-toggle-panels"))->trigger();
     }
+    dock->raise();
     QTRY_VERIFY(dock->isVisible());
 
     // Told here that it plays; the engine, playing nothing, says nothing
@@ -450,6 +456,7 @@ printf '{"title": "About %s", "parts": []}' "$artist"
     if (dock->isHidden()) {
         window.findChild<QAction*>(QStringLiteral("action-toggle-panels"))->trigger();
     }
+    dock->raise();
     QTRY_VERIFY(dock->isVisible());
 
     auto other = protocol::Client::connect(protocol::Endpoint{
@@ -636,6 +643,114 @@ printf '{"title": "Find", "parts": [{"text": "asked"}]}'
     window.openLinkUrl(add);
     QTRY_VERIFY(downloads() != nullptr);
     QTRY_COMPARE_WITH_TIMEOUT(downloads()->model->rowCount(), 1, 10'000);
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QDir{folder}.removeRecursively();
+}
+
+void BenchMainWindowTest::Plugins::panelRefreshPreservesFocusAndReloadKeepsDocks() {
+    // 1. In-place refresh preserves keyboard focus and text selection on inputs.
+    PluginPanelView view{QStringLiteral("Search")};
+    view.resize(320, 400);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+
+    PluginPanelContent content;
+    content.title = QStringLiteral("Search");
+    content.parts.emplace_back(PluginPanelContent::Input{
+        .key = QStringLiteral("q"),
+        .label = QStringLiteral("Query"),
+        .value = QStringLiteral("initial"),
+        .placeholder = {},
+        .action = QStringLiteral("go"),
+        .secret = false,
+    });
+    content.parts.emplace_back(PluginPanelContent::Heading{.text = QStringLiteral("Status")});
+    content.parts.emplace_back(PluginPanelContent::Status{
+        .text = QStringLiteral("Ready"),
+        .detail = QStringLiteral("idle"),
+        .live = true,
+        .buttons = {},
+    });
+    view.showContent(content, false);
+
+    auto* input = view.findChild<QLineEdit*>(QStringLiteral("bench-plugin-panel-input-q"));
+    QVERIFY(input != nullptr);
+    input->setFocus();
+    view.activateWindow();
+    QTRY_VERIFY(input->hasFocus());
+    input->setSelection(1, 4);
+    QCOMPARE(input->selectedText(), QStringLiteral("niti"));
+
+    view.showContent(content, true);
+    auto* refreshed = view.findChild<QLineEdit*>(QStringLiteral("bench-plugin-panel-input-q"));
+    QVERIFY(refreshed != nullptr);
+    QVERIFY(refreshed->hasFocus());
+    QCOMPARE(refreshed->selectedText(), QStringLiteral("niti"));
+
+    // 2. PluginPanelWindow keeps Ask again in the panel header and only Close in its button box.
+    PluginPanelWindow panel_window{QStringLiteral("Search"), QStringLiteral("test/panel-window"),
+                                   nullptr};
+    auto* window_view = new PluginPanelView(QStringLiteral("Search"), &panel_window);
+    panel_window.setContent(window_view);
+    panel_window.show();
+    auto* header_refresh =
+        panel_window.findChild<QToolButton*>(QStringLiteral("bench-plugin-panel-refresh"));
+    QVERIFY(header_refresh != nullptr);
+    QVERIFY(!header_refresh->isHidden());
+    auto* box = panel_window.findChild<QDialogButtonBox*>(
+        QStringLiteral("bench-plugin-panel-window-buttons"));
+    QVERIFY(box != nullptr);
+    QCOMPARE(box->buttons().size(), 1);
+    panel_window.close();
+
+    // 3. Diff-based buildPluginPanels() keeps unchanged docks alive and populates Workspace ›
+    // Panels.
+    const auto folder = pluginFolders().value(0) + QStringLiteral("/steady");
+    QVERIFY(QDir{}.mkpath(folder));
+    {
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(R"({"schema": 1, "name": "Steady",
+                          "panels": [{"id": "side", "label": "Steady", "run": ["./side"],
+                                      "always": true}]})");
+        QFile script{folder + QStringLiteral("/side")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\ncat >/dev/null\nprintf '{\"title\":\"Steady\",\"parts\":[]}'\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    }
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("steady")), true);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    window.transport_timer_->stop();
+
+    auto* dock_before =
+        window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-steady-side"));
+    QVERIFY(dock_before != nullptr);
+    const QPointer<QDockWidget> dock_guard{dock_before};
+
+    window.plugin_host_->reload();
+    window.buildPluginPanels();
+    auto* dock_after =
+        window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-steady-side"));
+    QVERIFY(dock_guard != nullptr);
+    QCOMPARE(dock_after, dock_before);
+
+    auto* panels_menu = window.findChild<QMenu*>(QStringLiteral("menu-panels"));
+    QVERIFY(panels_menu != nullptr);
+    window.rebuildPanelsMenu();
+    QStringList action_names;
+    for (const auto* action : panels_menu->actions()) {
+        if (!action->objectName().isEmpty()) {
+            action_names << action->objectName();
+        }
+    }
+    QVERIFY(action_names.contains(QStringLiteral("action-show-lyrics")));
+    QVERIFY(action_names.contains(QStringLiteral("action-show-plugin-panel-steady-side")));
+    QVERIFY(action_names.contains(QStringLiteral("action-toggle-panels")));
+
     QSettings{}.remove(QStringLiteral("plugins"));
     QDir{folder}.removeRecursively();
 }

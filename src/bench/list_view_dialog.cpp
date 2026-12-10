@@ -2,6 +2,7 @@
 
 #include "bench/list_view_dialog.hpp"
 
+#include "bench/dialog_helpers.hpp"
 #include "bench/list_view_apply.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "workspace/workspace.hpp"
@@ -72,7 +73,7 @@ ListViewDialog::ListViewDialog(lists::ListView view, std::vector<LocalTrackRow> 
     : QDialog(parent), view_(std::move(view)) {
     setObjectName(QStringLiteral("bench-list-view-dialog"));
     setWindowTitle(QStringLiteral("List view"));
-    resize(980, 780);
+    rememberDialogGeometry(this, QStringLiteral("dialogs/list-view"), {980, 780});
 
     name_ = new QLineEdit(this);
     name_->setObjectName(QStringLiteral("bench-list-view-name"));

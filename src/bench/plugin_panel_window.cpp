@@ -2,10 +2,8 @@
 #include "bench/plugin_panel_window.hpp"
 #include "bench/plugin_panel_view.hpp"
 
-#include <QCloseEvent>
 #include <QDialogButtonBox>
 #include <QHideEvent>
-#include <QIcon>
 #include <QKeySequence>
 #include <QPushButton>
 #include <QSettings>
@@ -36,16 +34,12 @@ void PluginPanelWindow::setContent(PluginPanelView* content) {
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     buttons->setObjectName(QStringLiteral("bench-plugin-panel-window-buttons"));
     buttons->setContentsMargins(12, 6, 12, 12);
-    auto* again = buttons->addButton(QStringLiteral("Ask again"), QDialogButtonBox::ResetRole);
-    again->setObjectName(QStringLiteral("bench-plugin-panel-refresh"));
-    again->setIcon(QIcon::fromTheme(QStringLiteral("view-refresh")));
     // Enter belongs to the panel's own fields.
     for (auto* button : buttons->buttons()) {
         if (auto* push = qobject_cast<QPushButton*>(button)) {
             push->setAutoDefault(false);
         }
     }
-    connect(again, &QPushButton::clicked, content, &PluginPanelView::refreshRequested);
     connect(buttons, &QDialogButtonBox::rejected, this, &QWidget::close);
     layout()->addWidget(buttons);
 }
@@ -65,11 +59,6 @@ void PluginPanelWindow::hideEvent(QHideEvent* event) {
         QSettings{}.setValue(key_ + QStringLiteral("/geometry"), saveGeometry());
         emit closed();
     }
-}
-
-void PluginPanelWindow::closeEvent(QCloseEvent* event) {
-    QSettings{}.setValue(key_ + QStringLiteral("/geometry"), saveGeometry());
-    QWidget::closeEvent(event);
 }
 
 } // namespace trackknife::bench

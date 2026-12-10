@@ -85,9 +85,10 @@ dialog of its own:
 | --- | --- |
 | `key` | Its name in the input: `a`-`z`, `0`-`9`, `-` and `_`. |
 | `label` | What Settings shows beside it. |
-| `kind` | `text` (the default), `secret` (shown as dots), `toggle` (on or off), `choice` (one of `choices`). |
-| `default` | Its value until one is set: text, `true`/`false` for a toggle, one of the choices. A secret has none; a choice's is its first. |
+| `kind` | `text` (the default), `secret` (shown as dots, with a show/hide toggle), `toggle` (on or off), `choice` (one of `choices`), `number` (an integer, optionally bounded by `min`/`max`), `multiline` (multi-line text), `folder` (a folder path with a Browse button). |
+| `default` | Its value until one is set: text, `true`/`false` for a toggle, an integer for `number`, one of the choices. A secret has none; a choice's is its first; a number's is `0` (or `min` when set). |
 | `choices` | A choice's, as text. |
+| `min`, `max` | Optional integer bounds for a `number` setting (`min <= max`). |
 | `help` | Said beneath it, and when the pointer is over it. |
 | `requires` | The `key` of a toggle listed before it: an optional feature it belongs to. It stands beneath that toggle, indented, greyed until the toggle is ticked. |
 | `link` | A page about it, `http` or `https`, shown as a link beneath it -- for a feature, where to get what it works with. |
@@ -121,6 +122,8 @@ It runs in its own folder and gets the choice on stdin, as one JSON object:
 {
   "schema": 1,
   "action": "share",
+  "state_dir": "/home/you/.local/state/melody/plugins/albumshare",
+  "cache_dir": "/home/you/.cache/melody/plugins/albumshare",
   "engine": {"name": "gemenon", "address": "192.168.0.200:6603", "here": false},
   "settings": {"server": "https://share.example.org"},
   "albums": [
@@ -148,6 +151,10 @@ It runs in its own folder and gets the choice on stdin, as one JSON object:
 - Paths are the engine's: on a library elsewhere, the server's.
   `relative_folder` and `relative_path` are within the library's music
   folder, and empty for a file outside it.
+- `state_dir` and `cache_dir` (also set in the environment as
+  `MELODY_PLUGIN_STATE_DIR` and `MELODY_PLUGIN_CACHE_DIR`) are per-plugin
+  directories for persistent state and disposable cache files. Melody does not
+  pre-create them; a plugin creates them when it writes.
 - An album is its album artist, title and date; tracks without an album tag
   are an album of their folder.
 - `engine` is where the files are; a plugin that wants more can ask it
@@ -197,8 +204,7 @@ A panel that is a tool used now and then -- a search, say -- rather than
 something about what plays may say `"window": true`: it is then a window of
 its own, opened from Workspace, from its status or from a link, and asked
 while it is open -- not a side panel shown with the rest. Its title is the
-panel's label, and Ask again and Close stand at its foot, as a dialog's
-buttons do.
+panel's label, Ask again stands in its header, and Close stands at its foot.
 
 A panel may name an `icon` of its own, as the plugin's above; without one it
 has the plugin's. A panel with an icon shows it alone on its tab, its label
@@ -225,7 +231,7 @@ Some parts say what they are, and Melody draws them as it draws its own:
 
 | Part | Keys |
 | --- | --- |
-| Track | `track` -- its title -- `artist`, `detail`, `cover` (an image's absolute path), `url`, `playing` (tinted in the accent), `buttons`, `progress` (0 to 100, a thin bar along its foot: a download, say) |
+| Track | `track` -- its title -- `artist`, `detail`, `cover` (an image's absolute path, or an `http`/`https` URL), `url`, `playing` (tinted in the accent), `buttons`, `progress` (0 to 100, a thin bar along its foot: a download, say) |
 | Status | `status` -- its text -- `detail`, `live` (a dot in the accent), `buttons` at its right |
 | People | `people` -- a list of names, drawn as chips with coloured initials |
 | Filters | `filters` -- badges in a row, `[{"text", "action", "value", "on"}]`, those on drawn as chosen; pressed, the panel runs again -- what it shows, and keeping the choice, are the plugin's |
@@ -236,9 +242,9 @@ its right while there is room beside its words; in a narrow panel they go on
 a line of their own beneath them, quiet ones shown, so none is ever out of
 reach. A row's or a status's button may open a
 page, `"url"`, in place of an `action`. A toggle may say what it does beneath
-its label, `"detail"`. `"primary": true` is the primary role. A
-toggle is drawn as a switch. There is no CSS and no colour of a plugin's own:
-a panel looks like the rest of Melody under every colour scheme.
+its label, `"detail"`. A toggle is drawn as a switch. There is no CSS and no
+colour of a plugin's own: a panel looks like the rest of Melody under every
+colour scheme.
 
 A panel that shows a listening room says `"refresh": ["listening-room"]`,
 and is asked again whenever the room changes -- a vote, a friend arriving --
@@ -318,15 +324,16 @@ and answers what to show, in parts Melody draws:
 | Heading | `heading` |
 | Paragraph | `paragraph` |
 | Item | `text`, and `detail` beneath, a `url` it opens |
-| Image | `image` -- an absolute path of a file the plugin keeps -- and `caption`, `url`; as wide as the panel, no wider than it is |
+| Image | `image` -- an absolute path or an `http`/`https` URL -- and `caption`, `url`; as wide as the panel, no wider than it is |
 | Link | `link`, its `url`, and `detail` -- what it is about, its tip; links side by side are a row of small buttons |
 
 The title is the panel's heading; a heading opens a section; a paragraph
 longer than six lines is folded, More beneath it. Links are `http` or
 `https` -- or Melody's own `melody://together/…`, a vote at a listening
-party, which Melody opens itself. Melody fetches nothing for a panel: an image is
-the plugin's to download and keep. `timeout` is 1 to 300 seconds, 30 by
-default.
+party, which Melody opens itself. Remote `http`/`https` URLs in `image` and
+`track.cover` are fetched and cached on disk asynchronously by Melody; a plugin
+that needs fallback sources or custom headers can still pass a local file path.
+`timeout` is 1 to 300 seconds, 30 by default.
 
 ## In the status bar
 

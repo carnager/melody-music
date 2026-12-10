@@ -2,6 +2,7 @@
 #include "bench/dynamic_playlist_dialog.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include <QCheckBox>
 #include <QComboBox>
@@ -46,7 +47,7 @@ DynamicPlaylistDialog::DynamicPlaylistDialog(std::vector<Library> libraries, Rul
     setObjectName(QStringLiteral("bench-dynamic-playlists"));
     setWindowTitle(QStringLiteral("Dynamic playlists"));
     setAttribute(Qt::WA_DeleteOnClose);
-    resize(900, 720);
+    rememberDialogGeometry(this, QStringLiteral("dialogs/dynamic-playlists"), {900, 720});
     auto* layout = new QVBoxLayout(this);
     auto* explanation = new QLabel(
         QStringLiteral("Save rules or a Last.fm source, then refresh to see the matching tracks. "

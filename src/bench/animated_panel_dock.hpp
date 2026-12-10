@@ -46,6 +46,15 @@ class AnimatedPanelDock final : public QDockWidget {
         setTitleBarWidget(titleBar);
         QDockWidget::setWidget(viewport_);
         savedWidth_ = qBound(260, QSettings{}.value(key_ + "/width", 300).toInt(), 1200);
+        width_save_timer_.setSingleShot(true);
+        width_save_timer_.setInterval(250);
+        connect(&width_save_timer_, &QTimer::timeout, this, [this] {
+            if (wanted_ && isVisible() && animation_.state() != QAbstractAnimation::Running &&
+                width() >= 260) {
+                savedWidth_ = width();
+                QSettings{}.setValue(key_ + "/width", savedWidth_);
+            }
+        });
         animation_.setDuration(180);
         animation_.setEasingCurve(QEasingCurve::OutCubic);
         connect(&animation_, &QVariantAnimation::valueChanged, this,
@@ -54,6 +63,21 @@ class AnimatedPanelDock final : public QDockWidget {
     }
 
     QAction* panelToggleAction() const { return toggle_; }
+
+    void setTitle(const QString& title) {
+        setWindowTitle(title);
+        toggle_->setText(title);
+    }
+
+    // Programmatic teardown hide: leaves the user's saved visibility untouched.
+    void hideWithoutSaving() {
+        width_save_timer_.stop();
+        animation_.stop();
+        wanted_ = false;
+        QDockWidget::setVisible(false);
+        const QSignalBlocker blocker(panelToggleAction());
+        panelToggleAction()->setChecked(false);
+    }
 
     // The width it is on its way to, sliding; else the one it has.
     [[nodiscard]] int headingWidth() const {
@@ -78,6 +102,7 @@ class AnimatedPanelDock final : public QDockWidget {
         // the others have stays as it is.
         const bool joined = visible && !isVisible() && joinAnOpenPanel();
         if (joined || sharesItsTabs()) {
+            width_save_timer_.stop();
             animation_.stop();
             wanted_ = visible;
             QSettings{}.setValue(key_ + "/visible", visible);
@@ -109,6 +134,7 @@ class AnimatedPanelDock final : public QDockWidget {
         if (!visible && isVisible() && animation_.state() != QAbstractAnimation::Running)
             savedWidth_ = width();
         const auto currentWidth = isVisible() ? width() : 1;
+        width_save_timer_.stop();
         animation_.stop();
         wanted_ = visible;
         QSettings{}.setValue(key_ + "/visible", visible);
@@ -146,13 +172,9 @@ class AnimatedPanelDock final : public QDockWidget {
             viewport_->revealWidth = 0;
             viewport_->arrange();
         }
-        QTimer::singleShot(0, this, [this] {
-            if (wanted_ && isVisible() && animation_.state() != QAbstractAnimation::Running &&
-                width() >= 260) {
-                savedWidth_ = width();
-                QSettings{}.setValue(key_ + "/width", savedWidth_);
-            }
-        });
+        if (wanted_ && isVisible() && width() >= 260) {
+            width_save_timer_.start();
+        }
     }
 
   private:
@@ -210,6 +232,7 @@ class AnimatedPanelDock final : public QDockWidget {
     QString key_;
     PanelViewport* viewport_;
     QVariantAnimation animation_;
+    QTimer width_save_timer_;
     int savedWidth_{300};
     bool wanted_{false};
 };

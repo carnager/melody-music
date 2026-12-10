@@ -4,6 +4,7 @@
 // they are run, and that they stay off until enabled.
 
 #include "trackknife/query/tkq.hpp"
+#include "workspace/plugin_host.hpp"
 #include "workspace/plugins.hpp"
 
 #include <QCoreApplication>
@@ -16,6 +17,9 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+
+#include <csignal>
+#include <variant>
 
 namespace trackknife::bench {
 
@@ -31,6 +35,8 @@ class PluginsTest final : public QObject {
     void theExamplePluginReads();
     void aListIsReadOrRefused();
     void settingsAreReadKeptAndHandedOn();
+    void richerSettingsAndDirectoriesAreHandedOn();
+    void pluginHostCachesAndBoundsActions();
     void panelsAreReadAndTheirAnswersToo();
     void panelsAreToldTheLibrary();
     void panelsHaveControls();
@@ -428,15 +434,15 @@ void PluginsTest::theExamplePluginReads() {
         const auto read = parsePluginPanel(filtered.text.toUtf8(), nullptr);
         if (read) {
             const auto at = std::ranges::find_if(read->parts, [](const auto& part) {
-                return part.kind == PluginPanelContent::Part::Kind::heading &&
-                       part.text.startsWith(QStringLiteral("Missing"));
+                const auto* heading = std::get_if<PluginPanelContent::Heading>(&part);
+                return heading != nullptr && heading->text.startsWith(QStringLiteral("Missing"));
             });
             for (auto each = at; each != read->parts.end(); ++each) {
-                if (each->kind == PluginPanelContent::Part::Kind::track) {
-                    shown << each->text;
+                if (const auto* track = std::get_if<PluginPanelContent::Track>(&*each)) {
+                    shown << track->title;
                 }
-                if (each->kind == PluginPanelContent::Part::Kind::filters) {
-                    for (const auto& badge : each->buttons) {
+                if (const auto* filters = std::get_if<PluginPanelContent::Filters>(&*each)) {
+                    for (const auto& badge : filters->buttons) {
                         shown << QStringLiteral("%1:%2").arg(badge.value, badge.on ? "on" : "off");
                     }
                 }
@@ -481,8 +487,9 @@ void PluginsTest::theExamplePluginReads() {
         QVERIFY2(read.has_value(), qPrintable(result.text));
         QStringList shown;
         for (const auto& part : read->parts) {
-            if (part.kind == PluginPanelContent::Part::Kind::track && !part.on) {
-                shown << part.text + QLatin1Char(' ') + part.url;
+            if (const auto* track = std::get_if<PluginPanelContent::Track>(&part);
+                track != nullptr && !track->playing) {
+                shown << track->title + QLatin1Char(' ') + track->url;
             }
         }
         QCOMPARE(shown,
@@ -622,30 +629,35 @@ void PluginsTest::panelsHaveControls() {
          "action": "start"},
         {"input": "password", "secret": true},
         {"toggle": "party", "label": "Party", "detail": "Friends vote", "on": true},
-        {"button": "Start", "action": "start", "primary": true},
+        {"button": "Start", "action": "start", "role": "primary"},
         {"button": "Leave", "action": "leave", "value": "now"},
         {"text": "Glow", "detail": "Ana", "buttons": [
             {"text": "▲ 2", "action": "vote", "value": "7", "on": true}]}]})",
                                         &problem);
     QVERIFY2(panel.has_value(), qPrintable(problem));
-    using Kind = PluginPanelContent::Part::Kind;
     const auto& parts = panel->parts;
     QCOMPARE(parts.size(), std::size_t{6U});
-    QVERIFY(parts[0].kind == Kind::input && parts[0].key == QStringLiteral("room") &&
-            parts[0].value == QStringLiteral("friday") &&
-            parts[0].action == QStringLiteral("start"));
-    QVERIFY(parts[1].kind == Kind::input && parts[1].secret);
-    QVERIFY(parts[2].kind == Kind::toggle && parts[2].on &&
-            parts[2].detail == QStringLiteral("Friends vote"));
-    QVERIFY(parts[3].kind == Kind::button && parts[3].on &&
-            parts[3].action == QStringLiteral("start"));
-    QVERIFY(parts[4].kind == Kind::button && !parts[4].on &&
-            parts[4].value == QStringLiteral("now"));
-    QCOMPARE(parts[5].buttons.size(), std::size_t{1U});
-    QVERIFY(parts[5].buttons[0].on && parts[5].buttons[0].value == QStringLiteral("7"));
+    const auto* input0 = std::get_if<PluginPanelContent::Input>(&parts[0]);
+    QVERIFY(input0 != nullptr && input0->key == QStringLiteral("room") &&
+            input0->value == QStringLiteral("friday") && input0->action == QStringLiteral("start"));
+    const auto* input1 = std::get_if<PluginPanelContent::Input>(&parts[1]);
+    QVERIFY(input1 != nullptr && input1->secret);
+    const auto* toggle = std::get_if<PluginPanelContent::Toggle>(&parts[2]);
+    QVERIFY(toggle != nullptr && toggle->on && toggle->detail == QStringLiteral("Friends vote"));
+    const auto* btn0 = std::get_if<PluginPanelContent::ActionButton>(&parts[3]);
+    QVERIFY(btn0 != nullptr && btn0->role == PluginPanelContent::Role::primary &&
+            btn0->action == QStringLiteral("start"));
+    const auto* btn1 = std::get_if<PluginPanelContent::ActionButton>(&parts[4]);
+    QVERIFY(btn1 != nullptr && btn1->role == PluginPanelContent::Role::normal &&
+            btn1->value == QStringLiteral("now"));
+    const auto* item = std::get_if<PluginPanelContent::Item>(&parts[5]);
+    QVERIFY(item != nullptr);
+    QCOMPARE(item->buttons.size(), std::size_t{1U});
+    QVERIFY(item->buttons[0].on && item->buttons[0].value == QStringLiteral("7"));
     for (const auto* broken :
          {R"({"parts": [{"input": ""}]})", R"({"parts": [{"toggle": ""}]})",
           R"({"parts": [{"button": "Go"}]})", R"({"parts": [{"input": "a", "colour": 1}]})",
+          R"({"parts": [{"button": "Old", "action": "old", "primary": true}]})",
           R"({"parts": [{"text": "x", "buttons": [{"text": "y"}]}]})"}) {
         QVERIFY2(!parsePluginPanel(broken, &problem), broken);
     }
@@ -684,46 +696,50 @@ void PluginsTest::panelsHaveMelodysOwnParts() {
          "cover": "/covers/a.jpg", "playing": true,
          "buttons": [{"text": "▲ 3", "action": "vote", "value": "7", "on": true},
                      {"text": "✕", "action": "remove", "value": "7", "role": "quiet"}]},
-        {"track": "Glow"},
+        {"track": "Glow", "cover": "https://coverartarchive.org/release-group/abc/front-250"},
         {"status": "Hosting", "detail": "2 listening", "live": true,
          "buttons": [{"text": "Web page", "url": "https://t.example/r", "role": "quiet"}]},
         {"people": ["Ana", " ", "Bo"]},
         {"filters": [{"text": "Albums 4", "action": "filter", "value": "album", "on": true},
                      {"text": "EPs 2", "action": "filter", "value": "ep"}]},
         {"button": "Start", "action": "start", "role": "primary"},
-        {"button": "Stop", "action": "stop", "role": "quiet"},
-        {"button": "Old", "action": "old", "primary": true}]})",
+        {"button": "Stop", "action": "stop", "role": "quiet"}]})",
                                         &problem);
     QVERIFY2(panel.has_value(), qPrintable(problem));
-    using Kind = PluginPanelContent::Part::Kind;
     using Role = PluginPanelContent::Role;
     const auto& parts = panel->parts;
-    QCOMPARE(parts.size(), std::size_t{8U});
-    QVERIFY(parts[0].kind == Kind::track && parts[0].text == QStringLiteral("Time Machine") &&
-            parts[0].artist == QStringLiteral("Royal Thunder") && parts[0].on &&
-            parts[0].cover == QStringLiteral("/covers/a.jpg"));
-    QCOMPARE(parts[0].buttons.size(), std::size_t{2U});
-    QVERIFY(parts[0].buttons[0].role == Role::normal && parts[0].buttons[0].on);
-    QVERIFY(parts[0].buttons[1].role == Role::quiet);
-    QVERIFY(parts[1].kind == Kind::track && !parts[1].on && parts[1].artist.isEmpty());
-    QVERIFY(parts[2].kind == Kind::status && parts[2].on &&
-            parts[2].detail == QStringLiteral("2 listening"));
+    QCOMPARE(parts.size(), std::size_t{7U});
+    const auto* track0 = std::get_if<PluginPanelContent::Track>(&parts[0]);
+    QVERIFY(track0 != nullptr && track0->title == QStringLiteral("Time Machine") &&
+            track0->artist == QStringLiteral("Royal Thunder") && track0->playing &&
+            track0->cover == QStringLiteral("/covers/a.jpg"));
+    QCOMPARE(track0->buttons.size(), std::size_t{2U});
+    QVERIFY(track0->buttons[0].role == Role::normal && track0->buttons[0].on);
+    QVERIFY(track0->buttons[1].role == Role::quiet);
+    const auto* track1 = std::get_if<PluginPanelContent::Track>(&parts[1]);
+    QVERIFY(track1 != nullptr && !track1->playing && track1->artist.isEmpty() &&
+            track1->cover ==
+                QStringLiteral("https://coverartarchive.org/release-group/abc/front-250"));
+    const auto* status = std::get_if<PluginPanelContent::Status>(&parts[2]);
+    QVERIFY(status != nullptr && status->live && status->detail == QStringLiteral("2 listening"));
     // A button opening a page rather than running the plugin.
-    QCOMPARE(parts[2].buttons.size(), std::size_t{1U});
-    QVERIFY(parts[2].buttons[0].url == QStringLiteral("https://t.example/r") &&
-            parts[2].buttons[0].action.isEmpty());
-    QVERIFY(parts[3].kind == Kind::people &&
-            parts[3].people == (std::vector<QString>{QStringLiteral("Ana"), QStringLiteral("Bo")}));
-    QVERIFY(parts[4].kind == Kind::filters && parts[4].buttons.size() == 2U &&
-            parts[4].buttons[0].on && !parts[4].buttons[1].on &&
-            parts[4].buttons[1].value == QStringLiteral("ep"));
-    QVERIFY(parts[5].role == Role::primary && parts[5].on);
-    QVERIFY(parts[6].role == Role::quiet && !parts[6].on);
-    // The older `primary: true` is the primary role.
-    QVERIFY(parts[7].role == Role::primary);
+    QCOMPARE(status->buttons.size(), std::size_t{1U});
+    QVERIFY(status->buttons[0].url == QStringLiteral("https://t.example/r") &&
+            status->buttons[0].action.isEmpty());
+    const auto* people = std::get_if<PluginPanelContent::People>(&parts[3]);
+    QVERIFY(people != nullptr &&
+            people->names == (std::vector<QString>{QStringLiteral("Ana"), QStringLiteral("Bo")}));
+    const auto* filters = std::get_if<PluginPanelContent::Filters>(&parts[4]);
+    QVERIFY(filters != nullptr && filters->buttons.size() == 2U && filters->buttons[0].on &&
+            !filters->buttons[1].on && filters->buttons[1].value == QStringLiteral("ep"));
+    const auto* primary_btn = std::get_if<PluginPanelContent::ActionButton>(&parts[5]);
+    QVERIFY(primary_btn != nullptr && primary_btn->role == Role::primary);
+    const auto* quiet_btn = std::get_if<PluginPanelContent::ActionButton>(&parts[6]);
+    QVERIFY(quiet_btn != nullptr && quiet_btn->role == Role::quiet);
     for (
         const auto* broken :
         {R"({"parts": [{"track": "x", "cover": "a.jpg"}]})",
+         R"({"parts": [{"track": "x", "cover": "file:///covers/a.jpg"}]})",
          R"({"parts": [{"track": "x", "colour": "red"}]})",
          R"({"parts": [{"button": "x", "action": "y", "role": "loud"}]})",
          R"({"parts": [{"track": "x", "buttons": [{"text": "y", "action": "z", "role": "big"}]}]})",
@@ -882,6 +898,215 @@ void PluginsTest::settingsAreReadKeptAndHandedOn() {
     QSettings{}.remove(QStringLiteral("plugins"));
 }
 
+void PluginsTest::richerSettingsAndDirectoriesAreHandedOn() {
+    const auto with = [](const QString& settings, const QString& triggers = {}) {
+        return QStringLiteral(R"({"schema": 1, "name": "Richer", "actions": [{"id": "a",
+                                 "label": "A", "run": ["./a"]}], "settings": [%1]%2})")
+            .arg(settings, triggers.isEmpty()
+                               ? QString{}
+                               : QStringLiteral(R"(, "triggers": [%1])").arg(triggers))
+            .toUtf8();
+    };
+    QString problem;
+    auto plugin = parsePluginManifest(
+        with(R"({"key": "every", "label": "Every minutes", "kind": "number",
+                 "min": 0, "max": 10080, "default": 45},
+                {"key": "notes", "label": "Notes", "kind": "multiline", "default": "line1\nline2"},
+                {"key": "export_dir", "label": "Export folder", "kind": "folder",
+                 "default": "/tmp/out"})",
+             R"({"id": "tick", "on": "every", "every": "every", "run": ["./a"]})"),
+        QStringLiteral("/plugins/richer"), &problem);
+    QVERIFY2(plugin.has_value(), qPrintable(problem));
+    QCOMPARE(plugin->settings.size(), std::size_t{3U});
+    QCOMPARE(plugin->settings[0].kind, PluginSetting::Kind::number);
+    QCOMPARE(plugin->settings[0].min, std::optional<int>{0});
+    QCOMPARE(plugin->settings[0].max, std::optional<int>{10080});
+    QCOMPARE(plugin->settings[0].fallback.toInt(), 45);
+    QCOMPARE(plugin->settings[1].kind, PluginSetting::Kind::multiline);
+    QCOMPARE(plugin->settings[2].kind, PluginSetting::Kind::folder);
+
+    for (const auto* broken :
+         {R"({"key": "n", "label": "N", "kind": "number", "default": "5"})",
+          R"({"key": "n", "label": "N", "kind": "number", "min": 10, "max": 5})",
+          R"({"key": "n", "label": "N", "kind": "number", "min": 10, "default": 5})",
+          R"({"key": "n", "label": "N", "kind": "number", "max": 10, "default": 11})",
+          R"({"key": "t", "label": "T", "min": 0})",
+          R"({"key": "f", "label": "F", "kind": "folder", "default": 42})"}) {
+        problem.clear();
+        QVERIFY2(
+            !parsePluginManifest(with(QString::fromUtf8(broken)), QStringLiteral("/p"), &problem),
+            broken);
+        QVERIFY(!problem.isEmpty());
+    }
+
+    plugin->name = QStringLiteral("richer");
+    QSettings{}.remove(QStringLiteral("plugins"));
+    auto told = pluginSettings(*plugin);
+    QVERIFY(told.value(QStringLiteral("every")).isDouble());
+    QCOMPARE(told.value(QStringLiteral("every")).toInt(), 45);
+    QCOMPARE(pluginTriggerMinutes(*plugin, plugin->triggers.front()), 45);
+    QCOMPARE(told.value(QStringLiteral("notes")).toString(), QStringLiteral("line1\nline2"));
+    QCOMPARE(told.value(QStringLiteral("export_dir")).toString(), QStringLiteral("/tmp/out"));
+
+    // Stored number is clamped to [min, max] and reflected in trigger interval.
+    QSettings{}.setValue(pluginSettingKey(QStringLiteral("richer"), QStringLiteral("every")),
+                         99999);
+    QCOMPARE(pluginSettings(*plugin).value(QStringLiteral("every")).toInt(), 10080);
+    QCOMPARE(pluginTriggerMinutes(*plugin, plugin->triggers.front()), 10080);
+    QSettings{}.setValue(pluginSettingKey(QStringLiteral("richer"), QStringLiteral("every")), 0);
+    QCOMPARE(pluginTriggerMinutes(*plugin, plugin->triggers.front()), 0);
+    QSettings{}.remove(QStringLiteral("plugins"));
+
+    // Host injects state_dir/cache_dir into JSON input and MELODY_PLUGIN_*_DIR env vars.
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto folder = dir.filePath(QStringLiteral("dirs"));
+    writeFile(folder + QStringLiteral("/echo"),
+              R"sh(#!/bin/sh
+cat > "$PWD/in.json"
+printf '%s|%s\n' "$MELODY_PLUGIN_STATE_DIR" "$MELODY_PLUGIN_CACHE_DIR"
+)sh",
+              true);
+    Plugin p;
+    p.name = QStringLiteral("dirs");
+    p.folder = folder;
+    const PluginAction action{.id = QStringLiteral("echo"),
+                              .label = QStringLiteral("Echo"),
+                              .scope = PluginAction::Scope::tracks,
+                              .run = {QStringLiteral("./echo")},
+                              .result = PluginAction::Result::notify,
+                              .timeout_seconds = 10};
+    const auto out = run(p, action, pluginInput(action, PluginEngine{}, {}, {}, {}));
+    QVERIFY2(out.succeeded, qPrintable(out.text));
+    const auto expected_state = pluginStateDir(p.name);
+    const auto expected_cache = pluginCacheDir(p.name);
+    QCOMPARE(out.text, expected_state + QLatin1Char('|') + expected_cache);
+    QFile in_file{folder + QStringLiteral("/in.json")};
+    QVERIFY(in_file.open(QIODevice::ReadOnly));
+    const auto parsed_in = QJsonDocument::fromJson(in_file.readAll()).object();
+    QCOMPARE(parsed_in.value(QStringLiteral("state_dir")).toString(), expected_state);
+    QCOMPARE(parsed_in.value(QStringLiteral("cache_dir")).toString(), expected_cache);
+
+#ifdef Q_OS_UNIX
+    // Cancelling via context destruction tears down the entire process group
+    // (including grandchild subprocesses) without blocking the caller.
+    const auto pid_file = dir.filePath(QStringLiteral("child.pid"));
+    writeFile(folder + QStringLiteral("/hang"),
+              QStringLiteral(R"sh(#!/bin/sh
+sleep 30 &
+echo $! > '%1'
+wait
+)sh")
+                  .arg(pid_file)
+                  .toUtf8(),
+              true);
+    const PluginAction hang{.id = QStringLiteral("hang"),
+                            .label = QStringLiteral("Hang"),
+                            .scope = PluginAction::Scope::tracks,
+                            .run = {QStringLiteral("./hang")},
+                            .result = PluginAction::Result::none,
+                            .timeout_seconds = 30};
+    auto context = std::make_unique<QObject>();
+    bool called = false;
+    runPluginAction(p, hang, pluginInput(hang, PluginEngine{}, {}, {}, {}), context.get(),
+                    [&called](PluginOutcome) { called = true; });
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(pid_file) && QFileInfo{pid_file}.size() > 0, 5'000);
+    QFile pid_in{pid_file};
+    QVERIFY(pid_in.open(QIODevice::ReadOnly));
+    const auto child_pid = static_cast<pid_t>(pid_in.readAll().trimmed().toLongLong());
+    QVERIFY(child_pid > 0);
+    context.reset();
+    QTRY_VERIFY_WITH_TIMEOUT(::kill(child_pid, 0) != 0, 5'000);
+    QVERIFY(!called);
+#endif
+}
+
+void PluginsTest::pluginHostCachesAndBoundsActions() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto root = dir.filePath(QStringLiteral("plugins"));
+    const auto folder = root + QStringLiteral("/bounded");
+    writeFile(folder + QStringLiteral("/plugin.json"),
+              R"({"schema": 1, "name": "Bounded",
+                  "settings": [{"key": "tag", "label": "Tag", "default": "v1"}],
+                  "actions": [{"id": "go", "label": "Go", "run": ["./go"]}],
+                  "providers": [{"id": "lyr", "provides": "lyrics", "run": ["./go"]}]})");
+    const auto active_dir = dir.filePath(QStringLiteral("active"));
+    const auto peak_file = dir.filePath(QStringLiteral("peak"));
+    QVERIFY(QDir{}.mkpath(active_dir));
+    writeFile(folder + QStringLiteral("/go"),
+              QStringLiteral(R"sh(#!/bin/sh
+f='%1'/$$
+: > "$f"
+n=$(ls -1 '%1' | wc -l)
+printf '%s\n' "$n" >> '%2'
+sleep 0.25
+rm -f "$f"
+echo ok
+)sh")
+                  .arg(active_dir, peak_file)
+                  .toUtf8(),
+              true);
+
+    const auto previous_path = qgetenv("MELODY_PLUGIN_PATH");
+    qputenv("MELODY_PLUGIN_PATH", QFile::encodeName(root));
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("bounded")), true);
+
+    PluginHost host{nullptr, 2};
+    host.reload();
+    QCOMPARE(host.enabledPlugins().size(), std::size_t{1U});
+    const auto* plugin = host.plugin(QStringLiteral("bounded"));
+    QVERIFY(plugin != nullptr);
+    QCOMPARE(host.settingsFor(*plugin).value(QStringLiteral("tag")).toString(),
+             QStringLiteral("v1"));
+    QCOMPARE(host.providersFor(QStringLiteral("lyrics")).size(), std::size_t{1U});
+    QVERIFY(host.providersFor(QStringLiteral("discography")).empty());
+
+    // Settings stay cached until reload().
+    QSettings{}.setValue(pluginSettingKey(QStringLiteral("bounded"), QStringLiteral("tag")),
+                         QStringLiteral("v2"));
+    QCOMPARE(host.settingsFor(*plugin).value(QStringLiteral("tag")).toString(),
+             QStringLiteral("v1"));
+    host.reload();
+    plugin = host.plugin(QStringLiteral("bounded"));
+    QVERIFY(plugin != nullptr);
+    QCOMPARE(host.settingsFor(*plugin).value(QStringLiteral("tag")).toString(),
+             QStringLiteral("v2"));
+
+    // Enqueue 5 actions with concurrency limit 2 -> at most 2 run simultaneously, all 5 finish.
+    QObject context;
+    int finished = 0;
+    const auto& action = host.plugin(QStringLiteral("bounded"))->actions.front();
+    for (int i = 0; i < 5; ++i) {
+        host.enqueueAction(*host.plugin(QStringLiteral("bounded")), action,
+                           pluginInput(action, PluginEngine{}, {}, {}, {}), &context,
+                           [&finished](PluginOutcome outcome) {
+                               QVERIFY2(outcome.succeeded, qPrintable(outcome.text));
+                               ++finished;
+                           });
+    }
+    QCOMPARE(host.activeActionCount(), 2);
+    QCOMPARE(host.queuedActionCount(), 3);
+    QTRY_COMPARE_WITH_TIMEOUT(finished, 5, 10'000);
+    QCOMPARE(host.activeActionCount(), 0);
+    QCOMPARE(host.queuedActionCount(), 0);
+
+    QFile peak{peak_file};
+    QVERIFY(peak.open(QIODevice::ReadOnly));
+    int max_seen = 0;
+    for (const auto& line : peak.readAll().trimmed().split('\n')) {
+        max_seen = std::max(max_seen, line.trimmed().toInt());
+    }
+    QVERIFY2(max_seen <= 2 && max_seen >= 1, qPrintable(QString::number(max_seen)));
+
+    QSettings{}.remove(QStringLiteral("plugins"));
+    if (previous_path.isEmpty()) {
+        qunsetenv("MELODY_PLUGIN_PATH");
+    } else {
+        qputenv("MELODY_PLUGIN_PATH", previous_path);
+    }
+}
+
 // A panel in a manifest, the answer it gives, and what it is told.
 void PluginsTest::panelsAreReadAndTheirAnswersToo() {
     QString problem;
@@ -914,26 +1139,32 @@ void PluginsTest::panelsAreReadAndTheirAnswersToo() {
             {"paragraph": "Thrash from Berkeley."},
             {"text": "The Legacy", "detail": "1987", "url": "https://example.org/1"},
             {"image": "/tmp/cover.jpg", "caption": "Live", "url": "https://example.org/2"},
+            {"image": "https://example.org/photo.jpg", "caption": "Remote"},
             {"link": "Discogs", "detail": "The Legacy", "url": "https://example.org/3"}]})",
         &problem);
     QVERIFY2(content.has_value(), qPrintable(problem));
-    using Kind = PluginPanelContent::Part::Kind;
     QCOMPARE(content->title, QStringLiteral("Testament"));
-    QCOMPARE(content->parts.size(), 5U);
-    QCOMPARE(content->parts[0].kind, Kind::heading);
-    QCOMPARE(content->parts[1].kind, Kind::paragraph);
-    QCOMPARE(content->parts[2].kind, Kind::item);
-    QCOMPARE(content->parts[2].detail, QStringLiteral("1987"));
-    QCOMPARE(content->parts[3].kind, Kind::image);
-    QCOMPARE(content->parts[3].text, QStringLiteral("Live"));
+    QCOMPARE(content->parts.size(), 6U);
+    QVERIFY(std::holds_alternative<PluginPanelContent::Heading>(content->parts[0]));
+    QVERIFY(std::holds_alternative<PluginPanelContent::Paragraph>(content->parts[1]));
+    const auto* item = std::get_if<PluginPanelContent::Item>(&content->parts[2]);
+    QVERIFY(item != nullptr && item->detail == QStringLiteral("1987"));
+    const auto* local_img = std::get_if<PluginPanelContent::Image>(&content->parts[3]);
+    QVERIFY(local_img != nullptr && local_img->source == QStringLiteral("/tmp/cover.jpg") &&
+            local_img->caption == QStringLiteral("Live"));
+    const auto* remote_img = std::get_if<PluginPanelContent::Image>(&content->parts[4]);
+    QVERIFY(remote_img != nullptr &&
+            remote_img->source == QStringLiteral("https://example.org/photo.jpg") &&
+            remote_img->caption == QStringLiteral("Remote"));
     // A link alone: drawn among its neighbours as a small button.
-    QCOMPARE(content->parts[4].kind, Kind::link);
-    QCOMPARE(content->parts[4].text, QStringLiteral("Discogs"));
-    QCOMPARE(content->parts[4].detail, QStringLiteral("The Legacy"));
+    const auto* link = std::get_if<PluginPanelContent::Link>(&content->parts[5]);
+    QVERIFY(link != nullptr && link->text == QStringLiteral("Discogs") &&
+            link->detail == QStringLiteral("The Legacy"));
     QVERIFY(parsePluginPanel(R"({"parts": []})", &problem).has_value());
     for (const auto* broken :
          {R"({"title": "x"})", R"({"parts": [{"heading": "a", "url": "https://x"}]})",
           R"({"parts": [{"quote": "a"}]})", R"({"parts": [{"image": "cover.jpg"}]})",
+          R"({"parts": [{"image": "file:///tmp/cover.jpg"}]})",
           R"({"parts": [{"text": "a", "url": "file:///etc/passwd"}]})",
           R"({"parts": [{"link": "a"}]})", R"({"parts": [{"link": "a", "url": "file:///x"}]})",
           R"({"parts": [], "html": "<b>"})", "["}) {
@@ -1234,7 +1465,8 @@ void PluginsTest::iconsAndProgressAreRead() {
     };
     const auto coming = row(QStringLiteral("40"));
     QVERIFY(coming.has_value());
-    QCOMPARE(coming->parts.front().progress, std::optional<int>{40});
+    QCOMPARE(std::get<PluginPanelContent::Track>(coming->parts.front()).progress,
+             std::optional<int>{40});
     QVERIFY(row(QStringLiteral("0")).has_value());
     QVERIFY(row(QStringLiteral("100")).has_value());
     for (const auto& wrong : {QStringLiteral("101"), QStringLiteral("-1"), QStringLiteral("4.5"),
@@ -1248,7 +1480,8 @@ void PluginsTest::iconsAndProgressAreRead() {
         QVERIFY2(why.contains(QStringLiteral("progress")), qPrintable(why));
     }
     const auto plain = parsePluginPanel(R"({"title": "", "parts": [{"track": "R"}]})", nullptr);
-    QVERIFY(plain.has_value() && !plain->parts.front().progress.has_value());
+    QVERIFY(plain.has_value() &&
+            !std::get<PluginPanelContent::Track>(plain->parts.front()).progress.has_value());
 }
 
 // melody://choose/release: a panel's tracks -- a CD's -- read from the
@@ -1427,13 +1660,16 @@ void PluginsTest::aDiscographyIsProvidedToAPanel() {
 void PluginsTest::buttonsToPanelsNotThereAreLeftOut() {
     QString problem;
     auto content = parsePluginPanel(R"json({"title": "", "parts": [
-        {"track": "Collapsing Empires", "buttons": [
+        {"track": "Collapsing Empires", "url": "melody://panel/gone/info", "buttons": [
             {"text": "Find", "url": "melody://panel/karma/search?action=search&value=x"},
             {"text": "Elsewhere", "url": "melody://panel/gone/search"},
             {"text": "Read", "action": "read", "value": "1", "role": "quiet"},
             {"text": "Page", "url": "https://musicbrainz.org/"},
             {"text": "Add", "url": "melody://list/add?name=D&path=/x"},
             {"text": "Odd", "url": "melody://panel/karma"}]},
+        {"link": "Missing link", "url": "melody://panel/gone/search"},
+        {"link": "Kept link", "url": "melody://panel/karma/search"},
+        {"text": "Item with missing panel", "url": "melody://panel/gone/search"},
         {"status": "1 unread", "buttons": [
             {"text": "Open", "url": "melody://panel/gone/p"}]}]})json",
                                     &problem);
@@ -1443,15 +1679,22 @@ void PluginsTest::buttonsToPanelsNotThereAreLeftOut() {
         asked << plugin + QLatin1Char('/') + panel;
         return plugin == QStringLiteral("karma") && panel == QStringLiteral("search");
     });
+    QCOMPARE(content->parts.size(), std::size_t{4U});
+    const auto& track = std::get<PluginPanelContent::Track>(content->parts[0]);
     QStringList kept;
-    for (const auto& button : content->parts.front().buttons) {
+    for (const auto& button : track.buttons) {
         kept << button.text;
     }
     QCOMPARE(kept, (QStringList{QStringLiteral("Find"), QStringLiteral("Read"),
                                 QStringLiteral("Page"), QStringLiteral("Add")}));
-    QVERIFY(content->parts.back().buttons.empty());
-    QCOMPARE(asked, (QStringList{QStringLiteral("karma/search"), QStringLiteral("gone/search"),
-                                 QStringLiteral("gone/p")}));
+    QVERIFY(track.url.isEmpty());
+    QCOMPARE(std::get<PluginPanelContent::Link>(content->parts[1]).text,
+             QStringLiteral("Kept link"));
+    QVERIFY(std::get<PluginPanelContent::Item>(content->parts[2]).url.isEmpty());
+    QVERIFY(std::get<PluginPanelContent::Status>(content->parts[3]).buttons.empty());
+    QVERIFY(asked.contains(QStringLiteral("karma/search")));
+    QVERIFY(asked.contains(QStringLiteral("gone/search")));
+    QVERIFY(asked.contains(QStringLiteral("gone/p")));
 }
 
 // A trigger runs on the library's news, every so often, at start
@@ -1614,7 +1857,6 @@ esac
         }
         return drawn.value_or(PluginPanelContent{});
     };
-    using Kind = PluginPanelContent::Part::Kind;
     const auto has = [](const PluginPanelContent& drawn, const auto& match) {
         return std::ranges::any_of(drawn.parts, match);
     };
@@ -1622,7 +1864,8 @@ esac
     // Out of a room: its name and password, the password a secret.
     auto drawn = show(std::nullopt);
     QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::input && part.key == QStringLiteral("password") && part.secret;
+        const auto* input = std::get_if<PluginPanelContent::Input>(&part);
+        return input != nullptr && input->key == QStringLiteral("password") && input->secret;
     }));
     // Join, its password missing: said, nothing asked.
     drawn = show(PluginPanelAction{
@@ -1631,7 +1874,8 @@ esac
         .inputs = QJsonObject{{QStringLiteral("room"), QStringLiteral("friday-doom")}},
         .more = {}});
     QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::paragraph && part.text.contains(QStringLiteral("password"));
+        const auto* para = std::get_if<PluginPanelContent::Paragraph>(&part);
+        return para != nullptr && para->text.contains(QStringLiteral("password"));
     }));
 
     // Started, as typed: the room's name and password, the name set.

@@ -4,6 +4,7 @@
 
 #include "bench/apply_actions_popover.hpp"
 #include "bench/cover_review.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "bench/engine_folder_dialog.hpp"
 #include "bench/file_scope_view.hpp"
 #include "bench/metadata_artwork_section.hpp"
@@ -1348,22 +1349,22 @@ void MetadataPropertiesDialog::saveCurrentFieldLayout() {
         session_->fieldLayouts().size() >= 64U) {
         return;
     }
-    bool accepted = false;
-    const auto name =
-        QInputDialog::getText(this, QStringLiteral("Save field set"),
-                              QStringLiteral("Field set name:"), QLineEdit::Normal, {}, &accepted)
-            .trimmed();
-    if (!accepted || name.isEmpty()) {
-        return;
-    }
-    QStringList field_names;
-    for (const auto& index : fields_->selectionModel()->selectedRows(0)) {
-        field_names.push_back(index.data(metadata_field_canonical_name_role).toString());
-    }
-    if (field_names.isEmpty()) {
-        field_names = field_review_bar_->visibleFieldNames();
-    }
-    static_cast<void>(session_->saveFieldLayout(name, std::move(field_names)));
+    promptTextDialog(this, QStringLiteral("Save field set"), QStringLiteral("Field set name:"), {},
+                     [this](const QString& raw_name) {
+                         const auto name = raw_name.trimmed();
+                         if (name.isEmpty() || fields_ == nullptr || field_review_bar_ == nullptr) {
+                             return;
+                         }
+                         QStringList field_names;
+                         for (const auto& index : fields_->selectionModel()->selectedRows(0)) {
+                             field_names.push_back(
+                                 index.data(metadata_field_canonical_name_role).toString());
+                         }
+                         if (field_names.isEmpty()) {
+                             field_names = field_review_bar_->visibleFieldNames();
+                         }
+                         static_cast<void>(session_->saveFieldLayout(name, std::move(field_names)));
+                     });
 }
 
 void MetadataPropertiesDialog::persistLayoutState() {

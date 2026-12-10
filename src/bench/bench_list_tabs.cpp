@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/bench_main_window.hpp"
+#include "bench/dialog_helpers.hpp"
 #include "bench/local_library_panel.hpp"
 #include "bench/local_list_edit_bar.hpp"
 #include "bench/playback_tab_widget.hpp"
@@ -998,37 +999,40 @@ void BenchMainWindow::closeTabAt(const int index) {
         statusBar()->showMessage(QStringLiteral("Unpin this list before closing it"), 3'000);
         return;
     }
-    if (tab->document.dirty) {
-        QMessageBox confirmation{
-            QMessageBox::Question,
-            QStringLiteral("Close unsaved list"),
-            QStringLiteral("Discard the unsaved contents of “%1”?")
-                .arg(displayText(tab->document.name)),
-            QMessageBox::Yes | QMessageBox::No,
-            this,
-        };
-        confirmation.setOption(QMessageBox::Option::DontUseNativeDialog);
-        confirmation.setDefaultButton(QMessageBox::No);
-        if (confirmation.exec() != QMessageBox::Yes) {
+    auto finish_close = [this, view_guard = QPointer<QTableView>{view}] {
+        if (view_guard.isNull()) {
             return;
         }
+        const auto current_index = tabs_->indexOf(view_guard.data());
+        if (current_index < 0) {
+            return;
+        }
+        auto* current_tab =
+            static_cast<ListTab*>(view_guard->property("bench-tab-pointer").value<void*>());
+        if (current_tab == nullptr || current_tab->document.pinned) {
+            return;
+        }
+        tabs_->removeTab(current_index);
+        view_guard->deleteLater();
+        workspace_->closeList(*current_tab);
+        refreshTabActions();
+    };
+    if (tab->document.dirty) {
+        confirmDialog(this, QStringLiteral("Close unsaved list"),
+                      QStringLiteral("Discard the unsaved contents of “%1”?")
+                          .arg(displayText(tab->document.name)),
+                      {}, std::move(finish_close), QMessageBox::Question, {}, {}, QMessageBox::Yes,
+                      QMessageBox::No);
+        return;
     }
-    tabs_->removeTab(index);
-    view->deleteLater();
-    workspace_->closeList(*tab);
-    refreshTabActions();
+    finish_close();
 }
 
 void BenchMainWindow::closeCurrentTab() { closeTabAt(tabs_->currentIndex()); }
 
 void BenchMainWindow::createList() {
-    bool accepted = false;
-    const auto name =
-        QInputDialog::getText(this, QStringLiteral("New list"), QStringLiteral("Name:"),
-                              QLineEdit::Normal, QString{}, &accepted);
-    if (accepted) {
-        workspace_->createList(name);
-    }
+    promptTextDialog(this, QStringLiteral("New list"), QStringLiteral("Name:"), QString{},
+                     [this](const QString& name) { workspace_->createList(name); });
 }
 
 void BenchMainWindow::duplicateCurrentTab() {
@@ -1053,17 +1057,18 @@ void BenchMainWindow::saveCurrentList() {
     if (tab == nullptr) {
         return;
     }
-    QString name;
     if (tab->document.kind == persistence::ListKind::scratch) {
-        bool accepted = false;
-        name = QInputDialog::getText(this, QStringLiteral("Save working list"),
-                                     QStringLiteral("Name:"), QLineEdit::Normal,
-                                     displayText(tab->document.name), &accepted);
-        if (!accepted) {
-            return;
-        }
+        const auto doc_id = QString::fromStdString(tab->document.id.to_string());
+        promptTextDialog(this, QStringLiteral("Save working list"), QStringLiteral("Name:"),
+                         displayText(tab->document.name), [this, doc_id](const QString& name) {
+                             if (auto* target = workspace_->tabForDocument(doc_id);
+                                 target != nullptr) {
+                                 workspace_->saveList(*target, name);
+                             }
+                         });
+        return;
     }
-    workspace_->saveList(*tab, name);
+    workspace_->saveList(*tab, {});
 }
 
 void BenchMainWindow::renameCurrentList() {
@@ -1071,13 +1076,13 @@ void BenchMainWindow::renameCurrentList() {
     if (tab == nullptr) {
         return;
     }
-    bool accepted = false;
-    const auto name =
-        QInputDialog::getText(this, QStringLiteral("Rename list"), QStringLiteral("Name:"),
-                              QLineEdit::Normal, displayText(tab->document.name), &accepted);
-    if (accepted) {
-        workspace_->renameList(*tab, name);
-    }
+    const auto doc_id = QString::fromStdString(tab->document.id.to_string());
+    promptTextDialog(this, QStringLiteral("Rename list"), QStringLiteral("Name:"),
+                     displayText(tab->document.name), [this, doc_id](const QString& name) {
+                         if (auto* target = workspace_->tabForDocument(doc_id); target != nullptr) {
+                             workspace_->renameList(*target, name);
+                         }
+                     });
 }
 
 void BenchMainWindow::showTabContextMenu(const QPoint& position) {
@@ -1252,20 +1257,20 @@ void BenchMainWindow::showTrackContextMenu(QTableView* view, const QPoint& posit
                 std::ranges::sort(selected, {}, &QModelIndex::row);
                 for (const auto& index : selected)
                     selected_rows.emplace_back(index);
-                bool accepted = false;
-                const auto name =
-                    QInputDialog::getText(this, tr("New tab"), tr("Name:"), QLineEdit::Normal,
-                                          tr("Selection"), &accepted)
-                        .trimmed();
-                if (!accepted || name.isEmpty())
-                    return;
-                QVariantList rows;
-                for (const auto& index : selected_rows) {
-                    if (!index.isValid())
-                        return;
-                    rows.push_back(index.row());
-                }
-                transferRowsToNewTab(view, rows, move, name);
+                promptTextDialog(this, tr("New tab"), tr("Name:"), tr("Selection"),
+                                 [this, view_guard = QPointer<QTableView>{view}, move,
+                                  selected_rows = std::move(selected_rows)](const QString& value) {
+                                     const auto name = value.trimmed();
+                                     if (view_guard.isNull() || name.isEmpty())
+                                         return;
+                                     QVariantList rows;
+                                     for (const auto& index : selected_rows) {
+                                         if (!index.isValid())
+                                             return;
+                                         rows.push_back(index.row());
+                                     }
+                                     transferRowsToNewTab(view_guard.data(), rows, move, name);
+                                 });
             });
             if (workspace_->list_tabs_.size() > 1U)
                 menu->addSeparator();

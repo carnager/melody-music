@@ -828,9 +828,10 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     plugins_page->setObjectName(QStringLiteral("bench-settings-plugins"));
     auto* plugins_layout = new QVBoxLayout(plugins_page);
     auto* plugin_intro = new QLabel(
-        QStringLiteral("A plugin adds entries to the context menus of track lists and the "
-                       "library. Each is a program of its own and runs with your rights: enable "
-                       "only those you trust."),
+        QStringLiteral("Plugins can add context-menu actions, side panels, windows, lyrics or "
+                       "discography providers, status indicators, and background commands. Each is "
+                       "a program of its own and runs with your rights: enable only those you "
+                       "trust."),
         plugins_page);
     plugin_intro->setWordWrap(true);
     plugins_layout->addWidget(plugin_intro);
@@ -859,7 +860,34 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
             for (const auto& action : plugin.plugin->actions) {
                 labels << action.label.toHtmlEscaped();
             }
-            lines << QStringLiteral("Adds: %1").arg(labels.join(QStringLiteral(", ")));
+            for (const auto& panel : plugin.plugin->panels) {
+                labels << QStringLiteral("%1 (%2)").arg(panel.label.toHtmlEscaped(),
+                                                        panel.window ? QStringLiteral("window")
+                                                                     : QStringLiteral("panel"));
+            }
+            for (const auto& provider : plugin.plugin->providers) {
+                labels << QStringLiteral("%1 provider").arg(provider.provides.toHtmlEscaped());
+            }
+            for (const auto& trigger : plugin.plugin->triggers) {
+                if (!trigger.label.isEmpty()) {
+                    labels << trigger.label.toHtmlEscaped();
+                } else {
+                    QStringList whens;
+                    for (const auto when : trigger.on) {
+                        whens << pluginTriggerWhenName(when).toHtmlEscaped();
+                    }
+                    if (!whens.isEmpty()) {
+                        labels
+                            << QStringLiteral("trigger: %1").arg(whens.join(QStringLiteral(", ")));
+                    }
+                }
+            }
+            if (!plugin.plugin->statuses.empty()) {
+                labels << QStringLiteral("status bar");
+            }
+            if (!labels.isEmpty()) {
+                lines << QStringLiteral("Adds: %1").arg(labels.join(QStringLiteral(", ")));
+            }
         } else {
             lines << QStringLiteral("Cannot be used: %1").arg(plugin.problem.toHtmlEscaped());
         }

@@ -2,6 +2,7 @@
 
 #include "bench/library_views_dialog.hpp"
 
+#include "bench/dialog_helpers.hpp"
 #include "bench/themed_icon.hpp"
 #include "workspace/library_browser.hpp"
 
@@ -38,7 +39,7 @@ LibraryViewsDialog::LibraryViewsDialog(const CatalogueSource& catalogues, Engine
     setObjectName(QStringLiteral("bench-library-views"));
     setWindowTitle(tr("Library views"));
     setAttribute(Qt::WA_DeleteOnClose);
-    resize(980, 640);
+    rememberDialogGeometry(this, QStringLiteral("dialogs/library-views"), {980, 640});
     auto* layout = new QVBoxLayout(this);
     auto* explanation = new QLabel(
         tr("A view groups the library by levels, each a tkfmt-1 expression evaluated for every "

@@ -22,8 +22,9 @@ API = "https://lrclib.net/api/"
 FOUND_KEPT = 30 * 24 * 3600
 MISSING_KEPT = 24 * 3600
 TRIES = 4
-CACHE = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
-                     "melody", "plugins", "lrclib")
+CACHE = os.environ.get("MELODY_PLUGIN_CACHE_DIR") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+    "melody", "plugins", "lrclib")
 
 
 def fail(message):
