@@ -6,6 +6,7 @@
 #include "bench/output_icons.hpp"
 #include "uicommon/colour_mix.hpp"
 
+#include <QAction>
 #include <QActionGroup>
 #include <QContextMenuEvent>
 #include <QEvent>
@@ -17,8 +18,10 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
+#include <QShortcut>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
@@ -187,6 +190,48 @@ class LyricsLines final : public QListWidget {
     bool edge_fade_{true};
 };
 
+// Compact empty-state action button that matches the panel's current look
+// (system ground in Page, translucent ink over Stage/Sleeve/Reading).
+class LyricsActionButton final : public QPushButton {
+  public:
+    LyricsActionButton(const QString& text, const LyricsPanel* panel, QWidget* parent)
+        : QPushButton(text, parent), panel_(panel) {
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover, true);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setFixedHeight(30);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const auto& style = panel_->style();
+        const bool own_ground = style.cover || style.background.isValid();
+        const auto ink = own_ground ? style.sung : palette().color(QPalette::WindowText);
+        auto fill = ink;
+        if (isDown()) {
+            fill.setAlphaF(own_ground ? 0.22F : 0.14F);
+        } else if (underMouse()) {
+            fill.setAlphaF(own_ground ? 0.14F : 0.08F);
+        } else {
+            fill.setAlphaF(own_ground ? 0.07F : 0.03F);
+        }
+        auto border = hasFocus() ? palette().color(QPalette::Highlight) : ink;
+        border.setAlphaF(hasFocus() ? 0.85F : (own_ground ? 0.24F : 0.18F));
+        const auto area = QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5);
+        painter.setBrush(fill);
+        painter.setPen(QPen{border, 1.0});
+        painter.drawRoundedRect(area, 6.0, 6.0);
+        painter.setPen(ink);
+        painter.setFont(font());
+        painter.drawText(rect().adjusted(10, 0, -10, 0), Qt::AlignCenter, text());
+    }
+
+  private:
+    const LyricsPanel* panel_{nullptr};
+};
+
 // The cover small and soft: a few passes of a box blur over a thumbnail,
 // drawn large it is a wash of the sleeve's colours.
 [[nodiscard]] QImage blurred(const QImage& cover) {
@@ -235,6 +280,14 @@ class LyricsLines final : public QListWidget {
 } // namespace
 
 LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
+    setFocusPolicy(Qt::ClickFocus);
+    auto* paste_shortcut = new QShortcut(QKeySequence::Paste, this);
+    paste_shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(paste_shortcut, &QShortcut::activated, this, [this] {
+        if (track_available_) {
+            emit pasteLyricsRequested();
+        }
+    });
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -253,6 +306,31 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
     source_->setForegroundRole(QPalette::PlaceholderText);
     titles->addWidget(source_);
     heading->addLayout(titles, 1);
+
+    // Track actions: edit/save in tagger, paste from clipboard, search Google.
+    actions_menu_ = new QMenu(this);
+    actions_menu_->setObjectName(QStringLiteral("lyrics-actions-menu"));
+    edit_tags_action_ = actions_menu_->addAction(QStringLiteral("Edit in tag editor\u2026"));
+    edit_tags_action_->setObjectName(QStringLiteral("lyrics-action-edit-tags"));
+    connect(edit_tags_action_, &QAction::triggered, this, &LyricsPanel::editInTaggerRequested);
+    paste_action_ = actions_menu_->addAction(QStringLiteral("Paste lyrics"));
+    paste_action_->setObjectName(QStringLiteral("lyrics-action-paste"));
+    connect(paste_action_, &QAction::triggered, this, &LyricsPanel::pasteLyricsRequested);
+    google_action_ = actions_menu_->addAction(QStringLiteral("Search on Google"));
+    google_action_->setObjectName(QStringLiteral("lyrics-action-search-google"));
+    connect(google_action_, &QAction::triggered, this, &LyricsPanel::searchGoogleRequested);
+
+    actions_button_ = new QToolButton(this);
+    actions_button_->setObjectName(QStringLiteral("lyrics-actions"));
+    actions_button_->setAutoRaise(true);
+    actions_button_->setIconSize(QSize{15, 15});
+    actions_button_->setFixedSize(26, 26);
+    actions_button_->setToolTip(QStringLiteral("Lyrics actions"));
+    actions_button_->setAccessibleName(QStringLiteral("Lyrics actions"));
+    actions_button_->setPopupMode(QToolButton::InstantPopup);
+    actions_button_->setMenu(actions_menu_);
+    actions_button_->setVisible(false);
+    heading->addWidget(actions_button_, 0, Qt::AlignTop);
 
     // The looks, and the font and colours of the one chosen.
     look_ = readLyricsLook();
@@ -304,6 +382,45 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
         }
     });
     layout->addWidget(lines_, 1);
+
+    // Empty state shown when a track is playing and no lyrics were found.
+    no_lyrics_page_ = new QWidget(this);
+    no_lyrics_page_->setObjectName(QStringLiteral("lyrics-no-lyrics"));
+    no_lyrics_page_->setBackgroundRole(QPalette::Base);
+    no_lyrics_page_->setAutoFillBackground(true);
+    auto* empty_layout = new QVBoxLayout(no_lyrics_page_);
+    empty_layout->setContentsMargins(20, 16, 20, 16);
+    empty_layout->setSpacing(14);
+    empty_layout->addStretch(2);
+    no_lyrics_label_ = new QLabel(no_lyrics_page_);
+    no_lyrics_label_->setObjectName(QStringLiteral("lyrics-no-lyrics-message"));
+    no_lyrics_label_->setAlignment(Qt::AlignCenter);
+    no_lyrics_label_->setWordWrap(true);
+    empty_layout->addWidget(no_lyrics_label_);
+    auto* button_column = new QWidget(no_lyrics_page_);
+    button_column->setMaximumWidth(210);
+    auto* buttons = new QVBoxLayout(button_column);
+    buttons->setContentsMargins(0, 0, 0, 0);
+    buttons->setSpacing(7);
+    google_button_ =
+        new LyricsActionButton(QStringLiteral("Search on Google"), this, button_column);
+    google_button_->setObjectName(QStringLiteral("lyrics-search-google"));
+    connect(google_button_, &QPushButton::clicked, this, &LyricsPanel::searchGoogleRequested);
+    paste_button_ = new LyricsActionButton(QStringLiteral("Paste lyrics"), this, button_column);
+    paste_button_->setObjectName(QStringLiteral("lyrics-paste"));
+    connect(paste_button_, &QPushButton::clicked, this, &LyricsPanel::pasteLyricsRequested);
+    edit_tags_button_ =
+        new LyricsActionButton(QStringLiteral("Edit in tag editor\u2026"), this, button_column);
+    edit_tags_button_->setObjectName(QStringLiteral("lyrics-edit-tags"));
+    connect(edit_tags_button_, &QPushButton::clicked, this, &LyricsPanel::editInTaggerRequested);
+    buttons->addWidget(google_button_);
+    buttons->addWidget(paste_button_);
+    buttons->addWidget(edit_tags_button_);
+    empty_layout->addWidget(button_column, 0, Qt::AlignHCenter);
+    empty_layout->addStretch(3);
+    no_lyrics_page_->hide();
+    layout->addWidget(no_lyrics_page_, 1);
+
     scroll_ = new QVariantAnimation(this);
     scroll_->setDuration(450);
     scroll_->setEasingCurve(QEasingCurve::InOutCubic);
@@ -311,6 +428,7 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
         lines_->verticalScrollBar()->setValue(value.toInt());
     });
     lines_->viewport()->installEventFilter(this);
+    setTrackAvailable(false);
     showMessage(QStringLiteral("Nothing is playing"));
     restyle();
 }
@@ -319,6 +437,8 @@ void LyricsPanel::showLyrics(const metadata::Lyrics& lyrics) {
     if (auto* bar = static_cast<LyricsLoadingBar*>(loading_bar_); bar != nullptr) {
         bar->setActive(false);
     }
+    no_lyrics_page_->hide();
+    lines_->show();
     scroll_->stop();
     lines_->clear();
     times_.clear();
@@ -326,6 +446,9 @@ void LyricsPanel::showLyrics(const metadata::Lyrics& lyrics) {
     synced_ = lyrics.synced;
     message_ = false;
     source_->setText(source_text(lyrics));
+    const bool from_tag = lyrics.source.starts_with("tag:");
+    edit_tags_action_->setText(from_tag ? QStringLiteral("Edit in tag editor\u2026")
+                                        : QStringLiteral("Save to tags\u2026"));
     for (const auto& line : lyrics.lines) {
         // An empty synced line is a pause in the singing: kept, so the last
         // line sung stops being highlighted.
@@ -344,6 +467,8 @@ void LyricsPanel::showMessage(const QString& message) {
     if (auto* bar = static_cast<LyricsLoadingBar*>(loading_bar_); bar != nullptr) {
         bar->setActive(false);
     }
+    no_lyrics_page_->hide();
+    lines_->show();
     scroll_->stop();
     lines_->clear();
     times_.clear();
@@ -351,10 +476,29 @@ void LyricsPanel::showMessage(const QString& message) {
     synced_ = false;
     message_ = true;
     source_->clear();
+    edit_tags_action_->setText(QStringLiteral("Edit in tag editor\u2026"));
     auto* item = new QListWidgetItem(message, lines_);
     item->setTextAlignment(Qt::AlignCenter);
     item->setForeground(style_.messageColor());
     lines_->setCursor(Qt::ArrowCursor);
+}
+
+void LyricsPanel::showNoLyrics(const QString& message) {
+    if (auto* bar = static_cast<LyricsLoadingBar*>(loading_bar_); bar != nullptr) {
+        bar->setActive(false);
+    }
+    scroll_->stop();
+    lines_->clear();
+    times_.clear();
+    current_ = -1;
+    synced_ = false;
+    message_ = true;
+    source_->clear();
+    edit_tags_action_->setText(QStringLiteral("Edit in tag editor\u2026"));
+    no_lyrics_label_->setText(message);
+    lines_->hide();
+    no_lyrics_page_->show();
+    restyleLines();
 }
 
 void LyricsPanel::showLoading(const QString& message) {
@@ -362,6 +506,14 @@ void LyricsPanel::showLoading(const QString& message) {
     if (auto* bar = static_cast<LyricsLoadingBar*>(loading_bar_); bar != nullptr) {
         bar->setActive(true);
     }
+}
+
+void LyricsPanel::setTrackAvailable(const bool available) {
+    track_available_ = available;
+    actions_button_->setVisible(available);
+    edit_tags_action_->setEnabled(available);
+    paste_action_->setEnabled(available);
+    google_action_->setEnabled(available);
 }
 
 void LyricsPanel::setPosition(const qint64 position_ms, const bool playing) {
@@ -477,7 +629,21 @@ void LyricsPanel::changeEvent(QEvent* event) {
 }
 
 void LyricsPanel::contextMenuEvent(QContextMenuEvent* event) {
-    look_menu_->popup(event->globalPos());
+    if (!track_available_) {
+        look_menu_->popup(event->globalPos());
+        event->accept();
+        return;
+    }
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(edit_tags_action_);
+    menu->addAction(paste_action_);
+    menu->addAction(google_action_);
+    menu->addSeparator();
+    for (auto* action : look_menu_->actions()) {
+        menu->addAction(action);
+    }
+    menu->popup(event->globalPos());
     event->accept();
 }
 
@@ -560,6 +726,8 @@ void LyricsPanel::restyle() {
     lines_->setAutoFillBackground(!own_ground);
     static_cast<LyricsLines*>(lines_)->setEdgeFade(!own_ground);
     lines_->setSpacing(style_.spacing);
+    no_lyrics_page_->setPalette(list_palette);
+    no_lyrics_page_->setAutoFillBackground(!own_ground);
     auto heading = title_->palette();
     heading.setColor(QPalette::WindowText,
                      own_ground ? style_.sung : palette().color(QPalette::WindowText));
@@ -574,6 +742,13 @@ void LyricsPanel::restyle() {
     icon_palette.setColor(QPalette::WindowText, own_ground
                                                     ? style_.messageColor()
                                                     : palette().color(QPalette::PlaceholderText));
+    const auto edit_icon = svgIcon(QStringLiteral(":/melody/panels/pencil.svg"), icon_palette);
+    if (!edit_icon.isNull()) {
+        actions_button_->setIcon(edit_icon);
+        actions_button_->setText({});
+    } else {
+        actions_button_->setText(QStringLiteral("Edit"));
+    }
     const auto look_icon = svgIcon(QStringLiteral(":/melody/panels/sliders.svg"), icon_palette);
     if (!look_icon.isNull()) {
         look_button_->setIcon(look_icon);
@@ -586,6 +761,14 @@ void LyricsPanel::restyle() {
 }
 
 void LyricsPanel::restyleLines() {
+    auto empty_palette = no_lyrics_label_->palette();
+    empty_palette.setColor(QPalette::WindowText, style_.messageColor());
+    no_lyrics_label_->setPalette(empty_palette);
+    no_lyrics_label_->setForegroundRole(QPalette::WindowText);
+    no_lyrics_label_->setFont(style_.line_font);
+    google_button_->update();
+    paste_button_->update();
+    edit_tags_button_->update();
     if (message_) {
         if (auto* item = lines_->item(0)) {
             item->setForeground(style_.messageColor());

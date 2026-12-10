@@ -1563,6 +1563,126 @@ void TaggerSession::replaceValues(const int row, std::vector<std::string> values
     }
 }
 
+std::optional<TaggerSession::MultilineField> TaggerSession::multilineField(const int row) const {
+    if (grid_model_ == nullptr || aggregate_model_ == nullptr || !selectionReady() || row < 0 ||
+        row >= aggregate_model_->rowCount()) {
+        return std::nullopt;
+    }
+    const auto& field = grid_model_->selection().field(static_cast<std::size_t>(row));
+    const auto field_name = display_utf8(field.display_name);
+    const auto canonical = display_utf8(field.canonical_name);
+    const bool is_lyrics = canonical == QStringLiteral("lyrics") ||
+                           canonical == QStringLiteral("unsyncedlyrics") ||
+                           canonical.startsWith(QStringLiteral("lyrics:"));
+
+    const auto draft_index = aggregate_model_->index(row, 2);
+    const auto draft_values = draft_index.data(metadata_cell_values_role).toStringList();
+    const auto baseline_values =
+        draft_index.data(metadata_cell_baseline_values_role).toStringList();
+    const auto state = static_cast<metadata::MetadataSelectionFieldState>(
+        aggregate_model_->index(row, 0).data(metadata_field_state_role).toInt());
+
+    const auto selected = selectedItems();
+    QString context;
+    if (selected.size() == 1U) {
+        const auto item = selected.front();
+        const auto path =
+            display_utf8(core::display_raw_path(grid_model_->selection().source(item).raw_path));
+        context = QFileInfo{path}.fileName();
+        if (context.isEmpty()) {
+            context = path;
+        }
+    } else {
+        context = QStringLiteral("%1 selected files").arg(selected.size());
+    }
+
+    QString draft_text;
+    QString notice;
+    if (draft_values.size() == 1) {
+        draft_text = draft_values.front();
+    } else if (draft_values.size() > 1) {
+        notice = QStringLiteral("This field holds %1 separate values — keeping a draft replaces "
+                                "them with this text (use Edit values\u2026 to keep separate "
+                                "entries).")
+                     .arg(draft_values.size());
+    } else if (selected.size() > 1U &&
+               (state == metadata::MetadataSelectionFieldState::mixed ||
+                draft_index.data(Qt::DisplayRole)
+                    .toString()
+                    .contains(QStringLiteral("various"), Qt::CaseInsensitive))) {
+        notice = QStringLiteral("%1 selected files have different values — keeping a draft "
+                                "replaces %2 on all %1 files.")
+                     .arg(selected.size())
+                     .arg(field_name);
+    }
+
+    const bool original_uniform =
+        baseline_values.size() <= 1 &&
+        (selected.size() <= 1U || state != metadata::MetadataSelectionFieldState::mixed);
+    const QString original_text =
+        original_uniform && baseline_values.size() == 1 ? baseline_values.front() : QString{};
+
+    QString google_query;
+    if (is_lyrics && selected.size() == 1U) {
+        const auto item = selected.front();
+        const auto item_row = static_cast<int>(item);
+        const auto first_value = [&](const QString& key) -> QString {
+            const auto col = grid_model_->fieldColumn(key);
+            if (!col) {
+                return {};
+            }
+            const auto values =
+                grid_model_->index(item_row, *col).data(metadata_cell_values_role).toStringList();
+            return values.isEmpty() ? QString{} : values.front().trimmed();
+        };
+        QStringList parts;
+        auto artist = first_value(QStringLiteral("ARTIST"));
+        if (artist.isEmpty()) {
+            artist = first_value(QStringLiteral("ALBUMARTIST"));
+        }
+        const auto title = first_value(QStringLiteral("TITLE"));
+        if (!artist.isEmpty()) {
+            parts << artist;
+        }
+        if (!title.isEmpty()) {
+            parts << title;
+        }
+        if (parts.isEmpty()) {
+            const auto path = display_utf8(
+                core::display_raw_path(grid_model_->selection().source(item).raw_path));
+            const auto stem = QFileInfo{path}.completeBaseName().trimmed();
+            if (!stem.isEmpty()) {
+                parts << stem;
+            }
+        }
+        if (!parts.isEmpty()) {
+            parts << QStringLiteral("lyrics");
+            google_query = parts.join(QLatin1Char(' '));
+        }
+    }
+
+    return MultilineField{
+        .row = row,
+        .field_name = field_name,
+        .canonical_name = canonical,
+        .is_lyrics = is_lyrics,
+        .context = std::move(context),
+        .draft_text = std::move(draft_text),
+        .original_text = original_text,
+        .original_uniform = original_uniform,
+        .notice = std::move(notice),
+        .google_query = std::move(google_query),
+    };
+}
+
+void TaggerSession::setMultilineValue(const int row, const QString& text) {
+    if (aggregate_model_ == nullptr || row < 0 || row >= aggregate_model_->rowCount()) {
+        return;
+    }
+    static_cast<void>(
+        aggregate_model_->setData(aggregate_model_->index(row, 2), text, Qt::EditRole));
+}
+
 // Staging that introduces new fields inserts grid columns, and inserted
 // columns are not part of the existing row selection — Qt then reports the
 // rows as no longer fully selected and the fields pane projects an empty

@@ -13,7 +13,9 @@
 #include <tpropertymap.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -259,6 +261,251 @@ Lyrics parse_lyrics(const std::string_view text) {
         plain.lines.erase(plain.lines.begin());
     }
     return plain;
+}
+
+std::string clean_pasted_lyrics(const std::string_view text) {
+    // Pass 1: normalise line separators, drop invisible formatting characters,
+    // and turn Unicode / tab horizontal whitespace into ASCII spaces.
+    std::string normalized;
+    normalized.reserve(text.size());
+    for (std::size_t i = 0U; i < text.size();) {
+        const auto b0 = static_cast<unsigned char>(text[i]);
+        if (b0 == '\r') {
+            normalized.push_back('\n');
+            if (i + 1U < text.size() && text[i + 1U] == '\n') {
+                i += 2U;
+            } else {
+                ++i;
+            }
+            continue;
+        }
+        if (b0 == '\t') {
+            normalized.push_back(' ');
+            ++i;
+            continue;
+        }
+        if (b0 == 0xC2U && i + 1U < text.size()) {
+            const auto b1 = static_cast<unsigned char>(text[i + 1U]);
+            if (b1 == 0xA0U) { // U+00A0 NBSP
+                normalized.push_back(' ');
+                i += 2U;
+                continue;
+            }
+            if (b1 == 0xADU) { // U+00AD soft hyphen
+                i += 2U;
+                continue;
+            }
+        }
+        if (b0 == 0xE2U && i + 2U < text.size()) {
+            const auto b1 = static_cast<unsigned char>(text[i + 1U]);
+            const auto b2 = static_cast<unsigned char>(text[i + 2U]);
+            if (b1 == 0x80U) {
+                if (b2 >= 0x80U && b2 <= 0x8AU) { // U+2000..U+200A spaces
+                    normalized.push_back(' ');
+                    i += 3U;
+                    continue;
+                }
+                if (b2 >= 0x8BU && b2 <= 0x8DU) { // U+200B..U+200D ZWSP/ZWNJ/ZWJ
+                    i += 3U;
+                    continue;
+                }
+                if (b2 == 0xA8U || b2 == 0xA9U) { // U+2028/U+2029 line/paragraph separators
+                    normalized.push_back('\n');
+                    i += 3U;
+                    continue;
+                }
+                if (b2 == 0xAFU) { // U+202F narrow NBSP
+                    normalized.push_back(' ');
+                    i += 3U;
+                    continue;
+                }
+            } else if (b1 == 0x81U && b2 == 0x9FU) { // U+205F medium math space
+                normalized.push_back(' ');
+                i += 3U;
+                continue;
+            }
+        }
+        if (b0 == 0xE3U && i + 2U < text.size() &&
+            static_cast<unsigned char>(text[i + 1U]) == 0x80U &&
+            static_cast<unsigned char>(text[i + 2U]) == 0x80U) { // U+3000 ideographic space
+            normalized.push_back(' ');
+            i += 3U;
+            continue;
+        }
+        if (b0 == 0xEFU && i + 2U < text.size() &&
+            static_cast<unsigned char>(text[i + 1U]) == 0xBBU &&
+            static_cast<unsigned char>(text[i + 2U]) == 0xBFU) { // U+FEFF BOM / ZWNBSP
+            i += 3U;
+            continue;
+        }
+        normalized.push_back(text[i]);
+        ++i;
+    }
+
+    // Pass 2: split lines, trim ends, and collapse repeated internal spaces.
+    std::vector<std::string> lines;
+    for (const auto raw : lines_of(normalized)) {
+        const auto span = trimmed(raw);
+        std::string collapsed;
+        collapsed.reserve(span.size());
+        bool in_space = false;
+        for (const char c : span) {
+            if (c == ' ') {
+                if (!in_space) {
+                    collapsed.push_back(' ');
+                    in_space = true;
+                }
+            } else {
+                collapsed.push_back(c);
+                in_space = false;
+            }
+        }
+        lines.push_back(std::move(collapsed));
+    }
+
+    const auto trim_blank_ends = [](std::vector<std::string>& items) {
+        while (!items.empty() && items.back().empty()) {
+            items.pop_back();
+        }
+        while (!items.empty() && items.front().empty()) {
+            items.erase(items.begin());
+        }
+    };
+    trim_blank_ends(lines);
+    if (lines.empty()) {
+        return {};
+    }
+
+    // Strip a trailing Google lyrics attribution footer ("Source: LyricFind" or
+    // "Source: Musixmatch", followed by Songwriters / copyright lines).
+    constexpr std::size_t footer_window = 8U;
+    const auto search_start = lines.size() > footer_window ? lines.size() - footer_window : 0U;
+    for (auto pos = lines.size(); pos > search_start; --pos) {
+        const auto index = pos - 1U;
+        const auto lowered = lower(lines[index]);
+        if (lowered != "source: lyricfind" && lowered != "source: musixmatch") {
+            continue;
+        }
+        bool footer_only = true;
+        for (auto tail = index + 1U; tail < lines.size(); ++tail) {
+            if (lines[tail].empty()) {
+                continue;
+            }
+            const auto tail_lower = lower(lines[tail]);
+            if (!tail_lower.starts_with("songwriters:") &&
+                tail_lower.find("\xC2\xA9") == std::string::npos &&
+                tail_lower.find("lyrics") == std::string::npos) {
+                footer_only = false;
+                break;
+            }
+        }
+        if (footer_only) {
+            lines.resize(index);
+            trim_blank_ends(lines);
+            break;
+        }
+    }
+
+    // Drop Genius's injected standalone "You might also like" lines when other
+    // lyric lines are present.
+    const auto other_lines = std::ranges::count_if(lines, [](const std::string& line) {
+        return !line.empty() && lower(line) != "you might also like";
+    });
+    if (other_lines >= 2) {
+        std::erase_if(lines,
+                      [](const std::string& line) { return lower(line) == "you might also like"; });
+        trim_blank_ends(lines);
+    }
+    if (lines.empty()) {
+        return {};
+    }
+
+    // Join helper.
+    const auto join_lines = [](const std::vector<std::string>& items) {
+        std::string out;
+        for (std::size_t i = 0U; i < items.size(); ++i) {
+            if (i > 0U) {
+                out.push_back('\n');
+            }
+            out.append(items[i]);
+        }
+        return out;
+    };
+
+    // Synced LRC lyrics: keep header/timed lines intact and drop blank gaps.
+    if (parse_lyrics(join_lines(lines)).synced) {
+        std::erase_if(lines, [](const std::string& line) { return line.empty(); });
+        return join_lines(lines);
+    }
+
+    // Plain lyrics: detect double-spaced HTML copies (every non-empty line is
+    // isolated by one blank line while stanza breaks have 2+ blank lines),
+    // otherwise collapse runs of 2+ blank lines down to a single blank line.
+    std::size_t non_empty_count = 0U;
+    bool has_adjacent_non_empty = false;
+    std::size_t max_blank_run = 0U;
+    std::size_t current_blank_run = 0U;
+    bool prev_non_empty = false;
+    for (const auto& line : lines) {
+        if (line.empty()) {
+            ++current_blank_run;
+            max_blank_run = std::max(max_blank_run, current_blank_run);
+            prev_non_empty = false;
+        } else {
+            ++non_empty_count;
+            if (prev_non_empty) {
+                has_adjacent_non_empty = true;
+            }
+            current_blank_run = 0U;
+            prev_non_empty = true;
+        }
+    }
+    const bool double_spaced =
+        non_empty_count >= 4U && !has_adjacent_non_empty && max_blank_run >= 2U;
+
+    std::vector<std::string> tidied;
+    tidied.reserve(lines.size());
+    std::size_t blanks = 0U;
+    for (auto& line : lines) {
+        if (line.empty()) {
+            ++blanks;
+            continue;
+        }
+        if (!tidied.empty() && blanks > 0U) {
+            if (!double_spaced || blanks >= 2U) {
+                tidied.emplace_back();
+            }
+        }
+        blanks = 0U;
+        tidied.push_back(std::move(line));
+    }
+    return join_lines(tidied);
+}
+
+std::string format_lyrics(const Lyrics& lyrics) {
+    std::string out;
+    for (std::size_t i = 0U; i < lyrics.lines.size(); ++i) {
+        if (i > 0U) {
+            out.push_back('\n');
+        }
+        const auto& line = lyrics.lines[i];
+        if (lyrics.synced) {
+            const auto ms = std::max<std::int64_t>(0, line.time_ms.value_or(0));
+            const auto minutes = ms / 60'000;
+            const auto seconds = (ms / 1'000) % 60;
+            const auto centiseconds = (ms % 1'000) / 10;
+            std::array<char, 32> stamp{};
+            const auto written =
+                std::snprintf(stamp.data(), stamp.size(), "[%02lld:%02lld.%02lld]",
+                              static_cast<long long>(minutes), static_cast<long long>(seconds),
+                              static_cast<long long>(centiseconds));
+            if (written > 0) {
+                out.append(stamp.data(), static_cast<std::size_t>(written));
+            }
+        }
+        out.append(line.text);
+    }
+    return out;
 }
 
 std::optional<std::string> lyrics_sidecar_path(const std::string& raw_audio_path) {

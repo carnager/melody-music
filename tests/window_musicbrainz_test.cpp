@@ -269,9 +269,10 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
     QTRY_VERIFY(identify->isEnabled());
     QTest::mouseClick(identify, Qt::LeftButton);
 
-    QDialog* dialog = nullptr;
-    QTRY_VERIFY((dialog = properties->findChild<QDialog*>(
+    QWidget* dialog = nullptr;
+    QTRY_VERIFY((dialog = properties->findChild<QWidget*>(
                      QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
+    QVERIFY(!dialog->isWindow());
     auto* artist =
         dialog->findChild<QLineEdit*>(QStringLiteral("bench-musicbrainz-identify-artist"));
     auto* album =
@@ -306,7 +307,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
     QTest::mouseClick(use, Qt::LeftButton);
 
     // The chosen version stages as one ordinary colored draft transaction.
-    QTRY_VERIFY(properties->findChild<QDialog*>(QStringLiteral("bench-musicbrainz-identify")) ==
+    QTRY_VERIFY(properties->findChild<QWidget*>(QStringLiteral("bench-musicbrainz-identify")) ==
                 nullptr);
     QTRY_VERIFY_WITH_TIMEOUT(grid_model->patches().patch_count() > 0U, 5'000);
     if (untagged) {
@@ -452,10 +453,11 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStepsThroughAlbums() {
     files->selectAll();
     QTRY_VERIFY(identify->isEnabled());
     QTest::mouseClick(identify, Qt::LeftButton);
-    QDialog* dialog = nullptr;
-    QTRY_VERIFY((dialog = properties->findChild<QDialog*>(
+    QWidget* dialog = nullptr;
+    QTRY_VERIFY((dialog = properties->findChild<QWidget*>(
                      QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
-    QPointer<QDialog> open = dialog;
+    QVERIFY(!dialog->isWindow());
+    QPointer<QWidget> open = dialog;
 
     auto* apply =
         dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-apply"));
@@ -596,9 +598,10 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzFingerprintScanRanksAndStages(
     QTRY_VERIFY(identify->isEnabled());
     QTest::mouseClick(identify, Qt::LeftButton);
 
-    QDialog* dialog = nullptr;
-    QTRY_VERIFY((dialog = properties->findChild<QDialog*>(
+    QWidget* dialog = nullptr;
+    QTRY_VERIFY((dialog = properties->findChild<QWidget*>(
                      QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
+    QVERIFY(!dialog->isWindow());
     auto* scan = dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-scan"));
     auto* results =
         dialog->findChild<QTreeWidget*>(QStringLiteral("bench-musicbrainz-identify-results"));
@@ -617,7 +620,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzFingerprintScanRanksAndStages(
 
     QTRY_VERIFY(use->isEnabled());
     QTest::mouseClick(use, Qt::LeftButton);
-    QTRY_VERIFY(properties->findChild<QDialog*>(QStringLiteral("bench-musicbrainz-identify")) ==
+    QTRY_VERIFY(properties->findChild<QWidget*>(QStringLiteral("bench-musicbrainz-identify")) ==
                 nullptr);
     QTRY_VERIFY_WITH_TIMEOUT(grid_model->patches().patch_count() > 0U, 5'000);
     const auto album_column = grid_model->fieldColumn(QStringLiteral("Album"));
@@ -885,10 +888,11 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
     files->selectAll();
     QTRY_VERIFY_WITH_TIMEOUT(identify->isEnabled(), 10'000);
     QTest::mouseClick(identify, Qt::LeftButton);
-    QDialog* dialog = nullptr;
-    QTRY_VERIFY((dialog = properties->findChild<QDialog*>(
+    QWidget* dialog = nullptr;
+    QTRY_VERIFY((dialog = properties->findChild<QWidget*>(
                      QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
-    QPointer<QDialog> open = dialog;
+    QVERIFY(!dialog->isWindow());
+    QPointer<QWidget> open = dialog;
     auto* fetch =
         dialog->findChild<QCheckBox*>(QStringLiteral("bench-musicbrainz-identify-fetch-covers"));
     auto* apply =

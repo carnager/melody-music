@@ -13,6 +13,7 @@
 #include "bench/metadata_field_review_bar.hpp"
 #include "bench/metadata_grid_model.hpp"
 #include "bench/metadata_scalar_delegate.hpp"
+#include "bench/metadata_text_section.hpp"
 #include "bench/metadata_transformation_dialog.hpp"
 #include "bench/preparation_feedback_dialog.hpp"
 #include "bench/settings_dialog.hpp"
@@ -48,6 +49,7 @@
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStringListModel>
 #include <QTabWidget>
 #include <QTableView>
@@ -165,8 +167,17 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
 
     // The tag editor's frame: a shaded header and footer
     // across the window, the files in a shaded side pane, the fields beside
-    // them with room around.
-    root_layout_ = new QVBoxLayout(this);
+    // them with room around. Hosted in a QStackedWidget so Identify opens
+    // inline in this same window instead of spawning a nested modal on top.
+    auto* window_layout = new QVBoxLayout(this);
+    window_layout->setContentsMargins(0, 0, 0, 0);
+    window_layout->setSpacing(0);
+    view_stack_ = new QStackedWidget(this);
+    window_layout->addWidget(view_stack_);
+    tagger_page_ = new QWidget(view_stack_);
+    view_stack_->addWidget(tagger_page_);
+
+    root_layout_ = new QVBoxLayout(tagger_page_);
     root_layout_->setContentsMargins(0, 0, 0, 0);
     root_layout_->setSpacing(0);
 
@@ -714,6 +725,9 @@ void MetadataPropertiesDialog::sync() {
     if (file_list_ != nullptr && artwork_section_ != nullptr) {
         file_list_->setEnabled(session.fileListEnabled());
     }
+    if (text_section_ != nullptr) {
+        text_section_->syncFromSession();
+    }
     field_layout_remove_action_->setEnabled(!session.activeFieldLayout().isEmpty());
 }
 
@@ -892,6 +906,13 @@ void MetadataPropertiesDialog::buildGrid() {
                              QAbstractItemView::AnyKeyPressed);
     fields_->setItemDelegate(createMetadataScalarDelegate(fields_));
     fields_->installEventFilter(this);
+    connect(fields_, &QTableView::doubleClicked, this, [this](const QModelIndex& index) {
+        if (index.isValid() && session_->aggregateModel() != nullptr &&
+            isMultilineMetadataField(session_->aggregateModel()->index(index.row(), 2))) {
+            const auto name = session_->aggregateModel()->index(index.row(), 0).data().toString();
+            openFieldInTextTab(name);
+        }
+    });
     fields_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     fields_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     fields_->verticalHeader()->hide();
@@ -948,14 +969,19 @@ void MetadataPropertiesDialog::buildGrid() {
     }
     const auto artwork_page =
         metadata_sections_->addTab(artwork_section_, QStringLiteral("Artwork"));
+    text_section_ = new MetadataTextSection(session_, metadata_sections_);
+    const auto text_page = metadata_sections_->addTab(text_section_, QStringLiteral("Text"));
     connect(artwork_section_, &MetadataArtworkSection::operationRunningChanged, session_,
             &TaggerSession::setArtworkOperationRunning);
     connect(artwork_section_, &MetadataArtworkSection::pendingChangesChanged, session_,
             &TaggerSession::artworkStateChanged);
     connect(metadata_sections_, &QTabWidget::currentChanged, this,
-            [this, artwork_page](const int index) {
+            [this, artwork_page, text_page](const int index) {
                 if (artwork_section_ != nullptr) {
                     artwork_section_->setActive(index == 0 || index == artwork_page);
+                }
+                if (text_section_ != nullptr && index == text_page) {
+                    text_section_->syncFromSession();
                 }
             });
     session_->setArtwork(&artwork_section_->session());
@@ -1076,7 +1102,54 @@ void MetadataPropertiesDialog::identifyOnceRead() {
     });
 }
 
+void MetadataPropertiesDialog::editLyricsOnceRead(QString field_name,
+                                                  std::optional<QString> prefill) {
+    auto apply = [this, field_name = std::move(field_name), prefill = std::move(prefill)]() {
+        if (!session_->selectionReady() || session_->provisional() || fields_ == nullptr ||
+            session_->aggregateModel() == nullptr) {
+            return;
+        }
+        const auto row = session_->addField(field_name);
+        if (row < 0) {
+            return;
+        }
+        if (field_review_bar_ != nullptr) {
+            field_review_bar_->revealField(row);
+            if (fields_->isRowHidden(row)) {
+                session_->selectFieldLayout({});
+                field_review_bar_->revealField(row);
+            }
+        }
+        const QPersistentModelIndex draft{session_->aggregateModel()->index(row, 2)};
+        if (!draft.isValid()) {
+            return;
+        }
+        fields_->setCurrentIndex(draft);
+        fields_->selectionModel()->select(draft, QItemSelectionModel::ClearAndSelect |
+                                                     QItemSelectionModel::Rows);
+        fields_->scrollTo(draft, QAbstractItemView::PositionAtCenter);
+        openFieldInTextTab(field_name, prefill);
+    };
+    if (session_->selectionReady() && !session_->provisional()) {
+        QTimer::singleShot(0, this, std::move(apply));
+        return;
+    }
+    auto once = std::make_shared<QMetaObject::Connection>();
+    *once = connect(session_, &TaggerSession::changed, this,
+                    [this, once, apply = std::move(apply)]() mutable {
+                        if (!session_->selectionReady() || session_->provisional()) {
+                            return;
+                        }
+                        disconnect(*once);
+                        QTimer::singleShot(0, this, std::move(apply));
+                    });
+}
+
 void MetadataPropertiesDialog::startIdentify() {
+    if (identify_view_ != nullptr) {
+        view_stack_->setCurrentWidget(identify_view_);
+        return;
+    }
     auto albums = session_->identifyAlbums();
     if (albums.empty()) {
         return;
@@ -1086,19 +1159,24 @@ void MetadataPropertiesDialog::startIdentify() {
     if (property("trackknife-identify-hold-lookup").toBool()) {
         service.fetch = [](const QString&, std::function<void(core::Result<QByteArray>)>) {};
     }
-    auto* dialog =
-        createMusicBrainzIdentifyDialog(*session_, std::move(service), std::move(albums), this);
-    identify_dialog_ = dialog;
+    auto* view = createMusicBrainzIdentifyView(
+        *session_, std::move(service), std::move(albums), [this] { closeIdentify(); }, view_stack_);
+    identify_view_ = view;
     session_->setIdentifyDialogOpen(true);
-    connect(dialog, &QDialog::finished, this, [this, dialog] {
-        if (identify_dialog_ == dialog) {
-            identify_dialog_ = nullptr;
-            session_->setIdentifyDialogOpen(false);
-        }
-    });
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
+    view_stack_->addWidget(view);
+    view_stack_->setCurrentWidget(view);
+}
+
+void MetadataPropertiesDialog::closeIdentify() {
+    if (identify_view_ == nullptr) {
+        return;
+    }
+    auto* view = identify_view_.data();
+    identify_view_ = nullptr;
+    view_stack_->setCurrentWidget(tagger_page_);
+    view_stack_->removeWidget(view);
+    view->deleteLater();
+    session_->setIdentifyDialogOpen(false);
 }
 
 void MetadataPropertiesDialog::exportReplayGainResults() {
@@ -1305,6 +1383,15 @@ void MetadataPropertiesDialog::editCurrentValues() {
     editor->open();
 }
 
+void MetadataPropertiesDialog::openFieldInTextTab(const QString& field_name,
+                                                  std::optional<QString> prefill) {
+    if (metadata_sections_ == nullptr || text_section_ == nullptr || !session_->selectionReady()) {
+        return;
+    }
+    metadata_sections_->setCurrentWidget(text_section_);
+    text_section_->selectField(field_name, std::move(prefill));
+}
+
 void MetadataPropertiesDialog::promptTransformation(
     const std::optional<core::StableId> initially_selected, const bool preview_initially_selected) {
     if (transformation_dialog_ != nullptr) {
@@ -1390,6 +1477,24 @@ bool MetadataPropertiesDialog::eventFilter(QObject* watched, QEvent* event) {
             editCurrentValues();
             return true;
         }
+        if ((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) &&
+            key->modifiers() == Qt::ShiftModifier) {
+            const auto current = fields_->currentIndex();
+            if (current.isValid()) {
+                openFieldInTextTab(aggregate_model->index(current.row(), 0).data().toString());
+                return true;
+            }
+        }
+        if (((key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) ||
+             key->key() == Qt::Key_F2) &&
+            key->modifiers() == Qt::NoModifier) {
+            const auto current = fields_->currentIndex();
+            if (current.isValid() &&
+                isMultilineMetadataField(aggregate_model->index(current.row(), 2))) {
+                openFieldInTextTab(aggregate_model->index(current.row(), 0).data().toString());
+                return true;
+            }
+        }
         if (key->key() == Qt::Key_Insert && key->modifiers() == Qt::NoModifier) {
             promptAddField();
             return true;
@@ -1404,7 +1509,23 @@ bool MetadataPropertiesDialog::eventFilter(QObject* watched, QEvent* event) {
     return QDialog::eventFilter(watched, event);
 }
 
+void MetadataPropertiesDialog::keyPressEvent(QKeyEvent* event) {
+    // Inside the inline Identify view, Enter in a search field searches and
+    // must not also trigger a QDialog default button.
+    if (identify_view_ != nullptr && view_stack_->currentWidget() == identify_view_ &&
+        (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
+        qobject_cast<QLineEdit*>(focusWidget()) != nullptr) {
+        event->accept();
+        return;
+    }
+    QDialog::keyPressEvent(event);
+}
+
 void MetadataPropertiesDialog::reject() {
+    if (identify_view_ != nullptr) {
+        closeIdentify();
+        return;
+    }
     // Escape must use the same unsaved-draft and cancellation checks as closing the tab.
     close();
 }

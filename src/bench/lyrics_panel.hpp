@@ -12,9 +12,11 @@
 #include <optional>
 #include <vector>
 
+class QAction;
 class QLabel;
 class QListWidget;
 class QMenu;
+class QPushButton;
 class QToolButton;
 class QVariantAnimation;
 
@@ -33,8 +35,13 @@ class LyricsPanel final : public QWidget {
     void showLyrics(const metadata::Lyrics& lyrics);
     // A word in place of lyrics: none, on their way, or why not.
     void showMessage(const QString& message);
+    // No lyrics were found for what is playing: the word, plus quick actions
+    // to search Google, paste lyrics, or open the tag editor.
+    void showNoLyrics(const QString& message);
     // Like showMessage, plus an animated top loading stripe while a provider is fetching.
     void showLoading(const QString& message);
+    // Whether a track is playing, so edit/search/paste actions apply to it.
+    void setTrackAvailable(bool available);
     // The engine's position, a moment old, as each refresh has it: carried
     // on here while it plays, so the highlight moves with the music between
     // reports. Small differences from a report are let be; a large one is a
@@ -69,6 +76,9 @@ class LyricsPanel final : public QWidget {
 
   signals:
     void seekRequested(qint64 position_ms);
+    void searchGoogleRequested();
+    void pasteLyricsRequested();
+    void editInTaggerRequested();
 
   protected:
     void changeEvent(QEvent* event) override;
@@ -88,9 +98,20 @@ class LyricsPanel final : public QWidget {
 
     QLabel* title_{nullptr};
     QLabel* source_{nullptr};
+    QToolButton* actions_button_{nullptr};
+    QMenu* actions_menu_{nullptr};
+    QAction* edit_tags_action_{nullptr};
+    QAction* paste_action_{nullptr};
+    QAction* google_action_{nullptr};
     QToolButton* look_button_{nullptr};
     QWidget* loading_bar_{nullptr};
     QMenu* look_menu_{nullptr};
+    QWidget* no_lyrics_page_{nullptr};
+    QLabel* no_lyrics_label_{nullptr};
+    QPushButton* google_button_{nullptr};
+    QPushButton* paste_button_{nullptr};
+    QPushButton* edit_tags_button_{nullptr};
+    bool track_available_{false};
     LyricsLook look_{LyricsLook::page};
     LyricsLookSettings look_settings_;
     LyricsStyle style_;

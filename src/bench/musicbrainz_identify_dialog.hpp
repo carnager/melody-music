@@ -16,16 +16,16 @@ class QWidget;
 
 namespace trackknife::bench {
 
-// The in-app identification surface: text search needing no
-// MusicBrainz id, every release version presented as a distinct candidate,
-// and the chosen version staged into the tagger's draft as
-// proposals. The dialog never writes anything itself. The release the files
-// are tagged with is looked up as it opens. Several albums are
-// identified one at a time, beside a list of them.
-[[nodiscard]] QDialog* createMusicBrainzIdentifyDialog(TaggerSession& tagger,
-                                                       MusicBrainzLookupService service,
-                                                       std::vector<TaggerSession::Identify> albums,
-                                                       QWidget* parent);
+// The in-app identification surface embedded directly inside the tag editor
+// window (no nested modal): text search needing no MusicBrainz id, every
+// release version presented as a distinct candidate, and the chosen version
+// staged into the tagger's draft as proposals. Never writes anything itself.
+// Calls `on_done` when finished staging or when the user returns to fields.
+[[nodiscard]] QWidget* createMusicBrainzIdentifyView(TaggerSession& tagger,
+                                                     MusicBrainzLookupService service,
+                                                     std::vector<TaggerSession::Identify> albums,
+                                                     std::function<void()> on_done,
+                                                     QWidget* parent);
 
 // Tracks that are no files yet -- a CD's -- to find a release for.
 struct DiscForIdentify {

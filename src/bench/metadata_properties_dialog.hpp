@@ -36,6 +36,7 @@ class QPushButton;
 class QAction;
 class QToolButton;
 class QSplitter;
+class QStackedWidget;
 class QTabWidget;
 class QTableView;
 class QVBoxLayout;
@@ -49,6 +50,7 @@ class ApplyActionsPopover;
 class FileScopeView;
 
 class MetadataFieldReviewBar;
+class MetadataTextSection;
 
 // The "Edit tags" window of the widgets workspace: a view over a
 // TaggerSession, which decides everything it shows and does.
@@ -96,6 +98,9 @@ class MetadataPropertiesDialog final : public QDialog {
     // Identify opened as soon as the files are read -- the tag
     // editor opened for it, by Identify… in the main window.
     void identifyOnceRead();
+    // Reveals `field_name` (adding it if absent) once the real files are read,
+    // stages `prefill` into it when given, and opens its multiline editor.
+    void editLyricsOnceRead(QString field_name, std::optional<QString> prefill = std::nullopt);
 
   private:
     // What the session says, shown.
@@ -112,6 +117,7 @@ class MetadataPropertiesDialog final : public QDialog {
     // A destination list's entry taken: a destination, or Choose folder….
     void destinationActivated(QComboBox* combo, int index);
     void startIdentify();
+    void closeIdentify();
     void exportReplayGainResults();
     void showLoudnessProvenance();
     void showPreparationFeedback(const QString& window_title, const QString& summary,
@@ -119,15 +125,20 @@ class MetadataPropertiesDialog final : public QDialog {
     void promptAddField();
     void removeSelectedFields();
     void editCurrentValues();
+    void openFieldInTextTab(const QString& field_name,
+                            std::optional<QString> prefill = std::nullopt);
     void promptTransformation(std::optional<core::StableId> initially_selected = std::nullopt,
                               bool preview_initially_selected = false);
     void saveCurrentFieldLayout();
     void persistLayoutState();
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void reject() override;
 
     TaggerSession* session_{nullptr};
+    QStackedWidget* view_stack_{nullptr};
+    QWidget* tagger_page_{nullptr};
     QLabel* file_list_dir_{nullptr};
     QVBoxLayout* root_layout_{nullptr};
     QLabel* summary_{nullptr};
@@ -176,11 +187,12 @@ class MetadataPropertiesDialog final : public QDialog {
     QLabel* technical_status_{nullptr};
     QTabWidget* metadata_sections_{nullptr};
     MetadataArtworkSection* artwork_section_{nullptr};
+    MetadataTextSection* text_section_{nullptr};
     QSplitter* metadata_splitter_{nullptr};
     QPointer<QDialog> exact_values_dialog_;
     QPointer<QInputDialog> field_name_dialog_;
     QPointer<QDialog> transformation_dialog_;
-    QPointer<QDialog> identify_dialog_;
+    QPointer<QWidget> identify_view_;
     QPointer<QDialog> feedback_dialog_;
     QByteArray pending_metadata_splitter_state_;
 };

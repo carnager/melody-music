@@ -239,28 +239,39 @@ class IdentifyAlbumPage final : public QWidget {
 };
 
 // The albums, one page at a time: a list of them beside the page
-// shown, where there is more than one.
-class MusicBrainzIdentifyDialog final : public QDialog {
+// shown, where there is more than one. Embedded directly in the tag editor
+// window instead of spawning a second modal window on top of it.
+class MusicBrainzIdentifyView final : public QWidget {
     static constexpr auto fetch_covers_key = "identify/fetch-covers";
 
   public:
-    MusicBrainzIdentifyDialog(MultiIdentifySession* session, QWidget* parent)
-        : QDialog(parent), session_(session) {
+    MusicBrainzIdentifyView(MultiIdentifySession* session, std::function<void()> on_done,
+                            QWidget* parent)
+        : QWidget(parent), session_(session), on_done_(std::move(on_done)) {
         setObjectName(QStringLiteral("bench-musicbrainz-identify"));
-        setWindowTitle(QStringLiteral("Identify"));
-        setWindowModality(Qt::WindowModal);
-        setAttribute(Qt::WA_DeleteOnClose);
-        setMinimumSize(720, 480);
         const auto many = session_->count() > 1U;
-        // Over the tag editor it is opened from, as large as it is.
-        if (const auto* over = parent != nullptr ? parent->window() : nullptr) {
-            resize(over->size());
-            move(over->pos());
-        } else {
-            resize(1000, 700);
-        }
 
         auto* root = new QVBoxLayout(this);
+        root->setContentsMargins(12, 10, 12, 10);
+        root->setSpacing(10);
+
+        auto* header = new QHBoxLayout;
+        header->setContentsMargins(0, 0, 0, 0);
+        header->setSpacing(10);
+        auto* back_btn = new QPushButton(QStringLiteral("\u2190 Back to fields"), this);
+        back_btn->setObjectName(QStringLiteral("bench-musicbrainz-identify-back"));
+        back_btn->setToolTip(QStringLiteral("Return to the fields editor without applying (Esc)"));
+        back_btn->setAutoDefault(false);
+        connect(back_btn, &QPushButton::clicked, this, &MusicBrainzIdentifyView::finish);
+        header->addWidget(back_btn);
+        auto* heading = new QLabel(QStringLiteral("Identify"), this);
+        auto heading_font = heading->font();
+        heading_font.setBold(true);
+        heading->setFont(heading_font);
+        header->addWidget(heading);
+        header->addStretch(1);
+        root->addLayout(header);
+
         auto* splitter = new QSplitter(this);
         splitter->setChildrenCollapsible(false);
         albums_ = new QTreeWidget(splitter);
@@ -314,17 +325,17 @@ class MusicBrainzIdentifyDialog final : public QDialog {
             session_->setFetchCovers(on);
         });
         bottom->addWidget(fetch_covers_);
-        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, this);
         buttons->setObjectName(QStringLiteral("bench-musicbrainz-identify-buttons"));
         apply_ = buttons->addButton(QStringLiteral("Apply"), QDialogButtonBox::AcceptRole);
         apply_->setObjectName(QStringLiteral("bench-musicbrainz-identify-apply"));
         apply_->setAutoDefault(false);
-        buttons->button(QDialogButtonBox::Close)
-            ->setToolTip(QStringLiteral("Close without applying"));
+        buttons->button(QDialogButtonBox::Cancel)
+            ->setToolTip(QStringLiteral("Return to fields without applying"));
         bottom->addWidget(buttons);
         root->addLayout(bottom);
 
-        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
+        connect(buttons, &QDialogButtonBox::rejected, this, &MusicBrainzIdentifyView::finish);
         connect(apply_, &QPushButton::clicked, session_, &MultiIdentifySession::apply);
         connect(previous_, &QPushButton::clicked, this, [this] { step(-1); });
         connect(next_, &QPushButton::clicked, this, [this] { step(1); });
@@ -338,22 +349,24 @@ class MusicBrainzIdentifyDialog final : public QDialog {
         });
         if (many) {
             auto* back = new QShortcut(QKeySequence{Qt::ALT | Qt::Key_PageUp}, this);
+            back->setContext(Qt::WidgetWithChildrenShortcut);
             auto* on = new QShortcut(QKeySequence{Qt::ALT | Qt::Key_PageDown}, this);
+            on->setContext(Qt::WidgetWithChildrenShortcut);
             connect(back, &QShortcut::activated, this, [this] { step(-1); });
             connect(on, &QShortcut::activated, this, [this] { step(1); });
         }
         connect(albums_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
             if (item != nullptr && !showing_) {
-                show(static_cast<std::size_t>(albums_->indexOfTopLevelItem(item)));
+                showAlbum(static_cast<std::size_t>(albums_->indexOfTopLevelItem(item)));
             }
         });
-        connect(session_, &MultiIdentifySession::changed, this, &MusicBrainzIdentifyDialog::sync);
+        connect(session_, &MultiIdentifySession::changed, this, &MusicBrainzIdentifyView::sync);
         // Every album applied staged: done.
-        connect(session_, &MultiIdentifySession::finished, this, &QDialog::close);
-        show(0U);
+        connect(session_, &MultiIdentifySession::finished, this, &MusicBrainzIdentifyView::finish);
+        showAlbum(0U);
     }
 
-    ~MusicBrainzIdentifyDialog() override {
+    ~MusicBrainzIdentifyView() override {
         // Albums applied and not yet taken by the tagger are still staged --
         // unless the tagger went first, closed with its window, and the
         // session with it.
@@ -362,31 +375,29 @@ class MusicBrainzIdentifyDialog final : public QDialog {
         }
     }
 
-    MusicBrainzIdentifyDialog(const MusicBrainzIdentifyDialog&) = delete;
-    MusicBrainzIdentifyDialog& operator=(const MusicBrainzIdentifyDialog&) = delete;
-
-  protected:
-    // Enter in a search field searches -- the field says so itself -- and
-    // is not also the dialog's: that would be Apply.
-    void keyPressEvent(QKeyEvent* event) override {
-        if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) &&
-            qobject_cast<QLineEdit*>(focusWidget()) != nullptr) {
-            event->accept();
-            return;
-        }
-        QDialog::keyPressEvent(event);
-    }
+    MusicBrainzIdentifyView(const MusicBrainzIdentifyView&) = delete;
+    MusicBrainzIdentifyView& operator=(const MusicBrainzIdentifyView&) = delete;
 
   private:
+    void finish() {
+        if (finished_) {
+            return;
+        }
+        finished_ = true;
+        if (on_done_) {
+            on_done_();
+        }
+    }
+
     void step(const int direction) {
         const auto count = static_cast<int>(session_->count());
         const auto at = static_cast<int>(session_->current()) + direction;
         if (at >= 0 && at < count) {
-            show(static_cast<std::size_t>(at));
+            showAlbum(static_cast<std::size_t>(at));
         }
     }
 
-    void show(const std::size_t index) {
+    void showAlbum(const std::size_t index) {
         if (index >= session_->count()) {
             return;
         }
@@ -437,6 +448,8 @@ class MusicBrainzIdentifyDialog final : public QDialog {
     }
 
     QPointer<MultiIdentifySession> session_;
+    std::function<void()> on_done_;
+    bool finished_{false};
     QTreeWidget* albums_{nullptr};
     QStackedWidget* pages_{nullptr};
     std::map<std::size_t, IdentifyAlbumPage*> pages_by_album_;
@@ -573,14 +586,14 @@ QDialog* createReleaseChooserDialog(MusicBrainzLookupService service, DiscForIde
     return new ReleaseChooserDialog(std::move(service), std::move(disc), std::move(chosen), parent);
 }
 
-QDialog* createMusicBrainzIdentifyDialog(TaggerSession& tagger, MusicBrainzLookupService service,
-                                         std::vector<TaggerSession::Identify> albums,
-                                         QWidget* parent) {
-    // The tagger's, not the window's: accepted albums are still staged when
-    // the window closes first.
+QWidget* createMusicBrainzIdentifyView(TaggerSession& tagger, MusicBrainzLookupService service,
+                                       std::vector<TaggerSession::Identify> albums,
+                                       std::function<void()> on_done, QWidget* parent) {
+    // The tagger's, not the view's: accepted albums are still staged when
+    // the view closes first.
     auto* session =
         new MultiIdentifySession(tagger, std::move(service), std::move(albums), &tagger);
-    return new MusicBrainzIdentifyDialog(session, parent);
+    return new MusicBrainzIdentifyView(session, std::move(on_done), parent);
 }
 
 } // namespace trackknife::bench

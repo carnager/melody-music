@@ -85,6 +85,8 @@ qt_add_library(
     metadata_artwork_section.hpp
     metadata_exact_value_dialog.cpp
     metadata_exact_value_dialog.hpp
+    metadata_text_section.cpp
+    metadata_text_section.hpp
     metadata_field_review_bar.cpp
     metadata_field_review_bar.hpp
     metadata_properties_dialog.cpp
@@ -162,6 +164,7 @@ qt_add_resources(
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/music.svg"
           # The side panels' and engines' icons.
           "${PROJECT_SOURCE_DIR}/packaging/icons/panels/lyrics.svg"
+          "${PROJECT_SOURCE_DIR}/packaging/icons/panels/pencil.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/panels/sliders.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/panels/refresh.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/panels/server.svg"

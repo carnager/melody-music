@@ -20,6 +20,7 @@
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
+#include "trackknife/metadata/lyrics.hpp"
 #include "trackknife/operations/cue_replay_gain_apply.hpp"
 #include "trackknife/operations/file_publication.hpp"
 #include "trackknife/operations/loudness_sidecar_apply.hpp"
@@ -163,6 +164,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     [[nodiscard]] QObject* modelParent() override;
     [[nodiscard]] int currentRow(const ListTab& tab) override;
     void artworkLoaded(const QString& key) override;
+    void metadataCommitted(const std::string& raw_path) override;
     void workspaceRestored(bool restored) override;
     void engineConnected(EngineLink& engine) override;
     void engineAttached(EngineLink& engine) override;
@@ -442,6 +444,10 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // turn, the first to find them shown. A newer track stops the asking.
     void askLyricsProviders(const QString& entry, const EnginePlayback::State& state,
                             const QString& otherwise);
+    void searchLyricsOnGoogle();
+    void pasteLyricsToTagger();
+    void editLyricsInTagger();
+    void openPlayingTrackLyricsInTagger(QString field_name, std::optional<QString> prefill);
     QPointer<QObject> lyrics_provider_run_;
     void playCurrentRow();
     // A tab's track found in the library of the engine the tab plays on.
@@ -689,6 +695,9 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // The entry whose lyrics the panel shows or awaits -- empty, nothing
     // plays; none, the panel shows nothing current.
     std::optional<QString> lyrics_entry_;
+    EnginePlayback::State lyrics_state_;
+    std::optional<metadata::Lyrics> current_lyrics_;
+    std::optional<QString> current_lyrics_raw_;
     QToolButton* up_next_button_{nullptr};
     QLabel* up_next_badge_{nullptr};
     QLabel* device_chevron_{nullptr};

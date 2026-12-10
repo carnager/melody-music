@@ -89,6 +89,9 @@ class WorkspaceView {
     // An album's cover arrived: whatever shows it outside the lists -- the
     // player's header -- may now.
     virtual void artworkLoaded(const QString& key) = 0;
+    // Tags were written to a file: panels showing that file's metadata
+    // (such as Lyrics) can reload from the engine.
+    virtual void metadataCommitted(const std::string& /*raw_path*/) {}
 };
 
 } // namespace trackknife::bench

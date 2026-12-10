@@ -84,6 +84,60 @@ void parsing() {
     CHECK(!metadata::parse_lyrics("[00:01.00]A").declared_length_ms);
 }
 
+void cleaning_and_formatting() {
+    // Line endings (CRLF, CR, Unicode line/paragraph separators), invisible
+    // chars (BOM, ZWSP, soft hyphen), NBSP/tabs, extra spaces, and excessive
+    // blank lines are normalised.
+    CHECK(metadata::clean_pasted_lyrics("\xEF\xBB\xBF  \r\n\r\n"
+                                        "  First\t\tline\xC2\xA0here  \r\n"
+                                        "Second\xE2\x80\x8B line\xC2\xADwrapped\r"
+                                        "\xE2\x80\xA8\xE2\x80\xA9\n\n"
+                                        "Third   line  \n\n\n") ==
+          "First line here\nSecond linewrapped\n\nThird line");
+
+    // Double-spaced HTML copy (every line isolated by a blank line, wider gaps
+    // between stanzas) collapses cleanly back into stanzas.
+    CHECK(metadata::clean_pasted_lyrics("Verse line one\n\n"
+                                        "Verse line two\n\n\n\n"
+                                        "Chorus line one\n\n"
+                                        "Chorus line two\n") ==
+          "Verse line one\nVerse line two\n\nChorus line one\nChorus line two");
+
+    // Trailing Google lyrics attribution footer and Genius injection are stripped.
+    CHECK(metadata::clean_pasted_lyrics("Line one\nLine two\nYou might also like\nLine three\n\n"
+                                        "Source: LyricFind\nSongwriters: Someone / Other\n"
+                                        "Song lyrics \xC2\xA9 Publisher\n") ==
+          "Line one\nLine two\nLine three");
+
+    CHECK(metadata::clean_pasted_lyrics("Only line\n\nSource: Musixmatch\n") == "Only line");
+
+    // Synced LRC keeps timings and drops blank gaps between timed lines.
+    CHECK(metadata::clean_pasted_lyrics("\r\n[00:01.50] One  \r\n\r\n[00:02.00] Two\n\n") ==
+          "[00:01.50] One\n[00:02.00] Two");
+
+    // Whitespace-only input returns empty.
+    CHECK(metadata::clean_pasted_lyrics(" \t \r\n \xC2\xA0 \xE2\x80\x8B ").empty());
+
+    // Formatting plain and synced lyrics round-trips through parse_lyrics.
+    const metadata::Lyrics plain_lyrics{
+        .source = "tag:LYRICS",
+        .synced = false,
+        .lines = {plain("Line one"), plain(""), plain("Line two")},
+        .declared_length_ms = {},
+    };
+    CHECK(metadata::format_lyrics(plain_lyrics) == "Line one\n\nLine two");
+
+    const metadata::Lyrics synced_lyrics{
+        .source = "sidecar",
+        .synced = true,
+        .lines = {at(1'500, "One"), at(65'250, "Two"), at(70'000, "")},
+        .declared_length_ms = {},
+    };
+    const auto formatted = metadata::format_lyrics(synced_lyrics);
+    CHECK(formatted == "[00:01.50]One\n[01:05.25]Two\n[01:10.00]");
+    CHECK((metadata::parse_lyrics(formatted).lines == synced_lyrics.lines));
+}
+
 [[nodiscard]] std::string decoded(const std::filesystem::path& fixture) {
     std::ifstream input{fixture, std::ios::binary};
     const std::string encoded{std::istreambuf_iterator<char>{input},
@@ -242,6 +296,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     parsing();
+    cleaning_and_formatting();
     const auto directory =
         std::filesystem::temp_directory_path() /
         ("trackknife-lyrics-" + trackknife::core::StableId::random().to_string());

@@ -43,6 +43,17 @@ struct Lyrics {
 // is left empty.
 [[nodiscard]] Lyrics parse_lyrics(std::string_view text);
 
+// Tidies lyrics pasted from a web page or clipboard: normalises line endings
+// and Unicode spaces, drops invisible formatting characters, trims lines and
+// repeated internal spaces, collapses excessive blank lines (and double-spaced
+// HTML copies with wider stanza breaks), and strips trailing Google lyrics
+// attribution footers. Synced LRC timings are preserved. Pure.
+[[nodiscard]] std::string clean_pasted_lyrics(std::string_view text);
+
+// Formats parsed lyrics back into taggable text: `[mm:ss.xx]` lines when
+// synced, plain newline-separated lines otherwise. Pure.
+[[nodiscard]] std::string format_lyrics(const Lyrics& lyrics);
+
 // The sidecar beside an audio file, if there is one: the same name with an
 // `.lrc` extension, compared case-insensitively.
 [[nodiscard]] std::optional<std::string> lyrics_sidecar_path(const std::string& raw_audio_path);

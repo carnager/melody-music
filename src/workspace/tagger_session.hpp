@@ -224,6 +224,20 @@ class TaggerSession final : public QObject {
         QString context;
         QStringList values;
     };
+    // One multiline text field (lyrics, comment, description, or any value
+    // with line breaks) prepared for the focused multiline editor.
+    struct MultilineField {
+        int row{-1};
+        QString field_name;
+        QString canonical_name;
+        bool is_lyrics{false};
+        QString context;
+        QString draft_text;
+        QString original_text;
+        bool original_uniform{true};
+        QString notice;
+        QString google_query;
+    };
     struct Provenance {
         QStringList headers;
         std::vector<QStringList> rows;
@@ -262,6 +276,7 @@ class TaggerSession final : public QObject {
 
     // What is shown.
     [[nodiscard]] bool ready() const { return grid_model_ != nullptr; }
+    [[nodiscard]] bool provisional() const { return provisional_; }
     [[nodiscard]] QString loadingText() const { return loading_text_; }
     // Stops reading the selection's tags, before the grid is shown.
     void stopReading();
@@ -323,6 +338,8 @@ class TaggerSession final : public QObject {
     [[nodiscard]] QStringList fieldNameSuggestions(const QString& query) const;
     [[nodiscard]] std::optional<ExactValues> exactValues(int row) const;
     void replaceValues(int row, std::vector<std::string> values);
+    [[nodiscard]] std::optional<MultilineField> multilineField(int row) const;
+    void setMultilineValue(int row, const QString& text);
     // A transformation previewed elsewhere (the script editor), staged; the
     // selection kept.
     bool stageTransformation(const metadata::MetadataTransformationPreview& preview,

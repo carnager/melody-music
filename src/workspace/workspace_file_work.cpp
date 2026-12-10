@@ -1014,6 +1014,9 @@ void Workspace::applyCommittedMetadata(const operations::MetadataCommitResult& r
     // Cached misses and previous covers must not survive either path.
     invalidateArtwork(result.source_raw_path);
     refreshLocalLibrary();
+    if (view_ != nullptr) {
+        view_->metadataCommitted(result.source_raw_path);
+    }
     // An engine names what it wrote and leaves the tags in the
     // file; the rows read them again from there.
     if (result.document == metadata::MetadataDocument{}) {
