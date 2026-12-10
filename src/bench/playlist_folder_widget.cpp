@@ -46,14 +46,14 @@ PlaylistFolderWidget::PlaylistFolderWidget(PlaylistFolderSession& session, QStri
     places_->addButton(chosen_, 1);
     style_ = new QComboBox(this);
     style_->setObjectName(QStringLiteral("bench-playlist-folder-style"));
+    style_->setMaximumWidth(340);
     style_->addItem(tr("Relative to the music folder, as MPD names them"), QStringLiteral("root"));
     style_->addItem(tr("Relative to the playlist"), QStringLiteral("playlist"));
     style_->addItem(tr("Whole paths"), QStringLiteral("absolute"));
-    auto* style_label = new QLabel(tr("New playlists name their tracks:"), this);
+    auto* style_label = new QLabel(tr("Track paths:"), this);
     style_label->setBuddy(style_);
-    auto* note = new QLabel(tr("Every playlist file there is a playlist here, whoever put it "
-                               "there; a playlist saved here is a file there. A file already "
-                               "there keeps how it names its tracks."),
+    auto* note = new QLabel(tr("Playlist files in this folder sync both ways; existing files "
+                               "keep their own path format."),
                             this);
     note->setWordWrap(true);
     note->setForegroundRole(QPalette::PlaceholderText);
@@ -66,7 +66,7 @@ PlaylistFolderWidget::PlaylistFolderWidget(PlaylistFolderSession& session, QStri
     layout->addWidget(chosen_path_, 1, 1);
     layout->addWidget(choose_, 1, 2);
     layout->addWidget(style_label, 2, 0);
-    layout->addWidget(style_, 2, 1, 1, 2);
+    layout->addWidget(style_, 2, 1, 1, 2, Qt::AlignLeft);
     layout->addWidget(note, 3, 0, 1, 3);
     layout->addWidget(status_, 4, 0, 1, 3);
 

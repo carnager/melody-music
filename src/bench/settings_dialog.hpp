@@ -98,6 +98,9 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     void editCustomBuffer();
     void focusReplayGainPreamp();
 
+  protected:
+    void changeEvent(QEvent* event) override;
+
   private:
     void sync();
     // A plugin's settings, in a dialog of its own; what it sets

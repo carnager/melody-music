@@ -272,7 +272,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     auto* body = new QHBoxLayout;
     pages_ = new QListWidget(this);
     pages_->setObjectName(QStringLiteral("bench-settings-pages"));
-    pages_->setMaximumWidth(150);
+    pages_->setFixedWidth(164);
     pages_->setItemDelegate(new SettingsPageDelegate(pages_));
     pages_->setFrameShape(QFrame::NoFrame);
     stack_ = new QStackedWidget(this);
@@ -326,26 +326,82 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
 
     // --- General -----------------------------------------------------------
     auto* general = new QWidget(this);
-    auto* general_form = new QFormLayout(general);
+    auto* general_layout = new QVBoxLayout(general);
+    general_layout->setContentsMargins(0, 0, 0, 0);
+    general_layout->setSpacing(12);
 
-    notifications_ = new QCheckBox(QStringLiteral("Track-change notifications"), general);
+    auto* appearance_card = new SectionCard(QStringLiteral("Appearance"), general);
+    auto* appearance_form = new QFormLayout;
+    appearance_form->setVerticalSpacing(10);
+    // The system's colours, or Trackknife's own.
+    color_scheme_ = new QComboBox(appearance_card);
+    color_scheme_->setObjectName(QStringLiteral("bench-settings-color-scheme"));
+    color_scheme_->setToolTip(
+        QStringLiteral("The system's colours, or Melody's own light or dark scheme -- the "
+                       "same on every desktop. As the system uses the dark scheme where the "
+                       "desktop is dark but gives Qt no dark colours."));
+    bind(color_scheme_, SettingsSession::colorSchemes(), color_scheme_key);
+    appearance_form->addRow(QStringLiteral("Colours:"), color_scheme_);
+    // Larger or smaller than the desktop's own scaling.
+    auto* interface_scale = new QComboBox(appearance_card);
+    interface_scale->setObjectName(QStringLiteral("bench-settings-interface-scale"));
+    interface_scale->setMaximumWidth(240);
+    interface_scale->setToolTip(
+        QStringLiteral("How large Melody draws itself, on top of the scaling your desktop "
+                       "already applies (a Retina or 5K display's, a 125% Linux desktop's). "
+                       "Takes effect when Melody starts again."));
+    bind(interface_scale, SettingsSession::interfaceScales(), interface_scale_key);
+    auto* interface_scale_row = new QWidget(appearance_card);
+    auto* interface_scale_layout = new QHBoxLayout(interface_scale_row);
+    interface_scale_layout->setContentsMargins(0, 0, 0, 0);
+    interface_scale_layout->setSpacing(8);
+    interface_scale_layout->addWidget(interface_scale);
+    auto* restart_note = new QLabel(QStringLiteral("after a restart"), interface_scale_row);
+    restart_note->setForegroundRole(QPalette::PlaceholderText);
+    interface_scale_layout->addWidget(restart_note);
+    interface_scale_layout->addStretch(1);
+    appearance_form->addRow(QStringLiteral("Interface size:"), interface_scale_row);
+    panel_animations_ =
+        new QCheckBox(QStringLiteral("Animate panel opening and closing"), appearance_card);
+    panel_animations_->setObjectName(QStringLiteral("bench-settings-panel-animations"));
+    bind(panel_animations_, "appearance/panel-animations");
+    appearance_form->addRow(QString{}, panel_animations_);
+    // An artist's initials in the library on a tile of the name's colour, as
+    // an album without a cover is drawn; off, a quiet grey one.
+    auto* coloured_initials = new QCheckBox(
+        QStringLiteral("Colour the artists' initials in the library"), appearance_card);
+    coloured_initials->setObjectName(QStringLiteral("bench-settings-coloured-initials"));
+    bind(coloured_initials, "appearance/library-coloured-initials");
+    appearance_form->addRow(QString{}, coloured_initials);
+    appearance_card->bodyLayout()->addLayout(appearance_form);
+    general_layout->addWidget(appearance_card);
+
+    auto* desktop_card = new SectionCard(QStringLiteral("Desktop notifications"), general);
+    notifications_ = new QCheckBox(QStringLiteral("Track-change notifications"), desktop_card);
     notifications_->setObjectName(QStringLiteral("bench-settings-notifications"));
     notifications_->setToolTip(
         QStringLiteral("Show a notification when playback changes to another track."));
     bind(notifications_, "desktop/notifications");
-    general_form->addRow(QStringLiteral("Desktop:"), notifications_);
+    desktop_card->bodyLayout()->addWidget(notifications_);
     notifications_background_ =
-        new QCheckBox(QStringLiteral("Only while the app is in the background"), general);
+        new QCheckBox(QStringLiteral("Only while the app is in the background"), desktop_card);
     notifications_background_->setObjectName(
         QStringLiteral("bench-settings-notifications-background"));
     bind(notifications_background_, "desktop/notifications-background-only");
-    general_form->addRow(QString{}, notifications_background_);
-    auto* test_notification = new QPushButton(QStringLiteral("Test notification"), general);
+    desktop_card->bodyLayout()->addWidget(notifications_background_);
+    auto* test_row = new QHBoxLayout;
+    test_row->setContentsMargins(0, 4, 0, 0);
+    test_row->setSpacing(10);
+    auto* test_notification = new QPushButton(QStringLiteral("Test notification"), desktop_card);
     test_notification->setObjectName(QStringLiteral("bench-settings-notification-test"));
-    auto* notification_status = new QLabel(general);
+    test_notification->setAutoDefault(false);
+    auto* notification_status = new QLabel(desktop_card);
     notification_status->setWordWrap(true);
+    notification_status->setForegroundRole(QPalette::PlaceholderText);
     notification_status->setObjectName(QStringLiteral("bench-settings-notification-status"));
-    general_form->addRow(test_notification, notification_status);
+    test_row->addWidget(test_notification);
+    test_row->addWidget(notification_status, 1);
+    desktop_card->bodyLayout()->addLayout(test_row);
     auto* test_notifier = new DesktopNotifier(this);
     connect(test_notification, &QPushButton::clicked, this, [test_notifier, notification_status] {
         notification_status->setText(QStringLiteral("Sending…"));
@@ -359,49 +415,15 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
                                          "Not Disturb and desktop notification rules.")
                         : QStringLiteral("Notification failed: %1").arg(error));
             });
-
-    panel_animations_ = new QCheckBox(QStringLiteral("Animate panel opening and closing"), general);
-    panel_animations_->setObjectName(QStringLiteral("bench-settings-panel-animations"));
-    bind(panel_animations_, "appearance/panel-animations");
-    general_form->addRow(QStringLiteral("Appearance:"), panel_animations_);
-    // An artist's initials in the library on a tile of the name's colour, as
-    // an album without a cover is drawn; off, a quiet grey one.
-    auto* coloured_initials =
-        new QCheckBox(QStringLiteral("Colour the artists' initials in the library"), general);
-    coloured_initials->setObjectName(QStringLiteral("bench-settings-coloured-initials"));
-    bind(coloured_initials, "appearance/library-coloured-initials");
-    general_form->addRow(QString{}, coloured_initials);
-    // The system's colours, or Trackknife's own.
-    color_scheme_ = new QComboBox(general);
-    color_scheme_->setObjectName(QStringLiteral("bench-settings-color-scheme"));
-    color_scheme_->setToolTip(
-        QStringLiteral("The system's colours, or Melody's own light or dark scheme -- the "
-                       "same on every desktop. As the system uses the dark scheme where the "
-                       "desktop is dark but gives Qt no dark colours."));
-    bind(color_scheme_, SettingsSession::colorSchemes(), color_scheme_key);
-    general_form->addRow(QStringLiteral("Colours:"), color_scheme_);
-    // Larger or smaller than the desktop's own scaling.
-    auto* interface_scale = new QComboBox(general);
-    interface_scale->setObjectName(QStringLiteral("bench-settings-interface-scale"));
-    interface_scale->setToolTip(
-        QStringLiteral("How large Melody draws itself, on top of the scaling your desktop "
-                       "already applies (a Retina or 5K display's, a 125% Linux desktop's). "
-                       "Takes effect when Melody starts again."));
-    bind(interface_scale, SettingsSession::interfaceScales(), interface_scale_key);
-    auto* interface_scale_row = new QWidget(general);
-    auto* interface_scale_layout = new QHBoxLayout(interface_scale_row);
-    interface_scale_layout->setContentsMargins(0, 0, 0, 0);
-    interface_scale_layout->addWidget(interface_scale);
-    auto* restart_note = new QLabel(QStringLiteral("after a restart"), interface_scale_row);
-    restart_note->setForegroundRole(QPalette::PlaceholderText);
-    interface_scale_layout->addWidget(restart_note, 1);
-    general_form->addRow(QStringLiteral("Interface size:"), interface_scale_row);
+    general_layout->addWidget(desktop_card);
+    general_layout->addStretch(1);
 
     add_page(QStringLiteral("General"), general);
 
     auto* playback = new QWidget(this);
     auto* playback_layout = new QVBoxLayout(playback);
-    playback_layout->setSpacing(16);
+    playback_layout->setContentsMargins(0, 0, 0, 0);
+    playback_layout->setSpacing(12);
     auto* resume_note =
         new QLabel(QStringLiteral("The engine plays the music and keeps its queue: closing this "
                                   "window never interrupts it, and an engine that restarts "
@@ -410,22 +432,24 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     resume_note->setWordWrap(true);
     resume_note->setForegroundRole(QPalette::PlaceholderText);
     playback_layout->addWidget(resume_note);
+
+    auto* buffer_card = new SectionCard(QStringLiteral("Playback buffer"), playback);
     auto* buffer_form = new QFormLayout;
-    buffer_form->setVerticalSpacing(12);
-    buffer_profile_ = new QComboBox(playback);
+    buffer_form->setVerticalSpacing(10);
+    buffer_profile_ = new QComboBox(buffer_card);
     buffer_profile_->setObjectName(QStringLiteral("bench-settings-buffer-profile"));
-    buffer_form->addRow(QStringLiteral("Playback buffer:"), buffer_profile_);
-    buffer_capacity_ = new QSpinBox(playback);
+    buffer_form->addRow(QStringLiteral("Profile:"), buffer_profile_);
+    buffer_capacity_ = new QSpinBox(buffer_card);
     buffer_capacity_->setObjectName(QStringLiteral("bench-settings-buffer-capacity"));
     buffer_capacity_->setRange(10, 10000);
     buffer_capacity_->setSuffix(QStringLiteral(" ms"));
-    buffer_threshold_ = new QSpinBox(playback);
+    buffer_threshold_ = new QSpinBox(buffer_card);
     buffer_threshold_->setObjectName(QStringLiteral("bench-settings-buffer-threshold"));
     buffer_threshold_->setRange(1, 10000);
     buffer_threshold_->setSuffix(QStringLiteral(" ms"));
     buffer_form->addRow(QStringLiteral("Capacity:"), buffer_capacity_);
     buffer_form->addRow(QStringLiteral("Start playback at:"), buffer_threshold_);
-    playback_layout->addLayout(buffer_form);
+    buffer_card->bodyLayout()->addLayout(buffer_form);
     bind(buffer_capacity_, "playback/buffer-capacity-ms");
     bind(buffer_threshold_, "playback/buffer-start-threshold-ms");
     bind(buffer_profile_, SettingsSession::bufferProfiles(), "playback/buffer-profile");
@@ -437,15 +461,18 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     });
     auto* buffer_note = new QLabel(
         QStringLiteral("Responsive starts sooner; Resilient tolerates longer interruptions. "
-                       "Buffer changes take effect on the next track."),
-        playback);
+                       "Changes take effect on the next track."),
+        buffer_card);
     buffer_note->setWordWrap(true);
     buffer_note->setForegroundRole(QPalette::PlaceholderText);
-    playback_layout->addWidget(buffer_note);
+    buffer_card->bodyLayout()->addWidget(buffer_note);
+    playback_layout->addWidget(buffer_card);
+
+    auto* preamp_card = new SectionCard(QStringLiteral("ReplayGain preamp"), playback);
     auto* preamp_form = new QFormLayout;
-    preamp_form->setVerticalSpacing(12);
+    preamp_form->setVerticalSpacing(10);
     const auto make_preamp = [&](const QString& name, const char* key) {
-        auto* spin = new QDoubleSpinBox(playback);
+        auto* spin = new QDoubleSpinBox(preamp_card);
         spin->setObjectName(name);
         const auto limit = SettingsSession::maximumPreamp();
         spin->setRange(-limit, limit);
@@ -459,16 +486,17 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         make_preamp(QStringLiteral("bench-settings-preamp-with"), "playback/rg-preamp-with");
     preamp_without_ =
         make_preamp(QStringLiteral("bench-settings-preamp-without"), "playback/rg-preamp-without");
-    preamp_form->addRow(QStringLiteral("Preamp with ReplayGain data:"), preamp_with_);
-    preamp_form->addRow(QStringLiteral("Preamp without ReplayGain data:"), preamp_without_);
-    playback_layout->addLayout(preamp_form);
+    preamp_form->addRow(QStringLiteral("With ReplayGain data:"), preamp_with_);
+    preamp_form->addRow(QStringLiteral("Without ReplayGain data:"), preamp_without_);
+    preamp_card->bodyLayout()->addLayout(preamp_form);
     auto* preamp_note =
-        new QLabel(QStringLiteral("Preamps apply when local ReplayGain is enabled. Choose Track, "
-                                  "Album, or Automatic from the playback controls."),
-                   playback);
+        new QLabel(QStringLiteral("Preamps apply when local ReplayGain is enabled (Track, Album, "
+                                  "or Automatic in the status bar)."),
+                   preamp_card);
     preamp_note->setWordWrap(true);
     preamp_note->setForegroundRole(QPalette::PlaceholderText);
-    playback_layout->addWidget(preamp_note);
+    preamp_card->bodyLayout()->addWidget(preamp_note);
+    playback_layout->addWidget(preamp_card);
     playback_layout->addStretch(1);
     add_page(QStringLiteral("Playback"), playback);
 
@@ -477,6 +505,8 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     // holds the library and its music folders, and the password they share.
     auto* engine = new QWidget(this);
     auto* engine_layout = new QVBoxLayout(engine);
+    engine_layout->setContentsMargins(0, 0, 0, 0);
+    engine_layout->setSpacing(12);
     auto* engine_intro = new QLabel(
         QStringLiteral("melodyd plays the music and keeps the library, on this computer and on "
                        "the engines elsewhere. It plays on after the window closes."),
@@ -488,43 +518,50 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     // The engines: this computer's first, then those elsewhere -- found on
     // the network by themselves, or added by their address. One of them
     // holds the library; a row chosen shows what is its below.
-    engines_view_ = new QListWidget(engine);
+    auto* engines_card = new SectionCard(QStringLiteral("Known engines"), engine);
+    engines_view_ = new QListWidget(engines_card);
     engines_view_->setObjectName(QStringLiteral("bench-settings-engines"));
     engines_view_->setAccessibleName(QStringLiteral("Engines"));
     engines_view_->setItemDelegate(new TwoLineDelegate(engines_view_));
-    engines_view_->setIconSize(QSize{32, 32});
-    engines_view_->setMaximumHeight(4 * 46 + 4);
-    engine_layout->addWidget(engines_view_);
+    engines_view_->setIconSize(QSize{20, 20});
+    engines_view_->setMinimumHeight(2 * 44 + 6);
+    engines_view_->setMaximumHeight(4 * 44 + 6);
+    engines_card->bodyLayout()->addWidget(engines_view_);
     auto* engine_buttons = new QHBoxLayout;
-    library_here_ = new QPushButton(QStringLiteral("Keep the library here"), engine);
+    engine_buttons->setSpacing(6);
+    library_here_ = new QPushButton(QStringLiteral("Keep the library here"), engines_card);
     library_here_->setObjectName(QStringLiteral("bench-settings-library-here"));
-    forget_engine_ = new QPushButton(QStringLiteral("Forget"), engine);
+    library_here_->setAutoDefault(false);
+    forget_engine_ = new QPushButton(QStringLiteral("Forget"), engines_card);
     forget_engine_->setObjectName(QStringLiteral("bench-settings-engine-forget"));
+    forget_engine_->setAutoDefault(false);
     forget_engine_->setToolTip(QStringLiteral("Not added again when it is found on the network"));
-    auto* by_address = new QToolButton(engine);
+    auto* by_address = new QToolButton(engines_card);
     by_address->setObjectName(QStringLiteral("bench-settings-engine-by-address"));
-    by_address->setText(QStringLiteral("Add one by its address…"));
+    by_address->setText(QStringLiteral("Add by address…"));
     by_address->setToolTip(
         QStringLiteral("For an engine not found on this network: through a VPN, say"));
     by_address->setAutoRaise(true);
     engine_buttons->addWidget(library_here_);
-    engine_buttons->addWidget(forget_engine_);
-    engine_buttons->addStretch(1);
     engine_buttons->addWidget(by_address);
-    engine_layout->addLayout(engine_buttons);
-    auto* address_row = new QWidget(engine);
+    engine_buttons->addStretch(1);
+    engine_buttons->addWidget(forget_engine_);
+    engines_card->bodyLayout()->addLayout(engine_buttons);
+    auto* address_row = new QWidget(engines_card);
     auto* address_layout = new QHBoxLayout(address_row);
     address_layout->setContentsMargins(0, 0, 0, 0);
     engine_address_ = new QLineEdit(address_row);
     engine_address_->setObjectName(QStringLiteral("bench-settings-engine-address"));
     engine_address_->setPlaceholderText(QStringLiteral("host, or host:port"));
+    engine_address_->setMaximumWidth(340);
     auto* add_engine = new QPushButton(QStringLiteral("Add"), address_row);
     add_engine->setObjectName(QStringLiteral("bench-settings-engine-add"));
     add_engine->setAutoDefault(false);
     address_layout->addWidget(engine_address_, 1);
     address_layout->addWidget(add_engine);
+    address_layout->addStretch(1);
     address_row->setVisible(false);
-    engine_layout->addWidget(address_row);
+    engines_card->bodyLayout()->addWidget(address_row);
     connect(by_address, &QToolButton::clicked, this, [this, by_address, address_row] {
         by_address->setVisible(false);
         address_row->setVisible(true);
@@ -543,21 +580,34 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     connect(add_engine, &QPushButton::clicked, this, add_typed);
     connect(engine_address_, &QLineEdit::returnPressed, this, add_typed);
 
+    engines_card->bodyLayout()->addWidget(makeHairlineRule(engines_card));
     // One password for every engine and agent, as melodyd has one.
     // With it, this computer's engine is on the network too.
     auto* password_form = new QFormLayout;
-    password_form->setContentsMargins(0, 8, 0, 0);
-    engine_password_ = new QLineEdit(engine);
+    password_form->setContentsMargins(0, 2, 0, 0);
+    engine_password_ = new QLineEdit(engines_card);
     engine_password_->setObjectName(QStringLiteral("bench-settings-engine-password"));
     engine_password_->setEchoMode(QLineEdit::Password);
+    engine_password_->setMaximumWidth(320);
     engine_password_->setPlaceholderText(QStringLiteral("the same on every engine and agent"));
     engine_password_->setToolTip(QStringLiteral(
         "Given to every engine, and asked of whoever connects to this computer's. Without one "
         "this computer's engine keeps to this computer. It travels unencrypted: across an "
         "untrusted network, use WireGuard or a TLS proxy."));
     bind(engine_password_, engine_password_key);
-    password_form->addRow(QStringLiteral("Password:"), engine_password_);
-    engine_layout->addLayout(password_form);
+    auto* password_row = new QHBoxLayout;
+    password_row->setSpacing(8);
+    password_row->addWidget(engine_password_, 1);
+    auto* show_password = new QCheckBox(QStringLiteral("Show"), engines_card);
+    show_password->setObjectName(QStringLiteral("bench-settings-engine-password-show"));
+    connect(show_password, &QCheckBox::toggled, this, [this](const bool show) {
+        engine_password_->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
+    });
+    password_row->addWidget(show_password);
+    password_row->addStretch(1);
+    password_form->addRow(QStringLiteral("Shared password:"), password_row);
+    engines_card->bodyLayout()->addLayout(password_form);
+    engine_layout->addWidget(engines_card);
 
     // Whether the engine chosen above watches its library's
     // folders -- asked of it, and changed on it at once.
@@ -617,8 +667,8 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     folders_missing_->setWordWrap(true);
     folders_missing_->setForegroundRole(QPalette::PlaceholderText);
     library_folders_->addWidget(folders_missing_);
-    folders_box_->bodyLayout()->addWidget(library_folders_, 1);
-    engine_layout->addWidget(folders_box_, 1);
+    folders_box_->bodyLayout()->addWidget(library_folders_);
+    engine_layout->addWidget(folders_box_);
 
     // Where its playlists are -- each file there a playlist.
     playlists_box_ = new SectionCard(QStringLiteral("Playlists"), engine);
@@ -639,16 +689,17 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     engine_layout->addWidget(playlists_box_);
 
     // This computer's speakers, offered to every engine.
-    play_for_remote_ =
-        new QCheckBox(QStringLiteral("Let other engines play on this computer's speakers"), engine);
+    auto* local_card = new SectionCard(QStringLiteral("This computer"), engine);
+    play_for_remote_ = new QCheckBox(
+        QStringLiteral("Let other engines play on this computer's speakers"), local_card);
     play_for_remote_->setObjectName(QStringLiteral("bench-settings-play-for-remote"));
     play_for_remote_->setToolTip(QStringLiteral(
         "This computer's engine appears among the outputs of every engine listed or found on "
         "the network, so no melody-agent is needed here. Whichever starts playing last has the "
         "speakers."));
     bind(play_for_remote_, engine_play_for_remote_key);
-    engine_layout->addWidget(play_for_remote_);
-    engine_upnp_ = new QCheckBox(QStringLiteral("Discover UPnP speakers"), engine);
+    local_card->bodyLayout()->addWidget(play_for_remote_);
+    engine_upnp_ = new QCheckBox(QStringLiteral("Discover UPnP speakers"), local_card);
     engine_upnp_->setObjectName(QStringLiteral("bench-settings-engine-upnp"));
     bind(engine_upnp_, engine_upnp_key);
     engine_upnp_->setToolTip(
@@ -660,7 +711,8 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     engine_upnp_->setToolTip(
         QStringLiteral("UPnP support was disabled when this build was configured"));
 #endif
-    engine_layout->addWidget(engine_upnp_);
+    local_card->bodyLayout()->addWidget(engine_upnp_);
+    engine_layout->addWidget(local_card);
 
     // Row 0 is this computer; the rows after it, the engines elsewhere.
     connect(engines_view_, &QListWidget::currentRowChanged, this, [this](const int row) {
@@ -718,21 +770,24 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     auto* replaygain = new QWidget(file_operations_);
     replaygain_tab_ = replaygain;
     auto* replaygain_layout = new QVBoxLayout(replaygain);
+    replaygain_layout->setContentsMargins(0, 10, 0, 0);
+    auto* replaygain_card = new SectionCard(QStringLiteral("Scanning"), replaygain);
     replaygain_sidecar_only_ =
-        new QCheckBox(QStringLiteral("Store scan results in sidecar only"), replaygain);
+        new QCheckBox(QStringLiteral("Store scan results in sidecar only"), replaygain_card);
     replaygain_sidecar_only_->setObjectName(QStringLiteral("bench-replaygain-sidecar-only"));
     replaygain_sidecar_only_->setToolTip(
         QStringLiteral("Keep ReplayGain values out of file tags; scans write the loudness "
                        "sidecar instead"));
     bind(replaygain_sidecar_only_, replaygain_sidecar_only_key);
-    replaygain_layout->addWidget(replaygain_sidecar_only_);
+    replaygain_card->bodyLayout()->addWidget(replaygain_sidecar_only_);
     replaygain_true_peak_ =
-        new QCheckBox(QStringLiteral("True peak as ReplayGain peak"), replaygain);
+        new QCheckBox(QStringLiteral("True peak as ReplayGain peak"), replaygain_card);
     replaygain_true_peak_->setObjectName(QStringLiteral("bench-replaygain-true-peak"));
     replaygain_true_peak_->setToolTip(
         QStringLiteral("Scan oversampled true peak instead of the plain sample peak"));
     bind(replaygain_true_peak_, replaygain_true_peak_key);
-    replaygain_layout->addWidget(replaygain_true_peak_);
+    replaygain_card->bodyLayout()->addWidget(replaygain_true_peak_);
+    replaygain_layout->addWidget(replaygain_card);
     replaygain_layout->addStretch(1);
     file_operations_->addTab(replaygain, QStringLiteral("ReplayGain"));
 
@@ -834,28 +889,39 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     // --- Covers ------------------------------------------------------------
     auto* covers = new QWidget(this);
     auto* covers_layout = new QVBoxLayout(covers);
-    artwork_embed_ = new QCheckBox(QStringLiteral("Embed covers into the files"), covers);
+    covers_layout->setContentsMargins(0, 0, 0, 0);
+    covers_layout->setSpacing(12);
+
+    auto* covers_storage = new SectionCard(QStringLiteral("Storage"), covers);
+    artwork_embed_ = new QCheckBox(QStringLiteral("Embed covers into the files"), covers_storage);
     artwork_embed_->setObjectName(QStringLiteral("bench-artwork-embed"));
     bind(artwork_embed_, artwork_embed_key);
-    covers_layout->addWidget(artwork_embed_);
-    artwork_folder_image_ =
-        new QCheckBox(QStringLiteral("Write a front-cover image next to the tracks"), covers);
+    covers_storage->bodyLayout()->addWidget(artwork_embed_);
+    artwork_folder_image_ = new QCheckBox(
+        QStringLiteral("Write a front-cover image next to the tracks"), covers_storage);
     artwork_folder_image_->setObjectName(QStringLiteral("bench-artwork-folder-image"));
     bind(artwork_folder_image_, artwork_folder_image_key);
-    covers_layout->addWidget(artwork_folder_image_);
-    auto* covers_form = new QFormLayout;
-    artwork_folder_image_name_ = new QComboBox(covers);
+    covers_storage->bodyLayout()->addWidget(artwork_folder_image_);
+    auto* storage_form = new QFormLayout;
+    storage_form->setVerticalSpacing(10);
+    artwork_folder_image_name_ = new QComboBox(covers_storage);
     artwork_folder_image_name_->setObjectName(QStringLiteral("bench-artwork-folder-image-name"));
     artwork_folder_image_name_->setEditable(true);
     artwork_folder_image_name_->addItems(SettingsSession::folderImageNames());
     bind(artwork_folder_image_name_->lineEdit(), artwork_folder_image_name_key);
-    covers_form->addRow(QStringLiteral("Folder image name:"), artwork_folder_image_name_);
-    artwork_fetch_source_ = new QComboBox(covers);
+    storage_form->addRow(QStringLiteral("Folder image name:"), artwork_folder_image_name_);
+    covers_storage->bodyLayout()->addLayout(storage_form);
+    covers_layout->addWidget(covers_storage);
+
+    auto* covers_fetch = new SectionCard(QStringLiteral("Fetching & size limits"), covers);
+    auto* covers_form = new QFormLayout;
+    covers_form->setVerticalSpacing(10);
+    artwork_fetch_source_ = new QComboBox(covers_fetch);
     artwork_fetch_source_->setObjectName(QStringLiteral("bench-artwork-fetch-source"));
     bind(artwork_fetch_source_, SettingsSession::fetchSources(), artwork_fetch_source_key);
     covers_form->addRow(QStringLiteral("Fetch covers from:"), artwork_fetch_source_);
     const auto edge_box = [&](const char* key, const QString& name) {
-        auto* box = new QSpinBox(covers);
+        auto* box = new QSpinBox(covers_fetch);
         box->setObjectName(name);
         box->setRange(0, 10'000);
         box->setSingleStep(100);
@@ -870,24 +936,22 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     artwork_max_folder_edge_ =
         edge_box(artwork_max_folder_edge_key, QStringLiteral("bench-artwork-max-folder-edge"));
     covers_form->addRow(QStringLiteral("Largest folder image:"), artwork_max_folder_edge_);
-    covers_layout->addLayout(covers_form);
+    covers_fetch->bodyLayout()->addLayout(covers_form);
     auto* covers_note = new QLabel(
-        QStringLiteral(
-            "Front covers use this storage policy on Apply. The filename extension "
-            "follows the image format (.jpg or .png). Folder replacements are reviewed "
-            "and retain recovery backups. A cover wider or taller than its limit is scaled "
-            "down and saved as JPEG (PNG if it has transparency) when it is written; "
-            "covers already in your files are left alone."),
-        covers);
+        QStringLiteral("Applied when writing new covers (existing covers stay untouched). Images "
+                       "larger than the limit are scaled down to JPEG, or PNG when transparent."),
+        covers_fetch);
     covers_note->setWordWrap(true);
     covers_note->setForegroundRole(QPalette::PlaceholderText);
-    covers_layout->addWidget(covers_note);
+    covers_fetch->bodyLayout()->addWidget(covers_note);
+    covers_layout->addWidget(covers_fetch);
     covers_layout->addStretch(1);
     add_page(QStringLiteral("Covers"), covers);
 
     auto* metadata_services = new QWidget(this);
     auto* metadata_layout = new QVBoxLayout(metadata_services);
-    metadata_layout->setSpacing(16);
+    metadata_layout->setContentsMargins(0, 0, 0, 0);
+    metadata_layout->setSpacing(12);
     auto* musicbrainz_note =
         new QLabel(QStringLiteral("MusicBrainz text search works without an account or API key. "
                                   "Lookups start only when you request identification."),
@@ -895,77 +959,87 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     musicbrainz_note->setWordWrap(true);
     musicbrainz_note->setForegroundRole(QPalette::PlaceholderText);
     metadata_layout->addWidget(musicbrainz_note);
+
+    auto* acoustid_card =
+        new SectionCard(QStringLiteral("AcoustID (fingerprinting)"), metadata_services);
     auto* key_form = new QFormLayout;
-    acoustid_key_ = new QLineEdit(metadata_services);
+    acoustid_key_ = new QLineEdit(acoustid_card);
     acoustid_key_->setObjectName(QStringLiteral("bench-settings-acoustid-key"));
     acoustid_key_->setEchoMode(QLineEdit::Password);
+    acoustid_key_->setMaximumWidth(380);
     acoustid_key_->setPlaceholderText(
         QStringLiteral("Client/application key for fingerprint lookup"));
     bind(acoustid_key_, acoustid_client_key);
     auto* key_row = new QHBoxLayout;
+    key_row->setSpacing(8);
     key_row->addWidget(acoustid_key_, 1);
-    auto* reveal = new QCheckBox(QStringLiteral("Show"), metadata_services);
+    auto* reveal = new QCheckBox(QStringLiteral("Show"), acoustid_card);
     reveal->setObjectName(QStringLiteral("bench-settings-acoustid-show"));
     reveal->setAccessibleName(QStringLiteral("Show AcoustID client key"));
     connect(reveal, &QCheckBox::toggled, this, [this](bool show) {
         acoustid_key_->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
     });
     key_row->addWidget(reveal);
-    key_form->addRow(QStringLiteral("AcoustID client key:"), key_row);
-    metadata_layout->addLayout(key_form);
+    key_row->addStretch(1);
+    key_form->addRow(QStringLiteral("Client key:"), key_row);
+    acoustid_card->bodyLayout()->addLayout(key_form);
     auto* acoustid_note = new QLabel(
-        QStringLiteral(
-            "Audio fingerprint identification uses AcoustID and the fpcalc tool. "
-            "Use an application/client key, not an AcoustID user key. "
-            "The key is stored in your local application settings. Clear it to remove it."),
-        metadata_services);
+        QStringLiteral("Uses fpcalc for audio fingerprint lookups. Use an application key, not a "
+                       "user key; clear it to remove."),
+        acoustid_card);
     acoustid_note->setWordWrap(true);
     acoustid_note->setForegroundRole(QPalette::PlaceholderText);
-    metadata_layout->addWidget(acoustid_note);
+    acoustid_card->bodyLayout()->addWidget(acoustid_note);
     auto* acoustid_link =
         new QLabel(QStringLiteral("<a href=\"https://acoustid.org/new-application\">Register an "
                                   "application to get an AcoustID client key</a>"),
-                   metadata_services);
+                   acoustid_card);
     acoustid_link->setObjectName(QStringLiteral("bench-settings-acoustid-link"));
     acoustid_link->setOpenExternalLinks(true);
     acoustid_link->setTextInteractionFlags(Qt::TextBrowserInteraction);
     acoustid_link->setWordWrap(true);
-    metadata_layout->addWidget(acoustid_link);
+    acoustid_card->bodyLayout()->addWidget(acoustid_link);
+    metadata_layout->addWidget(acoustid_card);
+
     // Discogs, asked after MusicBrainz where a token is set.
+    auto* discogs_card = new SectionCard(QStringLiteral("Discogs"), metadata_services);
     auto* discogs_form = new QFormLayout;
-    discogs_token_ = new QLineEdit(metadata_services);
+    discogs_token_ = new QLineEdit(discogs_card);
     discogs_token_->setObjectName(QStringLiteral("bench-settings-discogs-token"));
     discogs_token_->setEchoMode(QLineEdit::Password);
+    discogs_token_->setMaximumWidth(380);
     discogs_token_->setPlaceholderText(QStringLiteral("Personal access token"));
     bind(discogs_token_, discogs_token_key);
     auto* discogs_row = new QHBoxLayout;
+    discogs_row->setSpacing(8);
     discogs_row->addWidget(discogs_token_, 1);
-    auto* discogs_reveal = new QCheckBox(QStringLiteral("Show"), metadata_services);
+    auto* discogs_reveal = new QCheckBox(QStringLiteral("Show"), discogs_card);
     discogs_reveal->setObjectName(QStringLiteral("bench-settings-discogs-show"));
     discogs_reveal->setAccessibleName(QStringLiteral("Show Discogs token"));
     connect(discogs_reveal, &QCheckBox::toggled, this, [this](bool show) {
         discogs_token_->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
     });
     discogs_row->addWidget(discogs_reveal);
-    discogs_form->addRow(QStringLiteral("Discogs token:"), discogs_row);
-    metadata_layout->addLayout(discogs_form);
+    discogs_row->addStretch(1);
+    discogs_form->addRow(QStringLiteral("Personal access token:"), discogs_row);
+    discogs_card->bodyLayout()->addLayout(discogs_form);
     auto* discogs_note = new QLabel(
-        QStringLiteral("With a token, Identify also searches Discogs, for releases MusicBrainz "
-                       "does not have yet; they are listed after MusicBrainz's. Data provided "
-                       "by Discogs. Clear the token to stop."),
-        metadata_services);
+        QStringLiteral("When set, Identify also searches Discogs after MusicBrainz. Clear the "
+                       "token to disable."),
+        discogs_card);
     discogs_note->setWordWrap(true);
     discogs_note->setForegroundRole(QPalette::PlaceholderText);
-    metadata_layout->addWidget(discogs_note);
+    discogs_card->bodyLayout()->addWidget(discogs_note);
     auto* discogs_link = new QLabel(
         QStringLiteral("<a href=\"https://www.discogs.com/settings/developers\">Generate a "
                        "personal access token on Discogs</a>"),
-        metadata_services);
+        discogs_card);
     discogs_link->setObjectName(QStringLiteral("bench-settings-discogs-link"));
     discogs_link->setOpenExternalLinks(true);
     discogs_link->setTextInteractionFlags(Qt::TextBrowserInteraction);
     discogs_link->setWordWrap(true);
-    metadata_layout->addWidget(discogs_link);
+    discogs_card->bodyLayout()->addWidget(discogs_link);
+    metadata_layout->addWidget(discogs_card);
     metadata_layout->addStretch(1);
     add_page(QStringLiteral("Metadata services"), metadata_services);
 
@@ -1328,6 +1402,13 @@ void SettingsDialog::refreshEngines() {
     showLibraryFolders();
 }
 
+void SettingsDialog::changeEvent(QEvent* event) {
+    QDialog::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && engines_view_ != nullptr) {
+        refreshEngineRows();
+    }
+}
+
 void SettingsDialog::refreshEngineRows() {
     const auto library = session_->libraryEngine();
     // Beneath each name: where it is, how it is, and whether it holds the
@@ -1355,18 +1436,25 @@ void SettingsDialog::refreshEngineRows() {
         item->setData(engine_address_role, address);
         item->setData(Qt::UserRole, engine);
     };
-    add(QIcon::fromTheme(QStringLiteral("computer"),
-                         style()->standardIcon(QStyle::SP_ComputerIcon)),
+    const auto computer = svgIcon(QStringLiteral(":/melody/outputs/computer.svg"), palette());
+    const auto server = svgIcon(QStringLiteral(":/melody/panels/server.svg"), palette());
+    add(computer.isNull() ? QIcon::fromTheme(QStringLiteral("computer"),
+                                             style()->standardIcon(QStyle::SP_ComputerIcon))
+                          : computer,
         QStringLiteral("This computer"), beneath({}, QLatin1String(library_engine_local)),
         QLatin1String(library_engine_local), -1);
-    const auto server = QIcon::fromTheme(QStringLiteral("network-server"),
-                                         style()->standardIcon(QStyle::SP_DriveNetIcon));
+    const auto server_icon = server.isNull()
+                                 ? QIcon::fromTheme(QStringLiteral("network-server"),
+                                                    style()->standardIcon(QStyle::SP_DriveNetIcon))
+                                 : server;
     for (int index = 0; index < session_->engineCount(); ++index) {
         const auto engine = session_->engineAt(index);
-        add(server, engine.label(),
+        add(server_icon, engine.label(),
             beneath(engine.label() == engine.address ? QString{} : engine.address, engine.address),
             engine.address, index);
     }
+    const int rows = std::clamp(engines_view_->count(), 2, 4);
+    engines_view_->setFixedHeight(rows * 44 + 6);
     engines_view_->setCurrentRow(std::clamp(current, 0, engines_view_->count() - 1));
 }
 

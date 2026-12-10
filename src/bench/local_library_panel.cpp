@@ -648,28 +648,28 @@ QWidget* LocalLibraryPanel::createFoldersWidget(QWidget* parent) {
     widget->setObjectName(QStringLiteral("local-library-folders-settings"));
     folders_widget_ = widget;
     auto* layout = new QVBoxLayout(widget);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
     auto* explanation = new QLabel(
         !browser_->engine().isLocal() && browser_->catalogues() != nullptr
-            ? tr("Folders on %1 for its engine to index. Give each path as that machine "
-                 "sees it. Folder changes are saved immediately. Removing a folder leaves its "
-                 "files untouched.")
+            ? tr("Paths as %1 sees them. Removing a folder leaves its files untouched; use Refresh "
+                 "in the Library sidebar to scan.")
                   .arg(browser_->name())
-            : tr("Choose the folders to browse and search as your local music library. "
-                 "Folder changes are saved immediately. Removing a folder leaves its files "
-                 "untouched. "),
+            : tr("Removing a folder leaves its files untouched; use Refresh in the Library "
+                 "sidebar to scan."),
         widget);
     explanation->setWordWrap(true);
+    explanation->setForegroundRole(QPalette::PlaceholderText);
     layout->addWidget(explanation);
-    auto* scan_note =
-        new QLabel(tr("Only Refresh in the Library sidebar scans your folders for music."), widget);
-    scan_note->setWordWrap(true);
-    layout->addWidget(scan_note);
     roots_list_ = new QListWidget(widget);
     roots_list_->setObjectName(QStringLiteral("local-library-roots"));
-    layout->addWidget(roots_list_, 1);
+    roots_list_->setMinimumHeight(60);
+    roots_list_->setMaximumHeight(140);
+    layout->addWidget(roots_list_);
     roots_error_ = new QLabel(widget);
     roots_error_->setObjectName(QStringLiteral("local-library-folder-error"));
     roots_error_->setWordWrap(true);
+    roots_error_->setVisible(false);
     layout->addWidget(roots_error_);
     auto* buttons = new QDialogButtonBox(widget);
     auto* add = buttons->addButton(tr("Add folder…"), QDialogButtonBox::ActionRole);
@@ -760,7 +760,11 @@ void LocalLibraryPanel::refreshRoots() {
         item->setData(Qt::UserRole, QByteArray::fromStdString(root.raw_path));
         item->setToolTip(root.tooltip);
     }
-    roots_error_->setText(browser_->rootsError());
+    const int rows = std::clamp(roots_list_->count(), 2, 5);
+    roots_list_->setFixedHeight(rows * 26 + 8);
+    const auto error = browser_->rootsError();
+    roots_error_->setText(error);
+    roots_error_->setVisible(!error.isEmpty());
 }
 
 } // namespace trackknife::bench

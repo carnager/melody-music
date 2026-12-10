@@ -35,8 +35,8 @@ OutputNamesWidget::OutputNamesWidget(OutputNamesSession& session, QWidget* paren
     view_->setHeaderLabels({tr("Show"), tr("Name"), tr("Icon"), tr("Found as")});
     view_->header()->setStretchLastSection(true);
     view_->header()->setSectionResizeMode(shown, QHeaderView::ResizeToContents);
-    view_->setColumnWidth(name, 200);
-    view_->setColumnWidth(icon, 150);
+    view_->setColumnWidth(name, 220);
+    view_->setColumnWidth(icon, 145);
     // Only the name is edited, whichever column is clicked.
     view_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     // Dragged into the order Melody lists them in.
@@ -46,30 +46,32 @@ OutputNamesWidget::OutputNamesWidget(OutputNamesSession& session, QWidget* paren
     view_->setDragEnabled(true);
     view_->setAcceptDrops(true);
     view_->setDropIndicatorShown(true);
-    view_->setMaximumHeight(200);
+    view_->setMinimumHeight(88);
+    view_->setMaximumHeight(210);
     layout->addWidget(view_);
 
     note_->setObjectName(QStringLiteral("bench-output-names-note"));
     note_->setWordWrap(true);
     note_->setForegroundRole(QPalette::PlaceholderText);
-    note_->setText(tr("Drag outputs into the order Melody lists them in, on every computer and "
-                      "phone. Untick one to keep it out of the list; the one playing is always "
-                      "shown. Double-click a name to change it; an empty name gives the output "
-                      "its own back."));
+    note_->setText(tr("Drag to reorder across all devices. Untick to hide (the playing output "
+                      "stays shown). Double-click a name to rename."));
     layout->addWidget(note_);
 
     auto* row = new QHBoxLayout;
+    row->setSpacing(6);
     status_->setObjectName(QStringLiteral("bench-output-names-status"));
     status_->setWordWrap(true);
+    status_->setForegroundRole(QPalette::PlaceholderText);
     up_->setObjectName(QStringLiteral("bench-output-names-up"));
     down_->setObjectName(QStringLiteral("bench-output-names-down"));
     refresh_->setObjectName(QStringLiteral("bench-output-names-refresh"));
     refresh_->setToolTip(tr("Ask the engine again: a speaker found since shows"));
     row->addWidget(up_);
     row->addWidget(down_);
-    row->addWidget(status_, 1);
+    row->addStretch(1);
     row->addWidget(refresh_);
     layout->addLayout(row);
+    layout->addWidget(status_);
 
     connect(view_, &QTreeWidget::itemChanged, this, &OutputNamesWidget::edited);
     connect(view_, &QTreeWidget::itemDoubleClicked, this,
@@ -165,6 +167,9 @@ void OutputNamesWidget::sync() {
             view_->setCurrentItem(item);
         }
     }
+    const int rows = std::clamp(view_->topLevelItemCount(), 2, 6);
+    const int header_height = std::max(26, view_->header()->sizeHint().height());
+    view_->setFixedHeight(header_height + rows * 32 + 6);
     const bool usable = session_.known() && !session_.busy();
     view_->setEnabled(usable);
     const auto row = view_->currentIndex().row();

@@ -6,12 +6,10 @@
 
 #include <QCheckBox>
 #include <QFormLayout>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -23,14 +21,11 @@ namespace trackknife::bench {
 
 // The Scrobbling page: ListenBrainz first, Last.fm after.
 QWidget* BenchMainWindow::buildScrobblingSettings(QWidget* parent) {
-    auto* scroll = new QScrollArea(parent);
-    scroll->setObjectName(QStringLiteral("scrobbling-settings"));
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    auto* page = new QWidget(scroll);
+    auto* page = new QWidget(parent);
+    page->setObjectName(QStringLiteral("scrobbling-settings"));
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(10);
+    layout->setSpacing(12);
     auto* listenbrainz = new SectionCard(QStringLiteral("ListenBrainz"), page);
     listenbrainz->bodyLayout()->addWidget(buildListenBrainzSettings(listenbrainz));
     layout->addWidget(listenbrainz);
@@ -38,8 +33,7 @@ QWidget* BenchMainWindow::buildScrobblingSettings(QWidget* parent) {
     lastfm->bodyLayout()->addWidget(buildLastFmSettings(lastfm));
     layout->addWidget(lastfm);
     layout->addStretch(1);
-    scroll->setWidget(page);
-    return scroll;
+    return page;
 }
 
 QWidget* BenchMainWindow::buildListenBrainzSettings(QWidget* parent) {

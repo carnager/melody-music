@@ -36,6 +36,7 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     page->setObjectName(QStringLiteral("lastfm-settings"));
     auto* session = new LastFmSettingsSession(*workspace_, page);
     auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
     auto* note = new QLabel(
         QStringLiteral("Sign in here once. Hand the account to an engine below and it scrobbles "
                        "what it plays, with Melody closed too, and plays Last.fm dynamic "
@@ -82,8 +83,10 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     auto* security =
         new QLabel(QStringLiteral("Credentials are saved privately on this computer."), page);
     security->setWordWrap(true);
+    security->setForegroundRole(QPalette::PlaceholderText);
     layout->addWidget(security);
     auto* buttons = new QHBoxLayout;
+    buttons->setSpacing(6);
     auto* begin = new QPushButton(page);
     begin->setObjectName(QStringLiteral("lastfm-authorize"));
     auto* cancel = new QPushButton(QStringLiteral("Cancel"), page);
@@ -92,6 +95,7 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     buttons->addWidget(begin);
     buttons->addWidget(cancel);
     buttons->addWidget(disconnect);
+    buttons->addStretch(1);
     layout->addLayout(buttons);
     auto* library_only = new QCheckBox(QStringLiteral("Only scrobble tracks in the library"), page);
     library_only->setObjectName(QStringLiteral("lastfm-library-only"));
@@ -112,16 +116,24 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     status->setWordWrap(true);
     layout->addWidget(status);
 
-    auto* engines = new SectionCard(QStringLiteral("Engines scrobble what they play"), page);
+    layout->addWidget(makeHairlineRule(page));
+    auto* engines_heading = new QLabel(QStringLiteral("Engines scrobble what they play"), page);
+    auto heading_font = engines_heading->font();
+    heading_font.setWeight(QFont::DemiBold);
+    engines_heading->setFont(heading_font);
+    layout->addWidget(engines_heading);
+    auto* engines = new QWidget(page);
     engines->setObjectName(QStringLiteral("lastfm-engines"));
-    auto* engines_form = new QFormLayout;
-    engines->bodyLayout()->addLayout(engines_form);
+    auto* engines_form = new QFormLayout(engines);
+    engines_form->setContentsMargins(0, 0, 0, 0);
     auto* another = new QPushButton(QStringLiteral("Another engine…"), engines);
     another->setObjectName(QStringLiteral("lastfm-engine-another"));
     another->setAutoDefault(false);
-    engines_form->addRow(another);
+    auto* another_row = new QHBoxLayout;
+    another_row->addWidget(another);
+    another_row->addStretch(1);
+    engines_form->addRow(another_row);
     layout->addWidget(engines);
-    layout->addStretch();
 
     const auto sync = [session, key, secret, credentials, begin, cancel, library_only, status] {
         const auto show = [](QLineEdit* field, const QString& text) {
