@@ -12,7 +12,7 @@
         "./dropwatch-plugin",
         "open"
       ],
-      "result": "none",
+      "result": "url",
       "timeout": 30
     }
   ],

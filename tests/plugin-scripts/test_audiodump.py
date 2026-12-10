@@ -215,6 +215,18 @@ class AudiodumpPluginTest(unittest.TestCase):
                          {"name": ["From CDs"], "path": ["/rips/Band/Record (1)"]})
         self.assertEqual(self.run_plugin("status"), {})
 
+        # Finished rip details are cached in state and not re-fetched on subsequent polls.
+        asked_before = sum(1 for a in FakeAudiodump.asked if a[1] == "/rips/1")
+        self.run_plugin("panel")
+        asked_after = sum(1 for a in FakeAudiodump.asked if a[1] == "/rips/1")
+        self.assertEqual(asked_after, asked_before)
+
+        # Offset jobs appear in the status bar while calibrating.
+        FakeAudiodump.rips.append({"id": 2, "kind": "offset", "drive": "sr0", "state": "reading",
+                                   "created": "2026-12-08T10:05:00Z"})
+        self.assertEqual(self.run_plugin("status")["text"], "Finding offset")
+        FakeAudiodump.rips.pop()
+
         # Cleared: gone from the window, though audiodump still has it.
         answer = self.run_plugin("panel", {"id": "clear"})
         self.assertNotIn("Rips", [p.get("heading") for p in answer["parts"]])

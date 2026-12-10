@@ -26,8 +26,9 @@ namespace trackknife::bench {
 // the context menus of track lists and the library.
 struct PluginAction {
     enum class Scope : std::uint8_t { albums, tracks };
-    // What the output is for; `list` is JSON for a window of rows.
-    enum class Result : std::uint8_t { none, notify, copy, notify_and_copy, list };
+    // What the output is for; `list` is JSON for a window of rows; `url`
+    // opens each http, https or melody link printed on stdout.
+    enum class Result : std::uint8_t { none, notify, copy, notify_and_copy, list, url };
 
     QString id;
     QString label;
@@ -298,8 +299,10 @@ struct PluginPanelContent {
         std::vector<Button> buttons;
     };
     struct Image {
-        // An absolute path on this computer, or an http/https URL.
+        // An absolute path on this computer, or an http/https URL, with
+        // optional fallback sources tried in order if the primary fails.
         QString source;
+        QStringList fallbacks;
         QString caption;
         QString url;
     };
@@ -332,8 +335,10 @@ struct PluginPanelContent {
         QString title;
         QString artist;
         QString detail;
-        // An absolute path on this computer, or an http/https URL.
+        // An absolute path on this computer, or an http/https URL, with
+        // optional fallback sources tried in order if the primary fails.
         QString cover;
+        QStringList cover_fallbacks;
         QString url;
         bool playing{false};
         std::optional<int> progress;

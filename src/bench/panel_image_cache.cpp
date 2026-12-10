@@ -15,6 +15,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace trackknife::bench {
@@ -198,6 +199,49 @@ void PanelImageCache::request(const QString& source, const QSize& target_size, c
     });
 }
 
+void PanelImageCache::request(const QStringList& sources, const QSize& target_size,
+                              const bool expand, QObject* receiver,
+                              std::function<void(const QImage&)> callback) {
+    if (receiver == nullptr || !callback) {
+        return;
+    }
+    QStringList valid;
+    for (const auto& source : sources) {
+        if (!source.isEmpty() && !valid.contains(source)) {
+            valid.push_back(source);
+        }
+    }
+    if (valid.isEmpty()) {
+        return;
+    }
+    if (valid.size() == 1) {
+        request(valid.front(), target_size, expand, receiver, std::move(callback));
+        return;
+    }
+    auto attempt = std::make_shared<std::function<void(qsizetype)>>();
+    const QPointer<QObject> guard{receiver};
+    *attempt = [this, valid = std::move(valid), target_size, expand, guard,
+                callback = std::move(callback),
+                weak = std::weak_ptr{attempt}](const qsizetype index) {
+        if (guard.isNull()) {
+            return;
+        }
+        request(valid.at(index), target_size, expand, guard.data(),
+                [guard, index, count = valid.size(), callback,
+                 next = weak.lock()](const QImage& image) {
+                    if (guard.isNull()) {
+                        return;
+                    }
+                    if (!image.isNull() || index + 1 >= count || !next) {
+                        callback(image);
+                        return;
+                    }
+                    (*next)(index + 1);
+                });
+    };
+    (*attempt)(0);
+}
+
 void PanelImageCache::enqueueRemoteFetch(const QString& url, const RemoteVariant& variant) {
     if (!hasLiveWaiters(variant.key)) {
         inflight_.remove(variant.key);
@@ -233,7 +277,7 @@ void PanelImageCache::pumpRemoteFetches() {
         request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
                              QNetworkRequest::NoLessSafeRedirectPolicy);
         request.setHeader(QNetworkRequest::UserAgentHeader,
-                          QStringLiteral("Melody/0.1 (https://github.com/carnager/melody)"));
+                          QStringLiteral("Melody/0.1 (https://github.com/carnager/melody-music)"));
         request.setTransferTimeout(fetch_timeout_ms);
 
         auto* reply = network_.get(request);

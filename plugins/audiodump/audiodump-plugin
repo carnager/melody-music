@@ -16,6 +16,8 @@ answered for a disc, the rips cleared -- is in
 $XDG_STATE_HOME/melody/plugins/audiodump/state.json. It talks to audiodump
 only: the address and token set in this plugin's settings in Melody.
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -78,6 +80,14 @@ class Audiodump:
                                                        getattr(error, "reason", error))) from error
 
 
+@contextlib.contextmanager
+def state_lock():
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + ".lock", "a+", encoding="utf-8") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        yield
+
+
 def load_state():
     try:
         with open(STATE, encoding="utf-8") as file:
@@ -89,7 +99,7 @@ def load_state():
 
 def save_state(state):
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    temporary = STATE + ".tmp"
+    temporary = "%s.%d.tmp" % (STATE, os.getpid())
     with open(temporary, "w", encoding="utf-8") as file:
         json.dump(state, file)
     os.replace(temporary, STATE)
@@ -425,6 +435,8 @@ def rip_parts(daemon, state, drives, settings, parts):
     known = {rip_key(r) for r in rips}
     state["cleared"] = sorted(hidden & known)
     state["titles"] = {k: v for k, v in (state.get("titles") or {}).items() if k in known}
+    done_cache = {k: v for k, v in (state.get("done_rips") or {}).items() if k in known}
+    state["done_rips"] = done_cache
     if not rips:
         return False
     running = any(r.get("state") in ACTIVE for r in rips)
@@ -439,9 +451,16 @@ def rip_parts(daemon, state, drives, settings, parts):
                                    "role": "quiet"}]} if ended else {})})
     list_name = str(settings.get("list") or "Rips").strip() or "Rips"
     for rip in sorted(rips, key=lambda r: r.get("id") or 0, reverse=True):
-        if rip.get("kind") != "offset" and (rip.get("state") in ACTIVE or
-                                            rip.get("state") == "done"):
-            rip = daemon.ask("GET", "/rips/%d" % rip["id"]) or rip
+        if rip.get("kind") != "offset":
+            key = rip_key(rip)
+            if rip.get("state") in ACTIVE:
+                rip = daemon.ask("GET", "/rips/%d" % rip["id"]) or rip
+            elif rip.get("state") == "done":
+                cached_rip = done_cache.get(key)
+                if cached_rip is None:
+                    cached_rip = daemon.ask("GET", "/rips/%d" % rip["id"]) or rip
+                    done_cache[key] = cached_rip
+                rip = cached_rip
         parts.append(rip_row(rip, drives, list_name))
         if rip.get("state") in ("reading", "verifying") and rip.get("tracks"):
             titles = (state.get("titles") or {}).get(rip_key(rip)) or []
@@ -574,7 +593,8 @@ def panel(given):
     except Unreachable as error:
         return {"title": "", "parts": [{"status": str(error),
                                         "buttons": [{"text": "Try again", "action": "refresh"}]}]}
-    save_state(state)
+    with state_lock():
+        save_state(state)
     # Asked while the window is open: a disc put in shows, a rip moves on.
     return {"title": "", "parts": parts, "again_after": 2 if running else 5}
 
@@ -584,16 +604,20 @@ def status(given):
     daemon = Audiodump(str(settings.get("url") or ""), str(settings.get("token") or "").strip())
     try:
         rips = (daemon.ask("GET", "/rips") or {}).get("rips") or []
-        state = load_state()
-        if state.get("eject"):
-            eject_ripped(daemon, state, settings, rips)
-            save_state(state)
+        with state_lock():
+            state = load_state()
+            if state.get("eject"):
+                eject_ripped(daemon, state, settings, rips)
+                save_state(state)
     except Unreachable as error:
         print(error, file=sys.stderr)
         return {}
     running = [r for r in rips if r.get("kind") != "offset" and r.get("state") in ACTIVE]
     reading = [r for r in running if r.get("state") != "queued"]
     if not running:
+        offset_jobs = [r for r in rips if r.get("kind") == "offset" and r.get("state") in ACTIVE]
+        if offset_jobs:
+            return {"text": "Finding offset", "detail": "Finding the drive's read offset"}
         return {}
     rip = reading[0] if reading else running[0]
     if not reading:

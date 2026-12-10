@@ -716,9 +716,11 @@ std::optional<Plugin> parsePluginManifest(const QByteArray& json, const QString&
             action.result = PluginAction::Result::notify_and_copy;
         } else if (result == QStringLiteral("list")) {
             action.result = PluginAction::Result::list;
+        } else if (result == QStringLiteral("url")) {
+            action.result = PluginAction::Result::url;
         } else {
             return fail(QStringLiteral("action \"%1\": \"result\" is none, notify, copy, "
-                                       "notify-and-copy or list")
+                                       "notify-and-copy, list or url")
                             .arg(action.id));
         }
         if (entry.contains(QStringLiteral("timeout"))) {
@@ -1015,6 +1017,40 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
         }
         return true;
     };
+    // An image or cover value: a single path/http(s) URL, or an array of up to
+    // four fallback sources tried in order.
+    const auto read_image_sources = [](const QJsonValue& raw, QString& primary,
+                                       QStringList& fallbacks, QString& bad) -> bool {
+        if (raw.isString()) {
+            const auto source = raw.toString();
+            if (!imageSourceOk(source)) {
+                bad = source;
+                return false;
+            }
+            primary = source;
+            return true;
+        }
+        if (raw.isArray()) {
+            const auto entries = raw.toArray();
+            if (entries.isEmpty() || entries.size() > 4) {
+                bad = QStringLiteral("(expected 1 to 4 sources)");
+                return false;
+            }
+            for (const auto& item : entries) {
+                if (!item.isString() || !imageSourceOk(item.toString())) {
+                    bad = item.toString();
+                    return false;
+                }
+                if (primary.isEmpty()) {
+                    primary = item.toString();
+                } else {
+                    fallbacks.push_back(item.toString());
+                }
+            }
+            return true;
+        }
+        return false;
+    };
     for (const auto& value : parts.toArray()) {
         if (!value.isObject()) {
             return fail(QStringLiteral("a part is not an object"));
@@ -1033,14 +1069,17 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 .text = part.value(QStringLiteral("paragraph")).toString()};
             allowed = {QStringLiteral("paragraph")};
         } else if (part.contains(QStringLiteral("image"))) {
-            PluginPanelContent::Image image{
-                .source = part.value(QStringLiteral("image")).toString(),
-                .caption = part.value(QStringLiteral("caption")).toString(),
-                .url = part.value(QStringLiteral("url")).toString()};
+            PluginPanelContent::Image image{.source = {},
+                                            .fallbacks = {},
+                                            .caption =
+                                                part.value(QStringLiteral("caption")).toString(),
+                                            .url = part.value(QStringLiteral("url")).toString()};
             allowed = {QStringLiteral("image"), QStringLiteral("caption"), QStringLiteral("url")};
-            if (!imageSourceOk(image.source)) {
+            QString bad;
+            if (!read_image_sources(part.value(QStringLiteral("image")), image.source,
+                                    image.fallbacks, bad)) {
                 return fail(QStringLiteral("an image is a file's absolute path or http(s) URL: %1")
-                                .arg(image.source));
+                                .arg(bad));
             }
             url = image.url;
             read = std::move(image);
@@ -1106,7 +1145,8 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 .title = part.value(QStringLiteral("track")).toString(),
                 .artist = part.value(QStringLiteral("artist")).toString(),
                 .detail = part.value(QStringLiteral("detail")).toString(),
-                .cover = part.value(QStringLiteral("cover")).toString(),
+                .cover = {},
+                .cover_fallbacks = {},
                 .url = part.value(QStringLiteral("url")).toString(),
                 .playing = part.value(QStringLiteral("playing")).toBool(false),
                 .progress = std::nullopt,
@@ -1123,9 +1163,15 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 }
                 track.progress = static_cast<int>(progress);
             }
-            if (!track.cover.isEmpty() && !imageSourceOk(track.cover)) {
-                return fail(QStringLiteral("a cover is a file's absolute path or http(s) URL: %1")
-                                .arg(track.cover));
+            if (const auto cover = part.value(QStringLiteral("cover"));
+                !cover.isUndefined() && !cover.isNull() &&
+                !(cover.isString() && cover.toString().isEmpty())) {
+                QString bad;
+                if (!read_image_sources(cover, track.cover, track.cover_fallbacks, bad)) {
+                    return fail(
+                        QStringLiteral("a cover is a file's absolute path or http(s) URL: %1")
+                            .arg(bad));
+                }
             }
             if (!read_buttons(part, track.buttons)) {
                 return fail(

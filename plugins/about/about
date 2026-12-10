@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Melody panel plugin: the playing artist and album, from public
-data.
+"""Melody panel plugin: the playing artist and album, from public data.
 
 MusicBrainz finds the album playing and who made it -- the artist by name
 where the album is not found -- and their Wikidata entries name the
@@ -11,11 +10,11 @@ liked most, with a fanart.tv key -- else Discogs's, with a Discogs token --
 else the article's, which shows the band as it is now. Links go to both, and to
 where else the album is: Discogs, Bandcamp, Rate Your Music, AllMusic.
 Nothing is asked of anyone's own server, and no account is needed but
-for the keys. What is found is kept a week in the
-cache folder, so the same artist or album is not looked up every track;
-MusicBrainz is asked at most once a second, as it asks -- by every run
-together, the panel being run anew for each track -- and a 503, its
-answer to being asked too often, is asked again after the wait it names.
+for the keys. What is found is kept a week in the cache folder, so the same
+artist or album is not looked up every track; MusicBrainz is asked at most
+once a second, as it asks -- by every run together, the panel being run anew
+for each track -- and a 503, its answer to being asked too often, is asked
+again after the wait it names.
 
 Where the files carry their MusicBrainz ids -- Melody tells a panel every
 tag -- they are used, and nothing is searched for by name.
@@ -23,34 +22,26 @@ tag -- they are used, and nothing is searched for by name.
 Beneath them, the artist's missing albums: their albums and EPs on
 MusicBrainz -- not compilations, live albums or the like -- that are not
 among the artist's albums in the library, which Melody tells the panel,
-matched by release group, else by title. For an artist
-MusicBrainz does not know, Discogs's, with a Discogs token. What MusicBrainz
-and Discogs list is kept a day; the library is told anew every time. Where a
-provider tells the artist's albums -- dropwatch's, enabled, for an artist it
-watches -- its list is used instead: at hand, where MusicBrainz
-is asked a page a second.
+matched by release group, else by title (edition suffixes aside). For an
+artist MusicBrainz does not know, Discogs's, with a Discogs token. What
+MusicBrainz and Discogs list is kept a day; the library is told anew every
+time. Where a provider tells the artist's albums -- dropwatch's, enabled,
+for an artist it watches -- its list is used instead: at hand, where
+MusicBrainz is asked a page a second.
 Each out already has a Find button that hands it to the Karma plugin's
-Soulseek window, shown while that plugin is enabled.
+Soulseek window, shown while that plugin is enabled, and a Hide button to
+dismiss false matches.
 
-Badges above the missing albums show or hide the albums and the EPs, the
-choice kept in the state folder. Albums are drawn as Melody draws a track's
-row, with their covers: the Cover Art Archive's for a release
-group -- else, with a Discogs token, the thumbnail of the Discogs master
-MusicBrainz links that release group to, for the archive's images are kept
-on archive.org, which at times does not answer at all. The panel never
-waits for a cover: it answers with those kept, and those not yet kept are
-fetched side by side by a process of its own, which outlives the run, while
-the answer asks Melody to ask again in a moment. Covers are kept
-a week -- and so is knowing there is none; one that could not be fetched is
-tried again after an hour.
+All images (artist photo and album covers, with Cover Art Archive -> Discogs
+fallbacks) are returned as URLs for Melody's host image cache to fetch, fall
+back and cache asynchronously.
 """
+import concurrent.futures
 import fcntl
 import hashlib
 import json
 import os
-import queue
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -61,8 +52,9 @@ import urllib.request
 AGENT = "Melody-about/1 (https://github.com/carnager/melody-music)"
 KEPT = 7 * 24 * 3600
 LISTED = 24 * 3600
-# What is chosen to be shown -- the missing albums' filters -- kept apart
-# from the cache, which may be cleared.
+PRUNE_AFTER = 30 * 24 * 3600
+# What is chosen to be shown -- the missing albums' filters and hidden rows --
+# kept apart from the cache, which may be cleared.
 STATE = os.environ.get("MELODY_PLUGIN_STATE_DIR") or os.path.join(
     os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
     "melody", "plugins", "about")
@@ -72,14 +64,8 @@ CACHE = os.environ.get("MELODY_PLUGIN_CACHE_DIR") or os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
     "melody", "plugins", "about")
 TRIES = 4
-# How long a cover is waited for, in the process that fetches covers.
-FETCH_TIMEOUT = 10
-# How long a cover that could not be fetched is left before trying again.
+# How long a photo source that did not answer is left before trying again.
 RETRY = 3600
-# Covers not kept yet, on their way: the panel asks to be asked again.
-COMING = set()
-# How soon it asks, while they come.
-AGAIN_AFTER = 3
 # How long the Discogs thumbnails of missing albums are waited for.
 THUMBS_WAIT = 3.0
 
@@ -100,33 +86,46 @@ SITES = (
      + urllib.parse.quote("%s %s" % (artist, album))),
 )
 
+EDITION_SUFFIX = re.compile(
+    r"\s*[\(\[]"
+    r"(?:(?:\d{4}\s+)?(?:re-?master(?:ed)?|re-?issue|edition|version|mix|mono|stereo)|"
+    r"(?:deluxe|expanded|special|collector'?s|anniversary|super\s+deluxe|limited|bonus|"
+    r"digital|vinyl|explicit|clean|japanese|japan|uk|us|eu|international))"
+    r"(?:\s+[\w&+.'-]+){0,4}"
+    r"[\)\]]\s*$",
+    re.IGNORECASE,
+)
 
-def fail(message):
-    print(message, file=sys.stderr)
-    sys.exit(1)
+_MB_THREAD_LOCK = threading.Lock()
+_PRUNED = False
+
+
+class FetchError(Exception):
+    """A remote host did not answer or returned an error."""
 
 
 def musicbrainz_turn():
     """Waits until a second has passed since any run last asked MusicBrainz.
 
     The time is kept in a file every run locks while it waits, so runs that
-    overlap -- one track after another, a refresh -- take turns.
+    overlap -- one track after another, a refresh, or worker threads -- take turns.
     """
-    os.makedirs(CACHE, exist_ok=True)
-    with open(os.path.join(CACHE, "musicbrainz.turn"), "a+", encoding="utf-8") as turn:
-        fcntl.flock(turn, fcntl.LOCK_EX)
-        turn.seek(0)
-        try:
-            last = float(turn.read().strip() or 0)
-        except ValueError:
-            last = 0.0
-        wait = 1.1 - (time.time() - last)
-        if 0 < wait <= 1.1:
-            time.sleep(wait)
-        turn.seek(0)
-        turn.truncate()
-        turn.write("%.3f" % time.time())
-        turn.flush()
+    with _MB_THREAD_LOCK:
+        os.makedirs(CACHE, exist_ok=True)
+        with open(os.path.join(CACHE, "musicbrainz.turn"), "a+", encoding="utf-8") as turn:
+            fcntl.flock(turn, fcntl.LOCK_EX)
+            turn.seek(0)
+            try:
+                last = float(turn.read().strip() or 0)
+            except ValueError:
+                last = 0.0
+            wait = 1.1 - (time.time() - last)
+            if 0 < wait <= 1.1:
+                time.sleep(wait)
+            turn.seek(0)
+            turn.truncate()
+            turn.write("%.3f" % time.time())
+            turn.flush()
 
 
 def fetch(url, binary=False, headers=None):
@@ -150,12 +149,38 @@ def fetch(url, binary=False, headers=None):
                     wait = 0
                 time.sleep(min(max(wait, 1.0 + attempt), 8.0))
                 continue
-            fail("%s answered %s%s" % (host, error.code,
-                                       ", too often asked; try again in a while"
-                                       if error.code in (429, 503) else ""))
+            raise FetchError("%s answered %s%s" % (
+                host, error.code,
+                ", too often asked; try again in a while"
+                if error.code in (429, 503) else "")) from error
         except Exception as error:
-            fail("%s: %s" % (host, error))
+            raise FetchError("%s: %s" % (host, error)) from error
     return None
+
+
+def prune_cache():
+    """Opportunistically remove cache entries untouched for over a month."""
+    global _PRUNED
+    if _PRUNED:
+        return
+    _PRUNED = True
+    cutoff = time.time() - PRUNE_AFTER
+    checked = 0
+    try:
+        with os.scandir(CACHE) as entries:
+            for entry in entries:
+                if checked >= 120:
+                    break
+                if entry.name == "musicbrainz.turn" or not entry.is_file():
+                    continue
+                checked += 1
+                try:
+                    if entry.stat().st_mtime < cutoff:
+                        os.remove(entry.path)
+                except OSError:
+                    pass
+    except OSError:
+        pass
 
 
 def cached(name, kept_for=KEPT):
@@ -172,129 +197,59 @@ def cached(name, kept_for=KEPT):
 def keep(name, value):
     os.makedirs(CACHE, exist_ok=True)
     path = os.path.join(CACHE, name)
-    with open(path + ".partial", "w", encoding="utf-8") as kept:
+    partial = "%s.%d.partial" % (path, os.getpid())
+    with open(partial, "w", encoding="utf-8") as kept:
         json.dump(value, kept)
-    os.replace(path + ".partial", path)
+    os.replace(partial, path)
+    prune_cache()
 
 
-def shown_kinds():
-    """The kinds of missing album chosen to be shown: every one, until a
-    badge is pressed."""
+def load_prefs():
     try:
         with open(os.path.join(STATE, "filters.json"), encoding="utf-8") as kept:
-            hidden = set(json.load(kept).get("hidden") or [])
-    except (OSError, ValueError, AttributeError):
-        hidden = set()
+            data = json.load(kept)
+            return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_prefs(prefs):
+    os.makedirs(STATE, exist_ok=True)
+    path = os.path.join(STATE, "filters.json")
+    partial = "%s.%d.partial" % (path, os.getpid())
+    with open(partial, "w", encoding="utf-8") as kept:
+        json.dump(prefs, kept)
+    os.replace(partial, path)
+
+
+def shown_kinds(prefs=None):
+    """The kinds of missing album chosen to be shown: every one, until a
+    badge is pressed."""
+    data = load_prefs() if prefs is None else prefs
+    hidden = set(data.get("hidden") or [])
     return {kind for kind, _ in KINDS if kind not in hidden}
 
 
 def keep_shown(shown):
-    os.makedirs(STATE, exist_ok=True)
-    path = os.path.join(STATE, "filters.json")
-    with open(path + ".partial", "w", encoding="utf-8") as kept:
-        json.dump({"hidden": [kind for kind, _ in KINDS if kind not in shown]}, kept)
-    os.replace(path + ".partial", path)
+    prefs = load_prefs()
+    prefs["hidden"] = [kind for kind, _ in KINDS if kind not in shown]
+    save_prefs(prefs)
+
+
+def hidden_albums(prefs=None):
+    data = load_prefs() if prefs is None else prefs
+    return set(data.get("hidden_albums") or [])
+
+
+def missing_key(artist, album):
+    if album.get("id"):
+        return "mb:" + album["id"]
+    return "t:%s:%s" % (folded(artist), folded(album.get("title") or ""))
 
 
 def kind_of(album):
     # Discogs's masters say no kind: albums.
     return "ep" if (album.get("kind") or "").casefold() == "ep" else "album"
-
-
-def cover_files(url):
-    """Where the cover at `url` is kept, and what is known of it: the image;
-    that there is none; that fetching it failed; that it is being fetched."""
-    name = hashlib.sha1(url.encode("utf-8")).hexdigest()
-    folder = os.path.join(CACHE, "covers")
-    return tuple(os.path.join(folder, name + suffix)
-                 for suffix in (".jpg", ".none", ".tried", ".fetching"))
-
-
-def fresh(path, kept_for):
-    try:
-        return time.time() - os.path.getmtime(path) < kept_for
-    except OSError:
-        return False
-
-
-def fetch_cover(url):
-    """The cover at `url` fetched and kept, or that there is none -- a week
-    -- or that fetching it failed: left an hour, so a server that hangs,
-    archive.org at times, costs one wait, not one every track."""
-    path, none, tried, fetching = cover_files(url)
-    request = urllib.request.Request(url, headers={"User-Agent": AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT) as response:
-            body = response.read()
-        if body:
-            partial = "%s.%d.partial" % (path, os.getpid())
-            with open(partial, "wb") as kept:
-                kept.write(body)
-            os.replace(partial, path)
-        else:
-            open(tried, "w").close()
-    except urllib.error.HTTPError as error:
-        open(none if error.code == 404 else tried, "w").close()
-    except Exception:
-        open(tried, "w").close()
-    finally:
-        try:
-            os.remove(fetching)
-        except OSError:
-            pass
-
-
-def fetch_covers(urls):
-    """The covers of `urls` fetched side by side, a few threads for each
-    server, so that one that hangs holds up none of another's."""
-    by_server = {}
-    for url in urls:
-        by_server.setdefault(urllib.parse.urlsplit(url).netloc, queue.Queue()).put(url)
-
-    def work(waiting):
-        while True:
-            try:
-                url = waiting.get_nowait()
-            except queue.Empty:
-                return
-            fetch_cover(url)
-
-    threads = [threading.Thread(target=work, args=(waiting,))
-               for waiting in by_server.values() for _ in range(min(4, waiting.qsize()))]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-
-
-def covers_of(urls):
-    """The covers of `urls` kept already, by URL -- never waited for. Those
-    not yet kept are fetched by a process of their own, left running after
-    this one has answered, and said to be coming (COMING), so the panel asks
-    to be asked again once they may be there."""
-    found = {}
-    wanted = []
-    for url in dict.fromkeys(u for u in urls if u):
-        path, none, tried, fetching = cover_files(url)
-        if fresh(path, KEPT):
-            found[url] = path
-            continue
-        if fresh(none, KEPT) or fresh(tried, RETRY):
-            continue
-        COMING.add(url)
-        # Being fetched already, by an earlier run's process: not again.
-        if not fresh(fetching, FETCH_TIMEOUT + 5):
-            os.makedirs(os.path.dirname(fetching), exist_ok=True)
-            open(fetching, "w").close()
-            wanted.append(url)
-    if wanted:
-        fetcher = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--fetch-covers"],
-                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, start_new_session=True,
-                                   close_fds=True)
-        fetcher.stdin.write("\n".join(wanted).encode("utf-8"))
-        fetcher.stdin.close()
-    return found
 
 
 def master_of(url):
@@ -318,7 +273,7 @@ def master_thumb(master, token):
     try:
         found = fetch("https://api.discogs.com/masters/" + master,
                       headers={"Authorization": "Discogs token=" + token}) or {}
-    except SystemExit:
+    except (FetchError, SystemExit):
         return ""
     images = found.get("images") or []
     primary = next((i for i in images if i.get("type") == "primary"), images[0] if images else {})
@@ -347,18 +302,19 @@ def master_thumbs(masters, token):
     return dict(found)
 
 
-def cover_choices(group_id, thumb):
-    """Where an album's cover may be had, best first: the Cover Art
-    Archive's for its release group, else a Discogs thumbnail."""
-    return [url for url in (group_cover(group_id) if group_id else "", thumb or "") if url]
-
-
-def first_cover(choices, covers):
-    return next((covers[url] for url in choices if covers.get(url)), "")
-
-
 def group_cover(group_id):
     return "https://coverartarchive.org/release-group/%s/front-250" % group_id
+
+
+def cover_value(group_id, thumb):
+    """Where an album's cover may be had, best first: the Cover Art Archive's
+    for its release group, else a Discogs thumbnail. Returned as a single URL
+    or a fallback list for Melody's image cache."""
+    choices = [url for url in dict.fromkeys((group_cover(group_id) if group_id else "", thumb or ""))
+               if url]
+    if not choices:
+        return ""
+    return choices[0] if len(choices) == 1 else choices
 
 
 def quoted(text):
@@ -412,17 +368,21 @@ def search(artist, album):
 
 def wikipedia(wikidata, language):
     """The summary of the Wikipedia article a Wikidata entry names, in the
-    language asked for, else in English."""
+    language asked for, else in English. A transient failure returns None so
+    the rest of the panel still renders."""
     if not wikidata:
         return None
-    entity = (fetch("https://www.wikidata.org/wiki/Special:EntityData/%s.json" % wikidata)
-              or {}).get("entities", {}).get(wikidata, {})
-    sitelinks = entity.get("sitelinks") or {}
-    for wiki in dict.fromkeys([language, "en"]):
-        title = (sitelinks.get(wiki + "wiki") or {}).get("title")
-        if title:
-            return fetch("https://%s.wikipedia.org/api/rest_v1/page/summary/%s"
-                         % (wiki, urllib.parse.quote(title.replace(" ", "_"))))
+    try:
+        entity = (fetch("https://www.wikidata.org/wiki/Special:EntityData/%s.json" % wikidata)
+                  or {}).get("entities", {}).get(wikidata, {})
+        sitelinks = entity.get("sitelinks") or {}
+        for wiki in dict.fromkeys([language, "en"]):
+            title = (sitelinks.get(wiki + "wiki") or {}).get("title")
+            if title:
+                return fetch("https://%s.wikipedia.org/api/rest_v1/page/summary/%s"
+                             % (wiki, urllib.parse.quote(title.replace(" ", "_"))))
+    except FetchError:
+        return None
     return None
 
 
@@ -496,7 +456,7 @@ def fanart_photo(mbid, fanart_key):
     try:
         found = fetch("https://webservice.fanart.tv/v3/music/%s?api_key=%s"
                       % (mbid, urllib.parse.quote(fanart_key))) or {}
-    except SystemExit:
+    except (FetchError, SystemExit):
         return None
 
     def likes(image):
@@ -517,7 +477,7 @@ def discogs_photo(artist, token):
     try:
         found = fetch("https://api.discogs.com/artists/" + artist,
                       headers={"Authorization": "Discogs token=" + token}) or {}
-    except SystemExit:
+    except (FetchError, SystemExit):
         return None
     images = found.get("images") or []
     primary = next((i for i in images if i.get("type") == "primary"), images[0] if images else {})
@@ -525,37 +485,39 @@ def discogs_photo(artist, token):
 
 
 def artist_photo(mbid, told, fanart_key, token):
-    """The artist's photo, kept: fanart.tv's, with a key; else Discogs's,
+    """The artist's photo URL(s), kept: fanart.tv's, with a key; else Discogs's,
     with a token; else the Wikipedia article's. Kept a week for the keys
     set, so a key given is used at once -- an hour where a source better
-    than the one shown did not answer."""
+    than the one shown did not answer. Melody's image cache downloads and
+    falls back across the returned URLs asynchronously."""
     sources = "".join(("f" if fanart_key else "", "d" if token else ""))
-    key = "photo-%s-%s" % (mbid, sources or "w")
-    image = os.path.join(CACHE, "%s.jpg" % mbid)
+    key = "photo-url-%s-%s" % (mbid, sources or "w")
     known = cached(key)
     if known is not None and known.get("failed") and cached(key, RETRY) is None:
         known = None
-    if known is not None and (not known.get("image") or os.path.exists(known["image"])):
-        return known.get("image") or ""
+    if known is not None:
+        urls = known.get("urls") or []
+        return urls[0] if len(urls) == 1 else (urls or "")
     failed = False
-    for url in (fanart_photo(mbid, fanart_key), discogs_photo(told.get("discogs"), token),
-                told.get("wikipedia_photo") or ""):
-        if url:
-            try:
-                picture = fetch(url, binary=True)
-            except SystemExit:
-                picture = None
-            if picture:
-                os.makedirs(CACHE, exist_ok=True)
-                with open(image + ".partial", "wb") as kept:
-                    kept.write(picture)
-                os.replace(image + ".partial", image)
-                keep(key, {"image": image, "failed": failed})
-                return image
-        # No answer, or a picture that did not come.
-        failed = failed or url != ""
-    keep(key, {"image": "", "failed": failed})
-    return ""
+    urls = []
+    wiki_url = told.get("wikipedia_photo") or ""
+    for candidate in (fanart_photo(mbid, fanart_key),
+                      discogs_photo(told.get("discogs"), token),
+                      wiki_url):
+        if candidate is None:
+            failed = True
+            continue
+        if candidate and candidate not in urls:
+            urls.append(candidate)
+            # Stop asking lower-priority APIs once we have a primary photo,
+            # keeping Wikipedia's already-known thumbnail as a free fallback.
+            if wiki_url and wiki_url not in urls:
+                urls.append(wiki_url)
+            break
+    keep(key, {"urls": urls, "failed": failed})
+    if not urls:
+        return ""
+    return urls[0] if len(urls) == 1 else urls
 
 
 def about_album(mbid, language):
@@ -567,8 +529,11 @@ def about_album(mbid, language):
     group = fetch("https://musicbrainz.org/ws/2/release-group/%s?inc=url-rels+artist-credits"
                   "&fmt=json" % mbid) or {}
     # The label of its first release that names one.
-    releases = (fetch("https://musicbrainz.org/ws/2/release?release-group=%s&inc=labels"
-                      "&fmt=json&limit=25" % mbid) or {}).get("releases") or []
+    try:
+        releases = (fetch("https://musicbrainz.org/ws/2/release?release-group=%s&inc=labels"
+                          "&fmt=json&limit=25" % mbid) or {}).get("releases") or []
+    except FetchError:
+        releases = []
     label = ""
     for release in sorted(releases, key=lambda r: r.get("date") or "9999"):
         names = [(info.get("label") or {}).get("name") for info in release.get("label-info") or []]
@@ -603,8 +568,14 @@ def about_album(mbid, language):
 
 
 def folded(title):
-    """A title as compared: case, punctuation and spacing aside."""
-    return " ".join(re.sub(r"[^\w\s]", " ", title.casefold()).split())
+    """A title as compared: edition suffixes, case, punctuation and spacing aside."""
+    cleaned = title or ""
+    while True:
+        stripped = EDITION_SUFFIX.sub("", cleaned)
+        if stripped == cleaned or not stripped.strip():
+            break
+        cleaned = stripped
+    return " ".join(re.sub(r"[^\w\s]", " ", cleaned.casefold()).split())
 
 
 def musicbrainz_albums(artist_id):
@@ -691,11 +662,14 @@ def missing_albums(artist_id, artist, owned, settings, told=None):
     list a provider told, at hand, else MusicBrainz's."""
     token = str(settings.get("discogs_token") or "").strip()
     listed, source = provided_albums(told)
-    if listed is None and artist_id:
-        listed, source = musicbrainz_albums(artist_id), "MusicBrainz"
-    elif listed is None and token:
-        listed, source = discogs_albums(artist, token), "Discogs"
-    elif listed is None:
+    try:
+        if listed is None and artist_id:
+            listed, source = musicbrainz_albums(artist_id), "MusicBrainz"
+        elif listed is None and token:
+            listed, source = discogs_albums(artist, token), "Discogs"
+    except FetchError as error:
+        return [{"heading": "Missing albums"}, {"paragraph": str(error)}]
+    if listed is None:
         return [{"heading": "Missing albums"}] + [
             {"paragraph": "MusicBrainz knows no artist of that name for certain; a Discogs "
                           "token in About's settings would ask Discogs."}]
@@ -704,45 +678,66 @@ def missing_albums(artist_id, artist, owned, settings, told=None):
     for album in owned:
         groups.update((album.get("tags") or {}).get("musicbrainzreleasegroupid") or [])
         titles.add(folded(album.get("album") or ""))
-    missing = sorted((a for a in listed
-                      if a["id"] not in groups and folded(a["title"]) not in titles),
-                     key=lambda a: a["date"] or "9999")
-    if not missing:
+    missing_all = sorted((a for a in listed
+                          if a["id"] not in groups and folded(a["title"]) not in titles),
+                         key=lambda a: a["date"] or "9999")
+    prefs = load_prefs()
+    dismissed = hidden_albums(prefs)
+    dismissed_here = [a for a in missing_all if missing_key(artist, a) in dismissed]
+    missing = [a for a in missing_all if missing_key(artist, a) not in dismissed]
+    if not missing and not dismissed_here:
         return [{"heading": "Missing albums"}] + [
             {"paragraph": "Every album and EP %s lists is in the library." % source}]
+    if not missing:
+        return [
+            {"heading": "Missing albums"},
+            {"status": "All %d hidden" % len(dismissed_here),
+             "buttons": [{"text": "Show hidden", "action": "unhide-artist",
+                          "value": folded(artist), "role": "quiet"}]},
+        ]
     # Badges for the kinds there are, each with how many -- one as well, so
     # what is missing is counted the same and a hidden kind can be shown
     # again; pressed, the panel is asked again and the choice kept.
-    shown = shown_kinds()
+    shown = shown_kinds(prefs)
     counts = {kind: sum(1 for a in missing if kind_of(a) == kind) for kind, _ in KINDS}
-    parts = [{"heading": "Missing albums (%d)" % len(missing)}] + [
-             {"filters": [
-                 {"text": "%s %d" % (label, counts[kind]), "action": "filter", "value": kind,
-                  "on": kind in shown}
-                 for kind, label in KINDS if counts[kind]]}]
+    parts = [{"heading": "Missing albums (%d)" % len(missing)}]
+    filter_buttons = [
+        {"text": "%s %d" % (label, counts[kind]), "action": "filter", "value": kind,
+         "on": kind in shown}
+        for kind, label in KINDS if counts[kind]
+    ]
+    if dismissed_here:
+        filter_buttons.append({
+            "text": "Show %d hidden" % len(dismissed_here),
+            "action": "unhide-artist",
+            "value": folded(artist),
+            "role": "quiet",
+        })
+    parts.append({"filters": filter_buttons})
     missing = [a for a in missing if kind_of(a) in shown]
     if not missing:
         return parts + [{"paragraph": "Hidden by the filters above."}]
-    # Each cover from the Cover Art Archive, else from Discogs -- asked for
-    # side by side, the first there taken.
+    # Each cover from the Cover Art Archive, falling back to Discogs if needed,
+    # fetched and cached asynchronously by Melody.
     thumbs = master_thumbs((a.get("master") for a in missing), token)
-    choices = [cover_choices(a["id"], a.get("thumb") or thumbs.get(a.get("master") or ""))
-               for a in missing]
-    covers = covers_of(url for each in choices for url in each)
     today = time.strftime("%Y-%m-%d")
     rows = []
-    for a, each in zip(missing, choices):
+    for a in missing:
         row = {"track": a["title"] or "?", "url": a["url"]}
         detail = " · ".join(p for p in (a["date"][:4], a["kind"]) if p)
         if detail:
             row["detail"] = detail
-        cover = first_cover(each, covers)
+        cover = cover_value(a["id"], a.get("thumb") or thumbs.get(a.get("master") or ""))
         if cover:
             row["cover"] = cover
+        buttons = []
         # Out already: found on Soulseek in the Karma plugin's window, a
         # button Melody shows while that plugin is enabled.
         if a["date"] and a["date"][:10] <= today:
-            row["buttons"] = [{"text": "Find", "url": find_link(artist, a["title"])}]
+            buttons.append({"text": "Find", "url": find_link(artist, a["title"])})
+        buttons.append({"text": "Hide", "action": "hide", "value": missing_key(artist, a),
+                        "role": "quiet"})
+        row["buttons"] = buttons
         rows.append(row)
     return parts + rows
 
@@ -754,14 +749,35 @@ def find_link(artist, title):
         {"action": "search", "value": words}, quote_via=urllib.parse.quote)
 
 
+def handle_action(action, artist, owned, settings, told_discography):
+    what = action.get("id")
+    value = action.get("value") or ""
+    if what == "filter" and value in dict(KINDS):
+        shown = shown_kinds()
+        shown ^= {value}
+        keep_shown(shown)
+    elif what == "hide" and value:
+        prefs = load_prefs()
+        dismissed = set(prefs.get("hidden_albums") or [])
+        dismissed.add(value)
+        prefs["hidden_albums"] = sorted(dismissed)
+        save_prefs(prefs)
+    elif what == "unhide-artist":
+        prefs = load_prefs()
+        dismissed = set(prefs.get("hidden_albums") or [])
+        prefix = "t:%s:" % folded(artist)
+        # Also remove any mb: entries belonging to this artist's current listing if cached.
+        keys_here = set()
+        listed, _ = provided_albums(told_discography)
+        if listed:
+            keys_here = {missing_key(artist, a) for a in listed}
+        prefs["hidden_albums"] = sorted(
+            k for k in dismissed if not k.startswith(prefix) and k not in keys_here)
+        save_prefs(prefs)
+
+
 def main():
     given = json.load(sys.stdin)
-    # A filter's badge pressed: that kind shown or hidden from now on.
-    action = given.get("action") or {}
-    if action.get("id") == "filter" and action.get("value") in dict(KINDS):
-        shown = shown_kinds()
-        shown ^= {action["value"]}
-        keep_shown(shown)
     playing = given.get("playing") or {}
     settings = given.get("settings") or {}
     artist = (playing.get("album_artist") or playing.get("artist") or "").strip()
@@ -774,40 +790,101 @@ def main():
     # Told no albums of the library -- its engine could not be asked --
     # it cannot say which are missing.
     show_missing = settings.get("missing", True) is not False and isinstance(owned, list)
+    action = given.get("action") or {}
+    if action:
+        handle_action(action, artist, owned or [], settings, given.get("discography"))
     if not artist:
         print(json.dumps({"title": album, "parts": [
             {"paragraph": "The track names no artist."}]}))
         return
-    artist_id, album_id = identify(artist, album, tags)
+    identify_error = ""
+    try:
+        artist_id, album_id = identify(artist, album, tags)
+    except FetchError as error:
+        artist_id, album_id = None, None
+        identify_error = str(error)
+    # If unhiding by artist with MBID-keyed hidden entries, clear those too once artist_id is known.
+    if action.get("id") == "unhide-artist" and artist_id:
+        known_mb = cached("albums2-" + artist_id, LISTED) or []
+        if known_mb:
+            keys_here = {missing_key(artist, a) for a in known_mb}
+            prefs = load_prefs()
+            dismissed = set(prefs.get("hidden_albums") or [])
+            if dismissed & keys_here:
+                prefs["hidden_albums"] = sorted(dismissed - keys_here)
+                save_prefs(prefs)
+
+    fanart_key = str(settings.get("fanart_key") or "").strip()
+    discogs_token = str(settings.get("discogs_token") or "").strip()
+
+    # Fetch artist, album and missing-album sections concurrently; MusicBrainz
+    # calls still serialize via musicbrainz_turn(), while Wikidata, Wikipedia,
+    # fanart.tv and Discogs overlap freely.
+    artist_told = None
+    artist_error = ""
+    album_told = None
+    album_error = ""
+    missing_parts = []
+
+    def load_artist_section():
+        if not show_artist or not artist_id:
+            return None, "", ""
+        try:
+            told = about_artist(artist_id, language)
+        except FetchError as error:
+            return None, "", str(error)
+        image = artist_photo(artist_id, told, fanart_key, discogs_token)
+        return told, image, ""
+
+    def load_album_section():
+        if not show_album or not album_id:
+            return None, ""
+        try:
+            return about_album(album_id, language), ""
+        except FetchError as error:
+            return None, str(error)
+
+    def load_missing_section():
+        if not show_missing:
+            return []
+        return missing_albums(artist_id, artist, owned, settings, given.get("discography"))
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        f_artist = pool.submit(load_artist_section)
+        f_album = pool.submit(load_album_section)
+        f_missing = pool.submit(load_missing_section)
+        artist_told, artist_image, artist_error = f_artist.result()
+        album_told, album_error = f_album.result()
+        missing_parts = f_missing.result()
+
     parts = []
     title = artist
+    if identify_error:
+        parts.append({"status": identify_error})
     if show_artist:
-        if artist_id:
-            told = about_artist(artist_id, language)
-            title = told["name"] or artist
-            image = artist_photo(artist_id, told,
-                                 str(settings.get("fanart_key") or "").strip(),
-                                 str(settings.get("discogs_token") or "").strip())
-            if image:
-                parts.append({"image": image,
-                              **({"url": told["page"]} if told["page"] else {})})
-            line = " from ".join(p for p in (told["kind"], told["where"]) if p)
-            if line or told["when"]:
-                parts.append({"text": line or told["name"],
-                              **({"detail": told["when"]} if told["when"] else {})})
-            if told["summary"]:
-                parts.append({"paragraph": told["summary"]})
+        if artist_told is not None:
+            title = artist_told["name"] or artist
+            if artist_image:
+                parts.append({"image": artist_image,
+                              **({"url": artist_told["page"]} if artist_told["page"] else {})})
+            line = " from ".join(p for p in (artist_told["kind"], artist_told["where"]) if p)
+            if line or artist_told["when"]:
+                parts.append({"text": line or artist_told["name"],
+                              **({"detail": artist_told["when"]} if artist_told["when"] else {})})
+            if artist_told["summary"]:
+                parts.append({"paragraph": artist_told["summary"]})
             # Its links beneath it, side by side.
             parts += [{"link": name, "detail": title, "url": url}
-                      for name, url in told["links"].items()]
-        else:
+                      for name, url in artist_told["links"].items()]
+        elif artist_error:
+            parts.append({"paragraph": artist_error})
+        elif not identify_error:
             parts.append({"paragraph": "MusicBrainz knows no artist of that name for certain."})
     if show_album:
-        if album_id:
-            told = about_album(album_id, language)
-            name = told["title"] or album
-            album_artist = told["artist"] or artist
-            found = dict(told["links"])
+        if album_told is not None:
+            name = album_told["title"] or album
+            album_artist = album_told["artist"] or artist
+            found = dict(album_told["links"])
         else:
             name, album_artist, found = album, artist, {}
         if show_artist:
@@ -817,46 +894,39 @@ def main():
         # The album as Melody draws what plays: its cover, its title over
         # its kind, year and label.
         row = {"track": name, "playing": True}
-        if album_id:
-            row["artist"] = " · ".join(p for p in (told["kind"], told["date"][:4]) if p)
-            if told["label"]:
-                row["detail"] = told["label"]
-            if told.get("links", {}).get("MusicBrainz"):
-                row["url"] = told["links"]["MusicBrainz"]
+        if album_told is not None:
+            row["artist"] = " · ".join(p for p in (album_told["kind"], album_told["date"][:4]) if p)
+            if album_told["label"]:
+                row["detail"] = album_told["label"]
+            if album_told.get("links", {}).get("MusicBrainz"):
+                row["url"] = album_told["links"]["MusicBrainz"]
         elif album_artist:
             row["artist"] = album_artist
         # Its cover from the Cover Art Archive, else from the Discogs master
         # MusicBrainz links it to.
         master = master_of(found.get("Discogs"))
-        token = str(settings.get("discogs_token") or "").strip()
-        choices = cover_choices(album_id, master_thumbs([master], token).get(master))
-        cover = first_cover(choices, covers_of(choices))
+        cover = cover_value(album_id, master_thumbs([master], discogs_token).get(master))
         if cover:
             row["cover"] = cover
         parts.append(row)
-        if album_id:
-            if told["summary"]:
-                parts.append({"paragraph": told["summary"]})
-        else:
+        if album_told is not None:
+            if album_told["summary"]:
+                parts.append({"paragraph": album_told["summary"]})
+        elif album_error:
+            parts.append({"paragraph": album_error})
+        elif not identify_error:
             parts.append({"paragraph": "MusicBrainz knows no album of that name for certain."})
         # Where it has no link to a site, a search there; the sites always
         # in the same order.
-        for site, _, search in SITES:
-            found[site] = found.get(site) or search(album_artist, name)
+        for site, _, search_url in SITES:
+            found[site] = found.get(site) or search_url(album_artist, name)
         order = ["Wikipedia", "MusicBrainz"] + [site for site, _, _ in SITES]
         parts += [{"link": site, "detail": name, "url": found[site]}
                   for site in order if site in found]
     if show_missing:
-        parts += missing_albums(artist_id, artist, owned, settings, given.get("discography"))
-    answer = {"title": title, "parts": parts}
-    # Covers on their way: asked again once they may be there.
-    if COMING:
-        answer["again_after"] = AGAIN_AFTER
-    print(json.dumps(answer))
+        parts += missing_parts
+    print(json.dumps({"title": title, "parts": parts}))
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--fetch-covers"]:
-        fetch_covers([line.strip() for line in sys.stdin if line.strip()])
-    else:
-        main()
+    main()

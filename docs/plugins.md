@@ -57,7 +57,7 @@ any program you start: enable only those you trust.
 | `label` | The menu entry. |
 | `for` | `albums` (the default): run once for each album chosen. `tracks`: run once with everything chosen. |
 | `run` | The program and its arguments, without a shell. A first word starting with `./` is in the plugin's folder; any other is looked up in `PATH`. |
-| `result` | What the output is for: `notify` (the default), `copy` (to the clipboard), `notify-and-copy`, `none`, or `list` -- rows in a window of their own (below). |
+| `result` | What the output is for: `notify` (the default), `copy` (to the clipboard), `notify-and-copy`, `none`, `list` (rows in a window of their own, below), or `url` (one or more `http`, `https` or `melody` URLs printed on stdout, one per line, for Melody to open). |
 | `timeout` | Seconds before it is stopped, 1 to 3600 (default 120). |
 | `settings` | Optional: what it asks to be set (below). |
 
@@ -231,7 +231,7 @@ Some parts say what they are, and Melody draws them as it draws its own:
 
 | Part | Keys |
 | --- | --- |
-| Track | `track` -- its title -- `artist`, `detail`, `cover` (an image's absolute path, or an `http`/`https` URL), `url`, `playing` (tinted in the accent), `buttons`, `progress` (0 to 100, a thin bar along its foot: a download, say) |
+| Track | `track` -- its title -- `artist`, `detail`, `cover` (an image's absolute path, an `http`/`https` URL, or an array of up to four fallback sources tried in order), `url`, `playing` (tinted in the accent), `buttons`, `progress` (0 to 100, a thin bar along its foot: a download, say) |
 | Status | `status` -- its text -- `detail`, `live` (a dot in the accent), `buttons` at its right |
 | People | `people` -- a list of names, drawn as chips with coloured initials |
 | Filters | `filters` -- badges in a row, `[{"text", "action", "value", "on"}]`, those on drawn as chosen; pressed, the panel runs again -- what it shows, and keeping the choice, are the plugin's |
@@ -250,14 +250,14 @@ A panel that shows a listening room says `"refresh": ["listening-room"]`,
 and is asked again whenever the room changes -- a vote, a friend arriving --
 not only with the track.
 
-An answer still waiting for something -- images it fetches meanwhile --
+An answer still waiting for something -- a download or rip moving on --
 says `"again_after": 3`, whole seconds from 1 to 60: the panel is asked
 again about the same after so long, if it still shows, keeping what it
 shows and where it was scrolled to until the new answer comes. A side
 panel ten times running at most, a new track starting again; a panel in a
-window of its own as long as the window is open -- downloads followed, say. About answers at
-once with the covers it has kept, and asks again while the others are
-fetched.
+window of its own as long as the window is open. Remote `image` and `cover`
+URLs (or fallback arrays of them) are fetched, cached on disk and decoded
+asynchronously by Melody itself without polling.
 
 A plugin needs actions, panels, or both -- or triggers, lyrics providers or
 status entries, below. Enabled, its panel is beside

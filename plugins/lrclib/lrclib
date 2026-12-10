@@ -4,13 +4,17 @@
 
 Asked when the files have no lyrics. LRCLIB is looked up by artist, title,
 album and length; failing that, searched by artist and title for lyrics of
-the same length, give or take two seconds -- synced ones first. No account
-is needed. What is found is kept a month in the cache folder, what is not a
-day; a busy LRCLIB (429, 503) is asked again a few times after a wait.
+the same length, give or take five seconds -- synced ones first, retrying
+once without edition/featuring suffixes if needed. Instrumental tracks
+confirmed by LRCLIB are respected and cached for a month rather than
+falling back to a fuzzy search. No account is needed. What is found is kept
+a month in the cache folder, what is not a day; a busy LRCLIB (429, 503) is
+asked again a few times after a wait.
 """
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -22,9 +26,18 @@ API = "https://lrclib.net/api/"
 FOUND_KEPT = 30 * 24 * 3600
 MISSING_KEPT = 24 * 3600
 TRIES = 4
+DURATION_TOLERANCE = 5
 CACHE = os.environ.get("MELODY_PLUGIN_CACHE_DIR") or os.path.join(
     os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
     "melody", "plugins", "lrclib")
+
+TITLE_SUFFIX = re.compile(
+    r"\s*[\(\[]"
+    r"(?:feat\.?|ft\.?|featuring|with|(?:\d{4}\s+)?remaster(?:ed)?|live|radio\s+edit|"
+    r"album\s+version|single\s+version|acoustic|demo|bonus\s+track|explicit|clean)"
+    r"[^\)\]]*[\)\]]\s*$",
+    re.IGNORECASE,
+)
 
 
 def fail(message):
@@ -62,23 +75,50 @@ def lyrics_of(record):
     return record.get("syncedLyrics") or record.get("plainLyrics") or None
 
 
+def clean_title(title):
+    cleaned = title
+    while True:
+        stripped = TITLE_SUFFIX.sub("", cleaned).strip()
+        if stripped == cleaned or not stripped:
+            break
+        cleaned = stripped
+    return cleaned
+
+
+def search_lyrics(artist, title, seconds):
+    found = ask("search", {"artist_name": artist, "track_name": title}) or []
+    if not isinstance(found, list):
+        return None
+    fitting = [r for r in found if lyrics_of(r)
+               and (not seconds or abs(float(r.get("duration") or 0) - seconds) <= DURATION_TOLERANCE)]
+    fitting.sort(key=lambda r: (not r.get("syncedLyrics"),
+                                abs(float(r.get("duration") or 0) - (seconds or 0))))
+    return lyrics_of(fitting[0]) if fitting else None
+
+
 def find(artist, title, album, seconds):
+    """Returns (lyrics_or_None, confirmed_instrumental)."""
     query = {"artist_name": artist, "track_name": title}
     if album:
         query["album_name"] = album
     if seconds:
         query["duration"] = seconds
-    exact = lyrics_of(ask("get", query)) if seconds else None
-    if exact:
-        return exact
-    found = ask("search", {"artist_name": artist, "track_name": title}) or []
-    if not isinstance(found, list):
-        return None
-    fitting = [r for r in found if lyrics_of(r)
-               and (not seconds or abs(float(r.get("duration") or 0) - seconds) <= 2)]
-    fitting.sort(key=lambda r: (not r.get("syncedLyrics"),
-                                abs(float(r.get("duration") or 0) - (seconds or 0))))
-    return lyrics_of(fitting[0]) if fitting else None
+    exact_record = ask("get", query) if seconds else None
+    if exact_record:
+        if exact_record.get("instrumental"):
+            return None, True
+        exact = lyrics_of(exact_record)
+        if exact:
+            return exact, False
+    found = search_lyrics(artist, title, seconds)
+    if found:
+        return found, False
+    simplified = clean_title(title)
+    if simplified != title:
+        found = search_lyrics(artist, simplified, seconds)
+        if found:
+            return found, False
+    return None, False
 
 
 def main():
@@ -99,16 +139,18 @@ def main():
         with open(path, encoding="utf-8") as kept:
             known = json.load(kept)
         age = time.time() - os.path.getmtime(path)
-        if age < (FOUND_KEPT if known.get("lyrics") else MISSING_KEPT):
+        keep_for = FOUND_KEPT if (known.get("lyrics") or known.get("instrumental")) else MISSING_KEPT
+        if age < keep_for:
             print(json.dumps({"lyrics": known.get("lyrics"), "source": "LRCLIB"}))
             return
     except (OSError, ValueError):
         pass
-    text = find(artist, title, album, seconds)
+    text, instrumental = find(artist, title, album, seconds)
     os.makedirs(CACHE, exist_ok=True)
-    with open(path + ".partial", "w", encoding="utf-8") as kept:
-        json.dump({"lyrics": text}, kept)
-    os.replace(path + ".partial", path)
+    partial = "%s.%d.partial" % (path, os.getpid())
+    with open(partial, "w", encoding="utf-8") as kept:
+        json.dump({"lyrics": text, "instrumental": instrumental}, kept)
+    os.replace(partial, path)
     print(json.dumps({"lyrics": text, "source": "LRCLIB"}))
 
 

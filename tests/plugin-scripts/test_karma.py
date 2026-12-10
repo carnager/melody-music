@@ -78,6 +78,10 @@ class FakeKarma(http.server.BaseHTTPRequestHandler):
                                    if d["state"]["state"] != which.rstrip("ed") + "ed"
                                    and d["state"]["state"] != which]
             return self.answer(204)
+        if path.startswith("/downloads/") and method == "DELETE":
+            dl_id = int(path.rsplit("/", 1)[1])
+            FakeKarma.downloads = [d for d in FakeKarma.downloads if d["id"] != dl_id]
+            return self.answer(204)
         return self.answer(404, {"error": "unknown " + path})
 
     def do_GET(self):
@@ -213,7 +217,8 @@ class KarmaPluginTest(unittest.TestCase):
         FakeKarma.downloads[2]["size"] = 100
         for download, state in zip(FakeKarma.downloads, states):
             download["state"] = state
-        self.assertNotIn("buttons", downloads)
+        self.assertEqual([b["text"] for b in downloads["buttons"]], ["Cancel"])
+        self.assertEqual(downloads["buttons"][0]["action"], "cancel")
 
         # In the status bar while it comes.
         self.assertEqual(self.run_plugin("status")["count"], 1)
@@ -264,6 +269,53 @@ class KarmaPluginTest(unittest.TestCase):
         answer = self.run_plugin("panel", token="wrong")
         self.assertIn("karmad token", answer["parts"][-1]["status"])
         self.assertEqual(self.run_plugin("status", token="wrong"), {})
+
+    def test_cancel_download_stale_search_path_mapping_and_find_action(self):
+        # Download from a search karmad forgot says so cleanly instead of crashing.
+        answer = self.run_plugin("panel", {"id": "search", "value": "Band Record"})
+        dl_btn = self.items(answer)[0]["buttons"][0]
+        FakeKarma.searches.clear()
+        stale = self.run_plugin("panel", {"id": "download", "value": dl_btn["value"]})
+        self.assertTrue(any("no longer in karmad" in p.get("paragraph", "")
+                            for p in stale["parts"]))
+
+        # Active downloads can be cancelled folder-wide.
+        answer = self.run_plugin("panel", {"id": "search", "value": "Band Record"})
+        dl_btn = self.items(answer)[0]["buttons"][0]
+        answer = self.run_plugin("panel", {"id": "download", "value": dl_btn["value"]})
+        cancel_btn = self.items(answer)[-1]["buttons"][0]
+        self.assertEqual(cancel_btn["action"], "cancel")
+        after_cancel = self.run_plugin("panel", {"id": "cancel", "value": cancel_btn["value"]})
+        self.assertEqual(FakeKarma.downloads, [])
+        self.assertNotIn("Downloads", [p.get("heading") for p in after_cancel["parts"]])
+
+        # Remote-to-local download path mapping rewrites melody://list/add paths.
+        FakeKarma.downloads.append({
+            "id": 99, "username": "fast", "path": "share\\Record\\01.flac",
+            "directory": "/srv/slsk/Record", "size": 100,
+            "state": {"state": "completed", "path": "/srv/slsk/Record/01.flac", "size": 100},
+        })
+        given = {"schema": 1, "panel": "search", "playing": None,
+                 "settings": {"url": self.base, "token": TOKEN, "list": "Downloads",
+                              "remote_folder": "/srv/slsk", "local_folder": "/mnt/slsk"}}
+        done = subprocess.run([PLUGIN, "panel"], input=json.dumps(given), capture_output=True,
+                              text=True, timeout=30,
+                              env=dict(os.environ, HOME=self.cache.name,
+                                       XDG_STATE_HOME=self.cache.name), check=True)
+        mapped = json.loads(done.stdout)
+        add_url = self.items(mapped)[-1]["buttons"][0]["url"]
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlparse(add_url).query)["path"],
+                         ["/mnt/slsk/Record"])
+
+        # Context-menu find action prints a melody://panel/karma/search link.
+        find_done = subprocess.run(
+            [PLUGIN, "find"],
+            input=json.dumps({"schema": 1, "albums": [{"artist": "Band", "album": "Record (2026)"}]}),
+            capture_output=True, text=True, timeout=30, check=True)
+        link = urllib.parse.urlparse(find_done.stdout.strip())
+        self.assertEqual((link.scheme, link.netloc, link.path), ("melody", "panel", "/karma/search"))
+        self.assertEqual(urllib.parse.parse_qs(link.query),
+                         {"action": ["search"], "value": ["Band Record 2026"]})
 
 
 if __name__ == "__main__":

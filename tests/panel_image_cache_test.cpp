@@ -101,6 +101,19 @@ void PanelImageCacheTest::fetchesCachesOnDiskAndNegativeCachesFailures() {
                       [&](const QImage&) { retry_done = true; });
         QVERIFY(retry_done);
         QCOMPARE(missing_hits, 1);
+
+        // Fallback chain skips the failed primary URL and delivers the valid fallback.
+        bool chain_done = false;
+        QImage chain_img;
+        cache.request(QStringList{missing_url, cover_url}, QSize{32, 32}, false, this,
+                      [&](const QImage& img) {
+                          chain_img = img;
+                          chain_done = true;
+                      });
+        QTRY_VERIFY_WITH_TIMEOUT(chain_done, 5'000);
+        QVERIFY(!chain_img.isNull());
+        QCOMPARE(chain_img.size(), QSize(32, 32));
+        QCOMPARE(ok_hits, 1);
     }
 
     // 2. A fresh cache instance pointing at the same disk cache directory serves

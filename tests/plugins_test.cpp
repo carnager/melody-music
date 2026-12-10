@@ -740,6 +740,10 @@ void PluginsTest::panelsHaveMelodysOwnParts() {
         const auto* broken :
         {R"({"parts": [{"track": "x", "cover": "a.jpg"}]})",
          R"({"parts": [{"track": "x", "cover": "file:///covers/a.jpg"}]})",
+         R"({"parts": [{"track": "x", "cover": []}]})",
+         R"({"parts": [{"track": "x", "cover": ["https://a", "https://b", "https://c", "https://d", "https://e"]}]})",
+         R"({"parts": [{"image": []}]})",
+         R"({"parts": [{"image": ["https://a", "relative.jpg"]}]})",
          R"({"parts": [{"track": "x", "colour": "red"}]})",
          R"({"parts": [{"button": "x", "action": "y", "role": "loud"}]})",
          R"({"parts": [{"track": "x", "buttons": [{"text": "y", "action": "z", "role": "big"}]}]})",
@@ -752,6 +756,23 @@ void PluginsTest::panelsHaveMelodysOwnParts() {
                                                        "url": "https://x"}]}]})"}) {
         QVERIFY2(!parsePluginPanel(broken, &problem), broken);
     }
+    // Image and cover accept fallback source arrays (up to 4 valid entries).
+    const auto with_fallbacks = parsePluginPanel(
+        R"({"parts": [
+             {"image": ["https://assets.fanart.tv/a.jpg", "https://upload.wikimedia.org/b.jpg"]},
+             {"track": "Record",
+              "cover": ["https://coverartarchive.org/release-group/1/front-250",
+                        "https://i.discogs.com/thumb.jpg"]}
+           ]})",
+        &problem);
+    QVERIFY2(with_fallbacks.has_value(), qPrintable(problem));
+    QCOMPARE(with_fallbacks->parts.size(), std::size_t{2U});
+    const auto& img = std::get<PluginPanelContent::Image>(with_fallbacks->parts[0]);
+    QCOMPARE(img.source, QStringLiteral("https://assets.fanart.tv/a.jpg"));
+    QCOMPARE(img.fallbacks, (QStringList{QStringLiteral("https://upload.wikimedia.org/b.jpg")}));
+    const auto& trk = std::get<PluginPanelContent::Track>(with_fallbacks->parts[1]);
+    QCOMPARE(trk.cover, QStringLiteral("https://coverartarchive.org/release-group/1/front-250"));
+    QCOMPARE(trk.cover_fallbacks, (QStringList{QStringLiteral("https://i.discogs.com/thumb.jpg")}));
 }
 
 // What a `list` action answers: a heading and rows of text, detail and a
@@ -781,12 +802,17 @@ void PluginsTest::aListIsReadOrRefused() {
     QVERIFY(refused(R"({"items": [{"text": "a", "colour": "red"}]})"));
     QVERIFY(refused(R"({"items": [{"text": "a", "url": "file:///etc/passwd"}]})"));
     QVERIFY(problem.contains(QStringLiteral("http")));
-    // A manifest may ask for one.
+    // A manifest may ask for a list or url result.
     QVERIFY(parsePluginManifest(R"({"schema": 1, "name": "A", "actions": [
                                     {"id": "a", "label": "A", "run": ["a"], "result": "list"}]})",
                                 QStringLiteral("/p/x"), &problem)
                 ->actions.front()
                 .result == PluginAction::Result::list);
+    QVERIFY(parsePluginManifest(R"({"schema": 1, "name": "A", "actions": [
+                                    {"id": "a", "label": "A", "run": ["a"], "result": "url"}]})",
+                                QStringLiteral("/p/x"), &problem)
+                ->actions.front()
+                .result == PluginAction::Result::url);
 }
 
 } // namespace trackknife::bench

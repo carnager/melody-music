@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """An example Melody plugin (docs/plugins.md): the album chosen, looked up on
-a site in the browser. One action per site; the site is the argument."""
+a site in the browser. One action per site; the site is the argument. Prints
+the URL for Melody to open (`"result": "url"`)."""
 import json
-import subprocess
 import sys
 from urllib.parse import quote, quote_plus
 
+
+def lucene_quoted(text):
+    return '"%s"' % text.replace("\\", "\\\\").replace('"', '\\"')
+
+
 SITES = {
     "musicbrainz": lambda artist, album: "https://musicbrainz.org/search?type=release_group"
-    "&method=advanced&query=" + quote_plus('releasegroup:"%s" AND artist:"%s"' % (album, artist)),
+    "&method=advanced&query=" + quote_plus(
+        "releasegroup:%s AND artist:%s" % (lucene_quoted(album), lucene_quoted(artist))),
     "discogs": lambda artist, album: "https://www.discogs.com/search/?type=master&q="
     + quote_plus("%s %s" % (artist, album)),
     "bandcamp": lambda artist, album: "https://bandcamp.com/search?item_type=a&q="
@@ -24,11 +30,14 @@ site = sys.argv[1] if len(sys.argv) == 2 else ""
 if site not in SITES:
     print("usage: search " + "|".join(SITES), file=sys.stderr)
     sys.exit(2)
-album = json.load(sys.stdin)["albums"][0]
-artist, title = album["artist"], album["album"]
-if not (artist or title):
+albums = json.load(sys.stdin).get("albums") or []
+urls = []
+for album in albums[:5]:
+    artist, title = (album.get("artist") or "").strip(), (album.get("album") or "").strip()
+    if artist or title:
+        urls.append(SITES[site](artist, title))
+if not urls:
     print("the album has neither artist nor title", file=sys.stderr)
     sys.exit(1)
-opener = "open" if sys.platform == "darwin" else "xdg-open"
-subprocess.Popen([opener, SITES[site](artist, title)],
-                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for url in urls:
+    print(url)

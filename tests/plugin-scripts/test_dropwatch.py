@@ -140,25 +140,26 @@ class DropwatchPluginTest(unittest.TestCase):
         self.assertIn(("GET", "/api/notifications?types=Album%2CEP"), FakeDropwatch.asked)
         self.assertNotIn("again_after", answer)
         rows = self.rows(answer)
-        # Drawn as Melody draws an album: its title over its artist, its cover.
+        # Drawn as Melody draws an album: out-now first, then Upcoming, then Earlier.
         self.assertEqual([(r["track"], r["artist"]) for r in rows],
-                         [("Neverland II", "Ulver"), ("Collapsing Empires", "DEAFCULT"),
+                         [("Collapsing Empires", "DEAFCULT"), ("Neverland II", "Ulver"),
                           ("Rheia", "Oathbreaker")])
         expected_cover = "https://coverartarchive.org/release-group/%s/front-250" % GROUP
         self.assertTrue(all(r["cover"] == expected_cover for r in rows))
         # The year said only when it is not this one.
         day = "27 Nov" + ("" if datetime.date.today().year == 2026 else " 2026")
-        self.assertEqual(rows[1]["detail"], "Album · " + day)
-        self.assertEqual(rows[0]["detail"], "Album · out " + day)
-        self.assertEqual(rows[1]["url"], "https://musicbrainz.org/release-group/" + GROUP)
+        self.assertEqual(rows[0]["detail"], "Album · " + day)
+        self.assertEqual(rows[1]["detail"], "Album · out " + day)
+        self.assertEqual(rows[0]["url"], "https://musicbrainz.org/release-group/" + GROUP)
         self.assertEqual(answer["parts"][0],
                          {"status": "2 unread", "detail": "2 albums", "live": True,
                           "buttons": [{"text": "Mark all read", "action": "read-all",
                                        "role": "quiet"}]})
+        self.assertIn({"heading": "Upcoming"}, answer["parts"])
         self.assertIn({"heading": "Earlier"}, answer["parts"])
-        # Not out yet: nothing to find.
-        self.assertEqual([b["text"] for b in rows[0]["buttons"]], ["Read"])
-        find, read = rows[1]["buttons"]
+        # Out now: Find + Read. Not out yet: Read only.
+        find, read = rows[0]["buttons"]
+        self.assertEqual([b["text"] for b in rows[1]["buttons"]], ["Read"])
         link = urllib.parse.urlparse(find["url"])
         self.assertEqual((link.scheme, link.netloc, link.path), ("melody", "panel",
                                                                  "/karma/search"))
@@ -213,9 +214,19 @@ class DropwatchPluginTest(unittest.TestCase):
         self.assertEqual(answer["albums"][3]["url"], "https://www.discogs.com/master/42")
         self.assertEqual(answer["albums"][3]["master"], "42")
         self.assertNotIn("id", answer["albums"][3])
-        # By name, where the tags name no id.
+        # By name, where the tags name no id -- /api/artists is served from cache.
+        artist_calls = sum(1 for a in FakeDropwatch.asked if a == ("GET", "/api/artists"))
         by_name = self.run_plugin("discography", playing={"artist": "testament"})
         self.assertEqual(len(by_name["albums"]), 5)
+        self.assertEqual(sum(1 for a in FakeDropwatch.asked if a == ("GET", "/api/artists")),
+                         artist_calls)
+        # Open action prints the dropwatch artist URL for Melody to open.
+        open_done = subprocess.run(
+            [PLUGIN, "open"], capture_output=True, text=True, timeout=30, check=True,
+            input=json.dumps({"schema": 1, "albums": [{"artist": "Testament"}],
+                              "settings": {"url": self.base, "token": TOKEN}}),
+            env=dict(os.environ, HOME=self.home.name))
+        self.assertEqual(open_done.stdout.strip(), "%s/#artist/%s" % (self.base, ARTIST))
         # An artist it does not watch: nothing, and About asks MusicBrainz.
         self.assertEqual(self.run_plugin("discography", playing={"artist": "Nobody"}), {})
         # Not reached: said, and Melody asks no further.

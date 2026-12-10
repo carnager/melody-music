@@ -13,9 +13,32 @@ import os
 import subprocess
 import sys
 
+STATE = os.path.join(
+    os.environ.get("MELODY_PLUGIN_STATE_DIR")
+    or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                    "melody", "plugins", "together"),
+    "state.json")
+
 
 class Refused(Exception):
     pass
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as file:
+            state = json.load(file)
+            return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    temporary = "%s.%d.tmp" % (STATE, os.getpid())
+    with open(temporary, "w", encoding="utf-8") as file:
+        json.dump(state, file)
+    os.replace(temporary, STATE)
 
 
 def cli(given, *words, password=None):
@@ -53,13 +76,15 @@ def settings_of(given):
     return server, name, str(settings.get("server_password") or "").strip()
 
 
-def act(given, action):
+def act(given, action, state):
     """What was pressed, done; what to say of it, if anything."""
     server, name, server_password = settings_of(given)
     inputs = given.get("inputs") or {}
     what, value = action.get("id", ""), action.get("value", "")
     room = str(inputs.get("room") or "").strip().lower()
     password = str(inputs.get("password") or "").strip()
+    if what == "submit":
+        what = "join" if (room and password) else "start"
     if what in ("start", "join"):
         if not server:
             return "Set your server first: Settings › Plugins › Listen together."
@@ -70,6 +95,9 @@ def act(given, action):
             if not room or not password:
                 return "To join, the room's name and its password."
             cli(given, "together", "join", server, room, password, name)
+        if room:
+            state["room"] = room
+            save_state(state)
     elif what in ("stop", "leave"):
         cli(given, "together", "leave")
     elif what == "party":
@@ -99,10 +127,11 @@ def track_row(shown, detail="", buttons=None, playing=False, artist=None, title=
 
 
 def panel(given):
+    state = load_state()
     said = ""
     if given.get("action"):
         try:
-            said = act(given, given["action"])
+            said = act(given, given["action"], state)
         except Refused as refused:
             said = str(refused)
     try:
@@ -122,7 +151,8 @@ def panel(given):
             parts.append({"paragraph": "Set your server under Settings › Plugins › Listen "
                                        "together, and your name."})
         parts += [
-            {"input": "room", "label": "Room", "placeholder": "friday-doom", "action": "join"},
+            {"input": "room", "label": "Room", "value": state.get("room") or "",
+             "placeholder": "friday-doom", "action": "submit"},
             {"input": "password", "label": "Password", "secret": True, "action": "join"},
             {"button": "Start room", "action": "start", "role": "primary"},
             {"button": "Join room", "action": "join"},
@@ -131,6 +161,10 @@ def panel(given):
         ]
         print(json.dumps({"title": "Start or join a room", "parts": parts}))
         return
+
+    if room.get("room") and state.get("room") != room["room"]:
+        state["room"] = room["room"]
+        save_state(state)
 
     hosting = role == "host"
     listeners = room.get("listeners") or []
@@ -144,6 +178,8 @@ def panel(given):
     detail = " · ".join(p for p in ("%d listening" % len(listeners), room.get("reaction")) if p)
     parts.append({"status": "Hosting" if hosting else "Listening along",
                   "detail": detail, "live": True, "buttons": buttons})
+    if hosting and room.get("invite"):
+        parts.append({"text": "Invite", "detail": room["invite"]})
     if hosting:
         parts.append({"toggle": "party", "label": "Party",
                       "detail": "Friends suggest tracks and vote on them",

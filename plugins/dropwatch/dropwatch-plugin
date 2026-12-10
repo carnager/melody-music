@@ -24,11 +24,12 @@ dropwatch's address and its API token (dropwatch: settings -> Account) are
 this plugin's settings in Melody.
 """
 import datetime
+import hashlib
 import json
 import os
 import re
-import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -39,6 +40,10 @@ STATE = os.path.join(
     or os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
                     "melody", "plugins", "dropwatch"),
     "state.json")
+CACHE = os.environ.get("MELODY_PLUGIN_CACHE_DIR") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+    "melody", "plugins", "dropwatch")
+ARTISTS_KEPT = 300
 TYPES = ("Album", "EP", "Single")
 # What the New releases panel lists of those already read.
 READ_SHOWN = 30
@@ -88,9 +93,35 @@ def load_state():
 
 def save_state(state):
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
-    with open(STATE + ".tmp", "w", encoding="utf-8") as file:
+    temporary = "%s.%d.tmp" % (STATE, os.getpid())
+    with open(temporary, "w", encoding="utf-8") as file:
         json.dump(state, file)
-    os.replace(STATE + ".tmp", STATE)
+    os.replace(temporary, STATE)
+
+
+def cached_artists(timeout=10):
+    """The watched artists list, cached briefly per dropwatch base URL so
+    track changes do not re-fetch /api/artists on every song."""
+    key = hashlib.sha1(BASE.encode("utf-8")).hexdigest()[:12]
+    path = os.path.join(CACHE, "artists-%s.json" % key)
+    try:
+        if time.time() - os.path.getmtime(path) < ARTISTS_KEPT:
+            with open(path, encoding="utf-8") as file:
+                known = json.load(file)
+                if isinstance(known, list):
+                    return known
+    except (OSError, ValueError):
+        pass
+    artists = ask("/api/artists", timeout=timeout).get("artists") or []
+    try:
+        os.makedirs(CACHE, exist_ok=True)
+        temporary = "%s.%d.tmp" % (path, os.getpid())
+        with open(temporary, "w", encoding="utf-8") as file:
+            json.dump(artists, file)
+        os.replace(temporary, path)
+    except OSError:
+        pass
+    return artists
 
 
 def toggled(state, key, kinds, kind, default):
@@ -209,6 +240,8 @@ def releases_panel(given):
         return unreachable(error)
     found = listed.get("notifications") or []
     unread = [n for n in found if n.get("unread")]
+    out_now = [n for n in unread if n.get("kind") != "upcoming"]
+    upcoming = [n for n in unread if n.get("kind") == "upcoming"]
     read = [n for n in found if not n.get("unread")][:READ_SHOWN]
     count = int(listed.get("unread") or 0)
     parts = []
@@ -221,7 +254,10 @@ def releases_panel(given):
         parts.append({"status": "Nothing new"})
     parts.append({"filters": [{"text": "%ss" % t, "action": "type", "value": t,
                                "on": t in types} for t in TYPES]})
-    parts += [release_row(n) for n in unread]
+    parts += [release_row(n) for n in out_now]
+    if upcoming:
+        parts.append({"heading": "Upcoming"})
+        parts += [release_row(n) for n in upcoming]
     if read:
         parts.append({"heading": "Earlier"})
         parts += [release_row(n) for n in read]
@@ -277,8 +313,7 @@ def discography(given):
     if not name and not artist_id:
         return {}
     try:
-        artist = watched_artist(ask("/api/artists", timeout=10).get("artists") or [], artist_id,
-                                name)
+        artist = watched_artist(cached_artists(timeout=10), artist_id, name)
         if artist is None:
             return {}
         releases = ask("/api/artists/%s/releases" % urllib.parse.quote(artist["id"]),
@@ -318,7 +353,7 @@ def chosen_artists(given):
 
 
 def open_artists(given):
-    """The chosen artists' pages in dropwatch, in the browser."""
+    """The chosen artists' pages in dropwatch, printed for Melody to open."""
     names = chosen_artists(given)
     if not names:
         fail("no artist in what was chosen")
@@ -326,17 +361,18 @@ def open_artists(given):
         known = {folded(a.get("name")): a for a in ask("/api/artists").get("artists") or []}
     except Unreachable as error:
         fail(str(error))
+    urls = []
     missing = []
     for name in names:
         artist = known.get(folded(name))
         if artist is None:
             missing.append(name)
             continue
-        opener = "open" if sys.platform == "darwin" else "xdg-open"
-        subprocess.Popen([opener, "%s/#artist/%s" % (BASE, urllib.parse.quote(artist["id"]))],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if missing:
+        urls.append("%s/#artist/%s" % (BASE, urllib.parse.quote(artist["id"])))
+    if not urls:
         fail("dropwatch does not watch %s" % ", ".join(missing))
+    for url in urls:
+        print(url)
 
 
 def main():

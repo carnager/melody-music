@@ -3,6 +3,17 @@
   "name": "Karma",
   "description": "Search Soulseek with your Karma daemon, download an album's folder, and put what came into a list to tag and move",
   "icon": "icon.svg",
+  "actions": [
+    {
+      "id": "find",
+      "label": "Search on Soulseek",
+      "run": [
+        "./karma-plugin",
+        "find"
+      ],
+      "result": "url"
+    }
+  ],
   "panels": [
     {
       "id": "search",
@@ -45,7 +56,18 @@
       "key": "list",
       "label": "List for downloads",
       "default": "Downloads",
-      "help": "The list on this computer an album downloaded is put in, to tag and move from there. Karma's download folder has to be on this computer, or mounted at the same path"
+      "help": "The list on this computer an album downloaded is put in, to tag and move from there"
+    },
+    {
+      "key": "remote_folder",
+      "label": "Remote download folder",
+      "help": "Only when karmad runs elsewhere: its download folder prefix to replace when adding to the list"
+    },
+    {
+      "key": "local_folder",
+      "label": "Local download folder",
+      "kind": "folder",
+      "help": "Where that remote download folder is mounted on this computer"
     },
     {
       "key": "results",

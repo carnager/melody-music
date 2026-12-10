@@ -11,6 +11,7 @@
 #include <QSet>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <QThreadPool>
 
 #include <chrono>
@@ -44,6 +45,12 @@ class PanelImageCache final : public QObject {
     // `receiver` is still alive.
     void request(const QString& source, const QSize& target_size, bool expand, QObject* receiver,
                  std::function<void(const QImage&)> callback);
+
+    // Try each source in `sources` in order until one decodes to a non-null
+    // image or all fail. Delivers the first valid image (or a null QImage if
+    // every candidate fails) on the UI thread while `receiver` is alive.
+    void request(const QStringList& sources, const QSize& target_size, bool expand,
+                 QObject* receiver, std::function<void(const QImage&)> callback);
 
     void clear();
 

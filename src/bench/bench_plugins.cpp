@@ -17,6 +17,7 @@
 
 #include <QClipboard>
 #include <QDebug>
+#include <QDesktopServices>
 #include <QFutureWatcher>
 #include <QGuiApplication>
 #include <QMenu>
@@ -114,6 +115,35 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
                 window->setAttribute(Qt::WA_DeleteOnClose);
                 window->show();
                 showMessage(QStringLiteral("%1: done").arg(label), 4'000);
+                return;
+            }
+            // One or more http, https or melody links to open, one per line.
+            if (result == PluginAction::Result::url) {
+                int opened = 0;
+                for (const auto& raw : outcome.text.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                    const auto trimmed = raw.trimmed();
+                    if (trimmed.isEmpty()) {
+                        continue;
+                    }
+                    const QUrl url{trimmed};
+                    const auto scheme = url.scheme();
+                    if (!url.isValid() ||
+                        (scheme != QStringLiteral("http") && scheme != QStringLiteral("https") &&
+                         scheme != QStringLiteral("melody"))) {
+                        showMessage(QStringLiteral("%1: cannot open %2").arg(label, trimmed),
+                                    10'000);
+                        return;
+                    }
+                    if (scheme == QStringLiteral("melody")) {
+                        openLinkUrl(url);
+                    } else {
+                        QDesktopServices::openUrl(url);
+                    }
+                    ++opened;
+                }
+                if (opened > 0) {
+                    showMessage(QStringLiteral("%1: done").arg(label), 4'000);
+                }
                 return;
             }
             const bool notify = result == PluginAction::Result::notify ||

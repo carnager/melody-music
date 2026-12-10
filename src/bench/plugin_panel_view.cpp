@@ -555,7 +555,9 @@ class TrackRow final : public ButtonedLine {
             cover_space_ = space;
             setLeading(space);
             const auto target = QSize{extent, extent} * devicePixelRatioF();
-            PanelImageCache::instance().request(part.cover, target, true, this,
+            QStringList sources{part.cover};
+            sources += part.cover_fallbacks;
+            PanelImageCache::instance().request(sources, target, true, this,
                                                 [this](const QImage& image) {
                                                     cover_ = image;
                                                     update();
@@ -1303,8 +1305,10 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                         add(caption);
                     }
                     constexpr int max_panel_image_extent = 1200;
+                    QStringList sources{part.source};
+                    sources += part.fallbacks;
                     PanelImageCache::instance().request(
-                        part.source, QSize{max_panel_image_extent, max_panel_image_extent}, false,
+                        sources, QSize{max_panel_image_extent, max_panel_image_extent}, false,
                         picture, [picture](const QImage& image) { picture->setImage(image); });
                 }
             },
