@@ -14,6 +14,7 @@
 #include "workspace/interface_scale.hpp"
 #include "workspace/plugins.hpp"
 
+#include <QAbstractButton>
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QButtonGroup>
@@ -23,6 +24,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
@@ -92,6 +94,153 @@ class SettingsPageDelegate final : public QStyledItemDelegate {
         return size;
     }
 };
+
+// A sleek pill switch matching PluginPanelView's toggle switches.
+class PluginToggleSwitch final : public QAbstractButton {
+  public:
+    explicit PluginToggleSwitch(QWidget* parent) : QAbstractButton(parent) {
+        setCheckable(true);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::TabFocus);
+    }
+    [[nodiscard]] QSize sizeHint() const override {
+        const auto height = fontMetrics().height() + 4;
+        return {height * 9 / 5, height};
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto& colours = palette();
+        const QRectF track = QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5);
+        const auto radius = track.height() / 2.0;
+        const auto off =
+            ui::mix(colours.color(QPalette::Window), colours.color(QPalette::WindowText), 0.26);
+        auto fill = isChecked() ? colours.color(QPalette::Highlight) : off;
+        if (underMouse() && isEnabled()) {
+            fill = fill.lighter(108);
+        }
+        if (!isEnabled()) {
+            fill.setAlphaF(0.45F);
+        }
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(fill);
+        painter.drawRoundedRect(track, radius, radius);
+        const auto knob = track.height() - 4.0;
+        const auto x = isChecked() ? track.right() - 2.0 - knob : track.left() + 2.0;
+        painter.setBrush(Qt::white);
+        painter.drawEllipse(QRectF{x, track.top() + 2.0, knob, knob});
+        if (hasFocus()) {
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen{colours.color(QPalette::Highlight), 1.5});
+            painter.drawRoundedRect(track.adjusted(-1, -1, 1, 1), radius + 1.0, radius + 1.0);
+        }
+    }
+};
+
+// Palette-reactive SVG icon label for plugin cards.
+class PluginIconLabel final : public QLabel {
+  public:
+    PluginIconLabel(QString svg_path, const int extent, QWidget* parent)
+        : QLabel(parent), svg_path_(std::move(svg_path)), extent_(extent) {
+        setFixedSize(extent_, extent_);
+        setAlignment(Qt::AlignCenter);
+        refresh();
+    }
+
+  protected:
+    void changeEvent(QEvent* event) override {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange ||
+            event->type() == QEvent::ApplicationPaletteChange) {
+            refresh();
+        }
+    }
+
+  private:
+    void refresh() {
+        if (!svg_path_.isEmpty()) {
+            setPixmap(svgIcon(svg_path_, palette()).pixmap(extent_, extent_));
+        }
+    }
+
+    QString svg_path_;
+    int extent_{18};
+};
+
+// Compact rounded capability pill on a plugin card ("Panel", "Lyrics", ...).
+class CapabilityBadge final : public QWidget {
+  public:
+    CapabilityBadge(QString label, QWidget* parent) : QWidget(parent), text_(std::move(label)) {
+        auto f = font();
+        f.setPointSizeF(std::max(7.0, f.pointSizeF() - 1.5));
+        f.setWeight(QFont::Medium);
+        setFont(f);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
+    [[nodiscard]] QSize sizeHint() const override {
+        const auto fm = fontMetrics();
+        return {fm.horizontalAdvance(text_) + 14, fm.height() + 5};
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto window = palette().color(QPalette::Window);
+        const auto text = palette().color(QPalette::WindowText);
+        const QRectF area = QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5);
+        painter.setPen(QPen{ui::mix(window, text, 0.14), 1.0});
+        painter.setBrush(ui::mix(window, text, 0.055));
+        painter.drawRoundedRect(area, area.height() / 2.0, area.height() / 2.0);
+        painter.setPen(palette().color(QPalette::PlaceholderText));
+        painter.drawText(rect(), Qt::AlignCenter, text_);
+    }
+
+  private:
+    QString text_;
+};
+
+// Rounded card for a plugin in Settings › Plugins; subtly tinted when enabled.
+class PluginCard final : public QWidget {
+  public:
+    PluginCard(const bool active, const bool broken, QWidget* parent)
+        : QWidget(parent), active_(active), broken_(broken) {}
+
+    void setActive(const bool active) {
+        if (active_ != active) {
+            active_ = active;
+            update();
+        }
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto window = palette().color(QPalette::Window);
+        const auto text = palette().color(QPalette::WindowText);
+        const auto accent = palette().color(QPalette::Highlight);
+        QColor fill = ui::mix(window, text, 0.03);
+        QColor border = ui::mix(window, text, 0.12);
+        if (broken_) {
+            border = ui::mix(window, QColor{200, 75, 75}, 0.55);
+            fill = ui::mix(window, QColor{200, 75, 75}, 0.06);
+        } else if (active_) {
+            fill = ui::mix(window, accent, 0.065);
+            border = ui::mix(window, accent, 0.30);
+        }
+        painter.setPen(QPen{border, 1.0});
+        painter.setBrush(fill);
+        painter.drawRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0);
+    }
+
+  private:
+    bool active_{false};
+    bool broken_{false};
+};
+
 } // namespace
 
 SettingsDialog::~SettingsDialog() = default;
@@ -827,6 +976,8 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     auto* plugins_page = new QWidget(this);
     plugins_page->setObjectName(QStringLiteral("bench-settings-plugins"));
     auto* plugins_layout = new QVBoxLayout(plugins_page);
+    plugins_layout->setContentsMargins(0, 0, 0, 0);
+    plugins_layout->setSpacing(10);
     auto* plugin_intro = new QLabel(
         QStringLiteral("Plugins can add context-menu actions, side panels, windows, lyrics or "
                        "discography providers, status indicators, and background commands. Each is "
@@ -834,105 +985,142 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
                        "trust."),
         plugins_page);
     plugin_intro->setWordWrap(true);
+    plugin_intro->setForegroundRole(QPalette::PlaceholderText);
     plugins_layout->addWidget(plugin_intro);
+
+    const auto plugin_home = pluginFolders().value(0);
     const auto found = discoverPlugins();
     for (const auto& plugin : found) {
-        auto* box = new QGroupBox(plugins_page);
-        auto* box_layout = new QVBoxLayout(box);
-        auto* enabled = new QCheckBox(plugin.plugin ? plugin.plugin->title : plugin.name, box);
-        enabled->setObjectName(QStringLiteral("bench-settings-plugin-%1").arg(plugin.name));
-        enabled->setChecked(plugin.plugin && pluginEnabled(plugin.name));
-        enabled->setEnabled(plugin.plugin.has_value());
-        // Its icon beside its name, as its panels' tabs show it.
-        if (plugin.plugin && !plugin.plugin->icon.isEmpty()) {
-            enabled->setIcon(svgIcon(plugin.plugin->icon, palette()));
+        const bool is_valid = plugin.plugin.has_value();
+        const bool is_enabled = is_valid && pluginEnabled(plugin.name);
+        auto* card = new PluginCard(is_enabled, !is_valid, plugins_page);
+        card->setToolTip(plugin.folder);
+        auto* card_layout = new QVBoxLayout(card);
+        card_layout->setContentsMargins(14, 11, 14, 11);
+        card_layout->setSpacing(6);
+
+        // Header row: icon + bold title on the left, Settings… + switch on the right.
+        auto* header = new QHBoxLayout;
+        header->setContentsMargins(0, 0, 0, 0);
+        header->setSpacing(8);
+        if (is_valid && !plugin.plugin->icon.isEmpty()) {
+            header->addWidget(new PluginIconLabel(plugin.plugin->icon, 18, card), 0,
+                              Qt::AlignVCenter);
         }
+        auto* title = new QLabel(is_valid ? plugin.plugin->title : plugin.name, card);
+        title->setTextFormat(Qt::PlainText);
+        auto title_font = title->font();
+        title_font.setWeight(QFont::DemiBold);
+        title_font.setPointSizeF(title_font.pointSizeF() * 1.05);
+        title->setFont(title_font);
+        header->addWidget(title, 1);
+
+        if (is_valid && !plugin.plugin->settings.empty()) {
+            auto* configure = new QPushButton(QStringLiteral("Settings\u2026"), card);
+            configure->setObjectName(
+                QStringLiteral("bench-settings-plugin-%1-settings").arg(plugin.name));
+            configure->setAutoDefault(false);
+            connect(configure, &QPushButton::clicked, this,
+                    [this, found_plugin = *plugin.plugin] { editPluginSettings(found_plugin); });
+            header->addWidget(configure, 0, Qt::AlignVCenter);
+        }
+
+        auto* enabled = new PluginToggleSwitch(card);
+        enabled->setObjectName(QStringLiteral("bench-settings-plugin-%1").arg(plugin.name));
+        enabled->setAccessibleName(is_valid ? plugin.plugin->title : plugin.name);
+        enabled->setChecked(is_enabled);
+        enabled->setEnabled(is_valid);
         const auto key = pluginEnabledKey(plugin.name);
-        connect(enabled, &QCheckBox::toggled, this,
-                [this, key](const bool on) { session_->setValue(key, on); });
-        box_layout->addWidget(enabled);
-        QStringList lines;
-        if (plugin.plugin) {
+        connect(enabled, &QAbstractButton::toggled, this, [this, key, card](const bool on) {
+            card->setActive(on);
+            session_->setValue(key, on);
+        });
+        header->addWidget(enabled, 0, Qt::AlignVCenter);
+        card_layout->addLayout(header);
+
+        if (is_valid) {
             if (!plugin.plugin->description.isEmpty()) {
-                lines << plugin.plugin->description.toHtmlEscaped();
+                auto* desc = new QLabel(plugin.plugin->description, card);
+                desc->setTextFormat(Qt::PlainText);
+                desc->setWordWrap(true);
+                desc->setForegroundRole(QPalette::PlaceholderText);
+                card_layout->addWidget(desc);
             }
-            QStringList labels;
-            for (const auto& action : plugin.plugin->actions) {
-                labels << action.label.toHtmlEscaped();
-            }
+            // Concise capability badges instead of a wall of comma-separated labels.
+            QStringList badges;
+            const auto add_badge = [&badges](const QString& text) {
+                if (!badges.contains(text)) {
+                    badges.push_back(text);
+                }
+            };
             for (const auto& panel : plugin.plugin->panels) {
-                labels << QStringLiteral("%1 (%2)").arg(panel.label.toHtmlEscaped(),
-                                                        panel.window ? QStringLiteral("window")
-                                                                     : QStringLiteral("panel"));
+                add_badge(panel.window ? QStringLiteral("Window") : QStringLiteral("Side panel"));
+            }
+            if (!plugin.plugin->actions.empty()) {
+                add_badge(QStringLiteral("Context menu"));
             }
             for (const auto& provider : plugin.plugin->providers) {
-                labels << QStringLiteral("%1 provider").arg(provider.provides.toHtmlEscaped());
-            }
-            for (const auto& trigger : plugin.plugin->triggers) {
-                if (!trigger.label.isEmpty()) {
-                    labels << trigger.label.toHtmlEscaped();
+                if (provider.provides == QStringLiteral("lyrics")) {
+                    add_badge(QStringLiteral("Lyrics"));
+                } else if (provider.provides == QStringLiteral("discography")) {
+                    add_badge(QStringLiteral("Discography"));
                 } else {
-                    QStringList whens;
-                    for (const auto when : trigger.on) {
-                        whens << pluginTriggerWhenName(when).toHtmlEscaped();
-                    }
-                    if (!whens.isEmpty()) {
-                        labels
-                            << QStringLiteral("trigger: %1").arg(whens.join(QStringLiteral(", ")));
-                    }
+                    add_badge(provider.provides);
                 }
             }
             if (!plugin.plugin->statuses.empty()) {
-                labels << QStringLiteral("status bar");
+                add_badge(QStringLiteral("Status bar"));
             }
-            if (!labels.isEmpty()) {
-                lines << QStringLiteral("Adds: %1").arg(labels.join(QStringLiteral(", ")));
+            if (!plugin.plugin->triggers.empty()) {
+                add_badge(QStringLiteral("Triggers"));
+            }
+            if (plugin.folder.startsWith(plugin_home + QLatin1Char('/'))) {
+                add_badge(QStringLiteral("User plugin"));
+            }
+            if (!badges.isEmpty()) {
+                auto* badge_row = new QHBoxLayout;
+                badge_row->setContentsMargins(0, 2, 0, 0);
+                badge_row->setSpacing(6);
+                for (const auto& badge : badges) {
+                    badge_row->addWidget(new CapabilityBadge(badge, card));
+                }
+                badge_row->addStretch(1);
+                card_layout->addLayout(badge_row);
             }
         } else {
-            lines << QStringLiteral("Cannot be used: %1").arg(plugin.problem.toHtmlEscaped());
+            auto* problem = new QLabel(
+                QStringLiteral("Cannot be used: %1\n%2").arg(plugin.problem, plugin.folder), card);
+            problem->setTextFormat(Qt::PlainText);
+            problem->setWordWrap(true);
+            problem->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            card_layout->addWidget(problem);
         }
-        lines << plugin.folder.toHtmlEscaped();
-        auto* about = new QLabel(lines.join(QStringLiteral("<br>")), box);
-        about->setWordWrap(true);
-        about->setForegroundRole(QPalette::PlaceholderText);
-        about->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        box_layout->addWidget(about);
-        // What it asks to be set, in a dialog of its own; saved
-        // with the rest, a secret apart.
-        if (plugin.plugin && !plugin.plugin->settings.empty()) {
-            auto* configure = new QPushButton(QStringLiteral("Settings\u2026"), box);
-            configure->setObjectName(
-                QStringLiteral("bench-settings-plugin-%1-settings").arg(plugin.name));
-            connect(configure, &QPushButton::clicked, this,
-                    [this, found = *plugin.plugin] { editPluginSettings(found); });
-            auto* configure_row = new QHBoxLayout;
-            configure_row->addWidget(configure);
-            configure_row->addStretch(1);
-            box_layout->addLayout(configure_row);
-        }
-        plugins_layout->addWidget(box);
+        plugins_layout->addWidget(card);
     }
-    const auto plugin_home = pluginFolders().value(0);
+
+    auto* footer_row = new QHBoxLayout;
+    footer_row->setContentsMargins(0, 4, 0, 0);
+    footer_row->setSpacing(10);
     auto* plugin_note = new QLabel(
         found.empty()
             ? QStringLiteral("No plugins yet. A plugin is a folder with a plugin.json in %1 "
                              "(docs/plugins.md).")
                   .arg(plugin_home)
-            : QStringLiteral("Plugins are found in %1.").arg(plugin_home),
+            : QStringLiteral("User plugins folder: %1").arg(plugin_home),
         plugins_page);
     plugin_note->setWordWrap(true);
     plugin_note->setForegroundRole(QPalette::PlaceholderText);
-    plugins_layout->addWidget(plugin_note);
+    plugin_note->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    footer_row->addWidget(plugin_note, 1);
     auto* open_plugins = new QPushButton(QStringLiteral("Open plugin folder"), plugins_page);
     open_plugins->setObjectName(QStringLiteral("bench-settings-open-plugins"));
+    open_plugins->setAutoDefault(false);
     connect(open_plugins, &QPushButton::clicked, this, [plugin_home] {
         QDir{}.mkpath(plugin_home);
         QDesktopServices::openUrl(QUrl::fromLocalFile(plugin_home));
     });
-    auto* open_row = new QHBoxLayout;
-    open_row->addWidget(open_plugins);
-    open_row->addStretch(1);
-    plugins_layout->addLayout(open_row);
+    footer_row->addWidget(open_plugins, 0, Qt::AlignVCenter);
+    plugins_layout->addLayout(footer_row);
     plugins_layout->addStretch(1);
     add_page(QStringLiteral("Plugins"), plugins_page);
     if (scrobbling)

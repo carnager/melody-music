@@ -7,13 +7,16 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
+#include <QFrame>
 #include <QGuiApplication>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
 #include <QStyledItemDelegate>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -30,6 +33,18 @@ constexpr int url_role = Qt::UserRole;
     small.setPointSizeF(std::max(7.0, font.pointSizeF() - 1.0));
     return small;
 }
+
+class ListRule final : public QWidget {
+  public:
+    explicit ListRule(QWidget* parent) : QWidget(parent) { setFixedHeight(1); }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.fillRect(rect(), ui::mix(palette().color(QPalette::Window),
+                                         palette().color(QPalette::WindowText), 0.14));
+    }
+};
 
 // A row as Up Next draws one: the text, its detail smaller beneath, and an
 // arrow at the end of one with a link, which opens it.
@@ -121,21 +136,38 @@ PluginListWindow::PluginListWindow(const QString& plugin, const PluginList& list
     setObjectName(QStringLiteral("bench-plugin-list"));
     setWindowTitle(plugin);
     setModal(false);
-    rememberDialogGeometry(this, QStringLiteral("dialogs/plugin-list"), {520, 420});
+    rememberDialogGeometry(this, QStringLiteral("dialogs/plugin-list"), {520, 440});
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(8);
-    auto* heading = new QLabel(list.title.isEmpty() ? plugin : list.title, this);
-    heading->setObjectName(QStringLiteral("bench-plugin-list-title"));
-    auto font = heading->font();
-    font.setWeight(QFont::DemiBold);
-    font.setPointSizeF(font.pointSizeF() * 1.15);
-    heading->setFont(font);
-    heading->setWordWrap(true);
-    layout->addWidget(heading);
+    layout->setContentsMargins(14, 14, 14, 12);
+    layout->setSpacing(10);
 
+    const bool has_links =
+        std::ranges::any_of(list.items, [](const auto& item) { return !item.url.isEmpty(); });
+    const auto count_text = list.items.size() == 1U
+                                ? QStringLiteral("1 item")
+                                : QStringLiteral("%1 items").arg(list.items.size());
+    const auto subtitle =
+        has_links ? count_text + QStringLiteral(" · Double-click a row or click ↗ to open")
+                  : count_text;
+    auto* header = makeDialogHeader(list.title.isEmpty() ? plugin : list.title, subtitle, this);
+    if (auto* title = header->findChild<QLabel*>(); title != nullptr) {
+        title->setObjectName(QStringLiteral("bench-plugin-list-title"));
+    }
+    layout->addWidget(header);
+
+    QLineEdit* filter = nullptr;
+    if (list.items.size() >= 8U) {
+        filter = new QLineEdit(this);
+        filter->setObjectName(QStringLiteral("bench-plugin-list-filter"));
+        filter->setPlaceholderText(QStringLiteral("Filter items…"));
+        filter->setClearButtonEnabled(true);
+        layout->addWidget(filter);
+    }
+
+    layout->addWidget(new ListRule(this));
     rows_ = new QListWidget(this);
     rows_->setObjectName(QStringLiteral("bench-plugin-list-rows"));
+    rows_->setFrameShape(QFrame::NoFrame);
     rows_->setItemDelegate(new PluginListDelegate(rows_));
     rows_->setMouseTracking(true);
     rows_->setUniformItemSizes(false);
@@ -152,24 +184,34 @@ PluginListWindow::PluginListWindow(const QString& plugin, const PluginList& list
         rows_->addItem(QStringLiteral("Nothing"));
         rows_->item(0)->setFlags(Qt::NoItemFlags);
     }
+    if (filter != nullptr) {
+        connect(filter, &QLineEdit::textChanged, this, [this](const QString& needle) {
+            const auto trimmed = needle.trimmed();
+            for (int row = 0; row < rows_->count(); ++row) {
+                auto* item = rows_->item(row);
+                const bool match =
+                    trimmed.isEmpty() || item->text().contains(trimmed, Qt::CaseInsensitive) ||
+                    item->data(detail_role).toString().contains(trimmed, Qt::CaseInsensitive);
+                item->setHidden(!match);
+            }
+        });
+    }
     connect(rows_, &QListWidget::itemActivated, this, [](QListWidgetItem* row) {
         if (const auto url = row->data(url_role).toString(); !url.isEmpty()) {
             QDesktopServices::openUrl(QUrl{url});
         }
     });
     layout->addWidget(rows_, 1);
-    if (std::ranges::any_of(list.items, [](const auto& item) { return !item.url.isEmpty(); })) {
-        auto* hint =
-            new QLabel(QStringLiteral("Double-click a row or click its arrow to open it."), this);
-        hint->setForegroundRole(QPalette::PlaceholderText);
-        layout->addWidget(hint);
-    }
+    layout->addWidget(new ListRule(this));
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     auto* copy = buttons->addButton(QStringLiteral("Copy"), QDialogButtonBox::ActionRole);
     copy->setObjectName(QStringLiteral("bench-plugin-list-copy"));
-    connect(copy, &QPushButton::clicked, this,
-            [this] { QGuiApplication::clipboard()->setText(text()); });
+    connect(copy, &QPushButton::clicked, this, [this, copy] {
+        QGuiApplication::clipboard()->setText(text());
+        copy->setText(QStringLiteral("Copied"));
+        QTimer::singleShot(1'500, copy, [copy] { copy->setText(QStringLiteral("Copy")); });
+    });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
     layout->addWidget(buttons);
     disableAutoDefault(this);

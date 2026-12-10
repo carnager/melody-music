@@ -11,6 +11,7 @@
 
 class QLabel;
 class QLineEdit;
+class QToolButton;
 class QVBoxLayout;
 
 class QScrollArea;
@@ -38,9 +39,13 @@ class PluginPanelView final : public QWidget {
     // Its answer on the way and slow: what it shows dims, until the
     // answer takes its place.
     void showWaiting();
-    // In a window of its own, whose title is its name: only what it is
-    // about and its Ask again button stand above its parts.
+    // In a window of its own, whose title is its name: hides the redundant
+    // heading when there is no subject, and lets the window host the refresh
+    // button in its footer bar.
     void showInWindow();
+    // Removes and returns the refresh button so a host window can place it in
+    // its footer bar.
+    [[nodiscard]] QToolButton* takeRefreshButton();
     // Whether it shows an answer -- kept while it is asked again.
     [[nodiscard]] bool hasContent() const noexcept { return has_content_; }
     // Every input's text as it stands, by its key.
@@ -67,7 +72,8 @@ class PluginPanelView final : public QWidget {
     QWidget* heading_{nullptr};
     QLabel* name_{nullptr};
     QLabel* subject_{nullptr};
-    QWidget* refresh_{nullptr};
+    QToolButton* refresh_{nullptr};
+    QWidget* loading_bar_{nullptr};
     bool in_window_{false};
     QScrollArea* scroll_{nullptr};
     QWidget* parts_{nullptr};

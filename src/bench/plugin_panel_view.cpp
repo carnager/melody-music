@@ -71,6 +71,59 @@ class SectionRule final : public QWidget {
     }
 };
 
+// A subtle animated 2px accent progress stripe along the top of the panel
+// while a plugin run is in flight -- gives feedback on first load and refresh
+// without blurring existing text.
+class LoadingBar final : public QWidget {
+  public:
+    explicit LoadingBar(QWidget* parent) : QWidget(parent) {
+        setFixedHeight(2);
+        timer_.setInterval(24);
+        connect(&timer_, &QTimer::timeout, this, [this] {
+            phase_ += 0.032;
+            if (phase_ >= 1.0) {
+                phase_ -= 1.0;
+            }
+            update();
+        });
+        hide();
+    }
+    void setActive(const bool active) {
+        if (active_ == active) {
+            return;
+        }
+        active_ = active;
+        if (active_) {
+            phase_ = 0.0;
+            show();
+            timer_.start();
+        } else {
+            timer_.stop();
+            hide();
+        }
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        if (!active_) {
+            return;
+        }
+        QPainter painter{this};
+        const auto accent = palette().color(QPalette::Highlight);
+        auto track = accent;
+        track.setAlphaF(0.18F);
+        painter.fillRect(rect(), track);
+        const double bar_width = std::max(36.0, width() * 0.32);
+        const double x = (width() + bar_width) * phase_ - bar_width;
+        painter.fillRect(QRectF{x, 0.0, bar_width, static_cast<double>(height())}, accent);
+    }
+
+  private:
+    QTimer timer_{this};
+    bool active_{false};
+    double phase_{0.0};
+};
+
 // A status indicator dot painted from the current palette.
 class StatusDot final : public QWidget {
   public:
@@ -161,8 +214,13 @@ class FittedImage final : public QWidget {
     }
     [[nodiscard]] bool hasHeightForWidth() const override { return true; }
     [[nodiscard]] int heightForWidth(const int width) const override {
+        if (image_.width() <= 0) {
+            return 0;
+        }
+        constexpr int max_image_height = 240;
         const auto shown = std::min(width, image_.width());
-        return image_.width() > 0 ? shown * image_.height() / image_.width() : 0;
+        const auto natural = shown * image_.height() / image_.width();
+        return std::min(natural, max_image_height);
     }
     [[nodiscard]] QSize sizeHint() const override {
         return image_.isNull() ? QSize{0, 0}
@@ -174,16 +232,33 @@ class FittedImage final : public QWidget {
         if (image_.isNull()) {
             return;
         }
-        const auto width = std::min(this->width(), image_.width());
-        const QRectF area{0, 0, static_cast<double>(width),
-                          static_cast<double>(heightForWidth(width))};
+        const auto w = std::min(this->width(), image_.width());
+        const auto h = heightForWidth(w);
+        const QRectF area{0, 0, static_cast<double>(w), static_cast<double>(h)};
         QPainter painter{this};
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         QPainterPath rounded;
-        rounded.addRoundedRect(area, 6, 6);
+        rounded.addRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
         painter.setClipPath(rounded);
-        painter.drawImage(area, image_);
+        // Tall portrait photos crop slightly top-weighted so faces stay framed.
+        const double target_aspect = h > 0 ? static_cast<double>(w) / static_cast<double>(h) : 1.0;
+        const double image_aspect = image_.height() > 0 ? static_cast<double>(image_.width()) /
+                                                              static_cast<double>(image_.height())
+                                                        : 1.0;
+        QRectF source{image_.rect()};
+        if (image_aspect < target_aspect - 0.02) {
+            const double crop_h = image_.width() / target_aspect;
+            const double top = (image_.height() - crop_h) * 0.22;
+            source = QRectF{0.0, std::max(0.0, top), static_cast<double>(image_.width()), crop_h};
+        }
+        painter.drawImage(area, image_, source);
+        painter.setClipping(false);
+        painter.setPen(QPen{
+            ui::mix(palette().color(QPalette::Window), palette().color(QPalette::WindowText), 0.14),
+            1.0});
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
     }
     void mouseReleaseEvent(QMouseEvent* event) override {
         if (!url_.isEmpty() && event->button() == Qt::LeftButton) {
@@ -546,7 +621,7 @@ class TrackRow final : public ButtonedLine {
         setProperty("playing", playing_);
         setAttribute(Qt::WA_Hover);
         // Room at its foot for how far it has come.
-        line()->setContentsMargins(6, 4, 6, progress_.has_value() ? 9 : 4);
+        line()->setContentsMargins(7, 5, 7, progress_.has_value() ? 10 : 5);
         const auto extent = fontMetrics().height() * 2 + 2;
         if (!part.cover.isEmpty()) {
             auto* space = new QWidget(this);
@@ -607,19 +682,21 @@ class TrackRow final : public ButtonedLine {
         const auto window = palette().color(QPalette::Window);
         const bool hovered = testAttribute(Qt::WA_UnderMouse);
         if (playing_ || hovered) {
-            painter.setPen(Qt::NoPen);
+            painter.setPen(
+                playing_ ? QPen{ui::mix(window, palette().color(QPalette::Highlight), 0.28), 1.0}
+                         : Qt::NoPen);
             painter.setBrush(playing_
-                                 ? ui::mix(window, palette().color(QPalette::Highlight), 0.16)
+                                 ? ui::mix(window, palette().color(QPalette::Highlight), 0.14)
                                  : ui::mix(window, palette().color(QPalette::WindowText), 0.06));
-            painter.drawRoundedRect(QRectF{rect()}, 6, 6);
+            painter.drawRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
         }
         if (cover_space_ != nullptr) {
             const QRectF area{cover_space_->geometry()};
             QPainterPath rounded;
-            rounded.addRoundedRect(area, 3, 3);
+            rounded.addRoundedRect(area, 4, 4);
             if (cover_.isNull()) {
                 painter.fillPath(rounded,
-                                 ui::mix(window, palette().color(QPalette::WindowText), 0.1));
+                                 ui::mix(window, palette().color(QPalette::WindowText), 0.09));
             } else {
                 painter.setClipPath(rounded);
                 // Filled, as a cover is: cut to a square around its middle.
@@ -629,6 +706,9 @@ class TrackRow final : public ButtonedLine {
                 painter.drawImage(area, cover_, middle);
                 painter.setClipping(false);
             }
+            painter.setPen(QPen{ui::mix(window, palette().color(QPalette::WindowText), 0.14), 1.0});
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
         }
         if (progress_.has_value()) {
             // How far it has come, a thin bar along its foot, in
@@ -659,6 +739,33 @@ class TrackRow final : public ButtonedLine {
     QString url_;
     QImage cover_;
     QWidget* cover_space_{nullptr};
+};
+
+// A subtle rounded card around a Status line: softly accent-tinted while live.
+class StatusCard final : public ButtonedLine {
+  public:
+    StatusCard(const bool live, QWidget* parent) : ButtonedLine(parent), live_(live) {
+        setObjectName(QStringLiteral("bench-plugin-panel-status"));
+        line()->setContentsMargins(10, 8, 10, 8);
+        line()->setSpacing(8);
+    }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto window = palette().color(QPalette::Window);
+        const auto fill = live_ ? ui::mix(window, palette().color(QPalette::Highlight), 0.10)
+                                : ui::mix(window, palette().color(QPalette::WindowText), 0.045);
+        const auto border = live_ ? ui::mix(window, palette().color(QPalette::Highlight), 0.28)
+                                  : ui::mix(window, palette().color(QPalette::WindowText), 0.12);
+        painter.setPen(QPen{border, 1.0});
+        painter.setBrush(fill);
+        painter.drawRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0);
+    }
+
+  private:
+    bool live_{false};
 };
 
 // A row's or link's pill button, painted directly from the palette so theme
@@ -780,25 +887,25 @@ class RowButton final : public QToolButton {
     return button;
 }
 
-// A paragraph folded to a few lines when it is long, More and Less beneath.
+// A paragraph folded to a few lines when it is long, Show more / Show less beneath.
 class FoldingParagraph final : public QWidget {
   public:
     FoldingParagraph(const QString& text, QWidget* parent) : QWidget(parent) {
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
-        layout->setSpacing(2);
+        layout->setSpacing(4);
         text_ = partLabel(text.toHtmlEscaped(), this);
         text_->setProperty("part", QStringLiteral("paragraph"));
         layout->addWidget(text_);
-        more_ = new QLabel(this);
+        more_ = new RowButton(PluginPanelContent::Role::quiet, false, false, this);
         more_->setObjectName(QStringLiteral("bench-plugin-panel-more"));
-        more_->setTextFormat(Qt::RichText);
-        more_->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
-        connect(more_, &QLabel::linkActivated, this, [this] {
+        more_->setCursor(Qt::PointingHandCursor);
+        more_->setFont(smaller(font()));
+        connect(more_, &QToolButton::clicked, this, [this] {
             folded_ = !folded_;
             fold();
         });
-        layout->addWidget(more_);
+        layout->addWidget(more_, 0, Qt::AlignLeft);
         more_->hide();
     }
 
@@ -813,13 +920,12 @@ class FoldingParagraph final : public QWidget {
         const auto limit = text_->fontMetrics().lineSpacing() * folded_lines;
         const bool long_one = text_->heightForWidth(width()) > limit + limit / folded_lines;
         more_->setVisible(long_one);
-        more_->setText(folded_ ? QStringLiteral("<a href=\"more\">More</a>")
-                               : QStringLiteral("<a href=\"less\">Less</a>"));
+        more_->setText(folded_ ? QStringLiteral("Show more") : QStringLiteral("Show less"));
         text_->setMaximumHeight(long_one && folded_ ? limit : QWIDGETSIZE_MAX);
     }
 
     QLabel* text_{nullptr};
-    QLabel* more_{nullptr};
+    QToolButton* more_{nullptr};
     bool folded_{true};
 };
 
@@ -859,6 +965,8 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     connect(refresh, &QToolButton::clicked, this, &PluginPanelView::refreshRequested);
     heading->addWidget(refresh);
     layout->addWidget(heading_);
+    loading_bar_ = new LoadingBar(this);
+    layout->addWidget(loading_bar_);
 
     auto* scroll = new QScrollArea(this);
     scroll_ = scroll;
@@ -891,16 +999,30 @@ void PluginPanelView::setSubject(const QString& subject) {
 void PluginPanelView::showInWindow() {
     in_window_ = true;
     name_->hide();
-    refresh_->show();
     showHeading();
 }
 
-void PluginPanelView::showHeading() {
-    heading_->setVisible(true);
-    if (auto* layout = heading_->layout(); layout != nullptr) {
-        layout->setContentsMargins(12, in_window_ ? 6 : 10, 6, in_window_ ? 4 : 8);
+QToolButton* PluginPanelView::takeRefreshButton() {
+    if (refresh_ == nullptr) {
+        return nullptr;
     }
-    parts_layout_->setContentsMargins(12, 0, 12, 12);
+    if (auto* layout = heading_->layout(); layout != nullptr) {
+        layout->removeWidget(refresh_);
+    }
+    auto* taken = refresh_;
+    refresh_ = nullptr;
+    showHeading();
+    return taken;
+}
+
+void PluginPanelView::showHeading() {
+    const bool has_subject = !subject_->text().isEmpty() && !subject_->isHidden();
+    const bool visible = !in_window_ || has_subject || refresh_ != nullptr;
+    heading_->setVisible(visible);
+    if (auto* layout = heading_->layout(); layout != nullptr) {
+        layout->setContentsMargins(12, in_window_ ? 8 : 10, 8, in_window_ ? 6 : 8);
+    }
+    parts_layout_->setContentsMargins(12, visible ? 2 : 12, 12, 12);
 }
 
 QJsonObject PluginPanelView::inputs() const {
@@ -946,29 +1068,12 @@ void PluginPanelView::holdPicture() {
 }
 
 void PluginPanelView::dim(const bool dimmed) {
-    if (!dimmed) {
-        scroll_->setGraphicsEffect(nullptr);
-        return;
+    if (auto* bar = static_cast<LoadingBar*>(loading_bar_); bar != nullptr) {
+        bar->setActive(dimmed);
     }
-    if (scroll_->graphicsEffect() != nullptr) {
-        return;
-    }
-    auto* effect = new QGraphicsOpacityEffect(scroll_);
-    scroll_->setGraphicsEffect(effect);
-    auto* fade = new QPropertyAnimation(effect, "opacity", effect);
-    constexpr int dim_ms = 400;
-    fade->setDuration(dim_ms);
-    fade->setStartValue(1.0);
-    fade->setEndValue(0.4);
-    fade->setEasingCurve(QEasingCurve::InOutQuad);
-    fade->start();
 }
 
-void PluginPanelView::showWaiting() {
-    if (has_content_) {
-        dim(true);
-    }
-}
+void PluginPanelView::showWaiting() { dim(true); }
 
 void PluginPanelView::clearParts() {
     inputs_.clear();
@@ -1178,11 +1283,8 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                     line_layout->addWidget(toggle, 0, Qt::AlignVCenter);
                     add(line);
                 } else if constexpr (std::is_same_v<T, PluginPanelContent::Status>) {
-                    // A dot -- the accent while it is live -- and a line.
-                    auto* line = new ButtonedLine(parts_);
-                    line->setObjectName(QStringLiteral("bench-plugin-panel-status"));
-                    line->line()->setContentsMargins(0, 2, 0, 2);
-                    line->line()->setSpacing(7);
+                    // A rounded status card -- softly tinted with the accent while live.
+                    auto* line = new StatusCard(part.live, parts_);
                     line->setLeading(new StatusDot(8, part.live, line), true);
                     // Its words and what they are about, one text that wraps.
                     line->words()->addWidget(new StatusTextLabel(part.text, part.detail, line));
