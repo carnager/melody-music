@@ -94,10 +94,6 @@ constexpr std::size_t maximum_connections = 64U;
 // not count -- it asked for those.
 constexpr std::size_t maximum_unread_event_bytes = 4U << 20U;
 
-// How long a TCP peer may take to authenticate. Until it has, it holds one of
-// the connections above and can do nothing with it.
-constexpr time_t authentication_seconds = 10;
-
 void receive_timeout(const int descriptor, const time_t seconds) {
     const timeval timeout{.tv_sec = seconds, .tv_usec = 0};
     ::setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
@@ -372,10 +368,10 @@ core::Result<std::unique_ptr<Server>> Server::finish(const int listener, std::fi
         new Server{listener, wakeup[0], wakeup[1], std::move(path), dispatcher}};
 }
 
-core::Result<std::unique_ptr<Server>> Server::listen_tcp(const std::string& host,
-                                                         const std::uint16_t port,
-                                                         protocol::Dispatcher& dispatcher,
-                                                         std::string password) {
+core::Result<std::unique_ptr<Server>>
+Server::listen_tcp(const std::string& host, const std::uint16_t port,
+                   protocol::Dispatcher& dispatcher, std::string password,
+                   const std::chrono::seconds authentication_time) {
     // A TCP listener always has a password. Open,
     // anyone who could reach the port controlled the engine and could fetch
     // any file it can read.
@@ -438,6 +434,9 @@ core::Result<std::unique_ptr<Server>> Server::listen_tcp(const std::string& host
     }
     (*server)->port_ = actual;
     (*server)->token_ = std::move(password);
+    // Until a peer has authenticated, it holds one of the connections and can
+    // do nothing with it.
+    (*server)->authentication_time_ = authentication_time;
     return server;
 }
 
@@ -583,7 +582,7 @@ void Server::accept_loop() {
         // and soon.
         connection->authenticated.store(token_.empty());
         if (!token_.empty()) {
-            receive_timeout(accepted, authentication_seconds);
+            receive_timeout(accepted, static_cast<time_t>(authentication_time_.count()));
         }
         const std::lock_guard guard{mutex_};
         if (connections_.size() >= maximum_connections) {
@@ -653,6 +652,10 @@ void Server::serve(Connection& connection_ref) {
     };
 
     std::string pending;
+    // How much of `pending` is known to hold no line's end: a long line
+    // arrives over many reads, and searching it whole after each was
+    // quadratic -- seconds for a request of tens of megabytes.
+    std::size_t searched = 0;
     std::array<char, 4096> buffer{};
     // A line past the limit from an admitted client: skipped to its end, then
     // answered -- with an error to the call it was, when that can be read
@@ -735,6 +738,7 @@ void Server::serve(Connection& connection_ref) {
             forget(*connection);
             return;
         }
+        searched = pending.size();
         pending.append(buffer.data(), static_cast<std::size_t>(received));
         if (refusing) {
             // Skipping the rest of a refused line; what follows its end is
@@ -753,7 +757,7 @@ void Server::serve(Connection& connection_ref) {
 
         std::size_t start = 0;
         while (true) {
-            const auto newline = pending.find('\n', start);
+            const auto newline = pending.find('\n', std::max(start, searched));
             if (newline == std::string::npos) {
                 break;
             }

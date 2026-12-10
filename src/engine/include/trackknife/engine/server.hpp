@@ -7,6 +7,7 @@
 #include "trackknife/protocol/dispatch.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -47,10 +48,12 @@ class Server final {
     // A TCP listener. A connection must give the password through
     // session.authenticate before anything else. An empty password is
     // refused: there is no open TCP listener. Port 0 asks for an ephemeral
-    // port, which `port()` then reports.
+    // port, which `port()` then reports. A connection that has not given it
+    // within `authentication_time` is hung up on.
     [[nodiscard]] static core::Result<std::unique_ptr<Server>>
     listen_tcp(const std::string& host, std::uint16_t port, protocol::Dispatcher& dispatcher,
-               std::string password);
+               std::string password,
+               std::chrono::seconds authentication_time = std::chrono::seconds{10});
 
     // A server with no listener, serving connections this side
     // opened -- an output agent serving the engine it connected to.
@@ -130,6 +133,7 @@ class Server final {
     // Empty for a unix socket, whose connections are trusted from their first
     // line. Always set for TCP, whose connections are not.
     std::string token_;
+    std::chrono::seconds authentication_time_{10};
     protocol::Dispatcher* dispatcher_{nullptr};
     AgentHandler agent_handler_;
 

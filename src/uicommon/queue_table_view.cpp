@@ -357,7 +357,7 @@ void QueueTableView::setModel(QAbstractItemModel* model) {
                             roles.contains(track_album_artist_role) ||
                             roles.contains(track_album_group_start_role)) {
                             album_group_cache_valid_ = false;
-                            refreshAlbumRowGeometry(first.row() - 2, last.row() + 2);
+                            refreshAlbumRowGeometryLater(first.row() - 2, last.row() + 2);
                         }
                     }));
         album_model_connections_.push_back(
@@ -505,6 +505,26 @@ void QueueTableView::rebuildAlbumRowGeometry() {
     // needs one explicit scroll-range update after the final header heights.
     updateGeometries();
     viewport()->update();
+}
+
+void QueueTableView::refreshAlbumRowGeometryLater(const int first_row, const int last_row) {
+    if (pending_geometry_last_ >= 0) {
+        pending_geometry_first_ = std::min(pending_geometry_first_, first_row);
+        pending_geometry_last_ = std::max(pending_geometry_last_, last_row);
+        return;
+    }
+    pending_geometry_first_ = std::max(0, first_row);
+    pending_geometry_last_ = std::max(0, last_row);
+    QMetaObject::invokeMethod(
+        this,
+        [this] {
+            const auto first = pending_geometry_first_;
+            const auto last = pending_geometry_last_;
+            pending_geometry_first_ = -1;
+            pending_geometry_last_ = -1;
+            refreshAlbumRowGeometry(first, last);
+        },
+        Qt::QueuedConnection);
 }
 
 void QueueTableView::refreshAlbumRowGeometry(const int first_row, const int last_row) {

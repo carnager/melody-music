@@ -121,6 +121,10 @@ class QueueTableView final : public QTableView {
     void refitColumnsToViewport();
     void rebuildAlbumRowGeometry();
     void refreshAlbumRowGeometry(int first_row, int last_row);
+    // Rows changed one by one -- tags read in, a row at a time -- are measured
+    // together once the event loop turns: an album is measured whole, so
+    // measuring it for each of its rows took minutes on a long one.
+    void refreshAlbumRowGeometryLater(int first_row, int last_row);
     void applyCollapsedGroups();
     [[nodiscard]] int collapsedHeight() const;
 
@@ -138,6 +142,8 @@ class QueueTableView final : public QTableView {
     bool album_grouping_enabled_{false};
     std::vector<int> album_group_start_rows_;
     bool album_group_cache_valid_{false};
+    int pending_geometry_first_{-1};
+    int pending_geometry_last_{-1};
     std::vector<QMetaObject::Connection> album_model_connections_;
     QList<int> expanding_columns_;
     QHash<int, int> preferred_column_widths_;
