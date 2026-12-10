@@ -59,7 +59,11 @@ class PluginPanelView final : public QWidget {
     // key, and its value ("on" or "off" for a toggle).
     void actionRequested(const QString& action, const QString& value);
 
+  protected:
+    void changeEvent(QEvent* event) override;
+
   private:
+    void paintRefreshIcon();
     void clearParts();
     // What it shows now, held over it and faded out once the change
     // made in this turn of the event loop is drawn: one crossfade, not a

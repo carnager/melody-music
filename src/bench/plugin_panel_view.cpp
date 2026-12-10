@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/plugin_panel_view.hpp"
+#include "bench/output_icons.hpp"
 #include "bench/panel_image_cache.hpp"
 #include "uicommon/colour_mix.hpp"
 
@@ -66,8 +67,8 @@ class SectionRule final : public QWidget {
   protected:
     void paintEvent(QPaintEvent*) override {
         QPainter painter{this};
-        painter.fillRect(rect(), ui::mix(palette().color(QPalette::Window),
-                                         palette().color(QPalette::WindowText), 0.16));
+        painter.fillRect(rect(), ui::mix(palette().color(QPalette::Base),
+                                         palette().color(QPalette::Text), 0.14));
     }
 };
 
@@ -136,9 +137,9 @@ class StatusDot final : public QWidget {
         QPainter painter{this};
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        const auto colour = live_ ? palette().color(QPalette::Highlight)
-                                  : ui::mix(palette().color(QPalette::Window),
-                                            palette().color(QPalette::WindowText), 0.35);
+        const auto colour =
+            live_ ? palette().color(QPalette::Highlight)
+                  : ui::mix(palette().color(QPalette::Base), palette().color(QPalette::Text), 0.35);
         painter.setBrush(colour);
         painter.drawEllipse(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5));
     }
@@ -413,8 +414,8 @@ class PersonChip final : public QWidget {
         QPainter painter{this};
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(ui::mix(palette().color(QPalette::Window),
-                                 palette().color(QPalette::WindowText), 0.08));
+        painter.setBrush(
+            ui::mix(palette().color(QPalette::Base), palette().color(QPalette::Text), 0.08));
         const QRectF area{rect()};
         painter.drawRoundedRect(area, area.height() / 2, area.height() / 2);
     }
@@ -679,15 +680,15 @@ class TrackRow final : public ButtonedLine {
         QPainter painter{this};
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        const auto window = palette().color(QPalette::Window);
+        const auto ground = palette().color(QPalette::Base);
+        const auto ink = palette().color(QPalette::Text);
         const bool hovered = testAttribute(Qt::WA_UnderMouse);
         if (playing_ || hovered) {
             painter.setPen(
-                playing_ ? QPen{ui::mix(window, palette().color(QPalette::Highlight), 0.28), 1.0}
+                playing_ ? QPen{ui::mix(ground, palette().color(QPalette::Highlight), 0.28), 1.0}
                          : Qt::NoPen);
-            painter.setBrush(playing_
-                                 ? ui::mix(window, palette().color(QPalette::Highlight), 0.14)
-                                 : ui::mix(window, palette().color(QPalette::WindowText), 0.06));
+            painter.setBrush(playing_ ? ui::mix(ground, palette().color(QPalette::Highlight), 0.14)
+                                      : ui::mix(ground, ink, 0.06));
             painter.drawRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
         }
         if (cover_space_ != nullptr) {
@@ -695,8 +696,7 @@ class TrackRow final : public ButtonedLine {
             QPainterPath rounded;
             rounded.addRoundedRect(area, 4, 4);
             if (cover_.isNull()) {
-                painter.fillPath(rounded,
-                                 ui::mix(window, palette().color(QPalette::WindowText), 0.09));
+                painter.fillPath(rounded, ui::mix(ground, ink, 0.09));
             } else {
                 painter.setClipPath(rounded);
                 // Filled, as a cover is: cut to a square around its middle.
@@ -706,7 +706,7 @@ class TrackRow final : public ButtonedLine {
                 painter.drawImage(area, cover_, middle);
                 painter.setClipping(false);
             }
-            painter.setPen(QPen{ui::mix(window, palette().color(QPalette::WindowText), 0.14), 1.0});
+            painter.setPen(QPen{ui::mix(ground, ink, 0.14), 1.0});
             painter.setBrush(Qt::NoBrush);
             painter.drawRoundedRect(area.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
         }
@@ -717,7 +717,7 @@ class TrackRow final : public ButtonedLine {
                 cover_space_ != nullptr ? cover_space_->geometry().right() + 9.0 : 6.0;
             const QRectF groove{left, height() - 6.0, width() - 6.0 - left, 3.0};
             painter.setPen(Qt::NoPen);
-            painter.setBrush(ui::mix(window, palette().color(QPalette::WindowText), 0.12));
+            painter.setBrush(ui::mix(ground, ink, 0.12));
             painter.drawRoundedRect(groove, 1.5, 1.5);
             if (*progress_ > 0) {
                 painter.setBrush(palette().color(QPalette::Highlight));
@@ -754,11 +754,12 @@ class StatusCard final : public ButtonedLine {
     void paintEvent(QPaintEvent*) override {
         QPainter painter{this};
         painter.setRenderHint(QPainter::Antialiasing);
-        const auto window = palette().color(QPalette::Window);
-        const auto fill = live_ ? ui::mix(window, palette().color(QPalette::Highlight), 0.10)
-                                : ui::mix(window, palette().color(QPalette::WindowText), 0.045);
-        const auto border = live_ ? ui::mix(window, palette().color(QPalette::Highlight), 0.28)
-                                  : ui::mix(window, palette().color(QPalette::WindowText), 0.12);
+        const auto ground = palette().color(QPalette::Base);
+        const auto ink = palette().color(QPalette::Text);
+        const auto fill = live_ ? ui::mix(ground, palette().color(QPalette::Highlight), 0.10)
+                                : ui::mix(ground, ink, 0.045);
+        const auto border = live_ ? ui::mix(ground, palette().color(QPalette::Highlight), 0.28)
+                                  : ui::mix(ground, ink, 0.12);
         painter.setPen(QPen{border, 1.0});
         painter.setBrush(fill);
         painter.drawRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 8.0, 8.0);
@@ -936,6 +937,8 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     heading_ = new QWidget(this);
+    heading_->setBackgroundRole(QPalette::Window);
+    heading_->setAutoFillBackground(true);
     auto* heading = new QHBoxLayout(heading_);
     heading->setContentsMargins(12, 10, 6, 8);
     auto* titles = new QVBoxLayout;
@@ -959,11 +962,13 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     refresh_ = refresh;
     refresh->setObjectName(QStringLiteral("bench-plugin-panel-refresh"));
     refresh->setAutoRaise(true);
-    refresh->setIcon(QIcon::fromTheme(QStringLiteral("view-refresh")));
+    refresh->setIconSize(QSize{15, 15});
+    refresh->setFixedSize(26, 26);
+    paintRefreshIcon();
     refresh->setToolTip(QStringLiteral("Ask again"));
     refresh->setAccessibleName(refresh->toolTip());
     connect(refresh, &QToolButton::clicked, this, &PluginPanelView::refreshRequested);
-    heading->addWidget(refresh);
+    heading->addWidget(refresh, 0, Qt::AlignTop);
     layout->addWidget(heading_);
     loading_bar_ = new LoadingBar(this);
     layout->addWidget(loading_bar_);
@@ -972,18 +977,41 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     scroll_ = scroll;
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
+    scroll->setBackgroundRole(QPalette::Base);
+    scroll->setAutoFillBackground(true);
+    scroll->viewport()->setBackgroundRole(QPalette::Base);
+    scroll->viewport()->setAutoFillBackground(true);
     // Every part shrinks to the panel's width, its words wrapping; a part
     // that cannot -- a row of a plugin's wide buttons -- is scrolled to,
     // not cut off out of reach.
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     parts_ = new QWidget(scroll);
     parts_->setObjectName(QStringLiteral("bench-plugin-panel-parts"));
+    parts_->setBackgroundRole(QPalette::Base);
+    parts_->setAutoFillBackground(true);
     parts_layout_ = new QVBoxLayout(parts_);
-    parts_layout_->setContentsMargins(12, 0, 12, 12);
+    parts_layout_->setContentsMargins(12, 10, 12, 12);
     parts_layout_->setSpacing(6);
     parts_layout_->addStretch(1);
     scroll->setWidget(parts_);
     layout->addWidget(scroll, 1);
+}
+
+void PluginPanelView::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange) {
+        paintRefreshIcon();
+    }
+}
+
+void PluginPanelView::paintRefreshIcon() {
+    if (refresh_ == nullptr) {
+        return;
+    }
+    auto icon_palette = palette();
+    icon_palette.setColor(QPalette::WindowText, palette().color(QPalette::PlaceholderText));
+    const auto icon = svgIcon(QStringLiteral(":/melody/panels/refresh.svg"), icon_palette);
+    refresh_->setIcon(icon.isNull() ? QIcon::fromTheme(QStringLiteral("view-refresh")) : icon);
 }
 
 void PluginPanelView::setLabel(const QString& label) { name_->setText(label); }
@@ -1022,7 +1050,7 @@ void PluginPanelView::showHeading() {
     if (auto* layout = heading_->layout(); layout != nullptr) {
         layout->setContentsMargins(12, in_window_ ? 8 : 10, 8, in_window_ ? 6 : 8);
     }
-    parts_layout_->setContentsMargins(12, visible ? 2 : 12, 12, 12);
+    parts_layout_->setContentsMargins(12, visible ? 10 : 12, 12, 12);
 }
 
 QJsonObject PluginPanelView::inputs() const {

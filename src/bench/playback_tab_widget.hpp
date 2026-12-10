@@ -7,6 +7,7 @@
 #include <QAbstractButton>
 #include <QApplication>
 #include <QCursor>
+#include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainterPath>
 #include <QPixmap>
@@ -16,8 +17,10 @@
 #include <QStylePainter>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QToolTip>
 
 #include <functional>
+#include <vector>
 
 namespace trackknife::bench {
 
@@ -305,7 +308,9 @@ class PlaybackTabBar final : public QTabBar {
 };
 
 // A full-width segmented switcher backed by QTabBar: visible tabs split the
-// width evenly inside a recessed rounded track, and hidden tabs take no room.
+// width evenly inside a recessed rounded track. Segment geometry is computed
+// directly from visible tabs so hidden per-engine tabs never leave a stale
+// layout gap before the first click.
 class SegmentedTabBar final : public QTabBar {
   public:
     explicit SegmentedTabBar(QWidget* parent = nullptr) : QTabBar(parent) {
@@ -314,29 +319,107 @@ class SegmentedTabBar final : public QTabBar {
         setUsesScrollButtons(false);
         setElideMode(Qt::ElideRight);
         setMouseTracking(true);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     }
 
-  protected:
-    [[nodiscard]] QSize tabSizeHint(int index) const override {
-        if (!isTabVisible(index)) {
-            return {0, 0};
+    [[nodiscard]] QSize sizeHint() const override {
+        const auto visible = visibleTabs();
+        const int height = fontMetrics().height() + 14;
+        if (visible.empty()) {
+            return {0, height};
         }
         auto bold = font();
         bold.setWeight(QFont::DemiBold);
         const QFontMetrics metrics{bold};
         int widest = 0;
-        for (int each = 0; each < count(); ++each) {
-            if (isTabVisible(each)) {
-                widest = std::max(widest, metrics.horizontalAdvance(tabText(each)));
+        for (const int index : visible) {
+            widest = std::max(widest, metrics.horizontalAdvance(tabText(index)));
+        }
+        return {static_cast<int>(visible.size()) * std::max(56, widest + 20), height};
+    }
+    [[nodiscard]] QSize minimumSizeHint() const override {
+        const auto visible = visibleTabs();
+        return {static_cast<int>(visible.size()) * 48, fontMetrics().height() + 14};
+    }
+
+  protected:
+    [[nodiscard]] std::vector<int> visibleTabs() const {
+        std::vector<int> visible;
+        visible.reserve(static_cast<std::size_t>(std::max(0, count())));
+        for (int index = 0; index < count(); ++index) {
+            if (isTabVisible(index)) {
+                visible.push_back(index);
             }
         }
-        return {std::max(56, widest + 20), fontMetrics().height() + 14};
+        return visible;
+    }
+    [[nodiscard]] QRect segmentRect(const int index) const {
+        const auto visible = visibleTabs();
+        const auto n = static_cast<int>(visible.size());
+        if (n <= 0 || width() <= 0 || height() <= 0) {
+            return {};
+        }
+        for (int slot = 0; slot < n; ++slot) {
+            if (visible[static_cast<std::size_t>(slot)] == index) {
+                const int left = (slot * width()) / n;
+                const int right = ((slot + 1) * width()) / n;
+                return {left, 0, right - left, height()};
+            }
+        }
+        return {};
+    }
+    [[nodiscard]] int segmentAt(const QPoint& pos) const {
+        for (const int index : visibleTabs()) {
+            if (segmentRect(index).contains(pos)) {
+                return index;
+            }
+        }
+        return -1;
+    }
+    [[nodiscard]] QSize tabSizeHint(int index) const override {
+        if (!isTabVisible(index)) {
+            return {0, 0};
+        }
+        const auto rect = segmentRect(index);
+        if (!rect.isEmpty()) {
+            return rect.size();
+        }
+        return {56, fontMetrics().height() + 14};
     }
     [[nodiscard]] QSize minimumTabSizeHint(int index) const override {
         if (!isTabVisible(index)) {
             return {0, 0};
         }
         return {48, fontMetrics().height() + 14};
+    }
+    bool event(QEvent* ev) override {
+        if (ev->type() == QEvent::ToolTip) {
+            const auto* help = static_cast<const QHelpEvent*>(ev);
+            const int hit = segmentAt(help->pos());
+            const auto tip = hit >= 0 ? tabToolTip(hit) : QString{};
+            if (!tip.isEmpty()) {
+                QToolTip::showText(help->globalPos(), tip, this, segmentRect(hit));
+            } else {
+                QToolTip::hideText();
+            }
+            return true;
+        }
+        return QTabBar::event(ev);
+    }
+    void mousePressEvent(QMouseEvent* event) override {
+        if (event->button() == Qt::LeftButton) {
+            const int hit = segmentAt(event->position().toPoint());
+            if (hit >= 0) {
+                if (hit != currentIndex()) {
+                    setCurrentIndex(hit);
+                }
+                emit tabBarClicked(hit);
+                update();
+                event->accept();
+                return;
+            }
+        }
+        QTabBar::mousePressEvent(event);
     }
     void paintEvent(QPaintEvent*) override {
         QPainter painter(this);
@@ -353,12 +436,9 @@ class SegmentedTabBar final : public QTabBar {
         painter.setBrush(trough);
         painter.drawRoundedRect(track, 7.0, 7.0);
 
-        const auto hovered = tabAt(mapFromGlobal(QCursor::pos()));
-        for (int index = 0; index < count(); ++index) {
-            if (!isTabVisible(index)) {
-                continue;
-            }
-            const QRect tab = tabRect(index);
+        const int hovered = underMouse() ? segmentAt(mapFromGlobal(QCursor::pos())) : -1;
+        for (const int index : visibleTabs()) {
+            const QRect tab = segmentRect(index);
             if (tab.isEmpty()) {
                 continue;
             }
