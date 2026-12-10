@@ -277,6 +277,7 @@ class LibraryBrowser final : public QObject {
     void refreshSourceLabel();
     void updateProgress();
     void requestCovers();
+    [[nodiscard]] QString idleStatus() const;
     void setStatus(const QString& status);
     void setQueryError(const QString& error);
     [[nodiscard]] QString emptyLibraryText() const;

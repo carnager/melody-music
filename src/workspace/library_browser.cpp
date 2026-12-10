@@ -339,6 +339,21 @@ QString LibraryBrowser::name() const {
     return catalogues_ != nullptr ? catalogues_->name() : QString{};
 }
 
+QString LibraryBrowser::idleStatus() const {
+    if (!has_roots_) {
+        return tr("Choose Folders… to add your music collection.");
+    }
+    std::size_t total_tracks = 0U;
+    for (const auto& root : roots_) {
+        total_tracks += root.tracks;
+    }
+    if (total_tracks == 0U) {
+        return tr("Press Refresh to scan your music folders.");
+    }
+    return total_tracks == 1U ? tr("1 track")
+                              : tr("%L1 tracks").arg(static_cast<qulonglong>(total_tracks));
+}
+
 void LibraryBrowser::setStatus(const QString& status) {
     if (status_ != status) {
         status_ = status;
@@ -1095,8 +1110,7 @@ void LibraryBrowser::loadChildren(const QPersistentModelIndex& parent,
                      model_->remove(*target, 0, target->count());
                  }
                  if (!scanning_ && status_ == tr("Searching…")) {
-                     setStatus(search_.trimmed().isEmpty() ? tr("Browse artists and albums.")
-                                                           : tr("Search results"));
+                     setStatus(search_.trimmed().isEmpty() ? idleStatus() : tr("Search results"));
                  }
                  // How deep these rows are, for the way being located.
                  std::size_t depth = 0U;
@@ -1616,6 +1630,12 @@ void LibraryBrowser::loadRoots() {
              emit rootsChanged();
              if (offline > 0U && !scanning_) {
                  setStatus(tr("%1 folders unavailable. Cached music is still shown.").arg(offline));
+             } else if (!scanning_ &&
+                        (status_.isEmpty() ||
+                         status_ == tr("Press Refresh to scan your music folders.") ||
+                         status_ == tr("Browse artists and albums.") ||
+                         status_ == tr("Choose Folders… to add your music collection."))) {
+                 setStatus(idleStatus());
              }
          }});
 }

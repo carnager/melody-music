@@ -2,6 +2,7 @@
 #pragma once
 
 #include "uicommon/application_style.hpp"
+#include "uicommon/colour_mix.hpp"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -162,7 +163,9 @@ class PlaybackTabBar final : public QTabBar {
         return closable_ && tabData(index).typeId() == QMetaType::Bool && tabData(index).toBool();
     }
     [[nodiscard]] int contentWidth(int index) const {
-        int width = fontMetrics().horizontalAdvance(tabText(index));
+        auto active_font = font();
+        active_font.setWeight(QFont::DemiBold);
+        int width = QFontMetrics{active_font}.horizontalAdvance(tabText(index));
         if (playing(index)) {
             width += dot_width;
         }
@@ -172,6 +175,9 @@ class PlaybackTabBar final : public QTabBar {
         return width;
     }
     [[nodiscard]] QSize tabSizeHint(int index) const override {
+        if (!isTabVisible(index)) {
+            return {0, 0};
+        }
         return {lead + contentWidth(index) + slack + (closable_ ? close_room : 0) + trail,
                 fontMetrics().height() + height_padding};
     }
@@ -199,17 +205,33 @@ class PlaybackTabBar final : public QTabBar {
             QStyleOptionTab option;
             initStyleOption(&option, index);
             const bool current = index == currentIndex();
+            const bool is_hovered = index == hovered;
             const auto tab = option.rect.adjusted(1, 3, -1, 0);
-            if (current || index == hovered) {
+            if (current || is_hovered) {
                 QPainterPath shape;
                 shape.addRoundedRect(QRectF(tab).adjusted(0, 0, 0, 6), 5, 5);
                 painter.save();
                 painter.setClipRect(tab);
-                auto fill = palette().color(QPalette::Base);
+                const auto base = palette().color(QPalette::Base);
+                const auto text_colour = palette().color(QPalette::Text);
+                auto fill = current ? ui::mix(base, text_colour, 0.04) : base;
                 if (!current) {
                     fill.setAlpha(110);
                 }
                 painter.fillPath(shape, fill);
+                if (current) {
+                    auto edge = text_colour;
+                    edge.setAlpha(24);
+                    painter.setPen(QPen{edge, 1.0});
+                    painter.drawPath(shape.translated(0.5, 0.5));
+                    // Accent underline matching the side dock tabs so the active
+                    // list tab stands out at a glance.
+                    const QRectF underline{tab.left() + 8.0, tab.bottom() - 1.5,
+                                           std::max(0.0, tab.width() - 16.0), 2.0};
+                    painter.setPen(Qt::NoPen);
+                    painter.setBrush(palette().color(QPalette::Active, QPalette::Highlight));
+                    painter.drawRoundedRect(underline, 1.0, 1.0);
+                }
                 painter.restore();
             }
             const auto rect =
@@ -219,14 +241,19 @@ class PlaybackTabBar final : public QTabBar {
             const auto icon_size =
                 option.icon.isNull() ? QSize{} : option.icon.actualSize(QSize{14, 14});
             const auto icon_width = icon_size.isEmpty() ? 0 : icon_size.width() + icon_gap;
+            auto label_font = font();
+            if (current) {
+                label_font.setWeight(QFont::DemiBold);
+            }
+            const QFontMetrics metrics{label_font};
             // The tab's own text, cut only when the bar is too narrow for every
             // tab: the option's is cut to the room the style would give it, and
             // this is measured as tabSizeHint measures.
             const auto room = qMax(0, rect.width() - icon_width - dot);
-            const auto text = fontMetrics().horizontalAdvance(tabText(index)) <= room
+            const auto text = metrics.horizontalAdvance(tabText(index)) <= room
                                   ? tabText(index)
-                                  : fontMetrics().elidedText(tabText(index), Qt::ElideRight, room);
-            const auto width = fontMetrics().horizontalAdvance(text) + icon_width + dot;
+                                  : metrics.elidedText(tabText(index), Qt::ElideRight, room);
+            const auto width = metrics.horizontalAdvance(text) + icon_width + dot;
             auto x = rect.left() + qMax(0, (rect.width() - width) / 2);
             if (marked) {
                 painter.save();
@@ -244,7 +271,12 @@ class PlaybackTabBar final : public QTabBar {
                 x += icon_width;
             }
             painter.save();
-            painter.setPen(palette().color(current ? QPalette::Text : QPalette::PlaceholderText));
+            painter.setFont(label_font);
+            const auto colour = current      ? palette().color(QPalette::Text)
+                                : is_hovered ? ui::mix(palette().color(QPalette::PlaceholderText),
+                                                       palette().color(QPalette::Text), 0.35)
+                                             : palette().color(QPalette::PlaceholderText);
+            painter.setPen(colour);
             painter.drawText(QRect(x, rect.top(), qMax(0, rect.right() - x + 1), rect.height()),
                              Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, text);
             painter.restore();
@@ -270,6 +302,112 @@ class PlaybackTabBar final : public QTabBar {
 
   private:
     bool closable_{true};
+};
+
+// A full-width segmented switcher backed by QTabBar: visible tabs split the
+// width evenly inside a recessed rounded track, and hidden tabs take no room.
+class SegmentedTabBar final : public QTabBar {
+  public:
+    explicit SegmentedTabBar(QWidget* parent = nullptr) : QTabBar(parent) {
+        setDrawBase(false);
+        setExpanding(true);
+        setUsesScrollButtons(false);
+        setElideMode(Qt::ElideRight);
+        setMouseTracking(true);
+    }
+
+  protected:
+    [[nodiscard]] QSize tabSizeHint(int index) const override {
+        if (!isTabVisible(index)) {
+            return {0, 0};
+        }
+        auto bold = font();
+        bold.setWeight(QFont::DemiBold);
+        const QFontMetrics metrics{bold};
+        int widest = 0;
+        for (int each = 0; each < count(); ++each) {
+            if (isTabVisible(each)) {
+                widest = std::max(widest, metrics.horizontalAdvance(tabText(each)));
+            }
+        }
+        return {std::max(56, widest + 20), fontMetrics().height() + 14};
+    }
+    [[nodiscard]] QSize minimumTabSizeHint(int index) const override {
+        if (!isTabVisible(index)) {
+            return {0, 0};
+        }
+        return {48, fontMetrics().height() + 14};
+    }
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const auto window = palette().color(QPalette::Window);
+        const auto base = palette().color(QPalette::Base);
+        const auto text_colour = palette().color(QPalette::Text);
+        const bool dark = window.lightnessF() < 0.5F;
+        const auto trough = dark ? ui::mix(window, base, 0.72) : ui::mix(window, text_colour, 0.07);
+        auto trough_edge = text_colour;
+        trough_edge.setAlpha(dark ? 22 : 18);
+        const QRectF track = QRectF{rect()}.adjusted(0.5, 1.5, -0.5, -1.5);
+        painter.setPen(QPen{trough_edge, 1.0});
+        painter.setBrush(trough);
+        painter.drawRoundedRect(track, 7.0, 7.0);
+
+        const auto hovered = tabAt(mapFromGlobal(QCursor::pos()));
+        for (int index = 0; index < count(); ++index) {
+            if (!isTabVisible(index)) {
+                continue;
+            }
+            const QRect tab = tabRect(index);
+            if (tab.isEmpty()) {
+                continue;
+            }
+            const bool current = index == currentIndex();
+            const bool is_hovered = index == hovered;
+            const QRectF pill = QRectF{tab}.adjusted(3.0, 4.0, -3.0, -4.0);
+            if (current) {
+                const auto fill = dark ? ui::mix(window, text_colour, 0.11) : base;
+                auto rim = text_colour;
+                rim.setAlpha(dark ? 34 : 26);
+                painter.setPen(QPen{rim, 1.0});
+                painter.setBrush(fill);
+                painter.drawRoundedRect(pill.adjusted(0.5, 0.5, -0.5, -0.5), 5.0, 5.0);
+            } else if (is_hovered) {
+                auto hover_fill = text_colour;
+                hover_fill.setAlpha(dark ? 16 : 12);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(hover_fill);
+                painter.drawRoundedRect(pill, 5.0, 5.0);
+            }
+            auto label_font = font();
+            if (current) {
+                label_font.setWeight(QFont::DemiBold);
+            }
+            const QFontMetrics metrics{label_font};
+            const auto label_rect = pill.adjusted(6.0, 0.0, -6.0, 0.0);
+            const auto label = metrics.elidedText(tabText(index), Qt::ElideRight,
+                                                  static_cast<int>(label_rect.width()));
+            painter.setFont(label_font);
+            const auto colour = current      ? text_colour
+                                : is_hovered ? ui::mix(palette().color(QPalette::PlaceholderText),
+                                                       text_colour, 0.35)
+                                             : palette().color(QPalette::PlaceholderText);
+            painter.setPen(colour);
+            painter.drawText(label_rect, Qt::AlignCenter | Qt::TextSingleLine, label);
+        }
+    }
+    void enterEvent(QEnterEvent* event) override {
+        QTabBar::enterEvent(event);
+        update();
+    }
+    void leaveEvent(QEvent* event) override {
+        QTabBar::leaveEvent(event);
+        update();
+    }
+    void mouseMoveEvent(QMouseEvent* event) override {
+        QTabBar::mouseMoveEvent(event);
+        update();
+    }
 };
 
 class PlaybackTabWidget final : public QTabWidget {

@@ -106,11 +106,34 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
 
 Workspace::Summary Workspace::selectionSummary(const ListTab* tab,
                                                const std::vector<int>& rows) const {
-    Summary none{.text = QStringLiteral("No tracks selected"), .tooltip = {}};
-    if (tab == nullptr || rows.empty()) {
+    Summary none{.text = QStringLiteral("No tracks"), .tooltip = {}};
+    if (tab == nullptr) {
         return none;
     }
     const auto& tracks = tab->model->rows();
+    if (rows.empty()) {
+        if (tracks.empty()) {
+            return none;
+        }
+        qint64 total_duration_ms = 0;
+        int unknown_durations = 0;
+        for (const auto& track : tracks) {
+            if (track.duration_ms) {
+                total_duration_ms += *track.duration_ms;
+            } else {
+                ++unknown_durations;
+            }
+        }
+        auto summary = tracks.size() == 1U
+                           ? QStringLiteral("1 track · %1").arg(formatTime(total_duration_ms))
+                           : QStringLiteral("%L1 tracks · %2")
+                                 .arg(static_cast<qulonglong>(tracks.size()))
+                                 .arg(formatTime(total_duration_ms));
+        if (unknown_durations > 0) {
+            summary += QStringLiteral(" · %1 duration unknown").arg(unknown_durations);
+        }
+        return {.text = summary, .tooltip = summary};
+    }
     if (rows.size() == 1U) {
         const auto row_index = rows.front();
         if (row_index < 0 || row_index >= static_cast<int>(tracks.size())) {

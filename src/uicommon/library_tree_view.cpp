@@ -13,6 +13,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QToolTip>
@@ -187,6 +188,12 @@ bool LibraryTreeView::viewportEvent(QEvent* event) {
                                this, actionRect(visualRect(index), action));
             return true;
         }
+        if (const auto* delegate = dynamic_cast<const LibraryTreeDelegate*>(itemDelegate());
+            delegate != nullptr && index.isValid() &&
+            !delegate->shouldShowRowTooltip(index, visualRect(index), font())) {
+            QToolTip::hideText();
+            return true;
+        }
     }
     return QTreeView::viewportEvent(event);
 }
@@ -233,6 +240,36 @@ LibraryTreeDelegate::LibraryTreeDelegate(
     std::function<Presentation(const QModelIndex&)> presentation)
     : QStyledItemDelegate(view), view_(view), action_icons_(std::move(action_icons)),
       presentation_(std::move(presentation)) {}
+
+bool LibraryTreeDelegate::shouldShowRowTooltip(const QModelIndex& index, const QRect& row_rect,
+                                               const QFont& font) const {
+    const auto row = presentation_(index);
+    // Tracks (file path) and other non-album/artist rows always carry extra
+    // information in their tooltip. For albums and artists, only pop up a
+    // tooltip when the row's visible text is actually elided.
+    if (!row.album && !row.artist) {
+        return true;
+    }
+    const auto icon_extent = row.album ? 30 : 22;
+    auto content = row_rect.adjusted(5, 2, -8, -2);
+    content.setLeft(content.left() + icon_extent + 8);
+    if (view_ != nullptr && view_->actionsAvailable(index)) {
+        content.setRight(LibraryTreeView::actionRect(row_rect, 0).left() - 5);
+    }
+    const int available = std::max(0, content.width());
+    const QFontMetrics primary_metrics{font};
+    if (primary_metrics.horizontalAdvance(index.data(Qt::DisplayRole).toString()) > available) {
+        return true;
+    }
+    if (!row.secondary.isEmpty()) {
+        auto secondary_font = font;
+        secondary_font.setPointSizeF(std::max(7.0, font.pointSizeF() - 1.0));
+        if (QFontMetrics{secondary_font}.horizontalAdvance(row.secondary) > available) {
+            return true;
+        }
+    }
+    return false;
+}
 
 QSize LibraryTreeDelegate::sizeHint(const QStyleOptionViewItem& option,
                                     const QModelIndex& index) const {
@@ -307,9 +344,25 @@ void LibraryTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
     } else if (!icon.isNull()) {
         const auto mode =
             item.state.testFlag(QStyle::State_Enabled) ? QIcon::Normal : QIcon::Disabled;
-        icon.paint(painter, icon_rect, Qt::AlignCenter, mode);
         if (row.album) {
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            QPainterPath rounded;
+            rounded.addRoundedRect(QRectF{icon_rect}, 3.0, 3.0);
+            painter->setClipPath(rounded, Qt::IntersectClip);
+            icon.paint(painter, icon_rect, Qt::AlignCenter, mode);
+            painter->setClipping(false);
+            // Subtle hairline border so dark album sleeves stay distinct from
+            // the dark sidebar surface.
+            auto rim = item.palette.color(QPalette::Text);
+            rim.setAlpha(28);
+            painter->setPen(QPen{rim, 1.0});
+            painter->setBrush(Qt::NoBrush);
+            painter->drawRoundedRect(QRectF{icon_rect}.adjusted(0.5, 0.5, -0.5, -0.5), 3.0, 3.0);
+            painter->restore();
             paintRatingOverlay(painter, icon_rect, row.album_rating);
+        } else {
+            icon.paint(painter, icon_rect, Qt::AlignCenter, mode);
         }
     }
     content.setLeft(icon_rect.right() + (is_track ? 6 : 8));

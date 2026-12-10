@@ -3,6 +3,7 @@
 #include "bench/lyrics_panel.hpp"
 
 #include "bench/lyrics_look_dialog.hpp"
+#include "bench/output_icons.hpp"
 #include "uicommon/colour_mix.hpp"
 
 #include <QActionGroup>
@@ -12,6 +13,7 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QLinearGradient>
 #include <QListWidget>
 #include <QMenu>
 #include <QPainter>
@@ -128,14 +130,61 @@ class LyricsLineDelegate final : public QStyledItemDelegate {
 };
 
 // The lines kept off the panel's edges, whatever a look's alignment: the
-// margin is the list's own ground, as the lines are.
+// margin is the list's own ground, as the lines are, with soft edge fades when
+// scrolled on a solid ground.
 class LyricsLines final : public QListWidget {
   public:
     explicit LyricsLines(QWidget* parent) : QListWidget(parent) {
         setBackgroundRole(QPalette::Base);
         setAutoFillBackground(true);
-        setViewportMargins(12, 0, 12, 0);
+        setViewportMargins(14, 6, 14, 12);
+        connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+            if (edge_fade_) {
+                viewport()->update();
+            }
+        });
     }
+    void setEdgeFade(const bool enabled) {
+        if (edge_fade_ != enabled) {
+            edge_fade_ = enabled;
+            viewport()->update();
+        }
+    }
+
+  protected:
+    void paintEvent(QPaintEvent* event) override {
+        QListWidget::paintEvent(event);
+        if (!edge_fade_ || count() == 0) {
+            return;
+        }
+        const auto* bar = verticalScrollBar();
+        if (bar == nullptr || bar->maximum() <= bar->minimum()) {
+            return;
+        }
+        const auto ground = palette().color(QPalette::Base);
+        auto clear = ground;
+        clear.setAlpha(0);
+        QPainter painter{viewport()};
+        const int w = viewport()->width();
+        const int h = viewport()->height();
+        if (bar->value() > bar->minimum()) {
+            const int fade = std::min(20, h / 4);
+            QLinearGradient top{0.0, 0.0, 0.0, static_cast<double>(fade)};
+            top.setColorAt(0.0, ground);
+            top.setColorAt(1.0, clear);
+            painter.fillRect(QRect{0, 0, w, fade}, top);
+        }
+        if (bar->value() < bar->maximum()) {
+            const int fade = std::min(28, h / 4);
+            QLinearGradient bottom{0.0, static_cast<double>(h - fade), 0.0, static_cast<double>(h)};
+            bottom.setColorAt(0.0, clear);
+            bottom.setColorAt(1.0, ground);
+            painter.fillRect(QRect{0, h - fade, w, fade}, bottom);
+        }
+    }
+
+  private:
+    bool edge_fade_{true};
 };
 
 // The cover small and soft: a few passes of a box blur over a thumbnail,
@@ -226,10 +275,8 @@ LyricsPanel::LyricsPanel(QWidget* parent) : QWidget(parent) {
     look_button_ = new QToolButton(this);
     look_button_->setObjectName(QStringLiteral("lyrics-look"));
     look_button_->setAutoRaise(true);
-    look_button_->setIcon(QIcon::fromTheme(QStringLiteral("configure")));
-    if (look_button_->icon().isNull()) {
-        look_button_->setText(QStringLiteral("Look"));
-    }
+    look_button_->setIconSize(QSize{15, 15});
+    look_button_->setFixedSize(26, 26);
     look_button_->setToolTip(QStringLiteral("Look"));
     look_button_->setAccessibleName(QStringLiteral("Lyrics look"));
     look_button_->setPopupMode(QToolButton::InstantPopup);
@@ -511,6 +558,7 @@ void LyricsPanel::restyle() {
     lines_->setPalette(list_palette);
     lines_->viewport()->setAutoFillBackground(!own_ground);
     lines_->setAutoFillBackground(!own_ground);
+    static_cast<LyricsLines*>(lines_)->setEdgeFade(!own_ground);
     lines_->setSpacing(style_.spacing);
     auto heading = title_->palette();
     heading.setColor(QPalette::WindowText,
@@ -521,6 +569,18 @@ void LyricsPanel::restyle() {
                                                      : palette().color(QPalette::PlaceholderText));
     source_->setPalette(source);
     source_->setForegroundRole(QPalette::WindowText);
+    // Match the thin monochrome Lucide dock icons above this header.
+    auto icon_palette = palette();
+    icon_palette.setColor(QPalette::WindowText, own_ground
+                                                    ? style_.messageColor()
+                                                    : palette().color(QPalette::PlaceholderText));
+    const auto look_icon = svgIcon(QStringLiteral(":/melody/panels/sliders.svg"), icon_palette);
+    if (!look_icon.isNull()) {
+        look_button_->setIcon(look_icon);
+        look_button_->setText({});
+    } else {
+        look_button_->setText(QStringLiteral("Look"));
+    }
     restyleLines();
     update();
 }

@@ -84,6 +84,8 @@ class LibraryTreeDelegate final : public QStyledItemDelegate {
                                  const QModelIndex& index) const override;
     void paint(QPainter* painter, const QStyleOptionViewItem& option,
                const QModelIndex& index) const override;
+    [[nodiscard]] bool shouldShowRowTooltip(const QModelIndex& index, const QRect& row_rect,
+                                            const QFont& font) const;
     // An artist's initials on a tile coloured by the name, as the track
     // lists draw an album without a cover -- else on a quiet grey one.
     void setColouredInitials(bool coloured) noexcept { coloured_initials_ = coloured; }

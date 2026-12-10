@@ -130,15 +130,10 @@ void BenchMainWindow::buildWorkspace() {
     sources_layout->setContentsMargins(0, 0, 0, 0);
     sources_layout->setSpacing(0);
     auto* heading_row = new QHBoxLayout;
-    heading_row->setContentsMargins(6, 6, 6, 4);
-    heading_row->setSpacing(2);
-    // One-click source switching. The same tabs as the lists',
-    // without close buttons: a source is chosen, not closed.
-    local_source_tabs_ = new PlaybackTabBar(sources_panel_, false);
-    local_source_tabs_->setDrawBase(false);
-    local_source_tabs_->setExpanding(false);
-    local_source_tabs_->setUsesScrollButtons(true);
-    local_source_tabs_->setElideMode(Qt::ElideRight);
+    heading_row->setContentsMargins(4, 6, 4, 2);
+    heading_row->setSpacing(0);
+    // One-click source switching between the active library and its playlists.
+    local_source_tabs_ = new SegmentedTabBar(sources_panel_);
     local_source_tabs_->setObjectName(QStringLiteral("bench-local-source-tabs"));
     local_source_tabs_->setAccessibleName(QStringLiteral("Music source"));
     // The library, named by the engine holding it -- this

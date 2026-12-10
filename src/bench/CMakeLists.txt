@@ -160,8 +160,9 @@ qt_add_resources(
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/office.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/garden.svg"
           "${PROJECT_SOURCE_DIR}/packaging/icons/outputs/music.svg"
-          # The Lyrics panel's tab.
+          # The Lyrics panel's tab and look button.
           "${PROJECT_SOURCE_DIR}/packaging/icons/panels/lyrics.svg"
+          "${PROJECT_SOURCE_DIR}/packaging/icons/panels/sliders.svg"
 )
 # The release and the commit it was built from, for About Melody.
 execute_process(

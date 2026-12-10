@@ -176,14 +176,14 @@ void paintAlbumHeader(QPainter* painter, const QRect& rect, const QPalette& pale
     painter->setFont(album_font);
     painter->setPen(palette.color(QPalette::Text));
     painter->drawText(QPoint{area.left(), baseline}, album);
-    const auto used = album_metrics.horizontalAdvance(album) + 12;
-    if (used < area.width()) {
+    const auto used = album_metrics.horizontalAdvance(album);
+    if (!text.details.isEmpty() && used < area.width()) {
+        const auto details = album.isEmpty() ? text.details : QStringLiteral(" — ") + text.details;
         const QFontMetrics detail_metrics{font};
         painter->setFont(font);
         painter->setPen(palette.color(QPalette::PlaceholderText));
-        painter->drawText(
-            QPoint{area.left() + used, baseline},
-            detail_metrics.elidedText(text.details, Qt::ElideRight, area.width() - used));
+        painter->drawText(QPoint{area.left() + used, baseline},
+                          detail_metrics.elidedText(details, Qt::ElideRight, area.width() - used));
     }
     painter->restore();
 }
@@ -264,6 +264,12 @@ void TrackLinesDelegate::paint(QPainter* painter, const QStyleOptionViewItem& op
             rounded.addRoundedRect(target, 3, 3);
             painter->setClipPath(rounded, Qt::IntersectClip);
             painter->drawImage(target, cover, middle);
+            painter->setClipping(false);
+            auto rim = option.palette.color(QPalette::Text);
+            rim.setAlpha(28);
+            painter->setPen(QPen{rim, 1.0});
+            painter->setBrush(Qt::NoBrush);
+            painter->drawRoundedRect(QRectF{target}.adjusted(0.5, 0.5, -0.5, -0.5), 3.0, 3.0);
             painter->restore();
         } else {
             const auto album = index
@@ -424,6 +430,11 @@ void QueueItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
             item.state &= ~QStyle::State_Selected;
             item.backgroundBrush = ui::mix(item.palette.color(QPalette::Base),
                                            item.palette.color(QPalette::Highlight), 0.32);
+        } else if (index.row() % 2 == 1) {
+            // Subtle alternating shade across metadata columns (leaving the
+            // artwork gutter clean) so wide lists stay easy to scan across.
+            item.backgroundBrush = ui::mix(item.palette.color(QPalette::Base),
+                                           item.palette.color(QPalette::Text), 0.025);
         }
         // Focus is one outline around the current row, drawn by the view,
         // not a box around each cell.

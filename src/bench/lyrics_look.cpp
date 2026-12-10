@@ -108,7 +108,9 @@ QColor LyricsStyle::lineColor(const int distance) const {
     double fade = 1.0;
     switch (look) {
     case LyricsLook::page:
-        fade = 0.5;
+        // Gentle readability falloff so nearby lines stay clear while distant
+        // ones softly recede.
+        fade = std::max(0.42, 0.62 - 0.04 * (away - 1));
         break;
     case LyricsLook::stage:
         // Lines fall away from the one sung, a few kept in sight.
@@ -145,14 +147,15 @@ LyricsStyle lyricsStyle(const LyricsLook look, const LyricsLookSettings& setting
     const auto text = palette.color(QPalette::Text);
     switch (look) {
     case LyricsLook::page:
-        // As it always was: centred, the line sung in bold.
+        // Centred with comfortable vertical rhythm and gentle emphasis on the
+        // line being sung.
         style.alignment = Qt::AlignHCenter;
         style.line_font = base;
-        style.sung_font = base;
-        style.sung_font.setBold(true);
+        style.sung_font = scaled(base, 1.08);
+        style.sung_font.setWeight(QFont::DemiBold);
         style.lines = text;
         style.sung = text;
-        style.spacing = 3;
+        style.spacing = 6;
         break;
     case LyricsLook::stage:
         // Large, the line sung a little larger still, the rest receding.

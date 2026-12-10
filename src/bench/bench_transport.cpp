@@ -840,8 +840,8 @@ void BenchMainWindow::styleStatusBar() {
     // use told by the text's colour rather than a filled pill.
     local_replaygain_button_->setAutoRaise(false);
     local_replaygain_button_->setStyleSheet(
-        QStringLiteral("QToolButton { border: none; border-radius: 4px; padding: 3px 6px;"
-                       " color: palette(placeholder-text); }"
+        QStringLiteral("QToolButton { border: none; border-radius: 4px; padding: 3px 8px;"
+                       " margin-right: 4px; color: palette(placeholder-text); }"
                        "QToolButton[active=\"true\"] { color: palette(text); }"
                        "QToolButton:hover { background: %1; }"
                        "QToolButton::menu-indicator { image: none; width: 0; }")

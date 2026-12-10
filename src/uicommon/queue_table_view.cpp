@@ -144,6 +144,12 @@ void paintAlbumArtwork(QueueTableView* view, QPainter* painter) {
             rounded.addRoundedRect(target, 3, 3);
             painter->setClipPath(rounded, Qt::IntersectClip);
             painter->drawImage(target, cover, middle);
+            painter->setClipping(false);
+            auto rim = palette.color(QPalette::Text);
+            rim.setAlpha(28);
+            painter->setPen(QPen{rim, 1.0});
+            painter->setBrush(Qt::NoBrush);
+            painter->drawRoundedRect(QRectF{target}.adjusted(0.5, 0.5, -0.5, -0.5), 3.0, 3.0);
             painter->restore();
         } else {
             paintInitialsTile(painter, target, text.album, palette);
@@ -212,12 +218,23 @@ void paintCurrentRow(QueueTableView* view, QPainter* painter) {
             rect.setLeft(left + view->horizontalHeader()->sectionSize(artwork));
         }
     }
-    auto outline = view->palette().color(QPalette::Highlight);
-    outline.setAlpha(200);
+    // Quiet current-row cue: a crisp left accent bar and a faint hairline
+    // frame rather than a loud bright-blue box stretching across wide lists.
+    const auto accent = view->palette().color(QPalette::Highlight);
+    auto outline = accent;
+    outline.setAlpha(65);
     painter->save();
-    painter->setPen(outline);
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(QPen{outline, 1.0});
     painter->setBrush(Qt::NoBrush);
-    painter->drawRect(rect.adjusted(0, 0, -1, -1));
+    painter->drawRect(QRectF{rect}.adjusted(0.5, 0.5, -0.5, -0.5));
+    auto bar = accent;
+    bar.setAlpha(210);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(bar);
+    painter->drawRoundedRect(
+        QRectF{rect.left() + 1.0, rect.top() + 3.0, 2.5, std::max(0.0, rect.height() - 6.0)}, 1.25,
+        1.25);
     painter->restore();
 }
 
