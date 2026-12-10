@@ -108,8 +108,9 @@ using trackknife::cli::queue_entries;
 }
 
 [[nodiscard]] Json call(Client& client, const std::string& method,
-                        const Json& params = Json::object()) {
-    auto answer = client.call(method, params);
+                        const Json& params = Json::object(),
+                        const std::chrono::milliseconds timeout = std::chrono::seconds{10}) {
+    auto answer = client.call(method, params, timeout);
     if (!answer) {
         fail(method + ": " + answer.error().message);
     }
@@ -1365,9 +1366,11 @@ int run(const Options& options) {
             fail("find wants a query: melody-cli find 'artist HAS doors'");
         }
         // The engine runs the query and formats each track with its whole
-        // library row; this prints what it says.
+        // library row; this prints what it says. Whole-library queries on large
+        // libraries over TCP can exceed the 10 s default.
         const auto answer = call(*client, "catalogue.find",
-                                 Json{{"query", joined(words, 1)}, {"format", options.format}});
+                                 Json{{"query", joined(words, 1)}, {"format", options.format}},
+                                 std::chrono::seconds{60});
         const auto tracks = answer.value("tracks", std::vector<Json>{});
         if (options.json) {
             std::cout << Json(tracks).dump() << "\n";

@@ -81,7 +81,7 @@ def load_config(need_upload):
     return config, path
 
 
-def melody_cli(config, *arguments):
+def melody_cli(config, *arguments, allow_empty=False):
     """melody-cli's output for `arguments`, against the configured engine."""
     command = [os.environ.get("MELODY_CLI") or shutil.which("melody-cli") or "melody-cli"]
     engine = config.get("engine", {})
@@ -101,6 +101,9 @@ def melody_cli(config, *arguments):
         for line in done.stderr.strip().splitlines():
             log(line)
     if done.returncode != 0:
+        # `melody-cli find` exits 1 with empty stderr when nothing matched.
+        if allow_empty and not done.stderr.strip():
+            return ""
         fail(f"melody-cli {' '.join(arguments)} failed")
     return done.stdout
 
@@ -114,29 +117,30 @@ def collect(config):
     log("Fetching albums...")
     albums = json.loads(melody_cli(config, "--json", "albums"))
     log(f"Found {len(albums)} albums, fetching track ratings...")
-    # Every track's album and rating, one line each, to work out the
-    # computed ratings: the albums' own key is not something a format
-    # can name, so they are matched by artist, album and date, as the
-    # album list shows them.
+    # Only rated tracks are needed: each album entry already reports its total
+    # track count (`tracks`), so asking for `rating PRESENT` avoids pulling
+    # every unrated track in a large library just to count them.
     lines = melody_cli(
-        config, "find", "ALL", "--format",
-        "$if2(%albumartist%,%artist%)\t%album%\t%date%\t%rating%")
+        config, "find", "rating PRESENT", "--format",
+        "$if2(%albumartist%,%artist%)\t%album%\t%date%\t%rating%",
+        allow_empty=True)
     ratings = collections.defaultdict(list)
     for line in lines.splitlines():
         parts = line.split("\t")
         if len(parts) != 4:
             continue
         artist, album, date, rating = parts
-        ratings[(artist, album, date)].append(int(rating) if rating.isdigit() else 0)
+        if rating.isdigit() and int(rating) > 0:
+            ratings[(artist, album, date)].append(int(rating))
     exported = []
     for album in albums:
         artist = album.get("artist", "")
         title = album.get("album", "")
         date = album.get("date", "")
-        tracks = ratings.get((artist, title, date), [])
-        rated = [rating for rating in tracks if rating > 0]
+        total_tracks = int(album.get("tracks", 0) or 0)
+        rated = ratings.get((artist, title, date), [])
         computed = 0.0
-        if tracks and len(rated) / len(tracks) >= COMPUTED_THRESHOLD:
+        if total_tracks > 0 and len(rated) / total_tracks >= COMPUTED_THRESHOLD:
             computed = round(sum(rated) / len(rated), 1)
         exported.append({
             "artist": artist or "Unknown Artist",
