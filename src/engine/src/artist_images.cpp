@@ -430,6 +430,69 @@ std::string artist_image_key(const std::string_view mbid, const std::string_view
     return "name-" + sha256_hex(folded_artist_name(artist)).substr(0, 24);
 }
 
+namespace {
+
+[[nodiscard]] std::string sanitize_artist_filename(const std::string_view name) {
+    std::string out;
+    out.reserve(name.size());
+    bool pending_space = false;
+    for (const char raw : name) {
+        const auto ch = static_cast<unsigned char>(raw);
+        if (std::isspace(ch) != 0) {
+            if (!out.empty()) {
+                pending_space = true;
+            }
+            continue;
+        }
+        if (pending_space) {
+            out.push_back(' ');
+            pending_space = false;
+        }
+        const bool unsafe = ch < 0x20 || ch == 0x7F || raw == '/' || raw == '\\' || raw == ':' ||
+                            raw == '*' || raw == '?' || raw == '"' || raw == '<' || raw == '>' ||
+                            raw == '|';
+        out.push_back(unsafe ? '_' : raw);
+    }
+    constexpr std::size_t max_name_bytes = 120U;
+    if (out.size() > max_name_bytes) {
+        std::size_t cut = max_name_bytes;
+        // Do not slice in the middle of a multi-byte UTF-8 sequence.
+        while (cut > 0U && (static_cast<unsigned char>(out[cut]) & 0xC0U) == 0x80U) {
+            --cut;
+        }
+        out.resize(cut);
+    }
+    auto trim_edge = [](const char c) { return c == ' ' || c == '.'; };
+    while (!out.empty() && trim_edge(out.front())) {
+        out.erase(out.begin());
+    }
+    while (!out.empty() && trim_edge(out.back())) {
+        out.pop_back();
+    }
+    if (out == "." || out == "..") {
+        return {};
+    }
+    return out;
+}
+
+} // namespace
+
+std::string hidden_artist_filename_stem(const std::string_view artist,
+                                        const std::string_view mbid) {
+    const auto safe = sanitize_artist_filename(artist);
+    const bool has_mbid = is_musicbrainz_uuid(mbid);
+    if (!safe.empty() && has_mbid) {
+        return safe + " (" + ascii_lower(mbid.substr(0, 8)) + ")";
+    }
+    if (!safe.empty()) {
+        return safe;
+    }
+    if (has_mbid) {
+        return ascii_lower(mbid);
+    }
+    return artist_image_key(mbid, artist);
+}
+
 std::optional<std::filesystem::path>
 find_artist_folder(const std::vector<std::string>& track_paths,
                    const std::vector<std::string>& library_roots,
@@ -649,20 +712,78 @@ ArtistImages::read_artist_folder_image(const std::filesystem::path& folder) cons
 
 std::optional<ArtistImageResult>
 ArtistImages::read_hidden_library_image(const std::filesystem::path& music_root,
-                                        const std::string& key) const {
+                                        const std::string& artist, const std::string& mbid) const {
     const auto dir = music_root / ".melody" / "artists";
     std::error_code error;
     if (!std::filesystem::is_directory(dir, error)) {
         return std::nullopt;
     }
+    const auto primary_stem = hidden_artist_filename_stem(artist, mbid);
     for (const auto ext : image_extensions) {
-        const auto candidate = dir / (key + std::string{ext});
+        const auto candidate = dir / (primary_stem + std::string{ext});
         if (std::filesystem::is_regular_file(candidate, error)) {
             if (auto bytes = read_file_bytes(candidate)) {
                 if (const auto fmt = detect_image_format(*bytes)) {
                     return ArtistImageResult{
                         .bytes = std::move(*bytes), .source = "library", .mime = fmt->mime};
                 }
+            }
+        }
+    }
+
+    // Fallback scan (case-insensitive):
+    // 1. `<Artist> (<8-char mbid>).*` (or any `... (<8-char mbid>).*` when only MBID is known)
+    // 2. `<full mbid>.*`
+    // 3. `<Artist>.*` (hand-placed override without MBID)
+    const auto safe = sanitize_artist_filename(artist);
+    const auto safe_lower = ascii_lower(safe);
+    const bool has_mbid = is_musicbrainz_uuid(mbid);
+    const auto full_mbid = has_mbid ? ascii_lower(mbid) : std::string{};
+    const auto mbid_suffix = has_mbid ? (" (" + full_mbid.substr(0, 8) + ")") : std::string{};
+    const auto disambiguated_lower =
+        (!safe_lower.empty() && has_mbid) ? (safe_lower + mbid_suffix) : std::string{};
+
+    std::array<std::optional<std::filesystem::path>, 3> ranked;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, error)) {
+        if (!entry.is_regular_file(error)) {
+            continue;
+        }
+        const auto filename = entry.path().filename().string();
+        const auto dot = filename.rfind('.');
+        if (dot == std::string::npos) {
+            continue;
+        }
+        const auto ext = ascii_lower(std::string_view{filename}.substr(dot));
+        if (std::ranges::find(image_extensions, ext) == image_extensions.end()) {
+            continue;
+        }
+        const auto stem_lower = ascii_lower(std::string_view{filename}.substr(0, dot));
+        if (!disambiguated_lower.empty() && stem_lower == disambiguated_lower) {
+            ranked[0] = entry.path();
+            break;
+        }
+        if (safe_lower.empty() && !mbid_suffix.empty() && stem_lower.ends_with(mbid_suffix)) {
+            if (!ranked[0]) {
+                ranked[0] = entry.path();
+            }
+        } else if (!full_mbid.empty() && stem_lower == full_mbid) {
+            if (!ranked[1]) {
+                ranked[1] = entry.path();
+            }
+        } else if (!safe_lower.empty() && stem_lower == safe_lower) {
+            if (!ranked[2]) {
+                ranked[2] = entry.path();
+            }
+        }
+    }
+    for (const auto& match : ranked) {
+        if (!match) {
+            continue;
+        }
+        if (auto bytes = read_file_bytes(*match)) {
+            if (const auto fmt = detect_image_format(*bytes)) {
+                return ArtistImageResult{
+                    .bytes = std::move(*bytes), .source = "library", .mime = fmt->mime};
             }
         }
     }
@@ -730,7 +851,7 @@ void ArtistImages::write_cache(const std::string& cache_key,
     prune_cache();
 }
 
-void ArtistImages::maybe_store_in_library(const ResolvedIdentity& identity, const std::string& key,
+void ArtistImages::maybe_store_in_library(const ResolvedIdentity& identity,
                                           const std::span<const std::uint8_t> bytes,
                                           const std::string& extension) const {
     if (!store_in_library() || bytes.empty() || extension.empty()) {
@@ -748,10 +869,11 @@ void ArtistImages::maybe_store_in_library(const ResolvedIdentity& identity, cons
         // Fall through to hidden library folder if artist folder was unwritable.
     }
     if (identity.music_root) {
-        if (read_hidden_library_image(*identity.music_root, key)) {
+        if (read_hidden_library_image(*identity.music_root, identity.artist, identity.mbid)) {
             return;
         }
-        const auto target = *identity.music_root / ".melody" / "artists" / (key + extension);
+        const auto stem = hidden_artist_filename_stem(identity.artist, identity.mbid);
+        const auto target = *identity.music_root / ".melody" / "artists" / (stem + extension);
         static_cast<void>(write_atomic_file(target, bytes, true));
     }
 }
@@ -1112,7 +1234,8 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
 
     // 2. Hidden library folder (`.melody/artists/`) next.
     if (identity.music_root) {
-        if (auto hidden = read_hidden_library_image(*identity.music_root, key_initial)) {
+        if (auto hidden =
+                read_hidden_library_image(*identity.music_root, identity.artist, identity.mbid)) {
             return finalize(std::move(*hidden));
         }
     }
@@ -1137,7 +1260,7 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
     bool negative_hit = false;
     if (auto cached = read_cache(cache_key_for(key_initial), negative_hit)) {
         if (const auto fmt = detect_image_format(cached->bytes)) {
-            maybe_store_in_library(identity, key_initial, cached->bytes, fmt->extension);
+            maybe_store_in_library(identity, cached->bytes, fmt->extension);
         }
         return finalize(std::move(*cached));
     }
@@ -1159,14 +1282,15 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
             const auto mbid_key = artist_image_key(identity.mbid, identity.artist);
             // Re-check hidden library folder and cache under the resolved MBID.
             if (identity.music_root) {
-                if (auto hidden = read_hidden_library_image(*identity.music_root, mbid_key)) {
+                if (auto hidden = read_hidden_library_image(*identity.music_root, identity.artist,
+                                                            identity.mbid)) {
                     return finalize(std::move(*hidden));
                 }
             }
             bool mbid_negative = false;
             if (auto cached = read_cache(cache_key_for(mbid_key), mbid_negative)) {
                 if (const auto fmt = detect_image_format(cached->bytes)) {
-                    maybe_store_in_library(identity, mbid_key, cached->bytes, fmt->extension);
+                    maybe_store_in_library(identity, cached->bytes, fmt->extension);
                 }
                 return finalize(std::move(*cached));
             }
@@ -1203,7 +1327,7 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
         if (final_key != key_initial) {
             write_cache(cache_key_for(key_initial), bytes, fmt->extension, source, any_failure);
         }
-        maybe_store_in_library(identity, final_key, bytes, fmt->extension);
+        maybe_store_in_library(identity, bytes, fmt->extension);
         return ArtistImageResult{.bytes = std::move(bytes), .source = source, .mime = fmt->mime};
     };
 

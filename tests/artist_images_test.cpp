@@ -134,6 +134,18 @@ void test_image_format_detection() {
     const auto rejected = engine::detect_image_format(
         {reinterpret_cast<const std::uint8_t*>(html.data()), html.size()});
     require(!rejected.has_value(), "HTML payload rejected");
+
+    require(engine::hidden_artist_filename_stem(
+                "Testament", "05106775-5d45-4131-aecc-1177f813ba11") == "Testament (05106775)",
+            "hidden filename combines artist name and 8-char MBID");
+    require(engine::hidden_artist_filename_stem("AC/DC", "05106775-5d45-4131-aecc-1177f813ba11") ==
+                "AC_DC (05106775)",
+            "unsafe filename characters are sanitized");
+    require(engine::hidden_artist_filename_stem("Local Band", "") == "Local Band",
+            "artist without MBID uses plain artist name");
+    require(engine::hidden_artist_filename_stem("", "05106775-5d45-4131-aecc-1177f813ba11") ==
+                "05106775-5d45-4131-aecc-1177f813ba11",
+            "MBID without artist name falls back to full MBID");
 }
 
 void test_lookup_priority_cache_and_storage() {
@@ -231,7 +243,7 @@ void test_lookup_priority_cache_and_storage() {
                 res3->bytes == to_bytes(fake_jpeg('F')),
             "with fanart key prefers highest-liked fanart.tv photo");
 
-    // 4. Hidden library storage writes to `<music_root>/.melody/artists/<mbid>.jpg`
+    // 4. Hidden library storage writes to `<music_root>/.melody/artists/Testament (05106775).jpg`
     //    and survives clearing `<state_dir>/artist-images/`.
     require(images.set_store_in_library(true).has_value(), "store enabled");
     require(images.set_storage_location(engine::ArtistImageLocation::library_hidden).has_value(),
@@ -241,19 +253,37 @@ void test_lookup_priority_cache_and_storage() {
     auto res4 = images.lookup(engine::ArtistImageRequest{
         .raw_path = fake_track.string(), .artist = "Testament", .mbid = mbid, .size = 0});
     require(res4.has_value() && !res4->bytes.empty(), "lookup with library-hidden succeeds");
-    const auto hidden_file = music_root / ".melody" / "artists" / (mbid + ".jpg");
-    require(std::filesystem::exists(hidden_file), "saved image in .melody/artists");
+    const auto hidden_file = music_root / ".melody" / "artists" / "Testament (05106775).jpg";
+    require(std::filesystem::exists(hidden_file),
+            "saved human-readable disambiguated image in .melody/artists");
 
-    // Wipe engine cache and verify the image is served from `.melody/artists/` with zero network.
+    // Wipe engine cache and verify the image is served from `.melody/artists/` with zero network,
+    // both by artist+MBID and by MBID alone.
     std::filesystem::remove_all(state_dir / "artist-images");
     asked.clear();
     auto res5 = images.lookup(engine::ArtistImageRequest{
         .raw_path = fake_track.string(), .artist = "Testament", .mbid = mbid, .size = 0});
     require(res5.has_value() && res5->source == "library" && !res5->bytes.empty(),
             "survives cache wipe via .melody/artists");
+    auto res5_mbid_only = images.lookup(engine::ArtistImageRequest{
+        .raw_path = fake_track.string(), .artist = {}, .mbid = mbid, .size = 0});
+    require(res5_mbid_only.has_value() && res5_mbid_only->source == "library" &&
+                !res5_mbid_only->bytes.empty(),
+            "MBID-only lookup finds `<Artist> (<mbid8>).jpg` in .melody/artists");
     require(asked.empty(), "hidden library file avoids network");
 
-    // Pre-existing hidden library file is never overwritten by a later fetch.
+    // Hand-placed plain `<Artist>.png` (case-insensitive) is found without an MBID suffix,
+    // and pre-existing `<full-mbid>.png` also keeps working untouched.
+    const auto manual_file = music_root / ".melody" / "artists" / "manual band.png";
+    write_bytes(manual_file, fake_png('M'));
+    asked.clear();
+    auto res_manual = images.lookup(engine::ArtistImageRequest{
+        .raw_path = fake_track.string(), .artist = "Manual Band", .mbid = {}, .size = 0});
+    require(res_manual.has_value() && res_manual->source == "library" &&
+                res_manual->bytes == to_bytes(fake_png('M')),
+            "hand-placed case-insensitive artist.png is found in .melody/artists");
+    require(asked.empty(), "manual hidden file avoids network");
+
     const auto custom_mbid = "11111111-2222-3333-4444-555555555555";
     const auto custom_hidden =
         music_root / ".melody" / "artists" / (std::string{custom_mbid} + ".png");
@@ -263,7 +293,7 @@ void test_lookup_priority_cache_and_storage() {
         .raw_path = fake_track.string(), .artist = "Custom", .mbid = custom_mbid, .size = 0});
     require(res6.has_value() && res6->source == "library" && res6->mime == "image/png" &&
                 res6->bytes == to_bytes(fake_png('C')),
-            "existing hidden library file is served untouched");
+            "existing legacy full-MBID file is served untouched");
     require(asked.empty(), "existing hidden file avoids network");
 
     // 5. Protocol round-trip through Server + RemoteFileWork (`metadata_services.set`/`status`

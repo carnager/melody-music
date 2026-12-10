@@ -44,6 +44,11 @@ detect_image_format(std::span<const std::uint8_t> bytes);
 [[nodiscard]] bool is_musicbrainz_uuid(std::string_view value);
 [[nodiscard]] std::string folded_artist_name(std::string_view name);
 [[nodiscard]] std::string artist_image_key(std::string_view mbid, std::string_view artist);
+// Human-readable filename stem for `.melody/artists/`:
+// `<Sanitized Artist> (<8-char mbid>)` when both are known, `<Sanitized Artist>`
+// without an MBID, or `<mbid>` when only an MBID is known.
+[[nodiscard]] std::string hidden_artist_filename_stem(std::string_view artist,
+                                                      std::string_view mbid);
 
 // Computes an unambiguous dedicated folder for an artist whose library tracks
 // are `track_paths` under `library_roots`, checking `has_other_artists` before
@@ -113,13 +118,13 @@ class ArtistImages final {
     [[nodiscard]] std::optional<ArtistImageResult>
     read_artist_folder_image(const std::filesystem::path& folder) const;
     [[nodiscard]] std::optional<ArtistImageResult>
-    read_hidden_library_image(const std::filesystem::path& music_root,
-                              const std::string& key) const;
+    read_hidden_library_image(const std::filesystem::path& music_root, const std::string& artist,
+                              const std::string& mbid) const;
     [[nodiscard]] std::optional<ArtistImageResult> read_cache(const std::string& cache_key,
                                                               bool& negative_hit) const;
     void write_cache(const std::string& cache_key, std::span<const std::uint8_t> bytes,
                      const std::string& extension, const std::string& source, bool failed) const;
-    void maybe_store_in_library(const ResolvedIdentity& identity, const std::string& key,
+    void maybe_store_in_library(const ResolvedIdentity& identity,
                                 std::span<const std::uint8_t> bytes,
                                 const std::string& extension) const;
     void prune_cache() const;
