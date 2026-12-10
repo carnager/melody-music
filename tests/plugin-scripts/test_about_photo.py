@@ -144,6 +144,71 @@ class ArtistPhoto(unittest.TestCase):
         parts_restored = self.about.missing_albums(MBID, "Band", owned, {}, told)
         self.assertEqual([p["track"] for p in parts_restored if "track" in p], ["First"])
 
+    def test_emits_three_clear_sections_with_empty_body_title(self):
+        import io
+        import json
+        import sys
+
+        group = "rg-now"
+        self.about.keep("artist-told-%s-en" % MBID, {
+            "name": "Prong",
+            "kind": "Group",
+            "where": "New York, United States",
+            "when": "since 1986",
+            "summary": "American metal band.",
+            "page": "https://en.wikipedia.org/wiki/Prong",
+            "wikipedia_photo": "",
+            "discogs": "",
+            "links": {"MusicBrainz": "https://musicbrainz.org/artist/" + MBID},
+        })
+        self.about.keep("album-%s-en" % group, {
+            "title": "Prong",
+            "artist": "Prong",
+            "kind": "Album",
+            "date": "2026-01-01",
+            "label": "Steamhammer",
+            "summary": "Self-titled album.",
+            "links": {"MusicBrainz": "https://musicbrainz.org/release-group/" + group},
+        })
+        payload = {
+            "playing": {
+                "title": "Our Continuance",
+                "artist": "Prong",
+                "album": "Prong",
+                "album_artist": "Prong",
+                "tags": {
+                    "albumartist": ["Prong"],
+                    "musicbrainzalbumartistid": [MBID],
+                    "musicbrainzreleasegroupid": [group],
+                },
+            },
+            "artist_albums": [{"album": "Prong", "tags": {"musicbrainzreleasegroupid": [group]}}],
+            "discography": {
+                "source": "dropwatch",
+                "albums": [
+                    {"id": group, "title": "Prong", "date": "2026-01-01", "kind": "Album",
+                     "url": "https://musicbrainz.org/release-group/" + group},
+                    {"id": "rg-old", "title": "Cleansing", "date": "1994-01-25", "kind": "Album",
+                     "url": "https://musicbrainz.org/release-group/rg-old"},
+                ],
+            },
+            "settings": {},
+        }
+        old_in, old_out = sys.stdin, sys.stdout
+        sys.stdin = io.StringIO(json.dumps(payload))
+        sys.stdout = out = io.StringIO()
+        try:
+            self.about.main()
+        finally:
+            sys.stdin, sys.stdout = old_in, old_out
+        response = json.loads(out.getvalue())
+        self.assertEqual(response["title"], "")
+        headings = [p["heading"] for p in response["parts"] if "heading" in p]
+        self.assertEqual(headings, ["Artist", "Album", "Missing albums (1)"])
+        artist_item = next(p for p in response["parts"] if "text" in p)
+        self.assertEqual(artist_item["text"], "Prong")
+        self.assertEqual(artist_item["detail"], "Group from New York, United States · since 1986")
+
 
 if __name__ == "__main__":
     unittest.main()

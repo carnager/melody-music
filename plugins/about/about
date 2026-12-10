@@ -794,7 +794,7 @@ def main():
     if action:
         handle_action(action, artist, owned or [], settings, given.get("discography"))
     if not artist:
-        print(json.dumps({"title": album, "parts": [
+        print(json.dumps({"title": "", "parts": [
             {"paragraph": "The track names no artist."}]}))
         return
     identify_error = ""
@@ -858,28 +858,29 @@ def main():
         missing_parts = f_missing.result()
 
     parts = []
-    title = artist
     if identify_error:
         parts.append({"status": identify_error})
     if show_artist:
+        parts.append({"heading": "Artist"})
         if artist_told is not None:
-            title = artist_told["name"] or artist
+            artist_name = artist_told["name"] or artist
             if artist_image:
                 parts.append({"image": artist_image,
                               **({"url": artist_told["page"]} if artist_told["page"] else {})})
             line = " from ".join(p for p in (artist_told["kind"], artist_told["where"]) if p)
-            if line or artist_told["when"]:
-                parts.append({"text": line or artist_told["name"],
-                              **({"detail": artist_told["when"]} if artist_told["when"] else {})})
+            meta = " · ".join(p for p in (line, artist_told["when"]) if p)
+            parts.append({"text": artist_name, **({"detail": meta} if meta else {})})
             if artist_told["summary"]:
                 parts.append({"paragraph": artist_told["summary"]})
             # Its links beneath it, side by side.
-            parts += [{"link": name, "detail": title, "url": url}
+            parts += [{"link": name, "detail": artist_name, "url": url}
                       for name, url in artist_told["links"].items()]
-        elif artist_error:
-            parts.append({"paragraph": artist_error})
-        elif not identify_error:
-            parts.append({"paragraph": "MusicBrainz knows no artist of that name for certain."})
+        else:
+            parts.append({"text": artist})
+            if artist_error:
+                parts.append({"paragraph": artist_error})
+            elif not identify_error:
+                parts.append({"paragraph": "MusicBrainz knows no artist of that name for certain."})
     if show_album:
         if album_told is not None:
             name = album_told["title"] or album
@@ -887,10 +888,7 @@ def main():
             found = dict(album_told["links"])
         else:
             name, album_artist, found = album, artist, {}
-        if show_artist:
-            parts.append({"heading": "Album"})
-        else:
-            title = name
+        parts.append({"heading": "Album"})
         # The album as Melody draws what plays: its cover, its title over
         # its kind, year and label.
         row = {"track": name, "playing": True}
@@ -925,7 +923,9 @@ def main():
                   for site in order if site in found]
     if show_missing:
         parts += missing_parts
-    print(json.dumps({"title": title, "parts": parts}))
+    # Leave the body title empty so Melody keeps the playing track in the panel
+    # header beneath "About" and the body leads directly with the sections.
+    print(json.dumps({"title": "", "parts": parts}))
 
 
 if __name__ == "__main__":

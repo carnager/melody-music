@@ -1208,7 +1208,7 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                     // A section: quieter and smaller than the text, a rule beneath.
                     auto* section = new QWidget(parts_);
                     auto* section_layout = new QVBoxLayout(section);
-                    section_layout->setContentsMargins(0, 12, 0, 2);
+                    section_layout->setContentsMargins(0, at == 0 ? 0 : 12, 0, 2);
                     section_layout->setSpacing(3);
                     // In small capitals, spaced, as a sidebar's sections.
                     auto* heading = partLabel(part.text.toHtmlEscaped(), section);
@@ -1374,6 +1374,11 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                     auto* text = partLabel(linked(part.text, part.url), item);
                     text->setProperty("part", QStringLiteral("item"));
                     text->setToolTip(part.url);
+                    if (!part.detail.isEmpty()) {
+                        auto text_font = text->font();
+                        text_font.setWeight(QFont::DemiBold);
+                        text->setFont(text_font);
+                    }
                     item_layout->addWidget(text);
                     if (!part.detail.isEmpty()) {
                         auto* detail = partLabel(part.detail.toHtmlEscaped(), item);
