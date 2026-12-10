@@ -75,18 +75,24 @@ class Client:
                 self.events.append(message)
     def wait_event(self, name, seconds=5):
         deadline = time.time() + seconds
-        while time.time() < deadline:
+        while True:
             for event in self.events:
                 if event["event"] == name:
                     self.events.remove(event)
                     return event
+            left = deadline - time.time()
+            if left <= 0:
+                return None
+            # Read no longer than is left: the socket's own timeout is longer.
+            self.s.settimeout(left)
             try:
                 message = self.line()
             except socket.timeout:
-                break
+                return None
+            finally:
+                self.s.settimeout(10)
             if "event" in message:
                 self.events.append(message)
-        return None
 
 def check(condition, what):
     if not condition:
@@ -94,6 +100,15 @@ def check(condition, what):
 
 def encode(text):
     return base64.b64encode(text.encode()).decode()
+
+def heard_gone(client, list_id):
+    # Whether another client hears that the list went.
+    while True:
+        event = client.wait_event("list.changed")
+        if event is None:
+            return False
+        if event["data"]["id"] == list_id and event["data"].get("deleted"):
+            return True
 
 a, b = Client(), Client()
 b.call("playback.state")  # b listens from here on
@@ -147,12 +162,7 @@ check(a.call("list.delete", {"id": list_id, "revision": 2})["error"]["code"] == 
       "a delete against an old revision is refused")
 check(a.call("list.delete", {"id": list_id, "revision": 3})["result"]["deleted"] is True,
       "and at the current one it deletes")
-gone = None
-for _ in range(6):
-    gone = b.wait_event("list.changed")
-    if gone and gone["data"].get("deleted"):
-        break
-check(gone and gone["data"]["deleted"] is True, "the other client hears it went")
+check(heard_gone(b, list_id), "the other client hears it went")
 check(a.call("list.get", {"id": list_id})["error"]["code"] == "not_found", "and it is gone")
 check(a.call("list.delete", {"id": list_id})["result"]["deleted"] is False,
       "deleting it again is no error")
@@ -179,8 +189,8 @@ check(a.call("list.get", {"id": other["id"]})["result"]["revision"] == other["re
 check(a.call("list.get", {"id": untouched["id"]})["result"]["revision"] == untouched["revision"],
       "a list without the file is left alone")
 heard = set()
-for _ in range(10):
-    event = b.wait_event("list.changed", 1)
+while not {one["id"], other["id"]} <= heard:
+    event = b.wait_event("list.changed")
     if event is None:
         break
     heard.add(event["data"]["id"])
@@ -239,18 +249,7 @@ check(a.call("list.edit", {"id": kept["id"], "revision": kept["revision"], "edit
                            "kind": "working"})["error"]["code"] == "unsupported",
       "nor does a saved list become a working one")
 check(a.call("list.delete", {"id": kept["id"]})["result"]["deleted"] is True, "the list is deleted")
-def heard_of(client, ids):
-    # The list.changed events another client hears, by list: deleted or not.
-    # The last heard of each is what it is now.
-    seen = {}
-    while True:
-        event = client.wait_event("list.changed", 1)
-        if event is None:
-            break
-        if event["data"]["id"] in ids:
-            seen[event["data"]["id"]] = event["data"]["deleted"]
-    return seen
-check(heard_of(b, [kept["id"]]) == {kept["id"]: True}, "and told as gone")
+check(heard_gone(b, kept["id"]), "and told as gone")
 
 # Asked to, the engine describes each item from its library -- a
 # file it indexes with its tags and revision, one it does not as saved.

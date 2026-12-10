@@ -431,22 +431,6 @@ const std::vector<ListView>& shipped_list_views() {
     return views;
 }
 
-std::optional<std::string_view> retired_list_view_replacement(const std::string_view id) {
-    // Albums with their covers in the header strip are albums still.
-    if (id == "albums-header-artwork") {
-        return albums_beside_view_id;
-    }
-    static constexpr std::array retired{
-        "compact-queue",     "grouped-by-artist", "grouped-by-genre", "grouped-by-label",
-        "audio-details",     "listening-history", "grouped-by-year",  "grouped-by-decade",
-        "grouped-by-folder", "classical",         "tag-check",        "grouped-by-quality",
-        "recently-added"};
-    if (std::ranges::contains(retired, id)) {
-        return columns_view_id;
-    }
-    return std::nullopt;
-}
-
 const ListView* shipped_list_view(const std::string_view id) {
     const auto& views = shipped_list_views();
     const auto found = std::ranges::find(views, id, &ListView::id);

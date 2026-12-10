@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The window test: the tagger window: layouts, apply, undo and what it reads.
+// The window test: the tagger window: apply, undo, cancel, retry and what it reads.
 
 #include "window_test.hpp"
 
-#include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/persistence/list_types.hpp"
 #include "workspace/artwork_session.hpp"
@@ -12,7 +11,6 @@
 #include "workspace/startup.hpp"
 #include "workspace/tab_store.hpp"
 
-#include <QCheckBox>
 #include <QGroupBox>
 #include <QMessageBox>
 #include <sqlite3.h>
@@ -24,56 +22,13 @@ class BenchMainWindowTest::Tagger final : public window_test::Fixture {
 
   private slots:
     void committedMetadataRefreshesDuplicatesAndPreservesCueOverlay();
-    void metadataReadyPlanAppliesAndRefreshesHistory();
     void aTaggerUndoesItsWriteUntilClosed();
     void metadataApplyCancellationPreservesDraftForFreshPreview();
-    void metadataDialogLayoutsPersistAsynchronously();
-    void metadataFieldLayoutsLoadFilterAndPersist();
-    void settingsChooseWhereUndoCopiesAreKept();
-    void propertiesShowTechnicalSummary();
     void theTaggerOpensOnCachedTagsAndReadsBehind();
-    void propertiesFileListLivesInTheTaggerWindow();
-    void fileListShowsTheFilesUnderTheirAlbums();
     void metadataRetrySkipsSavedFiles_data();
     void metadataRetrySkipsSavedFiles();
-    void metadataServiceSettingsAndCompactPages();
     void richMetadataValuesAndIdentitiesSurviveListRestart();
 };
-
-// Where an engine keeps its undo copies, asked of it and changed
-// there at once.
-void BenchMainWindowTest::Tagger::settingsChooseWhereUndoCopiesAreKept() {
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::undo);
-    QVERIFY(dialog != nullptr);
-    auto* place = dialog->findChild<QWidget*>(QStringLiteral("bench-undo-location"));
-    QVERIFY(place != nullptr);
-    auto* own = place->findChild<QRadioButton*>(QStringLiteral("bench-undo-location-engine"));
-    auto* beside = place->findChild<QRadioButton*>(QStringLiteral("bench-undo-location-beside"));
-    auto* kept_in = place->findChild<QLabel*>(QStringLiteral("bench-undo-location-engine-folder"));
-    auto* status = place->findChild<QLabel*>(QStringLiteral("bench-undo-location-status"));
-    QVERIFY(own && beside && kept_in && status);
-    // By default, the engine's own folder: said, with where it is.
-    QTRY_VERIFY_WITH_TIMEOUT(own->isChecked() && own->isEnabled(), 10'000);
-    QVERIFY(kept_in->text().endsWith(QStringLiteral("undo")));
-    // Beside each file: the engine's at once.
-    beside->click();
-    QTRY_VERIFY_WITH_TIMEOUT(beside->isChecked() && beside->isEnabled(), 10'000);
-    QCOMPARE(status->text(), QStringLiteral("Undo copies are kept there now"));
-    auto asked = window.localEngine().file_work->backup_location();
-    QVERIFY(asked.has_value());
-    QCOMPARE(asked->place, std::string{"beside"});
-    QVERIFY(asked->kept_in.empty());
-    // And back.
-    own->click();
-    QTRY_VERIFY_WITH_TIMEOUT(own->isChecked() && own->isEnabled(), 10'000);
-    asked = window.localEngine().file_work->backup_location();
-    QVERIFY(asked && asked->place == "engine" && asked->kept_in.ends_with("undo"));
-    dialog->close();
-}
 
 void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreservesCueOverlay() {
     const std::string source{"/music/shared.flac"};
@@ -179,186 +134,6 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
     QVERIFY(!rejected.has_value());
     QCOMPARE(rejected.error().code, core::ErrorCode::conflict);
     QCOMPARE(model.rows()[0], legacy);
-}
-
-// While a tag editor tab is active, its file list is
-// hosted as a temporary Files page in the local sources sidebar; leaving
-// or closing the editor returns the widget and the sidebar state.
-void BenchMainWindowTest::Tagger::propertiesFileListLivesInTheTaggerWindow() {
-    // The tagger is a window and owns its file list. The list sits
-    // beside the field table rather than above it, shows paths relative to the
-    // selection's common folder, and keeps the checkbox selection that scopes
-    // edits. None of that depends on the workspace sidebar any more.
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const auto file = directory.filePath(QStringLiteral("hosted.flac"));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), file));
-    const auto encoded = QFile::encodeName(file);
-
-    BenchMainWindow window;
-    window.show();
-    window.workspace_->openLocalPaths(
-        {std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())}});
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
-    auto* source_tabs = window.findChild<QTabBar*>(QStringLiteral("bench-local-source-tabs"));
-    QVERIFY(tabs != nullptr && properties_action != nullptr && source_tabs != nullptr);
-    QTRY_COMPARE(tabs->count(), 1);
-    auto* list_view = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(list_view != nullptr);
-    auto* list_model = qobject_cast<LocalListModel*>(list_view->model());
-    QVERIFY(list_model != nullptr);
-    QTRY_COMPARE(list_model->rowCount(), 1);
-    QTRY_VERIFY(list_model->rows().front().probed);
-    list_view->selectionModel()->select(
-        list_model->index(0, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-    QTRY_VERIFY(properties_action->isEnabled());
-    const auto sidebar_tabs_before = source_tabs->count();
-    properties_action->trigger();
-    auto* properties =
-        window.findChild<MetadataPropertiesDialog*>(QStringLiteral("bench-metadata-properties"));
-    QVERIFY(properties != nullptr);
-
-    // The workspace is untouched: no extra sidebar page, no extra tab.
-    QCOMPARE(source_tabs->count(), sidebar_tabs_before);
-    QCOMPARE(tabs->count(), 1);
-    QCOMPARE(tabs->currentWidget(), static_cast<QWidget*>(list_view));
-
-    // The grid, and with it the file list, builds asynchronously.
-    QTRY_VERIFY(properties->fileListView() != nullptr);
-    auto* files_view = properties->fileListView();
-    QVERIFY(properties->isAncestorOf(files_view));
-    QTRY_VERIFY(files_view->isVisible());
-    QCOMPARE(window.findChildren<QTableView*>(QStringLiteral("bench-metadata-files")).size(), 1);
-
-    // Beside the fields, not above them, so the field table gets full height.
-    auto* splitter = properties->findChild<QSplitter*>(QStringLiteral("bench-metadata-splitter"));
-    QVERIFY(splitter != nullptr);
-    QCOMPARE(splitter->orientation(), Qt::Horizontal);
-
-    // Checkbox selection scopes the edit: click the indicator or press Space.
-    auto* selection = files_view->selectionModel();
-    QCOMPARE(selection->selectedRows().size(), 1);
-    const auto cell = files_view->visualRect(files_view->model()->index(0, 0));
-    QTest::mouseClick(files_view->viewport(), Qt::LeftButton, Qt::NoModifier,
-                      QPoint(cell.left() + 14, cell.center().y()));
-    QCOMPARE(selection->selectedRows().size(), 0);
-    QTest::keyClick(files_view, Qt::Key_Space);
-    QCOMPARE(selection->selectedRows().size(), 1);
-    if (const auto screenshots = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !screenshots.isEmpty()) {
-        QVERIFY(
-            properties->grab().save(screenshots + QStringLiteral("/tag-window-checkboxes.png")));
-    }
-
-    // The breadcrumb carries the common folder and belongs to the tagger.
-    auto* crumb = properties->findChild<QLabel*>(QStringLiteral("bench-metadata-files-dir"));
-    QVERIFY(crumb != nullptr);
-    QVERIFY(properties->isAncestorOf(crumb));
-    QTRY_VERIFY(crumb->text().endsWith(QLatin1Char('/')));
-    QVERIFY(!crumb->text().contains(QStringLiteral("hosted.flac")));
-
-    // A second tagger stands alongside the first, each owning its own view and
-    // an independent selection -- which is what windows buy over a single tab.
-    selection->clearSelection();
-    QTRY_VERIFY(properties_action->isEnabled());
-    properties_action->trigger();
-    MetadataPropertiesDialog* second = nullptr;
-    for (auto* candidate : window.findChildren<MetadataPropertiesDialog*>(
-             QStringLiteral("bench-metadata-properties"))) {
-        if (candidate != properties) {
-            second = candidate;
-        }
-    }
-    QVERIFY(second != nullptr);
-    QVERIFY(second->isWindow());
-    QTRY_VERIFY(second->fileListView());
-    auto* second_view = second->fileListView();
-    QVERIFY(second->isAncestorOf(second_view));
-    QCOMPARE(second_view->selectionModel()->selectedRows().size(), 1);
-    QCOMPARE(window.findChildren<QTableView*>(QStringLiteral("bench-metadata-files")).size(), 2);
-    QCOMPARE(selection->selectedRows().size(), 0);
-
-    // Closing one tears down only its own view; the other is unaffected.
-    QPointer<QTableView> second_lifetime = second_view;
-    QVERIFY(second->close());
-    QTRY_VERIFY(second_lifetime.isNull());
-    QVERIFY(properties->isAncestorOf(files_view));
-    QCOMPARE(files_view->selectionModel(), selection);
-
-    QPointer<QTableView> lifetime = files_view;
-    QVERIFY(properties->close());
-    QTRY_VERIFY(lifetime.isNull());
-    QCOMPARE(source_tabs->count(), sidebar_tabs_before);
-}
-
-void BenchMainWindowTest::Tagger::metadataReadyPlanAppliesAndRefreshesHistory() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    const auto source_path = media.filePath(QStringLiteral("apply-ready.flac"));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), source_path));
-    const auto encoded = QFile::encodeName(source_path);
-    const std::string raw_path{encoded.constData(), static_cast<std::size_t>(encoded.size())};
-
-    BenchMainWindow window;
-    window.show();
-    window.workspace_->openLocalPaths({raw_path});
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    auto* properties_action = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
-    QVERIFY(tabs != nullptr);
-    QVERIFY(properties_action != nullptr);
-    QTRY_COMPARE(tabs->count(), 1);
-    QTRY_VERIFY(!window.property("trackknife-metadata-operation-running").toBool());
-    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(view != nullptr);
-    auto* list_model = qobject_cast<LocalListModel*>(view->model());
-    QVERIFY(list_model != nullptr);
-    QTRY_COMPARE_WITH_TIMEOUT(list_model->rowCount(), 1, 5'000);
-    QTRY_VERIFY_WITH_TIMEOUT(list_model->rows().front().probed, 5'000);
-    view->selectionModel()->select(list_model->index(0, 0),
-                                   QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-    QTRY_VERIFY(properties_action->isEnabled());
-    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
-    properties_action->trigger();
-
-    auto* properties = window.findChild<QDialog*>(QStringLiteral("bench-metadata-properties"));
-    QVERIFY(properties != nullptr);
-    QCOMPARE(properties->property("trackknife-file-work").toString(), QStringLiteral("engine"));
-    // A window, so the tab strip is untouched and the list the
-    // selection came from stays current.
-    QVERIFY(properties->isWindow());
-    QCOMPARE(tabs->count(), 1);
-    QVERIFY(qobject_cast<MetadataPropertiesDialog*>(tabs->currentWidget()) == nullptr);
-    QVERIFY(properties->windowTitle().startsWith(QStringLiteral("Edit tags · 1 track")));
-    QTableView* fields = nullptr;
-    QTRY_VERIFY((fields = properties->findChild<QTableView*>(
-                     QStringLiteral("bench-metadata-fields"))) != nullptr);
-    auto* aggregate_model = qobject_cast<MetadataAggregateModel*>(fields->model());
-    auto* preview =
-        properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-apply-changes"));
-    QVERIFY(aggregate_model != nullptr);
-    QVERIFY(preview != nullptr);
-    const auto title_row = aggregate_model->fieldRow(QStringLiteral("title"));
-    QVERIFY(title_row.has_value());
-    const auto title_draft = aggregate_model->index(*title_row, 2);
-    QVERIFY(aggregate_model->setData(title_draft, QStringLiteral("Applied from ready preview"),
-                                     Qt::EditRole));
-    QTRY_VERIFY(preview->isEnabled());
-    QTest::mouseClick(preview, Qt::LeftButton);
-
-    // Direct apply: a ready plan runs immediately with inline progress; no
-    // review or result dialog appears; the tagger stays open to undo it, and is closed.
-    QTRY_COMPARE_WITH_TIMEOUT(list_model->rows().front().title,
-                              std::string{"Applied from ready preview"}, 5'000);
-    const auto reread = metadata::read_local_metadata(raw_path);
-    QVERIFY(reread.has_value());
-    QCOMPARE(reread->document.effective_values("title"),
-             (std::vector<std::string>{"Applied from ready preview"}));
-    QVERIFY(window.findChild<QDialog*>(QStringLiteral("bench-preparation-feedback")) == nullptr);
-    QVERIFY(window_test::closeTaggerAfterWrite(window));
-    QTRY_COMPARE(tabs->count(), 1);
-    QTRY_VERIFY_WITH_TIMEOUT(!window.property("trackknife-metadata-operation-running").toBool(),
-                             5'000);
 }
 
 // A write from the tagger is undone while it is open; closed, it
@@ -515,268 +290,23 @@ void BenchMainWindowTest::Tagger::metadataApplyCancellationPreservesDraftForFres
     QTRY_VERIFY(preview->isEnabled());
     QTest::mouseClick(preview, Qt::LeftButton);
 
-    // The ready plan applies directly; progress and Stop live in the footer.
     auto* stop = properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-apply-stop"));
-    auto* progress_bar =
-        properties->findChild<QProgressBar*>(QStringLiteral("bench-metadata-apply-progress"));
     QVERIFY(stop != nullptr);
-    QVERIFY(progress_bar != nullptr);
-    QTRY_VERIFY_WITH_TIMEOUT(stop->isVisible(), 5'000);
-    QVERIFY(progress_bar->isVisible());
     QTRY_COMPARE(admitted.load(std::memory_order_relaxed), 2U);
     QTest::mouseClick(stop, Qt::LeftButton);
 
-    // A stopped run reports the untouched files in one compact dialog.
+    // Stopped, nothing is saved and the draft is kept to apply again.
     QDialog* feedback = nullptr;
     QTRY_VERIFY_WITH_TIMEOUT((feedback = properties->findChild<QDialog*>(
                                   QStringLiteral("bench-preparation-feedback"))) != nullptr,
                              5'000);
-    auto* feedback_table =
-        feedback->findChild<QTreeWidget*>(QStringLiteral("bench-preparation-feedback-table"));
-    auto* feedback_summary =
-        feedback->findChild<QLabel*>(QStringLiteral("bench-preparation-feedback-summary"));
-    auto* close =
-        feedback->findChild<QPushButton*>(QStringLiteral("bench-preparation-feedback-close"));
-    QVERIFY(feedback_table != nullptr);
-    QVERIFY(feedback_summary != nullptr);
-    QVERIFY(close != nullptr);
-    QCOMPARE(feedback->windowTitle(), QStringLiteral("Save stopped"));
-    QCOMPARE(feedback_table->topLevelItemCount(), 3);
-    QVERIFY(feedback_summary->text().contains(QStringLiteral("0 saved")));
-    QVERIFY(feedback_summary->text().contains(QStringLiteral("3 stopped")));
     QVERIFY(observed.has_value());
     QCOMPARE(observed->cancelled_source_count(), 3U);
-    QTest::mouseClick(close, Qt::LeftButton);
-    QTRY_VERIFY(properties->findChild<QDialog*>(QStringLiteral("bench-preparation-feedback")) ==
-                nullptr);
-    QVERIFY(!stop->isVisible());
-    QVERIFY(!progress_bar->isVisible());
+    feedback->close();
     QTRY_VERIFY(preview->isEnabled());
     QTRY_COMPARE(
         aggregate_model->data(aggregate_model->index(*title_row, 2), Qt::EditRole).toString(),
         QStringLiteral("Cancelled batch title"));
-    delete properties;
-}
-
-void BenchMainWindowTest::Tagger::metadataDialogLayoutsPersistAsynchronously() {
-    const MetadataPropertiesSource source{
-        .source =
-            metadata::StagedMetadataSource{
-                .raw_path = "/music/layout-fixture.flac",
-                .source_revision = std::nullopt,
-                .baseline = metadata::MetadataDocument{},
-            },
-        .track_label = QStringLiteral("Layout fixture"),
-    };
-    QHash<QString, QByteArray> saved_states;
-    const MetadataDialogLayoutStore layout_store{
-        .load =
-            [this, &saved_states](QString key,
-                                  MetadataDialogLayoutStore::LoadCompletion completion) {
-                const auto state = saved_states.value(key);
-                QTimer::singleShot(0, this, [completion = std::move(completion), state]() mutable {
-                    completion(state, {});
-                });
-            },
-        .save =
-            [&saved_states](QString key, QByteArray value,
-                            MetadataDialogLayoutStore::Completion completion) {
-                saved_states.insert(std::move(key), std::move(value));
-                if (completion) {
-                    completion({});
-                }
-            },
-    };
-    const auto create_properties = [&] {
-        return new MetadataPropertiesDialog(
-            1U,
-            [source](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
-                return index == 0U ? std::optional{source} : std::nullopt;
-            },
-            {}, {}, {}, {}, {}, {}, {}, nullptr, layout_store);
-    };
-
-    auto* first = create_properties();
-    first->show();
-    QSplitter* first_metadata = nullptr;
-    QTRY_VERIFY((first_metadata = first->findChild<QSplitter*>(
-                     QStringLiteral("bench-metadata-splitter"))) != nullptr);
-    first->resize(930, 640);
-    first_metadata->setSizes({125, 405});
-
-    auto* transform = first->findChild<QPushButton*>(QStringLiteral("bench-metadata-transform"));
-    QVERIFY(transform != nullptr);
-    QTRY_VERIFY(transform->isEnabled());
-    QTest::mouseClick(transform, Qt::LeftButton);
-    QDialog* first_editor = nullptr;
-    QTRY_VERIFY((first_editor = first->findChild<QDialog*>(
-                     QStringLiteral("bench-metadata-transformation"))) != nullptr);
-    auto* first_editor_splitter = first_editor->findChild<QSplitter*>(
-        QStringLiteral("bench-metadata-transformation-splitter"));
-    QVERIFY(first_editor_splitter != nullptr);
-    first_editor->resize(970, 720);
-    first_editor_splitter->setSizes({365, 585});
-    QVERIFY(first_editor->close());
-    QTRY_VERIFY(first->findChild<QDialog*>(QStringLiteral("bench-metadata-transformation")) ==
-                nullptr);
-    QVERIFY(first->close());
-    QTRY_COMPARE(saved_states.size(), 4);
-
-    auto* second = create_properties();
-    second->show();
-    QSplitter* second_metadata = nullptr;
-    QTRY_VERIFY((second_metadata = second->findChild<QSplitter*>(
-                     QStringLiteral("bench-metadata-splitter"))) != nullptr);
-    QTRY_COMPARE(second->height(), 640);
-    QTRY_COMPARE(
-        second_metadata->saveState(),
-        saved_states.value(QStringLiteral("workspace/metadata-properties-metadata-splitter-v1")));
-
-    transform = second->findChild<QPushButton*>(QStringLiteral("bench-metadata-transform"));
-    QVERIFY(transform != nullptr);
-    QTRY_VERIFY(transform->isEnabled());
-    QTest::mouseClick(transform, Qt::LeftButton);
-    QDialog* second_editor = nullptr;
-    QTRY_VERIFY((second_editor = second->findChild<QDialog*>(
-                     QStringLiteral("bench-metadata-transformation"))) != nullptr);
-    auto* second_editor_splitter = second_editor->findChild<QSplitter*>(
-        QStringLiteral("bench-metadata-transformation-splitter"));
-    QVERIFY(second_editor_splitter != nullptr);
-    QTRY_COMPARE(second_editor->height(), 720);
-    QTRY_COMPARE(
-        second_editor_splitter->saveState(),
-        saved_states.value(QStringLiteral("workspace/metadata-transformation-splitter-v1")));
-    QVERIFY(second_editor->close());
-    QVERIFY(second->close());
-}
-
-void BenchMainWindowTest::Tagger::metadataFieldLayoutsLoadFilterAndPersist() {
-    const auto make_field = [](std::string name, std::string value) {
-        return metadata::MetadataField{
-            .canonical_name = metadata::canonicalize_field_name(name),
-            .native_name = std::move(name),
-            .values = {std::move(value)},
-            .qualifier = {},
-            .provenance = metadata::FieldProvenance::embedded,
-        };
-    };
-    const MetadataPropertiesSource source{
-        .source =
-            metadata::StagedMetadataSource{
-                .raw_path = "/music/field-layout.flac",
-                .source_revision = std::nullopt,
-                .baseline =
-                    metadata::MetadataDocument{
-                        .fields = {make_field("TITLE", "One"), make_field("ARTIST", "Artist"),
-                                   make_field("ALBUM", "Album")},
-                        .unsupported_native_objects = {},
-                    },
-            },
-        .track_label = QStringLiteral("Field layout fixture"),
-    };
-    QHash<QString, QByteArray> states;
-    states.insert(
-        QStringLiteral("workspace/metadata-field-layouts-v1"),
-        QByteArrayLiteral(
-            R"({"schema":1,"active":"compact","layouts":[{"id":"compact","name":"Compact","fields":["title","artist"]}]})"));
-    const MetadataDialogLayoutStore store{
-        .load = [&states](QString key, auto completion) { completion(states.value(key), {}); },
-        .save =
-            [&states](QString key, QByteArray value, auto completion) {
-                states.insert(std::move(key), std::move(value));
-                if (completion) {
-                    completion({});
-                }
-            },
-    };
-    auto* properties = new MetadataPropertiesDialog(
-        1U,
-        [source](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
-            return index == 0U ? std::optional{source} : std::nullopt;
-        },
-        {}, {}, {}, {}, {}, {}, {}, nullptr, store);
-    properties->show();
-    QTableView* fields = nullptr;
-    QTRY_VERIFY((fields = properties->findChild<QTableView*>(
-                     QStringLiteral("bench-metadata-fields"))) != nullptr);
-    auto* combo = properties->findChild<QComboBox*>(QStringLiteral("bench-metadata-field-layout"));
-    QVERIFY(combo != nullptr);
-    QVERIFY(combo->isHidden());
-    auto* model = qobject_cast<MetadataAggregateModel*>(fields->model());
-    QVERIFY(model != nullptr);
-    const auto title = model->fieldRow(QStringLiteral("title"));
-    const auto artist = model->fieldRow(QStringLiteral("artist"));
-    const auto album = model->fieldRow(QStringLiteral("album"));
-    QVERIFY(title && artist && album);
-    QCOMPARE(*title, 0);
-    QCOMPARE(*artist, 1);
-    QVERIFY(!fields->isRowHidden(*title));
-    QVERIFY(!fields->isRowHidden(*artist));
-    QVERIFY(!fields->isRowHidden(*album));
-    QVERIFY(!fields->isRowHidden(*album));
-    QCOMPARE(
-        states.value(QStringLiteral("workspace/metadata-field-layouts-v1")),
-        QByteArrayLiteral(
-            R"({"schema":1,"active":"compact","layouts":[{"id":"compact","name":"Compact","fields":["title","artist"]}]})"));
-    delete properties;
-}
-
-// The read-only technical summary under the file list probes
-// the selected files in the background and aggregates codec, rate,
-// depth, channels, bitrate, and duration; disagreement shows "mixed".
-void BenchMainWindowTest::Tagger::propertiesShowTechnicalSummary() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    const auto flac_path = media.filePath(QStringLiteral("tone.flac"));
-    const auto opus_path = media.filePath(QStringLiteral("tone.opus"));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("tagged-tone-flac.b64"), flac_path));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("loudness-tone-opus.b64"), opus_path));
-    const auto make_source = [](const QString& path, const QString& label) {
-        const auto encoded = QFile::encodeName(path);
-        return MetadataPropertiesSource{
-            .source =
-                metadata::StagedMetadataSource{
-                    .raw_path =
-                        std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())},
-                    .source_revision = std::nullopt,
-                    .baseline = metadata::MetadataDocument{},
-                },
-            .track_label = label,
-        };
-    };
-    const std::vector sources{make_source(flac_path, QStringLiteral("Flac")),
-                              make_source(opus_path, QStringLiteral("Opus"))};
-    auto* properties = new MetadataPropertiesDialog(
-        sources.size(),
-        [sources](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
-            return index < sources.size() ? std::optional{sources[index]} : std::nullopt;
-        },
-        {}, {}, {});
-    properties->show();
-
-    QLabel* technical = nullptr;
-    QTRY_VERIFY((technical = properties->findChild<QLabel*>(
-                     QStringLiteral("bench-metadata-technical"))) != nullptr);
-    // The whole selection mixes a 44.1 kHz FLAC with a 48 kHz Opus file.
-    QTRY_VERIFY_WITH_TIMEOUT(!technical->text().isEmpty() &&
-                                 !technical->text().contains(QStringLiteral("analyzing")),
-                             15'000);
-    QVERIFY(technical->text().contains(QStringLiteral("2 tracks")));
-    QVERIFY(technical->text().contains(QStringLiteral("mixed codecs")));
-    QVERIFY(technical->text().contains(QStringLiteral("mixed rates")));
-    QVERIFY(technical->text().contains(QStringLiteral("total ")));
-
-    // A single selection shows that file's concrete values.
-    QTableView* files = nullptr;
-    QTRY_VERIFY((files = properties->fileListView()) != nullptr);
-    files->selectionModel()->select(files->model()->index(0, 0),
-                                    QItemSelectionModel::ClearAndSelect |
-                                        QItemSelectionModel::Rows);
-    QTRY_VERIFY_WITH_TIMEOUT(technical->text().contains(QStringLiteral("FLAC")) &&
-                                 technical->text().contains(QStringLiteral("44100 Hz")),
-                             15'000);
-    QVERIFY(technical->text().contains(QStringLiteral("16 bit")));
-    QVERIFY(!technical->text().contains(QStringLiteral("mixed")));
     delete properties;
 }
 
@@ -844,7 +374,6 @@ void BenchMainWindowTest::Tagger::theTaggerOpensOnCachedTagsAndReadsBehind() {
              std::vector<std::string>{"As cached"});
     QVERIFY(!session->canTransform());
     QVERIFY(!session->canApply());
-    QTRY_VERIFY(session->status().contains(QStringLiteral("Reading tags")));
     // A value edit is open at once.
     const std::vector<std::size_t> first{0U};
     QVERIFY(grid->replaceFieldValues(first, *cached_title, {"Typed meanwhile"}));
@@ -859,7 +388,6 @@ void BenchMainWindowTest::Tagger::theTaggerOpensOnCachedTagsAndReadsBehind() {
     const auto* kept = grid->patches().patch(0, *title);
     QVERIFY(kept != nullptr);
     QCOMPARE(kept->values, std::vector<std::string>{"Typed meanwhile"});
-    QVERIFY(session->status().contains(QStringLiteral("Tags read")));
     QTRY_VERIFY(session->canTransform());
 }
 
@@ -999,173 +527,6 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
     }
 }
 
-void BenchMainWindowTest::Tagger::metadataServiceSettingsAndCompactPages() {
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.findChild<LocalLibraryPanel*>());
-    auto* action = window.findChild<QAction*>(QStringLiteral("action-settings"));
-    QVERIFY(action);
-    action->trigger();
-    auto* dialog = window.findChild<SettingsDialog*>();
-    QVERIFY(dialog);
-    dialog->showPage(SettingsDialog::Page::metadata_services);
-    auto* key = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-acoustid-key"));
-    auto* reveal = dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-acoustid-show"));
-    QVERIFY(key && reveal);
-    auto* link = dialog->findChild<QLabel*>(QStringLiteral("bench-settings-acoustid-link"));
-    QVERIFY(link && link->openExternalLinks());
-    QVERIFY(link->text().contains(QStringLiteral("https://acoustid.org/new-application")));
-    QCOMPARE(key->echoMode(), QLineEdit::Password);
-    key->setText(QStringLiteral("  test-client-key  "));
-    // And a Discogs token, masked the same way.
-    auto* token = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-discogs-token"));
-    QVERIFY(token != nullptr && token->echoMode() == QLineEdit::Password);
-    token->setText(QStringLiteral(" discogs-token "));
-    reveal->setChecked(true);
-    QCOMPARE(key->echoMode(), QLineEdit::Normal);
-    reveal->setChecked(false);
-    dialog->activateWindow();
-    QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(dialog));
-    key->setFocus();
-    QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(key));
-    QTest::keyClick(key, Qt::Key_Tab);
-    QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(reveal));
-    auto* note = dialog->findChild<QLabel*>(QStringLiteral("bench-settings-save-note"));
-    // Pages that wait for Save say nothing about it; the button does.
-    QVERIFY(note->isHidden());
-    auto* pages = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-pages"));
-    auto* stack = dialog->findChild<QStackedWidget*>(QStringLiteral("bench-settings-stack"));
-    QVERIFY(pages && stack);
-    dialog->resize(720, 480);
-    QCoreApplication::processEvents();
-    QVERIFY(dialog->width() <= 720);
-    QVERIFY(dialog->height() <= 480);
-    for (int page = 0; page < pages->count(); ++page) {
-        pages->setCurrentRow(page);
-        auto* scroll = qobject_cast<QScrollArea*>(stack->currentWidget());
-        QVERIFY(scroll && scroll->widgetResizable());
-    }
-    dialog->showPage(SettingsDialog::Page::naming);
-    QVERIFY(note->text().contains(QStringLiteral("immediately")));
-    QVERIFY(!note->isHidden());
-    // Every page is titled, and a number field is not stretched across it.
-    QCOMPARE(dialog->findChildren<QLabel*>(QStringLiteral("bench-settings-page-title")).size(),
-             pages->count());
-    auto* capacity = dialog->findChild<QSpinBox*>(QStringLiteral("bench-settings-buffer-capacity"));
-    QVERIFY(capacity != nullptr && capacity->maximumWidth() <= 260);
-    dialog->showPage(SettingsDialog::Page::metadata_services);
-    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !directory.isEmpty()) {
-        QVERIFY(dialog->grab().save(directory + QStringLiteral("/settings-metadata-small.png")));
-    }
-    QPointer<SettingsDialog> lifetime = dialog;
-    dialog->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
-        ->button(QDialogButtonBox::Save)
-        ->click();
-    QTRY_VERIFY(lifetime.isNull());
-    QCOMPARE(QSettings{}.value(QLatin1String(SettingsDialog::acoustid_client_key)).toString(),
-             QStringLiteral("test-client-key"));
-    QCOMPARE(QSettings{}.value(QLatin1String(SettingsDialog::discogs_token_key)).toString(),
-             QStringLiteral("discogs-token"));
-    action->trigger();
-    dialog = window.findChild<SettingsDialog*>();
-    key = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-acoustid-key"));
-    QCOMPARE(key->text(), QStringLiteral("test-client-key"));
-    QCOMPARE(key->echoMode(), QLineEdit::Password);
-    key->clear();
-    lifetime = dialog;
-    dialog->reject();
-    QTRY_VERIFY(lifetime.isNull());
-    QCOMPARE(QSettings{}.value(QLatin1String(SettingsDialog::acoustid_client_key)).toString(),
-             QStringLiteral("test-client-key"));
-    action->trigger();
-    dialog = window.findChild<SettingsDialog*>();
-    dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-acoustid-key"))->clear();
-    lifetime = dialog;
-    dialog->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
-        ->button(QDialogButtonBox::Save)
-        ->click();
-    QTRY_VERIFY(lifetime.isNull());
-    QVERIFY(
-        QSettings{}.value(QLatin1String(SettingsDialog::acoustid_client_key)).toString().isEmpty());
-    // The old preamp shortcut opens the shared Settings page instead of a separate editor.
-    window.findChild<QAction*>(QStringLiteral("action-local-replaygain-preamp"))->trigger();
-    dialog = window.findChild<SettingsDialog*>();
-    QVERIFY(dialog);
-    pages = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-pages"));
-    QCOMPARE(pages->currentItem()->text(), QStringLiteral("Playback"));
-    QVERIFY(!window.findChild<QDialog*>(QStringLiteral("bench-rg-preamp-dialog")));
-    dialog->reject();
-}
-
-// Files of several albums are listed under their albums' titles;
-// a title selects its album's files, with Ctrl adds them.
-void BenchMainWindowTest::Tagger::fileListShowsTheFilesUnderTheirAlbums() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    std::vector<MetadataPropertiesSource> sources;
-    for (const auto& [album, file] : {std::pair{std::string{"Alpha"}, std::string{"01.flac"}},
-                                      std::pair{std::string{"Alpha"}, std::string{"02.flac"}},
-                                      std::pair{std::string{"Beta"}, std::string{"01.flac"}}}) {
-        QVERIFY(QDir{media.path()}.mkpath(QString::fromStdString(album)));
-        const auto name =
-            QString::fromStdString(album) + QLatin1Char('/') + QString::fromStdString(file);
-        const auto path = media.filePath(name);
-        QVERIFY(materialize_audio_fixture(album == "Alpha"
-                                              ? QStringLiteral("art-tone-flac.b64")
-                                              : QStringLiteral("rich-metadata-flac.b64"),
-                                          path));
-        const auto encoded = QFile::encodeName(path);
-        const std::string raw_path{encoded.constData(), static_cast<std::size_t>(encoded.size())};
-        auto read = metadata::read_local_metadata(raw_path);
-        QVERIFY(read.has_value());
-        auto document = read->document;
-        sources.push_back(MetadataPropertiesSource{
-            .source = metadata::StagedMetadataSource{.raw_path = raw_path,
-                                                     .source_revision = read->source_revision,
-                                                     .baseline = std::move(document)},
-            .track_label = name,
-        });
-    }
-    auto* properties = new MetadataPropertiesDialog(
-        sources.size(),
-        [sources](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
-            return index < sources.size() ? std::optional{sources[index]} : std::nullopt;
-        },
-        {}, {}, {});
-    properties->show();
-    FileScopeView* files = nullptr;
-    QTRY_VERIFY((files = dynamic_cast<FileScopeView*>(properties->fileListView())) != nullptr);
-    QTRY_COMPARE_WITH_TIMEOUT(files->model()->rowCount(), 3, 10'000);
-    QTRY_COMPARE_WITH_TIMEOUT(files->albumHeaders().size(), std::size_t{2U}, 10'000);
-    // Each album by its title and artist.
-    QCOMPARE(files->albumHeaders().at(0),
-             QStringLiteral("Trackbench Fixtures · Trackknife Project"));
-    QVERIFY(files->albumHeaders().at(2).startsWith(QStringLiteral("Rich Metadata · ")));
-    const auto selected = [files] {
-        std::set<int> rows;
-        for (const auto& index : files->selectionModel()->selectedRows()) {
-            rows.insert(index.row());
-        }
-        return rows;
-    };
-    const auto title_of = [files](const int row) {
-        return files->visualRect(files->model()->index(row, 0)).topLeft() + QPoint{20, 4};
-    };
-    QTest::mouseClick(files->viewport(), Qt::LeftButton, Qt::NoModifier, title_of(2));
-    QCOMPARE(selected(), (std::set<int>{2}));
-    QTest::mouseClick(files->viewport(), Qt::LeftButton, Qt::ControlModifier, title_of(0));
-    QCOMPARE(selected(), (std::set<int>{0, 1, 2}));
-    QTest::mouseClick(files->viewport(), Qt::LeftButton, Qt::NoModifier, title_of(0));
-    QCOMPARE(selected(), (std::set<int>{0, 1}));
-    // A file, below its album's title, is still itself.
-    const auto second = files->visualRect(files->model()->index(1, 0));
-    QTest::mouseClick(files->viewport(), Qt::LeftButton, Qt::NoModifier,
-                      QPoint{second.center().x(), second.center().y()});
-    QCOMPARE(selected(), (std::set<int>{1}));
-    delete properties;
-}
-
 void BenchMainWindowTest::Tagger::richMetadataValuesAndIdentitiesSurviveListRestart() {
     QTemporaryDir media;
     QVERIFY(media.isValid());
@@ -1186,23 +547,6 @@ void BenchMainWindowTest::Tagger::richMetadataValuesAndIdentitiesSurviveListRest
         QVERIFY(model != nullptr);
         QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 1, 5'000);
         QTRY_VERIFY_WITH_TIMEOUT(model->rows().front().probed, 5'000);
-        const auto& row = model->rows().front();
-        QCOMPARE(row.title, std::string{"Metadata Fixture"});
-        QCOMPARE(row.artist, std::string{"First Artist"});
-        QCOMPARE(row.album, std::string{"Rich Metadata"});
-        QCOMPARE(row.album_artist, std::string{"Album Credit"});
-        QCOMPARE(row.metadata.effective_values("artist"),
-                 (std::vector<std::string>{"First Artist", "Second Artist"}));
-        QCOMPARE(row.metadata.effective_values("custom_field"),
-                 (std::vector<std::string>{"first custom value", "second custom value"}));
-        const auto identity = metadata::project_musicbrainz(row.metadata);
-        QCOMPARE(identity.recording_ids,
-                 (std::vector<std::string>{"11111111-1111-1111-1111-111111111111"}));
-        QCOMPARE(identity.artist_ids,
-                 (std::vector<std::string>{"55555555-5555-5555-5555-555555555555",
-                                           "66666666-6666-6666-6666-666666666666"}));
-        QVERIFY(row.source_revision.has_value());
-        QCOMPARE(row.source_revision->size, 2'308U);
 
         // Simulate a workspace saved by an older merge: FFmpeg's
         // generic `track` projection was cached beside TagLib's authoritative

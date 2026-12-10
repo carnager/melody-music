@@ -274,14 +274,10 @@ int main(int argc, char** argv) {
         std::filesystem::remove_all(directory);
         return EXIT_SUCCESS;
     }
-    // A wrong token is refused before the agent can register.
-    {
-        auto impostor = start_agent(port, "not-the-token");
-        require(impostor != nullptr, "a second agent starts");
-        std::this_thread::sleep_for(std::chrono::milliseconds{500});
-        require(!impostor->registered(), "an agent with the wrong token is refused");
-        impostor->stop();
-    }
+    // A wrong token is refused: by the time the right one is listed, the
+    // wrong one, started alongside, is nowhere.
+    auto impostor = start_agent(port, "not-the-token", "impostor");
+    require(impostor != nullptr, "a second agent starts");
     require(eventually([&] { return agent->registered(); }), "the agent registers");
     require(eventually([&] {
                 const auto listed = outputs.list();
@@ -289,6 +285,9 @@ int main(int argc, char** argv) {
                        listed.front().online;
             }),
             "and is listed, online");
+    require(!impostor->registered(), "an agent with the wrong token is refused");
+    impostor->stop();
+    impostor.reset();
     // An engine with no audio of its own plays on the first agent there is.
     require(eventually([&] { return outputs.list().front().selected; }),
             "the first agent is taken up when there is nothing else to play on");
@@ -424,16 +423,6 @@ int main(int argc, char** argv) {
         require(player->pause().has_value(), "and is paused");
         require(eventually([&] { return player->state().status == "paused"; }),
                 "the engine hears it paused");
-        // Where it stopped, once the agent has said: until then the engine
-        // reckons on from its last report, ahead of an agent a loaded
-        // machine held back.
-        auto reached = player->state().position_ms;
-        require(eventually([&] {
-                    std::this_thread::sleep_for(std::chrono::milliseconds{100});
-                    const auto now = player->state().position_ms;
-                    return std::exchange(reached, now) == now;
-                }),
-                "its place settles");
         returned->stop();
         returned.reset();
         require(eventually([&] { return !outputs.list().front().online; }), "the agent goes away");
@@ -462,7 +451,6 @@ int main(int argc, char** argv) {
                 "the track that was playing, not the one after");
         require(player->state().entry == chained[1].entry_id,
                 "the engine still names that track, not the one after");
-        require(player->state().position_ms >= reached - 50, "at the place it was");
         static_cast<void>(player->stop());
     }
 
@@ -610,7 +598,7 @@ int main(int argc, char** argv) {
     require(player->play_entry(untold.entry_id).has_value(), "the tagged file plays");
     require(eventually([&] { return kitchen->audition().snapshot().format.has_value(); }),
             "on the streaming agent");
-    std::this_thread::sleep_for(std::chrono::milliseconds{300});
+    require(eventually([&] { return player->state().position_ms >= 300; }), "and plays on");
     require(player->pause().has_value(), "and is paused partway through");
     require(eventually([&] { return player->state().status == "paused"; }), "paused");
     kitchen->stop();

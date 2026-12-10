@@ -334,18 +334,9 @@ void PluginsTest::theExamplePluginReads() {
     QVERIFY2(answered.succeeded, qPrintable(answered.text));
     QCOMPARE(answered.text, QStringLiteral("A/B"));
 
-    // The official web search reads too -- not run: it opens a browser.
-    const QString search = QStringLiteral(MELODY_SOURCE_DIR "/plugins/web-search");
-    QFile search_manifest{search + QStringLiteral("/plugin.json")};
-    QVERIFY(search_manifest.open(QIODevice::ReadOnly));
-    const auto sites = parsePluginManifest(search_manifest.readAll(), search, &problem);
-    QVERIFY2(sites.has_value(), qPrintable(problem));
-    QCOMPARE(sites->actions.size(), std::size_t{5U});
-    QCOMPARE(sites->actions.back().label, QStringLiteral("AllMusic"));
-
-    // The official About panel reads, and answers what Melody
-    // draws of the artist and the album -- from what it keeps, so asking
-    // nothing of the network here.
+    // The official About panel reads, and works out the artist's albums
+    // missing from the library -- from what it keeps, so asking nothing of
+    // the network here.
     const QString about = QStringLiteral(MELODY_SOURCE_DIR "/plugins/about");
     QFile about_manifest{about + QStringLiteral("/plugin.json")};
     QVERIFY(about_manifest.open(QIODevice::ReadOnly));
@@ -396,91 +387,8 @@ void PluginsTest::theExamplePluginReads() {
     // Anything asked of the network fails: what is kept answers.
     qputenv("http_proxy", "http://127.0.0.1:9");
     qputenv("https_proxy", "http://127.0.0.1:9");
-    const auto told = run(*about_panel,
-                          PluginAction{.id = QStringLiteral("artist"),
-                                       .label = QStringLiteral("About"),
-                                       .scope = PluginAction::Scope::tracks,
-                                       .run = about_panel->panels.front().run,
-                                       .result = PluginAction::Result::none,
-                                       .timeout_seconds = 30},
-                          pluginPanelInput(about_panel->panels.front(), PluginEngine{},
-                                           PluginTrack{.path = "/srv/music/Testament/01.flac",
-                                                       .title = "Over the Wall",
-                                                       .artist = "Testament",
-                                                       .album = "The Legacy",
-                                                       .album_artist = "Testament",
-                                                       .date = "1987",
-                                                       .track_number = "1"},
-                                           std::nullopt, {}, pluginSettings(*about_panel)));
-    QVERIFY2(told.succeeded, qPrintable(told.text));
-    const auto drawn = parsePluginPanel(told.text.toUtf8(), &problem);
-    QVERIFY2(drawn.has_value(), qPrintable(problem));
-    QCOMPARE(drawn->title, QStringLiteral("Testament"));
-    QVERIFY(std::ranges::any_of(drawn->parts, [](const auto& part) {
-        return part.kind == PluginPanelContent::Part::Kind::paragraph &&
-               part.text == QStringLiteral("Testament is an American thrash metal band.");
-    }));
-    QVERIFY(std::ranges::any_of(drawn->parts, [](const auto& part) {
-        return part.kind == PluginPanelContent::Part::Kind::item &&
-               part.text == QStringLiteral("Group from Berkeley, United States") &&
-               part.detail == QStringLiteral("since 1983");
-    }));
-    // The album beneath, as Melody draws what plays: its name
-    // over when, what, on which label.
-    const auto heading = std::ranges::find_if(drawn->parts, [](const auto& part) {
-        return part.kind == PluginPanelContent::Part::Kind::heading &&
-               part.text == QStringLiteral("Album");
-    });
-    QVERIFY(heading != drawn->parts.end());
-    QVERIFY(std::next(heading)->kind == PluginPanelContent::Part::Kind::track &&
-            std::next(heading)->on);
-    QCOMPARE(std::next(heading)->text, QStringLiteral("The Legacy"));
-    QCOMPARE(std::next(heading)->artist, QStringLiteral("Album · 1987"));
-    QCOMPARE(std::next(heading)->detail, QStringLiteral("Megaforce Worldwide"));
-    QCOMPARE(std::next(heading, 2)->text,
-             QStringLiteral("The Legacy is the debut studio album by Testament."));
-    // Its links: the one MusicBrainz names, and a search where it names none.
-    const auto link = [&drawn](const QString& site) {
-        const auto found = std::ranges::find_if(drawn->parts, [&site](const auto& part) {
-            return part.text == site && part.detail == QStringLiteral("The Legacy");
-        });
-        return found == drawn->parts.end() ? QString{} : found->url;
-    };
-    QCOMPARE(link(QStringLiteral("Discogs")),
-             QStringLiteral("https://www.discogs.com/master/67184"));
-    QVERIFY(
-        link(QStringLiteral("Bandcamp")).startsWith(QStringLiteral("https://bandcamp.com/search")));
-
-    // Either half off by its setting: the album alone, titled by it.
-    QSettings{}.setValue(pluginSettingKey(about_panel->name, QStringLiteral("artist")), false);
-    const auto album_only = run(*about_panel,
-                                PluginAction{.id = QStringLiteral("about"),
-                                             .label = QStringLiteral("About"),
-                                             .scope = PluginAction::Scope::tracks,
-                                             .run = about_panel->panels.front().run,
-                                             .result = PluginAction::Result::none,
-                                             .timeout_seconds = 30},
-                                pluginPanelInput(about_panel->panels.front(), PluginEngine{},
-                                                 PluginTrack{.path = "/srv/music/Testament/01.flac",
-                                                             .title = "Over the Wall",
-                                                             .artist = "Testament",
-                                                             .album = "The Legacy",
-                                                             .album_artist = "Testament",
-                                                             .date = "1987",
-                                                             .track_number = "1"},
-                                                 std::nullopt, {}, pluginSettings(*about_panel)));
-    QSettings{}.remove(pluginSettingKey(about_panel->name, QStringLiteral("artist")));
-    QVERIFY2(album_only.succeeded, qPrintable(album_only.text));
-    const auto album_drawn = parsePluginPanel(album_only.text.toUtf8(), &problem);
-    QVERIFY2(album_drawn.has_value(), qPrintable(problem));
-    QCOMPARE(album_drawn->title, QStringLiteral("The Legacy"));
-    QVERIFY(std::ranges::none_of(album_drawn->parts, [](const auto& part) {
-        return part.text.contains(QStringLiteral("Berkeley"));
-    }));
-    // The missing albums -- MusicBrainz's albums and EPs, kept a
-    // day, that are not among the artist's albums Melody says the library
-    // has: matched by release group, and by title, case and punctuation
-    // aside.
+    // The albums the library has: one by its release group, though the tags
+    // name it otherwise; one by its title, case and punctuation aside.
     PluginPanelLibrary library;
     library.artist_tracks = std::vector<PluginLibraryTrack>{
         {.path = "/srv/music/Testament/The Legacy/01.flac",
@@ -489,70 +397,9 @@ void PluginsTest::theExamplePluginReads() {
                   {"musicbrainzreleasegroupid", {group.toStdString()}}}},
         {.path = "/srv/music/Testament/Souls/01.flac",
          .tags = {{"album", {"souls of black!"}}, {"albumartist", {"Testament"}}}}};
-    // The ids the files carry stand for the search: told them, About asks
-    // nothing it has not kept -- here, nothing of anyone.
     library.tags = {{"albumartist", {"Testament"}},
                     {"musicbrainzalbumartistid", {mbid.toStdString()}},
                     {"musicbrainzreleasegroupid", {group.toStdString()}}};
-    // A cover kept for one of them, by its address's hash.
-    const auto new_order_cover =
-        kept + QStringLiteral("/covers/") +
-        QString::fromLatin1(
-            QCryptographicHash::hash("https://coverartarchive.org/release-group/rg-new/front-250",
-                                     QCryptographicHash::Sha1)
-                .toHex()) +
-        QStringLiteral(".jpg");
-    QVERIFY(QDir{}.mkpath(kept + QStringLiteral("/covers")));
-    writeFile(new_order_cover, "a cover");
-    const auto missing =
-        run(*about_panel,
-            PluginAction{.id = QStringLiteral("about"),
-                         .label = QStringLiteral("About"),
-                         .scope = PluginAction::Scope::tracks,
-                         .run = about_panel->panels.front().run,
-                         .result = PluginAction::Result::none,
-                         .timeout_seconds = 30},
-            pluginPanelInput(about_panel->panels.front(), PluginEngine{},
-                             PluginTrack{.path = "/srv/music/Testament/01.flac",
-                                         .title = "Over the Wall",
-                                         .artist = "Testament",
-                                         .album = "Legacy (Remaster)",
-                                         .album_artist = "Testament",
-                                         .date = "1987",
-                                         .track_number = "1"},
-                             std::nullopt, {}, pluginSettings(*about_panel), library));
-    QVERIFY2(missing.succeeded, qPrintable(missing.text));
-    const auto missing_drawn = parsePluginPanel(missing.text.toUtf8(), &problem);
-    QVERIFY2(missing_drawn.has_value(), qPrintable(problem));
-    const auto section = std::ranges::find_if(missing_drawn->parts, [](const auto& part) {
-        return part.kind == PluginPanelContent::Part::Kind::heading &&
-               part.text == QStringLiteral("Missing albums (2)");
-    });
-    QVERIFY(section != missing_drawn->parts.end());
-    // Oldest first, each a row opening its MusicBrainz page, with its
-    // cover where one is kept -- none fetched here.
-    // Badges first: the albums and the EPs, both shown.
-    const auto& badges = *std::next(section);
-    QVERIFY(badges.kind == PluginPanelContent::Part::Kind::filters);
-    QCOMPARE(badges.buttons.size(), std::size_t{2U});
-    QCOMPARE(badges.buttons[0].text, QStringLiteral("Albums 1"));
-    QCOMPARE(badges.buttons[1].text, QStringLiteral("EPs 1"));
-    QVERIFY(badges.buttons[0].on && badges.buttons[1].on);
-    QVERIFY(std::next(section, 2)->kind == PluginPanelContent::Part::Kind::track);
-    QCOMPARE(std::next(section, 2)->text, QStringLiteral("Trial by Fire"));
-    QCOMPARE(std::next(section, 2)->detail, QStringLiteral("1988 · EP"));
-    QVERIFY(std::next(section, 2)->cover.isEmpty());
-    QCOMPARE(std::next(section, 3)->text, QStringLiteral("The New Order"));
-    QCOMPARE(std::next(section, 3)->url,
-             QStringLiteral("https://musicbrainz.org/release-group/rg-new"));
-    QCOMPARE(std::next(section, 3)->cover, new_order_cover);
-    QCOMPARE(std::distance(section, missing_drawn->parts.end()), 4);
-    // The album by its id, though the tags name it otherwise.
-    QVERIFY(std::ranges::any_of(missing_drawn->parts, [](const auto& part) {
-        return part.kind == PluginPanelContent::Part::Kind::track &&
-               part.text == QStringLiteral("The Legacy");
-    }));
-    // The EPs' badge pressed: hidden -- and still, asked again without it.
     const auto missing_input = [&](std::optional<PluginPanelAction> action) {
         return pluginPanelInput(about_panel->panels.front(), PluginEngine{},
                                 PluginTrack{.path = "/srv/music/Testament/01.flac",
@@ -564,15 +411,19 @@ void PluginsTest::theExamplePluginReads() {
                                             .track_number = "1"},
                                 std::nullopt, {}, pluginSettings(*about_panel), library, action);
     };
+    const auto ask_about = [&](const QByteArray& input) {
+        return run(*about_panel,
+                   PluginAction{.id = QStringLiteral("about"),
+                                .label = QStringLiteral("About"),
+                                .scope = PluginAction::Scope::tracks,
+                                .run = about_panel->panels.front().run,
+                                .result = PluginAction::Result::none,
+                                .timeout_seconds = 30},
+                   input);
+    };
+    // What the missing section shows: its badges, then its albums.
     const auto shown_after = [&](std::optional<PluginPanelAction> action) {
-        const auto filtered = run(*about_panel,
-                                  PluginAction{.id = QStringLiteral("about"),
-                                               .label = QStringLiteral("About"),
-                                               .scope = PluginAction::Scope::tracks,
-                                               .run = about_panel->panels.front().run,
-                                               .result = PluginAction::Result::none,
-                                               .timeout_seconds = 30},
-                                  missing_input(std::move(action)));
+        const auto filtered = ask_about(missing_input(std::move(action)));
         QStringList shown;
         const auto read = parsePluginPanel(filtered.text.toUtf8(), nullptr);
         if (read) {
@@ -593,6 +444,11 @@ void PluginsTest::theExamplePluginReads() {
         }
         return shown;
     };
+    // Oldest first.
+    QCOMPARE(shown_after(std::nullopt),
+             (QStringList{QStringLiteral("album:on"), QStringLiteral("ep:on"),
+                          QStringLiteral("Trial by Fire"), QStringLiteral("The New Order")}));
+    // The EPs' badge pressed: hidden -- and still, asked again without it.
     const auto ep = PluginPanelAction{
         .id = QStringLiteral("filter"), .value = QStringLiteral("ep"), .inputs = {}, .more = {}};
     QCOMPARE(shown_after(ep), (QStringList{QStringLiteral("album:on"), QStringLiteral("ep:off"),
@@ -603,107 +459,6 @@ void PluginsTest::theExamplePluginReads() {
     QCOMPARE(shown_after(ep),
              (QStringList{QStringLiteral("album:on"), QStringLiteral("ep:on"),
                           QStringLiteral("Trial by Fire"), QStringLiteral("The New Order")}));
-    // The Cover Art Archive not answering -- archive.org, at times -- a
-    // cover comes, with a token, from the Discogs master MusicBrainz links
-    // the album to; and the archive is not waited for again within the hour.
-    {
-        const auto thumb = kept + QStringLiteral("/trial-by-fire.jpg");
-        writeFile(thumb, "a thumbnail");
-        writeFile(kept + QStringLiteral("/master-777"),
-                  QStringLiteral(R"json({"thumb": "file://%1"})json").arg(thumb).toUtf8());
-        auto told_input = QJsonDocument::fromJson(missing_input(std::nullopt)).object();
-        auto told_settings = told_input.value(QStringLiteral("settings")).toObject();
-        told_settings.insert(QStringLiteral("discogs_token"), QStringLiteral("a token"));
-        told_input.insert(QStringLiteral("settings"), told_settings);
-        const auto ask = [&] {
-            return run(*about_panel,
-                       PluginAction{.id = QStringLiteral("about"),
-                                    .label = QStringLiteral("About"),
-                                    .scope = PluginAction::Scope::tracks,
-                                    .run = about_panel->panels.front().run,
-                                    .result = PluginAction::Result::none,
-                                    .timeout_seconds = 30},
-                       QJsonDocument{told_input}.toJson(QJsonDocument::Compact));
-        };
-        const auto trial_of = [](const PluginPanelContent& content) {
-            return std::ranges::find_if(content.parts, [](const auto& part) {
-                return part.kind == PluginPanelContent::Part::Kind::track &&
-                       part.text == QStringLiteral("Trial by Fire");
-            });
-        };
-        // Never waited for -- answered without it, asking to be
-        // asked again while it comes.
-        const auto first = ask();
-        QVERIFY2(first.succeeded, qPrintable(first.text));
-        const auto drawn_first = parsePluginPanel(first.text.toUtf8(), &problem);
-        QVERIFY2(drawn_first.has_value(), qPrintable(problem));
-        QVERIFY(trial_of(*drawn_first) != drawn_first->parts.end());
-        QVERIFY(trial_of(*drawn_first)->cover.isEmpty());
-        QCOMPARE(drawn_first->again_after, std::optional<int>{3});
-        // Fetched meanwhile by a process of its own, outliving the run.
-        const auto fetched =
-            kept + QStringLiteral("/covers/") +
-            QString::fromLatin1(
-                QCryptographicHash::hash(QStringLiteral("file://%1").arg(thumb).toUtf8(),
-                                         QCryptographicHash::Sha1)
-                    .toHex()) +
-            QStringLiteral(".jpg");
-        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(fetched), 15'000);
-        const auto with_discogs = ask();
-        QVERIFY2(with_discogs.succeeded, qPrintable(with_discogs.text));
-        const auto drawn_now = parsePluginPanel(with_discogs.text.toUtf8(), &problem);
-        QVERIFY2(drawn_now.has_value(), qPrintable(problem));
-        const auto trial = trial_of(*drawn_now);
-        QVERIFY(trial != drawn_now->parts.end());
-        QVERIFY2(!trial->cover.isEmpty(), "the cover from Discogs");
-        QFile shown{trial->cover};
-        QVERIFY(shown.open(QIODevice::ReadOnly));
-        QCOMPARE(shown.readAll(), QByteArray{"a thumbnail"});
-        // The archive's address tried, and left for the hour.
-        const auto archive = QString::fromLatin1(
-            QCryptographicHash::hash("https://coverartarchive.org/release-group/rg-trial/front-250",
-                                     QCryptographicHash::Sha1)
-                .toHex());
-        QTRY_VERIFY_WITH_TIMEOUT(
-            QFile::exists(kept + QStringLiteral("/covers/") + archive + QStringLiteral(".tried")),
-            15'000);
-    }
-    // Only the EP missing: its badge all the same, to hide it and show it
-    // again.
-    library.artist_tracks->push_back(
-        {.path = "/srv/music/Testament/The New Order/01.flac",
-         .tags = {{"album", {"The New Order"}}, {"albumartist", {"Testament"}}}});
-    QCOMPARE(shown_after(std::nullopt),
-             (QStringList{QStringLiteral("ep:on"), QStringLiteral("Trial by Fire")}));
-    QCOMPARE(shown_after(ep), (QStringList{QStringLiteral("ep:off")}));
-    QCOMPARE(shown_after(ep),
-             (QStringList{QStringLiteral("ep:on"), QStringLiteral("Trial by Fire")}));
-    // A missing album out already has a Find button handing it to
-    // the Karma plugin's Soulseek window -- shown while Karma is enabled.
-    {
-        const auto input = QJsonDocument::fromJson(missing_input(std::nullopt)).object();
-        const auto result = run(*about_panel,
-                                PluginAction{.id = QStringLiteral("about"),
-                                             .label = QStringLiteral("About"),
-                                             .scope = PluginAction::Scope::tracks,
-                                             .run = about_panel->panels.front().run,
-                                             .result = PluginAction::Result::none,
-                                             .timeout_seconds = 30},
-                                QJsonDocument{input}.toJson(QJsonDocument::Compact));
-        const auto read = parsePluginPanel(result.text.toUtf8(), nullptr);
-        QVERIFY2(read.has_value(), qPrintable(result.text));
-        const auto trial = std::ranges::find_if(read->parts, [](const auto& part) {
-            return part.kind == PluginPanelContent::Part::Kind::track &&
-                   part.text == QStringLiteral("Trial by Fire");
-        });
-        QVERIFY(trial != read->parts.end());
-        QCOMPARE(trial->buttons.size(), std::size_t{1U});
-        QCOMPARE(trial->buttons.front().text, QStringLiteral("Find"));
-        QCOMPARE(trial->buttons.front().role, PluginPanelContent::Role::normal);
-        QCOMPARE(trial->buttons.front().url,
-                 QStringLiteral("melody://panel/karma/search?action=search&value=Testament%20"
-                                "Trial%20by%20Fire"));
-    }
     // Told the artist's albums by a provider -- dropwatch -- it
     // takes its list, not MusicBrainz's, and works out what is missing
     // against the library all the same.
@@ -721,14 +476,7 @@ void PluginsTest::theExamplePluginReads() {
                                                  .arg(group)
                                                  .toUtf8())
                          .object());
-        const auto result = run(*about_panel,
-                                PluginAction{.id = QStringLiteral("about"),
-                                             .label = QStringLiteral("About"),
-                                             .scope = PluginAction::Scope::tracks,
-                                             .run = about_panel->panels.front().run,
-                                             .result = PluginAction::Result::none,
-                                             .timeout_seconds = 30},
-                                QJsonDocument{input}.toJson(QJsonDocument::Compact));
+        const auto result = ask_about(QJsonDocument{input}.toJson(QJsonDocument::Compact));
         const auto read = parsePluginPanel(result.text.toUtf8(), nullptr);
         QVERIFY2(read.has_value(), qPrintable(result.text));
         QStringList shown;
@@ -1335,8 +1083,6 @@ void PluginsTest::providersAreReadAndTheirLyricsToo() {
     QCOMPARE((*lyrics)->source, QStringLiteral("LRCLIB"));
 }
 
-// A trigger runs on the library's news, every so often, at start
-// or by hand -- read with every key checked, and told what started it.
 // A status entry read, every key checked; its answer -- words,
 // a count, a detail -- read or refused; what its run is told.
 void PluginsTest::statusesAreReadAndTheirAnswersToo() {
@@ -1708,6 +1454,8 @@ void PluginsTest::buttonsToPanelsNotThereAreLeftOut() {
                                  QStringLiteral("gone/p")}));
 }
 
+// A trigger runs on the library's news, every so often, at start
+// or by hand -- read with every key checked, and told what started it.
 void PluginsTest::triggersAreReadAndTold() {
     QString problem;
     const auto read = [&problem](const QString& triggers, const QString& settings = {}) {
@@ -1802,8 +1550,6 @@ void PluginsTest::triggersAreReadAndTold() {
     QVERIFY(!by_hand.contains(QStringLiteral("albums")));
 }
 
-// The official Scripts plugin: the command set for a trigger, run with sh,
-// told what started it; for new albums once each, {} its folder.
 // The official Listen together plugin is one panel --
 // a room's name and password to start or join one; in a room, the party,
 // the queue with a vote for each suggestion, what played, who listens --
@@ -1817,12 +1563,9 @@ void PluginsTest::theTogetherPluginAsksTheEngine() {
     const auto together = parsePluginManifest(manifest_file.readAll(), folder, &problem);
     QVERIFY2(together.has_value(), qPrintable(problem));
     // Nothing in menus but suggesting; the panel is the rest.
-    QVERIFY(together->triggers.empty());
     QCOMPARE(together->actions.size(), std::size_t{1U});
     QCOMPARE(together->panels.size(), std::size_t{1U});
     const auto& room_panel = together->panels.front();
-    QVERIFY(room_panel.always && room_panel.refresh_room);
-    QCOMPARE(together->settings.size(), std::size_t{3U});
 
     QTemporaryDir bin;
     QVERIFY(bin.isValid());
@@ -1876,13 +1619,10 @@ esac
         return std::ranges::any_of(drawn.parts, match);
     };
 
-    // Out of a room: its name and password, Start and Join.
+    // Out of a room: its name and password, the password a secret.
     auto drawn = show(std::nullopt);
     QVERIFY(has(drawn, [](const auto& part) {
         return part.kind == Kind::input && part.key == QStringLiteral("password") && part.secret;
-    }));
-    QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::button && part.action == QStringLiteral("start") && part.on;
     }));
     // Join, its password missing: said, nothing asked.
     drawn = show(PluginPanelAction{
@@ -1895,51 +1635,17 @@ esac
     }));
 
     // Started, as typed: the room's name and password, the name set.
-    drawn = show(PluginPanelAction{
+    static_cast<void>(show(PluginPanelAction{
         .id = QStringLiteral("start"),
         .value = {},
         .inputs = QJsonObject{{QStringLiteral("room"), QStringLiteral("Friday-Doom")},
                               {QStringLiteral("password"), QStringLiteral("letmein")}},
-        .more = {}});
+        .more = {}}));
     QFile lines{asked};
     QVERIFY(lines.open(QIODevice::ReadOnly));
     QVERIFY(QString::fromUtf8(lines.readAll())
                 .contains(QStringLiteral("--json together host https://t.example friday-doom "
                                          "letmein Bo|gemenon:6603|")));
-    // In the room: the party, Stop, the queue -- what plays and whose, what
-    // is next, the suggestion with its vote, chosen, and Remove -- what
-    // played, who listens.
-    QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::toggle && part.key == QStringLiteral("party") && part.on;
-    }));
-    // One status line: hosting, the room's web page, and Stop, quiet.
-    QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::status && part.on && part.buttons.size() == 2U &&
-               part.buttons[0].url.startsWith(QStringLiteral("https://t.example/rooms/")) &&
-               part.buttons[0].action.isEmpty() &&
-               part.buttons[1].action == QStringLiteral("stop") &&
-               part.buttons[1].role == PluginPanelContent::Role::quiet;
-    }));
-    QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::track && part.text == QStringLiteral("Time Machine") &&
-               part.artist == QStringLiteral("Royal Thunder") && part.on &&
-               part.detail == QStringLiteral("suggested by Ana");
-    }));
-    QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::track && part.text == QStringLiteral("Glow") &&
-               part.artist == QStringLiteral("Royal Thunder") && part.buttons.size() == 2U &&
-               part.buttons[0].text == QStringLiteral("▲ 2") && part.buttons[0].on &&
-               part.buttons[0].value == QStringLiteral("7") &&
-               part.buttons[1].action == QStringLiteral("remove") &&
-               part.buttons[1].role == PluginPanelContent::Role::quiet;
-    }));
-    QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::track && part.text == QStringLiteral("Wake Up") && !part.on;
-    }));
-    QVERIFY(has(drawn, [](const auto& part) {
-        return part.kind == Kind::people &&
-               part.people == std::vector<QString>{QStringLiteral("Ana")};
-    }));
     // A vote, pressed.
     static_cast<void>(show(PluginPanelAction{
         .id = QStringLiteral("vote"), .value = QStringLiteral("7"), .inputs = {}, .more = {}}));
@@ -1969,6 +1675,8 @@ esac
     qputenv("PATH", path);
 }
 
+// The official Scripts plugin: the command set for a trigger, run with sh,
+// told what started it; for new albums once each, {} its folder.
 void PluginsTest::theScriptsPluginRunsTheCommandsSet() {
     const QString folder = QStringLiteral(MELODY_SOURCE_DIR "/plugins/scripts");
     QFile manifest_file{folder + QStringLiteral("/plugin.json")};

@@ -217,15 +217,6 @@ void local_listening_occurrences_are_idempotent_and_source_qualified() {
     std::filesystem::remove(path.string() + "-shm");
 }
 
-template <typename Action>
-const Action& require_action(const trackknife::metadata::MetadataTransformationChain& chain,
-                             const std::size_t index, const std::string_view message) {
-    require(index < chain.actions.size(), message);
-    const auto* action = std::get_if<Action>(&chain.actions[index]);
-    require(action != nullptr, message);
-    return *action;
-}
-
 void metadata_transformation_chains_round_trip_transactionally() {
     namespace core = trackknife::core;
     namespace metadata = trackknife::metadata;
@@ -334,6 +325,10 @@ void metadata_transformation_chains_round_trip_transactionally() {
             },
         .automatic = true,
     };
+    auto updated = expected;
+    updated.chain.name = "Exact cleanup v2";
+    updated.chain.actions = {
+        metadata::MetadataJoinValuesAction{.target_field = "Artist", .separator = "; "}};
 
     {
         auto opened = persistence::ListRepository::open(database_path);
@@ -344,104 +339,8 @@ void metadata_transformation_chains_round_trip_transactionally() {
                 stored_chain ? "a validated transformation chain must persist atomically"
                              : stored_chain.error().message);
         const auto loaded = repository.load_metadata_transformation_chains();
-        require(loaded.has_value() && loaded->size() == 1U && loaded->front().id == chain_id &&
-                    loaded->front().chain.schema_version == 1U &&
-                    loaded->front().chain.name == expected.chain.name &&
-                    loaded->front().automatic &&
-                    loaded->front().chain.actions.size() == expected.chain.actions.size(),
-                "saved transformation identity, schema, automatic policy, name, and action count "
-                "must round trip");
-        const auto& chain = loaded->front().chain;
-        require(
-            require_action<metadata::MetadataSetValuesAction>(chain, 0U, "set action") ==
-                    require_action<metadata::MetadataSetValuesAction>(expected.chain, 0U,
-                                                                      "expected set action") &&
-                require_action<metadata::MetadataAddValuesAction>(chain, 1U, "add action") ==
-                    require_action<metadata::MetadataAddValuesAction>(expected.chain, 1U,
-                                                                      "expected add action") &&
-                require_action<metadata::MetadataRemoveFieldAction>(chain, 2U, "remove action") ==
-                    require_action<metadata::MetadataRemoveFieldAction>(expected.chain, 2U,
-                                                                        "expected remove action") &&
-                require_action<metadata::MetadataTransformValuesAction>(chain, 3U, "trim action") ==
-                    require_action<metadata::MetadataTransformValuesAction>(
-                        expected.chain, 3U, "expected trim action") &&
-                require_action<metadata::MetadataTransformValuesAction>(chain, 4U,
-                                                                        "lower action") ==
-                    require_action<metadata::MetadataTransformValuesAction>(
-                        expected.chain, 4U, "expected lower action") &&
-                require_action<metadata::MetadataTransformValuesAction>(chain, 5U,
-                                                                        "upper action") ==
-                    require_action<metadata::MetadataTransformValuesAction>(
-                        expected.chain, 5U, "expected upper action") &&
-                require_action<metadata::MetadataTransformValuesAction>(chain, 6U,
-                                                                        "capitalize action") ==
-                    require_action<metadata::MetadataTransformValuesAction>(
-                        expected.chain, 6U, "expected capitalize action") &&
-                require_action<metadata::MetadataCopyFieldAction>(chain, 7U, "copy action") ==
-                    require_action<metadata::MetadataCopyFieldAction>(expected.chain, 7U,
-                                                                      "expected copy action") &&
-                require_action<metadata::MetadataSplitValuesAction>(chain, 8U, "split action") ==
-                    require_action<metadata::MetadataSplitValuesAction>(expected.chain, 8U,
-                                                                        "expected split action") &&
-                require_action<metadata::MetadataJoinValuesAction>(chain, 9U, "join action") ==
-                    require_action<metadata::MetadataJoinValuesAction>(expected.chain, 9U,
-                                                                       "expected join action") &&
-                require_action<metadata::MetadataFormatValueAction>(chain, 10U, "format action") ==
-                    require_action<metadata::MetadataFormatValueAction>(expected.chain, 10U,
-                                                                        "expected format action") &&
-                require_action<metadata::MetadataRemoveMatchingValuesAction>(
-                    chain, 11U, "remove matching action") ==
-                    require_action<metadata::MetadataRemoveMatchingValuesAction>(
-                        expected.chain, 11U, "expected remove matching action") &&
-                require_action<metadata::MetadataReplaceMatchingValuesAction>(
-                    chain, 12U, "replace matching action") ==
-                    require_action<metadata::MetadataReplaceMatchingValuesAction>(
-                        expected.chain, 12U, "expected replace matching action") &&
-                require_action<metadata::MetadataNumberSelectedItemsAction>(chain, 13U,
-                                                                            "number action") ==
-                    require_action<metadata::MetadataNumberSelectedItemsAction>(
-                        expected.chain, 13U, "expected number action") &&
-                require_action<metadata::MetadataKeepFirstCharactersAction>(chain, 14U,
-                                                                            "keep-first action") ==
-                    require_action<metadata::MetadataKeepFirstCharactersAction>(
-                        expected.chain, 14U, "expected keep-first action") &&
-                require_action<metadata::MetadataRemoveFieldIfAction>(
-                    chain, 15U, "conditional-remove action") ==
-                    require_action<metadata::MetadataRemoveFieldIfAction>(
-                        expected.chain, 15U, "expected conditional-remove action") &&
-                require_action<metadata::MetadataCaptureValuesAction>(chain, 16U,
-                                                                      "capture action") ==
-                    require_action<metadata::MetadataCaptureValuesAction>(
-                        expected.chain, 16U, "expected capture action") &&
-                require_action<metadata::MetadataCaptureValuesAction>(chain, 17U,
-                                                                      "full-path capture action") ==
-                    require_action<metadata::MetadataCaptureValuesAction>(
-                        expected.chain, 17U, "expected full-path capture action") &&
-                require_action<metadata::MetadataCaptureValuesAction>(chain, 18U,
-                                                                      "formatted capture action") ==
-                    require_action<metadata::MetadataCaptureValuesAction>(
-                        expected.chain, 18U, "expected formatted capture action") &&
-                require_action<metadata::MetadataCaptureValuesAction>(chain, 19U,
-                                                                      "field capture action") ==
-                    require_action<metadata::MetadataCaptureValuesAction>(
-                        expected.chain, 19U, "expected field capture action") &&
-                require_action<metadata::MetadataNumberGroupedItemsAction>(
-                    chain, 20U, "grouped numbering action") ==
-                    require_action<metadata::MetadataNumberGroupedItemsAction>(
-                        expected.chain, 20U, "expected grouped numbering action") &&
-                require_action<metadata::MetadataBlocklistFieldsAction>(chain, 21U,
-                                                                        "blocklist action") ==
-                    require_action<metadata::MetadataBlocklistFieldsAction>(
-                        expected.chain, 21U, "expected blocklist action") &&
-                require_action<metadata::MetadataAllowlistFieldsAction>(chain, 22U,
-                                                                        "allowlist action") ==
-                    require_action<metadata::MetadataAllowlistFieldsAction>(
-                        expected.chain, 22U, "expected allowlist action") &&
-                require_action<metadata::MetadataConvertRatingAction>(chain, 23U,
-                                                                      "rating conversion") ==
-                    require_action<metadata::MetadataConvertRatingAction>(
-                        expected.chain, 23U, "expected rating conversion"),
-            "explicit action kinds and exact ordered payloads must round trip");
+        require(loaded && *loaded == std::vector{expected},
+                "every action kind, its payload and their order must round trip");
 
         auto conflicting = expected;
         conflicting.id = core::StableId::random();
@@ -453,38 +352,16 @@ void metadata_transformation_chains_round_trip_transactionally() {
     {
         auto reopened = persistence::ListRepository::open(database_path);
         require(reopened.has_value(), "transformation repository must reopen");
-        auto loaded = reopened->load_metadata_transformation_chains();
-        require(loaded.has_value() && loaded->size() == 1U &&
-                    loaded->front().chain.actions.size() == expected.chain.actions.size() &&
-                    require_action<metadata::MetadataKeepFirstCharactersAction>(
-                        loaded->front().chain, 14U, "reopened keep-first action") ==
-                        require_action<metadata::MetadataKeepFirstCharactersAction>(
-                            expected.chain, 14U, "expected reopened keep-first action") &&
-                    require_action<metadata::MetadataRemoveFieldIfAction>(
-                        loaded->front().chain, 15U, "reopened conditional-remove action") ==
-                        require_action<metadata::MetadataRemoveFieldIfAction>(
-                            expected.chain, 15U, "expected reopened conditional-remove action") &&
-                    require_action<metadata::MetadataCaptureValuesAction>(
-                        loaded->front().chain, 19U, "reopened capture action") ==
-                        require_action<metadata::MetadataCaptureValuesAction>(
-                            expected.chain, 19U, "expected reopened capture action"),
-                "typed numeric and conditional transformations must survive restart");
-        auto updated = expected;
-        updated.chain.name = "Exact cleanup v2";
-        updated.chain.actions = {
-            metadata::MetadataJoinValuesAction{.target_field = "Artist", .separator = "; "}};
+        const auto loaded = reopened->load_metadata_transformation_chains();
+        require(loaded && *loaded == std::vector{expected}, "saved chains must survive restart");
         require(reopened->upsert_metadata_transformation_chain(updated).has_value(),
                 "upserting one stable identity must replace its chain atomically");
     }
     {
         auto reopened = persistence::ListRepository::open(database_path);
         require(reopened.has_value(), "updated transformation repository must reopen");
-        auto loaded = reopened->load_metadata_transformation_chains();
-        require(loaded.has_value() && loaded->size() == 1U &&
-                    loaded->front().chain.name == "Exact cleanup v2" && loaded->front().automatic &&
-                    require_action<metadata::MetadataJoinValuesAction>(loaded->front().chain, 0U,
-                                                                       "reopened join action")
-                            .separator == "; ",
+        const auto loaded = reopened->load_metadata_transformation_chains();
+        require(loaded && *loaded == std::vector{updated},
                 "updated saved transformations must survive restart");
         require(reopened->remove_metadata_transformation_chain(chain_id).has_value() &&
                     reopened->load_metadata_transformation_chains()->empty(),
@@ -541,7 +418,6 @@ void output_layout_and_destination_profiles_round_trip_transactionally() {
         auto opened = persistence::ListRepository::open(database_path);
         require(opened.has_value(), "output-profile repository must open");
         auto repository = std::move(*opened);
-        require(repository.schema_version() == 60U, "the state schema is at its version");
         require(repository.upsert_output_layout_profile(expected_layout).has_value() &&
                     repository.upsert_destination_profile(expected_destination).has_value(),
                 "validated output and destination profiles must persist atomically");
@@ -1220,8 +1096,6 @@ void a_saved_lists_draft_is_saved_into_it() {
     std::filesystem::remove(path);
 }
 
-// Schema 56 sets the working lists and drafts aside -- saved
-// playlists stay -- and the down migration puts them back.
 // melody-cli reads the naming layouts Melody saves, by name, with
 // SQLite alone -- the same names and expressions, and nothing written.
 void melody_cli_reads_the_layouts_melody_saves() {

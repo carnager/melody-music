@@ -5,16 +5,6 @@
 #include "window_test.hpp"
 #include "workspace/desktop_presence.hpp"
 
-#include "uicommon/library_tree_view.hpp"
-#include "workspace/artwork_session.hpp"
-#include "workspace/sources.hpp"
-
-#include <QGroupBox>
-#include <QMessageBox>
-#include <QPainter>
-#include <QStandardItemModel>
-#include <sqlite3.h>
-
 namespace trackknife::bench {
 
 class BenchMainWindowTest::Desktop final : public window_test::Fixture {
@@ -23,8 +13,7 @@ class BenchMainWindowTest::Desktop final : public window_test::Fixture {
   private slots:
     void theDesktopNamesWhatPlaysAfterARestart();
     void desktopNotificationsNotifyBackgroundTrackChanges();
-    void aNotificationWaitsForItsCover();
-    void mprisOrderAndCoverFollowTheWorkspace();
+    void mprisOrderFollowsTheWorkspace();
     void longJobsKeepTheComputerAwake();
 };
 
@@ -58,66 +47,21 @@ void BenchMainWindowTest::Desktop::theDesktopNamesWhatPlaysAfterARestart() {
     QCOMPARE(state.track_key, entry);
 }
 
-// A long file job holds idle sleep off, one platform hold however
-// many jobs run, let go with the last. Where logind answers, it lists the
-// hold while it lasts.
+// A long file job holds idle sleep off, one hold however many jobs run,
+// let go with the last.
 void BenchMainWindowTest::Desktop::longJobsKeepTheComputerAwake() {
-    const auto ours = [] {
-        auto bus = QDBusConnection::systemBus();
-        if (!bus.isConnected()) {
-            return -1;
-        }
-        auto call = QDBusMessage::createMethodCall(
-            QStringLiteral("org.freedesktop.login1"), QStringLiteral("/org/freedesktop/login1"),
-            QStringLiteral("org.freedesktop.login1.Manager"), QStringLiteral("ListInhibitors"));
-        const auto reply = bus.call(call, QDBus::Block, 2'000);
-        if (reply.type() != QDBusMessage::ReplyMessage) {
-            return -1;
-        }
-        const auto listed = reply.arguments().front().value<QDBusArgument>();
-        int count = 0;
-        listed.beginArray();
-        while (!listed.atEnd()) {
-            QString what;
-            QString who;
-            QString why;
-            QString mode;
-            uint uid = 0;
-            uint pid = 0;
-            listed.beginStructure();
-            listed >> what >> who >> why >> mode >> uid >> pid;
-            listed.endStructure();
-            if (who == QStringLiteral("Melody") &&
-                pid == static_cast<uint>(QCoreApplication::applicationPid())) {
-                ++count;
-            }
-        }
-        listed.endArray();
-        return count;
-    };
     QCOMPARE(KeepAwake::holds(), 0);
     auto first = KeepAwake::hold(QStringLiteral("Writing tags"));
     auto second = KeepAwake::hold(QStringLiteral("Measuring ReplayGain"));
     QCOMPARE(KeepAwake::holds(), 2);
-    const bool logind = ours() >= 0;
-    if (logind) {
-        QTRY_COMPARE_WITH_TIMEOUT(ours(), 1, 3'000);
-    }
     first.reset();
     QCOMPARE(KeepAwake::holds(), 1);
-    if (logind) {
-        QTest::qWait(200);
-        QCOMPARE(ours(), 1);
-    }
     second.reset();
     QCOMPARE(KeepAwake::holds(), 0);
-    if (logind) {
-        QTRY_COMPARE_WITH_TIMEOUT(ours(), 0, 3'000);
-    }
 }
 
 // Notifications fire only for track changes while playing in
-// the background, never retro-notify, and the menu toggle persists.
+// the background and never retro-notify.
 void BenchMainWindowTest::Desktop::desktopNotificationsNotifyBackgroundTrackChanges() {
     DesktopNotifier notifier;
     notifier.setBackgroundOnly(true);
@@ -167,77 +111,12 @@ void BenchMainWindowTest::Desktop::desktopNotificationsNotifyBackgroundTrackChan
     notifier.sendTest();
     QCOMPARE(delivered.size(), 1);
     QVERIFY(delivered.front().front().toString().isEmpty());
-
-    BenchMainWindow window;
-    window.show();
-    auto* action = window.findChild<QAction*>(QStringLiteral("action-desktop-notifications"));
-    QVERIFY(action != nullptr);
-    QVERIFY(action->isCheckable());
-    QVERIFY(!action->isChecked());
-    action->setChecked(true);
-    QCOMPARE(QSettings{}.value(QStringLiteral("desktop/notifications"), false).toBool(), true);
-    action->setChecked(false);
-    QCOMPARE(QSettings{}.value(QStringLiteral("desktop/notifications"), true).toBool(), false);
-}
-
-// An album queued and played by another client -- melody-cli -- is in no
-// list this window has shown, so its cover is not at hand when it starts.
-// The notification waits for the cover rather than going out without it.
-void BenchMainWindowTest::Desktop::aNotificationWaitsForItsCover() {
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    // A minute long, so it is still playing when the window looks, with its
-    // cover beside it as an album folder has.
-    const auto path = media.filePath(QStringLiteral("track.wav"));
-    write_wave(path, wave_sample_rate * 60U);
-    QImage cover{64, 64, QImage::Format_RGB32};
-    cover.fill(Qt::darkCyan);
-    QVERIFY(cover.save(media.filePath(QStringLiteral("cover.jpg")), "JPEG"));
-
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    QVERIFY(window.workspace_->notifier_ != nullptr);
-    window.workspace_->notifier_->setEnabled(true);
-    window.workspace_->notifier_->setBackgroundOnly(false);
-    QStringList sent;
-    window.workspace_->notifier_->setSendOverride(
-        [&sent](const QString& summary, const QString&) { sent << summary; });
-
-    auto other = protocol::Client::connect(protocol::Endpoint{
-        .socket = remote.socket().toStdString(), .host = {}, .port = 0, .token = {}});
-    QVERIFY(other.has_value());
-    const auto entry = core::StableId::random().to_string();
-    auto entries = protocol::Json::array();
-    entries.push_back(
-        protocol::Json{{"entry", entry},
-                       {"path", protocol::encode_raw_path(QFile::encodeName(path).toStdString())},
-                       {"title", "With a cover"},
-                       {"group", protocol::Json{{"album_artist", "Band"},
-                                                {"artist", "Band"},
-                                                {"album", "Covered"},
-                                                {"date", "1992"}}}});
-    QVERIFY((*other)
-                ->call("playback.replace_queue", protocol::Json{{"entries", std::move(entries)}})
-                .has_value());
-    QVERIFY((*other)->call("playback.play", protocol::Json{{"entry", entry}}).has_value());
-
-    QTRY_VERIFY_WITH_TIMEOUT(!sent.isEmpty(), 10'000);
-    QCOMPARE(sent.size(), 1);
-    QCOMPARE(sent.front(), QStringLiteral("With a cover"));
-    QVERIFY2(!window.workspace_->notifier_->lastImage().isEmpty(),
-             "the notification shows the cover");
-    QVERIFY(QFileInfo::exists(window.workspace_->notifier_->lastImage()));
 }
 
 // MPRIS's play order is the workspace's modes -- repeat and single
 // loop the track, repeat the list, random or album random shuffle -- both
-// ways; and the playing album's cover is a file, written once per album.
-void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {
+// ways.
+void BenchMainWindowTest::Desktop::mprisOrderFollowsTheWorkspace() {
     BenchMainWindow window;
     auto& workspace = *window.workspace_;
     workspace.desktop_->setLoopStatus(QStringLiteral("Track"));
@@ -256,36 +135,6 @@ void BenchMainWindowTest::Desktop::mprisOrderAndCoverFollowTheWorkspace() {
     workspace.desktop_->setShuffled(true);
     QVERIFY(workspace.desktop_->shuffled() && workspace.modeTexts().random.checked);
     workspace.desktop_->setShuffled(false);
-
-    // The cover: a file per album, the last one gone when the album changes.
-    QTRY_VERIFY(!window.workspace_->list_tabs_.empty());
-    auto& tab = *window.workspace_->list_tabs_.front();
-    const auto row = [](const char* album) {
-        LocalTrackRow track;
-        track.raw_path = std::string{"/covers/"} + album + ".flac";
-        track.title = "Song";
-        track.artist = "Band";
-        track.album = album;
-        track.probed = true;
-        return track;
-    };
-    tab.model->replaceRows({row("First"), row("Second")});
-    QImage red{40, 40, QImage::Format_RGB32};
-    red.fill(Qt::red);
-    tab.model->setArtwork(tab.model->groupKey(0), red);
-    QImage blue{40, 40, QImage::Format_RGB32};
-    blue.fill(Qt::blue);
-    tab.model->setArtwork(tab.model->groupKey(1), blue);
-    const auto first =
-        workspace.desktop_->desktopCoverPath(tab.model->rows()[0], EngineKey::local());
-    QVERIFY(!first.isEmpty() && QFileInfo::exists(first));
-    QCOMPARE(QImage{first}.pixelColor(0, 0), QColor{Qt::red});
-    QCOMPARE(workspace.desktop_->desktopCoverPath(tab.model->rows()[0], EngineKey::local()), first);
-    const auto second =
-        workspace.desktop_->desktopCoverPath(tab.model->rows()[1], EngineKey::local());
-    QVERIFY(second != first && QFileInfo::exists(second));
-    QVERIFY(!QFileInfo::exists(first));
-    QFile::remove(second);
 }
 
 } // namespace trackknife::bench

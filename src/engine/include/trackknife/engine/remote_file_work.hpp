@@ -274,12 +274,11 @@ class RemoteFileWork final {
                                                         const std::string& name);
 
     // metadata.interrupted: what the engine recovered at startup and what it
-    // could not. Absent (not_found) when the engine is older than file work.
+    // could not.
     [[nodiscard]] core::Result<protocol::Json> interrupted();
 
-    // Whether the engine does file work at all -- false for one older than
-    // Which the tools then do themselves, as before. Asked once.
-    [[nodiscard]] bool supported();
+    // Whether the engine has answered: asked until it does, then remembered.
+    [[nodiscard]] bool reached();
 
     // The most one scan or apply job carries (remote_job_bytes unless told).
     void limitJobs(std::size_t bytes) noexcept { job_bytes_ = bytes; }
@@ -297,7 +296,7 @@ class RemoteFileWork final {
     std::size_t job_bytes_{remote_job_bytes};
     std::mutex mutex_;
     std::shared_ptr<protocol::Client> client_;
-    std::optional<bool> supported_;
+    bool reached_{false};
 };
 
 } // namespace trackknife::engine

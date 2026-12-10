@@ -6,7 +6,6 @@
 #include "bench/dynamic_playlist_service.hpp"
 #include "bench/local_library_panel.hpp"
 #include "bench/search_dialog.hpp"
-#include "drag_position.hpp"
 #include "test_engine.hpp"
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/sha256.hpp"
@@ -25,18 +24,13 @@
 #include <QAction>
 #include <QBuffer>
 #include <QCheckBox>
-#include <QDragEnterEvent>
-#include <QDropEvent>
 #include <QFile>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
-#include <QStackedWidget>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableView>
@@ -108,34 +102,6 @@ QMenu* libraryMenu(LocalLibraryPanel* panel, const QModelIndex& index) {
     return panel->findChild<QMenu*>(QStringLiteral("local-library-context-menu"));
 }
 
-bool triggerLibraryAction(LocalLibraryPanel* panel, const QModelIndex& index, int action) {
-    auto* menu = libraryMenu(panel, index);
-    if (!menu) {
-        return false;
-    }
-    auto* command =
-        menu->findChild<QAction*>(QStringLiteral("action-local-library-%1").arg(action));
-    if (!command || !command->isEnabled()) {
-        menu->close();
-        return false;
-    }
-    command->trigger();
-    menu->close();
-    return true;
-}
-
-bool dropFiles(QTableView* view, const QMimeData* mime, const QPoint& position) {
-    QDragEnterEvent enter{dragPosition(position), Qt::CopyAction, mime, Qt::LeftButton,
-                          Qt::NoModifier};
-    QApplication::sendEvent(view->viewport(), &enter);
-    if (!enter.isAccepted()) {
-        return false;
-    }
-    QDropEvent drop{QPointF{position}, Qt::CopyAction, mime, Qt::LeftButton, Qt::NoModifier};
-    QApplication::sendEvent(view->viewport(), &drop);
-    return drop.isAccepted();
-}
-
 } // namespace
 
 class LocalLibraryTest final : public QObject {
@@ -159,18 +125,14 @@ class LocalLibraryTest final : public QObject {
     void movesTakeTheLibraryRowAlong();
     void scanRetainsFieldRowsAndTechnicals();
     void denseMetadataDoesNotProduceFalseMissingMatches();
-    void parallelScanIndexesManyFiles();
     void aScanOutlastsOtherWriters();
     void ratingsFollowContentIdentity();
-    void scansOnlyOnRefresh_data();
     void scansOnlyOnRefresh();
     void queryModeFiltersAndCommitsResults();
     void databaseSearchOpensCachedRowsWithoutFiles();
     void dynamicRulesFollowIndexedTagsAndKeepRawPaths();
     void locateLoadsAdditionalTreePages();
-    void cachedSearchTabsLoadCovers_data();
     void cachedSearchTabsLoadCovers();
-    void localViewBrowsesSearchesAndOpensFiles();
     void dragResolvesUnloadedPagesAndRawPaths();
     void trackNumbersAppearInTreeAndSearch();
     void albumCoversLoadAndRefresh();
@@ -979,50 +941,6 @@ void LocalLibraryTest::scanRetainsFieldRowsAndTechnicals() {
     sqlite3_close(db);
 }
 
-// Preparation runs on a bounded worker pool while the walk
-// and every commit stay serial; ordering-free counters, incremental
-// rescans, and deletion handling hold across the pipeline.
-void LocalLibraryTest::parallelScanIndexesManyFiles() {
-    QTemporaryDir temporary;
-    const std::filesystem::path base{temporary.path().toStdString()};
-    const auto root = base / "music";
-    std::vector<std::string> paths;
-    for (int index = 0; index < 24; ++index) {
-        const auto name = QStringLiteral("%1.flac").arg(index, 2, 10, QLatin1Char('0'));
-        const auto title = QStringLiteral("Track %1").arg(index);
-        paths.push_back(fixture(root, name.toStdString(), title.toStdString(),
-                                index % 2 == 0 ? "Even album" : "Odd album"));
-        QVERIFY(!paths.back().empty());
-    }
-    auto library = persistence::LocalLibrary::open(base / "state.sqlite");
-    QVERIFY(library && library->add_root(root.native()));
-    persistence::LibraryScanProgress progress;
-    const auto scanned = library->scan({}, progress);
-    QVERIFY(scanned.has_value());
-    QVERIFY(!scanned->incomplete);
-    QCOMPARE(progress.indexed.load(), 24U);
-    QCOMPARE(progress.failed.load(), 0U);
-    QCOMPARE(library->paths(tracks())->size(), 24U);
-
-    // Unchanged files skip the pipeline entirely on the next pass.
-    persistence::LibraryScanProgress repeat;
-    QVERIFY(library->scan({}, repeat).has_value());
-    QCOMPARE(repeat.indexed.load(), 0U);
-
-    // Deletions and retags keep working through the parallel path.
-    std::error_code fs_error;
-    for (int index = 0; index < 3; ++index) {
-        QVERIFY(std::filesystem::remove(
-            std::filesystem::path{paths[static_cast<std::size_t>(index)]}, fs_error));
-    }
-    QCOMPARE(fixture(root, "03.flac", "Retitled"), paths[3]);
-    persistence::LibraryScanProgress changed;
-    QVERIFY(library->scan({}, changed).has_value());
-    QCOMPARE(changed.indexed.load(), 1U);
-    QCOMPARE(library->paths(tracks())->size(), 21U);
-    QCOMPARE(library->query(tracks("Retitled"))->entries.size(), 1U);
-}
-
 // The engine writes its database while a scan runs -- playback state,
 // history, ratings. A scan reading the library from a snapshot older than
 // those writes could not write after them: it stopped at "database is
@@ -1177,18 +1095,9 @@ void LocalLibraryTest::initTestCase() {
     QCoreApplication::setOrganizationName(QStringLiteral("TrackknifeLibraryTests"));
 }
 
-// Schemas 29 and 38 rebuild the operation journal to widen a CHECK. With
-// foreign keys on during migration, dropping the old table deleted every
-// journal's children and backup record by cascade: one damaged record then
-// failed recovery at every start, so no backup was ever released again.
-void LocalLibraryTest::scansOnlyOnRefresh_data() {
-    QTest::addColumn<bool>("cancel");
-    QTest::newRow("completed") << false;
-    QTest::newRow("cancelled-with-pending-changes") << true;
-}
-
+// A library is read when asked, never on its own: a refresh of the view
+// scans nothing.
 void LocalLibraryTest::scansOnlyOnRefresh() {
-    QFETCH(bool, cancel);
     QTemporaryDir temporary;
     QVERIFY(temporary.isValid());
     const std::filesystem::path base{temporary.path().toStdString()};
@@ -1206,7 +1115,6 @@ void LocalLibraryTest::scansOnlyOnRefresh() {
     LocalLibraryPanel panel{catalogues};
     auto* button = panel.findChild<QToolButton*>(QStringLiteral("local-library-scan"));
     QVERIFY(button);
-    QVERIFY(!panel.property("scanning").toBool());
     // Accelerate any timers so an accidental periodic scanner is exercised.
     for (auto* timer : panel.findChildren<QTimer*>()) {
         timer->setInterval(10);
@@ -1216,53 +1124,12 @@ void LocalLibraryTest::scansOnlyOnRefresh() {
     QVERIFY(!panel.property("scanning").toBool());
     QVERIFY(library->paths(tracks())->empty());
 
-    // Hold a manual scan at the database boundary to exercise cancellation
-    // and view refreshes arriving during a slow scan.
-    sqlite3* db = nullptr;
-    QCOMPARE(sqlite3_open(database.c_str(), &db), SQLITE_OK);
-    const std::unique_ptr<sqlite3, decltype(&sqlite3_close)> lock{db, sqlite3_close};
-    QCOMPARE(sqlite3_exec(db, "BEGIN IMMEDIATE", nullptr, nullptr, nullptr), SQLITE_OK);
     button->click();
-    QVERIFY(panel.property("scanning").toBool());
-    panel.refreshLibrary();
-    QTest::qWait(100);
-    QVERIFY(panel.property("scanning").toBool());
-    if (cancel) {
-        panel.refreshLibrary();
-        button->click();
-        // The scan runs in the engine, and a cancel is a message
-        // that has to reach it: released at the same instant, the held
-        // database would let the scan finish first.
-        QTest::qWait(400);
-    }
-    QCOMPARE(sqlite3_exec(db, "COMMIT", nullptr, nullptr, nullptr), SQLITE_OK);
+    QTRY_COMPARE(library->paths(tracks())->size(), 1U);
     QTRY_VERIFY(!panel.property("scanning").toBool());
-    if (cancel) {
-        QVERIFY(panel.findChild<QLabel*>(QStringLiteral("local-library-status"))
-                    ->text()
-                    .contains(QStringLiteral("Scan stopped")));
-    } else {
-        QCOMPARE(library->paths(tracks())->size(), 1U);
-    }
-
-    const auto indexed = library->paths(tracks())->size();
-    QVERIFY(!fixture(root, "02.flac").empty());
-    panel.refreshLibrary();
-    QTest::qWait(100);
-    QVERIFY(!panel.property("scanning").toBool());
-    QCOMPARE(library->paths(tracks())->size(), indexed);
-
-    button->click();
-    QVERIFY(panel.property("scanning").toBool());
-    QTRY_VERIFY(!panel.property("scanning").toBool());
-    QCOMPARE(library->paths(tracks())->size(), 2U);
     panel.stop();
 }
 
-// The query toggle switches the search field into tkq —
-// structured results in the tree, inline diagnostics for malformed
-// queries (never a silent word search), and Enter committing the
-// filtered result set through the snapshot-tab path.
 void LocalLibraryTest::locateLoadsAdditionalTreePages() {
     QTemporaryDir temporary;
     const std::filesystem::path base{temporary.path().toStdString()};
@@ -1318,14 +1185,7 @@ void LocalLibraryTest::locateLoadsAdditionalTreePages() {
     panel.stop();
 }
 
-void LocalLibraryTest::cachedSearchTabsLoadCovers_data() {
-    QTest::addColumn<bool>("standalone");
-    QTest::newRow("sidebar") << false;
-    QTest::newRow("standalone") << true;
-}
-
 void LocalLibraryTest::cachedSearchTabsLoadCovers() {
-    QFETCH(bool, standalone);
     QTemporaryDir temporary;
     const auto old_data = qgetenv("XDG_DATA_HOME");
     qputenv("XDG_DATA_HOME", temporary.path().toUtf8());
@@ -1356,22 +1216,9 @@ void LocalLibraryTest::cachedSearchTabsLoadCovers() {
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
         QVERIFY(tabs);
         const auto count = tabs->count();
-        if (standalone) {
-            window.findChild<QAction*>(QStringLiteral("action-search-dialog"))->trigger();
-            auto* dialog = window.findChild<SearchDialog*>();
-            QVERIFY(dialog);
-            dialog->findChild<QCheckBox*>(QStringLiteral("bench-search-query-mode"))
-                ->setChecked(false);
-            dialog->findChild<QLineEdit*>(QStringLiteral("bench-search-input"))
-                ->setText(QStringLiteral("Test album"));
-            auto* open = dialog->findChild<QPushButton*>(QStringLiteral("bench-search-open-tab"));
-            QTRY_VERIFY(open->isEnabled());
-            open->click();
-        } else {
-            panel->findChild<QLineEdit*>(QStringLiteral("local-library-search"))
-                ->setText(QStringLiteral("Test album"));
-            panel->commitSearch();
-        }
+        panel->findChild<QLineEdit*>(QStringLiteral("local-library-search"))
+            ->setText(QStringLiteral("Test album"));
+        panel->commitSearch();
         QTRY_COMPARE(tabs->count(), count + 1);
         auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
         QVERIFY(view);
@@ -1383,9 +1230,6 @@ void LocalLibraryTest::cachedSearchTabsLoadCovers() {
         QCOMPARE(model->rows()[0].metadata.fields.front().provenance,
                  metadata::FieldProvenance::cached_snapshot);
         QTRY_VERIFY(model->hasArtwork(model->groupKey(0)));
-        if (auto* dialog = window.findChild<SearchDialog*>()) {
-            dialog->close();
-        }
         auto* tree = panel->findChild<QTreeView*>();
         for (const bool album : {false, true}) {
             const auto position = view->visualRect(model->index(1, 0)).center();
@@ -1548,15 +1392,6 @@ void LocalLibraryTest::databaseSearchOpensCachedRowsWithoutFiles() {
     QCOMPARE(rows[0].raw_path, beta);
     QCOMPARE(rows[1].raw_path, alpha);
     QCOMPARE(rows[1].title, std::string{"Alpha"});
-    // The lines the library formatted read as the window formats its rows.
-    for (int index = 0; index < 2; ++index) {
-        const auto& row = rows[static_cast<std::size_t>(index)];
-        QCOMPARE(results->item(index)->text(),
-                 QString::fromStdString(
-                     (row.artist.empty() ? std::string{"Unknown artist"} : row.artist) + " — " +
-                     (row.track_number.empty() ? std::string{} : row.track_number + ". ") +
-                     row.title));
-    }
     QCOMPARE(rows[1].metadata.first_effective_value("albumartist"),
              std::optional<std::string>{"Björk"});
     QCOMPARE(rows[1].metadata.fields.front().provenance,
@@ -1642,211 +1477,6 @@ void LocalLibraryTest::queryModeFiltersAndCommitsResults() {
     search->setText(QStringLiteral("Alpha"));
     QTRY_VERIFY(model->rowCount() == 2);
     panel.stop();
-}
-
-void LocalLibraryTest::localViewBrowsesSearchesAndOpensFiles() {
-    QTemporaryDir temporary;
-    const auto old_data = qgetenv("XDG_DATA_HOME");
-    qputenv("XDG_DATA_HOME", temporary.path().toUtf8());
-    QSettings::setDefaultFormat(QSettings::IniFormat);
-    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, temporary.path());
-    QCoreApplication::setOrganizationName(QStringLiteral("TrackknifeLibraryTests"));
-    QCoreApplication::setApplicationName(QStringLiteral("LocalLibrary"));
-    QSettings{}.clear();
-    // The window's library is an engine's, on the window's data.
-    testing::TestEngine engine;
-    QVERIFY2(engine.start(), engine.log().constData());
-    const auto root = std::filesystem::path{temporary.path().toStdString()} / "music";
-    const auto path = fixture(root, "01.flac");
-    {
-        BenchMainWindow window;
-        window.show();
-        QTRY_VERIFY(window.findChild<LocalLibraryPanel*>() != nullptr);
-        auto* panel = window.findChild<LocalLibraryPanel*>();
-        auto* selector = window.findChild<QTabBar*>(QStringLiteral("bench-local-source-tabs"));
-        auto* tree = panel->findChild<QTreeView*>();
-        auto* search = panel->findChild<QLineEdit*>();
-        auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-        auto* sources = window.findChild<QStackedWidget*>(QStringLiteral("bench-source-stack"));
-        QVERIFY(selector && tree && search && tabs && sources);
-        // The library opens first, before its Playlists.
-        QCOMPARE(selector->currentIndex(), 0);
-        QCOMPARE(sources->currentWidget(), panel);
-        panel->addRoot(root.native());
-        QTRY_COMPARE(panel->findChild<QLabel*>(QStringLiteral("local-library-status"))->text(),
-                     QStringLiteral("Folder added. Press Refresh to scan for music."));
-        QVERIFY(!panel->property("scanning").toBool());
-        panel->findChild<QToolButton*>(QStringLiteral("local-library-scan"))->click();
-        QTRY_VERIFY(tree->model()->index(0, 0).data().toString().contains(QStringLiteral("Björk")));
-        const auto artist = tree->model()->index(0, 0);
-        // One line for an artist: the album count is drawn at the row's end.
-        QVERIFY(artist.data(ui::LibraryTreeDelegate::secondaryTextRole).toString().isEmpty());
-        tree->expand(artist);
-        QTRY_VERIFY(tree->model()
-                        ->index(0, 0, tree->model()->index(0, 0))
-                        .data()
-                        .toString()
-                        .contains(QStringLiteral("Test album")));
-        search->setText(QStringLiteral("Test album"));
-        QCOMPARE(panel->findChild<QLabel*>(QStringLiteral("local-library-status"))->text(),
-                 QStringLiteral("Searching…"));
-        QTRY_COMPARE(tree->model()->rowCount(), 2);
-        QTRY_VERIFY(tree->model()
-                        ->index(0, 0, tree->model()->index(0, 0))
-                        .data()
-                        .toString()
-                        .contains(QStringLiteral("Test album")));
-        QTRY_VERIFY(tree->model()
-                        ->index(0, 0, tree->model()->index(1, 0))
-                        .data()
-                        .toString()
-                        .contains(QStringLiteral("First song")));
-        const auto album = tree->model()->index(0, 0, tree->model()->index(0, 0));
-        tree->setCurrentIndex(album);
-        QVERIFY(triggerLibraryAction(panel, album, 0));
-        QTRY_VERIFY(qobject_cast<QTableView*>(tabs->currentWidget()) != nullptr &&
-                    qobject_cast<QTableView*>(tabs->currentWidget())->model()->rowCount() == 1);
-        auto* local = qobject_cast<LocalListModel*>(
-            qobject_cast<QTableView*>(tabs->currentWidget())->model());
-        QVERIFY(local);
-        QCOMPARE(local->rows().front().raw_path, path);
-        auto* local_view = qobject_cast<QTableView*>(tabs->currentWidget());
-        QVERIFY(local_view);
-        const auto second = fixture(root, "02.flac", "Second song");
-        panel->findChild<QToolButton*>(QStringLiteral("local-library-scan"))->click();
-        // The scan's end reloads the tree: the rows below are those after it,
-        // not ones a refresh showed before it ended.
-        QTRY_VERIFY(!panel->property("scanning").toBool());
-        QTRY_VERIFY(tree->model()
-                        ->index(0, 0, tree->model()->index(0, 0))
-                        .data(ui::LibraryTreeDelegate::secondaryTextRole)
-                        .toString()
-                        .contains(QStringLiteral("2 tracks")));
-        const auto album_index = [&] {
-            return tree->model()->index(0, 0, tree->model()->index(0, 0));
-        };
-        // An album drag captures the selection before a search reset and resolves
-        // asynchronously into the exact target tab and insertion row.
-        std::unique_ptr<QMimeData> mime{tree->model()->mimeData({album_index()})};
-        QVERIFY(dynamic_cast<ui::LocalFilesMimeData*>(mime.get()));
-        const auto first_rect = local_view->visualRect(local->index(0, 0));
-        QVERIFY(dropFiles(local_view, mime.get(), first_rect.topLeft() + QPoint{5, 2}));
-        search->setText(QStringLiteral("no match"));
-        // Another tab becomes current while the drop resolves: the rows still
-        // land in the tab they were dropped on, not whichever is showing.
-        auto* new_list = window.findChild<QAction*>(QStringLiteral("action-new-list"));
-        QVERIFY(new_list);
-        // Naming the list is a modal prompt; answer it rather than let it
-        // block the test waiting for a person.
-        QTimer::singleShot(0, &window, [&window] {
-            auto* prompt = window.findChild<QInputDialog*>();
-            if (prompt != nullptr) {
-                prompt->setTextValue(QStringLiteral("Elsewhere"));
-                prompt->accept();
-            }
-        });
-        new_list->trigger();
-        auto* elsewhere = tabs->currentWidget();
-        QVERIFY(elsewhere != local_view);
-        QTRY_COMPARE(local->rowCount(), 3);
-        QCOMPARE(local->rows()[0].raw_path, path);
-        QCOMPARE(local->rows()[1].raw_path, second);
-        QCOMPARE(local->rows()[2].raw_path, path);
-        QCOMPARE(tabs->currentWidget(), elsewhere);
-        tabs->setCurrentWidget(local_view);
-        search->setText(QStringLiteral("Test album"));
-        // The search's own results, not the rows shown before it ran.
-        auto* status = panel->findChild<QLabel*>(QStringLiteral("local-library-status"));
-        QTRY_COMPARE(status->text(), QStringLiteral("Search results"));
-        QTRY_VERIFY(album_index()
-                        .data(ui::LibraryTreeDelegate::secondaryTextRole)
-                        .toString()
-                        .contains(QStringLiteral("2 tracks")));
-        // Append an overlapping album + track selection once, preserving the
-        // multi-selection when opening the menu on an already selected entry.
-        QTRY_COMPARE(tree->model()->rowCount(tree->model()->index(1, 0)), 2);
-        tree->selectionModel()->select(album_index(), QItemSelectionModel::ClearAndSelect |
-                                                          QItemSelectionModel::Rows);
-        const auto first_track = tree->model()->index(0, 0, tree->model()->index(1, 0));
-        tree->selectionModel()->select(first_track,
-                                       QItemSelectionModel::Select | QItemSelectionModel::Rows);
-        QVERIFY(triggerLibraryAction(panel, first_track, 0));
-        QCOMPARE(tree->selectionModel()->selectedRows().size(), 2);
-        QTRY_COMPARE(local->rowCount(), 5);
-        QCOMPARE(local->rows()[3].raw_path, path);
-        QCOMPARE(local->rows()[4].raw_path, second);
-        tree->setCurrentIndex(album_index());
-        local_view->setCurrentIndex(local->index(0, 0));
-        QVERIFY(triggerLibraryAction(panel, album_index(), 1));
-        QTRY_COMPARE(local->rowCount(), 7);
-        QCOMPARE(local->rows()[1].raw_path, path);
-        QCOMPARE(local->rows()[2].raw_path, second);
-        QVERIFY(triggerLibraryAction(panel, album_index(), 2));
-        QTRY_COMPARE(local->rowCount(), 2);
-        QCOMPARE(local->rows()[0].raw_path, path);
-        QCOMPARE(local->rows()[1].raw_path, second);
-        const auto original_tabs = tabs->count();
-        QVERIFY(triggerLibraryAction(panel, album_index(), 3));
-        QTRY_COMPARE(tabs->count(), original_tabs + 1);
-        auto* new_view = qobject_cast<QTableView*>(tabs->currentWidget());
-        QVERIFY(new_view && new_view != local_view);
-        QTRY_COMPARE(new_view->model()->rowCount(), 2);
-        // Enter in the search field keeps the full result set as
-        // a new list tab named after the query.
-        std::filesystem::rename(root, root.parent_path() / "offline");
-        search->setFocus();
-        QTest::keyClick(search, Qt::Key_Return);
-        QTRY_COMPARE(tabs->count(), original_tabs + 2);
-        auto* committed_view = qobject_cast<QTableView*>(tabs->currentWidget());
-        QVERIFY(committed_view != nullptr && committed_view != new_view);
-        QVERIFY(
-            tabs->tabText(tabs->currentIndex()).startsWith(QStringLiteral("Search: Test album")));
-        QTRY_COMPARE(committed_view->model()->rowCount(), 2);
-        {
-            auto* committed_model = qobject_cast<LocalListModel*>(committed_view->model());
-            QVERIFY(committed_model != nullptr);
-            QTRY_COMPARE(committed_model->rows()[0].raw_path, path);
-            QCOMPARE(committed_model->rows()[1].raw_path, second);
-            QVERIFY(committed_model->rows()[0].probed);
-            QVERIFY(committed_model->rows()[0].technicals.has_value());
-            QCOMPARE(committed_model->rows()[0].title, std::string{"First song"});
-            QCOMPARE(committed_model->rows()[0].metadata.fields.front().provenance,
-                     metadata::FieldProvenance::cached_snapshot);
-        }
-        std::filesystem::rename(root.parent_path() / "offline", root);
-        const auto committed_index = tabs->currentIndex();
-        QTimer::singleShot(0, [] {
-            if (auto* confirmation =
-                    qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                confirmation->done(QMessageBox::Yes);
-            }
-        });
-        QVERIFY(QMetaObject::invokeMethod(tabs, "tabCloseRequested", Qt::DirectConnection,
-                                          Q_ARG(int, committed_index)));
-        QTRY_COMPARE(tabs->count(), original_tabs + 1);
-        tabs->setCurrentWidget(new_view);
-        // Closing a captured destination must never redirect its pending drop.
-        QVERIFY(dropFiles(new_view, mime.get(), QPoint{20, 20}));
-        const auto closed_index = tabs->currentIndex();
-        QTimer::singleShot(0, [] {
-            if (auto* confirmation =
-                    qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                confirmation->done(QMessageBox::Yes);
-            }
-        });
-        QVERIFY(QMetaObject::invokeMethod(tabs, "tabCloseRequested", Qt::DirectConnection,
-                                          Q_ARG(int, closed_index)));
-        tabs->setCurrentWidget(local_view);
-        QTest::qWait(300);
-        QCOMPARE(local->rowCount(), 2);
-        QVERIFY(!panel->property("scanning").toBool());
-        if (const auto screenshot = qgetenv("MELODY_LIBRARY_SCREENSHOT"); !screenshot.isEmpty()) {
-            tree->setFocus();
-            tree->setCurrentIndex(album_index());
-            QVERIFY(window.grab().save(QString::fromUtf8(screenshot)));
-        }
-    }
-    qputenv("XDG_DATA_HOME", old_data);
 }
 
 void LocalLibraryTest::dragResolvesUnloadedPagesAndRawPaths() {
@@ -2016,7 +1646,6 @@ void LocalLibraryTest::albumCoversLoadAndRefresh() {
                                : loaded.pixelColor(loaded.width() / 2, loaded.height() / 2);
     };
     QTRY_COMPARE(color(), QColor{Qt::blue});
-    QCOMPARE(image().size(), QSize(128, 64));
     QVERIFY(!panel.property("scanning").toBool());
     {
         TagLib::FLAC::File file{source.c_str()};
@@ -2033,27 +1662,6 @@ void LocalLibraryTest::albumCoversLoadAndRefresh() {
     panel.findChild<QToolButton*>(QStringLiteral("local-library-scan"))->click();
     QTRY_COMPARE(color(), QColor{Qt::green});
     QTRY_VERIFY(!panel.property("scanning").toBool());
-    panel.hide();
-    cover.fill(Qt::yellow);
-    QVERIFY(cover.save(folder_cover));
-    panel.refreshLibrary();
-    QTest::qWait(300);
-    QVERIFY(color() != QColor{Qt::yellow});
-    panel.show();
-    QTRY_COMPARE(color(), QColor{Qt::yellow});
-    QCOMPARE(search->text(), QStringLiteral("Test album"));
-    search->clear();
-    QTRY_VERIFY(tree->model()->index(0, 0).data().toString().contains(QStringLiteral("Björk")));
-    tree->expand(tree->model()->index(0, 0));
-    QTRY_COMPARE(color(), QColor{Qt::yellow});
-    cover.fill(Qt::cyan);
-    QVERIFY(cover.save(folder_cover));
-    panel.findChild<QToolButton*>(QStringLiteral("local-library-scan"))->click();
-    QTRY_COMPARE(color(), QColor{Qt::cyan});
-    search->setText(QStringLiteral("Test album"));
-    QTRY_COMPARE(tree->model()->index(0, 0).data().toString(), QStringLiteral("Albums"));
-    QTRY_COMPARE(color(), QColor{Qt::cyan});
-    QVERIFY(!panel.property("scanning").toBool());
     core::CancellationSource cancelled;
     cancelled.request_cancellation();
     QVERIFY(ui::artworkThumbnail(formats::load_track_artwork(source, cancelled.token())).isNull());

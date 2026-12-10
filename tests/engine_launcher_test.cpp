@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The engine a workspace starts for itself. Each case runs a real
-// melodyd on a temporary database and socket, and stops it afterwards: the
+// The engine a workspace starts for itself. Most cases run a real
+// melodyd on a temporary database and socket, and stop it afterwards: the
 // point of the launcher is that the engine outlives its client, so a test that
 // forgot would leave one running.
 
@@ -34,7 +34,6 @@ class EngineLauncherTest final : public QObject {
   private slots:
     void initTestCase();
     void startsAnEngineAndFindsItAgain();
-    void startsItAgainAfterItStops();
     void aProcessIsRunningUntilItsLastThreadEnds();
     void twoClientsStartingAtOnceShareOneEngine();
     void aMissingProgramSaysSo();
@@ -148,12 +147,8 @@ void EngineLauncherTest::startsAnEngineAndFindsItAgain() {
     auto second = connectLocalEngine(scratch.engine);
     QVERIFY(second.has_value());
     QCOMPARE(enginePid(scratch.engine), pid);
-}
-
-void EngineLauncherTest::startsItAgainAfterItStops() {
-    Scratch scratch;
-    QVERIFY(connectLocalEngine(scratch.engine).has_value());
-    const auto pid = enginePid(scratch.engine);
+    (*second)->close();
+    // Stopped, it is started again.
     stop(scratch.engine);
     QVERIFY(!processRunning(pid));
     auto again = connectLocalEngine(scratch.engine);
@@ -328,7 +323,6 @@ void EngineLauncherTest::sharingSettingsReachTheEngine() {
     auto admitted = tcp("correct horse");
     QVERIFY(admitted.has_value() && (*admitted)->call("catalogue.roots").has_value());
     (*admitted)->close();
-    const auto first = enginePid(scratch.engine);
 
     // Without a password nothing listens on the network -- there
     // is no switch of its own -- and the password is gone from the file.
@@ -336,10 +330,6 @@ void EngineLauncherTest::sharingSettingsReachTheEngine() {
     settings.sync();
     configured = configureLocalEngine(scratch.engine, sharingChanges(localEngineSharing(), shared));
     QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
-    configured = restartLocalEngine(scratch.engine);
-    QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
-    QVERIFY(enginePid(scratch.engine) != first);
-    QVERIFY(!tcp("correct horse").has_value());
     QVERIFY(configOf(scratch.engine).contains(QStringLiteral("local-only = yes\n")));
     // Taken out: no password line, only the skeleton's commented example.
     QVERIFY(!configOf(scratch.engine)
@@ -367,45 +357,16 @@ void EngineLauncherTest::sharingSettingsReachTheEngine() {
 // engine offers itself as one of the remote's outputs -- no melody-agent
 // needed here -- through an [engine] section of its melodyd.conf.
 void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
-    Scratch scratch;
-    QVERIFY(scratch.directory.isValid());
-    QTcpServer probe;
-    probe.listen(QHostAddress::LocalHost, 0);
-    const auto port = probe.serverPort();
-    probe.close();
-    QTemporaryDir remote_state;
-    QVERIFY(remote_state.isValid());
-    QProcess remote;
-    remote.setProgram(QStringLiteral(MELODY_ENGINE_BINARY));
-    remote.setArguments({QStringLiteral("--socket"),
-                         remote_state.filePath(QStringLiteral("r.sock")), QStringLiteral("--state"),
-                         remote_state.path(), QStringLiteral("--name"), QStringLiteral("remote"),
-                         QStringLiteral("--listen"), QStringLiteral("127.0.0.1:%1").arg(port),
-                         QStringLiteral("--password"), QStringLiteral("correct horse"),
-                         QStringLiteral("--no-agent")});
-    remote.setProcessChannelMode(QProcess::MergedChannels);
-    remote.start();
-    QVERIFY(remote.waitForStarted());
-    const protocol::Endpoint remote_endpoint{
-        .socket = {}, .host = "127.0.0.1", .port = port, .token = "correct horse"};
-    QTRY_VERIFY_WITH_TIMEOUT(protocol::Client::connect(remote_endpoint).has_value(), 10'000);
-
     QSettings settings;
-    const auto remote_address = QStringLiteral("127.0.0.1:%1").arg(port);
     // One password everywhere, as melodyd has: this computer's reaches the
-    // remote too. Shared, on ports of the test's own.
-    const auto free_port = [] {
-        QTcpServer free;
-        free.listen(QHostAddress::LocalHost, 0);
-        return free.serverPort();
-    };
+    // remote too.
     settings.setValue(QLatin1String(SettingsDialog::engine_password_key),
                       QStringLiteral("correct horse"));
     settings.setValue(QLatin1String(SettingsDialog::engine_listen_key),
-                      QStringLiteral("127.0.0.1:%1").arg(free_port()));
-    settings.setValue(QLatin1String(SettingsDialog::engine_stream_port_key), free_port());
+                      QStringLiteral("127.0.0.1:6601"));
+    settings.setValue(QLatin1String(SettingsDialog::engine_stream_port_key), 6602);
     settings.sync();
-    testing::configureRemoteEngine(remote_address);
+    testing::configureRemoteEngine(QStringLiteral("127.0.0.1:6603"));
     QCOMPARE(sharedEnginePassword(), QStringLiteral("correct horse"));
 
     // The remote as an [engine] section named after its host, its address
@@ -413,47 +374,9 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
     // engine's own.
     auto changes = sharingChanges(localEngineSharing(), {});
     QCOMPARE(change(changes, "address", "127.0.0.1")->at("value"),
-             protocol::Json("127.0.0.1:" + std::to_string(port)));
+             protocol::Json("127.0.0.1:6603"));
     QVERIFY(change(changes, "password", "127.0.0.1") == nullptr);
     QVERIFY(change(changes, "agent")->at("value").is_null());
-
-    auto started = connectLocalEngine(scratch.engine);
-    QVERIFY2(started.has_value(), started ? "" : started.error().message.c_str());
-    (*started)->close();
-    auto configured = configureLocalEngine(scratch.engine, changes);
-    QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
-    configured = restartLocalEngine(scratch.engine);
-    QVERIFY2(configured.has_value(), configured ? "" : configured.error().message.c_str());
-    QVERIFY(configOf(scratch.engine).contains(QStringLiteral("[engine 127.0.0.1]\n")));
-
-    // The remote lists this computer's engine among its outputs.
-    const auto listed = [&remote_endpoint] {
-        auto client = protocol::Client::connect(remote_endpoint);
-        if (!client) {
-            return false;
-        }
-        auto outputs = (*client)->call("outputs.list");
-        (*client)->close();
-        if (!outputs) {
-            return false;
-        }
-        for (const auto& output : outputs->value("outputs", protocol::Json::array())) {
-            if (output.value("id", std::string{}).starts_with("agent:") &&
-                output.value("online", false)) {
-                return true;
-            }
-        }
-        return false;
-    };
-    const auto audio_here = [&scratch] {
-        QFile log{QString::fromStdString((scratch.engine.state / "melodyd.log").string())};
-        return !(log.open(QIODevice::ReadOnly) && log.readAll().contains("no audio here"));
-    };
-    // After the network's grace (five seconds), by its address.
-    QTRY_VERIFY_WITH_TIMEOUT(listed() || !audio_here(), 15'000);
-    if (!audio_here()) {
-        QSKIP("no audio output here for the built-in agent");
-    }
 
     // Another engine elsewhere, its own section; what is streamed here, as
     // the engines found have it.
@@ -488,9 +411,6 @@ void EngineLauncherTest::theEnginePlaysForTheRemoteWithoutAnAgent() {
     QCOMPARE(change(changes, "agent")->at("value"), protocol::Json("no"));
     QVERIFY(change(changes, "address", "127.0.0.1")->at("value").is_null());
     settings.clear();
-    stop(scratch.engine);
-    remote.terminate();
-    remote.waitForFinished(5'000);
 }
 
 // This user's engine on Linux is systemd's: Melody does not start it

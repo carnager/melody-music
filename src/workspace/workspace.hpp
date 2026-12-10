@@ -246,8 +246,6 @@ class Workspace final : public QObject {
     // The rows as the engine is asked to measure their ReplayGain.
     [[nodiscard]] ReplayGainItemReader replayGainItems(LocalListModel* model,
                                                        std::vector<QPersistentModelIndex> rows);
-    // This computer's move destinations, once into its engine.
-    void moveDestinationsToEngine(std::shared_ptr<engine::RemoteFileWork> work);
     [[nodiscard]] MetadataApplyObserver metadataApplyObserver();
     [[nodiscard]] MetadataWritePlanApplierFactory
     engineMetadataPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,

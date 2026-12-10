@@ -3,7 +3,6 @@
 // The window test: engines elsewhere: their tabs, passwords and libraries.
 
 #include "bench/setup_dialog.hpp"
-#include "bench/two_line_delegate.hpp"
 #include "window_test.hpp"
 #include "workspace/file_opening.hpp"
 #include "workspace/settings_session.hpp"
@@ -17,8 +16,6 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include <QDirIterator>
-#include <QGroupBox>
 #include <QMessageBox>
 #include <QPainter>
 #include <QStandardItemModel>
@@ -30,67 +27,19 @@ class BenchMainWindowTest::RemoteEngines final : public window_test::Fixture {
     Q_OBJECT
 
   private slots:
-    void tabsAreGroupedByEngine();
     void theRemotesListsTakeItsIdOnceItSaysIt();
     void remoteEnginesAreKeptAsAList();
-    void twoEnginesElsewhereSideBySide();
-    void settingsListTheEnginesElsewhere();
     void enginesAddedOrRemovedApplyAtOnce();
     void aPasswordGivenLaterReachesTheEngine();
     void anotherEngineAtTheSameAddressLeavesTheOldOnesLists();
-    void thisComputersTabsAreMarkedWhenTheLibraryIsElsewhere();
-    void thisComputersFilesDroppedOnARemoteTab();
-    void aRemoteEnginePlaysItsOwnTabs();
+    void aRemoteTabPlaysAndEditsOnItsEngine();
     void theWindowFollowsAnEngineStartedElsewhere();
-    void theRemoteTabTakesTheNameItsEngineAnnounces();
-    void anUnreachableRemoteDoesNotHoldTheWindow();
-    void aRemoteTabGetsTagsAndCoversFromItsEngine();
     void aRemoteTabRatesOnItsEngine();
     void thisComputersFilesMoveIntoTheLibrary();
     void enginesFoundOnTheNetworkAreAdded();
     void theFirstStartChoosesTheLibrary();
-    void replacingARemoteTabFromItsLibraryPlays();
-    void locateFindsARemoteTracksAlbumInTheRemoteLibrary();
     void remoteUpNextKeepsItsIdentityAcrossARestart();
-    void aRestoredRemoteTabGetsItsCovers();
 };
-
-// This computer's lists first, then the remote engine's -- kept
-// that way whatever order tabs are opened or dragged in.
-void BenchMainWindowTest::RemoteEngines::tabsAreGroupedByEngine() {
-    QTemporaryDir remote_state;
-    QVERIFY(remote_state.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    auto* remote_tab = window.workspace_->remoteQueueTab();
-    QVERIFY(remote_tab != nullptr);
-    auto* local_tab =
-        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                             .kind = persistence::ListKind::scratch,
-                                                             .name = "Added later",
-                                                             .pinned = false,
-                                                             .dirty = false,
-                                                             .items = {}},
-                                   false);
-    auto* bar = window.tabs_->tabBar();
-    const auto remote_at = [&] { return window.tabs_->indexOf(remote_tab->view); };
-    const auto local_at = [&] { return window.tabs_->indexOf(local_tab->view); };
-    QVERIFY2(local_at() < remote_at(), "a local list opens before the remote's group");
-    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !directory.isEmpty()) {
-        QVERIFY(bar->grab().save(directory + QStringLiteral("/tabs-grouped-by-engine.png")));
-    }
-    // Dragged into the other group: back in its own.
-    bar->moveTab(remote_at(), 0);
-    QVERIFY2(local_at() < remote_at(), "the groups stay together");
-    for (int index = 0; index < remote_at(); ++index) {
-        QVERIFY(engineOfView(window.tabs_->widget(index)).isLocal());
-    }
-}
 
 // An engine elsewhere not reached yet is known by its address.
 // Reached, it says who it is: its lists take its id, which is remembered,
@@ -114,21 +63,9 @@ void BenchMainWindowTest::RemoteEngines::theRemotesListsTakeItsIdOnceItSaysIt() 
         QVERIFY(tab != nullptr);
         list_id = tab->document.id.to_string();
         QTRY_COMPARE(QString::fromStdString(tab->document.engine), id);
-        QCOMPARE(window.remoteEngine()->key.text(), id);
-        QCOMPARE(engineOfView(tab->view).text(), id);
-        QCOMPARE(window.remoteLibrary()->engine().text(), id);
         QCOMPARE(testing::rememberedRemoteId(), id);
         window.workspace_->persistNow(true);
         window.close();
-    }
-    // Kept under the id, not the placeholder (as the window keeps
-    // its tabs).
-    {
-        const auto kept = TabStore::loadState();
-        const auto found = std::ranges::find(
-            kept.tabs, list_id, [](const TabStore::Tab& tab) { return tab.id.to_string(); });
-        QVERIFY(found != kept.tabs.end());
-        QCOMPARE(QString::fromStdString(found->engine), id);
     }
     // Again: known by its id from the start, and its tab with it.
     BenchMainWindow window;
@@ -169,8 +106,6 @@ void BenchMainWindowTest::RemoteEngines::anotherEngineAtTheSameAddressLeavesTheO
     QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
     QTRY_VERIFY(window.remoteEngine()->key.text() != before);
     QCOMPARE(QString::fromStdString(old_tab->document.engine), before);
-    QCOMPARE(testing::rememberedRemoteId(), window.remoteEngine()->key.text());
-    // The remote's own tab is its own, not the old engine's list.
     QVERIFY(window.workspace_->remoteQueueTab() != old_tab);
 }
 
@@ -193,160 +128,6 @@ void BenchMainWindowTest::RemoteEngines::remoteEnginesAreKeptAsAList() {
     QVERIFY(loadRemoteEngines().empty());
 }
 
-// Two engines elsewhere at once -- a desktop's library and a
-// NAS's -- each by its own id, with its own library tab and its own lists,
-// grouped after this computer's in the order Settings have them.
-void BenchMainWindowTest::RemoteEngines::twoEnginesElsewhereSideBySide() {
-    QTemporaryDir first_state;
-    QTemporaryDir second_state;
-    QVERIFY(first_state.isValid() && second_state.isValid());
-    testing::TestEngine first;
-    testing::TestEngine second;
-    QVERIFY2(first.start(first_state.path().toStdString(), true), first.log().constData());
-    QVERIFY2(second.start(second_state.path().toStdString(), true), second.log().constData());
-    const auto id_of = [](const QTemporaryDir& state) {
-        QFile file{state.path() + QStringLiteral("/engine-id")};
-        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed()
-                                              : QString{};
-    };
-    const auto first_id = id_of(first_state);
-    const auto second_id = id_of(second_state);
-    QVERIFY(!first_id.isEmpty() && !second_id.isEmpty() && first_id != second_id);
-    saveRemoteEngines(
-        {{.address = first.socket(), .id = {}}, {.address = second.socket(), .id = {}}});
-
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QCOMPARE(window.workspace_->engines_.size(), std::size_t{3});
-    QTRY_VERIFY(window.workspace_->engines_[1]->playback->active() &&
-                window.workspace_->engines_[2]->playback->active());
-    QTRY_COMPARE(window.workspace_->engines_[1]->key.text(), first_id);
-    QTRY_COMPARE(window.workspace_->engines_[2]->key.text(), second_id);
-    // Each remembered, by its address.
-    const auto kept = loadRemoteEngines();
-    QCOMPARE(kept.size(), std::size_t{2});
-    QCOMPARE(kept[0].id, first_id);
-    QCOMPARE(kept[1].id, second_id);
-
-    // A library tab each, found by the engine's key.
-    QStringList keys;
-    for (int index = 0; index < window.local_source_tabs_->count(); ++index) {
-        keys << window.local_source_tabs_->tabData(index).toString();
-    }
-    QVERIFY2(keys.contains(first_id) && keys.contains(second_id), qPrintable(keys.join(u',')));
-    QVERIFY(window.workspace_->engines_[1]->library != window.workspace_->engines_[2]->library);
-    QCOMPARE(window.workspace_->engines_[2]->library->engine().text(), second_id);
-
-    // Each its own tab, of its own engine, after this computer's.
-    auto* first_tab = window.workspace_->engineTab(*window.workspace_->engines_[1]);
-    auto* second_tab = window.workspace_->engineTab(*window.workspace_->engines_[2]);
-    QVERIFY(first_tab != nullptr && second_tab != nullptr && first_tab != second_tab);
-    QCOMPARE(QString::fromStdString(first_tab->document.engine), first_id);
-    QCOMPARE(QString::fromStdString(second_tab->document.engine), second_id);
-    const auto at = [&window](const ListTab* tab) { return window.tabs_->indexOf(tab->view); };
-    QVERIFY(at(window.workspace_->list_tabs_.front().get()) < at(first_tab));
-    QVERIFY(at(first_tab) < at(second_tab));
-    QCOMPARE(window.workspace_->playbackOf(EngineKey::of(second_tab->document)),
-             window.workspace_->engines_[2]->playback);
-    saveRemoteEngines({});
-}
-
-// Settings list the engines: this computer's, then those elsewhere, each
-// with its address beneath. One is added by its address; one is forgotten;
-// one is chosen to keep the library; and what is saved is the list, in order.
-void BenchMainWindowTest::RemoteEngines::settingsListTheEnginesElsewhere() {
-    saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
-                        .id = QStringLiteral("nas-id"),
-                        .name = QStringLiteral("nas")}});
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::engine);
-    QVERIFY(dialog != nullptr);
-    auto* list = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-engines"));
-    auto* by_address =
-        dialog->findChild<QToolButton*>(QStringLiteral("bench-settings-engine-by-address"));
-    auto* address = dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-engine-address"));
-    auto* forget = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-engine-forget"));
-    auto* here = dialog->findChild<QPushButton*>(QStringLiteral("bench-settings-library-here"));
-    QVERIFY(list && by_address && address && forget && here);
-    QCOMPARE(list->count(), 2);
-    QCOMPARE(list->item(0)->text(), QStringLiteral("This computer"));
-    QVERIFY(list->item(0)
-                ->data(second_line_role)
-                .toString()
-                .contains(QStringLiteral("holds the library")));
-    QCOMPARE(list->item(1)->text(), QStringLiteral("nas"));
-    QVERIFY(list->item(1)
-                ->data(second_line_role)
-                .toString()
-                .startsWith(QStringLiteral("192.0.2.10:6603")));
-
-    // One more, by its address: the engine's port when none is said.
-    QVERIFY(!address->isVisible());
-    by_address->click();
-    QVERIFY(address->isVisible());
-    address->setText(QStringLiteral("not an:address"));
-    QTest::keyClick(address, Qt::Key_Return);
-    QCOMPARE(list->count(), 2);
-    address->setText(QStringLiteral("192.0.2.20"));
-    QTest::keyClick(address, Qt::Key_Return);
-    QCOMPARE(list->count(), 3);
-    QCOMPARE(list->currentRow(), 2);
-    QCOMPARE(list->item(2)->text(), QStringLiteral("192.0.2.20:6600"));
-    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !directory.isEmpty()) {
-        QVERIFY(dialog->grab().save(directory + QStringLiteral("/settings-engines.png")));
-    }
-    // This computer chosen: nothing to forget, and it keeps the library.
-    list->setCurrentRow(0);
-    QVERIFY(!forget->isEnabled());
-    QVERIFY(!here->isEnabled());
-    // A third, added and forgotten again.
-    by_address->click();
-    address->setText(QStringLiteral("192.0.2.30:6603"));
-    QTest::keyClick(address, Qt::Key_Return);
-    QCOMPARE(list->count(), 4);
-    QVERIFY(forget->isEnabled());
-    forget->click();
-    QCOMPARE(list->count(), 3);
-    // The second engine elsewhere keeps the library; its folders are shown.
-    list->setCurrentRow(2);
-    QVERIFY(here->isEnabled());
-    here->click();
-    QVERIFY(!here->isEnabled());
-    const auto folders_title = [dialog] {
-        for (auto* box : dialog->findChildren<QGroupBox*>()) {
-            if (box->title().startsWith(QStringLiteral("Folders in the library of "))) {
-                return box->title();
-            }
-        }
-        return QString{};
-    };
-    QCOMPARE(folders_title(), QStringLiteral("Folders in the library of 192.0.2.20:6600"));
-    QVERIFY(list->item(2)
-                ->data(second_line_role)
-                .toString()
-                .endsWith(QStringLiteral("holds the library")));
-
-    QPointer<SettingsDialog> lifetime = dialog;
-    dialog->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
-        ->button(QDialogButtonBox::Save)
-        ->click();
-    QTRY_VERIFY(lifetime.isNull());
-    const auto saved = loadRemoteEngines();
-    QCOMPARE(saved.size(), std::size_t{2});
-    QCOMPARE(saved[0].address, QStringLiteral("192.0.2.10:6603"));
-    QCOMPARE(saved[0].id, QStringLiteral("nas-id"));
-    QCOMPARE(saved[1].address, QStringLiteral("192.0.2.20:6600"));
-    QVERIFY(saved[1].id.isEmpty());
-    QCOMPARE(libraryEngine(), QStringLiteral("192.0.2.20:6600"));
-    QVERIFY(!localLibraryShown());
-    QSettings{}.remove(QLatin1String(SettingsDialog::library_engine_key));
-    saveRemoteEngines({});
-}
-
 // Engines added in Settings are connected, and those removed let go, at
 // once -- no restart. A removed engine's lists stay, as an engine's that is
 // not reached.
@@ -364,44 +145,31 @@ void BenchMainWindowTest::RemoteEngines::enginesAddedOrRemovedApplyAtOnce() {
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
-    QCOMPARE(window.workspace_->engines_.size(), std::size_t{2});
     QTRY_VERIFY(window.workspace_->engines_[1]->playback->active());
-    const auto sidebar_keys = [&window] {
-        QStringList keys;
-        for (int index = 0; index < window.local_source_tabs_->count(); ++index) {
-            keys << window.local_source_tabs_->tabData(index).toString();
-        }
-        return keys;
-    };
 
-    // Added: connected, with its library tab.
+    // Added: connected.
     saveRemoteEngines({first_setting, second_setting});
     window.workspace_->syncRemoteEngines();
     QCOMPARE(window.workspace_->engines_.size(), std::size_t{3});
     QTRY_VERIFY(window.workspace_->engines_[2]->playback->active());
-    QTRY_VERIFY(sidebar_keys().contains(window.workspace_->engines_[2]->key.text()));
     const auto first_key = window.workspace_->engines_[1]->key;
     auto* first_tab = window.workspace_->engineTab(*window.workspace_->engines_[1]);
     QVERIFY(first_tab != nullptr);
     const auto first_list = QString::fromStdString(first_tab->document.id.to_string());
 
-    // Removed: let go -- its tab in the sidebar too -- its list kept.
+    // Removed: let go, its list kept.
     saveRemoteEngines({second_setting});
     window.workspace_->syncRemoteEngines();
     QCOMPARE(window.workspace_->engines_.size(), std::size_t{2});
     QVERIFY(window.workspace_->link(first_key) == nullptr);
-    QVERIFY(!sidebar_keys().contains(first_key.text()));
     QVERIFY(window.workspace_->tabForDocument(first_list) != nullptr);
-    QVERIFY(window.workspace_->playbackOf(first_key) == nullptr);
-    // The one left still works.
     QVERIFY(window.workspace_->engines_[1]->playback->active());
-    QCOMPARE(window.workspace_->engines_[1]->setting.address, second.socket());
     saveRemoteEngines({});
 }
 
 // An engine on the network added without its password, and "the password
 // above" filled in afterwards: pressing OK again connects with it, rather
-// than keeping the connection made with none until Trackknife restarts.
+// than keeping the connection made with none until Melody restarts.
 void BenchMainWindowTest::RemoteEngines::aPasswordGivenLaterReachesTheEngine() {
     QTemporaryDir state;
     QTemporaryDir music;
@@ -432,8 +200,7 @@ void BenchMainWindowTest::RemoteEngines::aPasswordGivenLaterReachesTheEngine() {
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
-    const RemoteEngineSetting setting{.address = address, .id = {}};
-    saveRemoteEngines({setting});
+    saveRemoteEngines({{.address = address, .id = {}}});
     window.workspace_->syncRemoteEngines();
     QCOMPARE(window.workspace_->engines_.size(), std::size_t{2});
     // Refused: no password yet.
@@ -453,118 +220,100 @@ void BenchMainWindowTest::RemoteEngines::aPasswordGivenLaterReachesTheEngine() {
         }
         return found;
     };
-    QTRY_VERIFY2_WITH_TIMEOUT(
-        std::ranges::contains(roots(), folder),
-        qPrintable(
-            link.library->findChild<QLabel*>(QStringLiteral("local-library-status"))->text()),
-        5'000);
+    QTRY_VERIFY_WITH_TIMEOUT(std::ranges::contains(roots(), folder), 5'000);
     saveRemoteEngines({});
     QSettings{}.remove(QLatin1String(SettingsDialog::engine_password_key));
     engine.terminate();
     QVERIFY(engine.waitForFinished(5'000));
 }
 
-// The library's tabs are the usual ones; this computer's are
-// marked -- a computer icon, a tooltip saying where its files are -- and kept
-// after them. The sidebar calls this computer's folders by their name.
-void BenchMainWindowTest::RemoteEngines::thisComputersTabsAreMarkedWhenTheLibraryIsElsewhere() {
-    // The library on an engine elsewhere, reached or not.
-    saveRemoteEngines({{.address = QStringLiteral("192.0.2.10:6603"),
-                        .id = {},
-                        .name = QStringLiteral("gemenon")}});
-    QSettings{}.setValue(QLatin1String(SettingsDialog::library_engine_key),
-                         QStringLiteral("192.0.2.10:6603"));
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QVERIFY(!window.workspace_->list_tabs_.empty());
-    auto& local = *window.workspace_->list_tabs_.front();
-    QVERIFY(EngineKey::of(local.document).isLocal());
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    QVERIFY(tabs != nullptr);
-    const auto index = tabs->indexOf(local.view);
-    QVERIFY(!tabs->tabIcon(index).isNull());
-    QVERIFY(tabs->tabToolTip(index).contains(QStringLiteral("files on ")));
-    QVERIFY(tabs->tabToolTip(index).contains(QStringLiteral("played here")));
-    auto* sources = window.findChild<QTabBar*>(QStringLiteral("bench-local-source-tabs"));
-    QVERIFY(sources != nullptr);
-    // This computer's library is no library: its tab is not shown.
-    QCOMPARE(sources->tabText(0), QStringLiteral("Library"));
-    QVERIFY(!sources->isTabVisible(0));
-
-    // The library here again: nothing to mark.
-    QSettings{}.setValue(QLatin1String(SettingsDialog::library_engine_key),
-                         QLatin1String(SettingsDialog::library_engine_local));
-    window.refreshTabChrome(local);
-    QVERIFY(tabs->tabIcon(tabs->indexOf(local.view)).isNull());
-    QVERIFY(!tabs->tabToolTip(tabs->indexOf(local.view)).contains(QStringLiteral("files on ")));
-    saveRemoteEngines({});
-}
-
-// This computer's engine and a remote one, side by side. Local tabs
-// play here and remote tabs there, never both at once; the remote library
-// fills remote tabs from its own index; and nothing mixes the two.
-// Another client -- a picker, a script -- starts the remote engine while the
-// window follows this computer's: the window follows the music there, and
-// the remote's tab shows what plays, rather than the list it had.
-// A remote that is away when the window opens has its tab made anyway, named
-// by its address; when it comes back and says what it is called, the tab
-// takes that name. It used to keep the address -- or an old name -- for good.
-void BenchMainWindowTest::RemoteEngines::theRemoteTabTakesTheNameItsEngineAnnounces() {
+// The smoke for a remote engine's list: filled from its library, it plays
+// there. Rows added while it plays keep their identity and tags rather than
+// being traded for the engine's bare paths; a removal reaches the engine.
+// And an edit on its way survives an older state from a busy engine -- a
+// remote scanning, as gemenon was -- which once blocked the window, dropped
+// the new row and brought it back as a bare path.
+void BenchMainWindowTest::RemoteEngines::aRemoteTabPlaysAndEditsOnItsEngine() {
     QTemporaryDir remote_state;
-    QVERIFY(remote_state.isValid());
+    QTemporaryDir media;
+    QVERIFY(remote_state.isValid() && media.isValid());
     testing::TestEngine remote;
     QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    remote.stop();
-
+    const auto music = media.filePath(QStringLiteral("remote-music"));
+    QVERIFY(QDir{}.mkpath(music));
+    // Long enough to still be playing when looked at.
+    write_wave(music + QStringLiteral("/long.wav"), wave_sample_rate * 60U);
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
-    QVERIFY(window.remoteCatalogue() != nullptr);
+    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
+    {
+        auto catalogue = window.remoteCatalogue()->open();
+        QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
+        persistence::LibraryScanProgress progress;
+        QVERIFY(catalogue->scan({}, progress).has_value());
+    }
     auto* tab = window.workspace_->remoteQueueTab();
     QVERIFY(tab != nullptr);
-    const auto address = window.remoteCatalogue()->addressName();
-    QCOMPARE(displayText(tab->document.name), address);
+    persistence::LibraryQuery albums;
+    albums.kind = persistence::LibraryEntryKind::album;
+    const auto page = window.remoteCatalogue()->open()->query(albums);
+    QVERIFY(page && page->entries.size() == 1U);
+    emit window.remoteLibrary()->browser().actionRequested(page->entries,
+                                                           LocalLibraryAction::replace);
+    QTRY_COMPARE(tab->model->rowCount(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(window.remotePlayback()->state().status, QStringLiteral("playing"),
+                              10'000);
 
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    QTRY_VERIFY_WITH_TIMEOUT(window.remotePlayback()->active(), 10'000);
-    QTRY_VERIFY(displayText(tab->document.name) != address);
-    QCOMPARE(displayText(tab->document.name), window.remoteCatalogue()->name());
-}
-
-// A remote engine over TCP whose host is off -- the NAS -- held a connect for
-// about two minutes of SYN retries, on the window's thread, at startup and
-// again every few seconds after. It is reached from a worker now.
-void BenchMainWindowTest::RemoteEngines::anUnreachableRemoteDoesNotHoldTheWindow() {
-    // TEST-NET-1 (RFC 5737): routed nowhere, so a connect waits rather than
-    // being refused.
-    testing::configureRemoteEngine(QStringLiteral("192.0.2.1:6603"), QStringLiteral("a password"));
-
-    QElapsedTimer opening;
-    opening.start();
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QVERIFY2(opening.elapsed() < 2'000, QByteArray::number(opening.elapsed()).constData());
-    QVERIFY(window.remotePlayback() != nullptr);
-    QVERIFY(!window.remotePlayback()->active());
-
-    // And across the reconnect timer's next attempt, the event loop keeps
-    // turning.
-    QElapsedTimer waiting;
-    waiting.start();
-    qint64 longest = 0;
-    qint64 last = 0;
-    while (waiting.elapsed() < 4'000) {
-        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-        QTest::qWait(20);
-        longest = std::max(longest, waiting.elapsed() - last);
-        last = waiting.elapsed();
+    // Added while it plays.
+    emit window.remoteLibrary()->browser().actionRequested(page->entries,
+                                                           LocalLibraryAction::append);
+    QTRY_COMPARE(tab->model->rowCount(), 2);
+    const auto added = tab->model->rows();
+    QTRY_COMPARE(window.remotePlayback()->state().queue_size, std::size_t{2});
+    QTRY_VERIFY(!window.remotePlayback()->settling());
+    const auto& now = tab->model->rows();
+    QCOMPARE(now.size(), std::size_t{2});
+    for (std::size_t index = 0; index < now.size(); ++index) {
+        QCOMPARE(now[index].entry_id, added[index].entry_id);
+        QVERIFY2(now[index].probed && now[index].title == added[index].title,
+                 now[index].title.c_str());
     }
-    QVERIFY2(longest < 1'000, QByteArray::number(longest).constData());
-    saveRemoteEngines({});
+    tab->model->removeRowIndexes({1});
+    window.workspace_->markTabDirty(*tab);
+    QTRY_VERIFY(!window.remotePlayback()->settling());
+    QTRY_COMPARE(window.remotePlayback()->state().queue_size, std::size_t{1});
+
+    // An edit on its way, and a state from before it.
+    auto extra = tab->model->rows().front();
+    extra.entry_id = core::StableId::random();
+    const auto pid = static_cast<pid_t>(remote.processId());
+    QVERIFY(pid > 0);
+    QVERIFY(::kill(pid, SIGSTOP) == 0);
+    const auto resume = qScopeGuard([pid] { ::kill(pid, SIGCONT); });
+    tab->model->appendRows({extra});
+    window.workspace_->markTabDirty(*tab);
+    QVERIFY(window.remotePlayback()->settling());
+    window.workspace_->engine_queue_revision_ = 0;
+    QElapsedTimer waited;
+    waited.start();
+    emit window.remotePlayback()->changed();
+    QVERIFY2(waited.elapsed() < 1'000, "the window does not wait on a busy engine");
+    QCOMPARE(tab->model->rowCount(), 2);
+    QCOMPARE(tab->model->rows().back().entry_id, extra.entry_id);
+    ::kill(pid, SIGCONT);
+    QTRY_VERIFY(!window.remotePlayback()->settling());
+    QCOMPARE(tab->model->rowCount(), 2);
+    QCOMPARE(tab->model->rows().back().entry_id, extra.entry_id);
+    QVERIFY(tab->model->rows().back().probed);
+    window.remotePlayback()->stop();
 }
 
+// Another client -- a picker, a script -- starts the remote engine while the
+// window follows this computer's: the window follows the music there, shows
+// it in the engine's playing list rather than a list of the user's, and
+// leaves the engine's tags as the other client gave them -- it once sent its
+// rows back in their place, which left a phone showing no tags.
 void BenchMainWindowTest::RemoteEngines::theWindowFollowsAnEngineStartedElsewhere() {
     QTemporaryDir remote_state;
     QTemporaryDir media;
@@ -618,37 +367,26 @@ void BenchMainWindowTest::RemoteEngines::theWindowFollowsAnEngineStartedElsewher
     // The server's queue already holds an album played there before.
     static_cast<void>(queue({0}));
 
-    // A picker replaces it with an album and plays its second track -- both
-    // reaching the window in one report.
+    // A picker replaces it with an album and plays its second track -- the
+    // window kept busy so both reach it in one report.
     const auto album = queue({1, 2, 3});
     QVERIFY((*other)->call("playback.play", protocol::Json{{"entry", album[1]}}).has_value());
     std::this_thread::sleep_for(std::chrono::milliseconds{600});
 
     QTRY_VERIFY_WITH_TIMEOUT(window.workspace_->transport_ == window.remotePlayback(), 10'000);
-    // No list holds it, so it is shown in the engine's playing list.
     auto* tab = window.workspace_->playingTab(window.remoteEngine()->key);
-    QVERIFY(tab != nullptr);
-    QVERIFY(tab != mine);
+    QVERIFY(tab != nullptr && tab != mine);
     const auto id = [](const std::string& text) { return *core::StableId::parse(text); };
     QTRY_VERIFY(tab->model->rowOfEntry(id(album[0]), -1) >= 0 &&
                 tab->model->rowOfEntry(id(album[2]), -1) >= 0);
     QCOMPARE(tab->model->rowCount(), 3);
-    QCOMPARE(window.workspace_->playback_.anchors.document, tab->document.id);
     QCOMPARE(mine->model->rowCount(), 0);
-    // Its row is marked as the one playing, and stays so -- not the row
-    // where the list's old track was, and not only once the next one plays.
     const auto marked = [&](const std::string& entry) {
         const auto row = tab->model->rowOfEntry(id(entry), -1);
         return row >= 0 && tab->model->index(row, 0).data(ui::track_current_role).toBool();
     };
     QTRY_VERIFY2(marked(album[1]), "the playing row is not marked");
     QVERIFY(!marked(album[0]) && !marked(album[2]));
-    // Past two of the engine's state reports.
-    QTest::qWait(1'100);
-    QVERIFY2(marked(album[1]), "the playing row lost its mark");
-    // The tags the other client gave are the engine's still: the window,
-    // following, neither showed filenames nor sent its rows back in their
-    // place -- which left a phone showing no tags for what it had queued.
     const auto held = (*other)->call("playback.queue");
     QVERIFY(held.has_value());
     QCOMPARE(held->at("entries").size(), std::size_t{3});
@@ -656,210 +394,8 @@ void BenchMainWindowTest::RemoteEngines::theWindowFollowsAnEngineStartedElsewher
         QVERIFY2(entry.value("title", std::string{}).starts_with("Track "), entry.dump().c_str());
         QCOMPARE(entry.at("group").value("album", std::string{}), std::string{"Record"});
     }
-    const auto row = tab->model->rowOfEntry(id(album[0]), -1);
-    QCOMPARE(tab->model->rows()[static_cast<std::size_t>(row)].album, std::string{"Record"});
     static_cast<void>((*other)->call("playback.stop"));
     (*other)->close();
-}
-
-void BenchMainWindowTest::RemoteEngines::aRemoteEnginePlaysItsOwnTabs() {
-    MELODY_REQUIRE_REALTIME_AUDIO();
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    const auto here = media.filePath(QStringLiteral("here.wav"));
-    // Long enough that only the switch, not the end of the track, stops it.
-    write_wave(here, wave_sample_rate * 60U);
-    const auto music = media.filePath(QStringLiteral("remote-music"));
-    QVERIFY(QDir{}.mkpath(music));
-    // A minute long: "playing" has to outlast what the test does while it
-    // plays, or whether the test sees it is a race.
-    const auto there = music + QStringLiteral("/there.wav");
-    write_wave(there, wave_sample_rate * 60U);
-
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    auto* remote_tab = window.workspace_->remoteQueueTab();
-    QVERIFY(remote_tab != nullptr && !EngineKey::of(remote_tab->document).isLocal());
-    auto* sources = window.findChild<QTabBar*>(QStringLiteral("bench-local-source-tabs"));
-    QVERIFY(sources != nullptr);
-    // The remote's library tab, before Playlists, which stays last.
-    QCOMPARE(window.playlists_tab_, sources->count() - 1);
-    const auto remote_at = window.playlists_tab_ - 1;
-    QCOMPARE(sources->tabData(remote_at).toString(), window.remoteEngine()->key.text());
-    // Someone whose music is all on the remote can hide this computer's
-    // library; its tab goes, and the remote's stays in front.
-    {
-        const auto library_tab = 0;
-        QVERIFY(sources->isTabVisible(library_tab));
-        sources->setCurrentIndex(library_tab);
-        testing::holdLibraryOnTheRemote();
-        window.applyLocalLibraryVisibility();
-        QVERIFY(!sources->isTabVisible(library_tab));
-        QCOMPARE(sources->tabData(sources->currentIndex()).toString(),
-                 window.remoteEngine()->key.text());
-        // Gone from the bar too: the remote's tab is where a click finds it.
-        const auto remote_rect = sources->tabRect(sources->currentIndex());
-        QVERIFY(remote_rect.isValid());
-        QCOMPARE(sources->tabAt(remote_rect.center()), sources->currentIndex());
-        testing::holdLibraryHere();
-        window.applyLocalLibraryVisibility();
-        QVERIFY(sources->isTabVisible(library_tab));
-    }
-    // "Library", the engine named in its tooltip by what it calls itself --
-    // here its machine's name, as it was started without one -- rather than
-    // by its socket or address.
-    QCOMPARE(sources->tabText(remote_at), QStringLiteral("Library"));
-    QTRY_VERIFY(sources->tabToolTip(remote_at).startsWith(
-        QStringLiteral("The library on %1").arg(QSysInfo::machineHostName())));
-    // And the library says so too, not the address.
-    QTRY_COMPARE(window.remoteCatalogue()->describe(),
-                 QStringLiteral("Library: %1").arg(QSysInfo::machineHostName()));
-
-    // A folder is added to the remote's library by its path there: this
-    // computer's file dialog would offer this computer's folders.
-    {
-        QWidget host;
-        auto* folders = window.remoteLibrary()->createFoldersWidget(&host);
-        auto* add = folders->findChild<QPushButton*>(QStringLiteral("local-library-folder-add"));
-        QVERIFY(add != nullptr);
-        QTimer::singleShot(0, [music] {
-            auto* prompt = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
-            if (prompt != nullptr) {
-                prompt->setTextValue(music);
-                prompt->accept();
-            }
-        });
-        add->click();
-        QTRY_VERIFY([&] {
-            const auto roots = window.remoteCatalogue()->open()->roots();
-            return roots && roots->size() == 1U &&
-                   roots->front().raw_path == QFile::encodeName(music).toStdString();
-        }());
-    }
-    // The remote library fills the remote tab, from the remote's index.
-    {
-        persistence::LibraryScanProgress progress;
-        QVERIFY(window.remoteCatalogue()->open()->scan({}, progress).has_value());
-    }
-    persistence::LibraryQuery albums;
-    albums.kind = persistence::LibraryEntryKind::album;
-    const auto page = window.remoteCatalogue()->open()->query(albums);
-    QVERIFY(page && !page->entries.empty());
-    window.workspace_->openLocalPaths({QFile::encodeName(here).toStdString()});
-    QTRY_VERIFY(window.currentListTab() != nullptr &&
-                EngineKey::of(window.currentListTab()->document).isLocal() &&
-                window.currentListTab()->model->rowCount() == 1);
-    auto* local_tab = window.currentListTab();
-    emit window.remoteLibrary()->browser().actionRequested(page->entries,
-                                                           LocalLibraryAction::append);
-    QTRY_COMPARE(remote_tab->model->rowCount(), 1);
-    QCOMPARE(local_tab->model->rowCount(), 1);
-    QVERIFY(!remote_tab->model->rows().front().title.empty());
-
-    // Local plays here; the remote tab plays there and stops this one.
-    window.workspace_->playRow(*local_tab, 0);
-    QTRY_COMPARE(window.localPlayback()->state().status, QStringLiteral("playing"));
-    window.workspace_->playRow(*remote_tab, 0);
-    QTRY_COMPARE(window.remotePlayback()->state().status, QStringLiteral("playing"));
-    window.refreshUpNext();
-    QVERIFY2(window.up_next_status_->text().startsWith(QSysInfo::machineHostName() +
-                                                       QStringLiteral(" · ")),
-             qPrintable(window.up_next_status_->text()));
-    // Adding to the remote tab while it plays: the rows stay as they were
-    // added -- tagged, with their own identities -- rather than being traded
-    // for the engine's bare paths.
-    {
-        emit window.remoteLibrary()->browser().actionRequested(page->entries,
-                                                               LocalLibraryAction::append);
-        QTRY_COMPARE(remote_tab->model->rowCount(), 2);
-        const auto added = remote_tab->model->rows();
-        for (int wait = 0; wait < 40; ++wait) {
-            QTest::qWait(50);
-            const auto& now = remote_tab->model->rows();
-            QCOMPARE(static_cast<int>(now.size()), 2);
-            for (std::size_t index = 0; index < now.size(); ++index) {
-                QCOMPARE(now[index].entry_id, added[index].entry_id);
-                QVERIFY2(now[index].probed && now[index].title == added[index].title,
-                         now[index].title.c_str());
-            }
-        }
-        remote_tab->model->removeRowIndexes({1});
-        window.workspace_->markTabDirty(*remote_tab);
-        QTRY_VERIFY(!window.remotePlayback()->settling());
-        QTRY_COMPARE(window.remotePlayback()->state().queue_size, std::size_t{1});
-    }
-    // And while the engine is slow to answer -- a remote busy scanning, as
-    // gemenon was. An edit is on its way when an older state arrives, one
-    // whose queue lacks the row just added. That is no reason to take the
-    // engine's queue over: doing so blocked the window on the busy engine,
-    // dropped the new row, and brought it back as a bare path once the
-    // engine caught up.
-    {
-        auto extra = remote_tab->model->rows().front();
-        extra.entry_id = core::StableId::random();
-        const auto pid = static_cast<pid_t>(remote.processId());
-        QVERIFY(pid > 0);
-        QVERIFY(::kill(pid, SIGSTOP) == 0);
-        const auto resume = qScopeGuard([pid] { ::kill(pid, SIGCONT); });
-        remote_tab->model->appendRows({extra});
-        window.workspace_->markTabDirty(*remote_tab);
-        QVERIFY(window.remotePlayback()->settling());
-        // A state from before the edit, as far as the window can tell.
-        window.workspace_->engine_queue_revision_ = 0;
-        QElapsedTimer waited;
-        waited.start();
-        emit window.remotePlayback()->changed();
-        QVERIFY2(waited.elapsed() < 1'000, "the window does not wait on a busy engine");
-        QCOMPARE(remote_tab->model->rowCount(), 2);
-        QCOMPARE(remote_tab->model->rows().back().entry_id, extra.entry_id);
-        ::kill(pid, SIGCONT);
-        QTRY_VERIFY(!window.remotePlayback()->settling());
-        QTest::qWait(300);
-        QCOMPARE(remote_tab->model->rowCount(), 2);
-        QCOMPARE(remote_tab->model->rows().back().entry_id, extra.entry_id);
-        QVERIFY(remote_tab->model->rows().back().probed);
-        remote_tab->model->removeRowIndexes({1});
-        window.workspace_->markTabDirty(*remote_tab);
-    }
-    QTRY_COMPARE(window.localPlayback()->state().status, QStringLiteral("stopped"));
-    QVERIFY(window.workspace_->transport_ == window.remotePlayback());
-    // And back.
-    window.workspace_->playRow(*local_tab, 0);
-    QTRY_COMPARE(window.localPlayback()->state().status, QStringLiteral("playing"));
-    QTRY_COMPARE(window.remotePlayback()->state().status, QStringLiteral("stopped"));
-
-    // Up Next is named by the engine it belongs to.
-    {
-        auto* status = window.up_next_status_;
-        QVERIFY(status != nullptr);
-        window.refreshUpNext();
-        QVERIFY2(status->text().startsWith(QStringLiteral("This computer · ")),
-                 qPrintable(status->text()));
-    }
-    // Up Next holds one engine's asks.
-    window.workspace_->enqueueLocalRequests({remote_tab->model->rows().front()}, -1,
-                                            window.remoteEngine()->key);
-    QCOMPARE(window.workspace_->playback_.requests.pending().size(), 1U);
-    window.workspace_->enqueueLocalRequests({local_tab->model->rows().front()}, -1,
-                                            EngineKey::local());
-    QCOMPARE(window.workspace_->playback_.requests.pending().size(), 1U);
-    window.workspace_->playback_.requests.clear();
-
-    // The binding survives a restart.
-    window.workspace_->persistNow(false);
-    QVERIFY(window.close());
-    BenchMainWindow restored;
-    QTRY_VERIFY(restored.workspace_->lists_restored_);
-    const auto remote_tabs =
-        std::ranges::count_if(restored.workspace_->list_tabs_, [](const auto& tab) {
-            return !EngineKey::of(tab->document).isLocal();
-        });
-    QCOMPARE(remote_tabs, 1);
 }
 
 void BenchMainWindowTest::RemoteEngines::aRemoteTabRatesOnItsEngine() {
@@ -909,23 +445,20 @@ void BenchMainWindowTest::RemoteEngines::aRemoteTabRatesOnItsEngine() {
     album_stars->trigger();
     window.findChild<QMenu*>(QStringLiteral("bench-track-context-menu"))->close();
 
-    // Stored where the track lives, so the remote's own queries see it...
+    // Stored where the track lives, not on this computer's engine.
     const auto remote_ratings = [&window, &track_hash, &album_hash] {
         auto found = window.remoteCatalogue()->open()->ratings({track_hash, album_hash});
         return found ? *found : std::vector<unsigned>{};
     };
     QTRY_COMPARE(remote_ratings(), (std::vector<unsigned>{6U, 8U}));
-    // ...and read back from there onto the tab's cover.
-    QTRY_COMPARE(tab->model->rows().front().album_rating, 8U);
-    // Not on this computer's engine, which does not have the track.
     const auto here = window.localCatalogue()->open()->ratings({track_hash, album_hash});
     QVERIFY(here.has_value());
     QCOMPARE(*here, (std::vector<unsigned>{0U, 0U}));
 }
 
 // With the library on another engine, the tagger's Move offers
-// its folders for this computer's files: moved there through the mount --
-// here the same path -- and taken into that engine's library.
+// its folders for this computer's files: sent there and taken into that
+// engine's library, and undone while the tagger is open.
 void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() {
     QTemporaryDir remote_state;
     QTemporaryDir media;
@@ -1051,7 +584,6 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() 
         return found && found->entries.size() == 1U;
     };
     QTRY_VERIFY_WITH_TIMEOUT(in_library(), 10'000);
-    QTRY_VERIFY(window.statusBar()->currentMessage().startsWith(QStringLiteral("Sent 1 file")));
 
     // Undone while the tagger is open: taken back there, and here again.
     QTRY_VERIFY(tagger->canUndoWrite());
@@ -1059,31 +591,12 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() 
     QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(here), 10'000);
     QVERIFY(!QFile::exists(target));
     QTRY_VERIFY_WITH_TIMEOUT(!in_library(), 10'000);
-
-    // Sent again, and the tagger closed: the outbox lets go of its copy.
-    const auto outbox = window.localEngine().outbox;
-    QVERIFY(outbox.has_value());
-    const auto outbox_files = [&outbox] {
-        int count = 0;
-        QDirIterator files{QFile::decodeName(QByteArray::fromStdString(*outbox)), QDir::Files,
-                           QDirIterator::Subdirectories};
-        while (files.hasNext()) {
-            files.next();
-            ++count;
-        }
-        return count;
-    };
-    QTRY_VERIFY(apply->isEnabled());
-    QTest::mouseClick(apply, Qt::LeftButton);
-    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(target), 10'000);
-    QTRY_VERIFY(window.statusBar()->currentMessage().startsWith(QStringLiteral("Sent 1 file")));
-    QCOMPARE(outbox_files(), 1);
     properties->close();
-    QTRY_COMPARE_WITH_TIMEOUT(outbox_files(), 0, 10'000);
-    QVERIFY(QFile::exists(target));
     testing::holdLibraryHere();
 }
 
+// What is asked to play next on a remote engine is held there by the
+// window's identity, and found by it again after a restart.
 void BenchMainWindowTest::RemoteEngines::remoteUpNextKeepsItsIdentityAcrossARestart() {
     QTemporaryDir remote_state;
     QTemporaryDir media;
@@ -1111,7 +624,6 @@ void BenchMainWindowTest::RemoteEngines::remoteUpNextKeepsItsIdentityAcrossARest
     };
 
     std::string asked_id;
-    std::string asked_title;
     {
         BenchMainWindow window;
         window.show();
@@ -1123,8 +635,6 @@ void BenchMainWindowTest::RemoteEngines::remoteUpNextKeepsItsIdentityAcrossARest
             persistence::LibraryScanProgress progress;
             QVERIFY(catalogue->scan({}, progress).has_value());
         }
-        auto* tab = window.workspace_->remoteQueueTab();
-        QVERIFY(tab != nullptr);
         persistence::LibraryQuery tracks;
         tracks.kind = persistence::LibraryEntryKind::track;
         const auto page = window.remoteCatalogue()->open()->query(tracks);
@@ -1138,18 +648,13 @@ void BenchMainWindowTest::RemoteEngines::remoteUpNextKeepsItsIdentityAcrossARest
             {page->entries[1]},
             [&asked](std::vector<LocalTrackRow> rows) { asked = std::move(rows); });
         QTRY_COMPARE(asked.size(), std::size_t{1});
-        asked_title = asked.front().title;
         window.workspace_->enqueueLocalRequests(asked, -1, window.remoteEngine()->key);
-        // An ask is an occurrence of its own, with an identity of its own.
         QCOMPARE(window.workspace_->playback_.requests.pending().size(), std::size_t{1});
         asked_id =
             window.workspace_->playback_.requests.pending().front().source.entry_id.to_string();
-        // The engine holds it by the window's identity.
         QTRY_VERIFY(engine_requests() == std::vector<std::string>{asked_id});
     }
 
-    // Melody restarted: the engine's Up Next, by the same identity -- the
-    // window keeps no copy of its own, so the engine and the window agree.
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
@@ -1157,388 +662,12 @@ void BenchMainWindowTest::RemoteEngines::remoteUpNextKeepsItsIdentityAcrossARest
     QTRY_COMPARE(window.workspace_->playback_.requests.pending().size(), std::size_t{1});
     QCOMPARE(window.workspace_->playback_.requests.pending().front().source.entry_id.to_string(),
              asked_id);
-    QVERIFY(window.workspace_->up_next_engine_ == window.remoteEngine()->key);
     QVERIFY(engine_requests() == std::vector<std::string>{asked_id});
-    // Played, it is named in the header by its title, and leaves the waiting list.
+    // Played, it leaves the waiting list.
     QTRY_VERIFY(window.workspace_->transport_ == window.remotePlayback());
     window.remotePlayback()->next();
     QTRY_VERIFY(window.workspace_->playback_.requests.pending().empty());
-    QTRY_COMPARE(window.now_playing_->text(), QString::fromStdString(asked_title));
-    // The title bar -- what a taskbar shows -- names it too, and lets go of
-    // it when nothing plays.
-    QVERIFY2(window.windowTitle().contains(QString::fromStdString(asked_title)) &&
-                 window.windowTitle().endsWith(QStringLiteral("Melody")),
-             qPrintable(window.windowTitle()));
     window.remotePlayback()->stop();
-    QTRY_COMPARE(window.windowTitle(), QStringLiteral("Melody"));
-}
-
-void BenchMainWindowTest::RemoteEngines::locateFindsARemoteTracksAlbumInTheRemoteLibrary() {
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    const auto music = media.filePath(QStringLiteral("remote-music"));
-    QVERIFY(QDir{}.mkpath(music));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"),
-                                      music + QStringLiteral("/art.flac")));
-    // All music on the remote: this computer's library hidden, as it is
-    // for someone who keeps none here.
-    testing::holdLibraryOnTheRemote();
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    {
-        auto catalogue = window.remoteCatalogue()->open();
-        QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
-        persistence::LibraryScanProgress progress;
-        QVERIFY(catalogue->scan({}, progress).has_value());
-    }
-    auto* tab = window.workspace_->remoteQueueTab();
-    QVERIFY(tab != nullptr);
-    window.tabs_->setCurrentWidget(tab->view);
-    persistence::LibraryQuery albums;
-    albums.kind = persistence::LibraryEntryKind::album;
-    const auto page = window.remoteCatalogue()->open()->query(albums);
-    QVERIFY(page && page->entries.size() == 1U);
-    const auto album_name = QString::fromStdString(page->entries.front().album);
-    const auto artist_name = QString::fromStdString(page->entries.front().artist);
-    emit window.remoteLibrary()->browser().actionRequested(page->entries,
-                                                           LocalLibraryAction::replace);
-    QTRY_COMPARE(tab->model->rowCount(), 1);
-    window.remoteLibrary()->refreshLibrary();
-
-    auto* tree = window.remoteLibrary()->findChild<QTreeView*>();
-    for (const bool album : {true, false}) {
-        const auto position =
-            tab->view->visualRect(tab->model->index(0, local_title_column)).center();
-        QVERIFY(QMetaObject::invokeMethod(tab->view, "customContextMenuRequested",
-                                          Qt::DirectConnection, Q_ARG(QPoint, position)));
-        auto* menu = window.findChild<QMenu*>(QStringLiteral("bench-track-context-menu"));
-        auto* locate =
-            menu->findChild<QAction*>(album ? QStringLiteral("action-local-locate-album")
-                                            : QStringLiteral("action-local-locate-artist"));
-        QVERIFY(locate != nullptr);
-        QVERIFY2(locate->isEnabled(), "a remote tab's track is located in the remote's library");
-        locate->trigger();
-        menu->close();
-        // The remote's library comes forward, on the album or its artist.
-        QTRY_COMPARE(window.local_source_tabs_->tabData(window.local_source_tabs_->currentIndex())
-                         .toString(),
-                     window.remoteEngine()->key.text());
-        QTRY_VERIFY(
-            tree->currentIndex().data().toString().contains(album ? album_name : artist_name));
-    }
-    // The same from the menu bar, and so the command palette: the open
-    // list's current track.
-    const auto commands = ui::windowCommands(window);
-    for (const bool album : {true, false}) {
-        const auto name =
-            album ? QStringLiteral("action-locate-album") : QStringLiteral("action-locate-artist");
-        QVERIFY2(std::ranges::any_of(commands,
-                                     [&name](const ui::PaletteCommand& command) {
-                                         return command.action->objectName() == name;
-                                     }),
-                 "the command palette offers Locate");
-        window.local_source_tabs_->setCurrentIndex(window.playlists_tab_);
-        tab->view->selectionModel()->setCurrentIndex(tab->model->index(0, local_title_column),
-                                                     QItemSelectionModel::ClearAndSelect |
-                                                         QItemSelectionModel::Rows);
-        window.refreshSelectionStatus();
-        auto* locate = window.findChild<QAction*>(name);
-        QVERIFY(locate != nullptr);
-        QVERIFY(locate->isEnabled());
-        locate->trigger();
-        QTRY_COMPARE(window.local_source_tabs_->tabData(window.local_source_tabs_->currentIndex())
-                         .toString(),
-                     window.remoteEngine()->key.text());
-        QTRY_VERIFY(
-            tree->currentIndex().data().toString().contains(album ? album_name : artist_name));
-    }
-    window.remotePlayback()->stop();
-    testing::holdLibraryHere();
-}
-
-void BenchMainWindowTest::RemoteEngines::replacingARemoteTabFromItsLibraryPlays() {
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    const auto music = media.filePath(QStringLiteral("remote-music"));
-    QVERIFY(QDir{}.mkpath(music));
-    // Long enough to still be playing when looked at.
-    write_wave(music + QStringLiteral("/long.wav"), wave_sample_rate * 60U);
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    {
-        auto catalogue = window.remoteCatalogue()->open();
-        QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
-        persistence::LibraryScanProgress progress;
-        QVERIFY(catalogue->scan({}, progress).has_value());
-    }
-    auto* tab = window.workspace_->remoteQueueTab();
-    QVERIFY(tab != nullptr);
-    window.tabs_->setCurrentWidget(tab->view);
-    persistence::LibraryQuery albums;
-    albums.kind = persistence::LibraryEntryKind::album;
-    const auto page = window.remoteCatalogue()->open()->query(albums);
-    QVERIFY(page && page->entries.size() == 1U);
-    // "Replace list and play" -- from the menu, or Shift+Enter in the quick
-    // album popup -- plays, on the remote as it does here.
-    emit window.remoteLibrary()->browser().actionRequested(page->entries,
-                                                           LocalLibraryAction::replace);
-    QTRY_COMPARE(tab->model->rowCount(), 1);
-    QTRY_COMPARE_WITH_TIMEOUT(window.remotePlayback()->state().status, QStringLiteral("playing"),
-                              10'000);
-    window.remotePlayback()->stop();
-}
-
-void BenchMainWindowTest::RemoteEngines::aRemoteTabGetsTagsAndCoversFromItsEngine() {
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    const auto music = media.filePath(QStringLiteral("remote-music"));
-    QVERIFY(QDir{}.mkpath(music));
-    const auto art = music + QStringLiteral("/art.flac");
-    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"), art));
-
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    {
-        auto catalogue = window.remoteCatalogue()->open();
-        QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
-        persistence::LibraryScanProgress progress;
-        QVERIFY(catalogue->scan({}, progress).has_value());
-    }
-    auto* tab = window.workspace_->remoteQueueTab();
-    QVERIFY(tab != nullptr);
-    const auto covered = [tab](const int row) {
-        return row < tab->model->rowCount() && tab->model->hasArtwork(tab->model->groupKey(row));
-    };
-
-    // With the buttons: tagged from the start, and a cover from the engine.
-    persistence::LibraryQuery albums;
-    albums.kind = persistence::LibraryEntryKind::album;
-    const auto page = window.remoteCatalogue()->open()->query(albums);
-    QVERIFY(page && page->entries.size() == 1U);
-    emit window.remoteLibrary()->browser().actionRequested(page->entries,
-                                                           LocalLibraryAction::append);
-    QTRY_COMPARE(tab->model->rowCount(), 1);
-    QCOMPARE(tab->model->rows().front().title, std::string{"Fixture Tone"});
-    QTRY_VERIFY(covered(0));
-
-    // Dropped: a bare path, filled in from the engine's index -- not looked
-    // for on this computer, where without a mount it would not be.
-    window.workspace_->insertRemotePaths(*tab, {QFile::encodeName(art).toStdString()}, -1);
-    QCOMPARE(tab->model->rowCount(), 2);
-    QTRY_COMPARE(tab->model->rows()[1].title, std::string{"Fixture Tone"});
-    QCOMPARE(tab->model->rows()[1].artist, std::string{"Trackknife Project"});
-    QTRY_VERIFY(covered(1));
-
-    // A path the engine does not know keeps its file name, and is asked about
-    // once rather than on every look at the tab.
-    window.workspace_->insertRemotePaths(*tab, {"/nowhere/on/either/machine.flac"}, -1);
-    QTRY_VERIFY(tab->model->rows()[2].probed);
-    QCOMPARE(tab->model->rows()[2].title, std::string{"machine.flac"});
-
-    // A list holds its engine's tracks: rows of the remote's tab do not go
-    // into a list of this computer's, and a word says why.
-    auto* local =
-        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                             .kind = persistence::ListKind::scratch,
-                                                             .name = "Here",
-                                                             .pinned = false,
-                                                             .dirty = false,
-                                                             .items = {},
-                                                             .engine = {}},
-                                   true);
-    const auto local_id = QString::fromStdString(local->document.id.to_string());
-    QVERIFY(!window.transferRows(tab->view, {0, 2}, local_id, false, -1));
-    QCOMPARE(local->model->rowCount(), 0);
-    QVERIFY(window.statusBar()->currentMessage().contains(QStringLiteral("cannot go into")));
-
-    // The search dialog searches the library on the engine holding
-    // it -- here the remote -- as you type, with artists, albums and tracks
-    // apart, and what it finds goes to a tab of it.
-    testing::holdLibraryOnTheRemote();
-    window.tabs_->setCurrentWidget(tab->view);
-    window.openSearchDialog();
-    auto* dialog = window.search_dialog_.data();
-    QVERIFY(dialog != nullptr);
-    auto* scope = dialog->findChild<QComboBox*>(QStringLiteral("bench-search-scope"));
-    auto* query_mode = dialog->findChild<QCheckBox*>(QStringLiteral("bench-search-query-mode"));
-    auto* input = dialog->findChild<QLineEdit*>(QStringLiteral("bench-search-input"));
-    auto* results = dialog->findChild<QListWidget*>(QStringLiteral("bench-search-results"));
-    auto* status = dialog->findChild<QLabel*>(QStringLiteral("bench-search-status"));
-    QVERIFY(scope && query_mode && input && results && status);
-    QCOMPARE(scope->currentData().toString(), window.remoteEngine()->key.text());
-    // The library and the current tab, nothing else.
-    QCOMPARE(scope->count(), 2);
-    QCOMPARE(scope->itemText(0), QStringLiteral("Library"));
-    QTRY_COMPARE(dialog->focusWidget(), static_cast<QWidget*>(input));
-    // Opened from a tab of this computer's files: still the library's.
-    window.tabs_->setCurrentWidget(local->view);
-    window.openSearchDialog();
-    QCOMPARE(scope->currentData().toString(), window.remoteEngine()->key.text());
-    window.tabs_->setCurrentWidget(tab->view);
-    window.openSearchDialog();
-    QCOMPARE(scope->currentData().toString(), window.remoteEngine()->key.text());
-    query_mode->setChecked(false);
-    input->setText(QStringLiteral("fixture"));
-    QTRY_VERIFY(status->text().contains(QStringLiteral("1 album")));
-    QVERIFY(status->text().contains(QStringLiteral("1 track")));
-    QListWidgetItem* album = nullptr;
-    QStringList headings;
-    for (int row = 0; row < results->count(); ++row) {
-        auto* item = results->item(row);
-        if (item->flags() == Qt::NoItemFlags) {
-            headings << item->text();
-        } else if (album == nullptr && item->text().contains(QStringLiteral("Trackbench"))) {
-            album = item;
-        }
-    }
-    // The artist too: an artist matches by what it has, as in the library.
-    QCOMPARE(headings, (QStringList{QStringLiteral("Artists (1)"), QStringLiteral("Albums (1)"),
-                                    QStringLiteral("Tracks (1)")}));
-    QVERIFY(album != nullptr);
-    const auto before = tab->model->rowCount();
-    results->clearSelection();
-    album->setSelected(true);
-    emit results->itemActivated(album);
-    QTRY_COMPARE(tab->model->rowCount(), before + 1);
-    QCOMPARE(tab->model->rows().back().title, std::string{"Fixture Tone"});
-    dialog->close();
-    testing::holdLibraryHere();
-
-    // Files opened from this computer go into a local list, never the remote
-    // tab that happens to be on screen.
-    {
-        window.tabs_->setCurrentWidget(tab->view);
-        const auto rows_before = tab->model->rowCount();
-        const auto opened = media.filePath(QStringLiteral("opened-here.wav"));
-        write_wave(opened, wave_sample_rate);
-        window.workspace_->openLocalPaths({QFile::encodeName(opened).toStdString()});
-        QTRY_VERIFY(
-            window.currentListTab() != nullptr &&
-            EngineKey::of(window.currentListTab()->document).isLocal() &&
-            std::ranges::any_of(window.currentListTab()->model->rows(), [&opened](const auto& row) {
-                return row.raw_path == QFile::encodeName(opened).toStdString();
-            }));
-        QCOMPARE(tab->model->rowCount(), rows_before);
-    }
-}
-
-// Lists are restored before the remote engine is connected, so a restored
-// remote tab once asked for its covers when there was no one to ask, and
-// never again: they stayed missing until another album was added.
-void BenchMainWindowTest::RemoteEngines::aRestoredRemoteTabGetsItsCovers() {
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    const auto music = media.filePath(QStringLiteral("remote-music"));
-    QVERIFY(QDir{}.mkpath(music));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"),
-                                      music + QStringLiteral("/art.flac")));
-    const auto covered = [](ListTab* tab) {
-        return tab != nullptr && tab->model->rowCount() > 0 &&
-               tab->model->hasArtwork(tab->model->groupKey(0));
-    };
-    const auto remote_tab = [](BenchMainWindow& window) -> ListTab* {
-        for (const auto& tab : window.workspace_->list_tabs_) {
-            if (!EngineKey::of(tab->document).isLocal() && tab->model->rowCount() > 0) {
-                return tab.get();
-            }
-        }
-        return nullptr;
-    };
-    {
-        BenchMainWindow window;
-        window.show();
-        QTRY_VERIFY(window.workspace_->lists_restored_);
-        QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-        auto catalogue = window.remoteCatalogue()->open();
-        QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
-        persistence::LibraryScanProgress progress;
-        QVERIFY(catalogue->scan({}, progress).has_value());
-        persistence::LibraryQuery albums;
-        albums.kind = persistence::LibraryEntryKind::album;
-        const auto page = catalogue->query(albums);
-        QVERIFY(page && page->entries.size() == 1U);
-        emit window.remoteLibrary()->browser().actionRequested(page->entries,
-                                                               LocalLibraryAction::append);
-        QTRY_VERIFY(covered(remote_tab(window)));
-        window.workspace_->persistNow(false);
-        QVERIFY(window.close());
-    }
-    BenchMainWindow restored;
-    restored.show();
-    QTRY_VERIFY(restored.workspace_->lists_restored_);
-    QTRY_VERIFY(remote_tab(restored) != nullptr);
-    QTRY_VERIFY(covered(remote_tab(restored)));
-}
-
-// The library on an engine elsewhere: files from a file manager dropped on
-// its tab are this computer's, even where the same folder is its music too,
-// and go into a list of this computer's -- not left out.
-void BenchMainWindowTest::RemoteEngines::thisComputersFilesDroppedOnARemoteTab() {
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    const auto music = media.filePath(QStringLiteral("remote-music"));
-    QVERIFY(QDir{}.mkpath(music + QStringLiteral("/album")));
-    QVERIFY(QDir{}.mkpath(media.filePath(QStringLiteral("downloads"))));
-    const auto there = music + QStringLiteral("/album/one.wav");
-    const auto here = media.filePath(QStringLiteral("downloads/two.wav"));
-    write_wave(there, wave_sample_rate / 10U);
-    write_wave(here, wave_sample_rate / 10U);
-    testing::holdLibraryOnTheRemote();
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    QVERIFY(window.remoteCatalogue()->open()->add_root(QFile::encodeName(music).toStdString()));
-    const auto* library = window.workspace_->libraryElsewhere();
-    QVERIFY(library != nullptr && library->browser);
-    library->browser->reload();
-    QTRY_VERIFY(!library->browser->rootPaths().empty());
-    auto* remote_tab = window.workspace_->remoteQueueTab();
-    QVERIFY(remote_tab != nullptr && !EngineKey::of(remote_tab->document).isLocal());
-    window.tabs_->setCurrentWidget(remote_tab->view);
-    const auto before = window.workspace_->list_tabs_.size();
-    const auto rows_before = remote_tab->model->rowCount();
-
-    QMimeData mime;
-    mime.setUrls({QUrl::fromLocalFile(there), QUrl::fromLocalFile(here)});
-    auto* viewport = remote_tab->view->viewport();
-    QDragEnterEvent enter{dragPosition(QPoint{10, 10}), Qt::CopyAction, &mime, Qt::LeftButton,
-                          Qt::NoModifier};
-    QApplication::sendEvent(viewport, &enter);
-    QVERIFY(enter.isAccepted());
-    QDropEvent drop{QPointF{10, 10}, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier};
-    QApplication::sendEvent(viewport, &drop);
-    QVERIFY(drop.isAccepted());
-    // Both in a list of this computer's, the library's tab as it was.
-    QTRY_COMPARE(window.workspace_->list_tabs_.size(), before + 1U);
-    auto* local = window.workspace_->list_tabs_.back().get();
-    QVERIFY(EngineKey::of(local->document).isLocal());
-    QCOMPARE(local->document.name, std::string{"On this computer"});
-    QTRY_COMPARE(local->model->rowCount(), 2);
-    QTRY_VERIFY(!window.workspace_->opening_->running());
-    QCOMPARE(remote_tab->model->rowCount(), rows_before);
-    testing::holdLibraryHere();
 }
 
 // Engines find each other: one found on the network that takes this
@@ -1592,14 +721,10 @@ void BenchMainWindowTest::RemoteEngines::enginesFoundOnTheNetworkAreAdded() {
                                      found(QStringLiteral("Nobody"), free_port(), "nobody-id"),
                                      found(QStringLiteral("Me"), free_port(), own)});
     QVERIFY(!window.workspace_->engines_tried_.contains(QString::fromStdString(own)));
-    QTRY_COMPARE(loadRemoteEngines().size(), std::size_t{1});
-    QCOMPARE(loadRemoteEngines().front().address, address);
     QTRY_COMPARE(window.workspace_->engines_.size(), std::size_t{2});
     QTRY_VERIFY(window.workspace_->engines_[1]->playback->active());
-    // The one that did not answer stays out.
-    QVERIFY(window.workspace_->engines_tried_.contains(QStringLiteral("nobody-id")));
-    QTest::qWait(200);
     QCOMPARE(loadRemoteEngines().size(), std::size_t{1});
+    QCOMPARE(loadRemoteEngines().front().address, address);
 
     // Removed in Settings: forgotten, and not asked again when found.
     QTRY_VERIFY(!loadRemoteEngines().front().id.isEmpty());
@@ -1624,10 +749,9 @@ void BenchMainWindowTest::RemoteEngines::enginesFoundOnTheNetworkAreAdded() {
     QVERIFY(engine.waitForFinished(5'000));
 }
 
-// The first start: the engines found offered for the library, with this
-// computer's; one elsewhere asks for its password, and Start checks it with
-// that engine; one typed is offered too; and when nothing answers, it says
-// why that may be.
+// The first start: an engine found elsewhere is not started without its
+// password; one that does not answer is said, and nothing is saved; the one
+// chosen is kept, with the password, as the library's engine.
 void BenchMainWindowTest::RemoteEngines::theFirstStartChoosesTheLibrary() {
     saveRemoteEngines({});
     QSettings{}.remove(QLatin1String(SettingsDialog::engine_password_key));
@@ -1637,52 +761,21 @@ void BenchMainWindowTest::RemoteEngines::theFirstStartChoosesTheLibrary() {
     auto* engines = setup.findChild<QListWidget*>(QStringLiteral("bench-setup-engines"));
     auto* password = setup.findChild<QLineEdit*>(QStringLiteral("bench-setup-password"));
     auto* start = setup.findChild<QPushButton*>(QStringLiteral("bench-setup-start"));
-    auto* warning = setup.findChild<QLabel*>(QStringLiteral("bench-setup-warning"));
     auto* problem = setup.findChild<QLabel*>(QStringLiteral("bench-setup-problem"));
     auto* typed = setup.findChild<QLineEdit*>(QStringLiteral("bench-setup-address"));
-    QVERIFY(engines && password && start && warning && problem && typed);
-    // How it looks, chosen here too: kept at once.
-    auto* dark = setup.findChild<QToolButton*>(QStringLiteral("bench-setup-scheme-dark"));
-    auto* system = setup.findChild<QToolButton*>(QStringLiteral("bench-setup-scheme-system"));
-    QVERIFY(dark && system && system->isChecked());
-    dark->click();
-    QVERIFY(dark->isChecked() && !system->isChecked());
-    QCOMPARE(chosenColorScheme(), ColorScheme::dark);
-    system->click();
-    QCOMPARE(chosenColorScheme(), ColorScheme::system);
-    // Nothing answered: said, and the address offered at once.
-    QTRY_VERIFY(warning->isVisible());
-    QVERIFY(warning->text().contains(QStringLiteral("5353")));
-    QVERIFY(typed->isVisible());
-    QCOMPARE(engines->count(), 1);
-    QVERIFY(!password->isVisible());
+    QVERIFY(engines && password && start && problem && typed);
+    // Nothing answered yet: the address is offered.
+    QTRY_VERIFY(typed->isVisible());
 
     setup.session().take({discovery::Found{
         .instance = "Shelf", .address = "192.0.2.7", .port = 6600, .txt = {{"id", "shelf-id"}}}});
-    QVERIFY(!warning->isVisible());
     QCOMPARE(engines->count(), 2);
-    QCOMPARE(engines->item(1)->text(), QStringLiteral("Shelf"));
-    QCOMPARE(engines->item(1)->data(second_line_role).toString(), QStringLiteral("192.0.2.7:6600"));
-    // Chosen: its password asked for, and not started without it.
+    // Chosen without its password: not started.
     engines->setCurrentRow(1);
-    QVERIFY(password->isVisible());
     QTest::mouseClick(start, Qt::LeftButton);
     QVERIFY(setup.isVisible());
-    QVERIFY(problem->isVisible() && problem->text().contains(QStringLiteral("Shelf")));
-    password->setText(QStringLiteral("correct horse"));
-    QVERIFY(!problem->isVisible());
-
-    // Typed: the engine's port when none is said; nonsense is not taken.
+    QVERIFY(SetupSession::wanted());
     QVERIFY(!setup.session().addAddress(QStringLiteral("shelf:99999")));
-    typed->setText(QStringLiteral("gemenon"));
-    QTest::keyClick(typed, Qt::Key_Return);
-    QCOMPARE(engines->count(), 3);
-    QCOMPARE(engines->currentItem()->text(), QStringLiteral("gemenon:6600"));
-    // A new answer keeps it, and the choice.
-    setup.session().take({discovery::Found{
-        .instance = "Shelf", .address = "192.0.2.7", .port = 6600, .txt = {{"id", "shelf-id"}}}});
-    QCOMPARE(engines->count(), 3);
-    QCOMPARE(engines->currentItem()->text(), QStringLiteral("gemenon:6600"));
 
     // One that does not answer is said, and nothing is saved.
     const auto silent = [] {

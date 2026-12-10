@@ -126,7 +126,7 @@ ConvertProfilesLoader Workspace::convertProfiles() {
         persistence_service->loadOutputProfiles(
             [self, completion = std::move(completion)](
                 std::vector<persistence::SavedOutputLayoutProfile> layouts,
-                std::vector<persistence::SavedDestinationProfile>, const QString& error) mutable {
+                const QString& error) mutable {
                 auto work = self ? self->fileWorkOf(EngineKey::local()) : nullptr;
                 if (!error.isEmpty() || !work) {
                     completion(std::move(layouts), {}, error);
@@ -967,7 +967,7 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
                 persistence_service->loadOutputProfiles(
                     [load_destinations, completion = std::move(completion)](
                         std::vector<persistence::SavedOutputLayoutProfile> layouts,
-                        std::vector<persistence::SavedDestinationProfile>, QString error) mutable {
+                        QString error) mutable {
                         if (!error.isEmpty()) {
                             completion(std::move(layouts), {}, error);
                             return;
@@ -1007,51 +1007,6 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
         .destinations_key = destinations.key,
         .places = std::move(places),
     };
-}
-
-// This computer's move destinations were kept in Melody's presets;
-// its engine keeps them now, as every engine keeps its own. Moved once, when
-// the engine is first reached: each one it has not by name is saved there,
-// then let go of here.
-void Workspace::moveDestinationsToEngine(std::shared_ptr<engine::RemoteFileWork> work) {
-    if (persistence_ == nullptr || !work) {
-        return;
-    }
-    const QPointer<Workspace> self{this};
-    persistence_->loadOutputProfiles(
-        [self, work](std::vector<persistence::SavedOutputLayoutProfile>,
-                     std::vector<persistence::SavedDestinationProfile> here, const QString& error) {
-            if (!self || !error.isEmpty() || here.empty()) {
-                return;
-            }
-            offThread(
-                self.data(),
-                [work, here = std::move(here)] {
-                    std::vector<core::StableId> moved;
-                    const auto there = work->destinations();
-                    if (!there) {
-                        return moved;
-                    }
-                    for (const auto& destination : here) {
-                        const auto known =
-                            std::ranges::any_of(*there, [&destination](const auto& kept) {
-                                return kept.profile.name == destination.profile.name;
-                            });
-                        if (known || work->save_destination(destination)) {
-                            moved.push_back(destination.id);
-                        }
-                    }
-                    return moved;
-                },
-                [self](const std::vector<core::StableId>& moved) {
-                    if (!self || self->persistence_ == nullptr) {
-                        return;
-                    }
-                    for (const auto& id : moved) {
-                        self->persistence_->removeDestinationProfile(id);
-                    }
-                });
-        });
 }
 
 void Workspace::applyCommittedMetadata(const operations::MetadataCommitResult& result) {

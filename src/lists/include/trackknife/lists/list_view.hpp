@@ -105,10 +105,6 @@ inline constexpr std::string_view columns_view_id = "plain-columns";
 inline constexpr std::string_view two_line_view_id = "two-line-tracks";
 [[nodiscard]] const std::vector<ListView>& shipped_list_views();
 [[nodiscard]] const ListView* shipped_list_view(std::string_view id);
-// A view once shipped and since retired -- header artwork, the compact
-// queue, the starting points -- and the shipped one a list using it is drawn
-// by now.
-[[nodiscard]] std::optional<std::string_view> retired_list_view_replacement(std::string_view id);
 
 // One problem with a view, and which of its expressions it is in:
 // "column:<id>:display", "column:<id>:sort", "group:key", "group:title",

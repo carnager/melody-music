@@ -85,13 +85,6 @@ void shippedViewsAreValidAndAsTheyWere() {
     CHECK(beside && shown(*beside, "title") && !shown(*beside, "artist") &&
           !shown(*beside, "album") && shown(*beside, "artwork"));
     CHECK(shown(*lists::shipped_list_view(lists::columns_view_id), "date"));
-    // Views once shipped are drawn by the one in their place.
-    CHECK(lists::retired_list_view_replacement("albums-header-artwork") ==
-          lists::albums_beside_view_id);
-    CHECK(lists::retired_list_view_replacement("compact-queue") == lists::columns_view_id);
-    CHECK(lists::retired_list_view_replacement("recently-added") == lists::columns_view_id);
-    CHECK(!lists::retired_list_view_replacement("plain-columns"));
-    CHECK(!lists::retired_list_view_replacement("view-123"));
     // Shipped views are not saved: they are always there as they are.
     const auto saved = lists::serialize_list_views(shipped);
     const auto restored = lists::deserialize_list_views(saved);

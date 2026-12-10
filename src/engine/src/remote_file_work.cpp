@@ -1515,22 +1515,21 @@ core::Result<Json> RemoteFileWork::interrupted() {
     return (*connection)->call("metadata.interrupted");
 }
 
-bool RemoteFileWork::supported() {
+bool RemoteFileWork::reached() {
     {
         const std::lock_guard guard{mutex_};
-        if (supported_) {
-            return *supported_;
+        if (reached_) {
+            return true;
         }
     }
-    auto answer = interrupted();
-    // Only an answer settles it: an engine that is not reachable now may be
-    // later, and is asked again then.
-    if (answer || answer.error().code == core::ErrorCode::unsupported) {
-        const std::lock_guard guard{mutex_};
-        supported_ = answer.has_value();
-        return *supported_;
+    // An engine that is not reachable now may be later, and is asked again
+    // then.
+    if (!interrupted()) {
+        return false;
     }
-    return false;
+    const std::lock_guard guard{mutex_};
+    reached_ = true;
+    return true;
 }
 
 } // namespace trackknife::engine

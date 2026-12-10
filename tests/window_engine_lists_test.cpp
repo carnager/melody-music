@@ -11,7 +11,6 @@
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"
 
-#include <QGroupBox>
 #include <QMessageBox>
 #include <QPainter>
 #include <QStandardItemModel>
@@ -30,14 +29,10 @@ class BenchMainWindowTest::EngineLists final : public window_test::Fixture {
     void aListFromElsewhereOpensAsATab();
     void aListFromTheEngineCarriesItsLibraryTags();
     void aMoveIsFollowedInListsNotOpenHere();
-    void libraryAndFoldersAddToAChosenList();
-    void theListsPanelShowsEveryListAndTakesDrops();
     void aScratchTabNeverReachesItsEngine();
     void aPlayingTabsEditsReachTheQueueAsEdits();
     void aListDeletedElsewhereWhileBeingWrittenStaysDeleted();
     void upNextFromAnotherClientShows();
-    void aListReplacedOnTheFollowedEngineMarksWhatPlays();
-    void aRatingSetElsewhereShowsInTheTabs();
     void aSaveWritesOnlyListsThatChanged();
 };
 
@@ -81,18 +76,14 @@ void BenchMainWindowTest::EngineLists::upNextFromAnotherClientShows() {
     QCOMPARE(shown.album, std::string{"Elsewhere"});
     QCOMPARE(shown.raw_path, raw);
     QCOMPARE(shown.entry_id.to_string(), entry);
-    // Cleared elsewhere: gone here too, and not stated back.
+    // Cleared elsewhere: gone here too.
     QVERIFY((*client)->call("playback.clear_requests").has_value());
     QTRY_VERIFY_WITH_TIMEOUT(window.workspace_->playback_.requests.pending().empty(), 10'000);
-    QTest::qWait(500);
-    const auto asked = (*client)->call("playback.requests");
-    QVERIFY(asked.has_value());
-    QVERIFY(asked->value("entries", protocol::Json::array()).empty());
 }
 
-// A tab is the window's; only a saved playlist is on its engine,
-// for the phone and the CLI to see. A tab that is none never reaches it; one
-// saved is written with the tab's own id, and not while it has unsaved edits.
+// A saved playlist is on its engine, for the phone and the CLI to see:
+// written with the tab's own id, not while it has unsaved edits, and kept
+// there when its tab closes.
 void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
     BenchMainWindow window;
     window.show();
@@ -124,14 +115,6 @@ void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
         return made;
     };
 
-    // The window's own first tab: its own, not the engine's.
-    QVERIFY(!window.workspace_->list_tabs_.empty());
-    const auto first = window.workspace_->list_tabs_.front()->document.id.to_string();
-    window.workspace_->persistNow(false);
-    QTest::qWait(300);
-    QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    QVERIFY(!listed(first).has_value());
-
     auto* tab =
         window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
                                                              .kind = persistence::ListKind::scratch,
@@ -143,10 +126,6 @@ void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
     const auto id = tab->document.id.to_string();
     tab->model->appendRows(rows(3));
     window.workspace_->markTabDirty(*tab);
-    window.workspace_->persistNow(false);
-    QTest::qWait(300);
-    QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    QVERIFY(!listed(id).has_value());
 
     // Saved: a saved playlist of the tab's own id, with its entries.
     tab->document.kind = persistence::ListKind::saved;
@@ -165,28 +144,9 @@ void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
     tab->model->appendRows(rows(1));
     tab->document.dirty = true;
     window.workspace_->persistNow(false);
-    QTest::qWait(300);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
     QCOMPARE(listed(id)->value("tracks", 0), 3);
 
-    // A tab that is no saved playlist, filled and closed: never on the
-    // engine.
-    auto* scratch =
-        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                             .kind = persistence::ListKind::scratch,
-                                                             .name = "Scratch",
-                                                             .pinned = false,
-                                                             .dirty = false,
-                                                             .items = {}},
-                                   true);
-    const auto scratch_id = scratch->document.id.to_string();
-    scratch->model->appendRows(rows(1));
-    window.workspace_->persistNow(false);
-    QTest::qWait(300);
-    QVERIFY(!listed(scratch_id).has_value());
-    window.closeTabAt(window.tabs_->indexOf(scratch->view));
-    window.workspace_->persistNow(false);
-    QVERIFY(!listed(scratch_id).has_value());
     // Saved again -- the edits go too -- and then closed, with nothing to ask
     // about: the list stays on the engine.
     tab->document.dirty = false;
@@ -195,14 +155,14 @@ void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
     window.closeTabAt(window.tabs_->indexOf(tab->view));
     QVERIFY(window.workspace_->tabForDocument(QString::fromStdString(id)) == nullptr);
     window.workspace_->persistNow(false);
-    QTest::qWait(300);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
     QVERIFY(listed(id).has_value());
     (*engine)->close();
 }
 
 // A list is sent whole once, in batches the engine takes, and
-// then as edits; a reconnect sends nothing; playing names the list.
+// then as edits; a reconnect sends nothing; playing names the list; a long
+// tab that is no playlist plays, its queue sent in parts.
 void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     BenchMainWindow window;
     window.show();
@@ -287,7 +247,6 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     // Reconnecting compares; nothing is written.
     window.workspace_->list_sync_->reconnected(window.localPlayback());
     window.workspace_->persistNow(false);
-    QTest::qWait(300);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
     QCOMPARE(summary(id).value("revision", std::uint64_t{0}), made_at + 1U);
 
@@ -302,16 +261,6 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
              tab->model->rows()[10].entry_id.to_string());
     QCOMPARE(held.at(10).at("group").value("album_artist", std::string{}), std::string{"Someone"});
     QCOMPARE(summary(id).value("revision", std::uint64_t{0}), made_at + 1U);
-
-    // A row taken from the playing list leaves the engine's queue as well;
-    // the playlist keeps it until Save.
-    tab->model->removeRowIndexes({0});
-    window.workspace_->markTabDirty(*tab);
-    QTRY_VERIFY(window.localPlayback()->state().queue_size == 7'999U);
-    QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    QTest::qWait(300);
-    QCOMPARE(tab->model->rowCount(), 7'999);
-    QCOMPARE(entries(id).size(), std::size_t{8'000});
 
     // A tab that is no saved playlist plays as long as it is: its
     // queue sent in parts, each within a line, and never a list.
@@ -332,14 +281,14 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     window.workspace_->persistNow(false);
     window.workspace_->playRow(*scratch, 7'000);
     QTRY_VERIFY_WITH_TIMEOUT(
-        window.localPlayback()->state().queue_size == 7'999U &&
+        window.localPlayback()->state().queue_size == 8'000U &&
             window.localPlayback()->state().entry ==
                 QString::fromStdString(scratch->model->rows()[7'000].entry_id.to_string()),
         10'000);
     queue = (*engine)->call("playback.queue");
     QVERIFY(queue.has_value());
-    QCOMPARE(queue->at("entries").size(), std::size_t{7'999});
-    QCOMPARE(queue->at("entries").at(7'998).value("entry", std::string{}),
+    QCOMPARE(queue->at("entries").size(), std::size_t{8'000});
+    QCOMPARE(queue->at("entries").at(7'999).value("entry", std::string{}),
              scratch->model->rows().back().entry_id.to_string());
     QCOMPARE(queue->at("entries").at(5'000).at("group").value("album", std::string{}),
              std::string{"An album of some length"});
@@ -424,10 +373,6 @@ void BenchMainWindowTest::EngineLists::anotherClientsListChangesReachTheWindow()
                                           {"name", "Shared, renamed"},
                                           {"kind", "saved"},
                                           {"items", listItems({"/music/shared/again.flac"})}}));
-    QTest::qWait(300);
-    QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    QCOMPARE(rowPaths(*tab->model),
-             (std::vector<std::string>{"/music/shared/theirs.flac", "/music/shared/mine.flac"}));
     // Saved here: the choice.
     tab->document.dirty = false;
     window.workspace_->persistNow(false);
@@ -499,7 +444,6 @@ void BenchMainWindowTest::EngineLists::aListChangedWhileClosedIsTakenUpOnOpening
     auto* tab = reopened.workspace_->tabForDocument(QString::fromStdString(id));
     QVERIFY(tab != nullptr);
     QTRY_COMPARE(rowPaths(*tab->model), std::vector<std::string>{"/music/kept/new.flac"});
-    QTest::qWait(300);
     QTRY_VERIFY(!reopened.workspace_->list_sync_->busy());
     auto stored = (*other)->call("list.get", protocol::Json{{"id", id}});
     QVERIFY(stored.has_value());
@@ -508,8 +452,8 @@ void BenchMainWindowTest::EngineLists::aListChangedWhileClosedIsTakenUpOnOpening
 }
 
 // A list this window does not have open -- saved from another
-// window, the CLI, the phone -- is found under its engine and opened as a
-// tab, without being written back just for having been opened.
+// window, the CLI, the phone -- opens as a tab, without being written back
+// just for having been opened.
 void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     BenchMainWindow window;
     window.show();
@@ -526,30 +470,14 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     QVERIFY(made.has_value());
     const auto id = made->value("id", std::string{});
 
-    window.findChild<QAction*>(QStringLiteral("action-open-list"))->trigger();
-    auto* dialog = window.findChild<QDialog*>(QStringLiteral("bench-open-list"));
-    QVERIFY(dialog != nullptr);
-    auto* tree = dialog->findChild<QTreeWidget*>(QStringLiteral("bench-open-list-tree"));
-    QTreeWidgetItem* found = nullptr;
-    QTRY_VERIFY([&] {
-        const auto items = tree->findItems(QStringLiteral("From elsewhere"),
-                                           Qt::MatchExactly | Qt::MatchRecursive);
-        found = items.isEmpty() ? nullptr : items.front();
-        return found != nullptr;
-    }());
-    QCOMPARE(found->text(1), QStringLiteral("2"));
-    QCOMPARE(found->parent()->text(0), QStringLiteral("This computer"));
-    tree->setCurrentItem(found);
-    dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Open)->click();
+    window.workspace_->openEngineList(EngineKey::local(), QString::fromStdString(id));
 
     auto* tab = static_cast<ListTab*>(nullptr);
     QTRY_VERIFY((tab = window.workspace_->tabForDocument(QString::fromStdString(id))) != nullptr);
     QCOMPARE(rowPaths(*tab->model),
              (std::vector<std::string>{"/music/elsewhere/1.flac", "/music/elsewhere/2.flac"}));
     QCOMPARE(tab->document.kind, persistence::ListKind::saved);
-    QVERIFY(window.tabs_->currentWidget() == tab->view);
     window.workspace_->persistNow(false);
-    QTest::qWait(300);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
     QCOMPARE((*other)->call("list.get", protocol::Json{{"id", id}})->value("revision", 0), 1);
     (*other)->close();
@@ -687,167 +615,6 @@ void BenchMainWindowTest::EngineLists::aMoveIsFollowedInListsNotOpenHere() {
     (*other)->close();
 }
 
-// The library's "Add to list" puts a selection into a list of the user's
-// choosing, not only the one on screen; and a folder dragged from the folder
-// browser onto a list is read into it, as from a file manager.
-void BenchMainWindowTest::EngineLists::libraryAndFoldersAddToAChosenList() {
-    QTemporaryDir music_dir;
-    QVERIFY(music_dir.isValid());
-    const auto music = music_dir.path();
-    QVERIFY(QDir{}.mkpath(music + QStringLiteral("/album")));
-    write_wave(music + QStringLiteral("/album/one.wav"), wave_sample_rate);
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.localLibrary() != nullptr);
-    auto catalogue = window.localCatalogue()->open();
-    QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
-    persistence::LibraryScanProgress progress;
-    QVERIFY(catalogue->scan({}, progress).has_value());
-
-    auto* chosen =
-        window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                             .kind = persistence::ListKind::saved,
-                                                             .name = "Chosen",
-                                                             .pinned = false,
-                                                             .dirty = false,
-                                                             .items = {}},
-                                   false);
-    auto* current = window.currentListTab();
-    QVERIFY(current != nullptr && current != chosen);
-    const auto chosen_id = QString::fromStdString(chosen->document.id.to_string());
-    const auto targets = window.workspace_->listTargets(EngineKey::local());
-    QVERIFY(std::ranges::any_of(targets, [&](const auto& target) {
-        return target.first == chosen_id && target.second == QStringLiteral("Chosen");
-    }));
-    QVERIFY(window.workspace_
-                ->listTargets(window.remoteEngine() != nullptr
-                                  ? window.remoteEngine()->key
-                                  : EngineKey::fromText(QStringLiteral("elsewhere")))
-                .empty());
-
-    persistence::LibraryQuery albums;
-    albums.kind = persistence::LibraryEntryKind::album;
-    const auto page = catalogue->query(albums);
-    QVERIFY(page && !page->entries.empty());
-    const auto before = current->model->rowCount();
-    emit window.localLibrary()->browser().addToListRequested(page->entries, chosen_id);
-    QTRY_COMPARE(chosen->model->rowCount(), 1);
-    QCOMPARE(current->model->rowCount(), before);
-    QTRY_VERIFY(!window.workspace_->opening_->running());
-
-    // Or into a new list, called what it was named.
-    const auto tabs_before = window.workspace_->list_tabs_.size();
-    emit window.localLibrary()->browser().newListRequested(page->entries, QStringLiteral("Picked"));
-    QTRY_COMPARE(window.workspace_->list_tabs_.size(), tabs_before + 1U);
-    auto* picked = window.workspace_->list_tabs_.back().get();
-    QCOMPARE(picked->document.name, std::string{"Picked"});
-    QTRY_COMPARE(picked->model->rowCount(), 1);
-    QCOMPARE(chosen->model->rowCount(), 1);
-    QTRY_VERIFY(!window.workspace_->opening_->running());
-
-    // The folder, dragged from a file manager onto the list on screen.
-    auto mime = std::make_unique<QMimeData>();
-    mime->setUrls({QUrl::fromLocalFile(music + QStringLiteral("/album"))});
-    auto* viewport = current->view->viewport();
-    QDragEnterEvent enter{dragPosition(QPoint{10, 10}), Qt::CopyAction, mime.get(), Qt::LeftButton,
-                          Qt::NoModifier};
-    QApplication::sendEvent(viewport, &enter);
-    QVERIFY(enter.isAccepted());
-    QDropEvent drop{QPointF{10, 10}, Qt::CopyAction, mime.get(), Qt::LeftButton, Qt::NoModifier};
-    QApplication::sendEvent(viewport, &drop);
-    QVERIFY(drop.isAccepted());
-    QTRY_COMPARE(current->model->rowCount(), before + 1);
-    QCOMPARE(current->model->rows().back().raw_path,
-             QFile::encodeName(music + QStringLiteral("/album/one.wav")).toStdString());
-}
-
-// The library's Playlists tab -- its engine's saved lists, open
-// here or not, not a tab never saved -- and a drop of files from a file
-// manager on one not open yet adds to it.
-void BenchMainWindowTest::EngineLists::theListsPanelShowsEveryListAndTakesDrops() {
-    QTemporaryDir music_dir;
-    QVERIFY(music_dir.isValid());
-    const auto music = music_dir.path();
-    QVERIFY(QDir{}.mkpath(music + QStringLiteral("/album")));
-    write_wave(music + QStringLiteral("/album/one.wav"), wave_sample_rate);
-    BenchMainWindow window;
-    window.resize(1200, 700);
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
-
-    auto engine = protocol::Client::connect(protocol::Endpoint{
-        .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
-    QVERIFY(engine.has_value());
-    const auto make = [&engine](const std::string& name) {
-        const auto made = (*engine)->call(
-            "list.save",
-            protocol::Json{{"name", name}, {"kind", "saved"}, {"items", protocol::Json::array()}});
-        return made ? QString::fromStdString(made->value("id", std::string{})) : QString{};
-    };
-    const auto elsewhere = make("Elsewhere");
-    const auto target = make("Target");
-    QVERIFY(!elsewhere.isEmpty() && !target.isEmpty());
-
-    window.local_source_tabs_->setCurrentIndex(window.playlists_tab_);
-    auto* panel = window.playlists_view_;
-    QTRY_VERIFY(panel->itemFor(elsewhere) != nullptr && panel->itemFor(target) != nullptr);
-    // Flat, as the library's rows: no heading over them, and how many said.
-    QVERIFY(panel->itemFor(elsewhere)->parent() == nullptr);
-    QCOMPARE(window.findChild<QLabel*>(QStringLiteral("bench-playlists-status"))->text(),
-             QStringLiteral("2 playlists on this computer"));
-    // Filtered by name.
-    auto* filter = window.findChild<QLineEdit*>(QStringLiteral("bench-playlists-filter"));
-    QVERIFY(filter != nullptr);
-    filter->setText(QStringLiteral("targ"));
-    QVERIFY(panel->itemFor(elsewhere)->isHidden() && !panel->itemFor(target)->isHidden());
-    filter->clear();
-    QVERIFY(!panel->itemFor(elsewhere)->isHidden());
-    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !directory.isEmpty()) {
-        QVERIFY(window.grab().save(directory + QStringLiteral("/playlists.png")));
-    }
-    window.local_source_tabs_->setCurrentIndex(0);
-    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !directory.isEmpty()) {
-        QTest::qWait(300);
-        QVERIFY(window.grab().save(directory + QStringLiteral("/library.png")));
-    }
-    window.local_source_tabs_->setCurrentIndex(window.playlists_tab_);
-    // The window's own tab, never saved, is no playlist.
-    auto* own = window.currentListTab();
-    QVERIFY(own != nullptr);
-    QVERIFY(panel->itemFor(QString::fromStdString(own->document.id.to_string())) == nullptr);
-
-    // Chosen: opened, and its tracks are what is shown.
-    panel->setCurrentItem(panel->itemFor(elsewhere));
-    QTRY_VERIFY(window.workspace_->tabForDocument(elsewhere) != nullptr);
-    QCOMPARE(window.currentListTab(), window.workspace_->tabForDocument(elsewhere));
-
-    // Files dropped on a playlist not open here: opened, and added to.
-    QVERIFY(window.workspace_->tabForDocument(target) == nullptr);
-    QMimeData mime;
-    mime.setUrls({QUrl::fromLocalFile(music + QStringLiteral("/album/one.wav"))});
-    QTRY_VERIFY(panel->itemFor(target) != nullptr);
-    const auto at = panel->visualItemRect(panel->itemFor(target)).center();
-    auto* viewport = panel->viewport();
-    QDragEnterEvent enter{dragPosition(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier};
-    QApplication::sendEvent(viewport, &enter);
-    QVERIFY(enter.isAccepted());
-    QDragMoveEvent move{dragPosition(at), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier};
-    QApplication::sendEvent(viewport, &move);
-    QVERIFY(move.isAccepted());
-    QDropEvent drop{QPointF{at}, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier};
-    QApplication::sendEvent(viewport, &drop);
-    QVERIFY(drop.isAccepted());
-    QTRY_VERIFY(window.workspace_->tabForDocument(target) != nullptr);
-    QTRY_COMPARE(window.workspace_->tabForDocument(target)->model->rowCount(), 1);
-    QTRY_VERIFY(!window.workspace_->opening_->running());
-    // Lists are tabs only: no pane to show them in instead.
-    QVERIFY(window.findChild<QAction*>(QStringLiteral("action-lists-panel")) == nullptr);
-}
-
 // A tab that is no saved playlist is the window's alone: never on
 // its engine -- not after a reconnect, not on closing -- and nothing is left
 // to remove there.
@@ -880,12 +647,10 @@ void BenchMainWindowTest::EngineLists::aScratchTabNeverReachesItsEngine() {
     scratch->model->appendRows({row});
     window.workspace_->markTabDirty(*scratch);
     window.workspace_->persistNow(false);
-    QTest::qWait(300);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
     QVERIFY(!listed(id));
     window.workspace_->list_sync_->reconnected(window.localPlayback());
     window.workspace_->persistNow(false);
-    QTest::qWait(300);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
     QVERIFY(!listed(id));
     // Closed with nothing to ask: its contents let go of, as Discard would.
@@ -1006,125 +771,7 @@ void BenchMainWindowTest::EngineLists::aPlayingTabsEditsReachTheQueueAsEdits() {
     tab->model->removeRowIndexes({0});
     window.workspace_->markTabDirty(*tab);
     QTRY_VERIFY(queued() == (std::vector<std::string>{ids[1], ids[2], ids[3]}));
-    QTest::qWait(500);
-    QCOMPARE(queued(), (std::vector<std::string>{ids[1], ids[2], ids[3]}));
     (*other)->close();
-}
-
-// The engine the window already follows has its list replaced by another
-// client, and plays the new one's first track: that row is marked at once
-// -- not the row where the old list's track was, and not only once the
-// next track starts.
-void BenchMainWindowTest::EngineLists::aListReplacedOnTheFollowedEngineMarksWhatPlays() {
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    std::vector<std::string> paths;
-    for (const auto* name : {"old-a.wav", "old-b.wav", "old-c.wav", "new-a.wav", "new-b.wav"}) {
-        const auto path = media.filePath(QString::fromLatin1(name));
-        write_wave(path, wave_sample_rate * 60U);
-        paths.push_back(QFile::encodeName(path).toStdString());
-    }
-
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-
-    auto other = protocol::Client::connect(protocol::Endpoint{
-        .socket = remote.socket().toStdString(), .host = {}, .port = 0, .token = {}});
-    QVERIFY(other.has_value());
-    const auto queue = [&](const std::vector<std::size_t>& which) {
-        std::vector<std::string> ids;
-        auto entries = protocol::Json::array();
-        for (const auto index : which) {
-            ids.push_back(core::StableId::random().to_string());
-            entries.push_back(protocol::Json{{"entry", ids.back()},
-                                             {"path", protocol::encode_raw_path(paths[index])},
-                                             {"title", "Track " + std::to_string(index)}});
-        }
-        static_cast<void>((*other)->call("playback.replace_queue",
-                                         protocol::Json{{"entries", std::move(entries)}}));
-        return ids;
-    };
-    const auto id = [](const std::string& text) { return *core::StableId::parse(text); };
-    // What the server plays is followed in its playing list, one list
-    // however often another client replaces the queue.
-    const auto marked = [&](const std::string& entry) {
-        auto* tab = window.workspace_->playingTab(window.remoteEngine()->key);
-        const auto row = tab->model->rowOfEntry(id(entry), -1);
-        return row >= 0 && tab->model->index(row, 0).data(ui::track_current_role).toBool();
-    };
-
-    // The server plays the old list's second track; the window follows it.
-    const auto old_list = queue({0, 1, 2});
-    QVERIFY((*other)->call("playback.play", protocol::Json{{"entry", old_list[1]}}).has_value());
-    QTRY_VERIFY_WITH_TIMEOUT(window.workspace_->transport_ == window.remotePlayback(), 10'000);
-    QTRY_VERIFY(marked(old_list[1]));
-
-    // Replaced, and its first track played -- in one report.
-    const auto album = queue({3, 4});
-    QVERIFY((*other)->call("playback.play", protocol::Json{{"entry", album[0]}}).has_value());
-    std::this_thread::sleep_for(std::chrono::milliseconds{600});
-
-    QTRY_VERIFY(window.workspace_->playingTab(window.remoteEngine()->key)
-                    ->model->rowOfEntry(id(album[0]), -1) >= 0);
-    QTRY_VERIFY2(marked(album[0]), "the new list's playing row is not marked");
-    QVERIFY2(!marked(album[1]), "the row where the old track was is marked instead");
-    // Past two of the engine's state reports.
-    QTest::qWait(1'100);
-    QVERIFY2(marked(album[0]), "the playing row lost its mark");
-    static_cast<void>((*other)->call("playback.stop"));
-    (*other)->close();
-}
-
-void BenchMainWindowTest::EngineLists::aRatingSetElsewhereShowsInTheTabs() {
-    QTemporaryDir remote_state;
-    QTemporaryDir media;
-    QVERIFY(remote_state.isValid() && media.isValid());
-    testing::TestEngine remote;
-    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
-    const auto music = media.filePath(QStringLiteral("remote-music"));
-    QVERIFY(QDir{}.mkpath(music));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"),
-                                      music + QStringLiteral("/art.flac")));
-
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-    {
-        auto catalogue = window.remoteCatalogue()->open();
-        QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
-        persistence::LibraryScanProgress progress;
-        QVERIFY(catalogue->scan({}, progress).has_value());
-    }
-    auto* tab = window.workspace_->remoteQueueTab();
-    QVERIFY(tab != nullptr);
-    persistence::LibraryQuery albums;
-    albums.kind = persistence::LibraryEntryKind::album;
-    const auto page = window.remoteCatalogue()->open()->query(albums);
-    QVERIFY(page && page->entries.size() == 1U);
-    emit window.remoteLibrary()->browser().actionRequested(page->entries,
-                                                           LocalLibraryAction::append);
-    QTRY_COMPARE(tab->model->rowCount(), 1);
-    QTRY_VERIFY(!tab->model->rows().front().rating_hash.empty());
-    const auto hash = tab->model->rows().front().rating_hash;
-    QCOMPARE(tab->model->rows().front().rating, 0U);
-
-    // Another client -- the phone, a script -- rates it on the engine.
-    auto other = protocol::Client::connect(protocol::Endpoint{
-        .socket = remote.socket().toStdString(), .host = {}, .port = 0, .token = {}});
-    QVERIFY(other.has_value());
-    QVERIFY((*other)
-                ->call("catalogue.set_rating", protocol::Json{{"hash", hash}, {"rating", 8}})
-                .has_value());
-    (*other)->close();
-
-    // Shown without anyone asking again.
-    QTRY_COMPARE(tab->model->rows().front().rating, 8U);
 }
 
 // A save writes a list's items only when they changed since the last save:

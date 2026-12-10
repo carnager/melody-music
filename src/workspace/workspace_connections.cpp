@@ -614,7 +614,7 @@ void Workspace::watchFileWork(EngineLink& link) {
         link.does_file_work = false;
         const QPointer workspace{this};
         static_cast<void>(QtConcurrent::run([workspace, work] {
-            const bool does = work->supported();
+            const bool does = work->reached();
             std::optional<std::string> outbox;
             std::vector<EngineInterruption> interrupted;
             std::size_t recovered = 0U;
@@ -732,9 +732,6 @@ void Workspace::watchFileWork(EngineLink& link) {
                         // files' ratings again, untold: asked anew.
                         if (does) {
                             candidate->ratings.clear();
-                        }
-                        if (does && candidate->key.isLocal()) {
-                            workspace->moveDestinationsToEngine(work);
                         }
                     }
                 }

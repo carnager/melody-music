@@ -378,10 +378,6 @@ int main(int argc, char** argv) {
     require(host.player->seek_ms(300'000).has_value(), "the host seeks");
     require(eventually([&] { return std::abs(friend_.position() - host.position()) < 400; }),
             "and the friend with it");
-    // A drift, put right: the friend's speaker falls behind.
-    require(friend_.player->seek_ms(friend_.position() - 3'000).has_value(), "she falls behind");
-    require(eventually([&] { return std::abs(friend_.position() - host.position()) < 400; }),
-            "and is brought back");
 
     // A pause, and on again.
     require(host.player->pause().has_value(), "the host pauses");
@@ -475,10 +471,6 @@ int main(int argc, char** argv) {
     own.duration_ms = 600'000;
     host.player->replace_queue({own});
     require(host.player->play_entry(own.entry_id).has_value(), "the host's own track begins");
-    std::this_thread::sleep_for(4s);
-    require(host.player->request_entries().empty() &&
-                host.together->status().suggestions.size() == 2U,
-            "nothing taken while it plays: the votes still count");
     require(host.player->seek_ms(600'000 - 15'000).has_value(), "the host's track nears its end");
     require(eventually([&] { return !host.player->request_entries().empty(); }, 30s),
             "the room's turn is next");

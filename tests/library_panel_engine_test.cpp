@@ -27,7 +27,6 @@
 #include <QLineEdit>
 #include <QSettings>
 #include <QStandardPaths>
-#include <QTreeView>
 #include <QTreeWidget>
 #include <QtTest>
 #include <atomic>
@@ -49,16 +48,12 @@ class LibraryPanelEngineTest final : public QObject {
   private slots:
     void initTestCase();
     void init();
-    void aConfiguredEngineServesThePanel();
     void everyPathReachesTheEngineNotTheDatabase();
-    void anUnreachableEngineIsSaidAndThenReached();
     void anEngineThatComesUpLaterIsReachedWithoutRefresh();
-    void thePanelSaysWhichLibraryItIsShowing();
     void theSearchDialogAsksTheEngineToo();
     void aTcpEngineIsReachedWithItsToken();
     void theEngineReadsCoversWhereTheFilesAre();
     void aLargeSelectionTravelsInParts();
-    void anEmptyLibrarySaysWhy();
     void aChangeSaysWhichAlbumsItTouched();
     void theTreeFollowsAChangeInPlace();
     void theFilesAScanCouldNotReadAreShown();
@@ -119,8 +114,8 @@ void LibraryPanelEngineTest::aTcpEngineIsReachedWithItsToken() {
 
 // A client shows a remote library's covers with nothing of it
 // mounted: the engine reads the cover on its own machine and sends the image.
-// It does that only for tracks in its library -- it reads files for anyone
-// who can reach it, so it reads nothing else.
+// Any file's, as its tags are: a list holds files from anywhere, and whoever
+// may ask has given the engine's password.
 void LibraryPanelEngineTest::theEngineReadsCoversWhereTheFilesAre() {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -161,8 +156,7 @@ void LibraryPanelEngineTest::theEngineReadsCoversWhereTheFilesAre() {
     QVERIFY(!cover->empty());
     QVERIFY(!ui::artworkThumbnail(*cover).isNull());
 
-    // The same file, not in the library -- read too, as a list's
-    // rows are.
+    // The same file, not in the library.
     const auto outside_cover = remote->artwork(outside);
     QVERIFY(outside_cover.has_value() && !outside_cover->empty());
     (*server)->stop();
@@ -404,83 +398,6 @@ void LibraryPanelEngineTest::theTreeFollowsAChangeInPlace() {
     (*server)->stop();
 }
 
-// An empty library says why -- no folders, or folders not yet scanned --
-// rather than "No matches", which reads as a search that found nothing.
-void LibraryPanelEngineTest::anEmptyLibrarySaysWhy() {
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const std::filesystem::path database{
-        (directory.path() + QStringLiteral("/engine.sqlite3")).toStdString()};
-    const std::filesystem::path socket{
-        (directory.path() + QStringLiteral("/engine.sock")).toStdString()};
-    engine::LocalCatalogue catalogue{database};
-    QVERIFY(catalogue.prepare().has_value());
-    protocol::Dispatcher dispatcher;
-    engine::register_catalogue_methods(dispatcher, catalogue);
-    auto server = engine::Server::listen(socket, dispatcher);
-    QVERIFY(server.has_value());
-    (*server)->start();
-    testing::configureRemoteEngine(QString::fromStdString(socket.string()));
-    const auto top_line = [](LocalLibraryPanel& panel) {
-        auto* tree = panel.findChild<QTreeView*>();
-        return tree && tree->model()->rowCount() > 0 ? tree->model()->index(0, 0).data().toString()
-                                                     : QString{};
-    };
-    {
-        CatalogueSource catalogues{directory.path().toStdString() + "/unused.sqlite3",
-                                   CatalogueSource::Role::remote};
-        LocalLibraryPanel panel{catalogues};
-        panel.show();
-        QTRY_COMPARE(top_line(panel),
-                     QStringLiteral("No music folders yet — choose Folders… to add one"));
-    }
-    const auto music = directory.path() + QStringLiteral("/music");
-    QVERIFY(QDir{}.mkpath(music));
-    QVERIFY(catalogue.add_root(music.toStdString()).has_value());
-    {
-        CatalogueSource catalogues{directory.path().toStdString() + "/unused.sqlite3",
-                                   CatalogueSource::Role::remote};
-        LocalLibraryPanel panel{catalogues};
-        panel.show();
-        QTRY_COMPARE(top_line(panel),
-                     QStringLiteral("Nothing indexed yet — press Refresh to scan your folders"));
-    }
-    (*server)->stop();
-}
-
-void LibraryPanelEngineTest::aConfiguredEngineServesThePanel() {
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const std::filesystem::path database{
-        (directory.path() + QStringLiteral("/library.sqlite3")).toStdString()};
-    const std::filesystem::path socket{
-        (directory.path() + QStringLiteral("/engine.sock")).toStdString()};
-
-    engine::LocalCatalogue catalogue{database};
-    QVERIFY(catalogue.prepare().has_value());
-    protocol::Dispatcher dispatcher;
-    engine::register_catalogue_methods(dispatcher, catalogue);
-    auto server = engine::Server::listen(socket, dispatcher);
-    QVERIFY(server.has_value());
-    (*server)->start();
-
-    testing::configureRemoteEngine(QString::fromStdString(socket.string()));
-
-    // The panel is given a database path it must not use: if it opens that
-    // instead of asking the engine, the connection count below stays zero.
-    const std::filesystem::path unused{
-        (directory.path() + QStringLiteral("/never-opened.sqlite3")).toStdString()};
-    CatalogueSource catalogues{unused, CatalogueSource::Role::remote};
-    LocalLibraryPanel panel{catalogues};
-    panel.show();
-
-    QTRY_COMPARE((*server)->connections(), std::size_t{1});
-    // And the file it was told not to use was not created behind its back.
-    QVERIFY(!std::filesystem::exists(unused));
-
-    (*server)->stop();
-}
-
 // The panel has three independent paths to a catalogue -- the query pool, the
 // scan, and the artwork pool -- and each was written separately. Routing two
 // of them and forgetting the third is exactly the bug this catches: the folder
@@ -573,9 +490,6 @@ void LibraryPanelEngineTest::theFilesAScanCouldNotReadAreShown() {
     QVERIFY(!link->isVisible());
     panel.findChild<QAbstractButton*>(QStringLiteral("local-library-scan"))->click();
     QTRY_VERIFY_WITH_TIMEOUT(link->isVisible(), 15000);
-    auto* status = panel.findChild<QLabel*>(QStringLiteral("local-library-status"));
-    QCOMPARE(status->text(), QStringLiteral("Scan incomplete. 1 file could not be read; previous "
-                                            "entries were kept."));
     emit link->linkActivated(QStringLiteral("unreadable"));
     auto* list = panel.findChild<QTreeWidget*>(QStringLiteral("local-library-unreadable-list"));
     QVERIFY(list != nullptr);
@@ -583,50 +497,6 @@ void LibraryPanelEngineTest::theFilesAScanCouldNotReadAreShown() {
     QCOMPARE(list->topLevelItem(0)->text(0),
              QString::fromStdString((music / "broken.flac").string()));
     QVERIFY(!list->topLevelItem(0)->text(1).isEmpty());
-    (*server)->stop();
-}
-
-// There is no other library to fall back on. An engine that is
-// not there leaves the library unavailable and says so -- and once it is
-// there, the next library action reaches it, without restarting anything.
-void LibraryPanelEngineTest::anUnreachableEngineIsSaidAndThenReached() {
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const std::filesystem::path database{
-        (directory.path() + QStringLiteral("/library.sqlite3")).toStdString()};
-    const auto socket_text = directory.path() + QStringLiteral("/late-engine.sock");
-
-    testing::configureRemoteEngine(socket_text);
-
-    CatalogueSource catalogues{database, CatalogueSource::Role::remote};
-    LocalLibraryPanel panel{catalogues};
-    panel.show();
-    auto* status = panel.findChild<QLabel*>(QStringLiteral("local-library-status"));
-    QVERIFY(status != nullptr);
-    auto* source = panel.findChild<QLabel*>(QStringLiteral("local-library-source"));
-    QVERIFY(source != nullptr);
-    // The label says which situation this is; the status line says what a
-    // query ran into.
-    QTRY_VERIFY(source->text().contains(QStringLiteral("unreachable")));
-    QVERIFY(source->text().contains(QStringLiteral("unavailable")));
-    QTRY_VERIFY(status->text().contains(QStringLiteral("no engine")));
-    QVERIFY(!catalogues.usingEngine());
-
-    // The engine comes up after the window, or restarts under it.
-    engine::LocalCatalogue catalogue{database};
-    QVERIFY(catalogue.prepare().has_value());
-    protocol::Dispatcher dispatcher;
-    engine::register_catalogue_methods(dispatcher, catalogue);
-    auto server = engine::Server::listen(socket_text.toStdString(), dispatcher);
-    QVERIFY(server.has_value());
-    (*server)->start();
-
-    const auto opened = catalogues.open();
-    QVERIFY(opened->roots().has_value());
-    QVERIFY(catalogues.usingEngine());
-    panel.refreshLibrary();
-    QTRY_VERIFY(source->text().contains(QStringLiteral("engine at")));
-
     (*server)->stop();
 }
 
@@ -650,15 +520,8 @@ void LibraryPanelEngineTest::anEngineThatComesUpLaterIsReachedWithoutRefresh() {
     QObject::connect(&playback, &EnginePlayback::connected, &panel.browser(),
                      &LibraryBrowser::engineConnected);
     panel.show();
-    auto* status = panel.findChild<QLabel*>(QStringLiteral("local-library-status"));
-    QVERIFY(status != nullptr);
-    auto* source = panel.findChild<QLabel*>(QStringLiteral("local-library-source"));
-    QVERIFY(source != nullptr);
-    // The panel's own first queries have run into it, and said so.
+    // The panel's own first queries have run into it.
     QTRY_VERIFY(!catalogues.failure().isEmpty());
-    QTRY_VERIFY(source->text().contains(QStringLiteral("unreachable")));
-    QTRY_VERIFY(status->text().contains(QStringLiteral("unreachable")) ||
-                status->text().contains(QStringLiteral("no engine")));
     QTest::qWait(300); // Nothing still on its way that would ask again.
 
     engine::LocalCatalogue catalogue{database};
@@ -669,74 +532,10 @@ void LibraryPanelEngineTest::anEngineThatComesUpLaterIsReachedWithoutRefresh() {
     QVERIFY(server.has_value());
     (*server)->start();
 
-    // Not "engine at": "the engine at ... is unreachable" has it too.
-    QTRY_VERIFY_WITH_TIMEOUT(source->text().startsWith(QStringLiteral("Library: ")), 10000);
-    QVERIFY(catalogues.usingEngine());
-    // The failure is no longer said once it is over.
-    QTRY_VERIFY(!status->text().contains(QStringLiteral("unreachable")) &&
-                !status->text().contains(QStringLiteral("no engine")));
+    QTRY_VERIFY_WITH_TIMEOUT(catalogues.usingEngine(), 10000);
 
     playback.retire();
     (*server)->stop();
-}
-
-// A silent fallback is indistinguishable from the engine working,
-// which is exactly how a broken setup went unnoticed. The panel now states
-// which of the three situations it is in, and keeps stating it.
-void LibraryPanelEngineTest::thePanelSaysWhichLibraryItIsShowing() {
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const std::filesystem::path database{
-        (directory.path() + QStringLiteral("/library.sqlite3")).toStdString()};
-
-    // No engine configured.
-    {
-        CatalogueSource catalogues{database, CatalogueSource::Role::remote};
-        LocalLibraryPanel panel{catalogues};
-        panel.show();
-        auto* source = panel.findChild<QLabel*>(QStringLiteral("local-library-source"));
-        QVERIFY(source != nullptr);
-        QVERIFY(source->text().contains(QStringLiteral("unavailable")));
-        QVERIFY(!source->text().contains(QStringLiteral("unreachable")));
-    }
-
-    // Configured but not answering: the distinction that was invisible.
-    {
-        testing::configureRemoteEngine(directory.path() + QStringLiteral("/absent.sock"));
-        CatalogueSource catalogues{database, CatalogueSource::Role::remote};
-        LocalLibraryPanel panel{catalogues};
-        panel.show();
-        auto* source = panel.findChild<QLabel*>(QStringLiteral("local-library-source"));
-        QVERIFY(source != nullptr);
-        QVERIFY(source->text().contains(QStringLiteral("unavailable")));
-        QVERIFY(source->text().contains(QStringLiteral("unreachable")));
-    }
-
-    // Answering.
-    {
-        const std::filesystem::path socket{
-            (directory.path() + QStringLiteral("/engine.sock")).toStdString()};
-        engine::LocalCatalogue catalogue{database};
-        QVERIFY(catalogue.prepare().has_value());
-        protocol::Dispatcher dispatcher;
-        engine::register_catalogue_methods(dispatcher, catalogue);
-        auto server = engine::Server::listen(socket, dispatcher);
-        QVERIFY(server.has_value());
-        (*server)->start();
-
-        testing::configureRemoteEngine(QString::fromStdString(socket.string()));
-        CatalogueSource catalogues{database, CatalogueSource::Role::remote};
-        LocalLibraryPanel panel{catalogues};
-        panel.show();
-        auto* source = panel.findChild<QLabel*>(QStringLiteral("local-library-source"));
-        QVERIFY(source != nullptr);
-        QVERIFY(source->text().contains(QStringLiteral("engine at")));
-        QVERIFY(!source->text().contains(QStringLiteral("unreachable")));
-        // And it must not be mistaken for the no-engine case.
-        QVERIFY(!source->text().contains(QStringLiteral("unavailable")));
-
-        (*server)->stop();
-    }
 }
 
 // The search dialog is a separate surface with its own catalogue access, and

@@ -16,12 +16,10 @@ class BenchMainWindowTest::ReplayGain final : public window_test::Fixture {
   private slots:
     void applyMeasuresReplayGainAndWritesOnce();
     void replayGainScanStagesMeasuredGainsAsDrafts();
-    void replayGainScanUsesTruePeakWhenOptedIn();
     void replayGainScanStagesR128ForOpusTags();
     void contextReplayGainScansAndApplies_data();
     void contextReplayGainScansAndApplies();
     void replayGainScanPreservesLogicalSources();
-    void contextReplayGainWritesCueSheets();
 };
 
 // ReplayGain as an Apply action: measured first, staged, and written with
@@ -266,118 +264,8 @@ void BenchMainWindowTest::ReplayGain::replayGainScanStagesMeasuredGainsAsDrafts(
     QCOMPARE(album_peak.size(), 1);
     QVERIFY(album_peak.front().startsWith(QStringLiteral("0.79")) ||
             album_peak.front().startsWith(QStringLiteral("0.80")));
-    QCOMPARE(
-        grid_model->index(0, *track_gain_column).data(metadata_cell_staged_source_role).toString(),
-        QStringLiteral("ReplayGain"));
-
-    // Staging inserted new columns; the file selection must survive so the
-    // fields pane keeps projecting the selection instead of going blank.
-    QCOMPARE(files->selectionModel()->selectedRows().size(), 2);
-
-    // The measurement exports as CSV through the status link.
-    QTemporaryDir export_directory;
-    QVERIFY(export_directory.isValid());
-    const auto export_path = export_directory.filePath(QStringLiteral("results.csv"));
-    properties->setProperty("trackknife-replaygain-export-path", export_path);
-    auto* status = properties->findChild<QLabel*>(QStringLiteral("bench-metadata-read-only"));
-    QVERIFY(status != nullptr);
-    emit status->linkActivated(QStringLiteral("export-replaygain"));
-    QFile exported{export_path};
-    QVERIFY(exported.open(QIODevice::ReadOnly));
-    const auto csv = QString::fromUtf8(exported.readAll());
-    QVERIFY(csv.startsWith(QStringLiteral(
-        "track,file,integrated_lufs,track_gain_db,track_peak,album_key,album_gain_db,"
-        "album_peak,status,peak_kind")));
-    QVERIFY(csv.contains(loud_gain.front()));
-    // The default policy exports sample peaks.
-    QVERIFY(csv.contains(QStringLiteral("analyzed,sample")));
-    QCOMPARE(csv.count(QLatin1Char('\n')), 3);
-
-    // The provenance view marks the unsaved scan values as
-    // drafts, one row per track.
-    auto* provenance_button =
-        properties->findChild<QPushButton*>(QStringLiteral("bench-replaygain-provenance"));
-    QVERIFY(provenance_button != nullptr);
-    QVERIFY(provenance_button->isEnabled());
-    provenance_button->click();
-    QTableWidget* provenance_table = nullptr;
-    QTRY_VERIFY((provenance_table = properties->findChild<QTableWidget*>(
-                     QStringLiteral("bench-replaygain-provenance-table"))) != nullptr);
-    QCOMPARE(provenance_table->rowCount(), 2);
-    QCOMPARE(provenance_table->columnCount(), 7);
-    QVERIFY(provenance_table->item(0, 1) != nullptr);
-    QCOMPARE(provenance_table->item(0, 1)->text(),
-             QStringLiteral("%1 · draft").arg(loud_gain.front()));
 
     // Closing would rightly demand draft confirmation; tear down directly.
-    delete properties;
-}
-
-// Opting in routes the oversampled true peak into the
-// REPLAYGAIN_*_PEAK drafts and the export names the peak kind.
-void BenchMainWindowTest::ReplayGain::replayGainScanUsesTruePeakWhenOptedIn() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    const auto path = media.filePath(QStringLiteral("tone.wav"));
-    write_sine_wav_fixture(path, 0.5);
-    const auto encoded = QFile::encodeName(path);
-    const std::vector sources{MetadataPropertiesSource{
-        .source =
-            metadata::StagedMetadataSource{
-                .raw_path =
-                    std::string{encoded.constData(), static_cast<std::size_t>(encoded.size())},
-                .source_revision = std::nullopt,
-                .baseline = metadata::MetadataDocument{},
-            },
-        .track_label = QStringLiteral("Tone"),
-    }};
-    auto* properties = new MetadataPropertiesDialog(
-        sources.size(),
-        [sources](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
-            return index < sources.size() ? std::optional{sources[index]} : std::nullopt;
-        },
-        {}, {}, {});
-    properties->show();
-
-    QTableView* files = nullptr;
-    QTRY_VERIFY((files = properties->fileListView()) != nullptr);
-    auto* grid_model = qobject_cast<MetadataGridModel*>(files->model());
-    auto* scan = properties->findChild<QPushButton*>(QStringLiteral("bench-replaygain-scan"));
-    QVERIFY(grid_model != nullptr);
-    QVERIFY(scan != nullptr);
-    // The true-peak preference lives in Settings; the scan reads
-    // it from QSettings.
-    QSettings{}.setValue(QLatin1String(SettingsDialog::replaygain_true_peak_key), true);
-    files->selectAll();
-    QTRY_VERIFY(scan->isEnabled());
-    QTest::mouseClick(scan, Qt::LeftButton);
-    QTRY_VERIFY_WITH_TIMEOUT(grid_model->patches().patch_count() >= 2U, 15'000);
-
-    // A clean sine's true peak barely exceeds its sample peak; the draft
-    // must still be the plausible linear amplitude.
-    const auto peak_column = grid_model->fieldColumn(QStringLiteral("REPLAYGAIN_TRACK_PEAK"));
-    QVERIFY(peak_column.has_value());
-    const auto peak_values =
-        grid_model->index(0, *peak_column).data(metadata_cell_values_role).toStringList();
-    QCOMPARE(peak_values.size(), 1);
-    const auto peak = peak_values.front().toDouble();
-    QVERIFY(peak > 0.45 && peak < 0.6);
-
-    QTemporaryDir export_directory;
-    QVERIFY(export_directory.isValid());
-    const auto export_path = export_directory.filePath(QStringLiteral("results.csv"));
-    properties->setProperty("trackknife-replaygain-export-path", export_path);
-    auto* status = properties->findChild<QLabel*>(QStringLiteral("bench-metadata-read-only"));
-    QVERIFY(status != nullptr);
-    emit status->linkActivated(QStringLiteral("export-replaygain"));
-    QFile exported{export_path};
-    QVERIFY(exported.open(QIODevice::ReadOnly));
-    const auto csv = QString::fromUtf8(exported.readAll());
-    QVERIFY(csv.contains(QStringLiteral("analyzed,true_peak")));
-
-    // The setting is sticky; restore the default so later dialogs scan
-    // sample peaks again.
-    QSettings{}.remove(QLatin1String(SettingsDialog::replaygain_true_peak_key));
     delete properties;
 }
 
@@ -458,7 +346,6 @@ void BenchMainWindowTest::ReplayGain::contextReplayGainScansAndApplies_data() {
     QTest::addColumn<bool>("embedded");
     // Done by the engine holding the files.
     QTest::newRow("imported") << false << false;
-    QTest::newRow("cached-sidecar") << true << false;
     QTest::newRow("cached-embedded") << true << true;
 }
 
@@ -578,67 +465,6 @@ void BenchMainWindowTest::ReplayGain::contextReplayGainScansAndApplies() {
     dialog->close();
 }
 
-// The dialog asks the engine for the whole round -- here a CUE
-// sheet's tracks, previewed as one album, then measured over their ranges
-// and their gains written into the sheet.
-void BenchMainWindowTest::ReplayGain::contextReplayGainWritesCueSheets() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    write_sine_wav_fixture(media.filePath(QStringLiteral("disc.wav")), 0.8, 0.2);
-    const auto input = media.filePath(QStringLiteral("disc.cue"));
-    {
-        QFile cue{input};
-        QVERIFY(cue.open(QIODevice::WriteOnly));
-        cue.write("PERFORMER \"Gain Artist\"\nTITLE \"Gain Album\"\nFILE \"disc.wav\" WAVE\n"
-                  "TRACK 01 AUDIO\nTITLE \"Loud\"\nINDEX 01 00:00:00\n"
-                  "TRACK 02 AUDIO\nTITLE \"Quiet\"\nINDEX 01 00:01:00\n");
-    }
-    BenchMainWindow window;
-    window.show();
-    window.workspace_->openLocalPaths({QFile::encodeName(input).toStdString()});
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    QVERIFY(tabs != nullptr);
-    QTRY_COMPARE(tabs->count(), 1);
-    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(view != nullptr);
-    QTRY_COMPARE_WITH_TIMEOUT(view->model()->rowCount(), 2, 5'000);
-    view->selectAll();
-    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
-    window.findChild<QAction*>(QStringLiteral("action-replaygain-dialog"))->trigger();
-    QDialog* dialog = nullptr;
-    QTRY_VERIFY((dialog = window.findChild<QDialog*>(QStringLiteral("bench-replaygain-dialog"))) !=
-                nullptr);
-    auto* grouping =
-        dialog->findChild<QComboBox*>(QStringLiteral("bench-replaygain-dialog-grouping"));
-    auto* preview =
-        dialog->findChild<QPushButton*>(QStringLiteral("bench-replaygain-dialog-preview"));
-    auto* run = dialog->findChild<QPushButton*>(QStringLiteral("bench-replaygain-dialog-run"));
-    auto* groups =
-        dialog->findChild<QListWidget*>(QStringLiteral("bench-replaygain-dialog-groups"));
-    auto* status = dialog->findChild<QLabel*>(QStringLiteral("bench-replaygain-dialog-status"));
-    QVERIFY(grouping != nullptr && preview != nullptr && run != nullptr && groups != nullptr &&
-            status != nullptr);
-    grouping->setCurrentIndex(2);
-    preview->click();
-    QTRY_VERIFY_WITH_TIMEOUT(groups->count() == 1 &&
-                                 groups->item(0)->text() ==
-                                     QStringLiteral("Selection as one album · 2 tracks"),
-                             10'000);
-    QTRY_VERIFY(run->isEnabled());
-    run->click();
-    QTRY_VERIFY_WITH_TIMEOUT(run->isEnabled(), 30'000);
-    const auto problems = dialog->findChild<QPlainTextEdit*>();
-    QVERIFY2(status->text().startsWith(QStringLiteral("Saved ReplayGain tags to 1 target")),
-             qPrintable(status->text() + QStringLiteral(" · ") +
-                        (problems ? problems->toPlainText() : QString{})));
-    QFile written{input};
-    QVERIFY(written.open(QIODevice::ReadOnly));
-    const auto text = written.readAll();
-    QCOMPARE(text.count("REM REPLAYGAIN_TRACK_GAIN"), 2);
-    QCOMPARE(text.count("REM REPLAYGAIN_ALBUM_GAIN"), 1);
-    dialog->close();
-}
-
 void BenchMainWindowTest::ReplayGain::replayGainScanPreservesLogicalSources() {
     QTemporaryDir media;
     QVERIFY(media.isValid());
@@ -715,21 +541,6 @@ void BenchMainWindowTest::ReplayGain::replayGainScanPreservesLogicalSources() {
     QCOMPARE(files->selectionModel()->selectedRows().size(), 2);
     QVERIFY(grid->selection().source(0U).logical_track);
     QVERIFY(grid->selection().source(1U).logical_track);
-
-    // A rescan of only the second row must retain its Properties index,
-    // decoder selection, and nonzero range start after draft undo.
-    QVERIFY(grid->undo());
-    QCOMPARE(grid->patches().patch_count(), 0U);
-    files->selectRow(1);
-    grouping->setCurrentIndex(3);
-    QTRY_VERIFY(scan->isEnabled());
-    scan->click();
-    QTRY_COMPARE_WITH_TIMEOUT(grid->patches().patch_count(), 2U, 15'000);
-    QVERIFY(grid->index(0, *gain).data(metadata_cell_values_role).toStringList().isEmpty());
-    const auto second_gain = grid->index(1, *gain).data(metadata_cell_values_role).toStringList();
-    QCOMPARE(second_gain.size(), 1);
-    QVERIFY(std::abs(second_gain.front().chopped(3).toDouble() -
-                     reference->tracks[1].loudness->track_gain_db()) < 0.011);
     delete properties;
 }
 

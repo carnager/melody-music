@@ -252,31 +252,21 @@ void ListPersistenceService::loadOutputProfiles(OutputProfilesCallback callback)
     const QPointer self{this};
     invokeQueued(worker_, [self, state = state_, callback = std::move(callback)]() mutable {
         std::vector<persistence::SavedOutputLayoutProfile> layouts;
-        std::vector<persistence::SavedDestinationProfile> destinations;
         QString error = state->initialization_error;
         if (error.isEmpty() && !state->workspace) {
             error = QStringLiteral("List persistence is not initialized");
         } else if (error.isEmpty()) {
-            auto loaded_layouts = state->workspace->load_output_layout_profiles();
-            if (!loaded_layouts) {
-                error = errorText(loaded_layouts.error());
+            if (auto loaded = state->workspace->load_output_layout_profiles(); !loaded) {
+                error = errorText(loaded.error());
             } else {
-                auto loaded_destinations = state->workspace->load_destination_profiles();
-                if (!loaded_destinations) {
-                    error = errorText(loaded_destinations.error());
-                } else {
-                    layouts = std::move(*loaded_layouts);
-                    destinations = std::move(*loaded_destinations);
-                }
+                layouts = std::move(*loaded);
             }
         }
         if (!self || !callback) {
             return;
         }
         invokeQueued(self, [callback = std::move(callback), layouts = std::move(layouts),
-                            destinations = std::move(destinations), error]() mutable {
-            callback(std::move(layouts), std::move(destinations), error);
-        });
+                            error]() mutable { callback(std::move(layouts), error); });
     });
 }
 
@@ -369,25 +359,6 @@ void ListPersistenceService::removeOutputLayoutProfile(core::StableId id,
             error = QStringLiteral("List persistence is not initialized");
         } else if (error.isEmpty()) {
             if (auto removed = state->workspace->remove_output_layout_profile(id); !removed) {
-                error = errorText(removed.error());
-            }
-        }
-        if (!self || !callback) {
-            return;
-        }
-        invokeQueued(self, [callback = std::move(callback), error]() mutable { callback(error); });
-    });
-}
-
-void ListPersistenceService::removeDestinationProfile(core::StableId id,
-                                                      CompletionCallback callback) {
-    const QPointer self{this};
-    invokeQueued(worker_, [self, state = state_, id, callback = std::move(callback)]() mutable {
-        QString error = state->initialization_error;
-        if (error.isEmpty() && !state->workspace) {
-            error = QStringLiteral("List persistence is not initialized");
-        } else if (error.isEmpty()) {
-            if (auto removed = state->workspace->remove_destination_profile(id); !removed) {
                 error = errorText(removed.error());
             }
         }

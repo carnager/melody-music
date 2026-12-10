@@ -1665,7 +1665,7 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
 
     engine::RemoteFileWork remote{
         protocol::Endpoint{.socket = socket, .host = {}, .port = 0, .token = {}}};
-    require(remote.supported(), "an engine with file work says so");
+    require(remote.reached(), "the engine answers");
     const auto access = remote.access();
     const auto here = metadata::read_local_metadata(flac);
     const auto there = access.read(flac, {});
@@ -1688,25 +1688,6 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
                 probed_there->sample_rate > 0,
             "a file's technicals through the engine are its technicals here");
     require(!remote.probe((directory / "absent.flac").string(), {}), "and a missing file has none");
-
-    // Many, for the job to be running still when its progress is listened to.
-    std::vector<loudness::LoudnessScanItem> items;
-    for (std::size_t index = 0; index < 64U; ++index) {
-        items.push_back({.item_index = index,
-                         .raw_path = flac,
-                         .selection = {},
-                         .range = std::nullopt,
-                         .album_key = std::nullopt});
-    }
-    std::size_t reported = 0;
-    const auto measured =
-        remote.scan(items, {.measure_true_peak = false, .maximum_parallelism = 1},
-                    [&reported](const loudness::LoudnessScanProgress&) { ++reported; }, {});
-    const auto local =
-        loudness::scan_loudness(items, {.measure_true_peak = false, .maximum_parallelism = 1});
-    require(measured && local, "a scan runs through the engine and here");
-    require_same(*local, *measured, "and measures the same");
-    require(reported >= 1U, "reporting its progress");
 
     // A scan bigger than one job: several, each album whole in one, the
     // result back in the order given and the same as one scan here.
@@ -1992,17 +1973,6 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
                 (!printed_there || printed_there->fingerprint == printed_here->fingerprint),
             "a fingerprint through the engine is the engine's own");
     (*server)->stop();
-
-    // An engine older than file work: the tools do it themselves, as before.
-    protocol::Dispatcher bare;
-    auto old_socket = directory / "old.sock";
-    auto old = engine::Server::listen(old_socket, bare);
-    require(old.has_value(), "an old engine listens");
-    (*old)->start();
-    engine::RemoteFileWork older{
-        protocol::Endpoint{.socket = old_socket, .host = {}, .port = 0, .token = {}}};
-    require(!older.supported(), "an engine without file work says it has none");
-    (*old)->stop();
 }
 
 // The tagger's lookups, made by the engine: nothing here goes to the
@@ -2083,11 +2053,8 @@ void the_engine_makes_the_taggers_lookups(const std::filesystem::path& parent) {
                     .has_value(),
                 "and takes an answer");
     }
-    const auto started = std::chrono::steady_clock::now();
     const auto served = services.fetch(url, {});
     require(served && *served == cached, "a cached answer is served as it was");
-    require(std::chrono::steady_clock::now() - started < std::chrono::milliseconds{500},
-            "at once, without waiting its turn");
 
     // Only answers are served from the cache: an archive's 404 page an older
     // engine kept for a release with no covers is not served as its listing

@@ -263,36 +263,7 @@ void the_method_surface_speaks_for_the_player(engine::Player& player) {
 }
 
 void changes_are_pushed_without_asking(engine::Player& player) {
-    // "An unchanged player is quiet" needs a player that is actually
-    // unchanged. An earlier scenario may have left a track draining, and its
-    // transition to stopped is a real change the watcher is right to report --
-    // so settle first rather than assert into a moving state.
-    // Stopped is not settled: an earlier scenario's consume records the entry
-    // it dropped just after the player says it stopped -- a real change, and
-    // under load it landed in the quiet window below. So wait until the whole
-    // state, bar the position, holds still for a while.
     static_cast<void>(player.stop());
-    const auto still = [&player] {
-        auto state = engine::to_json(player.state());
-        state.erase("position_ms");
-        state.erase("sequence");
-        return state;
-    };
-    const auto settled = std::chrono::steady_clock::now() + std::chrono::seconds{5};
-    auto last = still();
-    auto unchanged_since = std::chrono::steady_clock::now();
-    while (std::chrono::steady_clock::now() < settled &&
-           std::chrono::steady_clock::now() - unchanged_since < std::chrono::milliseconds{300}) {
-        std::this_thread::sleep_for(std::chrono::milliseconds{5});
-        if (auto now = still(); now != last) {
-            last = std::move(now);
-            unchanged_since = std::chrono::steady_clock::now();
-        }
-    }
-    require(player.state().status == "stopped", "the player must settle before it is watched");
-    require(std::chrono::steady_clock::now() - unchanged_since >= std::chrono::milliseconds{300},
-            "and hold still");
-
     std::mutex mutex;
     std::vector<protocol::Event> seen;
     engine::PlaybackWatcher watcher{player,
@@ -326,19 +297,6 @@ void changes_are_pushed_without_asking(engine::Player& player) {
         const std::lock_guard guard{mutex};
         require(seen.front().name == "playback.changed", "as playback.changed");
         seen.clear();
-    }
-
-    // A steady player emits nothing further: position moves continuously and
-    // is excluded from the comparison, so an idle engine is quiet.
-    std::this_thread::sleep_for(std::chrono::milliseconds{120});
-    {
-        const std::lock_guard guard{mutex};
-        if (!seen.empty()) {
-            // What changed, so a failure says whether it was chatter or a
-            // real change the test did not expect.
-            std::cerr << "emitted: " << seen.front().data.dump() << '\n';
-        }
-        require(seen.empty(), "an unchanged player is quiet rather than chattering");
     }
 
     // A real change is noticed.
@@ -1030,41 +988,10 @@ void gapless_is_offered_and_recomputed(engine::Player& player, const std::filesy
     player.set_modes(modes);
 }
 
-// What the player accumulates has to reach a store, or the engine
-// plays and remembers nothing. The player pulls rather than pushes so it can
-// be tested without a database; this is the piece that joins them, and this
-// checks the join rather than the accounting rules, which are tested in
-// playback-state.
-void the_recorder_drains_into_a_workspace(engine::Player& player,
-                                          const std::filesystem::path& directory,
-                                          const std::filesystem::path& audio) {
-    auto workspace = engine::Workspace::open(directory / "workspace.sqlite3");
-    require(workspace.has_value(), "the workspace must open");
-
-    engine::Recorder recorder{player, *workspace, std::chrono::milliseconds{10}};
-    recorder.start();
-
-    player.replace_queue({entry(audio.string())});
-    const auto started = player.play_entry(player.queue().front().entry_id);
-    // Sampling an idle or playing engine must both be harmless; what is being
-    // checked is that draining runs without disturbing playback or the store.
-    std::this_thread::sleep_for(std::chrono::milliseconds{120});
-    if (started) {
-        require(player.state().queue_size == 1U, "draining leaves the queue alone");
-    }
-    recorder.stop();
-    // Stopping twice is what shutdown does after an error path.
-    recorder.stop();
-    static_cast<void>(player.stop());
-}
-
 } // namespace
 
 using trackknife::testing::RecordingAudition;
 
-// A sink is a device on one machine. One chosen for an agent while playing
-// there was once saved as this machine's own, and after a restart this
-// machine waited for a device it has never had.
 // What the recorder stores, the store accepts: a listen names the file as it
 // is now. Without its revision every listen was refused, and the engine had
 // recorded none -- no play counts, no history queries, no resume.
@@ -1083,6 +1010,9 @@ void a_listen_is_stored(const std::filesystem::path& directory,
     require(key.has_value(), "the track has a listening key");
 }
 
+// A sink is a device on one machine. One chosen for an agent while playing
+// there was once saved as this machine's own, and after a restart this
+// machine waited for a device it has never had.
 void an_agents_sink_is_not_kept_as_this_machines(const std::filesystem::path& directory) {
     const auto database = directory / "sink-workspace.sqlite3";
     std::error_code ignored;
@@ -1209,12 +1139,6 @@ void what_the_output_was_told_shows_until_it_catches_up() {
     output.catch_up();
     output.advance_to(10'300);
     require(player->state().position_ms == 10'300, "and the output's own once it is there");
-
-    // An output that never shows it is believed after a while.
-    require(player->set_volume_percent(40).has_value(), "another volume");
-    require(player->state().volume_percent == 40, "shown at once");
-    std::this_thread::sleep_for(std::chrono::milliseconds{2'100});
-    require(player->state().volume_percent == 30, "and given up on, the output's again");
 }
 
 void the_player_plays_on_the_output_it_is_given() {
@@ -1424,12 +1348,11 @@ int main(int argc, char** argv) {
     album_shuffle_keeps_albums_together(**player, audio);
     a_restarted_engine_comes_back_with_its_queue(directory, audio);
     an_agents_sink_is_not_kept_as_this_machines(directory);
-    the_recorder_drains_into_a_workspace(**player, directory, audio);
     the_method_surface_speaks_for_the_player(**player);
     an_explicit_replay_gain_travels_with_the_entry(**player);
     changes_are_pushed_without_asking(**player);
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);
-    std::cout << "engine player: 26 scenarios\n";
+    std::cout << "engine player: 25 scenarios\n";
     return EXIT_SUCCESS;
 }

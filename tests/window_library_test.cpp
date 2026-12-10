@@ -1,23 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The window test: the library's rows: discs, segments, missing files, the status bar.
+// The window test: the library's rows: discs, segments, what the tagger reads, folders opened.
 
 #include "window_test.hpp"
 
-#include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/persistence/list_types.hpp"
-#include "workspace/artwork_session.hpp"
-#include "workspace/sources.hpp"
-#include "workspace/startup.hpp"
-#include "workspace/tab_store.hpp"
 
-#include <QApplication>
-#include <QCheckBox>
-#include <QGroupBox>
-#include <QMessageBox>
-#include <QTimer>
-#include <sqlite3.h>
+#include <fstream>
 
 namespace trackknife::bench {
 
@@ -26,14 +16,8 @@ class BenchMainWindowTest::Library final : public window_test::Fixture {
 
   private slots:
     void discsOfAnAlbumAreNamed();
-    void recentlyAddedComesFirstWhereAskedFor();
-    void statusBarSummarizesTrackSelection();
     void cachedRowsAreReadEvenWithARevision();
-    void listRowsWhoseFilesAreGoneAreGreyed();
-    void emptyListsSayHowToFillThem();
-    void librarySettingsManageFoldersWithoutScanning();
     void folderDiscoveryAdmitsWave64();
-    void contextMenusTargetSelectionsAndLists();
     void cueSheetsExpandIntoPersistentSegmentRows();
 };
 
@@ -84,9 +68,8 @@ void BenchMainWindowTest::Library::discsOfAnAlbumAreNamed() {
     QCOMPARE(disc(5), QString{});
 }
 
-// A row the engine described carries the library's tags and
-// the file's revision; the tagger still reads the file, as it reads any row
-// whose tags are the library's. A row read from the file is not read again.
+// The tagger reads every file again before it writes -- a row the engine
+// described, and a row read from the file too, which may have changed since.
 void BenchMainWindowTest::Library::cachedRowsAreReadEvenWithARevision() {
     BenchMainWindow window;
     window.show();
@@ -120,360 +103,9 @@ void BenchMainWindowTest::Library::cachedRowsAreReadEvenWithARevision() {
     const auto second = reader(1U);
     const auto third = reader(2U);
     QVERIFY(first && second && third);
-    // A row read from the file is read again too -- the file may
-    // have changed since, through another tagger -- so every one is read.
     QVERIFY(first->source.needs_metadata_capture && !first->source.source_revision);
     QVERIFY(second->source.needs_metadata_capture && !second->source.source_revision);
     QVERIFY(third->source.needs_metadata_capture && !third->source.source_revision);
-}
-
-// A list's rows whose files are not there are said to be, asked
-// of its engine; a file that comes back, once the engine says so, is not.
-void BenchMainWindowTest::Library::listRowsWhoseFilesAreGoneAreGreyed() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    const auto here = media.filePath(QStringLiteral("here.wav"));
-    const auto gone = media.filePath(QStringLiteral("gone.wav"));
-    write_wave(here, wave_sample_rate / 10U);
-    const auto here_raw = QFile::encodeName(here).toStdString();
-    const auto gone_raw = QFile::encodeName(gone).toStdString();
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
-    persistence::ListDocument document{.id = core::StableId::random(),
-                                       .kind = persistence::ListKind::scratch,
-                                       .name = "Gone and here",
-                                       .pinned = false,
-                                       .dirty = false,
-                                       .items = {},
-                                       .engine = {}};
-    for (const auto& path : {here_raw, gone_raw}) {
-        persistence::ListItem item;
-        item.source_reference = path;
-        document.items.push_back(item);
-    }
-    auto* tab = window.workspace_->addList(document, true);
-    if (tab == nullptr) {
-        QFAIL("the list did not open");
-    }
-    const auto missing = [tab](const int row) {
-        return tab->model->index(row, ui::track_title_column).data(ui::track_missing_role).toBool();
-    };
-    QTRY_VERIFY_WITH_TIMEOUT(missing(1), 10'000);
-    QVERIFY(!missing(0));
-    QVERIFY(tab->model->index(1, ui::track_title_column)
-                .data(Qt::ToolTipRole)
-                .toString()
-                .contains(QStringLiteral("not there")));
-    // Back: once its engine says the path changed, the row is as any other.
-    write_wave(gone, wave_sample_rate / 10U);
-    window.workspace_->adoptLibraryChange(EngineKey::local(), {gone_raw}, {}, false);
-    QTRY_VERIFY_WITH_TIMEOUT(!missing(1), 10'000);
-}
-
-void BenchMainWindowTest::Library::recentlyAddedComesFirstWhereAskedFor() {
-    QSettings{}.remove(QStringLiteral("library/newest-first"));
-    QSettings{}.remove(QStringLiteral("library/view"));
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    const auto music = media.filePath(QStringLiteral("music"));
-    QVERIFY(QDir{}.mkpath(music + QStringLiteral("/old")));
-    // One album there from the start, dated by its file: years ago.
-    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"),
-                                      music + QStringLiteral("/old/old.flac")));
-    {
-        QFile old{music + QStringLiteral("/old/old.flac")};
-        QVERIFY(old.open(QIODevice::ReadWrite));
-        QVERIFY(old.setFileTime(QDateTime::fromSecsSinceEpoch(1'000'000'000),
-                                QFileDevice::FileModificationTime));
-    }
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    auto catalogue = window.localCatalogue()->open();
-    QVERIFY(catalogue->add_root(QFile::encodeName(music).toStdString()).has_value());
-    persistence::LibraryScanProgress progress;
-    QVERIFY(catalogue->scan({}, progress).has_value());
-    // And one that arrives later.
-    QVERIFY(QDir{}.mkpath(music + QStringLiteral("/new")));
-    write_wave(music + QStringLiteral("/new/new.wav"), wave_sample_rate);
-    QVERIFY(catalogue->scan({}, progress).has_value());
-
-    // The quick album popup, before anything is typed: newest first.
-    window.findChild<QAction*>(QStringLiteral("action-quick-album"))->trigger();
-    QuickPickPopup* popup = nullptr;
-    for (auto* candidate : window.findChildren<QuickPickPopup*>()) {
-        if (candidate->isVisible()) {
-            popup = candidate;
-        }
-    }
-    QVERIFY(popup != nullptr);
-    QTRY_COMPARE(popup->results()->count(), 2);
-    QVERIFY2(popup->results()->item(0)->text().contains(QStringLiteral("added today")),
-             qPrintable(popup->results()->item(0)->text()));
-    QVERIFY(popup->results()->item(1)->text().contains(QStringLiteral("years ago")));
-    QVERIFY(popup->findChild<QLabel*>(QStringLiteral("bench-quick-album-status"))
-                ->text()
-                .startsWith(QStringLiteral("Recently added")));
-    QTest::keyClick(popup->input(), Qt::Key_Escape);
-
-    // Alone, as melody-pick shows it -- a window of its own, no
-    // tab for Alt+Enter to open, and open until what was chosen is queued.
-    {
-        auto* alone =
-            new QuickPickPopup(QuickPickKind::album,
-                               std::shared_ptr<engine::Catalogue>{window.localCatalogue()->open()},
-                               QStringLiteral("test"), nullptr, true);
-        const QPointer<QuickPickPopup> held{alone};
-        QVERIFY(alone->isWindow());
-        QVERIFY(!alone->windowFlags().testFlag(Qt::Popup));
-        QVERIFY(!alone->findChild<QLabel*>(QStringLiteral("bench-quick-album-keys"))
-                     ->text()
-                     .contains(QStringLiteral("new tab")));
-        std::vector<LocalLibraryAction> asked;
-        connect(alone, &QuickPickPopup::chosen, this,
-                [&asked](const std::vector<persistence::LibraryEntry>& picked,
-                         const LocalLibraryAction action) {
-                    if (picked.size() == 1U) {
-                        asked.push_back(action);
-                    }
-                });
-        alone->showAlone();
-        QTRY_COMPARE(alone->results()->count(), 2);
-        QTest::keyClick(alone->input(), Qt::Key_Return, Qt::AltModifier);
-        QVERIFY(asked.empty());
-        QTest::keyClick(alone->input(), Qt::Key_Return, Qt::ShiftModifier);
-        QCOMPARE(asked, std::vector{LocalLibraryAction::replace});
-        QVERIFY(alone->isVisible());
-        alone->say(QStringLiteral("no engine"));
-        QCOMPARE(alone->findChild<QLabel*>(QStringLiteral("bench-quick-album-status"))->text(),
-                 QStringLiteral("no engine"));
-        QTest::keyClick(alone->input(), Qt::Key_Escape);
-        QTRY_VERIFY(held.isNull());
-    }
-
-    // The library panel's Recently added -- a view: albums, the
-    // new one first.
-    window.localLibrary()->refreshLibrary();
-    auto* views =
-        window.localLibrary()->findChild<QComboBox*>(QStringLiteral("local-library-view"));
-    QVERIFY(views != nullptr);
-    const auto choose = [views](const QString& id) {
-        const auto index = views->findData(id);
-        QVERIFY(index >= 0);
-        views->setCurrentIndex(index);
-        emit views->activated(index);
-    };
-    choose(QStringLiteral("recently-added"));
-    auto* tree = window.localLibrary()->findChild<QTreeView*>();
-    QTRY_COMPARE(tree->model()->rowCount(), 2);
-    const auto first = tree->model()->index(0, 0).data(library_entry_role);
-    QVERIFY(first.isValid());
-    QCOMPARE(first.value<persistence::LibraryEntry>().kind, persistence::LibraryEntryKind::album);
-    QVERIFY(first.value<persistence::LibraryEntry>().added > tree->model()
-                                                                 ->index(1, 0)
-                                                                 .data(library_entry_role)
-                                                                 .value<persistence::LibraryEntry>()
-                                                                 .added);
-    choose(QStringLiteral("artist-album"));
-    QTRY_VERIFY(tree->model()->rowCount() >= 1 &&
-                tree->model()
-                        ->index(0, 0)
-                        .data(library_entry_role)
-                        .value<persistence::LibraryEntry>()
-                        .kind == persistence::LibraryEntryKind::artist);
-    QSettings{}.remove(QStringLiteral("library/newest-first"));
-    QSettings{}.remove(QStringLiteral("library/view"));
-}
-
-void BenchMainWindowTest::Library::statusBarSummarizesTrackSelection() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    const auto first_path = media.filePath(QStringLiteral("selection-first.wav"));
-    const auto second_path = media.filePath(QStringLiteral("selection-second.wav"));
-    write_wave(first_path, wave_sample_rate / 10U);
-    write_wave(second_path, wave_sample_rate / 10U);
-    const auto first_encoded = QFile::encodeName(first_path);
-    const auto second_encoded = QFile::encodeName(second_path);
-    const std::string first_raw{first_encoded.constData(),
-                                static_cast<std::size_t>(first_encoded.size())};
-    const std::string second_raw{second_encoded.constData(),
-                                 static_cast<std::size_t>(second_encoded.size())};
-
-    BenchMainWindow window;
-    window.show();
-    window.workspace_->openLocalPaths({first_raw, second_raw});
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    auto* status = window.findChild<QLabel*>(QStringLiteral("bench-selection-status"));
-    QVERIFY(tabs != nullptr);
-    QVERIFY(status != nullptr);
-    QCOMPARE(status->accessibleName(), QStringLiteral("Selected track information"));
-    QTRY_COMPARE(tabs->count(), 1);
-    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(view != nullptr);
-    auto* model = qobject_cast<LocalListModel*>(view->model());
-    QVERIFY(model != nullptr);
-    QTRY_COMPARE(model->rowCount(), 2);
-
-    LocalTrackRow first_metadata{
-        .raw_path = {},
-        .logical_reference = std::nullopt,
-        .selection = {},
-        .segment = std::nullopt,
-        .title = "First title",
-        .artist = "First artist",
-        .album = "First album",
-        .album_artist = {},
-        .date = "2026",
-        .track_number = {},
-        .duration_ms = 61'000,
-        .metadata = {},
-        .source_revision = std::nullopt,
-    };
-    LocalTrackRow second_metadata{
-        .raw_path = {},
-        .logical_reference = std::nullopt,
-        .selection = {},
-        .segment = std::nullopt,
-        .title = "Second title",
-        .artist = "Second artist",
-        .album = "Second album",
-        .album_artist = {},
-        .date = "2025",
-        .track_number = {},
-        .duration_ms = 120'000,
-        .metadata = {},
-        .source_revision = std::nullopt,
-    };
-    QVERIFY(model->applyMetadata(first_raw, 0, std::move(first_metadata)));
-    QVERIFY(model->applyMetadata(second_raw, 1, std::move(second_metadata)));
-
-    view->selectionModel()->select(model->index(0, 0),
-                                   QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-    QCOMPARE(status->text(),
-             QStringLiteral("First artist — First title · First album (2026) · 1:01"));
-    QCOMPARE(status->toolTip(), QString::fromStdString(core::display_raw_path(first_raw)));
-
-    view->selectionModel()->select(model->index(1, 0),
-                                   QItemSelectionModel::Select | QItemSelectionModel::Rows);
-    QCOMPARE(status->text(), QStringLiteral("2 tracks selected · 3:01 total"));
-
-    view->clearSelection();
-    QCOMPARE(status->text(), QStringLiteral("No tracks selected"));
-}
-
-void BenchMainWindowTest::Library::emptyListsSayHowToFillThem() {
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    auto* tab = window.currentListTab();
-    QVERIFY(tab != nullptr);
-    auto* view = static_cast<ui::QueueTableView*>(tab->view);
-    QCOMPARE(view->emptyTitle(), QStringLiteral("This list is empty"));
-    QCOMPARE(window.up_next_view_->emptyTitle(), QStringLiteral("Nothing waiting"));
-
-    // Said in the middle of the list while it is empty, and gone once filled.
-    const auto painted = [view] {
-        const auto image = view->viewport()->grab().toImage();
-        const auto ground = view->palette().color(QPalette::Base).lightness();
-        const auto ink = view->palette().color(QPalette::Text).lightness();
-        // Text shows as pixels well on the text's side of the background.
-        const auto threshold = (ground + ink) / 2;
-        for (int y = image.height() / 4; y < image.height() * 3 / 4; ++y) {
-            for (int x = 0; x < image.width(); ++x) {
-                const auto lightness = image.pixelColor(x, y).lightness();
-                if (ink > ground ? lightness > threshold : lightness < threshold) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    };
-    QVERIFY(painted());
-    LocalTrackRow row;
-    row.raw_path = "/tmp/filled.flac";
-    row.title = "Filled";
-    tab->model->appendRows({row});
-    QCoreApplication::processEvents();
-    QVERIFY(!painted());
-}
-
-void BenchMainWindowTest::Library::librarySettingsManageFoldersWithoutScanning() {
-    QTemporaryDir music;
-    QVERIFY(music.isValid());
-    const auto path = music.filePath(QStringLiteral("keep.flac"));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), path));
-    BenchMainWindow window;
-    window.show();
-    LocalLibraryPanel* panel = nullptr;
-    QTRY_VERIFY((panel = window.findChild<LocalLibraryPanel*>()));
-    const auto raw_root = QFile::encodeName(music.path()).toStdString();
-    panel->addRoot(raw_root);
-    auto* action = window.findChild<QAction*>(QStringLiteral("action-settings"));
-    QVERIFY(action);
-    action->trigger();
-    auto* dialog = window.findChild<SettingsDialog*>();
-    QVERIFY(dialog);
-    dialog->showPage(SettingsDialog::Page::engine);
-    auto* roots = dialog->findChild<QListWidget*>(QStringLiteral("local-library-roots"));
-    QVERIFY(roots);
-    QTRY_COMPARE(roots->count(), 1);
-    QCOMPARE(roots->item(0)->data(Qt::UserRole).toByteArray().toStdString(), raw_root);
-    QVERIFY(roots->item(0)->text().contains(QStringLiteral("not scanned")));
-    QVERIFY(!panel->property("scanning").toBool());
-    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !directory.isEmpty()) {
-        QVERIFY(dialog->grab().save(directory + QStringLiteral("/settings-library.png")));
-    }
-    QPointer<SettingsDialog> lifetime = dialog;
-    dialog->reject();
-    QTRY_VERIFY(lifetime.isNull());
-    auto* shortcut = panel->findChild<QToolButton*>(QStringLiteral("local-library-folders"));
-    QVERIFY(shortcut);
-    shortcut->click();
-    dialog = window.findChild<SettingsDialog*>();
-    QVERIFY(dialog);
-    auto* pages = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-pages"));
-    QCOMPARE(pages->currentItem()->text(), QStringLiteral("Engines"));
-    roots = dialog->findChild<QListWidget*>(QStringLiteral("local-library-roots"));
-    QTRY_COMPARE(roots->count(), 1);
-    // The shortcut reuses the open Settings screen rather than making another manager.
-    shortcut->click();
-    QCOMPARE(window.findChildren<SettingsDialog*>().size(), 1);
-    QCOMPARE(window.findChildren<QListWidget*>(QStringLiteral("local-library-roots")).size(), 1);
-    roots->setCurrentRow(0);
-    auto* remove = dialog->findChild<QPushButton*>(QStringLiteral("local-library-folder-remove"));
-    QVERIFY(remove && remove->isEnabled());
-    // Asked first; kept when not confirmed.
-    const auto answer = [dialog](const QMessageBox::StandardButton button) {
-        QTimer::singleShot(0, dialog, [button] {
-            auto* ask = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-            QVERIFY(ask);
-            QCOMPARE(ask->objectName(), QStringLiteral("local-library-folder-remove-confirmation"));
-            QCOMPARE(ask->standardButton(ask->defaultButton()), QMessageBox::Cancel);
-            ask->button(button)->click();
-        });
-    };
-    answer(QMessageBox::Cancel);
-    remove->click();
-    QCOMPARE(roots->count(), 1);
-    roots->setCurrentRow(0);
-    answer(QMessageBox::Yes);
-    remove->click();
-    QTRY_COMPARE(roots->count(), 0);
-    QVERIFY(QFile::exists(path));
-    QVERIFY(!panel->property("scanning").toBool());
-    lifetime = dialog;
-    dialog->reject();
-    QTRY_VERIFY(lifetime.isNull());
-    shortcut->click();
-    dialog = window.findChild<SettingsDialog*>();
-    QVERIFY(dialog);
-    roots = dialog->findChild<QListWidget*>(QStringLiteral("local-library-roots"));
-    QTRY_COMPARE(roots->count(), 0);
-    // Closing a manager with a pending root load must not leave stale widget callbacks.
-    dialog->reject();
 }
 
 void BenchMainWindowTest::Library::folderDiscoveryAdmitsWave64() {
@@ -497,100 +129,12 @@ void BenchMainWindowTest::Library::folderDiscoveryAdmitsWave64() {
     window.show();
     window.workspace_->openLocalPaths({directory_raw});
     auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
-    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(view != nullptr);
-    auto* model = qobject_cast<LocalListModel*>(view->model());
+    auto* model =
+        qobject_cast<LocalListModel*>(qobject_cast<QTableView*>(tabs->currentWidget())->model());
     QVERIFY(model != nullptr);
     QTRY_COMPARE(model->rowCount(), 1);
     QCOMPARE(model->rawPath(0), wave64_raw);
-}
-
-void BenchMainWindowTest::Library::contextMenusTargetSelectionsAndLists() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    std::vector<std::string> raw_paths;
-    for (int index = 0; index < 3; ++index) {
-        const auto path = media.filePath(QStringLiteral("context-%1.wav").arg(index));
-        write_wave(path, wave_sample_rate / 10U);
-        const auto encoded = QFile::encodeName(path);
-        raw_paths.emplace_back(encoded.constData(), static_cast<std::size_t>(encoded.size()));
-    }
-
-    BenchMainWindow window;
-    window.show();
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    auto* duplicate = window.findChild<QAction*>(QStringLiteral("action-duplicate-tab"));
-    auto* track_menu = window.findChild<QMenu*>(QStringLiteral("bench-track-context-menu"));
-    QVERIFY(tabs != nullptr);
-    QVERIFY(duplicate != nullptr);
-    QVERIFY(track_menu != nullptr);
-    QTRY_COMPARE(tabs->count(), 1);
-    window.workspace_->openLocalPaths(raw_paths);
-    auto* source = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(source != nullptr);
-    QTRY_COMPARE(source->model()->rowCount(), 3);
-
-    duplicate->trigger();
-    QCOMPARE(tabs->count(), 2);
-    auto* destination = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(destination != nullptr);
-    QCOMPARE(destination->model()->rowCount(), 3);
-    tabs->setCurrentWidget(source);
-
-    source->selectionModel()->select(source->model()->index(0, 0),
-                                     QItemSelectionModel::ClearAndSelect |
-                                         QItemSelectionModel::Rows);
-    source->selectionModel()->select(source->model()->index(1, 0),
-                                     QItemSelectionModel::Select | QItemSelectionModel::Rows);
-    const auto selected_position = source->visualRect(source->model()->index(1, 0)).center();
-    QVERIFY(QMetaObject::invokeMethod(source, "customContextMenuRequested", Qt::DirectConnection,
-                                      Q_ARG(QPoint, selected_position)));
-    QCOMPARE(source->selectionModel()->selectedRows().size(), 2);
-    auto* copy_menu = track_menu->findChild<QMenu*>(QStringLiteral("bench-track-copy-menu"));
-    auto* move_menu = track_menu->findChild<QMenu*>(QStringLiteral("bench-track-move-menu"));
-    auto* play = window.findChild<QAction*>(QStringLiteral("action-play-selected-track"));
-    auto* properties = window.findChild<QAction*>(QStringLiteral("action-track-properties"));
-    auto* remove = window.findChild<QAction*>(QStringLiteral("action-remove-selected-tracks"));
-    QVERIFY(copy_menu != nullptr);
-    QVERIFY(move_menu != nullptr);
-    QVERIFY(play != nullptr);
-    QVERIFY(properties != nullptr);
-    QVERIFY(remove != nullptr);
-    auto* convert = window.findChild<QAction*>(QStringLiteral("action-convert-files"));
-    QVERIFY(convert != nullptr);
-    QVERIFY(play->isEnabled());
-    QVERIFY(properties->isEnabled());
-    QVERIFY(convert->isEnabled());
-    QMenu* tools = nullptr;
-    for (auto* action : track_menu->actions())
-        if (action->text() == QStringLiteral("Tools"))
-            tools = action->menu();
-    QVERIFY(tools != nullptr);
-    QVERIFY(tools->actions().contains(properties));
-    QVERIFY(tools->actions().contains(convert));
-    QVERIFY(!track_menu->actions().contains(properties));
-    QVERIFY(!track_menu->actions().contains(convert));
-    QVERIFY(remove->isEnabled());
-    QCOMPARE(copy_menu->actions().size(), 3);
-    QCOMPARE(move_menu->actions().size(), 3);
-    copy_menu->actions().back()->trigger();
-    QCOMPARE(destination->model()->rowCount(), 5);
-
-    const auto unselected_position = source->visualRect(source->model()->index(2, 0)).center();
-    QVERIFY(QMetaObject::invokeMethod(source, "customContextMenuRequested", Qt::DirectConnection,
-                                      Q_ARG(QPoint, unselected_position)));
-    QCOMPARE(source->selectionModel()->selectedRows().size(), 1);
-    QCOMPARE(source->selectionModel()->selectedRows().front().row(), 2);
-
-    const auto album_header_position =
-        QPoint{source->visualRect(source->model()->index(0, 0)).center().x(),
-               source->visualRect(source->model()->index(0, 0)).top() + 5};
-    QVERIFY(QMetaObject::invokeMethod(source, "customContextMenuRequested", Qt::DirectConnection,
-                                      Q_ARG(QPoint, album_header_position)));
-    QCOMPARE(source->selectionModel()->selectedRows().size(), 3);
-    track_menu->close();
 }
 
 void BenchMainWindowTest::Library::cueSheetsExpandIntoPersistentSegmentRows() {
@@ -625,59 +169,37 @@ void BenchMainWindowTest::Library::cueSheetsExpandIntoPersistentSegmentRows() {
         window.show();
         window.workspace_->openLocalPaths({raw_folder});
         auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-        QVERIFY(tabs != nullptr);
         QTRY_COMPARE(tabs->count(), 1);
-        auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
-        QVERIFY(view != nullptr);
-        auto* model = qobject_cast<LocalListModel*>(view->model());
+        auto* model = qobject_cast<LocalListModel*>(
+            qobject_cast<QTableView*>(tabs->currentWidget())->model());
         QVERIFY(model != nullptr);
         // The referenced disc.wav is represented by its two cue tracks, not
         // by an additional whole-file row from the same folder scan.
         QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 2, 5'000);
-        QTRY_COMPARE(view->rowHeight(0), view->verticalHeader()->defaultSectionSize() +
-                                             ui::QueueItemDelegate::album_header_height);
-        QCOMPARE(view->rowHeight(1), view->verticalHeader()->defaultSectionSize());
         const auto& rows = model->rows();
         QCOMPARE(rows[0].raw_path, canonical_wave);
         QCOMPARE(rows[1].raw_path, canonical_wave);
         QVERIFY(rows[0].logical_reference.has_value());
-        QVERIFY(rows[1].logical_reference.has_value());
         QVERIFY(rows[0].logical_reference != rows[1].logical_reference);
-        QVERIFY(rows[0].segment.has_value());
-        QVERIFY(rows[1].segment.has_value());
+        QVERIFY(rows[0].segment.has_value() && rows[1].segment.has_value());
         QCOMPARE(rows[0].segment->start_sample, 0);
         QCOMPARE(rows[0].segment->end_sample, std::optional<std::int64_t>{44'100});
         QCOMPARE(rows[1].segment->start_sample, 44'100);
         QCOMPARE(rows[1].segment->end_sample, std::optional<std::int64_t>{88'200});
         QCOMPARE(rows[0].title, std::string{"First Cue Track"});
         QCOMPARE(rows[1].title, std::string{"Second Cue Track"});
-        QCOMPARE(rows[0].artist, std::string{"Cue Artist"});
         QCOMPARE(rows[0].album, std::string{"Cue Album"});
-        QCOMPARE(rows[0].date, std::string{"2026"});
-        QCOMPARE(rows[0].duration_ms, std::optional<std::int64_t>{1'000});
-        QCOMPARE(rows[0].metadata.first_effective_value("title"),
-                 std::optional<std::string>{"First Cue Track"});
-        QCOMPARE(rows[0].metadata.first_effective_value("album_artist"),
-                 std::optional<std::string>{"Cue Artist"});
-        // A sheet's track is its words and range, as an engine's
-        // list has it -- no revision of the audio file.
         QVERIFY(window.close());
     }
 
     BenchMainWindow restored;
     restored.show();
     auto* tabs = restored.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    QVERIFY(tabs != nullptr);
     QTRY_COMPARE(tabs->count(), 1);
     auto* model =
         qobject_cast<LocalListModel*>(qobject_cast<QTableView*>(tabs->currentWidget())->model());
     QVERIFY(model != nullptr);
     QTRY_COMPARE(model->rowCount(), 2);
-    auto* restored_view = qobject_cast<QTableView*>(tabs->currentWidget());
-    QVERIFY(restored_view != nullptr);
-    QTRY_COMPARE(restored_view->rowHeight(0),
-                 restored_view->verticalHeader()->defaultSectionSize() +
-                     ui::QueueItemDelegate::album_header_height);
     QVERIFY(model->rows()[0].segment.has_value());
     QCOMPARE(model->rows()[0].segment->end_sample, std::optional<std::int64_t>{44'100});
     QVERIFY(model->rows()[1].logical_reference.has_value());

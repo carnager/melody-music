@@ -461,7 +461,7 @@ void QueueTableViewTest::aDiscLearnedLaterNamesTheFirstToo() {
 
     // The second disc's tags come in, far below the first disc's start.
     model.learnDiscs(6, 6);
-    QCOMPARE(view.rowHeight(6), 22 + QueueItemDelegate::disc_header_height);
+    QTRY_COMPARE(view.rowHeight(6), 22 + QueueItemDelegate::disc_header_height);
     // The first disc's name gets room of its own, not drawn over its track.
     QCOMPARE(view.rowHeight(0),
              22 + QueueItemDelegate::album_header_height + QueueItemDelegate::disc_header_height);

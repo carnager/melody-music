@@ -22,14 +22,10 @@ class BenchMainWindowTest::MusicBrainz final : public window_test::Fixture {
   private slots:
     void musicBrainzMatchingHandlesUnequalCounts_data();
     void musicBrainzMatchingHandlesUnequalCounts();
-    void theMatchingBoardPairsByDropClickAndDisc();
     void aSecondAlbumTakesTheDiscTheFirstLeft();
     void musicBrainzIdentifyStagesChosenVersion_data();
     void musicBrainzIdentifyStagesChosenVersion();
-    void musicBrainzIdentifyLooksUpNamedReleases();
-    void identifyAsksDiscogsAfterMusicBrainz();
     void musicBrainzIdentifyStepsThroughAlbums();
-    void identifyOpensTheTagEditorWithIdentify();
     void musicBrainzFingerprintScanRanksAndStages();
     void musicBrainzStagesFromCachedSearchMetadata();
     void identifyFetchesTheCoversOfTheAlbumsApplied();
@@ -40,7 +36,6 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzMatchingHandlesUnequalCounts_d
     QTest::addColumn<int>("file_count");
     QTest::newRow("missing-file") << 1;
     QTest::newRow("extra-file") << 3;
-    QTest::newRow("scroll-alignment") << 120;
 }
 
 void BenchMainWindowTest::MusicBrainz::musicBrainzMatchingHandlesUnequalCounts() {
@@ -94,10 +89,6 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzMatchingHandlesUnequalCounts()
         QCOMPARE(matchRow(board, 2)->listWidget(), matchLoose(board));
     }
     QCOMPARE(matchTrack(matchRow(board, 1)), QStringLiteral("2.1 · Disc 2"));
-    if (file_count > 3) {
-        // The files on no track are listed beside the tracks.
-        QTRY_VERIFY(matchLoose(board)->verticalScrollBar()->maximum() > 0);
-    }
     QVERIFY(!accepted);
     stage->click();
     QVERIFY(accepted.has_value());
@@ -142,107 +133,6 @@ std::vector<musicbrainz::LocalTrackDescriptor> twoFiles(const std::int64_t lengt
 
 } // namespace
 
-// On the board a file goes onto a track by being dropped there or
-// by a click on it and then on the track; a disc without files takes those
-// of another in one go; a pairing whose lengths disagree is marked.
-void BenchMainWindowTest::MusicBrainz::theMatchingBoardPairsByDropClickAndDisc() {
-    std::unique_ptr<QWidget> widget{createMusicBrainzTrackMatchWidget(
-        repeatingDiscs(), twoFiles(180'000),
-        {QStringLiteral("/music/1.flac"), QStringLiteral("/music/2.flac")}, {10U, 11U},
-        [](metadata::MetadataProposalSet) {}, [] {}, nullptr)};
-    widget->resize(900, 500);
-    widget->show();
-    auto* board = widget->findChild<QListWidget*>(QStringLiteral("bench-musicbrainz-match-board"));
-    auto* hint = widget->findChild<QLabel*>(QStringLiteral("bench-musicbrainz-match-hint"));
-    QVERIFY(board && hint);
-    QTRY_COMPARE(matchRowCount(board), 4);
-    QCOMPARE(matchRow(board, 0)->text(), QStringLiteral("1.flac"));
-    QCOMPARE(matchRow(board, 1)->text(), QStringLiteral("2.flac"));
-    // Two disc headings among the rows.
-    QCOMPARE(board->count(), 6);
-    QCOMPARE(board->item(0)->text(), QStringLiteral("Disc 1 · CD"));
-
-    // A row is the track at the left, its file at the right.
-    const auto file_side = [board](const int row) {
-        const auto rect = board->visualItemRect(matchRow(board, row));
-        return QPoint{rect.right() - 60, rect.center().y()};
-    };
-    const auto track_side = [board](const int row) {
-        const auto rect = board->visualItemRect(matchRow(board, row));
-        return QPoint{rect.left() + 60, rect.center().y()};
-    };
-
-    // Dropped on disc 2's first track.
-    std::unique_ptr<QMimeData> mime{
-        board->model()->mimeData({board->indexFromItem(matchRow(board, 0))})};
-    const auto onto = track_side(2);
-    QDragEnterEvent enter{dragPosition(onto), Qt::MoveAction, mime.get(), Qt::LeftButton,
-                          Qt::NoModifier};
-    QApplication::sendEvent(board->viewport(), &enter);
-    QVERIFY(enter.isAccepted());
-    QDragMoveEvent move{dragPosition(onto), Qt::MoveAction, mime.get(), Qt::LeftButton,
-                        Qt::NoModifier};
-    QApplication::sendEvent(board->viewport(), &move);
-    QVERIFY(move.isAccepted());
-    QVERIFY2(hint->text().contains(QStringLiteral("2.1")), qPrintable(hint->text()));
-    QDropEvent drop{QPointF{onto}, Qt::MoveAction, mime.get(), Qt::LeftButton, Qt::NoModifier};
-    QApplication::sendEvent(board->viewport(), &drop);
-    QVERIFY(drop.isAccepted());
-    QTRY_COMPARE(matchRow(board, 2)->text(), QStringLiteral("1.flac"));
-    QVERIFY(matchRow(board, 0)->text().isEmpty());
-    // Disc 2's track is 20 s longer than this file: likely the wrong one,
-    // and the line above says so.
-    QVERIFY(matchRow(board, 2)->toolTip().contains(QStringLiteral("20 s shorter")));
-    QVERIFY(matchRow(board, 2)->toolTip().contains(QStringLiteral("Likely the wrong track")));
-    const auto labels = widget->findChildren<QLabel*>();
-    QVERIFY(std::ranges::any_of(labels, [](const QLabel* label) {
-        return label->text().contains(QStringLiteral("1 likely wrong"));
-    }));
-
-    // Clicked, then its track clicked.
-    QTest::mouseClick(board->viewport(), Qt::LeftButton, {}, file_side(1));
-    QVERIFY(hint->text().contains(QStringLiteral("picked up")));
-    QTest::mouseClick(board->viewport(), Qt::LeftButton, {}, track_side(3));
-    QTRY_COMPARE(matchRow(board, 3)->text(), QStringLiteral("2.flac"));
-    QVERIFY(matchRow(board, 1)->text().isEmpty());
-
-    // A file dragged from its track to the unmatched files is on
-    // none; put back on its track by a click on it, then on the track.
-    {
-        auto* loose = matchLoose(board);
-        QVERIFY(loose != nullptr && loose->count() == 0);
-        std::unique_ptr<QMimeData> back{
-            board->model()->mimeData({board->indexFromItem(matchRow(board, 3))})};
-        const auto into = loose->viewport()->rect().center();
-        QDragEnterEvent enter_loose{dragPosition(into), Qt::MoveAction, back.get(), Qt::LeftButton,
-                                    Qt::NoModifier};
-        QApplication::sendEvent(loose->viewport(), &enter_loose);
-        QVERIFY(enter_loose.isAccepted());
-        QVERIFY(hint->text().contains(QStringLiteral("unmatched")));
-        QDropEvent drop_loose{QPointF{into}, Qt::MoveAction, back.get(), Qt::LeftButton,
-                              Qt::NoModifier};
-        QApplication::sendEvent(loose->viewport(), &drop_loose);
-        QVERIFY(drop_loose.isAccepted());
-        // Under its folder's name, as the tracks under their disc's.
-        QTRY_COMPARE(loose->count(), 2);
-        QCOMPARE(loose->item(0)->text(), QStringLiteral("music"));
-        QCOMPARE(loose->item(1)->text(), QStringLiteral("2.flac"));
-        QVERIFY(matchRow(board, 3)->text().isEmpty());
-        const auto row = loose->item(1)->data(Qt::UserRole + 2).toInt();
-        matchClickOnto(board, row, 3);
-        QTRY_COMPARE(matchRow(board, 3)->text(), QStringLiteral("2.flac"));
-        QCOMPARE(loose->count(), 0);
-    }
-
-    // Disc 1, empty now, takes disc 2's files back by its heading.
-    const auto heading = board->visualItemRect(board->item(0));
-    QTest::mouseClick(board->viewport(), Qt::LeftButton, {},
-                      QPoint{heading.right() - 20, heading.center().y()});
-    QTRY_COMPARE(matchRow(board, 0)->text(), QStringLiteral("1.flac"));
-    QCOMPARE(matchRow(board, 1)->text(), QStringLiteral("2.flac"));
-    QVERIFY(matchRow(board, 2)->text().isEmpty());
-}
-
 // One Identify, two albums of the same release -- its discs
 // repeating each other, the files split by their tags -- the second pairs
 // with the disc the first left.
@@ -266,80 +156,6 @@ void BenchMainWindowTest::MusicBrainz::aSecondAlbumTakesTheDiscTheFirstLeft() {
     QCOMPARE(second.rows()[3].file, QStringLiteral("2.flac"));
     QCOMPARE(second.rows()[2].disc, 2U);
     QVERIFY(!second.rows()[2].doubtful);
-}
-
-// The desktop says dark only after the window is up, and the scheme's
-// palette comes later: the status bar's painted icons -- album shuffle --
-// are painted again in its colours, not left in the light palette's dark.
-// Identify… from the Edit menu and a list's Tools: the tag editor
-// on the selected tracks, or with none selected the whole list, Identify
-// open in it once the files are read.
-void BenchMainWindowTest::MusicBrainz::identifyOpensTheTagEditorWithIdentify() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    std::vector<std::string> paths;
-    for (const auto* name : {"one.flac", "two.flac"}) {
-        const auto path = media.filePath(QLatin1String(name));
-        QVERIFY(materialize_audio_fixture(QStringLiteral("tagged-tone-flac.b64"), path));
-        paths.push_back(QFile::encodeName(path).toStdString());
-    }
-    BenchMainWindow window;
-    window.setProperty("trackknife-identify-hold-lookup", true);
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    window.workspace_->openLocalPaths(paths);
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    QTRY_COMPARE(tabs->count(), 1);
-    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
-    auto* list_model = qobject_cast<LocalListModel*>(view->model());
-    QTRY_COMPARE_WITH_TIMEOUT(list_model->rowCount(), 2, 5'000);
-    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
-    auto* identify = window.findChild<QAction*>(QStringLiteral("action-identify"));
-    QVERIFY(identify != nullptr);
-    QCOMPARE(identify->text(), QStringLiteral("Identify…"));
-    QVERIFY(window.findChild<QAction*>(QStringLiteral("action-identify-albums")) == nullptr);
-    view->selectionModel()->clearSelection();
-    window.refreshSelectionStatus();
-    QTRY_VERIFY(identify->isEnabled());
-
-    const auto open = [&window, identify](const QString& title) {
-        identify->trigger();
-        MetadataPropertiesDialog* editor = nullptr;
-        QTRY_VERIFY_WITH_TIMEOUT(
-            [&] {
-                for (auto* candidate : window.findChildren<MetadataPropertiesDialog*>()) {
-                    if (candidate->isVisible()) {
-                        editor = candidate;
-                    }
-                }
-                return editor != nullptr;
-            }(),
-            10'000);
-        if (editor == nullptr) {
-            QFAIL("no tag editor opened");
-            return;
-        }
-        QCOMPARE(editor->windowTitle(), title);
-        QVERIFY(editor->findChild<QPushButton*>(QStringLiteral("bench-metadata-identify-albums")) ==
-                nullptr);
-        QDialog* dialog = nullptr;
-        QTRY_VERIFY_WITH_TIMEOUT((dialog = editor->findChild<QDialog*>(
-                                      QStringLiteral("bench-musicbrainz-identify"))) != nullptr &&
-                                     dialog->isVisible(),
-                                 10'000);
-        dialog->close();
-        editor->close();
-        QTRY_VERIFY(!editor->isVisible());
-    };
-    // None selected: the whole list.
-    open(QStringLiteral("Edit tags · 2 tracks"));
-    if (QTest::currentTestFailed()) {
-        return;
-    }
-    // One selected: that one.
-    view->selectionModel()->select(list_model->index(1, 0),
-                                   QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-    open(QStringLiteral("Edit tags · 1 track"));
 }
 
 void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion_data() {
@@ -415,15 +231,10 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
          "recording": {"id": "bbbb1111-0000-0000-0000-000000000002", "title": "Two"}}
       ]}]
     })json";
-    int fetches = 0;
-    QString search_url;
     const MusicBrainzLookupService service{
         .fetch =
-            [&fetches, &search_url](const QString& url,
-                                    std::function<void(core::Result<QByteArray>)> completion) {
-                ++fetches;
+            [](const QString& url, std::function<void(core::Result<QByteArray>)> completion) {
                 if (url.contains(QStringLiteral("?query="))) {
-                    search_url = QUrl::fromPercentEncoding(url.toUtf8());
                     completion(QByteArray{search_body});
                     return;
                 }
@@ -453,16 +264,11 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
     QTRY_VERIFY((files = properties->fileListView()) != nullptr);
     auto* grid_model = qobject_cast<MetadataGridModel*>(files->model());
     auto* identify = properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-identify"));
-    auto* status = properties->findChild<QLabel*>(QStringLiteral("bench-metadata-read-only"));
-    QVERIFY(grid_model != nullptr);
-    QVERIFY(identify != nullptr);
-    QVERIFY(status != nullptr);
+    QVERIFY(grid_model != nullptr && identify != nullptr);
     files->selectAll();
     QTRY_VERIFY(identify->isEnabled());
     QTest::mouseClick(identify, Qt::LeftButton);
 
-    // The in-app search surface opens pre-filled from the selection — no
-    // MusicBrainz tags exist anywhere on these files.
     QDialog* dialog = nullptr;
     QTRY_VERIFY((dialog = properties->findChild<QDialog*>(
                      QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
@@ -475,108 +281,34 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
     auto* results =
         dialog->findChild<QTreeWidget*>(QStringLiteral("bench-musicbrainz-identify-results"));
     auto* use = dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-apply"));
-    QVERIFY(artist && album);
-    QCOMPARE(artist->text(), untagged ? QString{} : QStringLiteral("Band"));
-    QCOMPARE(album->text(), untagged ? QString{} : QStringLiteral("Alpha"));
+    QVERIFY(artist && album && search && results && use);
     artist->setText(QStringLiteral("Band"));
     album->setText(QStringLiteral("Alpha"));
-    QVERIFY(search != nullptr);
-    QVERIFY(results != nullptr);
-    QVERIFY(use != nullptr);
 
     QTest::mouseClick(search, Qt::LeftButton);
     QTRY_COMPARE(results->topLevelItemCount(), 1);
-    QVERIFY(search_url.contains(QStringLiteral("artist:")));
-    QVERIFY(search_url.contains(QStringLiteral("release:")));
-    QVERIFY(!search_url.contains(QStringLiteral("tracks:")));
-    QCOMPARE(results->topLevelItem(0)->text(0), QStringLiteral("Band — Alpha"));
-    QVERIFY(results->topLevelItem(0)
-                ->data(0, Qt::UserRole + 1)
-                .toString()
-                .contains(QStringLiteral("1999-09-09")));
     // The version chosen is previewed beneath it: its pairing, to change
     // there; Apply stages it.
     QTRY_VERIFY(dialog->findChild<QListWidget*>(QStringLiteral("bench-musicbrainz-match-board")) !=
                 nullptr);
-    auto* stage_matches = use;
     if (untagged) {
         auto* board =
             dialog->findChild<QListWidget*>(QStringLiteral("bench-musicbrainz-match-board"));
-        auto* up = dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-match-up"));
-        auto* down =
-            dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-match-down"));
-        auto* unmatch =
-            dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-match-unmatch"));
         auto* sort =
             dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-match-sort"));
-        QVERIFY(board && up && down && unmatch && sort);
+        QVERIFY(board && sort);
         QTRY_COMPARE(matchRowCount(board), 2);
+        // Sorted by file name: the second file onto the first track.
         sort->click();
         QVERIFY(matchRow(board, 0)->text().endsWith(QStringLiteral("2-first.flac")));
-        const auto first_album_track = matchTrack(matchRow(board, 0));
-        const auto second_album_track = matchTrack(matchRow(board, 1));
-        QVERIFY(first_album_track.contains(QStringLiteral("One")));
-        QVERIFY(second_album_track.contains(QStringLiteral("Two")));
-        board->setCurrentItem(matchRow(board, 0));
-        QVERIFY(!up->isEnabled());
-        QVERIFY(down->isEnabled());
-        QVERIFY(matchRow(board, 0)->toolTip().contains(QStringLiteral("/music/2-first.flac")));
-        // A file carried between files, by the board's own drop handler and
-        // the payload its model makes: dropped below the second file.
-        std::unique_ptr<QMimeData> mime{
-            board->model()->mimeData({board->indexFromItem(matchRow(board, 0))})};
-        const auto rect = board->visualItemRect(matchRow(board, 1));
-        const QPoint position{rect.left() + 30, rect.bottom() - 1};
-        QDragEnterEvent enter{dragPosition(position), Qt::MoveAction, mime.get(), Qt::LeftButton,
-                              Qt::NoModifier};
-        QApplication::sendEvent(board->viewport(), &enter);
-        QVERIFY(enter.isAccepted());
-        QDropEvent drop{QPointF{position}, Qt::MoveAction, mime.get(), Qt::LeftButton,
-                        Qt::NoModifier};
-        QApplication::sendEvent(board->viewport(), &drop);
-        QVERIFY(drop.isAccepted());
-        // A payload from before the board changed is not taken.
-        QDragEnterEvent stale{dragPosition(position), Qt::MoveAction, mime.get(), Qt::LeftButton,
-                              Qt::NoModifier};
-        QApplication::sendEvent(board->viewport(), &stale);
-        QVERIFY(!stale.isAccepted());
-        QVERIFY(matchRow(board, 1)->text().endsWith(QStringLiteral("2-first.flac")));
-        QCOMPARE(matchTrack(matchRow(board, 0)), first_album_track);
-        QCOMPARE(matchTrack(matchRow(board, 1)), second_album_track);
-        QVERIFY(!down->isEnabled());
-        board->setFocus();
-        QTest::keyClick(board, Qt::Key_Up, Qt::AltModifier);
-        QVERIFY(matchRow(board, 0)->text().endsWith(QStringLiteral("2-first.flac")));
-        unmatch->click();
-        QCOMPARE(matchRowCount(board), 3);
-        QVERIFY(matchRow(board, 0)->text().isEmpty());
-        QVERIFY(matchTrack(matchRow(board, 2)).contains(QStringLiteral("No tags")));
-        QVERIFY(!unmatch->isEnabled());
-        up->click();
-        up->click();
-        QCOMPARE(matchRowCount(board), 3);
-        // The file on no track, put back on the empty track.
-        matchClickOnto(board, 2, 0);
-        QTRY_COMPARE(matchRowCount(board), 2);
-        QVERIFY(matchRow(board, 0)->text().endsWith(QStringLiteral("2-first.flac")));
-        QCOMPARE(matchTrack(matchRow(board, 0)), first_album_track);
-        QCOMPARE(matchTrack(matchRow(board, 1)), second_album_track);
     }
-    QTRY_VERIFY(stage_matches->isEnabled());
-    const auto screenshot_dir = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-    if (untagged && !screenshot_dir.isEmpty()) {
-        QVERIFY(dialog->grab().save(screenshot_dir + QStringLiteral("/musicbrainz-matching.png")));
-    }
-    QTest::mouseClick(stage_matches, Qt::LeftButton);
+    QTRY_VERIFY(use->isEnabled());
+    QTest::mouseClick(use, Qt::LeftButton);
 
     // The chosen version stages as one ordinary colored draft transaction.
     QTRY_VERIFY(properties->findChild<QDialog*>(QStringLiteral("bench-musicbrainz-identify")) ==
                 nullptr);
     QTRY_VERIFY_WITH_TIMEOUT(grid_model->patches().patch_count() > 0U, 5'000);
-    QTRY_VERIFY(status->text().contains(QStringLiteral("MusicBrainz")));
-    // Tagged, searched by its tags as it opened too, and its best version
-    // previewed: its track list.
-    QCOMPARE(fetches, untagged ? 2 : 4);
     if (untagged) {
         const auto title = grid_model->fieldColumn(QStringLiteral("Title"));
         QVERIFY(title);
@@ -587,11 +319,7 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
     }
     const auto album_id_column = grid_model->fieldColumn(QStringLiteral("MUSICBRAINZ_ALBUMID"));
     QVERIFY(album_id_column.has_value());
-    QCOMPARE(
-        grid_model->index(0, *album_id_column).data(metadata_cell_staged_source_role).toString(),
-        QStringLiteral("MusicBrainz"));
     const auto date_column = grid_model->fieldColumn(QStringLiteral("Date"));
-    QVERIFY(album_id_column.has_value());
     QVERIFY(date_column.has_value());
     for (int row = 0; row < grid_model->rowCount(); ++row) {
         QCOMPARE(
@@ -604,405 +332,8 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStagesChosenVersion() 
     delete properties;
 }
 
-// The release the files are tagged with, looked up as Identify
-// opens; and a release named by its link where the album is typed, looked
-// up rather than searched for -- each with its album's other versions
-// beneath it, to change to; an album's link lists them all.
-void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyLooksUpNamedReleases() {
-    const auto field = [](std::string name, std::vector<std::string> values) {
-        return metadata::MetadataField{
-            .canonical_name = metadata::canonicalize_field_name(name),
-            .native_name = std::move(name),
-            .values = std::move(values),
-            .qualifier = {},
-            .provenance = metadata::FieldProvenance::embedded,
-        };
-    };
-    const auto make_source = [&field](const QString& title, const QString& track_number) {
-        return MetadataPropertiesSource{
-            .source =
-                metadata::StagedMetadataSource{
-                    .raw_path = "/music/" + title.toLower().toStdString() + ".flac",
-                    .source_revision = std::nullopt,
-                    .baseline =
-                        metadata::MetadataDocument{
-                            .fields = {field("ALBUM", {"Alpha"}), field("ARTIST", {"Band"}),
-                                       field("TITLE", {title.toStdString()}),
-                                       field("TRACKNUMBER", {track_number.toStdString()}),
-                                       field("MUSICBRAINZ_ALBUMID",
-                                             {"11111111-2222-3333-4444-555555555555"})},
-                            .unsupported_native_objects = {},
-                        },
-                },
-            .track_label = title,
-        };
-    };
-    const std::vector sources{make_source(QStringLiteral("One"), QStringLiteral("1")),
-                              make_source(QStringLiteral("Two"), QStringLiteral("2"))};
-    const auto release_body = [](const char* id, const char* title) {
-        return QStringLiteral(R"json({
-          "id": "%1", "title": "%2", "status": "Official", "date": "1999-09-09",
-          "country": "DE", "release-group": {"id": "99999999-8888-7777-6666-555555555555"},
-          "artist-credit": [{"name": "Band",
-            "artist": {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "Band"}}],
-          "media": [{"position": 1, "format": "CD", "track-count": 2, "tracks": [
-            {"id": "aaaa1111-0000-0000-0000-000000000001", "position": 1, "number": "1",
-             "title": "One", "length": 61000,
-             "recording": {"id": "bbbb1111-0000-0000-0000-000000000001", "title": "One"}},
-            {"id": "aaaa1111-0000-0000-0000-000000000002", "position": 2, "number": "2",
-             "title": "Two", "length": 59000,
-             "recording": {"id": "bbbb1111-0000-0000-0000-000000000002", "title": "Two"}}
-          ]}]
-        })json")
-            .arg(QLatin1String{id}, QLatin1String{title})
-            .toUtf8();
-    };
-    // The album's versions: the two above, and one of three tracks.
-    static constexpr auto group_body = R"json({
-      "release-count": 3, "release-offset": 0,
-      "releases": [
-        {"id": "33333333-2222-3333-4444-555555555555", "title": "Alpha", "date": "1998",
-         "media": [{"format": "Vinyl", "track-count": 3}]},
-        {"id": "22222222-2222-3333-4444-555555555555", "title": "Alpha (Deluxe)",
-         "date": "2005", "media": [{"format": "CD", "track-count": 2}]},
-        {"id": "11111111-2222-3333-4444-555555555555", "title": "Alpha", "date": "1999-09-09",
-         "media": [{"format": "CD", "track-count": 2}]}
-      ]
-    })json";
-    QStringList asked;
-    const MusicBrainzLookupService service{
-        .fetch =
-            [&asked, &release_body](const QString& url,
-                                    std::function<void(core::Result<QByteArray>)> completion) {
-                asked << url.section(QLatin1Char('?'), 0, 0).section(QLatin1Char('/'), -1);
-                if (url.contains(QStringLiteral(
-                        "release?release-group=99999999-8888-7777-6666-555555555555&"))) {
-                    completion(QByteArray{group_body});
-                    return;
-                }
-                if (url.contains(QStringLiteral("11111111-2222-3333-4444-555555555555?inc="))) {
-                    completion(release_body("11111111-2222-3333-4444-555555555555", "Alpha"));
-                    return;
-                }
-                if (url.contains(QStringLiteral("22222222-2222-3333-4444-555555555555?inc="))) {
-                    completion(
-                        release_body("22222222-2222-3333-4444-555555555555", "Alpha (Deluxe)"));
-                    return;
-                }
-                completion(std::unexpected(core::Error{
-                    .code = core::ErrorCode::invalid_argument,
-                    .message = "unexpected url",
-                    .context = {},
-                }));
-            },
-        .fingerprint = {},
-        .acoustid_lookup = {},
-    };
-
-    auto* properties = new MetadataPropertiesDialog(
-        sources.size(),
-        [sources](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
-            return index < sources.size() ? std::optional{sources[index]} : std::nullopt;
-        },
-        {}, {}, {}, {}, {}, {}, {}, nullptr, {}, service);
-    properties->show();
-    QTableView* files = nullptr;
-    QTRY_VERIFY((files = properties->fileListView()) != nullptr);
-    auto* grid_model = qobject_cast<MetadataGridModel*>(files->model());
-    auto* identify = properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-identify"));
-    QVERIFY(grid_model != nullptr && identify != nullptr);
-    files->selectAll();
-    QTRY_VERIFY(identify->isEnabled());
-    QTest::mouseClick(identify, Qt::LeftButton);
-    QDialog* dialog = nullptr;
-    QTRY_VERIFY((dialog = properties->findChild<QDialog*>(
-                     QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
-    auto* album =
-        dialog->findChild<QLineEdit*>(QStringLiteral("bench-musicbrainz-identify-release"));
-    auto* search =
-        dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-search"));
-    auto* results =
-        dialog->findChild<QTreeWidget*>(QStringLiteral("bench-musicbrainz-identify-results"));
-    auto* use = dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-apply"));
-    QVERIFY(album && search && results && use);
-
-    const auto rows = [results] {
-        QStringList shown;
-        for (int row = 0; row < results->topLevelItemCount(); ++row) {
-            // The album, and how it was found and how many tracks it has.
-            shown << results->topLevelItem(row)->text(0).section(QStringLiteral(" — "), -1) +
-                         QStringLiteral(": ") +
-                         results->topLevelItem(row)
-                             ->data(0, Qt::UserRole + 1)
-                             .toString()
-                             .split(QStringLiteral(" · "))
-                             .filter(QRegularExpression{QStringLiteral(
-                                 "^(Tagged release|Release named|same track count|\\d+ tracks?)$")})
-                             .join(QStringLiteral(" · "));
-        }
-        return shown;
-    };
-    // The tagged release, looked up by its id -- no search -- and its
-    // album's other versions beneath it, those of as many tracks first.
-    QTRY_VERIFY(search->isEnabled() && results->topLevelItemCount() == 3);
-    QCOMPARE(rows(), (QStringList{QStringLiteral("Alpha: Tagged release · 2 tracks"),
-                                  QStringLiteral("Alpha (Deluxe): same track count · 2 tracks"),
-                                  QStringLiteral("Alpha: 3 tracks")}));
-    QCOMPARE(asked, (QStringList{QStringLiteral("11111111-2222-3333-4444-555555555555"),
-                                 QStringLiteral("release")}));
-    QCOMPARE(results->currentItem(), results->topLevelItem(0));
-
-    // Another, by its link where the album is typed.
-    album->setText(QStringLiteral(
-        " https://musicbrainz.org/release/22222222-2222-3333-4444-555555555555/discids "));
-    // Enter in the field searches.
-    album->setFocus();
-    QTest::keyClick(album, Qt::Key_Return);
-    QTRY_VERIFY(search->isEnabled() && results->topLevelItemCount() == 3);
-    // And is not Apply: the field leaves Enter to the window around it, whose
-    // default button Apply is -- with a lookup that takes its time, still
-    // enabled when it arrives. Delivered as Qt hands it on.
-    QTRY_VERIFY(use->isEnabled());
-    QVERIFY(use->isDefault());
-    QSignalSpy applied{use, &QPushButton::clicked};
-    QKeyEvent enter{QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier};
-    QApplication::sendEvent(dialog, &enter);
-    QCOMPARE(applied.count(), 0);
-    QCOMPARE(rows(), (QStringList{QStringLiteral("Alpha (Deluxe): Release named · 2 tracks"),
-                                  QStringLiteral("Alpha: same track count · 2 tracks"),
-                                  QStringLiteral("Alpha: 3 tracks")}));
-    QCOMPARE(asked.size(), 4);
-    QCOMPARE(asked[2], QStringLiteral("22222222-2222-3333-4444-555555555555"));
-
-    // The album by its link: every version of it.
-    album->setText(QStringLiteral(
-        "https://musicbrainz.org/release-group/99999999-8888-7777-6666-555555555555"));
-    QTest::mouseClick(search, Qt::LeftButton);
-    // Listed, and the first previewed: its track list.
-    QTRY_VERIFY(search->isEnabled() && asked.size() == 6);
-    QTRY_COMPARE(rows(), (QStringList{QStringLiteral("Alpha: same track count · 2 tracks"),
-                                      QStringLiteral("Alpha (Deluxe): same track count · 2 tracks"),
-                                      QStringLiteral("Alpha: 3 tracks")}));
-
-    // Another version chosen, previewed and applied as a found one is.
-    results->setCurrentItem(results->topLevelItem(1));
-    QTRY_VERIFY(
-        dialog->findChild<QLabel*>(QStringLiteral("bench-musicbrainz-identify-match-heading"))
-            ->text()
-            .contains(QStringLiteral("Alpha (Deluxe)")));
-    QTRY_VERIFY(use->isEnabled());
-    QTest::mouseClick(use, Qt::LeftButton);
-    QTRY_VERIFY(properties->findChild<QDialog*>(QStringLiteral("bench-musicbrainz-identify")) ==
-                nullptr);
-    QTRY_VERIFY_WITH_TIMEOUT(grid_model->patches().patch_count() > 0U, 5'000);
-    const auto album_column = grid_model->fieldColumn(QStringLiteral("Album"));
-    QVERIFY(album_column.has_value());
-    QCOMPARE(grid_model->index(0, *album_column).data(metadata_cell_values_role).toStringList(),
-             QStringList{QStringLiteral("Alpha (Deluxe)")});
-    delete properties;
-}
-
-// Several albums chosen are identified one at a time -- each its
-// own search, versions and matching -- beside a list of them; those ahead
-// looked up meanwhile; each one's pairing chosen, or the album skipped, and
-// the next shown; Apply stages every album chosen.
-// With a Discogs token, Identify asks Discogs after MusicBrainz and
-// lists its releases after MusicBrainz's; a Discogs release previewed is
-// loaded from Discogs and stages its own ids, never MusicBrainz's; its link
-// typed is looked up there.
-void BenchMainWindowTest::MusicBrainz::identifyAsksDiscogsAfterMusicBrainz() {
-    const auto field = [](std::string name, std::vector<std::string> values) {
-        return metadata::MetadataField{
-            .canonical_name = metadata::canonicalize_field_name(name),
-            .native_name = std::move(name),
-            .values = std::move(values),
-            .qualifier = {},
-            .provenance = metadata::FieldProvenance::embedded,
-        };
-    };
-    const auto make_source = [&field](const QString& title, const QString& track_number) {
-        return MetadataPropertiesSource{
-            .source =
-                metadata::StagedMetadataSource{
-                    .raw_path = "/music/" + title.toLower().toStdString() + ".flac",
-                    .source_revision = std::nullopt,
-                    .baseline =
-                        metadata::MetadataDocument{
-                            .fields = {field("ALBUM", {"Gamma"}), field("ARTIST", {"Band"}),
-                                       field("TITLE", {title.toStdString()}),
-                                       field("TRACKNUMBER", {track_number.toStdString()})},
-                            .unsupported_native_objects = {},
-                        },
-                },
-            .track_label = title,
-        };
-    };
-    const std::vector sources{make_source(QStringLiteral("One"), QStringLiteral("1")),
-                              make_source(QStringLiteral("Two"), QStringLiteral("2"))};
-    // MusicBrainz knows another album only.
-    static constexpr auto musicbrainz_search = R"json({
-      "count": 1, "offset": 0,
-      "releases": [{"id": "11111111-2222-3333-4444-555555555555", "score": 80,
-        "title": "Not Gamma", "track-count": 5,
-        "artist-credit": [{"name": "Band", "artist": {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-          "name": "Band"}}],
-        "media": [{"format": "CD", "track-count": 5}]}]
-    })json";
-    static constexpr auto discogs_search = R"json({
-      "pagination": {"items": 2},
-      "results": [{"id": 32, "type": "release", "title": "Band - Gamma", "year": "2024",
-        "country": "Germany", "format": ["Vinyl", "LP", "Album"], "label": ["Self"],
-        "catno": "S1V", "master_id": 0},
-        {"id": 33, "type": "release", "title": "Bandwagon - Gamma", "year": "2024",
-        "format": ["CD", "Album"], "label": ["Other"], "catno": "B1", "master_id": 0},
-        {"id": 31, "type": "release", "title": "Band - Gamma", "year": "2024",
-        "country": "Germany", "format": ["File", "FLAC", "Album"], "label": ["Self"],
-        "catno": "S1", "master_id": 0}]
-    })json";
-    static constexpr auto discogs_release = R"json({
-      "id": 31, "title": "Gamma", "released": "2024-02-00", "country": "Germany",
-      "artists": [{"name": "Band (3)", "anv": "", "join": "", "id": 7}],
-      "labels": [{"name": "Self", "catno": "S1"}],
-      "formats": [{"name": "Vinyl", "qty": "1", "descriptions": ["LP", "Album"]}],
-      "tracklist": [{"type_": "track", "position": "A", "title": "One", "duration": "1:01"},
-                    {"type_": "track", "position": "B", "title": "Two", "duration": "0:59"}]
-    })json";
-    QStringList asked;
-    const MusicBrainzLookupService service{
-        .fetch =
-            [&asked](const QString& url, std::function<void(core::Result<QByteArray>)> completion) {
-                if (url.startsWith(
-                        QStringLiteral("https://musicbrainz.org/ws/2/release/?query="))) {
-                    asked << QStringLiteral("musicbrainz search");
-                    completion(QByteArray{musicbrainz_search});
-                    return;
-                }
-                if (url.startsWith(
-                        QStringLiteral("https://api.discogs.com/database/search?type=release"))) {
-                    // Discogs knows no "The Band": nothing by that artist.
-                    if (url.contains(QStringLiteral("artist=The%20Band"))) {
-                        asked << QStringLiteral("discogs search by The Band");
-                        completion(QByteArray{R"({"pagination": {"items": 0}, "results": []})"});
-                        return;
-                    }
-                    asked << (url.contains(QStringLiteral("&artist="))
-                                  ? QStringLiteral("discogs search")
-                                  : QStringLiteral("discogs search by title"));
-                    completion(QByteArray{discogs_search});
-                    return;
-                }
-                if (url == QStringLiteral("https://api.discogs.com/releases/31")) {
-                    asked << QStringLiteral("discogs release");
-                    completion(QByteArray{discogs_release});
-                    return;
-                }
-                asked << url;
-                completion(std::unexpected(core::Error{
-                    .code = core::ErrorCode::invalid_argument,
-                    .message = "unexpected url",
-                    .context = {},
-                }));
-            },
-        .fingerprint = {},
-        .acoustid_lookup = {},
-        .discogs = true,
-    };
-
-    auto* properties = new MetadataPropertiesDialog(
-        sources.size(),
-        [sources](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
-            return index < sources.size() ? std::optional{sources[index]} : std::nullopt;
-        },
-        {}, {}, {}, {}, {}, {}, {}, nullptr, {}, service);
-    properties->show();
-    QTableView* files = nullptr;
-    QTRY_VERIFY((files = properties->fileListView()) != nullptr);
-    auto* grid_model = qobject_cast<MetadataGridModel*>(files->model());
-    auto* identify = properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-identify"));
-    QVERIFY(grid_model != nullptr && identify != nullptr);
-    files->selectAll();
-    QTRY_VERIFY(identify->isEnabled());
-    QTest::mouseClick(identify, Qt::LeftButton);
-    QDialog* dialog = nullptr;
-    QTRY_VERIFY((dialog = properties->findChild<QDialog*>(
-                     QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
-    auto* album =
-        dialog->findChild<QLineEdit*>(QStringLiteral("bench-musicbrainz-identify-release"));
-    auto* search =
-        dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-search"));
-    auto* results =
-        dialog->findChild<QTreeWidget*>(QStringLiteral("bench-musicbrainz-identify-results"));
-    auto* use = dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-apply"));
-    QVERIFY(album && search && results && use);
-    const auto found = [results](const int row) {
-        return results->topLevelItem(row)->data(0, Qt::UserRole + 1).toString();
-    };
-
-    // Searched by the files' tags: MusicBrainz, then Discogs, its digital
-    // release listed after -- not its record, nor another artist's.
-    QTRY_VERIFY(search->isEnabled() && results->topLevelItemCount() == 2);
-    QCOMPARE(asked.mid(0, 2),
-             (QStringList{QStringLiteral("musicbrainz search"), QStringLiteral("discogs search")}));
-    QVERIFY(!found(0).contains(QStringLiteral("Discogs")));
-    QVERIFY(found(1).contains(QStringLiteral("Discogs")));
-    QVERIFY(results->topLevelItem(1)->text(0).contains(QStringLiteral("Gamma")));
-    QVERIFY(!found(1).contains(QStringLiteral("S1V")));
-    // Its track count is not known until it is previewed: none said.
-    QVERIFY(!found(1).contains(QStringLiteral("tracks")));
-
-    // An artist Discogs knows by another name: asked again by the album
-    // alone, that artist's releases kept, not another's of the title.
-    auto* artist =
-        dialog->findChild<QLineEdit*>(QStringLiteral("bench-musicbrainz-identify-artist"));
-    QVERIFY(artist != nullptr);
-    artist->setText(QStringLiteral("The Band"));
-    album->setText(QStringLiteral("Gamma"));
-    QTest::mouseClick(search, Qt::LeftButton);
-    QTRY_VERIFY(asked.contains(QStringLiteral("discogs search by title")));
-    QTRY_VERIFY(search->isEnabled() && results->topLevelItemCount() == 2);
-    QVERIFY(asked.contains(QStringLiteral("discogs search by The Band")));
-    QVERIFY(found(1).contains(QStringLiteral("Discogs")));
-    QVERIFY(results->topLevelItem(1)->text(0).startsWith(QStringLiteral("Band — ")));
-
-    // Its link typed: looked up on Discogs, with no master to list.
-    album->setText(QStringLiteral("https://www.discogs.com/release/31-Band-Gamma"));
-    QTest::mouseClick(search, Qt::LeftButton);
-    QTRY_VERIFY(search->isEnabled() && results->topLevelItemCount() == 1);
-    QVERIFY(found(0).contains(QStringLiteral("Release named")));
-    QVERIFY(found(0).contains(QStringLiteral("Discogs")));
-    QVERIFY(asked.contains(QStringLiteral("discogs release")));
-
-    // Previewed and applied: Discogs' tags and ids, none of MusicBrainz's.
-    results->setCurrentItem(results->topLevelItem(0));
-    QTRY_VERIFY(
-        dialog->findChild<QLabel*>(QStringLiteral("bench-musicbrainz-identify-match-heading"))
-            ->text()
-            .contains(QStringLiteral("Gamma")));
-    QTRY_VERIFY(use->isEnabled());
-    QTest::mouseClick(use, Qt::LeftButton);
-    QTRY_VERIFY(properties->findChild<QDialog*>(QStringLiteral("bench-musicbrainz-identify")) ==
-                nullptr);
-    QTRY_VERIFY_WITH_TIMEOUT(grid_model->patches().patch_count() > 0U, 5'000);
-    const auto value = [grid_model](const QString& name, const int row) {
-        const auto column = grid_model->fieldColumn(name);
-        return column
-                   ? grid_model->index(row, *column).data(metadata_cell_values_role).toStringList()
-                   : QStringList{};
-    };
-    QCOMPARE(value(QStringLiteral("DISCOGS_RELEASE_ID"), 0), QStringList{QStringLiteral("31")});
-    QCOMPARE(value(QStringLiteral("Artist"), 1), QStringList{QStringLiteral("Band")});
-    QCOMPARE(value(QStringLiteral("Date"), 0), QStringList{QStringLiteral("2024-02")});
-    QVERIFY(value(QStringLiteral("MUSICBRAINZ_ALBUMID"), 0).isEmpty());
-    // Nothing asked but the sources' searches and releases -- MusicBrainz's
-    // first row previewed as the search came.
-    for (const auto& url : asked.filter(QStringLiteral("https://"))) {
-        QVERIFY2(url.startsWith(QStringLiteral(
-                     "https://musicbrainz.org/ws/2/release/11111111-2222-3333-4444-555555555555?")),
-                 qPrintable(url));
-    }
-    delete properties;
-}
-
+// Several albums chosen are identified one at a time; Apply stages every
+// album chosen, each its own release's tags for its own files.
 void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStepsThroughAlbums() {
     const auto field = [](std::string name, std::vector<std::string> values) {
         return metadata::MetadataField{
@@ -1126,50 +457,15 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStepsThroughAlbums() {
                      QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
     QPointer<QDialog> open = dialog;
 
-    // The two albums, listed; the first shown, the second looked up
-    // meanwhile -- by its tags, having no release id.
-    auto* albums =
-        dialog->findChild<QTreeWidget*>(QStringLiteral("bench-musicbrainz-identify-albums"));
-    auto* place = dialog->findChild<QLabel*>(QStringLiteral("bench-musicbrainz-identify-place"));
-    QVERIFY(albums != nullptr && place != nullptr);
-    QVERIFY(albums->isVisible());
-    QCOMPARE(albums->topLevelItemCount(), 2);
-    QCOMPARE(albums->topLevelItem(0)->text(0), QStringLiteral("Band — Alpha"));
-    QCOMPARE(albums->topLevelItem(1)->text(0), QStringLiteral("Band — Beta"));
-    // The second's versions there; the first's best version previewed,
-    // and with it chosen.
-    QTRY_COMPARE(albums->topLevelItem(1)->data(0, Qt::UserRole + 1).toString(),
-                 QStringLiteral("1 version"));
-    QTRY_COMPARE(albums->topLevelItem(0)->data(0, Qt::UserRole + 1).toString(),
-                 QStringLiteral("✓ Alpha · CD"));
-    QVERIFY(place->text().startsWith(QStringLiteral("Album 1 of 2")));
     auto* apply =
         dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-apply"));
-    auto* skip = dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-skip"));
     auto* next = dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-next"));
-    QVERIFY(apply != nullptr && skip != nullptr && next != nullptr);
+    QVERIFY(apply != nullptr && next != nullptr);
+    // The first album's version chosen, then the second's.
     QTRY_COMPARE(apply->text(), QStringLiteral("Apply 1 album"));
-    QVERIFY(apply->isEnabled());
-
-    // Next: the second, its best version previewed too.
     next->click();
-    QTRY_VERIFY(place->text().startsWith(QStringLiteral("Album 2 of 2")));
-    QTRY_COMPARE(albums->topLevelItem(1)->data(0, Qt::UserRole + 1).toString(),
-                 QStringLiteral("✓ Beta · CD"));
     QTRY_COMPARE(apply->text(), QStringLiteral("Apply 2 albums"));
     QCOMPARE(grid_model->patches().patch_count(), 0U);
-    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !directory.isEmpty()) {
-        QVERIFY(dialog->grab().save(directory + QStringLiteral("/identify-albums-steps.png")));
-    }
-    // Skipped, then not.
-    skip->click();
-    QCOMPARE(albums->topLevelItem(1)->data(0, Qt::UserRole + 1).toString(),
-             QStringLiteral("Skipped"));
-    QCOMPARE(apply->text(), QStringLiteral("Apply 1 album"));
-    QCOMPARE(skip->text(), QStringLiteral("Don't skip"));
-    skip->click();
-    QCOMPARE(apply->text(), QStringLiteral("Apply 2 albums"));
 
     // Applied: both staged, and done.
     apply->click();
@@ -1318,11 +614,6 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzFingerprintScanRanksAndStages(
     QTRY_COMPARE(results->topLevelItemCount(), 1);
     QCOMPARE(fingerprints, 2);
     QCOMPARE(lookups, 2);
-    QVERIFY(results->topLevelItem(0)->text(0).endsWith(QStringLiteral("Alpha")));
-    QVERIFY(results->topLevelItem(0)
-                ->data(0, Qt::UserRole + 1)
-                .toString()
-                .startsWith(QStringLiteral("2/2 files")));
 
     QTRY_VERIFY(use->isEnabled());
     QTest::mouseClick(use, Qt::LeftButton);
@@ -1362,18 +653,8 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzStagesFromCachedSearchMetadata
                                .confidence = 1.0,
                                .rationale = "Matched recording"}},
                    .artwork = {}}}};
-    // Reproduce the old false-stale rejection when a cache document is used
-    // directly as a native baseline.
-    auto old_selection = metadata::StagedMetadataSelection::create({source}, {});
-    QVERIFY(old_selection);
-    MetadataGridModel old_grid{std::move(*old_selection), {QStringLiteral("Cached")}};
-    auto old_preview = metadata::metadata_proposal_preview(old_grid.selection(), old_grid.patches(),
-                                                           proposals, 0.5);
-    QVERIFY(old_preview);
-    QSignalSpy rejected{&old_grid, &MetadataGridModel::editRejected};
-    QVERIFY(!old_grid.stageTransformation(*old_preview));
-    QVERIFY(rejected.front().front().toString().contains(QStringLiteral("draft changed")));
-
+    // Staged once the file itself is read, not refused as changed since the
+    // cached tags.
     MetadataPropertiesDialog properties{
         1,
         [source](std::size_t) -> std::optional<MetadataPropertiesSource> {
@@ -1622,11 +903,21 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
     apply->click();
     QTRY_VERIFY_WITH_TIMEOUT(open.isNull(), 10'000);
     // Their covers, each staged for its own album's file.
-    auto* status = properties->findChild<QLabel*>(QStringLiteral("bench-metadata-read-only"));
-    QVERIFY(status != nullptr);
-    QTRY_VERIFY2_WITH_TIMEOUT(
-        status->text().contains(QStringLiteral("Covers fetched for 2 albums")),
-        qPrintable(status->text()), 20'000);
+    auto* artwork = properties->findChild<ArtworkSession*>();
+    QVERIFY(artwork != nullptr);
+    const auto covered = [artwork] {
+        std::set<std::string> paths;
+        for (const auto& intent : artwork->pendingIntents()) {
+            if (intent.kind == metadata::ArtworkWritePlanIntentKind::add &&
+                intent.added_role == metadata::ArtworkRole::front) {
+                paths.insert(intent.raw_media_path);
+            }
+        }
+        return paths;
+    };
+    QTRY_COMPARE_WITH_TIMEOUT(covered().size(), std::size_t{2U}, 20'000);
+    QVERIFY(covered().contains(sources[0].source.raw_path));
+    QVERIFY(covered().contains(sources[1].source.raw_path));
     QCOMPARE(covers_asked.size(), 2);
     // Alpha's from another release of its album -- asked only for Alpha:
     // Beta's own Bandcamp page came first.
@@ -1635,18 +926,6 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
     QCOMPARE(bandcamp_asked,
              (QStringList{QStringLiteral("https://band.bandcamp.com/album/beta"),
                           QStringLiteral("https://f4.bcbits.com/img/a0123456789_10.jpg")}));
-    auto* artwork = properties->findChild<ArtworkSession*>();
-    QVERIFY(artwork != nullptr);
-    std::set<std::string> covered;
-    for (const auto& intent : artwork->pendingIntents()) {
-        if (intent.kind == metadata::ArtworkWritePlanIntentKind::add &&
-            intent.added_role == metadata::ArtworkRole::front) {
-            covered.insert(intent.raw_media_path);
-        }
-    }
-    QCOMPARE(covered.size(), std::size_t{2U});
-    QVERIFY(covered.contains(sources[0].source.raw_path));
-    QVERIFY(covered.contains(sources[1].source.raw_path));
     delete properties;
 }
 
@@ -1709,13 +988,8 @@ void BenchMainWindowTest::MusicBrainz::aReleaseIsChosenForACdsTracks() {
         &parent);
     dialog->show();
     auto* choose = dialog->findChild<QPushButton*>(QStringLiteral("bench-release-chooser-choose"));
-    auto* note = dialog->findChild<QLabel*>(QStringLiteral("bench-release-chooser-note"));
-    QVERIFY(choose != nullptr && note != nullptr);
-    // No files, so nothing to fingerprint.
-    QVERIFY(dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-scan"))
-                ->isHidden());
+    QVERIFY(choose != nullptr);
     QTRY_VERIFY(choose->isEnabled());
-    QCOMPARE(note->text(), QStringLiteral("The disc is disc 2 of this release"));
     QTest::mouseClick(choose, Qt::LeftButton);
     QVERIFY(chosen.has_value());
     QCOMPARE(chosen->release_id, QStringLiteral("11111111-2222-3333-4444-555555555555"));

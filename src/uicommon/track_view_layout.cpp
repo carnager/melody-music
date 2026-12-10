@@ -89,13 +89,13 @@ std::optional<TrackViewLayout> deserializeTrackViewLayout(const QByteArray& byte
     }
     const auto object = document.object();
     const auto schema = object.value(QStringLiteral("schema")).toInt();
-    if (schema < 1 || schema > track_view_layout_schema_version) {
+    if (schema != track_view_layout_schema_version) {
         return fail(QStringLiteral("Unsupported track-view layout version"));
     }
-    // From version 3 the view says which columns there are -- an
-    // expression column's id is its own -- and the layout which view.
-    const auto view = schema >= 3 ? object.value(QStringLiteral("view")).toString() : QString{};
-    if (schema >= 3 && view.isEmpty()) {
+    // The view says which columns there are -- an expression column's id is
+    // its own -- and the layout which view.
+    const auto view = object.value(QStringLiteral("view")).toString();
+    if (view.isEmpty()) {
         return fail(QStringLiteral("Track-view layout names no list view"));
     }
     const auto presentation =
@@ -108,7 +108,7 @@ std::optional<TrackViewLayout> deserializeTrackViewLayout(const QByteArray& byte
         return fail(QStringLiteral("Track-view columns are malformed"));
     }
     const auto array = column_values.toArray();
-    if (array.size() > (schema >= 3 ? 128 : registered.size())) {
+    if (array.size() > 128) {
         return fail(QStringLiteral("Track-view layout does not place every registered column"));
     }
 
@@ -122,7 +122,7 @@ std::optional<TrackViewLayout> deserializeTrackViewLayout(const QByteArray& byte
         }
         const auto column = value.toObject();
         const auto id = column.value(QStringLiteral("id")).toString();
-        if ((schema < 3 && !registered.contains(id)) || id.isEmpty() || used.contains(id)) {
+        if (id.isEmpty() || used.contains(id)) {
             return fail(
                 QStringLiteral("Track-view layout references an unavailable or duplicate column"));
         }
@@ -150,24 +150,6 @@ std::optional<TrackViewLayout> deserializeTrackViewLayout(const QByteArray& byte
     for (const auto& id : registered_column_ids) {
         if (!used.contains(id)) {
             columns.push_back(TrackViewColumnLayout{.id = id, .width = 100, .visible = false});
-        }
-    }
-    if (schema == 1 && *presentation == TrackViewPresentation::albums_side_artwork) {
-        bool others_visible = false;
-        for (const auto& column : columns) {
-            const bool repeated = column.id == QStringLiteral("artist") ||
-                                  column.id == QStringLiteral("album") ||
-                                  column.id == QStringLiteral("date");
-            others_visible = others_visible || (column.visible && !repeated);
-        }
-        // Only when something is left to show.
-        if (others_visible) {
-            for (auto& column : columns) {
-                if (column.id == QStringLiteral("artist") || column.id == QStringLiteral("album") ||
-                    column.id == QStringLiteral("date")) {
-                    column.visible = false;
-                }
-            }
         }
     }
     // Folded groups, bounded; one that is malformed is dropped,

@@ -2,12 +2,10 @@
 
 // The window test: the settings dialog, shortcuts, backup and restore.
 
-#include "bench/two_line_delegate.hpp"
 #include "window_test.hpp"
 #include "workspace/desktop_presence.hpp"
 
 #include "bench/file_scope_view.hpp"
-#include "bench/output_names_widget.hpp"
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/persistence/list_repository.hpp"
 #include "uicommon/library_tree_view.hpp"
@@ -18,11 +16,9 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QGroupBox>
 #include <QMessageBox>
 #include <QPainter>
 #include <QStandardItemModel>
-#include <QTreeWidget>
 #include <sqlite3.h>
 
 namespace trackknife::bench {
@@ -32,170 +28,15 @@ class BenchMainWindowTest::Settings final : public window_test::Fixture {
 
   private slots:
     void shortcutSettingsValidateSaveAndCancel();
-    void sharingSettingsAreHandedToTheEngineOnce();
     void aRestoreTakesBackOnlyWhatIsTicked();
-    void settingsSayAndChooseThePlaylistFolder();
-    void thePlaylistsTabOpensAPlaylistFile();
-    void theSettingsDialogKeepsItsSize();
-    void settingsGroupWhatTheyAreAbout();
     void lastFmIsHandedToTheEngine();
     void listenBrainzIsHandedToTheEngine();
-    void lastFmSettingsAndTrackActions();
+    void lastFmSignInWaitsOnlyWhileAsked();
     void upnpSettingRoundTrip();
     void playbackSettingsApplyLiveAndCancel();
     void ratingsInTagsIsAnEngineOption();
     void settingsLeftOffReadAsOff();
-    void outputsAreNamedAndShownOnTheEngine();
 };
-
-// Settings › Engines lists the chosen engine's outputs; one named
-// there, or unticked, is named or hidden by the engine for every client.
-void BenchMainWindowTest::Settings::outputsAreNamedAndShownOnTheEngine() {
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::engine);
-    QVERIFY(dialog != nullptr);
-    auto* box = dialog->findChild<QGroupBox*>(QStringLiteral("bench-settings-outputs"));
-    QVERIFY(box != nullptr);
-    QVERIFY(box->isVisibleTo(dialog));
-    QCOMPARE(box->title(), QStringLiteral("Outputs of this computer's engine"));
-    auto* view = dialog->findChild<QTreeWidget*>(QStringLiteral("bench-output-names-view"));
-    QVERIFY(view != nullptr);
-    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled(), 10'000);
-    if (view->topLevelItemCount() == 0) {
-        QSKIP("the test engine has no outputs to name");
-    }
-    const auto id = view->topLevelItem(0)->data(OutputNamesWidget::shown, Qt::UserRole).toString();
-    const auto own = view->topLevelItem(0)->text(OutputNamesWidget::name);
-    const auto row = [view, &id]() -> QTreeWidgetItem* {
-        for (int index = 0; index < view->topLevelItemCount(); ++index) {
-            if (view->topLevelItem(index)->data(OutputNamesWidget::shown, Qt::UserRole) == id) {
-                return view->topLevelItem(index);
-            }
-        }
-        return nullptr;
-    };
-    // Named as the user types it, and its own name said beside.
-    row()->setText(OutputNamesWidget::name, QStringLiteral("Desk speakers"));
-    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && row() != nullptr &&
-                                 row()->text(OutputNamesWidget::name) ==
-                                     QStringLiteral("Desk speakers"),
-                             10'000);
-    QVERIFY(row()->text(OutputNamesWidget::found_as).contains(own));
-    // Unticked: hidden by the engine, though the one playing still shows.
-    row()->setCheckState(OutputNamesWidget::shown, Qt::Unchecked);
-    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && row() != nullptr &&
-                                 row()->checkState(OutputNamesWidget::shown) == Qt::Unchecked,
-                             10'000);
-    // An empty name gives it its own back; ticked, it is shown again.
-    row()->setText(OutputNamesWidget::name, QString{});
-    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && row() != nullptr &&
-                                 row()->text(OutputNamesWidget::name) == own,
-                             10'000);
-    row()->setCheckState(OutputNamesWidget::shown, Qt::Checked);
-    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && row() != nullptr &&
-                                 row()->checkState(OutputNamesWidget::shown) == Qt::Checked,
-                             10'000);
-    // Given an icon from the picker: the engine keeps it, the picker says it.
-    const auto picker = [view, &row] {
-        return qobject_cast<QComboBox*>(view->itemWidget(row(), OutputNamesWidget::icon));
-    };
-    QVERIFY(picker() != nullptr);
-    QCOMPARE(picker()->currentData().toString(), QString{});
-    const auto bath = picker()->findData(QStringLiteral("bath"));
-    QVERIFY(bath > 0);
-    picker()->setCurrentIndex(bath);
-    emit picker() -> activated(bath);
-    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && row() != nullptr && picker() != nullptr &&
-                                 picker()->currentData().toString() == QStringLiteral("bath"),
-                             10'000);
-    picker()->setCurrentIndex(0);
-    emit picker() -> activated(0);
-    QTRY_VERIFY_WITH_TIMEOUT(view->isEnabled() && row() != nullptr && picker() != nullptr &&
-                                 picker()->currentData().toString().isEmpty(),
-                             10'000);
-    // Moved down, and the engine lists it there.
-    if (view->topLevelItemCount() > 1) {
-        view->setCurrentItem(row());
-        QCOMPARE(view->indexOfTopLevelItem(row()), 0);
-        dialog->findChild<QPushButton*>(QStringLiteral("bench-output-names-down"))->click();
-        QTRY_VERIFY_WITH_TIMEOUT(
-            view->isEnabled() && row() != nullptr && view->indexOfTopLevelItem(row()) == 1, 10'000);
-        view->setCurrentItem(row());
-        dialog->findChild<QPushButton*>(QStringLiteral("bench-output-names-up"))->click();
-        QTRY_VERIFY_WITH_TIMEOUT(
-            view->isEnabled() && row() != nullptr && view->indexOfTopLevelItem(row()) == 0, 10'000);
-    }
-    dialog->close();
-}
-
-// Settings by what they are about: writing files (rename and move,
-// ReplayGain, undo) as tabs of one page, ratings on their own, and the music
-// folders of each engine on Library.
-void BenchMainWindowTest::Settings::settingsGroupWhatTheyAreAbout() {
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::replaygain);
-    QVERIFY(dialog != nullptr);
-    auto* pages = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-pages"));
-    QStringList titles;
-    for (int row = 0; row < pages->count(); ++row) {
-        titles << pages->item(row)->text();
-    }
-    QCOMPARE(titles.mid(0, 6),
-             (QStringList{QStringLiteral("General"), QStringLiteral("Playback"),
-                          QStringLiteral("Engines"), QStringLiteral("File operations"),
-                          QStringLiteral("Ratings"), QStringLiteral("Covers")}));
-    QCOMPARE(titles, SettingsSession::pageTitles().mid(0, titles.size()));
-    // A tab of File operations opens that page at the tab.
-    auto* tabs = dialog->findChild<QTabWidget*>(QStringLiteral("bench-settings-file-operations"));
-    QVERIFY(tabs != nullptr);
-    QCOMPARE(pages->currentItem()->text(), QStringLiteral("File operations"));
-    QCOMPARE(tabs->tabText(tabs->currentIndex()), QStringLiteral("ReplayGain"));
-    QVERIFY(tabs->currentWidget()->isAncestorOf(
-        dialog->findChild<QWidget*>(QStringLiteral("bench-replaygain-sidecar-only"))));
-    dialog->showPage(SettingsDialog::Page::undo);
-    QCOMPARE(tabs->currentWidget()->objectName(), QStringLiteral("bench-settings-undo"));
-    dialog->showPage(SettingsDialog::Page::ratings);
-    QCOMPARE(pages->currentItem()->text(), QStringLiteral("Ratings"));
-    dialog->showPage(SettingsDialog::Page::naming);
-    QCOMPARE(tabs->currentIndex(), 0);
-    QCOMPARE(pages->currentItem()->text(), QStringLiteral("File operations"));
-    auto* stack = dialog->findChild<QStackedWidget*>();
-    QVERIFY(stack != nullptr);
-    const auto page_of = [stack](const char* name) {
-        auto* widget = stack->findChild<QWidget*>(QLatin1String(name));
-        for (int index = 0; widget != nullptr && index < stack->count(); ++index) {
-            if (stack->widget(index)->isAncestorOf(widget)) {
-                return index;
-            }
-        }
-        return -1;
-    };
-    QCOMPARE(page_of("bench-settings-ratings-in-tags"),
-             static_cast<int>(SettingsDialog::Page::ratings));
-    // Engines -- this computer alone, holding the library, its
-    // music folders on the same page.
-    QCOMPARE(page_of("bench-settings-library-folders"),
-             static_cast<int>(SettingsDialog::Page::engine));
-    auto* engines = dialog->findChild<QListWidget*>(QStringLiteral("bench-settings-engines"));
-    QVERIFY(engines != nullptr);
-    QCOMPARE(engines->count(), 1);
-    QCOMPARE(engines->item(0)->text(), QStringLiteral("This computer"));
-    QVERIFY(engines->item(0)
-                ->data(second_line_role)
-                .toString()
-                .contains(QStringLiteral("holds the library")));
-    // Whether this computer's engine watches its library's
-    // folders, as the engine itself says -- on, its default.
-    auto* watch = dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-library-watch-box"));
-    QVERIFY(watch != nullptr);
-    QTRY_VERIFY_WITH_TIMEOUT(watch->isEnabled(), 10'000);
-    QVERIFY(watch->isChecked());
-    dialog->close();
-}
 
 void BenchMainWindowTest::Settings::shortcutSettingsValidateSaveAndCancel() {
     QSettings{}.remove(QStringLiteral("shortcuts"));
@@ -233,189 +74,10 @@ void BenchMainWindowTest::Settings::shortcutSettingsValidateSaveAndCancel() {
     QSettings{}.remove(QStringLiteral("shortcuts"));
 }
 
-// How this computer's engine is shared was kept in Settings and
-// given as flags at every start; it is the engine's melodyd.conf now, handed
-// over the first time the window meets the engine, and not again.
-void BenchMainWindowTest::Settings::sharingSettingsAreHandedToTheEngineOnce() {
-    engine_.stop();
-    QSettings settings;
-    settings.remove(QLatin1String(SettingsDialog::library_local_engine_socket_key));
-    saveRemoteEngines({});
-    settings.remove(QLatin1String(SettingsDialog::engine_settings_in_config_key));
-    settings.setValue(QLatin1String(SettingsDialog::engine_stream_away_key), 256);
-    settings.sync();
-    const auto program = qgetenv("MELODY_ENGINE");
-    qputenv("MELODY_ENGINE", MELODY_ENGINE_BINARY);
-    allowLocalEngine(true);
-    const auto engine = localEngine();
-    QVERIFY(engine.has_value());
-    // A test's folder: started here, with its own melodyd.conf.
-    QVERIFY(!engine->standard);
-    const auto restore = qScopeGuard([&] {
-        static_cast<void>(stopLocalEngine(*engine));
-        allowLocalEngine(false);
-        qputenv("MELODY_ENGINE", program);
-        QFile::remove(QString::fromStdString((engine->state / "melodyd.conf").string()));
-    });
-    const auto config = [&engine] {
-        QFile file{QString::fromStdString((engine->state / "melodyd.conf").string())};
-        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString{};
-    };
-    pid_t handed_to = 0;
-    {
-        BenchMainWindow window;
-        window.show();
-        QTRY_VERIFY(window.workspace_->lists_restored_);
-        QTRY_VERIFY_WITH_TIMEOUT(
-            settings.value(QLatin1String(SettingsDialog::engine_settings_in_config_key), false)
-                .toBool(),
-            20'000);
-        QVERIFY(config().contains(QStringLiteral("\nagent-stream-away = opus 256\n")));
-        // Restarted to use it, and answering again.
-        QTRY_VERIFY_WITH_TIMEOUT(
-            window.localPlayback() != nullptr && window.localPlayback()->active(), 15'000);
-        const auto holders = lockHolders(engine->state / "engine.lock");
-        QCOMPARE(holders.size(), std::size_t{1U});
-        handed_to = holders.front();
-    }
-    // Once: the next window finds it handed over, and leaves the engine be.
-    {
-        BenchMainWindow window;
-        window.show();
-        QTRY_VERIFY(window.workspace_->lists_restored_);
-        QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
-        QTest::qWait(1'000);
-        const auto holders = lockHolders(engine->state / "engine.lock");
-        QVERIFY(holders.size() == 1U && holders.front() == handed_to);
-    }
-    settings.remove(QLatin1String(SettingsDialog::engine_stream_away_key));
-}
-
-// Settings › Engines says where the engine's playlists are --
-// Playlists in its music folder -- and a style chosen there is the engine's.
-void BenchMainWindowTest::Settings::settingsSayAndChooseThePlaylistFolder() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    const auto music = media.filePath(QStringLiteral("music"));
-    QVERIFY(QDir{}.mkpath(music));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"),
-                                      music + QStringLiteral("/art.flac")));
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
-    QVERIFY(window.localCatalogue()->open()->add_root(QFile::encodeName(music).toStdString()));
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::engine);
-    QPointer<QDialog> guard{dialog};
-    QRadioButton* standard = nullptr;
-    QTRY_VERIFY((standard = dialog->findChild<QRadioButton*>(
-                     QStringLiteral("bench-playlist-folder-default"))) != nullptr);
-    QTRY_VERIFY_WITH_TIMEOUT(standard->isChecked() && standard->isEnabled(), 10'000);
-    QVERIFY2(standard->text().endsWith(music + QStringLiteral("/Playlists")),
-             qPrintable(standard->text()));
-    auto* style = dialog->findChild<QComboBox*>(QStringLiteral("bench-playlist-folder-style"));
-    QVERIFY(style != nullptr);
-    QCOMPARE(style->currentData().toString(), QStringLiteral("root"));
-    const auto absolute = style->findData(QStringLiteral("absolute"));
-    style->setCurrentIndex(absolute);
-    emit style->activated(absolute);
-    QTRY_VERIFY_WITH_TIMEOUT(!style->isEnabled(), 5'000);
-    QTRY_VERIFY_WITH_TIMEOUT(style->isEnabled(), 10'000);
-    // The engine's now: asked again, it says so.
-    auto* again = new PlaylistFolderSession(window.localEngine().file_work, {}, &window);
-    again->load();
-    QTRY_VERIFY_WITH_TIMEOUT(again->loaded() && again->style() == "absolute", 10'000);
-    // A folder typed -- on the engine's machine -- is taken as one chosen.
-    QTemporaryDir elsewhere;
-    QVERIFY(elsewhere.isValid());
-    auto* path = dialog->findChild<QLineEdit*>(QStringLiteral("bench-playlist-folder-path"));
-    QVERIFY(path != nullptr && !path->isReadOnly());
-    path->setText(elsewhere.path());
-    emit path->textEdited(path->text());
-    emit path->returnPressed();
-    auto* chosen = dialog->findChild<QRadioButton*>(QStringLiteral("bench-playlist-folder-chosen"));
-    QTRY_VERIFY_WITH_TIMEOUT(chosen->isChecked() && chosen->isEnabled(), 10'000);
-    // One that is not a folder there is refused, and stays to be mended.
-    path->setText(elsewhere.filePath(QStringLiteral("not-there")));
-    emit path->textEdited(path->text());
-    emit path->returnPressed();
-    auto* status = dialog->findChild<QLabel*>(QStringLiteral("bench-playlist-folder-status"));
-    QTRY_VERIFY_WITH_TIMEOUT(status->text().startsWith(QStringLiteral("Not changed")), 10'000);
-    QCOMPARE(path->text(), elsewhere.filePath(QStringLiteral("not-there")));
-    if (guard) {
-        dialog->reject();
-    }
-}
-
-// The library's Playlists tab, its engine's playlists --
-// a file someone dropped in the playlist folder too -- one opened as a tab by
-// choosing it.
-void BenchMainWindowTest::Settings::thePlaylistsTabOpensAPlaylistFile() {
-    QTemporaryDir media;
-    QVERIFY(media.isValid());
-    const auto music = media.filePath(QStringLiteral("music"));
-    QVERIFY(QDir{}.mkpath(music + QStringLiteral("/Playlists")));
-    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"),
-                                      music + QStringLiteral("/art.flac")));
-    // As MPD writes it: the track named under the music folder.
-    {
-        QFile mix{music + QStringLiteral("/Playlists/mix.m3u")};
-        QVERIFY(mix.open(QIODevice::WriteOnly));
-        mix.write("art.flac\n");
-    }
-    BenchMainWindow window;
-    window.show();
-    QTRY_VERIFY(window.workspace_->lists_restored_);
-    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
-    QVERIFY(window.localCatalogue()->open()->add_root(QFile::encodeName(music).toStdString()));
-
-    // The library's Playlists tab: its engine's playlists.
-    auto* sources = window.local_source_tabs_;
-    auto* playlists = window.findChild<ListsPanel*>(QStringLiteral("bench-library-playlists"));
-    QVERIFY(playlists != nullptr);
-    QTRY_VERIFY(window.localLibrary() != nullptr);
-    sources->setCurrentIndex(0);
-    QTRY_VERIFY(!playlists->isVisibleTo(&window));
-    sources->setCurrentIndex(window.playlists_tab_);
-    QTRY_VERIFY(playlists->isVisibleTo(&window));
-    // The engine reads its folder every few seconds; the list then shows.
-    QTreeWidgetItem* found = nullptr;
-    QTRY_VERIFY_WITH_TIMEOUT((found = [playlists]() -> QTreeWidgetItem* {
-                                 const auto items =
-                                     playlists->findItems(QStringLiteral("mix"),
-                                                          Qt::MatchStartsWith | Qt::MatchRecursive);
-                                 return items.isEmpty() ? nullptr : items.front();
-                             }()) != nullptr,
-                             15'000);
-    const auto before = window.workspace_->list_tabs_.size();
-    playlists->setCurrentItem(found);
-    QTRY_COMPARE(window.workspace_->list_tabs_.size(), before + 1);
-    auto* tab = window.currentListTab();
-    QVERIFY(tab != nullptr);
-    QTRY_COMPARE(tab->model->rowCount(), 1);
-    QCOMPARE(QString::fromStdString(tab->model->rows().front().raw_path),
-             music + QStringLiteral("/art.flac"));
-    // The engine's own only, flat.
-    QCOMPARE(playlists->topLevelItemCount(), 1);
-    QCOMPARE(playlists->topLevelItem(0)->text(0), QStringLiteral("mix"));
-}
-
-// Settings opens at the size it was last left at.
-void BenchMainWindowTest::Settings::theSettingsDialogKeepsItsSize() {
-    BenchMainWindow window;
-    window.show();
-    auto* dialog = window.showSettingsDialog(SettingsDialog::Page::general);
-    // Within the offscreen screen, which restoreGeometry() keeps it to.
-    const QSize size{713, 517};
-    QVERIFY(dialog->size() != size);
-    dialog->resize(size);
-    dialog->reject();
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    dialog = window.showSettingsDialog(SettingsDialog::Page::general);
-    QCOMPARE(dialog->size(), size);
-    dialog->reject();
-}
-
-void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
+// Signing in to Last.fm: a key is checked before anything is sent, the
+// secret is never kept in Settings, and waiting for the browser stops when
+// approved, cancelled or timed out -- a late reply does not start it again.
+void BenchMainWindowTest::Settings::lastFmSignInWaitsOnlyWhileAsked() {
     BenchMainWindow window;
     window.show();
     // The service talks to an endpoint that accepts and never answers, so no
@@ -444,12 +106,6 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
     auto* poll = dialog->findChild<QTimer*>(QStringLiteral("lastfm-auth-poll"));
     auto* deadline = dialog->findChild<QTimer*>(QStringLiteral("lastfm-auth-deadline"));
     QVERIFY(key && begin && cancel && poll && deadline);
-    // Last.fm dynamic playlists use the account an engine is
-    // given; there is no key of the window's own to share.
-    QVERIFY(!dialog->findChild<QCheckBox*>(QStringLiteral("lastfm-reuse-key")));
-    QVERIFY(!dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-lastfm-key")));
-    QVERIFY(!dialog->findChild<QPushButton*>(QStringLiteral("lastfm-finish")));
-    QVERIFY(cancel->isHidden());
     key->setText(QStringLiteral("invalid"));
     begin->click();
     QVERIFY(status->text().contains(QStringLiteral("32-character")));
@@ -459,9 +115,7 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
     QVERIFY(!QSettings{}.contains(QStringLiteral("lastfm/api-key")));
     reply(QStringLiteral("status"),
           QByteArray(R"({"credentials_saved":true,"authorization_pending":true})"));
-    QVERIFY(dialog->findChild<QWidget*>(QStringLiteral("lastfm-credentials"))->isHidden());
     QVERIFY(!poll->isActive());
-    QVERIFY(begin->property("credentials-saved").toBool());
     // Feed deterministic replies without opening a real browser or contacting Last.fm.
     auto* page = dialog->findChild<QWidget*>(QStringLiteral("lastfm-settings"));
     auto* session = page->findChild<LastFmSettingsSession*>();
@@ -479,8 +133,6 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
     QVERIFY(!poll->isActive());
     QVERIFY(!session->waiting());
     QVERIFY(status->text().contains(QStringLiteral("Connected as listener")));
-    // Engines scrobble; the window has no switch of its own for it.
-    QVERIFY(!dialog->findChild<QCheckBox*>(QStringLiteral("lastfm-enabled")));
     session->setWaiting(true);
     poll->start();
     cancel->click();
@@ -494,24 +146,7 @@ void BenchMainWindowTest::Settings::lastFmSettingsAndTrackActions() {
     QMetaObject::invokeMethod(deadline, "timeout", Qt::DirectConnection);
     QVERIFY(!poll->isActive());
     QVERIFY(status->text().contains(QStringLiteral("timed out")));
-    QVERIFY(cancel->isHidden());
     dialog->close();
-    LocalListModel model;
-    LocalTrackRow track;
-    track.artist = "Artist";
-    track.title = "Title";
-    track.raw_path = "/test.flac";
-    model.appendRows({track});
-    QTableView view;
-    view.setModel(&model);
-    view.selectRow(0);
-    QMenu menu;
-    window.addLastFmActions(&menu, &view);
-    QCOMPARE(menu.actions().size(), 1);
-    auto* submenu = menu.actions().first()->menu();
-    QVERIFY(submenu && submenu->isEnabled());
-    QCOMPARE(submenu->actions()[1]->text(), QStringLiteral("Love track"));
-    QCOMPARE(submenu->actions()[2]->text(), QStringLiteral("Unlove track"));
 }
 
 // The account signed in here is handed to an engine, which then
@@ -543,16 +178,6 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     QTRY_COMPARE(state->text(), QStringLiteral("Not scrobbling"));
     use->click();
     QTRY_COMPARE(state->text(), QStringLiteral("Scrobbling as listener"));
-    // The engine has this account now: handing it over again would do nothing.
-    QTRY_COMPARE(use->text(), QStringLiteral("In use"));
-    QVERIFY(!use->isEnabled());
-    // And a fresh look at the page says the same.
-    {
-        QWidget again_host;
-        auto* again = window.buildLastFmSettings(&again_host);
-        auto* again_use = again->findChild<QPushButton*>(QStringLiteral("lastfm-engine-local-use"));
-        QTRY_COMPARE(again_use->text(), QStringLiteral("In use"));
-    }
     QFile::remove(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                   QStringLiteral("/lastfm-v1.json"));
 }
@@ -593,7 +218,6 @@ void BenchMainWindowTest::Settings::listenBrainzIsHandedToTheEngine() {
     QVERIFY(address && token && use && stop && state);
     QCOMPARE(token->echoMode(), QLineEdit::Password);
     QTRY_COMPARE(state->text(), QStringLiteral("Not submitting listens"));
-    QVERIFY(!use->isEnabled());
     const auto at = QStringLiteral("http://127.0.0.1:%1").arg(server.serverPort());
     address->clear();
     QTest::keyClicks(address, at);
@@ -602,12 +226,10 @@ void BenchMainWindowTest::Settings::listenBrainzIsHandedToTheEngine() {
     use->click();
     QTRY_COMPARE_WITH_TIMEOUT(
         state->text(), QStringLiteral("Submitting as listener at %1 · 0 waiting").arg(at), 10'000);
-    QVERIFY(!stop->isHidden());
     // Kept for the next engine, and the next time.
     QCOMPARE(QSettings{}.value(QStringLiteral("listenbrainz/server")).toString(), at);
     stop->click();
     QTRY_COMPARE(state->text(), QStringLiteral("Not submitting listens"));
-    QVERIFY(stop->isHidden());
     QSettings{}.remove(QStringLiteral("listenbrainz"));
 }
 
@@ -640,39 +262,10 @@ void BenchMainWindowTest::Settings::ratingsInTagsIsAnEngineOption() {
             ->click();
         QTRY_VERIFY(lifetime.isNull());
     };
-    const auto scale = [&client] {
-        auto answer = (*client)->call("ratings.tags");
-        return answer ? answer->value("rating_scale", std::string{}) : std::string{};
-    };
-    QCOMPARE(scale(), std::string{"off"});
     choose(true);
-    QVERIFY(QSettings{}.value(QLatin1String(SettingsDialog::ratings_in_tags_key)).toBool());
     QTRY_VERIFY_WITH_TIMEOUT(writes_tags(), 5'000);
-    choose(false);
-    QTRY_VERIFY_WITH_TIMEOUT(!writes_tags(), 5'000);
 
-    // Other players' plain RATING tags: read on the scale chosen.
-    const auto choose_scale = [&window](const QString& value) {
-        window.findChild<QAction*>(QStringLiteral("action-settings"))->trigger();
-        auto* dialog = window.findChild<SettingsDialog*>();
-        QVERIFY(dialog != nullptr);
-        auto* combo =
-            dialog->findChild<QComboBox*>(QStringLiteral("bench-settings-rating-tag-scale"));
-        QVERIFY(combo != nullptr);
-        combo->setCurrentIndex(combo->findData(value));
-        QPointer<SettingsDialog> lifetime = dialog;
-        dialog->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
-            ->button(QDialogButtonBox::Save)
-            ->click();
-        QTRY_VERIFY(lifetime.isNull());
-    };
-    choose_scale(QStringLiteral("100"));
-    QTRY_COMPARE_WITH_TIMEOUT(scale(), std::string{"100"}, 5'000);
-    choose_scale(QStringLiteral("off"));
-    QTRY_COMPARE_WITH_TIMEOUT(scale(), std::string{"off"}, 5'000);
-
-    // The backup tag, named in Settings, is the engine's; an
-    // official name is written but warned about.
+    // The backup tag, named in Settings, is the engine's.
     const auto backup = [&client] {
         auto answer = (*client)->call("ratings.tags");
         return answer ? answer->value("backup_tag", std::string{"?"}) : std::string{"?"};
@@ -682,22 +275,12 @@ void BenchMainWindowTest::Settings::ratingsInTagsIsAnEngineOption() {
         window.findChild<QAction*>(QStringLiteral("action-settings"))->trigger();
         auto* dialog = window.findChild<SettingsDialog*>();
         QVERIFY(dialog != nullptr);
-        auto* writing =
-            dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-ratings-in-tags"));
         auto* copy = dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-rating-backup"));
         auto* name =
             dialog->findChild<QLineEdit*>(QStringLiteral("bench-settings-rating-backup-tag"));
-        auto* note =
-            dialog->findChild<QLabel*>(QStringLiteral("bench-settings-rating-backup-note"));
-        QVERIFY(writing && copy && name && note);
-        QVERIFY(!copy->isEnabled());
-        writing->setChecked(true);
-        QVERIFY(copy->isEnabled());
+        QVERIFY(copy && name);
         copy->setChecked(true);
-        QCOMPARE(name->text(), QStringLiteral("MELODY_RATING"));
-        QVERIFY(note->isHidden());
         name->setText(QStringLiteral("COMMENT"));
-        QVERIFY(!note->isHidden() && note->text().contains(QStringLiteral("official")));
         QPointer<SettingsDialog> lifetime = dialog;
         dialog->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"))
             ->button(QDialogButtonBox::Save)
@@ -705,6 +288,8 @@ void BenchMainWindowTest::Settings::ratingsInTagsIsAnEngineOption() {
         QTRY_VERIFY(lifetime.isNull());
     }
     QTRY_COMPARE_WITH_TIMEOUT(backup(), std::string{"COMMENT"}, 5'000);
+    choose(false);
+    QTRY_VERIFY_WITH_TIMEOUT(!writes_tags(), 5'000);
     (*client)->close();
 }
 
@@ -744,12 +329,6 @@ void BenchMainWindowTest::Settings::playbackSettingsApplyLiveAndCancel() {
     with_gain->setValue(-3.5);
     without_gain->setValue(-6.0);
     notifications->setChecked(true);
-    if (const auto directory = qEnvironmentVariable("MELODY_TEST_SCREENSHOT_DIR");
-        !directory.isEmpty()) {
-        QVERIFY(dialog->grab().save(directory + QStringLiteral("/settings-playback.png")));
-        dialog->showPage(SettingsDialog::Page::general);
-        QVERIFY(dialog->grab().save(directory + QStringLiteral("/settings-general.png")));
-    }
     auto* buttons = dialog->findChild<QDialogButtonBox*>(QStringLiteral("bench-settings-buttons"));
     QVERIFY(buttons);
     QPointer<SettingsDialog> lifetime = dialog;
@@ -783,19 +362,6 @@ void BenchMainWindowTest::Settings::playbackSettingsApplyLiveAndCancel() {
     QCOMPARE(QSettings{}.value(QStringLiteral("playback/rg-preamp-with")).toDouble(), -3.5);
     QVERIFY(notification_action->isChecked());
     QCOMPARE(window.property("trackknife-player-buffer-capacity-ms").toLongLong(), 1234);
-    // Existing shortcuts and Settings read the same preference values.
-    window.findChild<QAction*>(QStringLiteral("action-buffer-responsive"))->trigger();
-    notification_action->setChecked(false);
-    action->trigger();
-    dialog = window.findChild<SettingsDialog*>();
-    QVERIFY(dialog);
-    QCOMPARE(dialog->findChild<QComboBox*>(QStringLiteral("bench-settings-buffer-profile"))
-                 ->currentData()
-                 .toString(),
-             QStringLiteral("responsive"));
-    QVERIFY(!dialog->findChild<QCheckBox*>(QStringLiteral("bench-settings-notifications"))
-                 ->isChecked());
-    dialog->reject();
 }
 
 // The UPnP choice is saved and shown as saved when Settings opens

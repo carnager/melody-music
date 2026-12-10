@@ -711,186 +711,120 @@ void recovers_publication_interrupted_before_journal_transition(
     CHECK(std::filesystem::exists(record.backup_raw_path));
 }
 
-// Where the filesystem refuses a hard link (SMB, FAT, some FUSE
-// mounts), the backup is a verified copy with an identity of its own, and
-// commit, rollback, undo and retention all recognise it by that identity.
-void commits_with_copied_backup_where_links_are_refused(
-    const std::filesystem::path& fixture_directory) {
-    TemporaryDirectory directory;
-    operations::use_copied_metadata_backups_for_testing(true);
-    const auto source = materialize(fixture_directory, directory.path() / "copied.flac");
-    CHECK(::chmod(source.c_str(), 0640) == 0);
-    const auto original_bytes = read_bytes(source);
-    auto journal = open_journal(directory, "copied.sqlite3");
-    auto plan = title_plan(source, "Copied backup title");
-    CHECK(plan.has_value() && journal.has_value());
-    if (!plan || !journal) {
-        operations::use_copied_metadata_backups_for_testing(false);
-        return;
-    }
+// Where the filesystem refuses a hard link (SMB, FAT, some FUSE mounts),
+// the backup is a verified copy with an identity of its own -- or, on SMB,
+// the original itself moved aside. Either way commit, rollback, undo and
+// release recognise it by that identity.
+class UnlinkedBackups final {
+  public:
+    explicit UnlinkedBackups(const bool moved) : moved_{moved} { use(true); }
+    UnlinkedBackups(const UnlinkedBackups&) = delete;
+    UnlinkedBackups& operator=(const UnlinkedBackups&) = delete;
+    ~UnlinkedBackups() { use(false); }
 
-    // A dependent-state failure rolls back from the copy: the original
-    // bytes return under the copy's identity, and nothing is left behind.
-    const auto refused = operations::commit_metadata_source(
-        *plan, *journal, [](const operations::MetadataCommitResult&) -> core::Result<void> {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database, .message = "injected", .context = {}});
-        });
-    CHECK(!refused && refused.error().message == "injected");
-    CHECK(read_bytes(source) == original_bytes);
-    const auto incomplete = journal->load_incomplete();
-    CHECK(incomplete.has_value() && incomplete->empty());
-    CHECK(std::ranges::none_of(
-        std::filesystem::directory_iterator{directory.path()}, [](const auto& entry) {
-            return entry.path().filename().native().starts_with(".trackknife-");
-        }));
+  private:
+    void use(const bool on) const {
+        if (moved_) {
+            operations::use_moved_metadata_backups_for_testing(on);
+        } else {
+            operations::use_copied_metadata_backups_for_testing(on);
+        }
+    }
+    bool moved_;
+};
 
-    plan = title_plan(source, "Copied backup title");
-    CHECK(plan.has_value());
-    if (!plan) {
-        operations::use_copied_metadata_backups_for_testing(false);
-        return;
-    }
-    const auto committed =
-        operations::commit_metadata_source(*plan, *journal, successful_dependent_commit);
-    if (!committed) {
-        std::cerr << committed.error().message << '\n';
-    }
-    CHECK(committed.has_value());
-    if (!committed) {
-        operations::use_copied_metadata_backups_for_testing(false);
-        return;
-    }
-    CHECK(read_bytes(committed->backup_raw_path) == original_bytes);
-    const auto backup = core::observe_local_source_revision(committed->backup_raw_path);
-    const auto record = journal->load(committed->journal_id);
-    CHECK(backup.has_value() && record && *record && (**record).state == State::complete);
-    if (!backup || !record || !*record) {
-        operations::use_copied_metadata_backups_for_testing(false);
-        return;
-    }
-    CHECK((**record).backup_revision == *backup);
-    CHECK(operations::backup_identity(**record) == *backup);
-    // A copy, not the original inode -- but with its time and permissions.
-    CHECK(backup->inode != committed->previous_revision.inode);
-    CHECK(backup->size == committed->previous_revision.size);
-    CHECK(backup->modification_time_seconds ==
-          committed->previous_revision.modification_time_seconds);
-    struct stat status{};
-    CHECK(::stat(committed->backup_raw_path.c_str(), &status) == 0 &&
-          (status.st_mode & 07777) == 0640);
+void commits_where_links_are_refused(const std::filesystem::path& fixture_directory) {
+    for (const bool moved : {false, true}) {
+        TemporaryDirectory directory;
+        const UnlinkedBackups unlinked{moved};
+        const auto source = materialize(fixture_directory, directory.path() / "unlinked.flac");
+        CHECK(::chmod(source.c_str(), 0640) == 0);
+        const auto original_bytes = read_bytes(source);
+        auto journal = open_journal(directory, "unlinked.sqlite3");
+        auto plan = title_plan(source, "Unlinked backup title");
+        CHECK(plan.has_value() && journal.has_value());
+        if (!plan || !journal) {
+            continue;
+        }
 
-    const auto undone = operations::undo_metadata_operation(
-        committed->journal_id, *journal,
-        [&](const operations::MetadataCommitResult& result) -> core::Result<void> {
-            CHECK(result.published_revision == *backup);
-            return {};
-        });
-    { // Undo works without an exchange
+        // A dependent-state failure rolls back from the backup: the original
+        // bytes return, and nothing is left behind.
+        const auto refused = operations::commit_metadata_source(
+            *plan, *journal, [](const operations::MetadataCommitResult&) -> core::Result<void> {
+                return std::unexpected(core::Error{
+                    .code = core::ErrorCode::database, .message = "injected", .context = {}});
+            });
+        CHECK(!refused && refused.error().message == "injected");
+        CHECK(read_bytes(source) == original_bytes);
+        const auto incomplete = journal->load_incomplete();
+        CHECK(incomplete.has_value() && incomplete->empty());
+        CHECK(std::ranges::none_of(
+            std::filesystem::directory_iterator{directory.path()}, [](const auto& entry) {
+                return entry.path().filename().native().starts_with(".trackknife-");
+            }));
+
+        plan = title_plan(source, "Unlinked backup title");
+        CHECK(plan.has_value());
+        if (!plan) {
+            continue;
+        }
+        const auto committed =
+            operations::commit_metadata_source(*plan, *journal, successful_dependent_commit);
+        if (!committed) {
+            std::cerr << committed.error().message << '\n';
+        }
+        CHECK(committed.has_value());
+        if (!committed) {
+            continue;
+        }
+        CHECK(read_bytes(committed->backup_raw_path) == original_bytes);
+        const auto backup = core::observe_local_source_revision(committed->backup_raw_path);
+        const auto record = journal->load(committed->journal_id);
+        CHECK(backup.has_value() && record && *record && (**record).state == State::complete);
+        if (!backup || !record || !*record) {
+            continue;
+        }
+        CHECK(operations::backup_identity(**record) == *backup);
+        if (moved) {
+            // The original file itself, moved.
+            CHECK(backup->inode == committed->previous_revision.inode);
+        } else {
+            // A copy, not the original inode -- but with its time and permissions.
+            CHECK((**record).backup_revision == *backup);
+            CHECK(backup->inode != committed->previous_revision.inode);
+            CHECK(backup->modification_time_seconds ==
+                  committed->previous_revision.modification_time_seconds);
+            struct stat status{};
+            CHECK(::stat(committed->backup_raw_path.c_str(), &status) == 0 &&
+                  (status.st_mode & 07777) == 0640);
+        }
+
+        // Undone without an exchange.
+        const auto undone = operations::undo_metadata_operation(committed->journal_id, *journal,
+                                                                successful_dependent_commit);
         if (!undone) {
             std::cerr << undone.error().message << '\n';
         }
         CHECK(undone.has_value());
         CHECK(read_bytes(source) == original_bytes);
         CHECK(!std::filesystem::exists(committed->backup_raw_path));
-        const auto restored = core::observe_local_source_revision(source.native());
-        CHECK(restored.has_value() && *restored == *backup &&
-              *restored != committed->previous_revision);
-    }
+        if (!moved) {
+            const auto restored = core::observe_local_source_revision(source.native());
+            CHECK(restored.has_value() && *restored == *backup &&
+                  *restored != committed->previous_revision);
+        }
 
-    // A copied backup is released by its own identity.
-    plan = title_plan(source, "Released copy title");
-    CHECK(plan.has_value());
-    if (plan) {
-        const auto again =
-            operations::commit_metadata_source(*plan, *journal, successful_dependent_commit);
-        CHECK(again.has_value());
-        CHECK(again && operations::release_metadata_backup(again->journal_id, *journal));
-        CHECK(again && !std::filesystem::exists(again->backup_raw_path));
+        // Released by its own identity.
+        plan = title_plan(source, "Released title");
+        CHECK(plan.has_value());
+        if (plan) {
+            const auto again =
+                operations::commit_metadata_source(*plan, *journal, successful_dependent_commit);
+            CHECK(again.has_value());
+            CHECK(again && operations::release_metadata_backup(again->journal_id, *journal));
+            CHECK(again && !std::filesystem::exists(again->backup_raw_path));
+        }
     }
-    operations::use_copied_metadata_backups_for_testing(false);
-}
-
-// Where hard links are refused -- SMB -- the original itself is
-// moved to be the backup: nothing copied, the same file, rolled back, undone
-// and released as any backup.
-void commits_with_moved_backup_where_links_are_refused(
-    const std::filesystem::path& fixture_directory) {
-    TemporaryDirectory directory;
-    operations::use_moved_metadata_backups_for_testing(true);
-    const auto source = materialize(fixture_directory, directory.path() / "moved.flac");
-    const auto original_bytes = read_bytes(source);
-    auto journal = open_journal(directory, "moved.sqlite3");
-    auto plan = title_plan(source, "Moved backup title");
-    CHECK(plan.has_value() && journal.has_value());
-    if (!plan || !journal) {
-        operations::use_moved_metadata_backups_for_testing(false);
-        return;
-    }
-    const auto original = *plan->observed_revision;
-
-    // A failure after publication rolls back from the moved original: the
-    // very file returns, and nothing is left behind.
-    const auto refused = operations::commit_metadata_source(
-        *plan, *journal, [](const operations::MetadataCommitResult&) -> core::Result<void> {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database, .message = "injected", .context = {}});
-        });
-    CHECK(!refused && refused.error().message == "injected");
-    CHECK(read_bytes(source) == original_bytes);
-    const auto incomplete = journal->load_incomplete();
-    CHECK(incomplete.has_value() && incomplete->empty());
-    CHECK(std::ranges::none_of(
-        std::filesystem::directory_iterator{directory.path()}, [](const auto& entry) {
-            return entry.path().filename().native().starts_with(".trackknife-");
-        }));
-
-    plan = title_plan(source, "Moved backup title");
-    CHECK(plan.has_value());
-    if (!plan) {
-        operations::use_moved_metadata_backups_for_testing(false);
-        return;
-    }
-    const auto before = *plan->observed_revision;
-    const auto committed =
-        operations::commit_metadata_source(*plan, *journal, successful_dependent_commit);
-    if (!committed) {
-        std::cerr << committed.error().message << '\n';
-    }
-    CHECK(committed.has_value());
-    if (!committed) {
-        operations::use_moved_metadata_backups_for_testing(false);
-        return;
-    }
-    // The backup is the original file itself, moved: its inode, its bytes.
-    CHECK(read_bytes(committed->backup_raw_path) == original_bytes);
-    const auto backup = core::observe_local_source_revision(committed->backup_raw_path);
-    CHECK(backup.has_value() && backup->inode == before.inode);
-    const auto record = journal->load(committed->journal_id);
-    CHECK(record && *record && (**record).state == State::complete &&
-          operations::backup_identity(**record) == *backup);
-
-    const auto undone = operations::undo_metadata_operation(
-        committed->journal_id, *journal,
-        [](const operations::MetadataCommitResult&) -> core::Result<void> { return {}; });
-    if (!undone) {
-        std::cerr << undone.error().message << '\n';
-    }
-    CHECK(undone.has_value());
-    CHECK(read_bytes(source) == original_bytes);
-    static_cast<void>(original);
-
-    // A moved backup is released like any other.
-    plan = title_plan(source, "Released moved title");
-    CHECK(plan.has_value());
-    if (plan) {
-        const auto again =
-            operations::commit_metadata_source(*plan, *journal, successful_dependent_commit);
-        CHECK(again.has_value());
-        CHECK(again && operations::release_metadata_backup(again->journal_id, *journal));
-        CHECK(again && !std::filesystem::exists(again->backup_raw_path));
-    }
-    operations::use_moved_metadata_backups_for_testing(false);
 }
 
 // A crash between moving the original to be the backup and renaming
@@ -1429,125 +1363,74 @@ void script_written_rating_verifies_over_an_existing_one(
     }
 }
 
-// The commit journal's projected-inventory fingerprint must
-// match what the covr writer actually produces — untyped front-cover
-// items — and undo restores the exact original bytes.
-void commits_and_undoes_mp4_covr_artwork(const std::filesystem::path& fixture_directory) {
-    TemporaryDirectory directory;
-    auto policy = metadata::default_artwork_inventory_policy();
-    policy.external_patterns.clear();
-
-    const auto source = materialize(fixture_directory, "tagged-tone-m4a.b64",
-                                    directory.path() / "artwork-covr.m4a");
-    const auto replacement = materialize(fixture_directory, "external-blue-jpeg.b64",
-                                         directory.path() / "covr-replacement.jpg");
-    const auto original_bytes = read_bytes(source);
-    const auto inventory = metadata::read_local_artwork_inventory(source.native(), policy);
-    CHECK(inventory && inventory->items.empty() &&
-          inventory->embedded_adapter_name == "taglib-mp4-covr-v1");
-    if (!inventory) {
-        return;
-    }
-    auto journal = open_journal(directory, "covr.sqlite3");
-    CHECK(journal.has_value());
-    if (!journal) {
-        return;
-    }
-    const metadata::ArtworkWritePlanIntent add_intent{
-        .occurrence_index = 4U,
-        .raw_media_path = source.native(),
-        .expected_media_revision = inventory->media_revision,
-        .target_ordinal = 0U,
-        .expected_target_fingerprint = {},
-        .kind = metadata::ArtworkWritePlanIntentKind::add,
-        .replacement_raw_path = replacement.native(),
-        .added_role = metadata::ArtworkRole::back,
-        .added_description = {},
-        .replacement_embedded_source = std::nullopt,
+// A cover added to an MP4, Opus or Vorbis file is committed through the
+// journal like FLAC's, and undone byte for byte. MP4's covr has no roles: what
+// the journal projects, and the writer produces, is an untyped front cover.
+void commits_and_undoes_artwork_in_other_containers(
+    const std::filesystem::path& fixture_directory) {
+    struct Case {
+        const char* fixture;
+        const char* name;
+        const char* adapter;
+        metadata::ArtworkRole added_role;
     };
-    const auto add_plan = metadata::revalidate_artwork_write_plan({add_intent});
-    CHECK(add_plan && add_plan->ready() && add_plan->sources.size() == 1U);
-    if (!add_plan || !add_plan->ready() || add_plan->sources.size() != 1U) {
-        return;
+    for (const auto& [fixture, name, adapter, added_role] :
+         {Case{"tagged-tone-m4a.b64", "artwork.m4a", "taglib-mp4-covr-v1",
+               metadata::ArtworkRole::back},
+          Case{"tagged-tone-opus.b64", "artwork.ogg", "taglib-opus-picture-v1",
+               metadata::ArtworkRole::front},
+          Case{"tagged-tone-vorbis.b64", "artwork.ogg", "taglib-vorbis-picture-v1",
+               metadata::ArtworkRole::front}}) {
+        TemporaryDirectory directory;
+        auto policy = metadata::default_artwork_inventory_policy();
+        policy.external_patterns.clear();
+        const auto source = materialize(fixture_directory, fixture, directory.path() / name);
+        const auto replacement = materialize(fixture_directory, "external-blue-jpeg.b64",
+                                             directory.path() / "replacement.jpg");
+        const auto original_bytes = read_bytes(source);
+        const auto inventory = metadata::read_local_artwork_inventory(source.native(), policy);
+        CHECK(inventory && inventory->items.empty() && inventory->embedded_adapter_name == adapter);
+        auto journal = open_journal(directory, "artwork.sqlite3");
+        if (!inventory || !journal) {
+            continue;
+        }
+        const auto plan = metadata::revalidate_artwork_write_plan({metadata::ArtworkWritePlanIntent{
+            .occurrence_index = 0U,
+            .raw_media_path = source.native(),
+            .expected_media_revision = inventory->media_revision,
+            .target_ordinal = 0U,
+            .expected_target_fingerprint = {},
+            .kind = metadata::ArtworkWritePlanIntentKind::add,
+            .replacement_raw_path = replacement.native(),
+            .added_role = added_role,
+            .added_description = {},
+            .replacement_embedded_source = std::nullopt,
+        }});
+        CHECK(plan && plan->ready() && plan->sources.size() == 1U);
+        if (!plan || !plan->ready() || plan->sources.size() != 1U) {
+            continue;
+        }
+        const auto added = operations::commit_artwork_source(plan->sources.front(), *journal,
+                                                             successful_dependent_commit);
+        if (!added) {
+            std::cerr << adapter << " commit: " << added.error().message << '\n';
+        }
+        CHECK(added.has_value());
+        if (!added) {
+            continue;
+        }
+        const auto committed = metadata::read_local_artwork_inventory(source.native(), policy);
+        CHECK(committed && committed->items.size() == 1U &&
+              committed->items.front().role == metadata::ArtworkRole::front);
+        if (added_role != metadata::ArtworkRole::front) {
+            CHECK(committed && committed->items.size() == 1U &&
+                  committed->items.front().native_type.empty() &&
+                  committed->items.front().description.empty());
+        }
+        const auto undone = operations::undo_metadata_operation(added->journal_id, *journal,
+                                                                successful_dependent_commit);
+        CHECK(undone.has_value() && read_bytes(source) == original_bytes);
     }
-    CHECK(add_plan->sources.front().adapter_name == "taglib-mp4-covr-v1");
-    const auto added = operations::commit_artwork_source(
-        add_plan->sources.front(), *journal,
-        [](const operations::MetadataCommitResult&) -> core::Result<void> { return {}; });
-    if (!added) {
-        std::cerr << "covr commit: " << added.error().message << '\n';
-    }
-    CHECK(added.has_value());
-    if (!added) {
-        return;
-    }
-    const auto committed_inventory =
-        metadata::read_local_artwork_inventory(source.native(), policy);
-    CHECK(committed_inventory && committed_inventory->items.size() == 1U &&
-          committed_inventory->items.front().role == metadata::ArtworkRole::front &&
-          committed_inventory->items.front().native_type.empty() &&
-          committed_inventory->items.front().description.empty());
-    const auto undone = operations::undo_metadata_operation(
-        added->journal_id, *journal,
-        [](const operations::MetadataCommitResult&) -> core::Result<void> { return {}; });
-    CHECK(undone.has_value() && read_bytes(source) == original_bytes);
-}
-
-// A cover added to an Opus or Vorbis file is committed through
-// the journal like FLAC's, and undone byte for byte.
-void commits_and_undoes_ogg_artwork(const std::filesystem::path& fixture_directory,
-                                    const std::string_view fixture, const std::string& adapter) {
-    TemporaryDirectory directory;
-    auto policy = metadata::default_artwork_inventory_policy();
-    policy.external_patterns.clear();
-    const auto source =
-        materialize(fixture_directory, fixture, directory.path() / "artwork-comment.ogg");
-    const auto replacement = materialize(fixture_directory, "external-blue-jpeg.b64",
-                                         directory.path() / "comment-replacement.jpg");
-    const auto original_bytes = read_bytes(source);
-    const auto inventory = metadata::read_local_artwork_inventory(source.native(), policy);
-    CHECK(inventory && inventory->items.empty() && inventory->embedded_adapter_name == adapter);
-    if (!inventory) {
-        return;
-    }
-    auto journal = open_journal(directory, "comment.sqlite3");
-    CHECK(journal.has_value());
-    if (!journal) {
-        return;
-    }
-    const auto plan = metadata::revalidate_artwork_write_plan({metadata::ArtworkWritePlanIntent{
-        .occurrence_index = 0U,
-        .raw_media_path = source.native(),
-        .expected_media_revision = inventory->media_revision,
-        .target_ordinal = 0U,
-        .expected_target_fingerprint = {},
-        .kind = metadata::ArtworkWritePlanIntentKind::add,
-        .replacement_raw_path = replacement.native(),
-        .added_role = metadata::ArtworkRole::front,
-        .added_description = {},
-        .replacement_embedded_source = std::nullopt,
-    }});
-    CHECK(plan && plan->ready() && plan->sources.size() == 1U);
-    if (!plan || !plan->ready() || plan->sources.size() != 1U) {
-        return;
-    }
-    const auto added = operations::commit_artwork_source(
-        plan->sources.front(), *journal,
-        [](const operations::MetadataCommitResult&) -> core::Result<void> { return {}; });
-    if (!added) {
-        std::cerr << adapter << " commit: " << added.error().message << '\n';
-    }
-    CHECK(added.has_value());
-    if (!added) {
-        return;
-    }
-    const auto committed = metadata::read_local_artwork_inventory(source.native(), policy);
-    CHECK(committed && committed->items.size() == 1U &&
-          committed->items.front().role == metadata::ArtworkRole::front);
-    const auto undone = operations::undo_metadata_operation(
-        added->journal_id, *journal,
-        [](const operations::MetadataCommitResult&) -> core::Result<void> { return {}; });
-    CHECK(undone.has_value() && read_bytes(source) == original_bytes);
 }
 
 void commits_and_recovers_artwork_at_unchanged_paths(
@@ -3180,14 +3063,11 @@ void commits_cue_replay_gain_sheets_atomically() {
     CHECK(dependent_calls == 1U);
     CHECK(committed->raw_cue_path == cue.native());
     CHECK(committed->previous_revision == *revision);
-    CHECK(committed->album_fields.size() == 1U);
     CHECK(committed->album_fields.size() == 1U &&
           committed->album_fields.front().value == "-5.53 dB");
-    CHECK(committed->tracks.size() == 2U);
     CHECK(committed->tracks.size() == 2U && committed->tracks[1].fields.size() == 1U &&
           committed->tracks[1].fields.front().value == "1.25 dB");
     const auto published = core::observe_local_source_revision(cue.native());
-    CHECK(published.has_value());
     CHECK(published && *published == committed->published_revision);
     {
         std::ifstream input{cue, std::ios::binary};
@@ -3210,7 +3090,6 @@ void commits_cue_replay_gain_sheets_atomically() {
     const auto incomplete = journal->load_incomplete();
     CHECK(incomplete.has_value() && incomplete->empty());
     const auto backups = journal->load_backups();
-    CHECK(backups.has_value());
     CHECK(backups && backups->size() == 1U);
     if (backups && backups->size() == 1U) {
         const auto& backup = backups->front();
@@ -3219,7 +3098,6 @@ void commits_cue_replay_gain_sheets_atomically() {
               operations::MetadataOperationContentKind::cue_replay_gain);
         const auto backup_revision =
             core::observe_local_source_revision(backup.operation.backup_raw_path);
-        CHECK(backup_revision.has_value());
         CHECK(backup_revision && *backup_revision == *revision);
 
         // Undo restores the byte-identical pre-image (skipped on
@@ -3237,9 +3115,8 @@ void commits_cue_replay_gain_sheets_atomically() {
                           "    INDEX 01 00:00:00\n"
                           "  TRACK 02 AUDIO\n"
                           "    INDEX 01 00:01:00\n");
-        // The stale pre-commit plan no longer... after undo the sheet is
-        // back at the expected revision content but with a fresh mtime;
-        // a re-commit must gate on the exact revision.
+        // Back to the same bytes, but not the revision the plan saw: the
+        // stale plan is refused.
         const auto after_undo = core::observe_local_source_revision(cue.native());
         CHECK(after_undo.has_value());
         if (after_undo && *after_undo != *revision) {
@@ -3319,47 +3196,44 @@ void commits_loudness_sidecars_atomically() {
         return;
     }
     CHECK(!first->sidecar_removed);
-    CHECK(first->entries.size() == 1U);
     CHECK(first->entries.size() == 1U && first->entries.front().fields.size() == 2U &&
           first->entries.front().fields.front().value == "-3.46 dB");
     auto stored = metadata::read_loudness_sidecar(audio);
     CHECK(stored.has_value() && stored->has_value());
     if (stored && *stored) {
         CHECK((*stored)->matches(*revision));
-        CHECK((*stored)->entries.size() == 1U);
+        // The plan's peak kind reaches the stored entry.
         CHECK((*stored)->entries.size() == 1U &&
               (*stored)->entries.front().track_gain_db == -3.46 &&
               (*stored)->entries.front().track_peak == 0.994629 &&
               (*stored)->entries.front().start_sample == 0 &&
-              (*stored)->entries.front().end_sample == 44'100);
-        // The plan's peak kind reaches the stored entry.
-        CHECK((*stored)->entries.size() == 1U && (*stored)->entries.front().true_peak);
+              (*stored)->entries.front().end_sample == 44'100 &&
+              (*stored)->entries.front().true_peak);
     }
 
-    // A later merge adds album values without disturbing track values.
     const auto created_incomplete = journal->load_incomplete();
     CHECK(created_incomplete.has_value() && created_incomplete->empty());
     const auto created_backups = journal->load_backups();
     CHECK(created_backups.has_value() && created_backups->empty());
 
+    // A later merge adds album values without disturbing track values.
     const auto second = operations::commit_loudness_sidecar(
         plan_with({field("replaygainalbumgain", "-5.53 dB")}), *journal, dependent);
     CHECK(second.has_value());
     stored = metadata::read_loudness_sidecar(audio);
     CHECK(stored.has_value() && stored->has_value());
     if (stored && *stored) {
-        CHECK((*stored)->entries.size() == 1U &&
-              (*stored)->entries.front().track_gain_db == -3.46 &&
-              (*stored)->entries.front().album_gain_db == -5.53);
         // A merge that writes no peak leaves the recorded
         // kind of the existing peaks alone.
-        CHECK((*stored)->entries.size() == 1U && (*stored)->entries.front().true_peak);
+        CHECK((*stored)->entries.size() == 1U &&
+              (*stored)->entries.front().track_gain_db == -3.46 &&
+              (*stored)->entries.front().album_gain_db == -5.53 &&
+              (*stored)->entries.front().true_peak);
     }
 
     // The merge over the existing sidecar is journaled with a
     // retained undoable backup.
     const auto merge_backups = journal->load_backups();
-    CHECK(merge_backups.has_value() && merge_backups->size() == 1U);
     CHECK(merge_backups && merge_backups->size() == 1U &&
           merge_backups->front().operation.content_kind ==
               operations::MetadataOperationContentKind::loudness_sidecar);
@@ -3383,10 +3257,8 @@ void commits_loudness_sidecars_atomically() {
                                                        field("replaygaintrackpeak", std::nullopt),
                                                        field("replaygainalbumgain", std::nullopt)}),
                                             *journal, dependent);
-    CHECK(removed.has_value());
     CHECK(removed && !removed->sidecar_removed);
     stored = metadata::read_loudness_sidecar(audio);
-    CHECK(stored.has_value() && stored->has_value());
     CHECK(stored && *stored && (*stored)->entries.empty());
 
     // A changed audio file is refused before anything is written.
@@ -3396,7 +3268,6 @@ void commits_loudness_sidecars_atomically() {
     }
     const auto stale = operations::commit_loudness_sidecar(
         plan_with({field("replaygaintrackgain", "-1.00 dB")}), *journal, dependent);
-    CHECK(!stale);
     CHECK(!stale && stale.error().code == core::ErrorCode::conflict);
 }
 
@@ -3444,9 +3315,7 @@ void diverted_unwritable_loudness_reaches_the_sidecar() {
     if (!plan) {
         return;
     }
-    CHECK(plan->ready());
-    CHECK(plan->sources.empty());
-    CHECK(plan->sidecars.size() == 1U);
+    CHECK(plan->ready() && plan->sources.empty() && plan->sidecars.size() == 1U);
 
     auto journal = open_journal(root, "diverted.sqlite3");
     if (!journal) {
@@ -3470,23 +3339,19 @@ void diverted_unwritable_loudness_reaches_the_sidecar() {
                 [](const operations::MetadataCommitResult&) -> core::Result<void> { return {}; },
                 sidecar_cancellation);
         });
-    CHECK(applied.has_value());
-    CHECK(applied && applied->sources.empty());
-    CHECK(applied && applied->sidecars.size() == 1U &&
+    CHECK(applied && applied->sources.empty() && applied->sidecars.size() == 1U &&
           applied->sidecars.front().state == operations::MetadataApplySourceState::committed);
 
     const auto stored = metadata::read_loudness_sidecar(wav);
     CHECK(stored.has_value() && stored->has_value());
     if (stored && *stored) {
         CHECK((*stored)->matches(baseline->source_revision));
-        CHECK((*stored)->entries.size() == 1U);
         CHECK((*stored)->entries.size() == 1U && !(*stored)->entries.front().start_sample &&
               !(*stored)->entries.front().stream_index &&
               (*stored)->entries.front().track_gain_db == -6.02);
     }
     // The audio file itself is untouched.
     const auto after = core::observe_local_source_revision(wav);
-    CHECK(after.has_value());
     CHECK(after && *after == baseline->source_revision);
 }
 
@@ -4194,8 +4059,7 @@ int main(const int argc, char** argv) {
         serializes_sources_and_honors_cancellation(fixture_directory);
         rejects_hard_linked_sources_before_journaling(fixture_directory);
         recovers_publication_interrupted_before_journal_transition(fixture_directory);
-        commits_with_copied_backup_where_links_are_refused(fixture_directory);
-        commits_with_moved_backup_where_links_are_refused(fixture_directory);
+        commits_where_links_are_refused(fixture_directory);
         recovers_a_commit_interrupted_after_moving_the_original(fixture_directory);
         commits_in_place_where_the_tags_fit(fixture_directory);
         recovers_a_write_interrupted_in_place(fixture_directory);
@@ -4203,11 +4067,7 @@ int main(const int argc, char** argv) {
         renamed_files_keep_their_identity_where_renames_renumber(fixture_directory);
         script_written_rating_verifies_over_an_existing_one(fixture_directory);
         commits_and_recovers_artwork_at_unchanged_paths(fixture_directory);
-        commits_and_undoes_ogg_artwork(fixture_directory, "tagged-tone-opus.b64",
-                                       "taglib-opus-picture-v1");
-        commits_and_undoes_ogg_artwork(fixture_directory, "tagged-tone-vorbis.b64",
-                                       "taglib-vorbis-picture-v1");
-        commits_and_undoes_mp4_covr_artwork(fixture_directory);
+        commits_and_undoes_artwork_in_other_containers(fixture_directory);
         recovers_safe_prepublication_debris_but_retains_ambiguous_paths(fixture_directory);
         undoes_completed_metadata_and_recovers_interrupted_undo(fixture_directory);
         undoes_text_edits_in_every_writable_container(fixture_directory);

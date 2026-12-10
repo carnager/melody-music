@@ -29,8 +29,7 @@ class ListPersistenceService final : public QObject {
     using TransformationChainsCallback =
         std::function<void(std::vector<persistence::SavedMetadataTransformationChain>, QString)>;
     using OutputProfilesCallback =
-        std::function<void(std::vector<persistence::SavedOutputLayoutProfile>,
-                           std::vector<persistence::SavedDestinationProfile>, QString)>;
+        std::function<void(std::vector<persistence::SavedOutputLayoutProfile>, QString)>;
     using EncoderPresetsCallback =
         std::function<void(std::vector<persistence::SavedEncoderPreset>, QString)>;
 
@@ -50,7 +49,6 @@ class ListPersistenceService final : public QObject {
     void saveOutputLayoutProfile(persistence::SavedOutputLayoutProfile profile,
                                  CompletionCallback callback = {});
     void removeOutputLayoutProfile(core::StableId id, CompletionCallback callback = {});
-    void removeDestinationProfile(core::StableId id, CompletionCallback callback = {});
     void loadEncoderPresets(EncoderPresetsCallback callback);
     void saveEncoderPreset(persistence::SavedEncoderPreset preset,
                            CompletionCallback callback = {});

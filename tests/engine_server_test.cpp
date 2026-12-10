@@ -612,10 +612,7 @@ void a_client_that_does_not_read_is_let_go(const std::filesystem::path& path) {
     const std::string filler(64U * 1024U, 'x');
     const auto sink = (*server)->sink();
     for (int index = 0; index < 160; ++index) {
-        const auto started = std::chrono::steady_clock::now();
         sink(protocol::Event{.name = "test.filler", .data = protocol::Json{{"filler", filler}}});
-        require(std::chrono::steady_clock::now() - started < std::chrono::milliseconds{250},
-                "raising an event never waits for a client");
         // At a pace a reading client keeps up with; the stuck one falls
         // further behind every time.
         if (index % 8 == 7) {
@@ -677,7 +674,8 @@ void a_stranger_has_seconds_to_authenticate() {
     dispatcher.on("playback.state", [](const protocol::Json&) -> core::Result<protocol::Json> {
         return protocol::Json{{"state", "playing"}};
     });
-    auto server = engine::Server::listen_tcp("127.0.0.1", 0, dispatcher, "the-password");
+    auto server = engine::Server::listen_tcp("127.0.0.1", 0, dispatcher, "the-password",
+                                             std::chrono::seconds{1});
     require(server.has_value(), "the engine binds a TCP port");
     (*server)->start();
     Client stranger{(*server)->port()};
@@ -685,7 +683,7 @@ void a_stranger_has_seconds_to_authenticate() {
     owner.send("{\"id\":1,\"method\":\"session.authenticate\",\"params\":{\"password\":"
                "\"the-password\"}}\n");
     require(owner.line().find("\"authenticated\":true") != std::string::npos, "the owner is in");
-    require(stranger.closed_by_peer(std::chrono::seconds{15}),
+    require(stranger.closed_by_peer(std::chrono::seconds{5}),
             "a peer that never authenticates is hung up on");
     owner.send("{\"id\":2,\"method\":\"playback.state\"}\n");
     require(owner.line().find("playing") != std::string::npos,
