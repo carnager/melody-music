@@ -518,13 +518,14 @@ struct PluginOutcome {
 [[nodiscard]] QString melodyCliProgram();
 
 // The environment a plugin process runs with: MELODY_PLUGIN_STATE_DIR,
-// MELODY_PLUGIN_CACHE_DIR, MELODY_CLI when found, and missing fallback
+// MELODY_PLUGIN_CACHE_DIR, MELODY_CLI when found, MELODY_SERVER /
+// MELODY_PASSWORD for the engine Melody is talking to, and missing fallback
 // directories appended (never prepended) to PATH.
-[[nodiscard]] QProcessEnvironment pluginProcessEnvironment(QProcessEnvironment base,
-                                                           const QString& state_dir,
-                                                           const QString& cache_dir,
-                                                           const QString& app_dir,
-                                                           const QString& melody_cli);
+[[nodiscard]] QProcessEnvironment
+pluginProcessEnvironment(QProcessEnvironment base, const QString& state_dir,
+                         const QString& cache_dir, const QString& app_dir,
+                         const QString& melody_cli, const QString& engine_address = {},
+                         const QString& engine_password = {});
 
 // Runs the action once with `input`, off the UI thread, and answers on
 // `context`'s: its stdout, or its failure -- a non-zero exit with what it

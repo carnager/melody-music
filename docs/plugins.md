@@ -157,8 +157,9 @@ It runs in its own folder and gets the choice on stdin, as one JSON object:
   pre-create them; a plugin creates them when it writes.
 - When `melody-cli` is installed beside Melody (or on `PATH`), Melody sets
   `MELODY_CLI` in the plugin's environment, resolves `"run": ["melody-cli", …]`
-  directly to it, and appends any missing fallback bin directories to the end of
-  `PATH` (never shadowing the user's own `PATH`).
+  directly to it, passes `MELODY_SERVER` (when talking to a remote engine) and
+  `MELODY_PASSWORD` (when set in Settings), and appends any missing fallback
+  bin directories to the end of `PATH` (never shadowing the user's own `PATH`).
 - An album is its album artist, title and date; tracks without an album tag
   are an album of their folder.
 - `engine` is where the files are; a plugin that wants more can ask it

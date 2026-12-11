@@ -2,6 +2,8 @@
 
 #include "workspace/plugins.hpp"
 
+#include "bench/settings_keys.hpp"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -2026,11 +2028,19 @@ QString melodyCliProgram() {
 
 QProcessEnvironment pluginProcessEnvironment(QProcessEnvironment env, const QString& state_dir,
                                              const QString& cache_dir, const QString& app_dir,
-                                             const QString& melody_cli) {
+                                             const QString& melody_cli,
+                                             const QString& engine_address,
+                                             const QString& engine_password) {
     env.insert(QStringLiteral("MELODY_PLUGIN_STATE_DIR"), state_dir);
     env.insert(QStringLiteral("MELODY_PLUGIN_CACHE_DIR"), cache_dir);
     if (!melody_cli.isEmpty()) {
         env.insert(QStringLiteral("MELODY_CLI"), melody_cli);
+    }
+    if (!engine_address.isEmpty()) {
+        env.insert(QStringLiteral("MELODY_SERVER"), engine_address);
+    }
+    if (!engine_password.isEmpty()) {
+        env.insert(QStringLiteral("MELODY_PASSWORD"), engine_password);
     }
     // Append missing fallback directories to the end of PATH so GUI launches
     // with a stripped PATH (such as macOS .app bundles) still find melody-cli
@@ -2149,15 +2159,23 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
     process->setArguments(run.mid(1));
     const auto state_dir = pluginStateDir(plugin.name);
     const auto cache_dir = pluginCacheDir(plugin.name);
+    QString engine_address;
     if (const auto doc = QJsonDocument::fromJson(input); doc.isObject()) {
         auto object = doc.object();
+        engine_address = object.value(QStringLiteral("engine"))
+                             .toObject()
+                             .value(QStringLiteral("address"))
+                             .toString()
+                             .trimmed();
         object.insert(QStringLiteral("state_dir"), state_dir);
         object.insert(QStringLiteral("cache_dir"), cache_dir);
         input = QJsonDocument{object}.toJson(QJsonDocument::Compact);
     }
-    const auto env =
-        pluginProcessEnvironment(QProcessEnvironment::systemEnvironment(), state_dir, cache_dir,
-                                 QCoreApplication::applicationDirPath(), melody_cli);
+    const auto engine_password =
+        QSettings{}.value(QLatin1String(SettingsKeys::engine_password_key)).toString().trimmed();
+    const auto env = pluginProcessEnvironment(QProcessEnvironment::systemEnvironment(), state_dir,
+                                              cache_dir, QCoreApplication::applicationDirPath(),
+                                              melody_cli, engine_address, engine_password);
     process->setProcessEnvironment(env);
 #ifdef Q_OS_UNIX
     process->setChildProcessModifier([] { ::setpgid(0, 0); });

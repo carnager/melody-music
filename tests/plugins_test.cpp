@@ -1059,14 +1059,18 @@ printf '%s|%s\n' "$MELODY_PLUGIN_STATE_DIR" "$MELODY_PLUGIN_CACHE_DIR"
     }
 
     // "run": ["melody-cli", ...] resolves through MELODY_CLI even when
-    // melody-cli is not on PATH.
+    // melody-cli is not on PATH, and receives MELODY_SERVER / MELODY_PASSWORD.
     {
         const auto fake_cli_dir = dir.filePath(QStringLiteral("private-cli"));
         const auto fake_cli = fake_cli_dir + QStringLiteral("/melody-cli");
-        writeFile(fake_cli, "#!/bin/sh\nprintf 'cli:%s\\n' \"$1\"\n", true);
+        writeFile(fake_cli,
+                  "#!/bin/sh\nprintf 'cli:%s|%s|%s\\n' \"$1\" \"$MELODY_SERVER\" "
+                  "\"$MELODY_PASSWORD\"\n",
+                  true);
         const bool had_cli = qEnvironmentVariableIsSet("MELODY_CLI");
         const auto old_cli = qEnvironmentVariable("MELODY_CLI");
         qputenv("MELODY_CLI", fake_cli.toUtf8());
+        QSettings{}.setValue(QStringLiteral("engine/password"), QStringLiteral("shared-secret"));
         const PluginAction cli_action{
             .id = QStringLiteral("cli"),
             .label = QStringLiteral("CLI"),
@@ -1074,15 +1078,18 @@ printf '%s|%s\n' "$MELODY_PLUGIN_STATE_DIR" "$MELODY_PLUGIN_CACHE_DIR"
             .run = {QStringLiteral("melody-cli"), QStringLiteral("status")},
             .result = PluginAction::Result::notify,
             .timeout_seconds = 10};
-        const auto cli_out =
-            run(p, cli_action, pluginInput(cli_action, PluginEngine{}, {}, {}, {}));
+        const PluginEngine remote_engine{.name = QStringLiteral("nas"),
+                                         .address = QStringLiteral("192.168.1.111:6603"),
+                                         .here = false};
+        const auto cli_out = run(p, cli_action, pluginInput(cli_action, remote_engine, {}, {}, {}));
+        QSettings{}.remove(QStringLiteral("engine/password"));
         if (had_cli) {
             qputenv("MELODY_CLI", old_cli.toUtf8());
         } else {
             qunsetenv("MELODY_CLI");
         }
         QVERIFY2(cli_out.succeeded, qPrintable(cli_out.text));
-        QCOMPARE(cli_out.text, QStringLiteral("cli:status"));
+        QCOMPARE(cli_out.text, QStringLiteral("cli:status|192.168.1.111:6603|shared-secret"));
     }
 
 #ifdef Q_OS_UNIX
