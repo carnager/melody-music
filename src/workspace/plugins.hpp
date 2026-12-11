@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -510,6 +511,20 @@ struct PluginOutcome {
     // What it printed, trimmed; or, when it failed, why.
     QString text;
 };
+
+// Where melody-cli lives: MELODY_CLI when set, beside Melody (or in a build
+// tree's ../cli), or on PATH (including Homebrew prefixes on macOS). Empty
+// when none is installed.
+[[nodiscard]] QString melodyCliProgram();
+
+// The environment a plugin process runs with: MELODY_PLUGIN_STATE_DIR,
+// MELODY_PLUGIN_CACHE_DIR, MELODY_CLI when found, and missing fallback
+// directories appended (never prepended) to PATH.
+[[nodiscard]] QProcessEnvironment pluginProcessEnvironment(QProcessEnvironment base,
+                                                           const QString& state_dir,
+                                                           const QString& cache_dir,
+                                                           const QString& app_dir,
+                                                           const QString& melody_cli);
 
 // Runs the action once with `input`, off the UI thread, and answers on
 // `context`'s: its stdout, or its failure -- a non-zero exit with what it

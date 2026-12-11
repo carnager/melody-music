@@ -1029,6 +1029,62 @@ printf '%s|%s\n' "$MELODY_PLUGIN_STATE_DIR" "$MELODY_PLUGIN_CACHE_DIR"
     QCOMPARE(parsed_in.value(QStringLiteral("state_dir")).toString(), expected_state);
     QCOMPARE(parsed_in.value(QStringLiteral("cache_dir")).toString(), expected_cache);
 
+    // pluginProcessEnvironment appends (never prepends) missing fallback dirs
+    // to PATH and exports MELODY_CLI; existing PATH order stays untouched.
+    {
+        QProcessEnvironment base;
+        base.insert(QStringLiteral("PATH"),
+                    QStringList{QStringLiteral("/custom/bin"), QStringLiteral("/usr/bin")}.join(
+                        QDir::listSeparator()));
+        const auto linux_like = pluginProcessEnvironment(base, expected_state, expected_cache,
+                                                         QStringLiteral("/usr/bin"),
+                                                         QStringLiteral("/usr/bin/melody-cli"));
+        QCOMPARE(linux_like.value(QStringLiteral("MELODY_CLI")),
+                 QStringLiteral("/usr/bin/melody-cli"));
+        const auto linux_path =
+            linux_like.value(QStringLiteral("PATH")).split(QDir::listSeparator());
+        QCOMPARE(linux_path.indexOf(QStringLiteral("/custom/bin")), 0);
+        QCOMPARE(linux_path.indexOf(QStringLiteral("/usr/bin")), 1);
+        QCOMPARE(linux_path.count(QStringLiteral("/usr/bin")), 1);
+
+        const auto bundle_like = pluginProcessEnvironment(
+            base, expected_state, expected_cache,
+            QStringLiteral("/Applications/Melody.app/Contents/MacOS"),
+            QStringLiteral("/Applications/Melody.app/Contents/MacOS/melody-cli"));
+        const auto bundle_path =
+            bundle_like.value(QStringLiteral("PATH")).split(QDir::listSeparator());
+        QCOMPARE(bundle_path.indexOf(QStringLiteral("/custom/bin")), 0);
+        QCOMPARE(bundle_path.indexOf(QStringLiteral("/usr/bin")), 1);
+        QCOMPARE(bundle_path.indexOf(QStringLiteral("/Applications/Melody.app/Contents/MacOS")), 2);
+    }
+
+    // "run": ["melody-cli", ...] resolves through MELODY_CLI even when
+    // melody-cli is not on PATH.
+    {
+        const auto fake_cli_dir = dir.filePath(QStringLiteral("private-cli"));
+        const auto fake_cli = fake_cli_dir + QStringLiteral("/melody-cli");
+        writeFile(fake_cli, "#!/bin/sh\nprintf 'cli:%s\\n' \"$1\"\n", true);
+        const bool had_cli = qEnvironmentVariableIsSet("MELODY_CLI");
+        const auto old_cli = qEnvironmentVariable("MELODY_CLI");
+        qputenv("MELODY_CLI", fake_cli.toUtf8());
+        const PluginAction cli_action{
+            .id = QStringLiteral("cli"),
+            .label = QStringLiteral("CLI"),
+            .scope = PluginAction::Scope::tracks,
+            .run = {QStringLiteral("melody-cli"), QStringLiteral("status")},
+            .result = PluginAction::Result::notify,
+            .timeout_seconds = 10};
+        const auto cli_out =
+            run(p, cli_action, pluginInput(cli_action, PluginEngine{}, {}, {}, {}));
+        if (had_cli) {
+            qputenv("MELODY_CLI", old_cli.toUtf8());
+        } else {
+            qunsetenv("MELODY_CLI");
+        }
+        QVERIFY2(cli_out.succeeded, qPrintable(cli_out.text));
+        QCOMPARE(cli_out.text, QStringLiteral("cli:status"));
+    }
+
 #ifdef Q_OS_UNIX
     // Cancelling via context destruction tears down the entire process group
     // (including grandchild subprocesses) without blocking the caller.

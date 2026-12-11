@@ -69,8 +69,9 @@ def cli(given, *words, password=None):
     if password:
         env["MELODY_TOGETHER_PASSWORD"] = password
     try:
-        done = subprocess.run(["melody-cli", "--json", *words], env=env, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=25)
+        done = subprocess.run([os.environ.get("MELODY_CLI") or "melody-cli", "--json", *words],
+                              env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                              timeout=25)
     except FileNotFoundError:
         raise Refused("melody-cli is not installed beside Melody")
     except subprocess.TimeoutExpired:

@@ -1994,6 +1994,85 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
 
 } // namespace
 
+QString melodyCliProgram() {
+    if (const auto explicit_cli = qEnvironmentVariable("MELODY_CLI").trimmed();
+        !explicit_cli.isEmpty()) {
+        return explicit_cli;
+    }
+    const QDir here{QCoreApplication::applicationDirPath()};
+    // Installed beside Melody (or inside Melody.app/Contents/MacOS), or the
+    // build tree's src/bench beside src/cli.
+    for (const auto& candidate : {here.filePath(QStringLiteral("melody-cli")),
+                                  here.filePath(QStringLiteral("../cli/melody-cli"))}) {
+        if (QFileInfo{candidate}.isExecutable()) {
+            return QDir::cleanPath(candidate);
+        }
+    }
+    if (const auto found = QStandardPaths::findExecutable(QStringLiteral("melody-cli"));
+        !found.isEmpty()) {
+        return found;
+    }
+#ifdef Q_OS_MACOS
+    // GUI apps started by launchd get /usr/bin:/bin:/usr/sbin:/sbin only.
+    for (const auto& candidate : {QStringLiteral("/opt/homebrew/bin/melody-cli"),
+                                  QStringLiteral("/usr/local/bin/melody-cli")}) {
+        if (QFileInfo{candidate}.isExecutable()) {
+            return candidate;
+        }
+    }
+#endif
+    return {};
+}
+
+QProcessEnvironment pluginProcessEnvironment(QProcessEnvironment env, const QString& state_dir,
+                                             const QString& cache_dir, const QString& app_dir,
+                                             const QString& melody_cli) {
+    env.insert(QStringLiteral("MELODY_PLUGIN_STATE_DIR"), state_dir);
+    env.insert(QStringLiteral("MELODY_PLUGIN_CACHE_DIR"), cache_dir);
+    if (!melody_cli.isEmpty()) {
+        env.insert(QStringLiteral("MELODY_CLI"), melody_cli);
+    }
+    // Append missing fallback directories to the end of PATH so GUI launches
+    // with a stripped PATH (such as macOS .app bundles) still find melody-cli
+    // and Homebrew tools, without ever shadowing entries in the user's PATH.
+    auto entries =
+        env.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    const auto has_dir = [&entries](const QString& candidate) {
+        const auto clean = QDir::cleanPath(candidate);
+        return std::ranges::any_of(entries, [&clean](const QString& existing) {
+            return QDir::cleanPath(existing) == clean;
+        });
+    };
+    const auto append_if_missing = [&entries, &has_dir](const QString& candidate) {
+        if (candidate.isEmpty()) {
+            return;
+        }
+        const auto clean = QDir::cleanPath(candidate);
+        if (!clean.isEmpty() && !has_dir(clean)) {
+            entries.push_back(clean);
+        }
+    };
+    append_if_missing(app_dir);
+    if (!melody_cli.isEmpty()) {
+        const QFileInfo cli_info{melody_cli};
+        if (cli_info.isAbsolute()) {
+            append_if_missing(cli_info.absolutePath());
+        }
+    }
+#ifdef Q_OS_MACOS
+    for (const auto& fallback :
+         {QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin")}) {
+        if (QDir{fallback}.exists()) {
+            append_if_missing(fallback);
+        }
+    }
+#endif
+    if (!entries.isEmpty()) {
+        env.insert(QStringLiteral("PATH"), entries.join(QDir::listSeparator()));
+    }
+    return env;
+}
+
 void runPluginAction(const Plugin& plugin, const PluginAction& action, QByteArray input,
                      QObject* context, std::function<void(PluginOutcome)> done) {
     runPluginProgram(plugin, action.run, action.timeout_seconds, std::move(input), context,
@@ -2060,8 +2139,11 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
     auto* process = new PluginProcess(QCoreApplication::instance());
     process->setWorkingDirectory(plugin.folder);
     auto program = run.front();
+    const auto melody_cli = melodyCliProgram();
     if (program.startsWith(QStringLiteral("./"))) {
         program = QDir{plugin.folder}.filePath(program.mid(2));
+    } else if (program == QStringLiteral("melody-cli") && !melody_cli.isEmpty()) {
+        program = melody_cli;
     }
     process->setProgram(program);
     process->setArguments(run.mid(1));
@@ -2073,9 +2155,9 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
         object.insert(QStringLiteral("cache_dir"), cache_dir);
         input = QJsonDocument{object}.toJson(QJsonDocument::Compact);
     }
-    auto env = QProcessEnvironment::systemEnvironment();
-    env.insert(QStringLiteral("MELODY_PLUGIN_STATE_DIR"), state_dir);
-    env.insert(QStringLiteral("MELODY_PLUGIN_CACHE_DIR"), cache_dir);
+    const auto env =
+        pluginProcessEnvironment(QProcessEnvironment::systemEnvironment(), state_dir, cache_dir,
+                                 QCoreApplication::applicationDirPath(), melody_cli);
     process->setProcessEnvironment(env);
 #ifdef Q_OS_UNIX
     process->setChildProcessModifier([] { ::setpgid(0, 0); });
