@@ -252,6 +252,13 @@ OutputChoices::OutputSummary OutputChoices::takeOutputs(const EnginePlayback::St
             ? outputLabel(*own)
             : (engine.isLocal() ? QStringLiteral("This computer") : workspace_.engineName(engine));
     const auto speaker = now ? outputLabel(*now) : engine_name;
+    if (now) {
+        summary.icon = now->icon;
+        summary.local = now->local;
+    } else if (own != output_choices_.end()) {
+        summary.icon = own->icon;
+        summary.local = own->local;
+    }
     const auto device = selected_device_ ? label_of(*selected_device_) : QString{};
     if (agents) {
         summary.shown = device.isEmpty() ? speaker : QStringLiteral("%1 · %2").arg(speaker, device);

@@ -169,10 +169,15 @@ void BenchMainWindow::setUpNextCount(const int count) {
     if (up_next_button_ == nullptr || up_next_badge_ == nullptr) {
         return;
     }
+    const bool waiting = count > 0;
     up_next_badge_->setText(QString::number(count));
-    up_next_badge_->setVisible(count > 0);
-    up_next_button_->setAccessibleName(count > 0 ? QStringLiteral("Up Next, %1 waiting").arg(count)
-                                                 : QStringLiteral("Up Next"));
+    up_next_badge_->setVisible(waiting);
+    if (auto* layout = qobject_cast<QHBoxLayout*>(up_next_button_->layout())) {
+        layout->setContentsMargins(9, 0, waiting ? 5 : 9, 0);
+        layout->setSpacing(waiting ? 5 : 0);
+    }
+    up_next_button_->setAccessibleName(waiting ? QStringLiteral("Up Next, %1 waiting").arg(count)
+                                               : QStringLiteral("Up Next"));
     up_next_button_->setToolTip(up_next_button_->accessibleName());
     up_next_button_->layout()->activate();
     up_next_button_->setFixedWidth(up_next_button_->layout()->sizeHint().width());
@@ -405,35 +410,26 @@ void BenchMainWindow::buildTransport() {
     header_layout->addWidget(volumeBox);
     refreshMuteButton();
 
-    // Where the sound goes and what is waiting: pills, so they read as
-    // places to click rather than as more labels.
+    // Where the sound goes: a pill with the active speaker's Lucide icon and
+    // name. Up Next and Panels beside it are icon pills, drawn from the same
+    // Lucide set so Linux and macOS match and follow the palette.
     auto pill_font = font();
     pill_font.setPointSizeF(pill_font.pointSizeF() * 0.92);
     device_button_ = new QToolButton(header);
     device_button_->setObjectName(QStringLiteral("bench-device"));
-    // The outline symbol, as the other header icons are drawn.
-    device_button_->setIcon(
-        QIcon::fromTheme(QStringLiteral("audio-speakers-symbolic"),
-                         QIcon::fromTheme(QStringLiteral("audio-speakers"),
-                                          style()->standardIcon(QStyle::SP_ComputerIcon))));
     device_button_->setToolButtonStyle(Qt::ToolButtonIconOnly);
     device_button_->setFixedSize(34, 26);
-    device_button_->setIconSize(QSize{14, 14});
+    device_button_->setIconSize(QSize{15, 15});
     device_button_->setFont(pill_font);
     device_button_->setPopupMode(QToolButton::InstantPopup);
     device_button_->setAccessibleName(QStringLiteral("Audio output device"));
     // A chevron at the end says the pill opens a choice.
     auto* device_layout = new QHBoxLayout(device_button_);
-    device_layout->setContentsMargins(0, 0, 9, 0);
+    device_layout->setContentsMargins(0, 0, 8, 0);
     device_layout->addStretch();
     device_chevron_ = new QLabel(device_button_);
     device_chevron_->setObjectName(QStringLiteral("bench-device-chevron"));
     device_chevron_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    device_chevron_->setPixmap(
-        QIcon::fromTheme(QStringLiteral("pan-down-symbolic"),
-                         QIcon::fromTheme(QStringLiteral("arrow-down"),
-                                          style()->standardIcon(QStyle::SP_ArrowDown)))
-            .pixmap(QSize{10, 10}, devicePixelRatioF()));
     device_chevron_->hide();
     device_layout->addWidget(device_chevron_);
     device_menu_ = new QMenu(device_button_);
@@ -450,14 +446,15 @@ void BenchMainWindow::buildTransport() {
     up_next_button_->setAcceptDrops(true);
     up_next_button_->installEventFilter(this);
     up_next_button_->setFont(pill_font);
-    // The count as a badge beside the words, shown only when something waits.
+    // Queue icon, with the count as a badge beside it when something waits.
     auto* up_next_layout = new QHBoxLayout(up_next_button_);
-    up_next_layout->setContentsMargins(11, 0, 7, 0);
-    up_next_layout->setSpacing(6);
-    auto* up_next_text = new QLabel(QStringLiteral("Up Next"), up_next_button_);
-    up_next_text->setFont(pill_font);
-    up_next_text->setAttribute(Qt::WA_TransparentForMouseEvents);
-    up_next_layout->addWidget(up_next_text);
+    up_next_layout->setContentsMargins(9, 0, 9, 0);
+    up_next_layout->setSpacing(0);
+    up_next_icon_ = new QLabel(up_next_button_);
+    up_next_icon_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    up_next_icon_->setAlignment(Qt::AlignCenter);
+    up_next_icon_->setFixedSize(16, 16);
+    up_next_layout->addWidget(up_next_icon_);
     up_next_badge_ = new QLabel(up_next_button_);
     up_next_badge_->setObjectName(QStringLiteral("bench-up-next-count"));
     up_next_badge_->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -481,12 +478,13 @@ void BenchMainWindow::buildTransport() {
     // together, those open before coming back.
     panels_button_ = new QToolButton(header);
     panels_button_->setObjectName(QStringLiteral("action-panels"));
-    panels_button_->setText(QStringLiteral("Panels"));
+    panels_button_->setAccessibleName(QStringLiteral("Panels"));
     panels_button_->setToolTip(
         QStringLiteral("Show or hide the side panels (right-click to choose individual panels)"));
+    panels_button_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    panels_button_->setIconSize(QSize{15, 15});
     panels_button_->setCheckable(true);
-    panels_button_->setFixedHeight(26);
-    panels_button_->setFont(pill_font);
+    panels_button_->setFixedSize(34, 26);
     panels_button_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(panels_button_, &QToolButton::clicked, this, &BenchMainWindow::togglePanels);
     connect(panels_button_, &QWidget::customContextMenuRequested, this, [this](const QPoint&) {
@@ -785,20 +783,35 @@ void BenchMainWindow::styleHeader() {
     // the text, a 1 px edge at 16 %, the accent edge under the pointer.
     const auto pill =
         QStringLiteral("QToolButton { background: %1; border: 1px solid %2; border-radius: 13px;"
-                       " padding: 0 10px; }"
-                       "QToolButton[chevron=\"true\"] { padding-right: 24px; }"
+                       " padding: 0; }"
+                       "QToolButton[chevron=\"true\"] { padding: 0 24px 0 10px; }"
                        "QToolButton:hover { border-color: palette(highlight); }"
                        "QToolButton:pressed, QToolButton:checked { background: %2; }"
                        "QToolButton::menu-indicator { image: none; width: 0; }")
             .arg(shade(0.06), shade(0.16));
     if (device_button_ != nullptr) {
         device_button_->setStyleSheet(pill);
+        device_button_->setIcon(outputIcon(device_icon_name_, palette()));
+    }
+    if (device_chevron_ != nullptr) {
+        auto muted_palette = palette();
+        muted_palette.setColor(QPalette::WindowText, palette().color(QPalette::PlaceholderText));
+        device_chevron_->setPixmap(
+            svgIcon(QStringLiteral(":/melody/panels/chevron-down.svg"), muted_palette)
+                .pixmap(QSize{12, 12}, devicePixelRatioF()));
     }
     if (up_next_button_ != nullptr) {
         up_next_button_->setStyleSheet(pill);
     }
+    if (up_next_icon_ != nullptr) {
+        up_next_icon_->setPixmap(
+            svgIcon(QStringLiteral(":/melody/panels/list-music.svg"), palette())
+                .pixmap(QSize{15, 15}, devicePixelRatioF()));
+    }
     if (panels_button_ != nullptr) {
         panels_button_->setStyleSheet(pill);
+        panels_button_->setIcon(
+            svgIcon(QStringLiteral(":/melody/panels/panel-right.svg"), palette()));
     }
 }
 
@@ -1085,6 +1098,11 @@ void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) 
         rebuildDeviceMenu();
     }
     device_button_->setEnabled(true);
+    const auto icon_name = outputIconName(outputs.icon, outputs.local);
+    if (icon_name != device_icon_name_) {
+        device_icon_name_ = icon_name;
+        device_button_->setIcon(outputIcon(device_icon_name_, palette()));
+    }
     const auto& shown = outputs.shown;
     const bool named = !shown.isEmpty();
     if (device_button_->property("chevron").toBool() != named) {

@@ -33,6 +33,10 @@ class OutputChoices final {
         QString tooltip;
         QString description;
         QString selected_output;
+        // The active speaker's chosen icon (or empty) and whether it is the
+        // engine's own audio, for the header pill's Lucide icon.
+        std::string icon;
+        bool local{false};
         bool menu_changed{false};
     };
     struct OutputMenu {

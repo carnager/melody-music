@@ -8,8 +8,8 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dialog_helpers.hpp"
+#include "bench/output_icons.hpp"
 #include "bench/settings_dialog.hpp"
-#include "bench/themed_icon.hpp"
 #include "uicommon/library_tree_view.hpp"
 #include "uicommon/rating_stars.hpp"
 
@@ -97,18 +97,23 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     view_choice_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     view_choice_->setMinimumContentsLength(8);
     view_row->addWidget(view_choice_, 1);
-    auto* edit_views = new QToolButton(this);
-    edit_views->setObjectName(QStringLiteral("local-library-edit-views"));
-    edit_views->setText(tr("Edit views…"));
-    edit_views->setToolTip(tr("Make, change and remove library views"));
-    edit_views->setAccessibleName(tr("Edit views"));
-    edit_views->setIcon(themedIcon(QStringLiteral("document-edit|sp:SP_FileDialogContentsView")));
-    edit_views->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    edit_views->setAutoRaise(true);
-    edit_views->setIconSize(QSize{16, 16});
-    edit_views->setFixedSize(24, 24);
-    connect(edit_views, &QToolButton::clicked, this, &LocalLibraryPanel::editViews);
-    view_row->addWidget(edit_views);
+    const auto icon_button = [this](const QString& name, const QString& text) {
+        auto* button = new QToolButton(this);
+        button->setObjectName(name);
+        button->setText(text);
+        button->setToolTip(text);
+        button->setAccessibleName(text);
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setAutoRaise(true);
+        button->setIconSize(QSize{15, 15});
+        button->setFixedSize(24, 24);
+        return button;
+    };
+    edit_views_button_ = icon_button(QStringLiteral("local-library-edit-views"), tr("Edit views…"));
+    edit_views_button_->setToolTip(tr("Make, change and remove library views"));
+    edit_views_button_->setAccessibleName(tr("Edit views"));
+    connect(edit_views_button_, &QToolButton::clicked, this, &LocalLibraryPanel::editViews);
+    view_row->addWidget(edit_views_button_);
     layout->addLayout(view_row);
     layout->addLayout(search_row);
     query_error_ = new ErrorBanner(this);
@@ -117,32 +122,16 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     layout->addWidget(query_error_);
     // Refresh and the library's folders are small icons in the footer
     // beside its news: used now and then, they need not crowd the search.
-    const auto icon_button = [this](const QString& name, const QString& icon, const QString& text) {
-        auto* button = new QToolButton(this);
-        button->setObjectName(name);
-        button->setText(text);
-        button->setToolTip(text);
-        button->setAccessibleName(text);
-        button->setIcon(themedIcon(icon));
-        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        button->setAutoRaise(true);
-        button->setIconSize(QSize{16, 16});
-        button->setFixedSize(24, 24);
-        return button;
-    };
-    auto* folders = icon_button(QStringLiteral("local-library-folders"),
-                                QStringLiteral("folder|sp:SP_DirIcon"), tr("Folders…"));
-    folders->setToolTip(tr("Choose which folders belong to your music library"));
-    connect(folders, &QToolButton::clicked, this, &LocalLibraryPanel::showFolders);
-    scan_button_ = icon_button(QStringLiteral("local-library-scan"),
-                               QStringLiteral("view-refresh|sp:SP_BrowserReload"), tr("Refresh"));
+    folders_button_ = icon_button(QStringLiteral("local-library-folders"), tr("Folders…"));
+    folders_button_->setToolTip(tr("Choose which folders belong to your music library"));
+    connect(folders_button_, &QToolButton::clicked, this, &LocalLibraryPanel::showFolders);
+    scan_button_ = icon_button(QStringLiteral("local-library-scan"), tr("Refresh"));
     connect(scan_button_, &QToolButton::clicked, browser_, &LibraryBrowser::toggleScan);
-    artist_fetch_button_ =
-        icon_button(QStringLiteral("local-library-fetch-artist-images"),
-                    QStringLiteral("view-media-artist|image-x-generic|sp:SP_FileIcon"),
-                    tr("Fetch missing artist images"));
+    artist_fetch_button_ = icon_button(QStringLiteral("local-library-fetch-artist-images"),
+                                       tr("Fetch missing artist images"));
     connect(artist_fetch_button_, &QToolButton::clicked, browser_,
             &LibraryBrowser::toggleFetchArtistImages);
+    refreshIcons();
     auto* library_view = new ui::LibraryTreeView(this);
     tree_ = library_view;
     tree_->setObjectName(QStringLiteral("local-library-tree"));
@@ -234,7 +223,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     status_row->addWidget(status_, 1);
     status_row->addWidget(artist_fetch_button_, 0, Qt::AlignTop);
     status_row->addWidget(scan_button_, 0, Qt::AlignTop);
-    status_row->addWidget(folders, 0, Qt::AlignTop);
+    status_row->addWidget(folders_button_, 0, Qt::AlignTop);
     footer_layout->addLayout(status_row);
     // After a scan that could not read some files, which ones.
     unreadable_link_ = new QLabel(footer);
@@ -380,23 +369,51 @@ void LocalLibraryPanel::stop() {
     browser_->stop();
 }
 
+void LocalLibraryPanel::refreshIcons() {
+    if (edit_views_button_ != nullptr) {
+        edit_views_button_->setIcon(
+            svgIcon(QStringLiteral(":/melody/panels/pencil.svg"), palette()));
+    }
+    if (folders_button_ != nullptr) {
+        folders_button_->setIcon(svgIcon(QStringLiteral(":/melody/panels/folder.svg"), palette()));
+    }
+    refreshScanButton();
+    refreshArtistFetchButton();
+}
+
 void LocalLibraryPanel::refreshScanButton() {
+    if (scan_button_ == nullptr) {
+        return;
+    }
     const auto scanning = browser_->scanning();
     setProperty("scanning", scanning);
     scan_button_->setText(scanning ? tr("Stop") : tr("Refresh"));
     scan_button_->setToolTip(scanning ? tr("Stop scanning") : tr("Refresh"));
-    scan_button_->setIcon(themedIcon(scanning ? u"process-stop|sp:SP_BrowserStop"
-                                              : u"view-refresh|sp:SP_BrowserReload"));
+    scan_button_->setIcon(svgIcon(scanning ? QStringLiteral(":/melody/panels/x.svg")
+                                           : QStringLiteral(":/melody/panels/refresh.svg"),
+                                  palette()));
 }
 
 void LocalLibraryPanel::refreshArtistFetchButton() {
+    if (artist_fetch_button_ == nullptr) {
+        return;
+    }
     const auto fetching = browser_->fetchingArtistImages();
     artist_fetch_button_->setText(fetching ? tr("Stop") : tr("Fetch missing artist images"));
     artist_fetch_button_->setToolTip(fetching ? tr("Stop fetching artist images")
                                               : tr("Fetch missing artist images"));
-    artist_fetch_button_->setIcon(
-        themedIcon(fetching ? u"process-stop|sp:SP_BrowserStop"
-                            : u"view-media-artist|image-x-generic|sp:SP_FileIcon"));
+    artist_fetch_button_->setIcon(svgIcon(fetching
+                                              ? QStringLiteral(":/melody/panels/x.svg")
+                                              : QStringLiteral(":/melody/panels/image-down.svg"),
+                                          palette()));
+}
+
+void LocalLibraryPanel::changeEvent(QEvent* event) {
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange ||
+        event->type() == QEvent::ApplicationPaletteChange) {
+        refreshIcons();
+    }
 }
 
 bool LocalLibraryPanel::eventFilter(QObject* watched, QEvent* event) {
@@ -516,9 +533,9 @@ void LocalLibraryPanel::showContextMenu(const QPoint& position) {
             target_entry.artist.empty() ? target_entry.label : target_entry.artist);
         if (!artist.isEmpty()) {
             menu->addSeparator();
-            auto* fetch_photo =
-                menu->addAction(themedIcon(u"view-media-artist|image-x-generic|sp:SP_FileIcon"),
-                                tr("Fetch artist image"));
+            auto* fetch_photo = menu->addAction(
+                svgIcon(QStringLiteral(":/melody/panels/image-down.svg"), palette()),
+                tr("Fetch artist image"));
             fetch_photo->setObjectName(QStringLiteral("action-local-library-fetch-artist-image"));
             connect(fetch_photo, &QAction::triggered, this,
                     [this, artist] { browser_->fetchArtistImage(artist); });

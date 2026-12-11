@@ -100,6 +100,7 @@ class LocalLibraryPanel final : public QWidget {
 
   protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void changeEvent(QEvent* event) override;
 
   private:
     void showContextMenu(const QPoint& position);
@@ -108,6 +109,7 @@ class LocalLibraryPanel final : public QWidget {
     void showUnreadable();
     void refreshUnreadable();
     void refreshRoots();
+    void refreshIcons();
     void refreshScanButton();
     void refreshArtistFetchButton();
     void requestCovers();
@@ -128,6 +130,8 @@ class LocalLibraryPanel final : public QWidget {
     QComboBox* view_choice_{nullptr};
     void refreshViewChoices();
     void editViews();
+    QToolButton* edit_views_button_{nullptr};
+    QToolButton* folders_button_{nullptr};
     QToolButton* scan_button_{nullptr};
     QToolButton* artist_fetch_button_{nullptr};
     QTimer* artwork_timer_{nullptr};

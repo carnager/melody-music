@@ -704,8 +704,10 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     std::optional<metadata::Lyrics> current_lyrics_;
     std::optional<QString> current_lyrics_raw_;
     QToolButton* up_next_button_{nullptr};
+    QLabel* up_next_icon_{nullptr};
     QLabel* up_next_badge_{nullptr};
     QLabel* device_chevron_{nullptr};
+    QString device_icon_name_{QStringLiteral("speaker")};
     ui::QueueTableView* up_next_view_{nullptr};
     QLabel* up_next_status_{nullptr};
     QWidget* buildLastFmSettings(QWidget* parent);
