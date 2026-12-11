@@ -413,7 +413,9 @@ void record_mounts(sqlite3* db, const std::string& folder, const std::string& ge
         found.blob(1, from);
         found.blob(2, to);
         found.text(3, generation);
-        return found.next();
+        const bool present = found.next();
+        found.reset();
+        return present;
     };
     Transaction transaction{db};
     Statement record{db, "INSERT INTO local_library_mounts(mount_point,filesystem,source) "

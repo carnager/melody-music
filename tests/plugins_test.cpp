@@ -1022,7 +1022,7 @@ printf '%s|%s\n' "$MELODY_PLUGIN_STATE_DIR" "$MELODY_PLUGIN_CACHE_DIR"
     writeFile(folder + QStringLiteral("/hang"),
               QStringLiteral(R"sh(#!/bin/sh
 sleep 30 &
-echo $! > '%1'
+echo $! > '%1.tmp' && mv '%1.tmp' '%1'
 wait
 )sh")
                   .arg(pid_file)
@@ -1044,7 +1044,29 @@ wait
     const auto child_pid = static_cast<pid_t>(pid_in.readAll().trimmed().toLongLong());
     QVERIFY(child_pid > 0);
     context.reset();
-    QTRY_VERIFY_WITH_TIMEOUT(::kill(child_pid, 0) != 0, 5'000);
+    const auto gone = [](const pid_t pid) {
+        if (::kill(pid, 0) != 0) {
+            return true;
+        }
+#ifdef Q_OS_LINUX
+        // In containers whose PID 1 does not reap orphans, a killed grandchild
+        // remains a zombie ('Z') for which kill(pid, 0) still returns 0.
+        QFile status{QStringLiteral("/proc/%1/status").arg(pid)};
+        if (!status.open(QIODevice::ReadOnly)) {
+            return true;
+        }
+        for (const auto& line : status.readAll().split('\n')) {
+            if (line.startsWith("State:")) {
+                const auto state = line.mid(6).trimmed();
+                if (state.startsWith('Z') || state.startsWith('X')) {
+                    return true;
+                }
+            }
+        }
+#endif
+        return false;
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(gone(child_pid), 5'000);
     QVERIFY(!called);
 #endif
 }

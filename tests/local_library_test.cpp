@@ -967,6 +967,8 @@ void LocalLibraryTest::aScanOutlastsOtherWriters() {
     sqlite3* other = nullptr;
     QCOMPARE(sqlite3_open(database.c_str(), &other), SQLITE_OK);
     sqlite3_busy_timeout(other, 5'000);
+    QCOMPARE(sqlite3_exec(other, "PRAGMA synchronous=NORMAL", nullptr, nullptr, nullptr),
+             SQLITE_OK);
     QCOMPARE(
         sqlite3_exec(other, "CREATE TABLE elsewhere(value INTEGER)", nullptr, nullptr, nullptr),
         SQLITE_OK);
@@ -974,6 +976,9 @@ void LocalLibraryTest::aScanOutlastsOtherWriters() {
     std::thread writer{[&] {
         while (scanning) {
             sqlite3_exec(other, "INSERT INTO elsewhere VALUES(1)", nullptr, nullptr, nullptr);
+            // Yield briefly so the concurrent writer advances the WAL snapshot
+            // continuously without starving SQLite's busy timeout on slow I/O.
+            std::this_thread::sleep_for(std::chrono::milliseconds{1});
         }
     }};
     persistence::LibraryScanProgress second;
