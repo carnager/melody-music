@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "name": "musicdiary",
+  "description": "Listening stats from your musicdiary server: overview, top artists, albums and tracks, discoveries, comebacks, recent listens, and playing-artist stats",
+  "icon": "icon.svg",
+  "actions": [
+    {
+      "id": "open",
+      "label": "Open in musicdiary",
+      "for": "tracks",
+      "run": [
+        "./musicdiary-plugin",
+        "open"
+      ],
+      "result": "url",
+      "timeout": 20
+    }
+  ],
+  "settings": [
+    {
+      "key": "url",
+      "label": "Address",
+      "default": "http://localhost:8420",
+      "help": "Where musicdiary answers"
+    },
+    {
+      "key": "token",
+      "label": "API token",
+      "kind": "secret",
+      "help": "musicdiary: Settings, API tokens (optional in public read-only mode)"
+    },
+    {
+      "key": "status_bar",
+      "label": "Show today's listen count in the status bar",
+      "kind": "toggle",
+      "default": true
+    }
+  ],
+  "panels": [
+    {
+      "id": "stats",
+      "label": "Stats",
+      "run": [
+        "./musicdiary-plugin",
+        "panel"
+      ],
+      "timeout": 30,
+      "always": true,
+      "icon": "icon.svg"
+    }
+  ],
+  "status": [
+    {
+      "id": "today",
+      "run": [
+        "./musicdiary-plugin",
+        "status"
+      ],
+      "every": 15,
+      "panel": "stats",
+      "timeout": 15
+    }
+  ]
+}

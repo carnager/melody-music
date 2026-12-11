@@ -1,0 +1,755 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Melody's musicdiary plugin: listening statistics from your musicdiary server.
+
+musicdiary is a self-hosted, ListenBrainz-compatible scrobble server. This
+plugin talks to its native HTTP API (Authorization: Token <token>, or
+unauthenticated in public read-only mode) and exposes:
+
+- "panel" ("Stats"): period & view filters (7d / 30d / 90d / Year / All;
+  Overview / Artists / Albums / Tracks / Discoveries / Recent), playing-artist
+  stats when a track is playing, proportional bars on top lists, and direct
+  links into the musicdiary web UI.
+- "status": today's listen count in Melody's status bar (toggleable).
+- "open": context-menu action to open chosen artists in musicdiary.
+"""
+import concurrent.futures
+import datetime
+import hashlib
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+AGENT = "Melody-musicdiary/1 (https://github.com/carnager/melody-music)"
+STATE_DIR = os.environ.get("MELODY_PLUGIN_DATA_DIR") or os.path.join(
+    os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+    "melody", "plugins", "musicdiary",
+)
+STATE = os.path.join(STATE_DIR, "state.json")
+CACHE_DIR = os.environ.get("MELODY_PLUGIN_CACHE_DIR") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+    "melody", "plugins", "musicdiary",
+)
+COVERS_DIR = os.path.join(CACHE_DIR, "covers")
+COVER_TTL_SECONDS = 7 * 24 * 3600
+
+PERIODS = [
+    ("7d", "7d"),
+    ("30d", "30d"),
+    ("90d", "90d"),
+    ("year", "Year"),
+    ("all", "All"),
+]
+TABS = [
+    ("overview", "Overview"),
+    ("artists", "Artists"),
+    ("albums", "Albums"),
+    ("tracks", "Tracks"),
+    ("discoveries", "Discoveries"),
+    ("recent", "Recent"),
+]
+
+BASE = "http://localhost:8420"
+TOKEN = ""
+
+
+class Unreachable(Exception):
+    pass
+
+
+def fail(message):
+    print(message, file=sys.stderr)
+    sys.exit(1)
+
+
+def headers(accept="application/json"):
+    sent = {"User-Agent": AGENT, "Accept": accept}
+    if TOKEN:
+        sent["Authorization"] = "Token " + TOKEN
+    return sent
+
+
+def ask(path, timeout=15):
+    url = BASE + path
+    request = urllib.request.Request(url, headers=headers())
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read()
+            return json.loads(raw.decode("utf-8")) if raw else {}
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise Unreachable(
+                "musicdiary refused the API token" if TOKEN else
+                "musicdiary wants an API token: create one under Settings → API tokens, "
+                "or enable public read-only mode"
+            ) from error
+        raise Unreachable("musicdiary answered %s" % error.code) from error
+    except Exception as error:
+        raise Unreachable("musicdiary at %s: %s" % (BASE, getattr(error, "reason", error))) \
+            from error
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as handle:
+            data = json.load(handle)
+            return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    try:
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        partial = "%s.%d.partial" % (STATE, os.getpid())
+        with open(partial, "w", encoding="utf-8") as handle:
+            json.dump(state, handle)
+        os.replace(partial, STATE)
+    except OSError:
+        pass
+
+
+def folded(text):
+    return " ".join((text or "").casefold().split())
+
+
+def first_tag(tags, name):
+    values = (tags or {}).get(name) or []
+    return str(values[0]).strip() if values else ""
+
+
+def fmt_int(value):
+    try:
+        return "{:,}".format(int(value))
+    except (TypeError, ValueError):
+        return "0"
+
+
+def fmt_duration(seconds):
+    seconds = max(0, int(seconds or 0))
+    if seconds < 60:
+        return "%ds" % seconds
+    minutes = seconds // 60
+    hours = minutes // 60
+    rem_min = minutes % 60
+    if hours >= 24:
+        days = hours // 24
+        rem_h = hours % 24
+        return "%dd %dh" % (days, rem_h) if rem_h else "%dd" % days
+    if hours > 0:
+        return "%dh %dm" % (hours, rem_min) if rem_min else "%dh" % hours
+    return "%dm" % minutes
+
+
+def fmt_delta(current, previous):
+    if previous is None or previous <= 0:
+        return ""
+    pct = round(((current - previous) / float(previous)) * 100.0)
+    if pct == 0:
+        return "same as previous"
+    return "%+d%% vs previous" % pct
+
+
+def fmt_rank_change(rank, prev_rank, period):
+    if period == "all":
+        return ""
+    if prev_rank is None:
+        return "NEW"
+    diff = int(prev_rank) - int(rank)
+    if diff > 0:
+        return "▲%d" % diff
+    if diff < 0:
+        return "▼%d" % (-diff)
+    return "="
+
+
+def fmt_relative(ts, now=None):
+    if not ts:
+        return ""
+    now = time.time() if now is None else now
+    diff = max(0, int(now - int(ts)))
+    if diff < 60:
+        return "just now"
+    if diff < 3600:
+        return "%dm ago" % (diff // 60)
+    if diff < 86400:
+        return "%dh ago" % (diff // 3600)
+    days = diff // 86400
+    if days == 1:
+        return "yesterday"
+    if days < 30:
+        return "%dd ago" % days
+    return datetime.datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d")
+
+
+def fmt_gap(days):
+    days = int(days or 0)
+    if days >= 365:
+        return "after %.1f years" % (days / 365.0)
+    months = max(1, round(days / 30.0))
+    return "after %d month%s" % (months, "" if months == 1 else "s")
+
+
+def artist_image_url(name, mbid="", path=""):
+    params = {}
+    if path:
+        params["path"] = path
+    if name:
+        params["artist"] = name
+    if mbid:
+        params["mbid"] = mbid
+    if not params:
+        return ""
+    return "melody://artist-image?" + urllib.parse.urlencode(params)
+
+
+def cached_album_cover(album_id, has_image=True):
+    """Caches musicdiary album artwork on disk (passing Token auth and skipping
+    SVG placeholders). Returns an absolute file path or ''."""
+    if not album_id or not has_image:
+        return ""
+    key = hashlib.sha1(("%s/img/album/%s" % (BASE, album_id)).encode("utf-8")).hexdigest()[:20]
+    os.makedirs(COVERS_DIR, exist_ok=True)
+    for ext in (".jpg", ".png", ".webp"):
+        existing = os.path.join(COVERS_DIR, key + ext)
+        try:
+            if os.path.isfile(existing) and time.time() - os.path.getmtime(existing) < COVER_TTL_SECONDS:
+                return existing
+        except OSError:
+            pass
+    miss = os.path.join(COVERS_DIR, key + ".miss")
+    try:
+        if os.path.isfile(miss) and time.time() - os.path.getmtime(miss) < 3600:
+            return ""
+    except OSError:
+        pass
+    request = urllib.request.Request("%s/img/album/%s" % (BASE, album_id),
+                                     headers=headers(accept="image/*"))
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            if response.headers.get("X-Placeholder") == "1":
+                with open(miss, "wb"):
+                    pass
+                return ""
+            ctype = (response.headers.get("Content-Type") or "").lower()
+            if "svg" in ctype:
+                return ""
+            data = response.read(4 * 1024 * 1024)
+            if not data:
+                return ""
+            ext = ".png" if "png" in ctype else ".webp" if "webp" in ctype else ".jpg"
+            target = os.path.join(COVERS_DIR, key + ext)
+            partial = "%s.%d.partial" % (target, os.getpid())
+            with open(partial, "wb") as handle:
+                handle.write(data)
+            os.replace(partial, target)
+            return target
+    except Exception:
+        return ""
+
+
+def prefetch_album_covers(album_entries):
+    """Fetches album covers concurrently for a list of (album_id, has_image)."""
+    wanted = []
+    seen = set()
+    for album_id, has_image in album_entries:
+        if album_id and has_image and album_id not in seen:
+            seen.add(album_id)
+            wanted.append((album_id, True))
+    if not wanted:
+        return {}
+    covers = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(cached_album_cover, aid, ok): aid for aid, ok in wanted}
+        for future, aid in futures.items():
+            try:
+                path = future.result()
+                if path:
+                    covers[aid] = path
+            except Exception:
+                pass
+    return covers
+
+
+def find_artist(name, mbid=""):
+    """Looks up an artist in musicdiary via /api/search, matching by MBID then name."""
+    if not name:
+        return None
+    try:
+        res = ask("/api/search?q=%s&limit=8" % urllib.parse.quote(name), timeout=8)
+    except Unreachable:
+        return None
+    artists = res.get("artists") or []
+    target_mbid = (mbid or "").strip().lower()
+    if target_mbid:
+        for artist in artists:
+            if (artist.get("mbid") or "").strip().lower() == target_mbid:
+                return artist
+    target_name = folded(name)
+    for artist in artists:
+        if folded(artist.get("name")) == target_name:
+            return artist
+    return None
+
+
+def playing_artist_parts(playing):
+    if not isinstance(playing, dict):
+        return []
+    tags = playing.get("tags") or {}
+    name = (playing.get("album_artist") or playing.get("artist") or "").strip()
+    if not name:
+        return []
+    mbid = first_tag(tags, "musicbrainzalbumartistid") or first_tag(tags, "musicbrainzartistid")
+    playing_path = str(playing.get("path") or "")
+    artist = find_artist(name, mbid)
+    if not artist:
+        return [
+            {"heading": "Playing"},
+            {"track": name, "detail": "No listens in musicdiary yet",
+             "cover": artist_image_url(name, mbid, playing_path), "playing": True},
+        ]
+    artist_id = artist["id"]
+    detail_bits = ["%s play%s" % (fmt_int(artist.get("plays") or 0),
+                                  "" if (artist.get("plays") or 0) == 1 else "s")]
+    try:
+        full = ask("/api/artists/%s" % artist_id, timeout=8)
+        stats = full.get("stats") or {}
+        if stats.get("rank"):
+            detail_bits.append("#%d overall" % int(stats["rank"]))
+        if stats.get("this_month"):
+            detail_bits.append("%s this month" % fmt_int(stats["this_month"]))
+        elif stats.get("this_year"):
+            detail_bits.append("%s this year" % fmt_int(stats["this_year"]))
+        full_artist = full.get("artist") or artist
+        if full_artist.get("last_listen"):
+            detail_bits.append("last %s" % fmt_relative(full_artist["last_listen"]))
+    except Unreachable:
+        if artist.get("last_listen"):
+            detail_bits.append("last %s" % fmt_relative(artist["last_listen"]))
+    return [
+        {"heading": "Playing"},
+        {
+            "track": artist.get("name") or name,
+            "detail": " · ".join(detail_bits),
+            "cover": artist_image_url(artist.get("name") or name, mbid or (artist.get("mbid") or ""),
+                                      playing_path),
+            "url": "%s/artist/%s" % (BASE, artist_id),
+            "playing": True,
+        },
+    ]
+
+
+def top_artist_row(item, top_plays, period):
+    plays = int(item.get("plays") or 0)
+    bits = ["%s play%s" % (fmt_int(plays), "" if plays == 1 else "s")]
+    if item.get("seconds"):
+        bits.append(fmt_duration(item["seconds"]))
+    move = fmt_rank_change(item.get("rank") or 1, item.get("prev_rank"), period)
+    if move:
+        bits.append(move)
+    row = {
+        "track": "%d. %s" % (int(item.get("rank") or 0), item.get("name") or ""),
+        "detail": " · ".join(bits),
+        "url": "%s/artist/%s" % (BASE, item["id"]),
+        "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
+    }
+    cover = artist_image_url(item.get("name") or "", item.get("mbid") or "")
+    if cover:
+        row["cover"] = cover
+    return row
+
+
+def top_album_row(item, top_plays, period, covers):
+    plays = int(item.get("plays") or 0)
+    bits = ["%s play%s" % (fmt_int(plays), "" if plays == 1 else "s")]
+    if item.get("seconds"):
+        bits.append(fmt_duration(item["seconds"]))
+    move = fmt_rank_change(item.get("rank") or 1, item.get("prev_rank"), period)
+    if move:
+        bits.append(move)
+    row = {
+        "track": "%d. %s" % (int(item.get("rank") or 0), item.get("name") or ""),
+        "artist": item.get("artist") or "",
+        "detail": " · ".join(bits),
+        "url": "%s/album/%s" % (BASE, item["id"]),
+        "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
+    }
+    cover = covers.get(item.get("id"))
+    if cover:
+        row["cover"] = cover
+    return row
+
+
+def top_track_row(item, top_plays, period, covers):
+    plays = int(item.get("plays") or 0)
+    bits = ["%s play%s" % (fmt_int(plays), "" if plays == 1 else "s")]
+    if item.get("loved"):
+        bits.append("♥")
+    move = fmt_rank_change(item.get("rank") or 1, item.get("prev_rank"), period)
+    if move:
+        bits.append(move)
+    row = {
+        "track": "%d. %s" % (int(item.get("rank") or 0), item.get("name") or ""),
+        "artist": item.get("artist") or "",
+        "detail": " · ".join(bits),
+        "url": "%s/track/%s" % (BASE, item["id"]),
+        "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
+    }
+    cover = covers.get(item.get("album_id"))
+    if cover:
+        row["cover"] = cover
+    return row
+
+
+def overview_parts(period, playing):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        f_ov = pool.submit(ask, "/api/stats/overview?period=" + period)
+        f_ar = pool.submit(ask, "/api/stats/top/artists?period=%s&limit=5" % period)
+        f_al = pool.submit(ask, "/api/stats/top/albums?period=%s&limit=5" % period)
+        f_pl = pool.submit(playing_artist_parts, playing)
+        ov = f_ov.result()
+        top_ar = f_ar.result()
+        top_al = f_al.result()
+        playing_parts = f_pl.result()
+
+    parts = []
+    if playing_parts:
+        parts.extend(playing_parts)
+
+    rng = ov.get("range") or {}
+    cur = ov.get("current") or {}
+    prev = ov.get("previous")
+    listens = int(cur.get("listens") or 0)
+    seconds = int(cur.get("seconds") or 0)
+    delta = fmt_delta(listens, prev.get("listens") if isinstance(prev, dict) else None)
+    status_detail_bits = [fmt_duration(seconds)]
+    if delta:
+        status_detail_bits.append(delta)
+    if ov.get("per_day"):
+        status_detail_bits.append("%.1f/day" % float(ov["per_day"]))
+
+    parts.append({"heading": rng.get("label") or "Overview"})
+    parts.append({
+        "status": "%s listen%s" % (fmt_int(listens), "" if listens == 1 else "s"),
+        "detail": " · ".join(status_detail_bits),
+        "buttons": [{"text": "Open", "url": BASE + "/", "role": "quiet"}],
+    })
+    counts_detail = []
+    if cur.get("new_artists"):
+        counts_detail.append("%s new artist%s" % (
+            fmt_int(cur["new_artists"]), "" if cur["new_artists"] == 1 else "s"))
+    if cur.get("new_albums"):
+        counts_detail.append("%s new album%s" % (
+            fmt_int(cur["new_albums"]), "" if cur["new_albums"] == 1 else "s"))
+    if cur.get("loved"):
+        counts_detail.append("%s loved" % fmt_int(cur["loved"]))
+    parts.append({
+        "text": "%s artists · %s albums · %s tracks" % (
+            fmt_int(cur.get("artists") or 0),
+            fmt_int(cur.get("albums") or 0),
+            fmt_int(cur.get("tracks") or 0),
+        ),
+        "detail": " · ".join(counts_detail) if counts_detail else "%s active day%s" % (
+            fmt_int(cur.get("active_days") or 0),
+            "" if (cur.get("active_days") or 0) == 1 else "s",
+        ),
+    })
+
+    habit_bits = []
+    if ov.get("longest_streak"):
+        s = int(ov["longest_streak"])
+        habit_bits.append("%d-day streak" % s)
+    busiest = ov.get("busiest_day")
+    if isinstance(busiest, dict) and busiest.get("date"):
+        habit_bits.append("Busiest %s (%s)" % (busiest["date"], fmt_int(busiest.get("listens") or 0)))
+    if ov.get("top_weekday"):
+        habit_bits.append("Peak %s %02d:00" % (ov["top_weekday"], int(ov.get("top_hour") or 0)))
+    if habit_bits:
+        parts.append({"text": habit_bits[0], "detail": " · ".join(habit_bits[1:])})
+
+    ar_items = top_ar.get("items") or []
+    if ar_items:
+        parts.append({"heading": "Top artists"})
+        top_plays = int(ar_items[0].get("plays") or 0)
+        for item in ar_items:
+            parts.append(top_artist_row(item, top_plays, period))
+
+    al_items = top_al.get("items") or []
+    if al_items:
+        covers = prefetch_album_covers([(x.get("id"), x.get("has_image")) for x in al_items])
+        parts.append({"heading": "Top albums"})
+        top_plays = int(al_items[0].get("plays") or 0)
+        for item in al_items:
+            parts.append(top_album_row(item, top_plays, period, covers))
+
+    return parts
+
+
+def top_tab_parts(kind, period):
+    data = ask("/api/stats/top/%s?period=%s&limit=25" % (kind, period))
+    rng = data.get("range") or {}
+    items = data.get("items") or []
+    total = int(data.get("total") or len(items))
+    label = {"artists": "Top artists", "albums": "Top albums", "tracks": "Top tracks"}[kind]
+    parts = [{
+        "heading": "%s · %s" % (label, rng.get("label") or period),
+    }]
+    if not items:
+        parts.append({"paragraph": "No listens in this period."})
+        return parts
+    parts.append({
+        "status": "Showing %d of %s" % (len(items), fmt_int(total)),
+        "buttons": [{"text": "Open", "url": BASE + "/", "role": "quiet"}],
+    })
+    top_plays = int(items[0].get("plays") or 0)
+    if kind == "artists":
+        for item in items:
+            parts.append(top_artist_row(item, top_plays, period))
+    elif kind == "albums":
+        covers = prefetch_album_covers([(x.get("id"), x.get("has_image")) for x in items])
+        for item in items:
+            parts.append(top_album_row(item, top_plays, period, covers))
+    else:
+        covers = prefetch_album_covers([(x.get("album_id"), True) for x in items if x.get("album_id")])
+        for item in items:
+            parts.append(top_track_row(item, top_plays, period, covers))
+    return parts
+
+
+def discoveries_parts(period):
+    data = ask("/api/stats/discoveries?period=%s&limit=15" % period)
+    rng = data.get("range") or {}
+    rate = round(float(data.get("discovery_rate") or 0.0) * 100)
+    sticky = round(float(data.get("stickiness") or 0.0) * 100)
+    summary_bits = ["Discovery rate %d%%" % rate]
+    if sticky > 0:
+        summary_bits.append("Stickiness %d%%" % sticky)
+    parts = [
+        {"heading": "Discoveries · %s" % (rng.get("label") or period)},
+        {
+            "status": "%s new artists · %s new albums · %s new tracks" % (
+                fmt_int(data.get("count_artists") or 0),
+                fmt_int(data.get("count_albums") or 0),
+                fmt_int(data.get("count_tracks") or 0),
+            ),
+            "detail": " · ".join(summary_bits),
+            "buttons": [{"text": "Open", "url": BASE + "/", "role": "quiet"}],
+        },
+    ]
+
+    new_artists = data.get("new_artists") or []
+    if new_artists:
+        parts.append({"heading": "New artists"})
+        top_plays = max((int(a.get("plays") or 0) for a in new_artists), default=0)
+        for item in new_artists[:10]:
+            plays = int(item.get("plays") or 0)
+            bits = ["%s play%s" % (fmt_int(plays), "" if plays == 1 else "s")]
+            if item.get("first_track"):
+                bits.append("first: " + item["first_track"])
+            row = {
+                "track": item.get("name") or "",
+                "detail": " · ".join(bits),
+                "url": "%s/artist/%s" % (BASE, item["id"]),
+                "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
+            }
+            cover = artist_image_url(item.get("name") or "")
+            if cover:
+                row["cover"] = cover
+            parts.append(row)
+
+    comebacks = data.get("comebacks") or []
+    if comebacks:
+        parts.append({"heading": "Comebacks"})
+        for item in comebacks[:10]:
+            plays = int(item.get("plays") or 0)
+            row = {
+                "track": item.get("name") or "",
+                "detail": "%s · %s play%s" % (
+                    fmt_gap(item.get("gap_days") or 0),
+                    fmt_int(plays), "" if plays == 1 else "s",
+                ),
+                "url": "%s/artist/%s" % (BASE, item["id"]),
+            }
+            cover = artist_image_url(item.get("name") or "")
+            if cover:
+                row["cover"] = cover
+            parts.append(row)
+
+    new_albums = data.get("new_albums") or []
+    if new_albums:
+        covers = prefetch_album_covers([(x.get("id"), x.get("has_image")) for x in new_albums[:10]])
+        parts.append({"heading": "New albums"})
+        for item in new_albums[:10]:
+            plays = int(item.get("plays") or 0)
+            row = {
+                "track": item.get("name") or "",
+                "artist": item.get("artist") or "",
+                "detail": "%s play%s" % (fmt_int(plays), "" if plays == 1 else "s"),
+                "url": "%s/album/%s" % (BASE, item["id"]),
+            }
+            cover = covers.get(item.get("id"))
+            if cover:
+                row["cover"] = cover
+            parts.append(row)
+
+    if not new_artists and not comebacks and not new_albums:
+        parts.append({"paragraph": "No discoveries or comebacks in this period."})
+    return parts
+
+
+def recent_parts():
+    data = ask("/api/listens?limit=30")
+    listens = data.get("listens") or []
+    parts = [
+        {"heading": "Recent listens"},
+    ]
+    if not listens:
+        parts.append({"paragraph": "No listens recorded yet."})
+        return parts
+    covers = prefetch_album_covers(
+        [(x.get("album_id"), True) for x in listens if x.get("album_id")]
+    )
+    now = time.time()
+    for item in listens:
+        artist = item.get("artist") or ""
+        album = item.get("album") or ""
+        subtitle = " · ".join(p for p in (artist, album) if p)
+        detail_bits = [fmt_relative(item.get("listened_at"), now)]
+        if item.get("loved"):
+            detail_bits.append("♥")
+        row = {
+            "track": item.get("track") or "",
+            "artist": subtitle,
+            "detail": " · ".join(b for b in detail_bits if b),
+            "url": "%s/track/%s" % (BASE, item["track_id"]),
+        }
+        cover = covers.get(item.get("album_id"))
+        if cover:
+            row["cover"] = cover
+        parts.append(row)
+    return parts
+
+
+def panel(given):
+    state = load_state()
+    period = state.get("period") if state.get("period") in dict(PERIODS) else "7d"
+    tab = state.get("tab") if state.get("tab") in dict(TABS) else "overview"
+
+    action = given.get("action") or {}
+    aid = action.get("id") or ""
+    aval = action.get("value") or ""
+    changed = False
+    if aid == "period" and aval in dict(PERIODS) and aval != period:
+        period = aval
+        changed = True
+    elif aid == "tab" and aval in dict(TABS) and aval != tab:
+        tab = aval
+        changed = True
+    if changed:
+        state["period"] = period
+        state["tab"] = tab
+        save_state(state)
+
+    parts = [
+        {"filters": [
+            {"text": label, "action": "period", "value": key, "on": key == period}
+            for key, label in PERIODS
+        ]},
+        {"filters": [
+            {"text": label, "action": "tab", "value": key, "on": key == tab}
+            for key, label in TABS
+        ]},
+    ]
+    try:
+        if tab == "overview":
+            parts.extend(overview_parts(period, given.get("playing")))
+        elif tab in ("artists", "albums", "tracks"):
+            parts.extend(top_tab_parts(tab, period))
+        elif tab == "discoveries":
+            parts.extend(discoveries_parts(period))
+        else:
+            parts.extend(recent_parts())
+    except Unreachable as error:
+        parts.append({"status": str(error),
+                      "buttons": [{"text": "Open", "url": BASE + "/", "role": "quiet"}]})
+    return {"title": "", "parts": parts}
+
+
+def status(given):
+    settings = given.get("settings") or {}
+    if settings.get("status_bar") is False:
+        return {}
+    try:
+        ov = ask("/api/stats/overview?period=day", timeout=10)
+    except Unreachable as error:
+        print(error, file=sys.stderr)
+        return {}
+    cur = ov.get("current") or {}
+    listens = int(cur.get("listens") or 0)
+    if listens <= 0:
+        return {}
+    seconds = int(cur.get("seconds") or 0)
+    detail = "%s listen%s today · %s · musicdiary" % (
+        fmt_int(listens), "" if listens == 1 else "s", fmt_duration(seconds))
+    return {"text": "Today", "count": listens, "detail": detail}
+
+
+def chosen_artists(given):
+    names = []
+    seen = set()
+    for album in given.get("albums") or []:
+        candidates = [album.get("artist") or ""]
+        candidates += [track.get("artist") or "" for track in album.get("tracks") or []]
+        name = next((c.strip() for c in candidates if c and c.strip()), "")
+        if name and folded(name) not in seen:
+            seen.add(folded(name))
+            names.append(name)
+    return names
+
+
+def open_artists(given):
+    names = chosen_artists(given)
+    if not names:
+        fail("no artist in what was chosen")
+    urls = []
+    missing = []
+    for name in names:
+        try:
+            res = ask("/api/search?q=%s&limit=8" % urllib.parse.quote(name), timeout=10)
+        except Unreachable as error:
+            fail(str(error))
+        artists = res.get("artists") or []
+        match = next((a for a in artists if folded(a.get("name")) == folded(name)), None)
+        if match is None:
+            missing.append(name)
+            continue
+        urls.append("%s/artist/%s" % (BASE, match["id"]))
+    if not urls:
+        fail("musicdiary has no listens for %s" % ", ".join(missing))
+    for url in urls:
+        print(url)
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) == 2 else ""
+    if what not in ("panel", "status", "open"):
+        fail("usage: musicdiary-plugin panel|status|open")
+    global BASE, TOKEN
+    given = json.load(sys.stdin)
+    settings = given.get("settings") or {}
+    BASE = str(settings.get("url") or "http://localhost:8420").strip().rstrip("/")
+    TOKEN = str(settings.get("token") or "").strip()
+    if what == "panel":
+        print(json.dumps(panel(given)))
+    elif what == "status":
+        print(json.dumps(status(given)))
+    else:
+        open_artists(given)
+
+
+if __name__ == "__main__":
+    main()
