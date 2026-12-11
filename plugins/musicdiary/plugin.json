@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "musicdiary",
-  "description": "Listening stats from your musicdiary server: overview, top artists, albums and tracks, discoveries, comebacks, recent listens, and playing-artist stats",
+  "description": "Listening stats from your musicdiary server: overview, top charts, discoveries, explore (genres, release eras, origins, milestones), recent listens, and playing-artist stats",
   "icon": "icon.svg",
   "actions": [
     {

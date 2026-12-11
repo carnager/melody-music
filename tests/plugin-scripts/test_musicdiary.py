@@ -28,6 +28,7 @@ class FakeMusicDiary(http.server.BaseHTTPRequestHandler):
     require_auth = True
     asked = []
     today_listens = 14
+    support_explore = True
 
     def log_message(self, *args):
         pass
@@ -129,11 +130,86 @@ class FakeMusicDiary(http.server.BaseHTTPRequestHandler):
 
         if url.path == "/api/listens":
             now = int(time.time())
+            if qs.get("before"):
+                return self.answer_json(200, {
+                    "listens": [
+                        {"id": 2, "listened_at": now - 7200, "track_id": 91,
+                         "track": "Dog Faced Gods", "artist_id": 10, "artist": "Testament",
+                         "album_id": 50, "album": "Low", "loved": False},
+                    ],
+                    "total": 2,
+                    "has_more": False,
+                })
             return self.answer_json(200, {
                 "listens": [
                     {"id": 1, "listened_at": now - 180, "track_id": 90, "track": "Hail Mary",
                      "artist_id": 10, "artist": "Testament", "album_id": 50, "album": "Low",
                      "loved": True},
+                ],
+                "total": 2,
+                "has_more": True,
+            })
+
+        if url.path == "/api/stats/insights":
+            if not FakeMusicDiary.support_explore:
+                return self.answer_json(404, {"error": "not found"})
+            period = qs.get("period", ["all"])[0]
+            return self.answer_json(200, {
+                "range": {"period": period, "label": "Last 7 days" if period == "7d" else "All time"},
+                "total_listens": 120,
+                "tagged_artists": 18,
+                "dated_albums": 24,
+                "average_year": 1998,
+                "oldest_album": {"id": 50, "title": "Low", "artist_id": 10, "artist": "Testament",
+                                 "year": 1994, "plays": 22},
+                "newest_album": {"id": 51, "title": "Kodama", "artist_id": 11, "artist": "Alcest",
+                                 "year": 2016, "plays": 11},
+                "genres": [
+                    {"name": "thrash metal", "plays": 60, "artists": 5, "share": 0.5},
+                    {"name": "post-rock", "plays": 30, "artists": 4, "share": 0.25},
+                ],
+                "decades": [
+                    {"decade": 1990, "label": "1990s", "plays": 70, "albums": 10},
+                    {"decade": 2010, "label": "2010s", "plays": 50, "albums": 8},
+                ],
+                "countries": [
+                    {"name": "United States", "code": "US", "plays": 80, "artists": 9},
+                    {"name": "France", "code": "FR", "plays": 40, "artists": 3},
+                ],
+            })
+
+        if url.path == "/api/stats/milestones":
+            if not FakeMusicDiary.support_explore:
+                return self.answer_json(404, {"error": "not found"})
+            return self.answer_json(200, {
+                "total": 1420,
+                "next": 2500,
+                "items": [
+                    {"number": 1000, "listen": {
+                        "id": 99, "listened_at": 1733800000, "track_id": 90,
+                        "track": "Hail Mary", "artist_id": 10, "artist": "Testament",
+                        "album_id": 50, "album": "Low",
+                    }},
+                ],
+            })
+
+        if url.path == "/api/tags/thrash%20metal":
+            if not FakeMusicDiary.support_explore:
+                return self.answer_json(404, {"error": "not found"})
+            period = qs.get("period", ["all"])[0]
+            return self.answer_json(200, {
+                "tag": "thrash metal",
+                "range": {"period": period, "label": "Last 7 days"},
+                "plays": 60,
+                "share": 0.5,
+                "artists_total": 5,
+                "albums_total": 9,
+                "artists": [
+                    {"rank": 1, "id": 10, "name": "Testament", "plays": 40, "has_image": True},
+                ],
+                "albums": [
+                    {"rank": 1, "id": 50, "name": "Low", "artist_id": 10,
+                     "artist": "Testament", "plays": 22, "has_image": True},
                 ],
             })
 
@@ -147,7 +223,16 @@ class FakeMusicDiary(http.server.BaseHTTPRequestHandler):
             return self.answer_json(200, {"artists": artists, "albums": [], "tracks": []})
 
         if url.path == "/api/artists/10":
+            period = qs.get("period", ["all"])[0]
+            if period != "all":
+                return self.answer_json(200, {
+                    "range": {"period": period, "label": "Last 7 days"},
+                    "artist": {"id": 10, "name": "Testament", "plays": 142,
+                               "last_listen": int(time.time()) - 3600},
+                    "stats": {"plays": 40, "rank": 1, "share": 0.33},
+                })
             return self.answer_json(200, {
+                "range": {"period": "all", "label": "All time"},
                 "artist": {"id": 10, "name": "Testament", "plays": 142,
                            "last_listen": int(time.time()) - 3600},
                 "stats": {"rank": 4, "this_month": 18, "this_year": 60},
@@ -191,6 +276,7 @@ class MusicDiaryPluginTest(unittest.TestCase):
         FakeMusicDiary.require_auth = True
         FakeMusicDiary.asked = []
         FakeMusicDiary.today_listens = 14
+        FakeMusicDiary.support_explore = True
         self.tmp = tempfile.TemporaryDirectory()
         self.env = os.environ.copy()
         self.env["MELODY_PLUGIN_DATA_DIR"] = os.path.join(self.tmp.name, "data")
@@ -228,13 +314,29 @@ class MusicDiaryPluginTest(unittest.TestCase):
             },
         }).stdout)
         parts = out["parts"]
-        # Playing artist strip uses melody://artist-image and shows rank/plays.
+        # Playing artist strip uses melody://artist-image and shows period-scoped + all-time stats.
         playing_rows = [p for p in parts if p.get("playing")]
         self.assertEqual(len(playing_rows), 1)
-        self.assertIn("142 plays", playing_rows[0]["detail"])
-        self.assertIn("#4 overall", playing_rows[0]["detail"])
+        self.assertIn("40 plays in Last 7 days (#1)", playing_rows[0]["detail"])
+        self.assertIn("142 all time", playing_rows[0]["detail"])
         self.assertTrue(playing_rows[0]["cover"].startswith("melody://artist-image?"))
-        self.assertEqual(playing_rows[0]["url"], self.base + "/artist/10")
+        self.assertEqual(playing_rows[0]["url"], self.base + "/artist/10?period=7d")
+
+        # Switching to All shows overall rank and all-time link.
+        all_out = json.loads(self.run_plugin("panel", {
+            "settings": self.settings(),
+            "action": {"id": "period", "value": "all"},
+            "playing": {
+                "path": "/music/Testament/Low/01.flac",
+                "artist": "Testament",
+                "album_artist": "Testament",
+                "tags": {"musicbrainzalbumartistid": ["05106775-5d45-4131-aecc-1177f813ba11"]},
+            },
+        }).stdout)
+        all_playing = [p for p in all_out["parts"] if p.get("playing")][0]
+        self.assertIn("142 plays", all_playing["detail"])
+        self.assertIn("#4 overall", all_playing["detail"])
+        self.assertEqual(all_playing["url"], self.base + "/artist/10")
 
         # Overview totals & delta.
         statuses = [p for p in parts if "status" in p]
@@ -287,12 +389,78 @@ class MusicDiaryPluginTest(unittest.TestCase):
         }).stdout)
         self.assertTrue(any("♥" in p.get("detail", "") for p in tracks_out["parts"]))
 
-        # Recent listens tab.
+        # Recent listens tab with artist filter and cursor pagination.
+        playing = {"artist": "Testament", "album_artist": "Testament", "tags": {}}
         recent_out = json.loads(self.run_plugin("panel", {
             "settings": self.settings(),
             "action": {"id": "tab", "value": "recent"},
+            "playing": playing,
         }).stdout)
         self.assertTrue(any(p.get("track") == "Hail Mary" for p in recent_out["parts"]))
+        older_btn = next(
+            b for p in recent_out["parts"] if "status" in p
+            for b in p.get("buttons", []) if b.get("action") == "recent_page"
+        )
+        paged_out = json.loads(self.run_plugin("panel", {
+            "settings": self.settings(),
+            "action": {"id": "recent_page", "value": older_btn["value"]},
+            "playing": playing,
+        }).stdout)
+        self.assertTrue(any(p.get("track") == "Dog Faced Gods" for p in paged_out["parts"]))
+        self.assertTrue(any("before=" in path and "before_id=1" in path
+                            for path in FakeMusicDiary.asked))
+
+        # Filtering Recent by the playing artist passes artist_id=10.
+        filtered_out = json.loads(self.run_plugin("panel", {
+            "settings": self.settings(),
+            "action": {"id": "recent_scope", "value": "artist"},
+            "playing": playing,
+        }).stdout)
+        self.assertTrue(any("artist_id=10" in path for path in FakeMusicDiary.asked))
+        self.assertTrue(any(p.get("heading") == "Recent · Testament"
+                            for p in filtered_out["parts"]))
+
+    def test_explore_tab_tag_drilldown_and_legacy_fallback(self):
+        explore_out = json.loads(self.run_plugin("panel", {
+            "settings": self.settings(),
+            "action": {"id": "tab", "value": "explore"},
+        }).stdout)
+        parts = explore_out["parts"]
+        headings = [p["heading"] for p in parts if "heading" in p]
+        self.assertIn("Top genres", headings)
+        self.assertIn("Release eras", headings)
+        self.assertIn("Artist origins", headings)
+        self.assertIn("Milestones", headings)
+        self.assertTrue(any(p.get("track") == "thrash metal" and p.get("progress") == 100
+                            for p in parts))
+        self.assertTrue(any("Average release year 1998" in p.get("text", "") for p in parts))
+        self.assertTrue(any("Next milestone: #2,500" in p.get("text", "") for p in parts))
+        self.assertTrue(any(p.get("track") == "#1,000 · Hail Mary" for p in parts))
+
+        # Drill into a genre via action="tag".
+        tag_out = json.loads(self.run_plugin("panel", {
+            "settings": self.settings(),
+            "action": {"id": "tag", "value": "thrash metal"},
+        }).stdout)
+        tag_parts = tag_out["parts"]
+        self.assertTrue(any("60 plays · 50% of listens" in p.get("status", "") for p in tag_parts))
+        self.assertTrue(any("1. Testament" in p.get("track", "") for p in tag_parts))
+        self.assertTrue(any("1. Low" in p.get("track", "") for p in tag_parts))
+
+        # Return to Explore overview via empty tag.
+        back_out = json.loads(self.run_plugin("panel", {
+            "settings": self.settings(),
+            "action": {"id": "tag", "value": ""},
+        }).stdout)
+        self.assertTrue(any(p.get("heading") == "Top genres" for p in back_out["parts"]))
+
+        # Older musicdiary server without Explore endpoints degrades cleanly.
+        FakeMusicDiary.support_explore = False
+        legacy_out = json.loads(self.run_plugin("panel", {
+            "settings": self.settings(),
+        }).stdout)
+        self.assertTrue(any("newer musicdiary server" in p.get("status", "")
+                            for p in legacy_out["parts"]))
 
     def test_status_and_toggle(self):
         st = json.loads(self.run_plugin("status", {"settings": self.settings()}).stdout)
