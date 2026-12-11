@@ -1,68 +1,144 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <QColor>
 #include <QObject>
 #include <QPalette>
 #include <QString>
+#include <QStringList>
 
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace trackknife::bench {
 
-// Trackknife's colours -- the system's, or one of its own two
-// schemes, light and dark, the same on every desktop.
-enum class ColorScheme { system, light, dark };
-
-// Settings › General › Appearance, as stored: "system", "light", "dark".
+// Settings › General › Appearance, as stored: "system", "light", "dark", or
+// any user theme's id (its filename without .json).
 inline constexpr auto color_scheme_key = "appearance/color-scheme";
+inline constexpr auto system_theme_id = "system";
 
-[[nodiscard]] ColorScheme colorSchemeNamed(const QString& name);
-// What is chosen in Settings now.
-[[nodiscard]] ColorScheme chosenColorScheme();
+enum class ThemeAppearance : std::uint8_t { light, dark };
 
-// The two schemes, every role and every state. Inactive is Active: an
-// unfocused window keeps its accent.
+// Semantic colours that do not have a QPalette role of their own.
+struct SemanticColors {
+    QColor star;
+    QColor success;
+    QColor warning;
+    QColor error;
+
+    friend bool operator==(const SemanticColors&, const SemanticColors&) = default;
+};
+
+// Optional overrides for the chrome surfaces TrackknifeStyle otherwise mixes
+// from QPalette. Unset fields fall back to the style's palette mixes.
+struct SurfaceColors {
+    std::optional<QColor> hairline;
+    std::optional<QColor> border;
+    std::optional<QColor> raised;
+    std::optional<QColor> hovered;
+    std::optional<QColor> pressed;
+    std::optional<QColor> sunken;
+    std::optional<QColor> row_hover;
+    std::optional<QColor> selection;
+    std::optional<QColor> dim;
+
+    friend bool operator==(const SurfaceColors&, const SurfaceColors&) = default;
+};
+
+// One loaded theme, ready to apply.
+struct Theme {
+    QString id;
+    QString name;
+    ThemeAppearance appearance{ThemeAppearance::dark};
+    QPalette palette;
+    SemanticColors semantic;
+    SurfaceColors surfaces;
+    bool builtin{false};
+};
+
+// One theme file found during discovery, either usable or explaining why not.
+struct FoundTheme {
+    QString id;
+    QString path;
+    std::optional<Theme> theme;
+    QString problem;
+    bool builtin{false};
+};
+
+// What theme id is chosen in Settings now ("system", "light", "dark", or a
+// user theme id).
+[[nodiscard]] QString chosenThemeId();
+
+// Folders searched for *.json theme files, in precedence order (first wins).
+// MELODY_THEME_PATH replaces all of them when set.
+[[nodiscard]] QStringList themeFolders();
+
+// The user's writable themes folder (~/.local/share/melody/themes on Linux,
+// ~/Library/Application Support/melody/themes on macOS).
+[[nodiscard]] QString userThemesFolder();
+
+// Discover every theme file across themeFolders() plus the shipped Light and
+// Dark themes (unless MELODY_THEME_PATH is set). Invalid files are kept with
+// `problem` filled in so Settings can report them.
+[[nodiscard]] std::vector<FoundTheme> discoverThemes();
+
+// Parse a single standalone theme JSON document (with `extends` resolved
+// against the shipped Light/Dark themes when named).
+[[nodiscard]] std::optional<Theme> parseTheme(const QByteArray& bytes, const QString& id,
+                                              QString* problem = nullptr);
+
+// The two shipped palettes, loaded from themes/light.json and themes/dark.json.
 [[nodiscard]] QPalette lightPalette();
 [[nodiscard]] QPalette darkPalette();
+
+// Default semantic colours for a dark or light ground (used when following the
+// desktop's own palette under "system").
+[[nodiscard]] SemanticColors defaultSemanticColors(bool dark);
 
 // The icon theme `theme` in the variant whose glyphs suit a dark or a light
 // ground -- Papirus-Dark and Papirus-Light, breeze-dark and breeze -- among
 // the themes installed; `theme` itself when it has no such sibling.
 [[nodiscard]] QString iconThemeVariant(const QString& theme, bool dark);
 
-// Applies the scheme to the application: its own palettes as chosen; for
-// "system", the desktop's -- unless the desktop says it is dark and hands
-// over a light palette, as a desktop without Qt integration does, when the
-// dark scheme stands in. Announces it, and follows the desktop changing
-// between light and dark while "system" is chosen.
+// Applies the chosen theme to the application: its palette, semantic colours,
+// optional surface overrides, and matching icon theme variant. For "system",
+// follows the desktop's own palette -- unless the desktop says it is dark and
+// hands over a light palette, when the shipped dark theme stands in.
 class ColorSchemes final : public QObject {
     Q_OBJECT
 
   public:
     [[nodiscard]] static ColorSchemes& instance();
 
-    void apply(ColorScheme scheme);
+    void apply(const QString& theme_id);
     // Whatever Settings holds now.
-    void applyChosen() { apply(chosenColorScheme()); }
-    [[nodiscard]] ColorScheme scheme() const { return scheme_; }
-    // Whether Trackknife's own palette is in use -- the scheme chosen, or
-    // the dark one standing in for a desktop that gave none.
+    void applyChosen() { apply(chosenThemeId()); }
+    [[nodiscard]] const QString& themeId() const { return theme_id_; }
+    // Whether a Melody theme palette is in use (explicitly chosen, or the dark
+    // theme standing in for a desktop that gave none).
     [[nodiscard]] bool ownPalette() const { return own_; }
     // Changes when the icon theme does: a cache of drawn icons keyed by it
     // knows to draw them again.
     [[nodiscard]] int iconRevision() const { return icon_revision_; }
+    [[nodiscard]] const SemanticColors& semantic() const { return semantic_; }
+    [[nodiscard]] const SurfaceColors& surfaces() const { return surfaces_; }
 
   signals:
     void applied();
 
   private:
     ColorSchemes();
-    ColorScheme scheme_{ColorScheme::system};
+    void applyTheme(const Theme& theme);
+
+    QString theme_id_{QLatin1String(system_theme_id)};
     bool own_{false};
     bool following_{false};
-    // The desktop's icon theme, as it was before any scheme was applied.
+    // The desktop's icon theme, as it was before any theme was applied.
     std::optional<QString> desktop_icon_theme_;
     int icon_revision_{0};
+    SemanticColors semantic_;
+    SurfaceColors surfaces_;
 };
 
 } // namespace trackknife::bench

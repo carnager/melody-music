@@ -2,6 +2,7 @@
 
 #include "bench/musicbrainz_track_match_widget.hpp"
 #include "uicommon/colour_mix.hpp"
+#include "workspace/color_scheme.hpp"
 #include "workspace/identify_session.hpp"
 
 #include <QApplication>
@@ -56,20 +57,16 @@ constexpr int track_role = Qt::UserRole + 4;
 
 QString mimeType() { return QStringLiteral("application/x-trackbench-match-row"); }
 
-[[nodiscard]] bool dark(const QPalette& palette) {
-    return palette.color(QPalette::Base).lightness() <= 128;
-}
-
-// Green, orange, red: how well a file fits its track, readable on light and
-// dark.
+// Green, orange, red: how well a file fits its track, from the active theme.
 [[nodiscard]] QColor fitColour(const musicbrainz::PairFit fit, const QPalette& palette) {
+    const auto& semantic = ColorSchemes::instance().semantic();
     switch (fit) {
     case musicbrainz::PairFit::good:
-        return dark(palette) ? QColor{0x5c, 0xc3, 0x6b} : QColor{0x2e, 0x8b, 0x3a};
+        return semantic.success;
     case musicbrainz::PairFit::doubtful:
-        return dark(palette) ? QColor{0xf0, 0xb0, 0x4a} : QColor{0xb4, 0x6a, 0x00};
+        return semantic.warning;
     case musicbrainz::PairFit::poor:
-        return dark(palette) ? QColor{0xef, 0x6b, 0x6b} : QColor{0xc0, 0x39, 0x2b};
+        return semantic.error;
     }
     return palette.color(QPalette::Text);
 }

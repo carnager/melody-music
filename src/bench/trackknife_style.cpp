@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "bench/trackknife_style.hpp"
 #include "uicommon/colour_mix.hpp"
+#include "workspace/color_scheme.hpp"
 
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
@@ -181,31 +182,58 @@ TrackknifeStyle::TrackknifeStyle() : QProxyStyle{QStyleFactory::create(QStringLi
 }
 
 QColor TrackknifeStyle::hairline(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().hairline) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::Window), p.color(QPalette::WindowText), 0.13);
 }
 QColor TrackknifeStyle::border(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().border) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::Window), p.color(QPalette::WindowText), 0.22);
 }
 QColor TrackknifeStyle::raised(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().raised) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::Window), p.color(QPalette::WindowText), 0.07);
 }
 QColor TrackknifeStyle::hovered(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().hovered) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::Window), p.color(QPalette::WindowText), 0.11);
 }
 QColor TrackknifeStyle::pressed(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().pressed) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::Window), p.color(QPalette::WindowText), 0.17);
 }
 QColor TrackknifeStyle::sunken(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().sunken) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::Window), p.color(QPalette::WindowText), 0.035);
 }
 QColor TrackknifeStyle::rowHover(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().row_hover) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::Base), p.color(QPalette::Text), 0.05);
 }
 QColor TrackknifeStyle::selection(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().selection) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::Active, QPalette::Base),
                    p.color(QPalette::Active, QPalette::Highlight), 0.35);
 }
 QColor TrackknifeStyle::dim(const QPalette& p) {
+    if (const auto& color = ColorSchemes::instance().surfaces().dim) {
+        return *color;
+    }
     return ui::mix(p.color(QPalette::WindowText), p.color(QPalette::Window), 0.45);
 }
 

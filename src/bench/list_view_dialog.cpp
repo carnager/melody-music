@@ -5,6 +5,7 @@
 #include "bench/dialog_helpers.hpp"
 #include "bench/list_view_apply.hpp"
 #include "uicommon/queue_table_view.hpp"
+#include "workspace/color_scheme.hpp"
 #include "workspace/workspace.hpp"
 
 #include <QCheckBox>
@@ -566,7 +567,7 @@ void ListViewDialog::note(Field& field, const std::vector<lists::ViewProblem>& p
     auto palette = field.note->palette();
     if (problem != problems.end()) {
         field.note->setVisible(true);
-        palette.setColor(QPalette::WindowText, QColor{0xd0, 0x6a, 0x2a});
+        palette.setColor(QPalette::WindowText, ColorSchemes::instance().semantic().warning);
         field.note->setPalette(palette);
         field.note->setText(text(problem->message));
         return;

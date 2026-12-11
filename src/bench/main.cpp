@@ -146,7 +146,7 @@ int main(int argc, char** argv) {
     QString screenshot_path;
     bool grab_live = false;
     QString open_for_screenshot;
-    std::optional<trackknife::bench::ColorScheme> forced_scheme;
+    std::optional<QString> forced_theme;
     QSize forced_size;
     int grab_after = 0;
     std::vector<std::string> raw_paths;
@@ -185,9 +185,13 @@ int main(int argc, char** argv) {
         }
         if (arguments.at(index) == QStringLiteral("--dark") ||
             arguments.at(index) == QStringLiteral("--light")) {
-            forced_scheme = arguments.at(index) == QStringLiteral("--dark")
-                                ? trackknife::bench::ColorScheme::dark
-                                : trackknife::bench::ColorScheme::light;
+            forced_theme = arguments.at(index) == QStringLiteral("--dark")
+                               ? QStringLiteral("dark")
+                               : QStringLiteral("light");
+            continue;
+        }
+        if (arguments.at(index) == QStringLiteral("--theme") && index + 1 < arguments.size()) {
+            forced_theme = arguments.at(++index);
             continue;
         }
         // --debug traces server commands, context switches and what the
@@ -219,8 +223,8 @@ int main(int argc, char** argv) {
     // Only the application starts an engine, and not when it is
     // taking screenshots against test data.
     trackknife::bench::allowLocalEngine(screenshot_path.isEmpty() || grab_live);
-    if (forced_scheme) {
-        trackknife::bench::ColorSchemes::instance().apply(*forced_scheme);
+    if (forced_theme) {
+        trackknife::bench::ColorSchemes::instance().apply(*forced_theme);
     }
     startSoakLog(&application);
     trackknife::bench::BenchMainWindow window;

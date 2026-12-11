@@ -145,22 +145,22 @@ SetupDialog::SetupDialog(std::unique_ptr<SetupSession> session, QWidget* parent)
     // How it looks, chosen here as well: shown at once, kept at once.
     auto* bottom = new QHBoxLayout;
     auto* schemes = new QButtonGroup(this);
-    const auto chosen_scheme = chosenColorScheme();
-    for (const auto& [label, name, scheme] :
-         {std::tuple{tr("Light"), QStringLiteral("light"), ColorScheme::light},
-          std::tuple{tr("Dark"), QStringLiteral("dark"), ColorScheme::dark},
-          std::tuple{tr("System"), QStringLiteral("system"), ColorScheme::system}}) {
+    const auto chosen_scheme = chosenThemeId();
+    for (const auto& [label, name] :
+         {std::pair{tr("Light"), QStringLiteral("light")},
+          std::pair{tr("Dark"), QStringLiteral("dark")},
+          std::pair{tr("System"), QString::fromLatin1(system_theme_id)}}) {
         auto* button = new QToolButton(this);
         button->setObjectName(QStringLiteral("bench-setup-scheme-") + name);
         button->setText(label);
         button->setCheckable(true);
-        button->setChecked(scheme == chosen_scheme);
+        button->setChecked(name == chosen_scheme);
         button->setAutoRaise(true);
         schemes->addButton(button);
         bottom->addWidget(button);
-        connect(button, &QToolButton::clicked, this, [name, scheme] {
+        connect(button, &QToolButton::clicked, this, [name] {
             QSettings{}.setValue(QLatin1String(color_scheme_key), name);
-            ColorSchemes::instance().apply(scheme);
+            ColorSchemes::instance().apply(name);
         });
     }
     bottom->addStretch(1);

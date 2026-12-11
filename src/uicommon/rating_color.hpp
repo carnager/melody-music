@@ -2,13 +2,18 @@
 
 #pragma once
 
+#include "workspace/color_scheme.hpp"
+
 #include <QColor>
 #include <QString>
 
 namespace trackknife::ui {
 
-// The one star color used everywhere ratings render.
-[[nodiscard]] inline QColor ratingStarColor() { return QColor{245, 197, 24}; }
+// The one star color used everywhere ratings render, from the active theme.
+[[nodiscard]] inline QColor ratingStarColor() {
+    const auto color = bench::ColorSchemes::instance().semantic().star;
+    return color.isValid() ? color : QColor{245, 197, 24};
+}
 
 // A rating as a menu names it: "Unrate", "½ star", "1 star", "3½ stars".
 [[nodiscard]] inline QString ratingMenuLabel(const unsigned rating) {

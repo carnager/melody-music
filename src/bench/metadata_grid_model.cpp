@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/metadata_grid_model.hpp"
+#include "workspace/color_scheme.hpp"
 
 #include "bench/metadata_dialog_helpers.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
@@ -43,13 +44,14 @@ namespace {
 enum class DraftChangeKind : std::uint8_t { added, changed, removed };
 
 [[nodiscard]] QBrush draft_change_brush(const DraftChangeKind kind) {
+    const auto& semantic = ColorSchemes::instance().semantic();
     switch (kind) {
     case DraftChangeKind::added:
-        return QBrush{QColor{46, 160, 67}};
+        return QBrush{semantic.success};
     case DraftChangeKind::changed:
-        return QBrush{QColor{230, 126, 34}};
+        return QBrush{semantic.warning};
     case DraftChangeKind::removed:
-        return QBrush{QColor{231, 76, 60}};
+        return QBrush{semantic.error};
     }
     return {};
 }

@@ -6,6 +6,7 @@
 #include "bench/local_list_model.hpp"
 
 #include "uicommon/track_row_roles.hpp"
+#include "workspace/color_scheme.hpp"
 
 #include <QBrush>
 #include <QFont>
@@ -567,7 +568,7 @@ QVariant LocalListModel::viewStyle(const QModelIndex& index, const int role) con
     }
     const auto palette = QGuiApplication::palette();
     if (style.warning) {
-        return QBrush{QColor{0xd0, 0x85, 0x2a}};
+        return QBrush{ColorSchemes::instance().semantic().warning};
     }
     if (style.accent) {
         return QBrush{palette.color(QPalette::Highlight).lighter(115)};

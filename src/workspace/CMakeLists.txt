@@ -196,6 +196,16 @@ qt_add_resources(
     FILES "${PROJECT_SOURCE_DIR}/docs/title-formatting.md" "${PROJECT_SOURCE_DIR}/docs/tagging-scripts.md"
 )
 
+# The shipped Light and Dark themes, embedded from the same JSON files that are
+# installed so there is one source of truth and tests or uninstalled runs always
+# have them. User files in the themes folder still override them.
+qt_add_resources(
+    trackknife_workspace "themes"
+    PREFIX "/themes"
+    BASE "${PROJECT_SOURCE_DIR}/themes"
+    FILES "${PROJECT_SOURCE_DIR}/themes/dark.json" "${PROJECT_SOURCE_DIR}/themes/light.json"
+)
+
 target_link_libraries(
     trackknife_workspace
     PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent Qt6::DBus Qt6::Network

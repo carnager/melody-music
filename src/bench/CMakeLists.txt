@@ -220,6 +220,11 @@ install(DIRECTORY ${PROJECT_SOURCE_DIR}/plugins/web-search
                   ${PROJECT_SOURCE_DIR}/plugins/musicdiary
         DESTINATION ${CMAKE_INSTALL_DATADIR}/melody/plugins COMPONENT app
         USE_SOURCE_PERMISSIONS PATTERN "__pycache__" EXCLUDE)
+# The shipped themes, found under the system's data folder; user themes of the
+# same id in ~/.local/share/melody/themes win.
+install(FILES ${PROJECT_SOURCE_DIR}/themes/dark.json
+              ${PROJECT_SOURCE_DIR}/themes/light.json
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/melody/themes COMPONENT app)
 # The vinyl bird, for the desktop entry and the window.
 install(FILES ${PROJECT_SOURCE_DIR}/packaging/icons/melody.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps COMPONENT app)

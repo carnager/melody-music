@@ -947,6 +947,14 @@ if(MELODY_BUILD_UI)
                                PRIVATE MELODY_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     add_test(NAME plugins COMMAND trackknife_plugins_tests)
 
+    qt_add_executable(trackknife_themes_tests themes_test.cpp)
+    target_link_libraries(
+        trackknife_themes_tests
+        PRIVATE Trackknife::Workspace Qt6::Test trackknife_project_options
+                trackknife_project_warnings
+    )
+    add_test(NAME themes COMMAND trackknife_themes_tests)
+
     qt_add_executable(trackknife_language_reference_tests language_reference_test.cpp)
     target_link_libraries(
         trackknife_language_reference_tests

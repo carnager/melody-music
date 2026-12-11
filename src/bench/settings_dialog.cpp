@@ -225,8 +225,9 @@ class PluginCard final : public QWidget {
         QColor fill = ui::mix(window, text, 0.03);
         QColor border = ui::mix(window, text, 0.12);
         if (broken_) {
-            border = ui::mix(window, QColor{200, 75, 75}, 0.55);
-            fill = ui::mix(window, QColor{200, 75, 75}, 0.06);
+            const auto err = ColorSchemes::instance().semantic().error;
+            border = ui::mix(window, err, 0.55);
+            fill = ui::mix(window, err, 0.06);
         } else if (active_) {
             fill = ui::mix(window, accent, 0.065);
             border = ui::mix(window, accent, 0.30);
@@ -333,15 +334,48 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     auto* appearance_card = new SectionCard(QStringLiteral("Appearance"), general);
     auto* appearance_form = new QFormLayout;
     appearance_form->setVerticalSpacing(10);
-    // The system's colours, or Trackknife's own.
+    // The system's colours, a shipped theme, or a user theme JSON file.
     color_scheme_ = new QComboBox(appearance_card);
     color_scheme_->setObjectName(QStringLiteral("bench-settings-color-scheme"));
     color_scheme_->setToolTip(
-        QStringLiteral("The system's colours, or Melody's own light or dark scheme -- the "
-                       "same on every desktop. As the system uses the dark scheme where the "
+        QStringLiteral("The system's colours, Light or Dark, or any theme JSON file in your "
+                       "themes folder (docs/themes.md). As the system uses Dark where the "
                        "desktop is dark but gives Qt no dark colours."));
     bind(color_scheme_, SettingsSession::colorSchemes(), color_scheme_key);
-    appearance_form->addRow(QStringLiteral("Colours:"), color_scheme_);
+    auto* theme_row = new QWidget(appearance_card);
+    auto* theme_row_layout = new QHBoxLayout(theme_row);
+    theme_row_layout->setContentsMargins(0, 0, 0, 0);
+    theme_row_layout->setSpacing(8);
+    theme_row_layout->addWidget(color_scheme_);
+    const auto themes_home = userThemesFolder();
+    auto* open_themes = new QPushButton(QStringLiteral("Open themes folder"), theme_row);
+    open_themes->setObjectName(QStringLiteral("bench-settings-open-themes"));
+    open_themes->setAutoDefault(false);
+    open_themes->setToolTip(themes_home);
+    connect(open_themes, &QPushButton::clicked, this, [themes_home] {
+        QDir{}.mkpath(themes_home);
+        QDesktopServices::openUrl(QUrl::fromLocalFile(themes_home));
+    });
+    theme_row_layout->addWidget(open_themes);
+    theme_row_layout->addStretch(1);
+    appearance_form->addRow(QStringLiteral("Colours:"), theme_row);
+    QStringList theme_problems;
+    for (const auto& found : discoverThemes()) {
+        if (!found.problem.isEmpty()) {
+            theme_problems.push_back(QStringLiteral("%1.json: %2").arg(found.id, found.problem));
+        }
+    }
+    if (!theme_problems.isEmpty()) {
+        auto* warning = new QLabel(
+            QStringLiteral("Skipped themes: %1").arg(theme_problems.join(QStringLiteral("; "))),
+            appearance_card);
+        warning->setObjectName(QStringLiteral("bench-settings-theme-problems"));
+        warning->setWordWrap(true);
+        auto pal = warning->palette();
+        pal.setColor(QPalette::WindowText, ColorSchemes::instance().semantic().warning);
+        warning->setPalette(pal);
+        appearance_form->addRow(QString{}, warning);
+    }
     // Larger or smaller than the desktop's own scaling.
     auto* interface_scale = new QComboBox(appearance_card);
     interface_scale->setObjectName(QStringLiteral("bench-settings-interface-scale"));

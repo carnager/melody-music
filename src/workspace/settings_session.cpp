@@ -52,7 +52,12 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
     read(notifications_background_key, false);
     read(panel_animations_key, true);
     read(coloured_initials_key, false);
-    read(QLatin1String(color_scheme_key), QStringLiteral("system"));
+    read(QLatin1String(color_scheme_key), QLatin1String(system_theme_id));
+    if (const auto chosen = values_.value(QLatin1String(color_scheme_key)).toString();
+        std::ranges::none_of(colorSchemes(),
+                             [&chosen](const Choice& choice) { return choice.value == chosen; })) {
+        values_.insert(QLatin1String(color_scheme_key), QLatin1String(system_theme_id));
+    }
     // As its choices hold it, so the combo shows what is chosen: unread, it
     // showed "As the system" whatever the next start would use.
     values_.insert(QLatin1String(interface_scale_key), QString::number(chosenInterfaceScale()));
@@ -160,9 +165,15 @@ QString SettingsSession::ratingBackupNote(const QString& name) {
 }
 
 std::vector<SettingsSession::Choice> SettingsSession::colorSchemes() {
-    return {{QStringLiteral("As the system"), QStringLiteral("system")},
-            {QStringLiteral("Light"), QStringLiteral("light")},
-            {QStringLiteral("Dark"), QStringLiteral("dark")}};
+    std::vector<Choice> choices{
+        {QStringLiteral("As the system"), QLatin1String(system_theme_id)},
+    };
+    for (const auto& found : discoverThemes()) {
+        if (found.theme) {
+            choices.push_back({found.theme->name, found.id});
+        }
+    }
+    return choices;
 }
 
 // On top of the desktop's own scaling, which applies by itself.
