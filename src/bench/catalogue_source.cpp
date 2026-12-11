@@ -97,6 +97,19 @@ class UnavailableCatalogue final : public engine::Catalogue {
     scan(const core::CancellationToken&, persistence::LibraryScanProgress&) override {
         return refuse<persistence::LibraryScanResult>();
     }
+    [[nodiscard]] core::Result<std::vector<unsigned char>>
+    artist_artwork(const std::string&, int, const core::CancellationToken&) const override {
+        return refuse<std::vector<unsigned char>>();
+    }
+    [[nodiscard]] core::Result<bool> fetch_artist_image(const std::string&, bool,
+                                                        const core::CancellationToken&) override {
+        return refuse<bool>();
+    }
+    [[nodiscard]] core::Result<engine::ArtistImageFetchResult>
+    fetch_missing_artist_images(const core::CancellationToken&,
+                                engine::ArtistImageFetchProgress&) override {
+        return refuse<engine::ArtistImageFetchResult>();
+    }
 
   private:
     template <typename T> [[nodiscard]] core::Result<T> refuse() const {
@@ -204,6 +217,21 @@ class DeferredCatalogue final : public engine::Catalogue {
     scan(const core::CancellationToken& cancellation,
          persistence::LibraryScanProgress& progress) override {
         return get().scan(cancellation, progress);
+    }
+    [[nodiscard]] core::Result<std::vector<unsigned char>>
+    artist_artwork(const std::string& artist, const int size,
+                   const core::CancellationToken& cancellation) const override {
+        return get().artist_artwork(artist, size, cancellation);
+    }
+    [[nodiscard]] core::Result<bool>
+    fetch_artist_image(const std::string& artist, const bool force,
+                       const core::CancellationToken& cancellation) override {
+        return get().fetch_artist_image(artist, force, cancellation);
+    }
+    [[nodiscard]] core::Result<engine::ArtistImageFetchResult>
+    fetch_missing_artist_images(const core::CancellationToken& cancellation,
+                                engine::ArtistImageFetchProgress& progress) override {
+        return get().fetch_missing_artist_images(cancellation, progress);
     }
 
   private:

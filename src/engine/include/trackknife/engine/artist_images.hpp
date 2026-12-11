@@ -8,6 +8,7 @@
 #include "trackknife/engine/job_methods.hpp"
 #include "trackknife/engine/metadata_services.hpp"
 #include "trackknife/engine/workspace.hpp"
+#include "trackknife/protocol/dispatch.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -61,13 +62,15 @@ find_artist_folder(const std::vector<std::string>& track_paths,
 
 struct ArtistImageRequest {
     // Optional raw path of a track (resolves album artist / artist, MBID, and music root).
-    std::string raw_path;
+    std::string raw_path{};
     // Optional explicit artist name.
-    std::string artist;
+    std::string artist{};
     // Optional explicit MusicBrainz artist UUID.
-    std::string mbid;
+    std::string mbid{};
     // Optional maximum edge in pixels (0 = original).
     int size{0};
+    // Bypass a negative cache hit when retrying explicitly.
+    bool force{false};
 };
 
 struct ArtistImageResult {
@@ -93,7 +96,8 @@ class ArtistImages final {
         const core::CancellationToken& cancellation)>;
 
     ArtistImages(const std::filesystem::path& state_directory, MetadataServices& metadata_services,
-                 LocalCatalogue& catalogue, Workspace& workspace, HttpGetter getter = {});
+                 LocalCatalogue& catalogue, Workspace& workspace, HttpGetter getter = {},
+                 EventSink events = {});
 
     [[nodiscard]] bool store_in_library() const;
     [[nodiscard]] ArtistImageLocation storage_location() const;
@@ -102,6 +106,18 @@ class ArtistImages final {
 
     [[nodiscard]] core::Result<ArtistImageResult>
     lookup(const ArtistImageRequest& request, const core::CancellationToken& cancellation = {});
+
+    // Local folder, hidden library folder, and engine disk cache only -- never
+    // touches the network.
+    [[nodiscard]] core::Result<ArtistImageResult>
+    lookup_cached(const ArtistImageRequest& request,
+                  const core::CancellationToken& cancellation = {});
+
+    // Walks every artist in the library and fetches images for those without a
+    // local or cached photo yet.
+    [[nodiscard]] core::Result<ArtistImageFetchResult>
+    fetch_missing(const core::CancellationToken& cancellation = {},
+                  const JobRegistry::Reporter& reporter = {});
 
   private:
     struct ResolvedIdentity {
@@ -113,6 +129,10 @@ class ArtistImages final {
         std::optional<std::filesystem::path> artist_folder;
     };
 
+    [[nodiscard]] core::Result<ArtistImageResult>
+    lookup_impl(const ArtistImageRequest& request, const core::CancellationToken& cancellation,
+                bool allow_network, bool* network_used = nullptr);
+    [[nodiscard]] std::string current_sources_flag() const;
     [[nodiscard]] ResolvedIdentity resolve_identity(const ArtistImageRequest& request,
                                                     const core::CancellationToken& cancellation);
     [[nodiscard]] std::optional<ArtistImageResult>
@@ -127,6 +147,7 @@ class ArtistImages final {
     void maybe_store_in_library(const ResolvedIdentity& identity,
                                 std::span<const std::uint8_t> bytes,
                                 const std::string& extension) const;
+    void notify_changed(const std::string& artist) const;
     void prune_cache() const;
 
     [[nodiscard]] core::Result<HttpResponse> http_get(const std::string& url,
@@ -152,14 +173,18 @@ class ArtistImages final {
     LocalCatalogue& catalogue_;
     Workspace& workspace_;
     HttpGetter getter_;
+    EventSink events_;
 
     mutable std::mutex settings_mutex_;
     bool store_in_library_{false};
     ArtistImageLocation location_{ArtistImageLocation::artist_folder};
 };
 
-// Registers the `artist.image` async job: `{path?, artist?, mbid?, size?}` ->
-// `{result: {image: base64|null, source: string|null, mime?: string}}`.
+// Registers synchronous artist-image RPC methods:
+// - `catalogue.artist_artwork {artist, size?}` -> `{image: base64|null}` (local/cache only)
+void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImages& artist_images);
+
+// Registers the `artist.image` and `artist.fetch_missing` async jobs.
 void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images);
 
 } // namespace trackknife::engine

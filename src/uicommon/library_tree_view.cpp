@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace trackknife::ui {
@@ -247,10 +248,10 @@ bool LibraryTreeDelegate::shouldShowRowTooltip(const QModelIndex& index, const Q
     // Tracks (file path) and other non-album/artist rows always carry extra
     // information in their tooltip. For albums and artists, only pop up a
     // tooltip when the row's visible text is actually elided.
-    if (!row.album && !row.artist) {
+    if (!row.album && !row.artist && !row.group) {
         return true;
     }
-    const auto icon_extent = row.album ? 30 : 22;
+    const auto icon_extent = row.album ? 30 : row.artist ? 26 : 22;
     auto content = row_rect.adjusted(5, 2, -8, -2);
     content.setLeft(content.left() + icon_extent + 8);
     if (view_ != nullptr && view_->actionsAvailable(index)) {
@@ -275,7 +276,12 @@ QSize LibraryTreeDelegate::sizeHint(const QStyleOptionViewItem& option,
                                     const QModelIndex& index) const {
     auto size = QStyledItemDelegate::sizeHint(option, index);
     const auto row = presentation_(index);
-    size.setHeight(row.track ? 26 : row.album ? 40 : row.artist ? 30 : row.root ? 34 : 30);
+    size.setHeight(row.track    ? 26
+                   : row.album  ? 40
+                   : row.artist ? 34
+                   : row.group  ? 30
+                   : row.root   ? 34
+                                : 30);
     return size;
 }
 
@@ -305,18 +311,16 @@ void LibraryTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
 
     const bool is_track = row.track;
     const bool is_album = row.album;
+    const bool is_artist = row.artist;
+    const bool is_group = row.group;
     const bool show_actions =
         view_ != nullptr && view_->actionsAvailable(index) &&
         (view_->hoverIndex() == index || (view_->hasFocus() && view_->currentIndex() == index));
-    const auto icon_extent = is_track ? 16 : is_album ? 30 : 22;
+    const auto icon_extent = is_track ? 16 : is_album ? 30 : is_artist ? 26 : 22;
     auto content = item.rect.adjusted(5, 2, -8, -2);
     const auto icon_rect =
         QRect{content.left(), content.center().y() - icon_extent / 2, icon_extent, icon_extent};
-    if (row.artist && coloured_initials_) {
-        // Their initials on a tile of the name's own colour.
-        paintInitialsTile(painter, icon_rect, primary, item.palette);
-    } else if (row.artist) {
-        // No picture of the artist to show: their initials on a quiet tile.
+    const auto paint_quiet_initials = [&](const bool circular) {
         QString initials;
         for (const auto character : primary) {
             if (character.isLetterOrNumber()) {
@@ -333,7 +337,11 @@ void LibraryTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
         const auto base = item.palette.color(QPalette::Base);
         const auto ink = item.palette.color(QPalette::Text);
         painter->setBrush(ui::mix(base, ink, 0.12));
-        painter->drawRoundedRect(icon_rect, 3, 3);
+        if (circular) {
+            painter->drawEllipse(QRectF{icon_rect});
+        } else {
+            painter->drawRoundedRect(icon_rect, 3, 3);
+        }
         auto tile_font = item.font;
         tile_font.setPointSizeF(std::max(6.0, item.font.pointSizeF() * 0.72));
         tile_font.setWeight(QFont::DemiBold);
@@ -341,9 +349,54 @@ void LibraryTreeDelegate::paint(QPainter* painter, const QStyleOptionViewItem& o
         painter->setPen(item.palette.color(QPalette::PlaceholderText));
         painter->drawText(icon_rect, Qt::AlignCenter, initials);
         painter->restore();
+    };
+    const auto mode = item.state.testFlag(QStyle::State_Enabled) ? QIcon::Normal : QIcon::Disabled;
+    if (is_artist && !icon.isNull()) {
+        // Circular artist avatar: cover-crop the photo so wide band shots and
+        // tall portraits both fill the circle cleanly without letterboxing.
+        const qreal dpr =
+            painter->device() != nullptr ? painter->device()->devicePixelRatioF() : 1.0;
+        const int target_px = std::max(1, static_cast<int>(std::ceil(icon_extent * dpr)));
+        auto pixmap = icon.pixmap(QSize{96, 96}, mode);
+        if (!pixmap.isNull()) {
+            const auto scaled = pixmap.scaled(target_px, target_px, Qt::KeepAspectRatioByExpanding,
+                                              Qt::SmoothTransformation);
+            const int crop_x = std::max(0, (scaled.width() - target_px) / 2);
+            // Bias portrait crops slightly upward so faces stay centered.
+            const int crop_y = scaled.height() > scaled.width()
+                                   ? std::max(0, (scaled.height() - target_px) / 4)
+                                   : std::max(0, (scaled.height() - target_px) / 2);
+            const QRect source_rect{crop_x, crop_y, std::min(target_px, scaled.width()),
+                                    std::min(target_px, scaled.height())};
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+            QPainterPath circle;
+            circle.addEllipse(QRectF{icon_rect});
+            painter->setClipPath(circle, Qt::IntersectClip);
+            painter->drawPixmap(icon_rect, scaled, source_rect);
+            painter->setClipping(false);
+            auto rim = item.palette.color(QPalette::Text);
+            rim.setAlpha(28);
+            painter->setPen(QPen{rim, 1.0});
+            painter->setBrush(Qt::NoBrush);
+            painter->drawEllipse(QRectF{icon_rect}.adjusted(0.5, 0.5, -0.5, -0.5));
+            painter->restore();
+        } else if (coloured_initials_) {
+            paintInitialsTile(painter, icon_rect, primary, item.palette, true);
+        } else {
+            paint_quiet_initials(true);
+        }
+    } else if (is_artist || is_group) {
+        const bool circular = is_artist;
+        if (coloured_initials_) {
+            // Their initials on a tile of the name's own colour.
+            paintInitialsTile(painter, icon_rect, primary, item.palette, circular);
+        } else {
+            // No picture of the artist to show: their initials on a quiet tile.
+            paint_quiet_initials(circular);
+        }
     } else if (!icon.isNull()) {
-        const auto mode =
-            item.state.testFlag(QStyle::State_Enabled) ? QIcon::Normal : QIcon::Disabled;
         if (row.album) {
             painter->save();
             painter->setRenderHint(QPainter::Antialiasing, true);

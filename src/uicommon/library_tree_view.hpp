@@ -69,8 +69,10 @@ class LibraryTreeDelegate final : public QStyledItemDelegate {
         bool track{false};
         bool album{false};
         bool root{false};
-        // An artist: one line, an initials tile, and `count` at the end.
+        // An artist: one line, circular photo or initials avatar, and `count`.
         bool artist{false};
+        // A custom view's group (genre, year, folder): rounded initials tile.
+        bool group{false};
         QString secondary;
         // Shown quietly at the row's end, such as an artist's album count.
         QString count;

@@ -806,10 +806,11 @@ add_test(NAME engine-file-work COMMAND trackknife_engine_file_work_tests
 add_executable(trackknife_artist_images_tests artist_images_test.cpp)
 target_link_libraries(
     trackknife_artist_images_tests
-    PRIVATE Trackknife::Engine Trackknife::Protocol Trackknife::Core Threads::Threads
-            trackknife_project_options trackknife_project_warnings
+    PRIVATE Trackknife::Engine Trackknife::Protocol Trackknife::Core PkgConfig::TAGLIB
+            Threads::Threads trackknife_project_options trackknife_project_warnings
 )
-add_test(NAME artist-images COMMAND trackknife_artist_images_tests)
+add_test(NAME artist-images COMMAND trackknife_artist_images_tests
+                                    "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio")
 
 add_executable(trackknife_playback_state_tests playback_state_test.cpp)
 target_link_libraries(

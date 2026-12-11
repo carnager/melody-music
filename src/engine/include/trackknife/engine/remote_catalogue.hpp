@@ -92,6 +92,18 @@ class RemoteCatalogue final : public Catalogue {
     scan(const core::CancellationToken& cancellation,
          persistence::LibraryScanProgress& progress) override;
 
+    [[nodiscard]] core::Result<std::vector<unsigned char>>
+    artist_artwork(const std::string& artist, int size = 0,
+                   const core::CancellationToken& cancellation = {}) const override;
+
+    [[nodiscard]] core::Result<bool>
+    fetch_artist_image(const std::string& artist, bool force = false,
+                       const core::CancellationToken& cancellation = {}) override;
+
+    [[nodiscard]] core::Result<ArtistImageFetchResult>
+    fetch_missing_artist_images(const core::CancellationToken& cancellation,
+                                ArtistImageFetchProgress& progress) override;
+
   private:
     std::shared_ptr<protocol::Client> owner_;
     protocol::Client* client_;

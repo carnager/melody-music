@@ -26,7 +26,7 @@ void paintAlbumHeader(QPainter* painter, const QRect& rect, const QPalette& pale
 // tile coloured by that name -- the same name always the same colour -- or
 // quiet grey when there is no name.
 void paintInitialsTile(QPainter* painter, const QRect& rect, const QString& name,
-                       const QPalette& palette);
+                       const QPalette& palette, bool circular = false);
 
 // The smaller font a second line is drawn in, and how tall a line
 // of it is -- measured, so its descenders fit whatever the font's size.

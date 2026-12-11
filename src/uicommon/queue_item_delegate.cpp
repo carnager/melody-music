@@ -110,7 +110,7 @@ void markPlaying(QStyleOptionViewItem& item, const QModelIndex& index) {
 } // namespace
 
 void paintInitialsTile(QPainter* painter, const QRect& rect, const QString& name,
-                       const QPalette& palette) {
+                       const QPalette& palette, const bool circular) {
     QString initials;
     for (const auto& word :
          name.split(QRegularExpression{QStringLiteral("\\s+")}, Qt::SkipEmptyParts)) {
@@ -139,7 +139,11 @@ void paintInitialsTile(QPainter* painter, const QRect& rect, const QString& name
     painter->setRenderHint(QPainter::Antialiasing);
     painter->setPen(Qt::NoPen);
     painter->setBrush(fill);
-    painter->drawRoundedRect(rect, 3, 3);
+    if (circular) {
+        painter->drawEllipse(QRectF{rect});
+    } else {
+        painter->drawRoundedRect(rect, 3, 3);
+    }
     auto font = painter->font();
     font.setPixelSize(std::max(8, static_cast<int>(rect.height() * 0.38)));
     font.setWeight(QFont::DemiBold);

@@ -739,9 +739,10 @@ int main(int argc, char** argv) {
     trackknife::engine::register_artwork_methods(dispatcher, state_directory / "artwork-staging");
     // The tagger's online lookups, made here for this engine's files.
     trackknife::engine::MetadataServices metadata_services{database, state_directory};
-    trackknife::engine::ArtistImages artist_images{state_directory, metadata_services, catalogue,
-                                                   *workspace};
+    trackknife::engine::ArtistImages artist_images{
+        state_directory, metadata_services, catalogue, *workspace, {}, sink};
     trackknife::engine::register_metadata_service_jobs(job_catalogue, metadata_services);
+    trackknife::engine::register_artist_image_methods(dispatcher, artist_images);
     trackknife::engine::register_artist_image_jobs(job_catalogue, artist_images);
     trackknife::engine::register_metadata_service_methods(dispatcher, metadata_services,
                                                           &artist_images);

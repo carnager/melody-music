@@ -26,6 +26,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -41,7 +42,7 @@ constexpr std::string_view location_state_key = "artist_images.location";
 constexpr std::int64_t cache_ttl_seconds = 7LL * 24 * 3600;
 constexpr std::int64_t retry_ttl_seconds = 3600;
 constexpr std::int64_t prune_age_seconds = 30LL * 24 * 3600;
-constexpr std::size_t max_cache_images = 1000U;
+constexpr std::size_t max_cache_images = 4000U;
 constexpr std::size_t max_image_bytes = 16U * 1024U * 1024U;
 
 constexpr std::array<std::string_view, 4> image_extensions{".jpg", ".jpeg", ".png", ".webp"};
@@ -533,9 +534,10 @@ find_artist_folder(const std::vector<std::string>& track_paths,
 
 ArtistImages::ArtistImages(const std::filesystem::path& state_directory,
                            MetadataServices& metadata_services, LocalCatalogue& catalogue,
-                           Workspace& workspace, HttpGetter getter)
+                           Workspace& workspace, HttpGetter getter, EventSink events)
     : cache_dir_(state_directory / "artist-images"), metadata_services_(metadata_services),
-      catalogue_(catalogue), workspace_(workspace), getter_(std::move(getter)) {
+      catalogue_(catalogue), workspace_(workspace), getter_(std::move(getter)),
+      events_(std::move(events)) {
     if (auto stored = workspace_.load_engine_state(store_state_key); stored && *stored) {
         store_in_library_ = **stored == "1";
     }
@@ -640,6 +642,23 @@ ArtistImages::resolve_identity(const ArtistImageRequest& request,
     if (!id.music_root && !id.artist_tracks.empty()) {
         id.music_root =
             enclosing_root(std::filesystem::path{id.artist_tracks.front()}, id.library_roots);
+    }
+
+    // When queried by artist name alone (e.g. from the library tree or CLI),
+    // pick up an already-indexed MusicBrainz artist ID so fanart.tv can be
+    // queried directly without a MusicBrainz text search.
+    if (id.mbid.empty() && !id.artist_tracks.empty()) {
+        if (auto tracks = catalogue_.cached_tracks({id.artist_tracks.front()}, cancellation);
+            tracks && !tracks->empty()) {
+            const auto& facts = tracks->front().facts;
+            const auto album_artist = first_field(facts, "albumartist");
+            const auto candidate = !album_artist.empty()
+                                       ? first_field(facts, "musicbrainzalbumartistid")
+                                       : first_field(facts, "musicbrainzartistid");
+            if (is_musicbrainz_uuid(candidate)) {
+                id.mbid = ascii_lower(candidate);
+            }
+        }
     }
 
     if (!id.artist_tracks.empty() && !id.library_roots.empty()) {
@@ -1197,8 +1216,47 @@ ArtistImages::wikipedia_photo_url(const std::string& wikidata_id,
     return std::nullopt;
 }
 
+std::string ArtistImages::current_sources_flag() const {
+    const auto fanart_key = metadata_services_.fanart_key();
+    const auto discogs_token = metadata_services_.discogs_token();
+    std::string sources_flag;
+    if (!fanart_key.empty()) {
+        sources_flag.push_back('f');
+    }
+    if (!discogs_token.empty()) {
+        sources_flag.push_back('d');
+    }
+    if (sources_flag.empty()) {
+        sources_flag = "w";
+    }
+    return sources_flag;
+}
+
+void ArtistImages::notify_changed(const std::string& artist) const {
+    if (events_ && !artist.empty()) {
+        events_(protocol::Event{.name = "artist_image.changed",
+                                .data = Json{{"artist", protocol::displayable_text(artist)}}});
+    }
+}
+
 core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& request,
                                                      const core::CancellationToken& cancellation) {
+    return lookup_impl(request, cancellation, /*allow_network=*/true, nullptr);
+}
+
+core::Result<ArtistImageResult>
+ArtistImages::lookup_cached(const ArtistImageRequest& request,
+                            const core::CancellationToken& cancellation) {
+    return lookup_impl(request, cancellation, /*allow_network=*/false, nullptr);
+}
+
+core::Result<ArtistImageResult>
+ArtistImages::lookup_impl(const ArtistImageRequest& request,
+                          const core::CancellationToken& cancellation, const bool allow_network,
+                          bool* const network_used) {
+    if (network_used != nullptr) {
+        *network_used = false;
+    }
     if (cancellation.is_cancellation_requested()) {
         return std::unexpected(core::Error{
             .code = core::ErrorCode::cancelled, .message = "lookup cancelled", .context = {}});
@@ -1242,29 +1300,51 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
 
     const auto fanart_key = metadata_services_.fanart_key();
     const auto discogs_token = metadata_services_.discogs_token();
-    std::string sources_flag;
-    if (!fanart_key.empty()) {
-        sources_flag.push_back('f');
-    }
-    if (!discogs_token.empty()) {
-        sources_flag.push_back('d');
-    }
-    if (sources_flag.empty()) {
-        sources_flag = "w";
-    }
+    const auto sources_flag = current_sources_flag();
     const auto cache_key_for = [&sources_flag](const std::string& key) {
         return key + "-" + sources_flag;
     };
 
     // 3. Engine disk cache.
-    bool negative_hit = false;
-    if (auto cached = read_cache(cache_key_for(key_initial), negative_hit)) {
-        if (const auto fmt = detect_image_format(cached->bytes)) {
-            maybe_store_in_library(identity, cached->bytes, fmt->extension);
+    if (!request.force) {
+        bool negative_hit = false;
+        if (auto cached = read_cache(cache_key_for(key_initial), negative_hit)) {
+            if (const auto fmt = detect_image_format(cached->bytes)) {
+                maybe_store_in_library(identity, cached->bytes, fmt->extension);
+            }
+            return finalize(std::move(*cached));
         }
-        return finalize(std::move(*cached));
-    }
-    if (negative_hit) {
+        if (!allow_network) {
+            // For local/cache-only browsing, also check the artist-name cache
+            // key (in case the photo was cached before an MBID was known) and
+            // older source-flag variants so adding an API key does not blank
+            // out already-cached library avatars before a refresh.
+            const std::array<std::string_view, 4> flags{"fd", "f", "d", "w"};
+            std::vector<std::string> candidate_keys{key_initial};
+            if (!identity.mbid.empty() && !identity.artist.empty()) {
+                const auto name_key = artist_image_key({}, identity.artist);
+                if (name_key != key_initial) {
+                    candidate_keys.push_back(name_key);
+                }
+            }
+            for (const auto& base : candidate_keys) {
+                for (const auto flag : flags) {
+                    const auto candidate = base + "-" + std::string{flag};
+                    if (candidate == cache_key_for(key_initial)) {
+                        continue;
+                    }
+                    bool ignored_negative = false;
+                    if (auto cached = read_cache(candidate, ignored_negative)) {
+                        return finalize(std::move(*cached));
+                    }
+                }
+            }
+            return ArtistImageResult{};
+        }
+        if (negative_hit) {
+            return ArtistImageResult{};
+        }
+    } else if (!allow_network) {
         return ArtistImageResult{};
     }
 
@@ -1274,6 +1354,9 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
     }
 
     // 4. On-demand network lookup.
+    if (network_used != nullptr) {
+        *network_used = true;
+    }
     bool any_failure = false;
     if (identity.mbid.empty() && !identity.artist.empty()) {
         if (auto found_mbid =
@@ -1287,15 +1370,17 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
                     return finalize(std::move(*hidden));
                 }
             }
-            bool mbid_negative = false;
-            if (auto cached = read_cache(cache_key_for(mbid_key), mbid_negative)) {
-                if (const auto fmt = detect_image_format(cached->bytes)) {
-                    maybe_store_in_library(identity, cached->bytes, fmt->extension);
+            if (!request.force) {
+                bool mbid_negative = false;
+                if (auto cached = read_cache(cache_key_for(mbid_key), mbid_negative)) {
+                    if (const auto fmt = detect_image_format(cached->bytes)) {
+                        maybe_store_in_library(identity, cached->bytes, fmt->extension);
+                    }
+                    return finalize(std::move(*cached));
                 }
-                return finalize(std::move(*cached));
-            }
-            if (mbid_negative) {
-                return ArtistImageResult{};
+                if (mbid_negative) {
+                    return ArtistImageResult{};
+                }
             }
         }
     }
@@ -1328,6 +1413,7 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
             write_cache(cache_key_for(key_initial), bytes, fmt->extension, source, any_failure);
         }
         maybe_store_in_library(identity, bytes, fmt->extension);
+        notify_changed(identity.artist);
         return ArtistImageResult{.bytes = std::move(bytes), .source = source, .mime = fmt->mime};
     };
 
@@ -1403,6 +1489,130 @@ core::Result<ArtistImageResult> ArtistImages::lookup(const ArtistImageRequest& r
     return ArtistImageResult{};
 }
 
+core::Result<ArtistImageFetchResult>
+ArtistImages::fetch_missing(const core::CancellationToken& cancellation,
+                            const JobRegistry::Reporter& reporter) {
+    // Collect every distinct artist in the library first so progress has a
+    // stable denominator.
+    std::vector<std::string> artists;
+    std::unordered_set<std::string> seen;
+    constexpr std::size_t page_size = 500U;
+    std::size_t offset = 0U;
+    while (true) {
+        if (cancellation.is_cancellation_requested()) {
+            return ArtistImageFetchResult{.cancelled = true};
+        }
+        persistence::LibraryQuery request;
+        request.kind = persistence::LibraryEntryKind::artist;
+        request.offset = offset;
+        request.limit = page_size;
+        auto page = catalogue_.query(request, cancellation);
+        if (!page) {
+            return std::unexpected(std::move(page.error()));
+        }
+        for (const auto& entry : page->entries) {
+            const auto& name = entry.artist.empty() ? entry.label : entry.artist;
+            if (!name.empty() && seen.insert(name).second) {
+                artists.push_back(name);
+            }
+        }
+        if (!page->more || page->entries.empty()) {
+            break;
+        }
+        offset += page->entries.size();
+    }
+
+    ArtistImageFetchResult summary{.total = artists.size()};
+    std::size_t done = 0U;
+    const auto report = [&](const std::string& current) {
+        if (reporter) {
+            reporter(Json{{"done", done},
+                          {"total", summary.total},
+                          {"fetched", summary.fetched},
+                          {"existing", summary.existing},
+                          {"missing", summary.missing},
+                          {"failed", summary.failed},
+                          {"current", protocol::displayable_text(current)}});
+        }
+    };
+    report({});
+
+    for (const auto& artist : artists) {
+        if (cancellation.is_cancellation_requested()) {
+            summary.cancelled = true;
+            break;
+        }
+        bool network_used = false;
+        auto found =
+            lookup_impl(ArtistImageRequest{.artist = artist}, cancellation, true, &network_used);
+        if (!found) {
+            if (found.error().code == core::ErrorCode::cancelled) {
+                summary.cancelled = true;
+                break;
+            }
+            ++summary.failed;
+        } else if (!found->bytes.empty()) {
+            if (found->source == "local" || found->source == "library" ||
+                found->source == "cache") {
+                ++summary.existing;
+            } else {
+                ++summary.fetched;
+            }
+        } else {
+            ++summary.missing;
+        }
+        ++done;
+        report(artist);
+
+        // Gently pace consecutive remote lookups (skipped when a custom HTTP
+        // getter is injected in tests).
+        if (network_used && !getter_ && done < summary.total) {
+            for (int slice = 0; slice < 5; ++slice) {
+                if (cancellation.is_cancellation_requested()) {
+                    summary.cancelled = true;
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds{50});
+            }
+            if (summary.cancelled) {
+                break;
+            }
+        }
+    }
+
+    return summary;
+}
+
+void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImages& artist_images) {
+    dispatcher.on(
+        "catalogue.artist_artwork", [&artist_images](const Json& params) -> core::Result<Json> {
+            const auto artist = params.find("artist");
+            if (artist == params.end() || !artist->is_string() ||
+                artist->get<std::string>().empty()) {
+                return std::unexpected(
+                    core::Error{.code = core::ErrorCode::invalid_argument,
+                                .message = "artist is required",
+                                .context = {{.key = "param", .value = "artist"}}});
+            }
+            ArtistImageRequest request{.artist = artist->get<std::string>()};
+            if (const auto size = params.find("size");
+                size != params.end() && size->is_number_integer()) {
+                request.size = size->get<int>();
+            }
+            auto found = artist_images.lookup_cached(request);
+            if (!found) {
+                return std::unexpected(std::move(found.error()));
+            }
+            Json answer = Json::object();
+            answer["image"] = found->bytes.empty()
+                                  ? Json(nullptr)
+                                  : Json(protocol::encode_raw_path(std::string_view{
+                                        reinterpret_cast<const char*>(found->bytes.data()),
+                                        found->bytes.size()}));
+            return answer;
+        });
+}
+
 void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images) {
     jobs.on(
         "artist.image", [&artist_images](const Json& params) -> core::Result<JobRegistry::Work> {
@@ -1429,6 +1639,10 @@ void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images) {
                 size != params.end() && size->is_number_integer()) {
                 request.size = size->get<int>();
             }
+            if (const auto force = params.find("force");
+                force != params.end() && force->is_boolean()) {
+                request.force = force->get<bool>();
+            }
             if (request.raw_path.empty() && request.artist.empty() && request.mbid.empty()) {
                 return std::unexpected(
                     core::Error{.code = core::ErrorCode::invalid_argument,
@@ -1454,6 +1668,23 @@ void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images) {
                 return Json{{"result", std::move(result)}};
             };
         });
+
+    jobs.on("artist.fetch_missing",
+            [&artist_images](const Json&) -> core::Result<JobRegistry::Work> {
+                return [&artist_images](const core::CancellationToken& token,
+                                        const JobRegistry::Reporter& reporter) {
+                    auto summary = artist_images.fetch_missing(token, reporter);
+                    if (!summary) {
+                        return Json{{"error", wire::encode(summary.error())}};
+                    }
+                    return Json{{"result", Json{{"total", summary->total},
+                                                {"fetched", summary->fetched},
+                                                {"existing", summary->existing},
+                                                {"missing", summary->missing},
+                                                {"failed", summary->failed},
+                                                {"cancelled", summary->cancelled}}}};
+                };
+            });
 }
 
 } // namespace trackknife::engine

@@ -137,6 +137,12 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     scan_button_ = icon_button(QStringLiteral("local-library-scan"),
                                QStringLiteral("view-refresh|sp:SP_BrowserReload"), tr("Refresh"));
     connect(scan_button_, &QToolButton::clicked, browser_, &LibraryBrowser::toggleScan);
+    artist_fetch_button_ =
+        icon_button(QStringLiteral("local-library-fetch-artist-images"),
+                    QStringLiteral("view-media-artist|image-x-generic|sp:SP_FileIcon"),
+                    tr("Fetch missing artist images"));
+    connect(artist_fetch_button_, &QToolButton::clicked, browser_,
+            &LibraryBrowser::toggleFetchArtistImages);
     auto* library_view = new ui::LibraryTreeView(this);
     tree_ = library_view;
     tree_->setObjectName(QStringLiteral("local-library-tree"));
@@ -172,11 +178,9 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
                     .track = value.isValid() && entry.kind == persistence::LibraryEntryKind::track,
                     .album = value.isValid() && entry.kind == persistence::LibraryEntryKind::album,
                     .root = !index.parent().isValid(),
-                    // A view's group is drawn as an artist is: one line and a
-                    // count of its albums.
                     .artist =
-                        value.isValid() && (entry.kind == persistence::LibraryEntryKind::artist ||
-                                            entry.kind == persistence::LibraryEntryKind::group),
+                        value.isValid() && entry.kind == persistence::LibraryEntryKind::artist,
+                    .group = value.isValid() && entry.kind == persistence::LibraryEntryKind::group,
                     .secondary = index.data(ui::LibraryTreeDelegate::secondaryTextRole).toString(),
                     .count =
                         value.isValid() && (entry.kind == persistence::LibraryEntryKind::artist ||
@@ -228,6 +232,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     status_row->setContentsMargins(0, 0, 0, 0);
     status_row->setSpacing(0);
     status_row->addWidget(status_, 1);
+    status_row->addWidget(artist_fetch_button_, 0, Qt::AlignTop);
     status_row->addWidget(scan_button_, 0, Qt::AlignTop);
     status_row->addWidget(folders, 0, Qt::AlignTop);
     footer_layout->addLayout(status_row);
@@ -304,6 +309,8 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     connect(browser_, &LibraryBrowser::sourceChanged, this, show_source);
     connect(browser_, &LibraryBrowser::scanningChanged, this,
             &LocalLibraryPanel::refreshScanButton);
+    connect(browser_, &LibraryBrowser::fetchingArtistImagesChanged, this,
+            &LocalLibraryPanel::refreshArtistFetchButton);
     connect(browser_, &LibraryBrowser::rootsChanged, this, &LocalLibraryPanel::refreshRoots);
     connect(browser_, &LibraryBrowser::expandRequested, tree_,
             [this](const QModelIndex& index) { tree_->expand(index); });
@@ -320,6 +327,8 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     connect(browser_, &LibraryBrowser::levelLoaded, tree_,
             [library_view] { library_view->completePendingExpansions(); });
     connect(browser_, &LibraryBrowser::coverLoaded, tree_, [this] { tree_->viewport()->update(); });
+    connect(browser_, &LibraryBrowser::artistImageLoaded, tree_,
+            [this] { tree_->viewport()->update(); });
     // What it asks of the window, passed on.
     connect(browser_, &LibraryBrowser::actionRequested, this, &LocalLibraryPanel::actionRequested);
     connect(browser_, &LibraryBrowser::addToListRequested, this,
@@ -329,7 +338,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     connect(browser_, &LibraryBrowser::libraryContentChanged, this,
             &LocalLibraryPanel::libraryContentChanged);
 
-    // Covers for the albums in view.
+    // Covers for the albums in view, and cached photos for visible artists.
     artwork_timer_ = new QTimer(this);
     artwork_timer_->setSingleShot(true);
     artwork_timer_->setInterval(0);
@@ -342,6 +351,8 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     connect(browser_->model(), &QAbstractItemModel::rowsInserted, artwork_timer_,
             qOverload<>(&QTimer::start));
     connect(browser_, &LibraryBrowser::coverLoaded, artwork_timer_, qOverload<>(&QTimer::start));
+    connect(browser_, &LibraryBrowser::artistImageLoaded, artwork_timer_,
+            qOverload<>(&QTimer::start));
 }
 
 LocalLibraryPanel::~LocalLibraryPanel() { stop(); }
@@ -378,6 +389,16 @@ void LocalLibraryPanel::refreshScanButton() {
                                               : u"view-refresh|sp:SP_BrowserReload"));
 }
 
+void LocalLibraryPanel::refreshArtistFetchButton() {
+    const auto fetching = browser_->fetchingArtistImages();
+    artist_fetch_button_->setText(fetching ? tr("Stop") : tr("Fetch missing artist images"));
+    artist_fetch_button_->setToolTip(fetching ? tr("Stop fetching artist images")
+                                              : tr("Fetch missing artist images"));
+    artist_fetch_button_->setIcon(
+        themedIcon(fetching ? u"process-stop|sp:SP_BrowserStop"
+                            : u"view-media-artist|image-x-generic|sp:SP_FileIcon"));
+}
+
 bool LocalLibraryPanel::eventFilter(QObject* watched, QEvent* event) {
     if (watched == tree_->viewport() && artwork_timer_) {
         if (event->type() == QEvent::Show || event->type() == QEvent::Resize) {
@@ -385,17 +406,19 @@ bool LocalLibraryPanel::eventFilter(QObject* watched, QEvent* event) {
         } else if (event->type() == QEvent::Hide) {
             artwork_timer_->stop();
             browser_->wantCovers({});
+            browser_->wantArtistImages({});
         }
     }
     return QWidget::eventFilter(watched, event);
 }
 
-// The albums in view, whose covers are to be loaded.
+// The albums and artists in view, whose covers / cached photos are to be loaded.
 void LocalLibraryPanel::requestCovers() {
     if (!tree_->isVisible()) {
         return;
     }
     QStringList keys;
+    QStringList artists;
     auto index = tree_->indexAt(QPoint{tree_->viewport()->width() / 2, 0});
     for (int visited = 0; index.isValid() && visited < 128;
          ++visited, index = tree_->indexBelow(index)) {
@@ -406,10 +429,17 @@ void LocalLibraryPanel::requestCovers() {
             const auto entry = index.data(entry_role).value<persistence::LibraryEntry>();
             if (entry.kind == persistence::LibraryEntryKind::album && entry.available > 0U) {
                 keys.push_back(QString::fromStdString(entry.key));
+            } else if (entry.kind == persistence::LibraryEntryKind::artist) {
+                const auto name =
+                    QString::fromStdString(entry.artist.empty() ? entry.label : entry.artist);
+                if (!name.isEmpty()) {
+                    artists.push_back(name);
+                }
             }
         }
     }
     browser_->wantCovers(keys);
+    browser_->wantArtistImages(artists);
 }
 
 void LocalLibraryPanel::showContextMenu(const QPoint& position) {
@@ -478,10 +508,22 @@ void LocalLibraryPanel::showContextMenu(const QPoint& position) {
             lists->setEnabled(available);
         }
     }
-    // Rate the targeted track or album entry by content identity.
+    // Rate the targeted track or album entry by content identity, or fetch an
+    // artist's photo explicitly.
     const auto target_entry = index.data(entry_role).value<persistence::LibraryEntry>();
-    if (target_entry.kind != persistence::LibraryEntryKind::artist &&
-        !target_entry.rating_hash.empty()) {
+    if (target_entry.kind == persistence::LibraryEntryKind::artist) {
+        const auto artist = QString::fromStdString(
+            target_entry.artist.empty() ? target_entry.label : target_entry.artist);
+        if (!artist.isEmpty()) {
+            menu->addSeparator();
+            auto* fetch_photo =
+                menu->addAction(themedIcon(u"view-media-artist|image-x-generic|sp:SP_FileIcon"),
+                                tr("Fetch artist image"));
+            fetch_photo->setObjectName(QStringLiteral("action-local-library-fetch-artist-image"));
+            connect(fetch_photo, &QAction::triggered, this,
+                    [this, artist] { browser_->fetchArtistImage(artist); });
+        }
+    } else if (!target_entry.rating_hash.empty()) {
         menu->addSeparator();
         auto* rate_menu = menu->addMenu(target_entry.kind == persistence::LibraryEntryKind::album
                                             ? tr("Rate album")

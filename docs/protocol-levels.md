@@ -10,6 +10,23 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 43 (2026-12-11)
+
+Library artist avatars: instant local/cached lookup, live change events, and batch fetching.
+
+- `catalogue.artist_artwork {artist, size?} -> {image: base64|null}` returns an
+  artist's local (`<Artist>/artist.*`, `<music_root>/.melody/artists/`) or
+  engine-cached photo without making network requests.
+- `artist.image` accepts optional `force` (bool) to retry past a negative cache
+  entry, and resolves indexed `MUSICBRAINZ_ALBUMARTISTID` tags when queried by
+  artist name alone.
+- The `artist.fetch_missing` job walks library artists, skips those with a local
+  or cached image, fetches missing photos with progress
+  `{done, total, fetched, existing, missing, failed, current}`, and finishes
+  with `{result: {total, fetched, existing, missing, failed, cancelled}}`.
+- `artist_image.changed {artist}` is broadcast whenever the engine downloads a
+  new artist photo so open library views update in place.
+
 ### Level 42 (2026-12-11)
 
 Artist images resolved and cached by the engine, for every client and `melody-cli`.

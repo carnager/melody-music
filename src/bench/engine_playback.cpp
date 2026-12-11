@@ -192,6 +192,20 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
             }
             return;
         }
+        if (event.name == "artist_image.changed") {
+            const auto artist = QString::fromStdString(event.data.value("artist", std::string{}));
+            if (self && !artist.isEmpty()) {
+                QMetaObject::invokeMethod(
+                    self,
+                    [self, artist] {
+                        if (self) {
+                            emit self->artistImageChanged(artist);
+                        }
+                    },
+                    Qt::QueuedConnection);
+            }
+            return;
+        }
         if (event.name == "catalogue.albums_added") {
             const auto raw = [](const protocol::Json& from, const char* key) {
                 auto decoded = protocol::decode_raw_path(from.value(key, std::string{}));

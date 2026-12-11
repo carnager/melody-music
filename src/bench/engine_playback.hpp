@@ -338,6 +338,9 @@ class EnginePlayback final : public QObject {
     // Albums new to its library, each once it is whole
     // (catalogue.albums_added, level 18).
     void albumsAdded(const std::vector<AlbumArrival>& albums);
+    // An artist's photo was cached or saved on this engine (artist_image.changed,
+    // level 43). Emitted on this object's thread.
+    void artistImageChanged(const QString& artist);
 
   private:
     // Parsed from list.continuations' answer or event.

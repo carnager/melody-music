@@ -402,6 +402,106 @@ RemoteCatalogue::scan(const core::CancellationToken& cancellation,
                                           .unreadable = std::move(unreadable)};
 }
 
+core::Result<std::vector<unsigned char>>
+RemoteCatalogue::artist_artwork(const std::string& artist, const int size,
+                                const core::CancellationToken&) const {
+    Json params{{"artist", artist}};
+    if (size > 0) {
+        params["size"] = size;
+    }
+    auto answer = client_->call("catalogue.artist_artwork", params);
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    const auto found = answer->find("image");
+    if (found == answer->end()) {
+        return std::unexpected(malformed("image"));
+    }
+    if (found->is_null()) {
+        return std::vector<unsigned char>{};
+    }
+    if (!found->is_string()) {
+        return std::unexpected(malformed("image"));
+    }
+    auto decoded = protocol::decode_raw_path(found->get<std::string>());
+    if (!decoded) {
+        return std::unexpected(malformed("image"));
+    }
+    return std::vector<unsigned char>(decoded->begin(), decoded->end());
+}
+
+core::Result<bool>
+RemoteCatalogue::fetch_artist_image(const std::string& artist, const bool force,
+                                    const core::CancellationToken& cancellation) {
+    Json params{{"artist", artist}};
+    if (force) {
+        params["force"] = true;
+    }
+    auto outcome = client_->run_job("artist.image", params, {}, cancellation);
+    if (!outcome) {
+        return std::unexpected(std::move(outcome.error()));
+    }
+    if (const auto failed = outcome->find("error"); failed != outcome->end()) {
+        const auto message =
+            failed->is_object()
+                ? failed->value("message", std::string{"artist image lookup failed"})
+            : failed->is_string() ? failed->get<std::string>()
+                                  : std::string{"artist image lookup failed"};
+        return std::unexpected(
+            core::Error{.code = core::ErrorCode::backend, .message = message, .context = {}});
+    }
+    const auto result = outcome->find("result");
+    if (result == outcome->end() || !result->is_object()) {
+        return std::unexpected(malformed("result"));
+    }
+    const auto image = result->find("image");
+    return image != result->end() && image->is_string() && !image->get<std::string>().empty();
+}
+
+core::Result<ArtistImageFetchResult>
+RemoteCatalogue::fetch_missing_artist_images(const core::CancellationToken& cancellation,
+                                             ArtistImageFetchProgress& progress) {
+    auto outcome = client_->run_job(
+        "artist.fetch_missing", Json::object(),
+        [&progress](const Json& reported) {
+            progress.done.store(reported.value("done", std::size_t{0}));
+            progress.total.store(reported.value("total", std::size_t{0}));
+            progress.fetched.store(reported.value("fetched", std::size_t{0}));
+            progress.existing.store(reported.value("existing", std::size_t{0}));
+            progress.missing.store(reported.value("missing", std::size_t{0}));
+            progress.failed.store(reported.value("failed", std::size_t{0}));
+        },
+        cancellation);
+    if (!outcome) {
+        return std::unexpected(std::move(outcome.error()));
+    }
+    if (const auto failed = outcome->find("error"); failed != outcome->end()) {
+        const auto message =
+            failed->is_object() ? failed->value("message", std::string{"artist image fetch failed"})
+            : failed->is_string() ? failed->get<std::string>()
+                                  : std::string{"artist image fetch failed"};
+        return std::unexpected(
+            core::Error{.code = core::ErrorCode::backend, .message = message, .context = {}});
+    }
+    const auto result = outcome->find("result");
+    if (result == outcome->end() || !result->is_object()) {
+        return std::unexpected(malformed("result"));
+    }
+    ArtistImageFetchResult summary{.total = result->value("total", std::size_t{0}),
+                                   .fetched = result->value("fetched", std::size_t{0}),
+                                   .existing = result->value("existing", std::size_t{0}),
+                                   .missing = result->value("missing", std::size_t{0}),
+                                   .failed = result->value("failed", std::size_t{0}),
+                                   .cancelled = result->value("cancelled", false)};
+    progress.done.store(summary.fetched + summary.existing + summary.missing + summary.failed);
+    progress.total.store(summary.total);
+    progress.fetched.store(summary.fetched);
+    progress.existing.store(summary.existing);
+    progress.missing.store(summary.missing);
+    progress.failed.store(summary.failed);
+    return summary;
+}
+
 core::Result<void> RemoteCatalogue::add_root(const std::string& raw_path) {
     auto answer =
         client_->call("catalogue.add_root", Json{{"path", protocol::encode_raw_path(raw_path)}});

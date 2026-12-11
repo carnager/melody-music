@@ -128,6 +128,16 @@ class LibraryModel final : public LibraryTreeModel {
                             return QIcon{QPixmap::fromImage(cover)};
                         }
                     }
+                } else if (entry.kind == persistence::LibraryEntryKind::artist &&
+                           role == Qt::DecorationRole) {
+                    const auto artist = text(entry.artist.empty() ? entry.label : entry.artist);
+                    if (browser_ && browser_->hasArtistImage(artist)) {
+                        const auto photo = browser_->artistImage(artist);
+                        if (!photo.isNull()) {
+                            return QIcon{QPixmap::fromImage(photo)};
+                        }
+                    }
+                    return {};
                 }
             }
             if (role == library_cover_key_role) {
@@ -242,7 +252,7 @@ std::vector<persistence::LibraryEntry> LibraryBrowser::selectedEntries(QModelInd
 
 LibraryBrowser::LibraryBrowser(const CatalogueSource& catalogues, EngineKey engine, QObject* parent)
     : QObject(parent), catalogues_(&catalogues), engine_(std::move(engine)) {
-    pool_.setMaxThreadCount(2);
+    pool_.setMaxThreadCount(3);
     status_ = tr("Press Refresh to scan your music folders.");
     query_mode_ = QSettings{}.value(QStringLiteral("library/query-mode"), false).toBool();
     newest_first_ = QSettings{}.value(QStringLiteral("library/newest-first"), false).toBool();
@@ -302,12 +312,43 @@ LibraryBrowser::LibraryBrowser(const CatalogueSource& catalogues, EngineKey engi
                                       : tr("Library up to date. %1 files updated.").arg(updated));
         }
         invalidateCovers();
+        invalidateArtistImages();
         reload();
         loadRoots();
         emit libraryContentChanged();
     });
+    connect(&artist_fetch_watcher_, &QFutureWatcherBase::finished, this, [this] {
+        fetching_artist_images_ = false;
+        emit fetchingArtistImagesChanged();
+        artist_fetch_poll_timer_.stop();
+        if (stopped_) {
+            return;
+        }
+        const auto outcome = artist_fetch_watcher_.result();
+        if (!outcome.error.isEmpty()) {
+            setStatus(outcome.error);
+        } else if (outcome.result.cancelled) {
+            setStatus(outcome.result.fetched == 0U ? tr("Artist image fetch stopped.")
+                      : outcome.result.fetched == 1U
+                          ? tr("Artist image fetch stopped. 1 image fetched.")
+                          : tr("Artist image fetch stopped. %1 images fetched.")
+                                .arg(outcome.result.fetched));
+        } else if (outcome.result.fetched > 0U) {
+            setStatus(outcome.result.fetched == 1U
+                          ? tr("Fetched 1 artist image.")
+                          : tr("Fetched %1 artist images.").arg(outcome.result.fetched));
+        } else if (outcome.result.missing == 0U && outcome.result.failed == 0U) {
+            setStatus(tr("All artist images are already available."));
+        } else {
+            setStatus(tr("No new artist images found."));
+        }
+        invalidateArtistImages();
+    });
     poll_timer_.setInterval(200);
     connect(&poll_timer_, &QTimer::timeout, this, &LibraryBrowser::updateProgress);
+    artist_fetch_poll_timer_.setInterval(200);
+    connect(&artist_fetch_poll_timer_, &QTimer::timeout, this,
+            &LibraryBrowser::updateArtistFetchProgress);
     change_timer_.setSingleShot(true);
     change_timer_.setInterval(250);
     connect(&change_timer_, &QTimer::timeout, this, [this] {
@@ -317,6 +358,8 @@ LibraryBrowser::LibraryBrowser(const CatalogueSource& catalogues, EngineKey engi
     });
     connect(&covers_, &CoverLoader::loaded, this,
             [this](const QString& key, const QImage&) { emit coverLoaded(key); });
+    connect(&artist_covers_, &CoverLoader::loaded, this,
+            [this](const QString& artist, const QImage&) { emit artistImageLoaded(artist); });
     reload();
     loadRoots();
     refreshSourceLabel();
@@ -415,9 +458,12 @@ void LibraryBrowser::stop() {
     lifetime_cancellation_.request_cancellation();
     view_cancellation_.request_cancellation();
     scan_cancellation_.request_cancellation();
+    artist_fetch_cancellation_.request_cancellation();
     covers_.stop();
+    artist_covers_.stop();
     search_timer_.stop();
     poll_timer_.stop();
+    artist_fetch_poll_timer_.stop();
     change_timer_.stop();
     tasks_.clear();
     pool_.waitForDone();
@@ -902,6 +948,7 @@ void LibraryBrowser::applyChanges(const std::vector<std::string>& albums, const 
     }
     if (everything) {
         invalidateCovers();
+        invalidateArtistImages();
     } else if (!albums.empty()) {
         // Asked again when shown; the old one stays until the new arrives.
         for (const auto& album : albums) {
@@ -1644,6 +1691,7 @@ void LibraryBrowser::refreshLibrary() {
     if (!stopped_) {
         // Not told which albums: every cover is asked again.
         invalidateCovers();
+        invalidateArtistImages();
         change_timer_.start();
     }
 }
@@ -1750,6 +1798,153 @@ void LibraryBrowser::requestCovers() {
                             return catalogue->artwork(**source, cancellation);
                         });
     }
+}
+
+// --- Artist images ------------------------------------------------------------
+
+QImage LibraryBrowser::artistImage(const QString& artist) const {
+    return artist_covers_.cached(artist).value_or(QImage{});
+}
+
+bool LibraryBrowser::hasArtistImage(const QString& artist) const {
+    return artist_covers_.cached(artist).has_value();
+}
+
+void LibraryBrowser::invalidateArtistImages() {
+    artist_covers_.clear();
+    emit artistImageLoaded({});
+}
+
+void LibraryBrowser::artistImageChanged(const QString& artist) {
+    if (stopped_ || artist.isEmpty()) {
+        return;
+    }
+    artist_covers_.forget(artist);
+    emit artistImageLoaded(artist);
+    requestArtistImages();
+}
+
+void LibraryBrowser::wantArtistImages(const QStringList& artists) {
+    wanted_artists_ = artists;
+    artist_covers_.keepOnly(QSet<QString>{artists.begin(), artists.end()});
+    requestArtistImages();
+}
+
+void LibraryBrowser::requestArtistImages() {
+    if (stopped_) {
+        return;
+    }
+    for (const auto& artist : wanted_artists_) {
+        if (artist.isEmpty() || artist_covers_.pending(artist) || artist_covers_.cached(artist)) {
+            continue;
+        }
+        artist_covers_.request(artist,
+                               [catalogue = openCatalogue(), artist = artist.toStdString()](
+                                   const core::CancellationToken& cancellation)
+                                   -> core::Result<std::vector<unsigned char>> {
+                                   // Local/cached artist artwork only -- never hits the network on
+                                   // scroll. Scaled on the engine for crisp HiDPI avatars.
+                                   return catalogue->artist_artwork(artist, 96, cancellation);
+                               });
+    }
+}
+
+void LibraryBrowser::toggleFetchArtistImages() {
+    if (fetching_artist_images_) {
+        artist_fetch_cancellation_.request_cancellation();
+        setStatus(tr("Stopping artist image fetch…"));
+    } else {
+        startFetchArtistImages();
+    }
+}
+
+void LibraryBrowser::startFetchArtistImages() {
+    if (stopped_ || fetching_artist_images_) {
+        return;
+    }
+    fetching_artist_images_ = true;
+    emit fetchingArtistImagesChanged();
+    artist_fetch_cancellation_ = core::CancellationSource{};
+    artist_fetch_progress_ = std::make_shared<engine::ArtistImageFetchProgress>();
+    artist_fetch_poll_timer_.start();
+    updateArtistFetchProgress();
+    artist_fetch_watcher_.setFuture(QtConcurrent::run(
+        &pool_, [catalogue = openCatalogue(), cancellation = artist_fetch_cancellation_.token(),
+                 progress = artist_fetch_progress_] {
+            ArtistFetchOutcome outcome;
+            auto result = catalogue->fetch_missing_artist_images(cancellation, *progress);
+            if (result) {
+                outcome.result = *result;
+            } else {
+                outcome.error = text(result.error().message);
+            }
+            return outcome;
+        }));
+}
+
+void LibraryBrowser::updateArtistFetchProgress() {
+    if (!artist_fetch_progress_ || scanning_) {
+        return;
+    }
+    if (artist_fetch_cancellation_.is_cancellation_requested()) {
+        setStatus(tr("Stopping artist image fetch…"));
+        return;
+    }
+    const auto total = artist_fetch_progress_->total.load();
+    const auto done = artist_fetch_progress_->done.load();
+    const auto fetched = artist_fetch_progress_->fetched.load();
+    if (total == 0U) {
+        setStatus(tr("Fetching artist images…"));
+    } else {
+        setStatus(
+            tr("Fetching artist images… %1/%2 (%3 fetched)").arg(done).arg(total).arg(fetched));
+    }
+}
+
+void LibraryBrowser::fetchArtistImage(const QString& artist) {
+    if (stopped_ || artist.trimmed().isEmpty()) {
+        return;
+    }
+    if (!scanning_ && !fetching_artist_images_) {
+        setStatus(tr("Fetching image for %1…").arg(artist));
+    }
+    const QPointer<LibraryBrowser> guard{this};
+    static_cast<void>(
+        QtConcurrent::run(&pool_, [catalogue = openCatalogue(), artist_utf8 = artist.toStdString(),
+                                   artist, cancellation = lifetime_cancellation_.token(), guard] {
+            auto found = catalogue->fetch_artist_image(artist_utf8, /*force=*/true, cancellation);
+            QString error;
+            bool ok = false;
+            if (found) {
+                ok = *found;
+            } else {
+                error = text(found.error().message);
+            }
+            if (guard) {
+                QMetaObject::invokeMethod(
+                    guard.data(),
+                    [guard, artist, ok, error] {
+                        if (!guard || guard->stopped_) {
+                            return;
+                        }
+                        if (!error.isEmpty()) {
+                            if (!guard->scanning_ && !guard->fetching_artist_images_) {
+                                guard->setStatus(error);
+                            }
+                            return;
+                        }
+                        if (ok) {
+                            guard->artistImageChanged(artist);
+                            if (!guard->scanning_ && !guard->fetching_artist_images_) {
+                                guard->setStatus(tr("Updated image for %1.").arg(artist));
+                            }
+                        } else if (!guard->scanning_ && !guard->fetching_artist_images_) {
+                            guard->setStatus(tr("No artist image found for %1.").arg(artist));
+                        }
+                    },
+                    Qt::QueuedConnection);
+            }
+        }));
 }
 
 } // namespace trackknife::bench

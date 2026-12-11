@@ -81,6 +81,12 @@ void Workspace::connectLocalEngine() {
                     view_->albumsAdded(albums);
                 }
             });
+    connect(localPlayback(), &EnginePlayback::artistImageChanged, this,
+            [this](const QString& artist) {
+                if (auto* found = link(EngineKey::local()); found != nullptr && found->browser) {
+                    found->browser->artistImageChanged(artist);
+                }
+            });
     connect(localPlayback(), &EnginePlayback::failed, this, [this](const QString& message) {
         view_->showMessage(QStringLiteral("Engine: %1").arg(message), 8'000);
     });
@@ -291,6 +297,13 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
             [this, link](const std::vector<AlbumArrival>& albums) {
                 if (libraryKey() == link->key) {
                     view_->albumsAdded(albums);
+                }
+            });
+    connect(link->playback, &EnginePlayback::artistImageChanged, this,
+            [this, link](const QString& artist) {
+                if (auto* found = link->browser ? link : this->link(link->key);
+                    found != nullptr && found->browser) {
+                    found->browser->artistImageChanged(artist);
                 }
             });
     connect(link->playback, &EnginePlayback::failed, this, [this](const QString& message) {

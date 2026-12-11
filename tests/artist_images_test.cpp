@@ -6,23 +6,32 @@
 #include "trackknife/engine/job_methods.hpp"
 #include "trackknife/engine/job_registry.hpp"
 #include "trackknife/engine/metadata_services.hpp"
+#include "trackknife/engine/remote_catalogue.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/engine/server.hpp"
 #include "trackknife/engine/workspace.hpp"
+#include "trackknife/protocol/client.hpp"
 #include "trackknife/protocol/dispatch.hpp"
+#include "trackknife/protocol/message.hpp"
 
+#include <flacfile.h>
+#include <tpropertymap.h>
+
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <string>
 #include <vector>
 
 namespace {
 
 namespace engine = trackknife::engine;
+namespace persistence = trackknife::persistence;
 namespace protocol = trackknife::protocol;
 namespace core = trackknife::core;
 using checks::require;
@@ -70,6 +79,38 @@ void write_bytes(const std::filesystem::path& path, const std::string& data) {
     std::ofstream out{path, std::ios::binary | std::ios::trunc};
     out.write(data.data(), static_cast<std::streamsize>(data.size()));
     require(out.good(), "wrote test file");
+}
+
+void write_tagged_flac(const std::filesystem::path& fixture_dir,
+                       const std::filesystem::path& target, const std::string& artist,
+                       const std::string& album, const std::string& mbid = {}) {
+    std::ifstream in{fixture_dir / "tagged-tone-flac.b64", std::ios::binary};
+    require(in.good(), "opened tagged-tone-flac.b64");
+    std::string encoded;
+    for (std::string line; std::getline(in, line);) {
+        for (const char ch : line) {
+            if (ch != '\r' && ch != '\n' && ch != ' ' && ch != '\t') {
+                encoded.push_back(ch);
+            }
+        }
+    }
+    auto decoded = protocol::decode_raw_path(encoded);
+    require(decoded.has_value() && !decoded->empty(), "decoded flac fixture");
+    write_bytes(target, *decoded);
+    TagLib::FLAC::File file{target.c_str()};
+    auto properties = file.properties();
+    properties.replace("ARTIST", TagLib::String{artist, TagLib::String::UTF8});
+    properties.replace("ALBUMARTIST", TagLib::String{artist, TagLib::String::UTF8});
+    properties.replace("ALBUM", TagLib::String{album, TagLib::String::UTF8});
+    properties.replace("TITLE", TagLib::String{"Track 1", TagLib::String::UTF8});
+    if (mbid.empty()) {
+        properties.erase("MUSICBRAINZ_ALBUMARTISTID");
+        properties.erase("MUSICBRAINZ_ARTISTID");
+    } else {
+        properties.replace("MUSICBRAINZ_ALBUMARTISTID", TagLib::String{mbid, TagLib::String::UTF8});
+    }
+    file.setProperties(properties);
+    require(file.save(), "saved tagged test flac");
 }
 
 void test_artist_folder_detection() {
@@ -332,12 +373,168 @@ void test_lookup_priority_cache_and_storage() {
     (*server)->stop();
 }
 
+void test_cached_lookup_indexed_mbid_and_fetch_missing(const std::filesystem::path& fixture_dir) {
+    TempDir temp{"library-avatars"};
+    const auto state_dir = temp.path / "state";
+    const auto db_path = state_dir / "lists.sqlite";
+    const auto music_root = temp.path / "music";
+    std::filesystem::create_directories(state_dir);
+    std::filesystem::create_directories(music_root);
+
+    const std::string tagged_mbid = "05106775-5d45-4131-aecc-1177f813ba11";
+    // Artist 1: has local artist.jpg in its folder.
+    write_tagged_flac(fixture_dir, music_root / "Local Hero" / "Debut" / "01.flac", "Local Hero",
+                      "Debut");
+    write_bytes(music_root / "Local Hero" / "artist.jpg", fake_jpeg('L'));
+    // Artist 2: has MUSICBRAINZ_ALBUMARTISTID tagged, no local file yet.
+    write_tagged_flac(fixture_dir, music_root / "Testament" / "Low" / "01.flac", "Testament", "Low",
+                      tagged_mbid);
+    // Artist 3: no MBID, no image anywhere.
+    write_tagged_flac(fixture_dir, music_root / "Unknown Band" / "Demo" / "01.flac", "Unknown Band",
+                      "Demo");
+
+    engine::LocalCatalogue catalogue{db_path};
+    require(catalogue.prepare().has_value(), "catalogue prepared");
+    require(catalogue.add_root(music_root.string()).has_value(), "music root added");
+    persistence::LibraryScanProgress scan_progress;
+    require(catalogue.scan({}, scan_progress).has_value(), "library scanned");
+
+    auto workspace = engine::Workspace::open(db_path);
+    require(workspace.has_value(), "workspace opened");
+    engine::MetadataServices services{db_path, state_dir};
+    require(services.set_fanart_key("fkey").has_value(), "fanart key set");
+
+    const std::string fanart_url =
+        "https://webservice.fanart.tv/v3/music/" + tagged_mbid + "?api_key=fkey";
+    const std::string fanart_img_url = "https://assets.fanart.tv/testament.jpg";
+    bool serve_unknown = false;
+    const std::string unknown_mbid = "22222222-3333-4444-5555-666666666666";
+    const std::string unknown_mb_search =
+        "https://musicbrainz.org/ws/2/artist/?fmt=json&limit=3&query="
+        "artist%3A%22Unknown%20Band%22";
+    const std::string unknown_fanart_url =
+        "https://webservice.fanart.tv/v3/music/" + unknown_mbid + "?api_key=fkey";
+    const std::string unknown_img_url = "https://assets.fanart.tv/unknown.jpg";
+
+    std::mutex mu;
+    std::vector<std::string> asked;
+    engine::ArtistImages::HttpGetter getter =
+        [&](const std::string& url, const std::string&,
+            const core::CancellationToken&) -> core::Result<engine::ArtistImages::HttpResponse> {
+        {
+            const std::lock_guard lock{mu};
+            asked.push_back(url);
+        }
+        if (url == fanart_url) {
+            return engine::ArtistImages::HttpResponse{
+                200,
+                R"({"artistthumb":[{"url":"https://assets.fanart.tv/testament.jpg","likes":"5"}]})"};
+        }
+        if (url == fanart_img_url) {
+            return engine::ArtistImages::HttpResponse{200, fake_jpeg('T')};
+        }
+        if (serve_unknown && url == unknown_mb_search) {
+            return engine::ArtistImages::HttpResponse{
+                200,
+                R"({"artists":[{"id":"22222222-3333-4444-5555-666666666666","name":"Unknown Band","score":100}]})"};
+        }
+        if (serve_unknown && url == unknown_fanart_url) {
+            return engine::ArtistImages::HttpResponse{
+                200,
+                R"({"artistthumb":[{"url":"https://assets.fanart.tv/unknown.jpg","likes":"3"}]})"};
+        }
+        if (serve_unknown && url == unknown_img_url) {
+            return engine::ArtistImages::HttpResponse{200, fake_jpeg('U')};
+        }
+        return engine::ArtistImages::HttpResponse{404, {}};
+    };
+
+    std::vector<std::string> changed_artists;
+    protocol::Dispatcher dispatcher;
+    const auto socket_path = temp.path / "engine.sock";
+    auto server = engine::Server::listen(socket_path, dispatcher);
+    require(server.has_value(), "server listening");
+    engine::ArtistImages images{
+        state_dir, services, catalogue, *workspace, getter, [&](const protocol::Event& event) {
+            if (event.name == "artist_image.changed") {
+                const std::lock_guard lock{mu};
+                changed_artists.push_back(event.data.value("artist", std::string{}));
+            }
+            (*server)->sink()(event);
+        }};
+    engine::JobRegistry jobs{(*server)->sink(),
+                             [srv = server->get()](const protocol::Event& everyone,
+                                                   const std::uint64_t recipient,
+                                                   const protocol::Event& for_recipient) {
+                                 srv->publish_addressed(everyone, recipient, for_recipient);
+                             }};
+    engine::JobCatalog job_catalogue;
+    engine::register_artist_image_methods(dispatcher, images);
+    engine::register_artist_image_jobs(job_catalogue, images);
+    engine::register_job_methods(dispatcher, jobs, job_catalogue);
+    (*server)->start();
+
+    auto client = protocol::Client::connect(socket_path);
+    require(client.has_value(), "connected test client");
+    engine::RemoteCatalogue remote{**client};
+
+    // 1. Local/cached lookup returns local artist.jpg and empty for uncached
+    //    artists, with zero HTTP calls.
+    auto local_art = remote.artist_artwork("Local Hero");
+    require(local_art.has_value() && *local_art == to_bytes(fake_jpeg('L')),
+            "catalogue.artist_artwork returns local artist.jpg");
+    auto missing_art = remote.artist_artwork("Testament");
+    require(missing_art.has_value() && missing_art->empty(),
+            "catalogue.artist_artwork returns empty for uncached artist");
+    require(asked.empty(), "catalogue.artist_artwork makes zero HTTP requests");
+
+    // 2. Batch fetch_missing skips Local Hero, hits fanart.tv directly for
+    //    Testament using its indexed MUSICBRAINZ_ALBUMARTISTID (no MusicBrainz
+    //    search), and negatively caches Unknown Band.
+    engine::ArtistImageFetchProgress fetch_progress;
+    auto batch = remote.fetch_missing_artist_images({}, fetch_progress);
+    require(batch.has_value(), "fetch_missing_artist_images succeeded");
+    require(batch->total == 3U && batch->existing == 1U && batch->fetched == 1U &&
+                batch->missing == 1U && batch->failed == 0U && !batch->cancelled,
+            "fetch_missing_artist_images counts match");
+    require(std::ranges::any_of(asked, [&](const std::string& url) { return url == fanart_url; }),
+            "fanart.tv queried directly from indexed MBID");
+    require(std::ranges::none_of(
+                asked,
+                [](const std::string& url) { return url.find("Testament") != std::string::npos; }),
+            "MusicBrainz text search skipped when MBID is indexed");
+    require(std::ranges::contains(changed_artists, std::string{"Testament"}),
+            "artist_image.changed emitted for newly fetched artist");
+
+    // 3. Cached lookup now serves Testament with zero HTTP requests, even if
+    //    the configured metadata service keys change afterwards.
+    asked.clear();
+    require(services.set_fanart_key("").has_value(), "cleared fanart key");
+    auto cached_art = remote.artist_artwork("Testament");
+    require(cached_art.has_value() && *cached_art == to_bytes(fake_jpeg('T')),
+            "catalogue.artist_artwork serves cached photo across source-flag changes");
+    require(asked.empty(), "cached lookup makes zero HTTP requests");
+
+    // 4. Explicit force=true retries a previously negatively-cached artist.
+    require(services.set_fanart_key("fkey").has_value(), "restored fanart key");
+    serve_unknown = true;
+    auto retried = remote.fetch_artist_image("Unknown Band", /*force=*/true);
+    require(retried.has_value() && *retried, "force fetch_artist_image retries negative cache");
+    auto unknown_art = remote.artist_artwork("Unknown Band");
+    require(unknown_art.has_value() && *unknown_art == to_bytes(fake_jpeg('U')),
+            "retried artist is now served by catalogue.artist_artwork");
+
+    (*server)->stop();
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     test_artist_folder_detection();
     test_image_format_detection();
     test_lookup_priority_cache_and_storage();
+    require(argc >= 2, "audio fixture directory argument required");
+    test_cached_lookup_indexed_mbid_and_fetch_missing(std::filesystem::path{argv[1]});
     std::cout << "artist-images tests passed\n";
     return 0;
 }

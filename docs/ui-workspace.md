@@ -54,10 +54,14 @@ excuse for a weak default.
 - A failure that needs no answer is a status-bar message that goes by itself.
   It never replaces the title, the selection or another lasting piece of
   information.
-- An artist's row in the library has the artist's initials on a quiet grey
-  tile, or with **Settings › General › Colour the artists' initials in the
-  library** on a tile of the name's own colour, as a list draws an album
-  without a cover.
+- An artist's row in the library shows a circular artist photo when the engine
+  has one locally (`<Artist>/artist.*`, `.melody/artists/`) or in its cache,
+  falling back to the artist's initials on a quiet grey circle -- or with
+  **Settings › General › Colour the artists' initials in the library** on a
+  circle of the name's own colour, as a list draws an album without a cover.
+  Missing artist photos are never fetched on scroll; fetch one from an artist's
+  context menu (**Fetch artist image**) or all missing ones from the library
+  footer button or **Workspace › Fetch missing artist images**.
 
 ## Lists as tabs
 

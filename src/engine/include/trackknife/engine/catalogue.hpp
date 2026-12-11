@@ -10,6 +10,7 @@
 #include "trackknife/persistence/library_types.hpp"
 #include "trackknife/query/tkq.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -18,6 +19,25 @@
 #include <vector>
 
 namespace trackknife::engine {
+
+// Live counters fed by `artist.fetch_missing` while it walks the library.
+struct ArtistImageFetchProgress {
+    std::atomic<std::size_t> done{0};
+    std::atomic<std::size_t> total{0};
+    std::atomic<std::size_t> fetched{0};
+    std::atomic<std::size_t> existing{0};
+    std::atomic<std::size_t> missing{0};
+    std::atomic<std::size_t> failed{0};
+};
+
+struct ArtistImageFetchResult {
+    std::size_t total{0};
+    std::size_t fetched{0};
+    std::size_t existing{0};
+    std::size_t missing{0};
+    std::size_t failed{0};
+    bool cancelled{false};
+};
 
 // The core's front door for catalogue reads.
 //
@@ -217,6 +237,42 @@ class Catalogue {
     [[nodiscard]] virtual core::Result<persistence::LibraryScanResult>
     scan(const core::CancellationToken& cancellation,
          persistence::LibraryScanProgress& progress) = 0;
+
+    // An artist's local or cached photo, as encoded bytes read on the engine's
+    // machine -- never hitting the network. Empty when none is stored or cached.
+    [[nodiscard]] virtual core::Result<std::vector<unsigned char>>
+    artist_artwork(const std::string& artist, int size = 0,
+                   const core::CancellationToken& cancellation = {}) const {
+        static_cast<void>(artist);
+        static_cast<void>(size);
+        static_cast<void>(cancellation);
+        return std::vector<unsigned char>{};
+    }
+
+    // Resolves one artist's photo on the engine, including online sources.
+    // Returns true when an image is available (local, cached, or fetched).
+    [[nodiscard]] virtual core::Result<bool>
+    fetch_artist_image(const std::string& artist, bool force = false,
+                       const core::CancellationToken& cancellation = {}) {
+        static_cast<void>(artist);
+        static_cast<void>(force);
+        static_cast<void>(cancellation);
+        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
+                                           .message = "this catalogue cannot fetch artist images",
+                                           .context = {}});
+    }
+
+    // Fetches missing artist images for the library on the engine, feeding
+    // `progress` as it runs.
+    [[nodiscard]] virtual core::Result<ArtistImageFetchResult>
+    fetch_missing_artist_images(const core::CancellationToken& cancellation,
+                                ArtistImageFetchProgress& progress) {
+        static_cast<void>(cancellation);
+        static_cast<void>(progress);
+        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
+                                           .message = "this catalogue cannot fetch artist images",
+                                           .context = {}});
+    }
 };
 
 // The catalogue as a database this process can open.
