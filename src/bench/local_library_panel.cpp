@@ -179,7 +179,8 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
                     .album = value.isValid() && entry.kind == persistence::LibraryEntryKind::album,
                     .root = !index.parent().isValid(),
                     .artist =
-                        value.isValid() && entry.kind == persistence::LibraryEntryKind::artist,
+                        (value.isValid() && entry.kind == persistence::LibraryEntryKind::artist) ||
+                        !index.data(library_artist_artwork_role).toString().isEmpty(),
                     .group = value.isValid() && entry.kind == persistence::LibraryEntryKind::group,
                     .secondary = index.data(ui::LibraryTreeDelegate::secondaryTextRole).toString(),
                     .count =
@@ -429,12 +430,9 @@ void LocalLibraryPanel::requestCovers() {
             const auto entry = index.data(entry_role).value<persistence::LibraryEntry>();
             if (entry.kind == persistence::LibraryEntryKind::album && entry.available > 0U) {
                 keys.push_back(QString::fromStdString(entry.key));
-            } else if (entry.kind == persistence::LibraryEntryKind::artist) {
-                const auto name =
-                    QString::fromStdString(entry.artist.empty() ? entry.label : entry.artist);
-                if (!name.isEmpty()) {
-                    artists.push_back(name);
-                }
+            } else if (const auto name = index.data(library_artist_artwork_role).toString();
+                       !name.isEmpty()) {
+                artists.push_back(name);
             }
         }
     }
@@ -511,18 +509,14 @@ void LocalLibraryPanel::showContextMenu(const QPoint& position) {
     // Rate the targeted track or album entry by content identity, or fetch an
     // artist's photo explicitly.
     const auto target_entry = index.data(entry_role).value<persistence::LibraryEntry>();
-    if (target_entry.kind == persistence::LibraryEntryKind::artist) {
-        const auto artist = QString::fromStdString(
-            target_entry.artist.empty() ? target_entry.label : target_entry.artist);
-        if (!artist.isEmpty()) {
-            menu->addSeparator();
-            auto* fetch_photo =
-                menu->addAction(themedIcon(u"view-media-artist|image-x-generic|sp:SP_FileIcon"),
-                                tr("Fetch artist image"));
-            fetch_photo->setObjectName(QStringLiteral("action-local-library-fetch-artist-image"));
-            connect(fetch_photo, &QAction::triggered, this,
-                    [this, artist] { browser_->fetchArtistImage(artist); });
-        }
+    if (const auto artist = index.data(library_artist_artwork_role).toString(); !artist.isEmpty()) {
+        menu->addSeparator();
+        auto* fetch_photo =
+            menu->addAction(themedIcon(u"view-media-artist|image-x-generic|sp:SP_FileIcon"),
+                            tr("Fetch artist image"));
+        fetch_photo->setObjectName(QStringLiteral("action-local-library-fetch-artist-image"));
+        connect(fetch_photo, &QAction::triggered, this,
+                [this, artist] { browser_->fetchArtistImage(artist); });
     } else if (!target_entry.rating_hash.empty()) {
         menu->addSeparator();
         auto* rate_menu = menu->addMenu(target_entry.kind == persistence::LibraryEntryKind::album

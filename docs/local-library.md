@@ -188,6 +188,10 @@ view is a list of levels, and each level is a
 - `$each(composer)` › `%album%` puts a track under each of its composers.
 - `$if(%rating%,%rating%,Unrated)` › `%album%` groups by rating.
 
+A level grouped directly by `%albumartist%` or `%artist%` shows the same
+cached artist photo as the standard artist tree. Other grouping levels
+keep their group icon.
+
 **Sort by** orders a level by another expression, so `%album%` sorted by
 `%date%` lists albums in release order. **Reverse** turns the order around.
 Without a sort expression, a level is sorted by its labels, ignoring case

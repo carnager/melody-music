@@ -18,9 +18,11 @@
 #include <taglib/flacfile.h>
 #include <taglib/tpropertymap.h>
 
+#include <QBuffer>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFile>
+#include <QImage>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -142,6 +144,18 @@ void LibraryViewsPanelTest::thePanelShowsAView() {
     QVERIFY(catalogue.scan({}, progress).has_value());
     protocol::Dispatcher dispatcher;
     engine::register_catalogue_methods(dispatcher, catalogue);
+    QImage artist_photo(16, 16, QImage::Format_RGB32);
+    artist_photo.fill(Qt::red);
+    QBuffer photo_bytes;
+    QVERIFY(photo_bytes.open(QIODevice::WriteOnly));
+    QVERIFY(artist_photo.save(&photo_bytes, "PNG"));
+    dispatcher.on("catalogue.artist_artwork",
+                  [photo = protocol::encode_raw_path(photo_bytes.data().toStdString())](
+                      const protocol::Json& params) -> core::Result<protocol::Json> {
+                      return protocol::Json{{"image", params.value("artist", "") == "Alpha"
+                                                          ? protocol::Json(photo)
+                                                          : protocol::Json(nullptr)}};
+                  });
     auto server = engine::Server::listen(socket, dispatcher);
     QVERIFY(server.has_value());
     (*server)->start();
@@ -175,6 +189,12 @@ void LibraryViewsPanelTest::thePanelShowsAView() {
     tree->expand(rock);
     QTRY_COMPARE(rows(model, rock), QStringList{QStringLiteral("Alpha")});
     const auto alpha = row(model, QStringLiteral("Alpha"), rock);
+    QCOMPARE(rock.data(library_artist_artwork_role).toString(), QString{});
+    QCOMPARE(alpha.data(library_artist_artwork_role).toString(), QStringLiteral("Alpha"));
+    QTRY_VERIFY(!alpha.data(Qt::DecorationRole).value<QIcon>().isNull());
+    QCOMPARE(
+        alpha.data(Qt::DecorationRole).value<QIcon>().pixmap(16, 16).toImage().pixelColor(8, 8),
+        QColor(Qt::red));
     tree->expand(alpha);
     QTRY_COMPARE(rows(model, alpha), QStringList{QStringLiteral("One")});
     const auto one = row(model, QStringLiteral("One"), alpha);

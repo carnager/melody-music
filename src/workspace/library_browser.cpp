@@ -50,6 +50,26 @@ QByteArray entryKey(const persistence::LibraryEntry& entry) {
     return key + QByteArray::fromStdString(entry.key);
 }
 
+// Custom artist levels use the label produced by the grouping expression.
+QString artistArtworkName(const persistence::LibraryEntry& entry) {
+    using Kind = persistence::LibraryEntryKind;
+    if (entry.kind == Kind::artist) {
+        return text(entry.artist.empty() ? entry.label : entry.artist);
+    }
+    if (entry.kind != Kind::group || !entry.view_node || entry.view_node->view_path.empty()) {
+        return {};
+    }
+    const auto& node = *entry.view_node;
+    const auto level = node.view_path.size() - 1;
+    if (level < node.view.size()) {
+        const auto format = text(node.view[level].format).toCaseFolded();
+        if (format == u"%albumartist%" || format == u"%artist%") {
+            return text(node.view_path.back());
+        }
+    }
+    return {};
+}
+
 // The tree: children loaded when a row opens, an album's cover and its
 // quiet second line, and a drag that carries the entries.
 class LibraryModel final : public LibraryTreeModel {
@@ -64,6 +84,9 @@ class LibraryModel final : public LibraryTreeModel {
         const auto* row = index.isValid() ? rowAt(index) : nullptr;
         if (row == nullptr) {
             return {};
+        }
+        if (role == library_artist_artwork_role) {
+            return row->entry ? artistArtworkName(*row->entry) : QString{};
         }
         if (role == library_secondary_role) {
             // Text, empty where there is none: a view binding it as a
@@ -128,16 +151,17 @@ class LibraryModel final : public LibraryTreeModel {
                             return QIcon{QPixmap::fromImage(cover)};
                         }
                     }
-                } else if (entry.kind == persistence::LibraryEntryKind::artist &&
-                           role == Qt::DecorationRole) {
-                    const auto artist = text(entry.artist.empty() ? entry.label : entry.artist);
-                    if (browser_ && browser_->hasArtistImage(artist)) {
-                        const auto photo = browser_->artistImage(artist);
-                        if (!photo.isNull()) {
-                            return QIcon{QPixmap::fromImage(photo)};
+                } else if (role == Qt::DecorationRole) {
+                    const auto artist = artistArtworkName(entry);
+                    if (!artist.isEmpty() || entry.kind == persistence::LibraryEntryKind::artist) {
+                        if (browser_ && browser_->hasArtistImage(artist)) {
+                            const auto photo = browser_->artistImage(artist);
+                            if (!photo.isNull()) {
+                                return QIcon{QPixmap::fromImage(photo)};
+                            }
                         }
+                        return {};
                     }
-                    return {};
                 }
             }
             if (role == library_cover_key_role) {

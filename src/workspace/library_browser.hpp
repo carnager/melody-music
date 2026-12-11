@@ -49,6 +49,7 @@ inline constexpr int library_kind_role = Qt::UserRole + 23;
 inline constexpr int library_count_role = Qt::UserRole + 24;
 inline constexpr int library_rating_role = Qt::UserRole + 25;
 inline constexpr int library_available_role = Qt::UserRole + 26;
+inline constexpr int library_artist_artwork_role = Qt::UserRole + 27;
 
 // Set on a library drag's data: the dragged entries, as a QVariantList of
 // persistence::LibraryEntry.
