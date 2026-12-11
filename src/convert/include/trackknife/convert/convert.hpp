@@ -67,6 +67,11 @@ struct AudioConversionRequest {
     ConversionChannelPolicy channel_policy{ConversionChannelPolicy::keep};
     ConversionGainMode gain_mode{ConversionGainMode::none};
     float gain_preamp_db{0.0F};
+    // Explicit gain in dB already resolved by the caller (for example,
+    // playback ReplayGain with preamps and peak protection baked into a stream
+    // for a renderer that cannot apply ReplayGain itself). Mutually exclusive
+    // with gain_mode != none.
+    std::optional<double> fixed_gain_db{};
     // Effective text metadata to carry into the output, written at mux time
     // and verified by rereading the finished file with the project metadata
     // reader before it may become the destination. Vorbis-comment containers

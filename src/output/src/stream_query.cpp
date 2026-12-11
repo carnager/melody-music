@@ -146,6 +146,9 @@ std::string stream_query(const StreamRequest& request) {
         if (request.format->sample_rate_cap) {
             query += "&rate_cap=" + std::to_string(*request.format->sample_rate_cap);
         }
+        if (request.format->gain_centidb && *request.format->gain_centidb != 0) {
+            query += "&gain=" + std::to_string(*request.format->gain_centidb);
+        }
     }
     if (request.selection.stream_index) {
         query += "&stream=" + std::to_string(*request.selection.stream_index);
@@ -197,6 +200,15 @@ core::Result<StreamRequest> parse_stream_query(const std::string_view query) {
             }
             request.format->sample_rate_cap = *rate_cap;
         }
+        if (const auto raw_gain = query_value(query, "gain")) {
+            const auto gain = number<int>(raw_gain);
+            if (!gain || *gain < -8'000 || *gain > 2'000 || *gain == 0) {
+                return std::unexpected(malformed("a gain outside -80 to +20 dB"));
+            }
+            request.format->gain_centidb = *gain;
+        }
+    } else if (query_value(query, "gain").has_value()) {
+        return std::unexpected(malformed("gain without a converted stream format"));
     }
     request.selection.stream_index = number<int>(query_value(query, "stream"));
     request.selection.subsong_index = number<int>(query_value(query, "subsong"));

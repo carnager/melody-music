@@ -55,7 +55,32 @@ bool accepts(const std::string& sink, const std::string& mime) {
     }
     return false;
 }
+formats::ReplayGainInfo file_replay_gain(const std::string& raw_path,
+                                         const formats::AudioSourceSelection& selection) {
+    auto decoder = formats::AudioDecoder::open_selected(raw_path, selection);
+    if (!decoder) {
+        return {};
+    }
+    return decoder->replay_gain();
+}
 } // namespace
+std::optional<int> resolved_stream_gain_centidb(const formats::ReplayGainInfo& info,
+                                                const audio::ReplayGainMode mode,
+                                                const audio::ReplayGainPreamps& preamps) noexcept {
+    if (mode == audio::ReplayGainMode::off) {
+        return std::nullopt;
+    }
+    const float multiplier = audio::replay_gain_multiplier(info, mode, preamps);
+    if (!std::isfinite(multiplier) || multiplier <= 0.0F) {
+        return std::nullopt;
+    }
+    const auto centidb =
+        static_cast<int>(std::lround(2000.0 * std::log10(static_cast<double>(multiplier))));
+    if (centidb == 0) {
+        return std::nullopt;
+    }
+    return std::clamp(centidb, -8'000, 2'000);
+}
 core::Result<std::optional<StreamFormat>>
 renderer_stream_format(const std::string& sink, const std::string& mime, bool part) {
     if (!part && mime != "application/octet-stream" && accepts(sink, mime)) {
@@ -226,7 +251,9 @@ core::Result<Values> UpnpAudition::call(const std::string& action, Values argume
     arguments["InstanceID"] = "0";
     return control_->action(device_.transport, action, arguments);
 }
-core::Result<RendererTrack> UpnpAudition::prepare(StreamRequest request) {
+core::Result<RendererTrack>
+UpnpAudition::prepare(StreamRequest request,
+                      std::optional<formats::ReplayGainInfo> replay_gain_override) {
     if (!device_.online || !control_ || !prepare_) {
         return std::unexpected(unsupported("UPnP renderer is offline"));
     }
@@ -237,14 +264,40 @@ core::Result<RendererTrack> UpnpAudition::prepare(StreamRequest request) {
         }
         sink_ = value(*protocols, "Sink");
     }
-    auto format = renderer_stream_format(sink_, stream_content_type(request.raw_path),
-                                         request.segment || request.selection.stream_index ||
-                                             request.selection.subsong_index);
+    audio::ReplayGainMode mode = audio::ReplayGainMode::off;
+    audio::ReplayGainPreamps preamps{};
+    {
+        const std::lock_guard lock{state_mutex_};
+        mode = state_.replay_gain_mode;
+        preamps = state_.replay_gain_preamps;
+    }
+    std::optional<int> gain_centidb;
+    float effective_multiplier = 1.0F;
+    if (mode != audio::ReplayGainMode::off) {
+        const auto info = replay_gain_override
+                              ? *replay_gain_override
+                              : file_replay_gain(request.raw_path, request.selection);
+        effective_multiplier = audio::replay_gain_multiplier(info, mode, preamps);
+        gain_centidb = resolved_stream_gain_centidb(info, mode, preamps);
+    }
+    const bool must_transcode = request.segment || request.selection.stream_index ||
+                                request.selection.subsong_index || gain_centidb.has_value();
+    auto format =
+        renderer_stream_format(sink_, stream_content_type(request.raw_path), must_transcode);
     if (!format) {
         return std::unexpected(format.error());
     }
+    if (gain_centidb && *format) {
+        (*format)->gain_centidb = *gain_centidb;
+    }
     request.format = *format;
-    return prepare_(request, device_);
+    auto prepared = prepare_(request, device_);
+    if (!prepared) {
+        return prepared;
+    }
+    prepared->replay_gain_override = replay_gain_override;
+    prepared->effective_replay_gain_multiplier = effective_multiplier;
+    return prepared;
 }
 bool UpnpAudition::current_generation(const std::uint64_t generation) const {
     const std::lock_guard lock{state_mutex_};
@@ -337,8 +390,9 @@ bool UpnpAudition::poll_kef(const Values& transport, const Values& position,
             return true;
         }
         std::cerr << "melodyd: KEF transport stalled; attempting one stop/clear/reload\n";
-        const auto& source = kef_pending_ ? kef_pending_->source : current_->source;
-        auto track = prepare(source); // A fresh ticket; no queue or occurrence change.
+        const auto& active = kef_pending_ ? *kef_pending_ : *current_;
+        auto track = prepare(active.source,
+                             active.replay_gain_override); // A fresh ticket; no queue change.
         if (!track) {
             reset_kef_start();
             failed(generation, track.error(), true);
@@ -382,6 +436,14 @@ bool UpnpAudition::poll_kef(const Values& transport, const Values& position,
             kef_pending_.reset();
             next_.reset();
             deferred_.reset();
+            deferred_replay_gain_.reset();
+            {
+                const std::lock_guard lock{state_mutex_};
+                if (generation == generation_) {
+                    state_.effective_replay_gain_multiplier =
+                        current_->effective_replay_gain_multiplier;
+                }
+            }
             kef_stage_ = KefStage::loading;
         }
     } else if (kef_stage_ == KefStage::loading) {
@@ -440,10 +502,10 @@ void UpnpAudition::adopt_locked(const StreamRequest& source,
     state_.next_occurrence_token = 0;
     state_.error.reset();
 }
-core::Result<void> UpnpAudition::load_now(StreamRequest request, const bool playing,
-                                          const std::int64_t position_ms,
-                                          const std::uint64_t generation) {
-    auto track = prepare(std::move(request));
+core::Result<void> UpnpAudition::load_now(
+    StreamRequest request, std::optional<formats::ReplayGainInfo> replay_gain_override,
+    const bool playing, const std::int64_t position_ms, const std::uint64_t generation) {
+    auto track = prepare(std::move(request), replay_gain_override);
     if (!track) {
         failed(generation, track.error(), true);
         return std::unexpected(track.error());
@@ -466,14 +528,18 @@ core::Result<void> UpnpAudition::load_now(StreamRequest request, const bool play
     current_ = std::move(*track);
     next_.reset();
     deferred_.reset();
+    deferred_replay_gain_.reset();
     saw_playing_ = false;
     stopped_while_starting_ = 0;
     startup_rejected_ = false;
     pending_seek_ms_ = position_ms > 0 ? std::optional{position_ms} : std::nullopt;
     {
         const std::lock_guard lock{state_mutex_};
-        if (generation == generation_ && current_->duration_ms > 0) {
-            state_.end_sample = current_->duration_ms;
+        if (generation == generation_) {
+            if (current_->duration_ms > 0) {
+                state_.end_sample = current_->duration_ms;
+            }
+            state_.effective_replay_gain_multiplier = current_->effective_replay_gain_multiplier;
         }
     }
     if (!playing) {
@@ -498,7 +564,10 @@ core::Result<void> UpnpAudition::start_now(const std::uint64_t generation) {
     }
     return {};
 }
-core::Result<void> UpnpAudition::arm_now(StreamRequest request, const std::uint64_t token) {
+core::Result<void>
+UpnpAudition::arm_now(StreamRequest request,
+                      std::optional<formats::ReplayGainInfo> replay_gain_override,
+                      const std::uint64_t token) {
     const auto refuse = [this, &request](core::Error error) -> core::Result<void> {
         const std::lock_guard lock{state_mutex_};
         refused_next_ = std::pair{request.raw_path, request.segment};
@@ -512,7 +581,7 @@ core::Result<void> UpnpAudition::arm_now(StreamRequest request, const std::uint6
     if (!gapless_supported_) {
         return refuse(unsupported("renderer does not support gapless continuation"));
     }
-    auto track = prepare(request);
+    auto track = prepare(request, replay_gain_override);
     if (!track) {
         return refuse(track.error());
     }
@@ -547,7 +616,8 @@ void UpnpAudition::poll() {
             playing = playing_requested_;
             position = state_.position_sample;
         }
-        static_cast<void>(load_now(current_->source, playing, position, generation));
+        static_cast<void>(load_now(current_->source, current_->replay_gain_override, playing,
+                                   position, generation));
         return;
     }
     auto transport = call("GetTransportInfo");
@@ -589,6 +659,7 @@ void UpnpAudition::poll() {
         current_ = std::move(next_);
         next_.reset();
         adopt_locked(current_->source, current_->duration_ms, next_token_, true);
+        state_.effective_replay_gain_multiplier = current_->effective_replay_gain_multiplier;
         saw_playing_ = false;
     } else if (!uri.empty() && uri != current_->url) {
         // Another control point took over. Do not credit or advance its music.
@@ -672,9 +743,9 @@ void UpnpAudition::run() {
         poll();
     }
 }
-core::Result<void> UpnpAudition::load_selected_and_play(std::string path,
-                                                        formats::AudioSourceSelection selection,
-                                                        std::optional<formats::ReplayGainInfo>) {
+core::Result<void>
+UpnpAudition::load_selected_and_play(std::string path, formats::AudioSourceSelection selection,
+                                     std::optional<formats::ReplayGainInfo> replay_gain_override) {
     StreamRequest request{
         .raw_path = std::move(path), .format = {}, .selection = selection, .segment = {}};
     std::uint64_t generation = 0;
@@ -687,14 +758,14 @@ core::Result<void> UpnpAudition::load_selected_and_play(std::string path,
         refused_next_.reset();
     }
     return submit(
-        [this, request = std::move(request), generation]() mutable {
-            return load_now(std::move(request), true, 0, generation);
+        [this, request = std::move(request), replay_gain_override, generation]() mutable {
+            return load_now(std::move(request), replay_gain_override, true, 0, generation);
         },
         Topic::track, true);
 }
 core::Result<void> UpnpAudition::load_selected_segment_and_play(
     std::string path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-    std::optional<formats::ReplayGainInfo>) {
+    std::optional<formats::ReplayGainInfo> replay_gain_override) {
     StreamRequest request{
         .raw_path = std::move(path), .format = {}, .selection = selection, .segment = segment};
     std::uint64_t generation = 0;
@@ -707,16 +778,16 @@ core::Result<void> UpnpAudition::load_selected_segment_and_play(
         refused_next_.reset();
     }
     return submit(
-        [this, request = std::move(request), generation]() mutable {
-            return load_now(std::move(request), true, 0, generation);
+        [this, request = std::move(request), replay_gain_override, generation]() mutable {
+            return load_now(std::move(request), replay_gain_override, true, 0, generation);
         },
         Topic::track, true);
 }
-core::Result<void> UpnpAudition::restore_paused(std::string path, core::LocalSourceRevision,
-                                                formats::AudioSourceSelection selection,
-                                                std::optional<formats::SampleRange> segment,
-                                                std::int64_t position_ms,
-                                                std::optional<formats::ReplayGainInfo>) {
+core::Result<void>
+UpnpAudition::restore_paused(std::string path, core::LocalSourceRevision,
+                             formats::AudioSourceSelection selection,
+                             std::optional<formats::SampleRange> segment, std::int64_t position_ms,
+                             std::optional<formats::ReplayGainInfo> replay_gain_override) {
     StreamRequest request{
         .raw_path = std::move(path), .format = {}, .selection = selection, .segment = segment};
     {
@@ -731,31 +802,35 @@ core::Result<void> UpnpAudition::restore_paused(std::string path, core::LocalSou
     // Nothing is sent: the speaker may be playing for someone else, and the
     // track goes to it when it is played here.
     return submit(
-        [this, request = std::move(request), position_ms]() mutable {
+        [this, request = std::move(request), replay_gain_override, position_ms]() mutable {
             reset_kef_start();
             current_.reset();
             next_.reset();
             deferred_ = std::move(request);
+            deferred_replay_gain_ = replay_gain_override;
             pending_seek_ms_ = position_ms > 0 ? std::optional{position_ms} : std::nullopt;
             return core::Result<void>{};
         },
         Topic::track, true);
 }
-core::Result<void>
-UpnpAudition::queue_gapless_next_selected(std::string path, formats::AudioSourceSelection selection,
-                                          std::optional<formats::ReplayGainInfo>,
-                                          std::uint64_t token) {
+core::Result<void> UpnpAudition::queue_gapless_next_selected(
+    std::string path, formats::AudioSourceSelection selection,
+    std::optional<formats::ReplayGainInfo> replay_gain_override, std::uint64_t token) {
     return queue_next(
-        {.raw_path = std::move(path), .format = {}, .selection = selection, .segment = {}}, token);
+        {.raw_path = std::move(path), .format = {}, .selection = selection, .segment = {}},
+        replay_gain_override, token);
 }
 core::Result<void> UpnpAudition::queue_gapless_next_selected_segment(
     std::string path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-    std::optional<formats::ReplayGainInfo>, std::uint64_t token) {
+    std::optional<formats::ReplayGainInfo> replay_gain_override, std::uint64_t token) {
     return queue_next(
         {.raw_path = std::move(path), .format = {}, .selection = selection, .segment = segment},
-        token);
+        replay_gain_override, token);
 }
-core::Result<void> UpnpAudition::queue_next(StreamRequest request, const std::uint64_t token) {
+core::Result<void>
+UpnpAudition::queue_next(StreamRequest request,
+                         std::optional<formats::ReplayGainInfo> replay_gain_override,
+                         const std::uint64_t token) {
     {
         const std::lock_guard lock{state_mutex_};
         if (kef_renderer(renderer_)) {
@@ -770,8 +845,8 @@ core::Result<void> UpnpAudition::queue_next(StreamRequest request, const std::ui
         state_.next_segment = request.segment;
         state_.next_occurrence_token = token;
     }
-    return submit([this, request = std::move(request), token]() mutable {
-        return arm_now(std::move(request), token);
+    return submit([this, request = std::move(request), replay_gain_override, token]() mutable {
+        return arm_now(std::move(request), replay_gain_override, token);
     });
 }
 core::Result<void> UpnpAudition::clear_gapless_next() {
@@ -821,12 +896,13 @@ core::Result<void> UpnpAudition::play() {
         // renewed, where it was left.
         if (deferred_ || (current_ && (kef_compatibility_ || expiring(*current_)))) {
             auto source = deferred_ ? *deferred_ : current_->source;
+            auto override = deferred_ ? deferred_replay_gain_ : current_->replay_gain_override;
             std::int64_t position = 0;
             {
                 const std::lock_guard lock{state_mutex_};
                 position = state_.position_sample;
             }
-            return load_now(std::move(source), true, position, generation);
+            return load_now(std::move(source), override, true, position, generation);
         }
         return start_now(generation);
     });
@@ -843,12 +919,14 @@ core::Result<void> UpnpAudition::pause() {
         if (!current_) {
             if (kef_pending_) {
                 deferred_ = kef_pending_->source;
+                deferred_replay_gain_ = kef_pending_->replay_gain_override;
             }
             reset_kef_start();
             return {};
         }
         if (kef_pending_) {
             deferred_ = kef_pending_->source;
+            deferred_replay_gain_ = kef_pending_->replay_gain_override;
         }
         reset_kef_start();
         auto paused = call("Pause");
@@ -866,6 +944,7 @@ core::Result<void> UpnpAudition::stop() {
         state_.raw_path.clear();
         state_.next_raw_path.clear();
         state_.state = State::empty;
+        state_.effective_replay_gain_multiplier = 1.0F;
         playing_requested_ = false;
     }
     return submit(
@@ -875,6 +954,7 @@ core::Result<void> UpnpAudition::stop() {
             current_.reset();
             next_.reset();
             deferred_.reset();
+            deferred_replay_gain_.reset();
             pending_seek_ms_.reset();
             if (!sent) {
                 return {};
@@ -914,7 +994,8 @@ core::Result<void> UpnpAudition::seek_to_seconds(double seconds) {
         }
         // A renderer fetches again to seek: a stale ticket is renewed there.
         if (current_ && expiring(*current_)) {
-            return load_now(current_->source, playing, ms, generation);
+            return load_now(current_->source, current_->replay_gain_override, playing, ms,
+                            generation);
         }
         auto sought = call("Seek", {{"Unit", "REL_TIME"}, {"Target", time_text(ms)}});
         if (!sought) {
@@ -943,11 +1024,68 @@ core::Result<void> UpnpAudition::set_volume_percent(int percent) {
         },
         Topic::device);
 }
-// The mode is the engine's setting, kept for whatever output plays next; this
-// one plays at unity gain whatever it is, as its replay_gain: false says. A
-// refusal here was shown as an error every time a client set ReplayGain.
-core::Result<void> UpnpAudition::set_replay_gain_mode(audio::ReplayGainMode) { return {}; }
-core::Result<void> UpnpAudition::set_replay_gain_preamps(audio::ReplayGainPreamps) { return {}; }
+// ReplayGain is baked into the stream prepared for the renderer (FLAC/WAV via
+// TranscodeCache) when the effective gain differs from unity, and bypassed when
+// Off or unity. Changing mode or preamps re-arms any queued next track so the
+// next transition uses the new gain without interrupting the current stream.
+core::Result<void> UpnpAudition::set_replay_gain_mode(const audio::ReplayGainMode mode) {
+    if (mode != audio::ReplayGainMode::off && mode != audio::ReplayGainMode::track &&
+        mode != audio::ReplayGainMode::album) {
+        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                           .message = "unknown ReplayGain mode",
+                                           .context = {}});
+    }
+    bool changed = false;
+    {
+        const std::lock_guard lock{state_mutex_};
+        changed = state_.replay_gain_mode != mode;
+        state_.replay_gain_mode = mode;
+    }
+    if (!changed) {
+        return {};
+    }
+    return submit(
+        [this]() -> core::Result<void> {
+            if (next_ && gapless_supported_ && device_.online) {
+                auto source = next_->source;
+                auto override = next_->replay_gain_override;
+                static_cast<void>(arm_now(std::move(source), override, next_token_));
+            }
+            return {};
+        },
+        Topic::device);
+}
+core::Result<void> UpnpAudition::set_replay_gain_preamps(audio::ReplayGainPreamps preamps) {
+    if (!std::isfinite(preamps.with_gain_db) || !std::isfinite(preamps.without_gain_db)) {
+        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
+                                           .message = "ReplayGain preamps must be finite",
+                                           .context = {}});
+    }
+    preamps.with_gain_db = std::clamp(preamps.with_gain_db, -audio::maximum_replay_gain_preamp_db,
+                                      audio::maximum_replay_gain_preamp_db);
+    preamps.without_gain_db =
+        std::clamp(preamps.without_gain_db, -audio::maximum_replay_gain_preamp_db,
+                   audio::maximum_replay_gain_preamp_db);
+    bool changed = false;
+    {
+        const std::lock_guard lock{state_mutex_};
+        changed = state_.replay_gain_preamps != preamps;
+        state_.replay_gain_preamps = preamps;
+    }
+    if (!changed) {
+        return {};
+    }
+    return submit(
+        [this]() -> core::Result<void> {
+            if (next_ && gapless_supported_ && device_.online) {
+                auto source = next_->source;
+                auto override = next_->replay_gain_override;
+                static_cast<void>(arm_now(std::move(source), override, next_token_));
+            }
+            return {};
+        },
+        Topic::device);
+}
 core::Result<void> UpnpAudition::set_buffer_config(audio::PlaybackBufferDurationConfig) {
     return {};
 }

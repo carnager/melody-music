@@ -852,7 +852,19 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
     const auto frame_size = pipeline.codec->frame_size > 0 ? pipeline.codec->frame_size : 4096;
 
     float gain_multiplier = 1.0F;
-    if (request.gain_mode != ConversionGainMode::none) {
+    if (request.fixed_gain_db) {
+        if (request.gain_mode != ConversionGainMode::none ||
+            !std::isfinite(*request.fixed_gain_db) || *request.fixed_gain_db < -80.0 ||
+            *request.fixed_gain_db > 20.0) {
+            return std::unexpected(core::Error{
+                .code = core::ErrorCode::invalid_argument,
+                .message = "fixed_gain_db must be between -80 and +20 dB and not combined with "
+                           "gain_mode",
+                .context = {{.key = "path", .value = request.source_raw_path}},
+            });
+        }
+        gain_multiplier = static_cast<float>(std::pow(10.0, *request.fixed_gain_db / 20.0));
+    } else if (request.gain_mode != ConversionGainMode::none) {
         auto info = decoder->replay_gain();
         const auto metadata_number = [&request](const std::string_view name) {
             const auto value = request.metadata.first_effective_value(name);

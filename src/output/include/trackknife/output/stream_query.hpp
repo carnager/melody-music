@@ -18,6 +18,10 @@ struct StreamFormat final {
     int bitrate_kbps{128};
     StreamCodec codec{StreamCodec::opus};
     std::optional<int> sample_rate_cap;
+    // Resolved playback gain in hundredths of a dB ([-8000, 2000], non-zero)
+    // baked into the converted stream for renderers that cannot apply
+    // ReplayGain themselves. Absent means unity (no gain baked in).
+    std::optional<int> gain_centidb{};
 
     friend bool operator==(const StreamFormat&, const StreamFormat&) = default;
 };

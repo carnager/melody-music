@@ -13,6 +13,7 @@
 #include "trackknife/engine/server.hpp"
 #include "trackknife/engine/stream_server.hpp"
 #include "trackknife/engine/transcode_cache.hpp"
+#include "trackknife/formats/decoder.hpp"
 #include "trackknife/protocol/message.hpp"
 
 #include <arpa/inet.h>
@@ -22,6 +23,7 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -176,6 +178,71 @@ int main(int argc, char** argv) {
                           "&start=0&end=1000&token=agent-token")
                     .first == "HTTP/1.1 400 Bad Request",
             "a part of the original is not something to send");
+
+    // Stream gain queries round-trip, reject invalid values, and bake real
+    // attenuation into a separate TranscodeCache entry without touching unity.
+    {
+        const output::StreamRequest gained{
+            .raw_path = track,
+            .format = output::StreamFormat{.codec = output::StreamCodec::flac,
+                                           .sample_rate_cap = {},
+                                           .gain_centidb = -600},
+            .selection = {},
+            .segment = {}};
+        const auto encoded = output::stream_query(gained);
+        require(encoded.find("&format=flac&gain=-600") != std::string::npos,
+                "gain is encoded with the converted format");
+        const auto parsed = output::parse_stream_query(encoded);
+        require(parsed.has_value() && parsed->format && parsed->format->gain_centidb == -600,
+                "gain round-trips through parse_stream_query");
+        require(
+            !output::parse_stream_query(
+                 "path=" + output::percent_encoded(protocol::encode_raw_path(track)) + "&gain=-600")
+                 .has_value(),
+            "gain without a converted format is refused");
+        require(!output::parse_stream_query(
+                     "path=" + output::percent_encoded(protocol::encode_raw_path(track)) +
+                     "&format=flac&gain=0")
+                     .has_value(),
+                "zero gain is refused");
+        require(!output::parse_stream_query(
+                     "path=" + output::percent_encoded(protocol::encode_raw_path(track)) +
+                     "&format=flac&gain=2500")
+                     .has_value(),
+                "out-of-range gain is refused");
+
+        const auto peak_of = [](const std::string& path) {
+            auto decoder = trackknife::formats::AudioDecoder::open_selected(path, {});
+            require(decoder.has_value(), "decoded stream opens");
+            float peak = 0.0F;
+            while (true) {
+                auto chunk = decoder->next_chunk();
+                require(chunk.has_value(), "decoded chunk succeeds");
+                if (!*chunk) {
+                    break;
+                }
+                for (const float sample : (*chunk)->interleaved_samples) {
+                    peak = std::max(peak, std::abs(sample));
+                }
+            }
+            return peak;
+        };
+        const auto unity_file = cache.ensure(
+            engine::TranscodeSource{.raw_path = track, .selection = {}, .segment = {}},
+            output::StreamFormat{
+                .codec = output::StreamCodec::flac, .sample_rate_cap = {}, .gain_centidb = {}});
+        const auto quiet_file =
+            cache.ensure(engine::TranscodeSource{.raw_path = track, .selection = {}, .segment = {}},
+                         *gained.format);
+        require(unity_file.has_value() && quiet_file.has_value(), "both FLAC streams convert");
+        require(*unity_file != *quiet_file, "gain gets its own cache key");
+        const float unity_peak = peak_of(unity_file->native());
+        const float quiet_peak = peak_of(quiet_file->native());
+        require(unity_peak > 0.05F, "fixture carries audible signal");
+        const float ratio = quiet_peak / unity_peak;
+        require(std::abs(ratio - 0.5012F) < 0.03F,
+                "-6 dB baked into FLAC halves the decoded sample amplitude");
+    }
 
     // A client that cannot reach the engine's files fetches
     // the original through the same ticket, over its control connection.

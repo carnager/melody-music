@@ -677,5 +677,96 @@ int main() {
                 }),
                 "an expiring ticket is renewed before the speaker needs it");
     }
+
+    // UPnP ReplayGain: resolves mode, preamps, and peak protection into a
+    // baked stream gain, keeps Off/unity on direct streaming, and re-arms any
+    // queued next track when settings change.
+    {
+        formats::ReplayGainInfo tagged{
+            .track_gain_db = -6.5, .track_peak = 0.8, .album_gain_db = -9.25, .album_peak = 0.9};
+        require(
+            !output::resolved_stream_gain_centidb(tagged, audio::ReplayGainMode::off).has_value(),
+            "Off resolves to unity (no gain baked)");
+        require(output::resolved_stream_gain_centidb(tagged, audio::ReplayGainMode::track) == -650,
+                "Track mode uses track gain in centi-dB");
+        require(output::resolved_stream_gain_centidb(tagged, audio::ReplayGainMode::album) == -925,
+                "Album mode uses album gain when present");
+        formats::ReplayGainInfo hot{
+            .track_gain_db = 6.0, .track_peak = 0.8, .album_gain_db = {}, .album_peak = {}};
+        const auto peak_limited =
+            output::resolved_stream_gain_centidb(hot, audio::ReplayGainMode::track);
+        require(peak_limited.has_value() && *peak_limited == 194,
+                "peak protection caps positive gain at 1/peak");
+        formats::ReplayGainInfo untagged{};
+        require(!output::resolved_stream_gain_centidb(untagged, audio::ReplayGainMode::track)
+                     .has_value(),
+                "untagged track with zero without-gain preamp stays direct");
+        require(output::resolved_stream_gain_centidb(
+                    untagged, audio::ReplayGainMode::track,
+                    audio::ReplayGainPreamps{.with_gain_db = 0.0F, .without_gain_db = -4.0F}) ==
+                    -400,
+                "untagged track uses without-gain preamp");
+
+        auto rg_renderer = std::make_shared<Renderer>();
+        std::vector<output::StreamRequest> prepared_requests;
+        output::UpnpAudition rg_audition{
+            "uuid:speaker", rg_renderer,
+            [&prepared_requests](
+                const output::StreamRequest& source,
+                const discovery::UpnpRenderer&) -> core::Result<output::RendererTrack> {
+                prepared_requests.push_back(source);
+                const auto n = prepared_requests.size();
+                return output::RendererTrack{.source = source,
+                                             .url = "http://engine/stream?rg=" + std::to_string(n),
+                                             .metadata = "didl",
+                                             .duration_ms = 180000,
+                                             .expires = {}};
+            },
+            false};
+        rg_audition.update(*parsed);
+
+        // Off: compatible FLAC streams directly with no format conversion.
+        require(rg_audition.load_selected_and_play("/a.flac", {}, tagged).has_value(),
+                "Off load succeeds");
+        require(prepared_requests.size() == 1U && !prepared_requests.back().format.has_value(),
+                "Off keeps direct streaming for compatible files");
+        require(rg_audition.snapshot().effective_replay_gain_multiplier == 1.0F,
+                "Off reports unity multiplier");
+
+        // Track mode with with-gain preamp: forces converted FLAC with baked gain.
+        require(rg_audition.set_replay_gain_mode(audio::ReplayGainMode::track).has_value(),
+                "Track mode accepted");
+        require(rg_audition
+                    .set_replay_gain_preamps(
+                        audio::ReplayGainPreamps{.with_gain_db = 1.5F, .without_gain_db = -3.0F})
+                    .has_value(),
+                "preamps accepted");
+        require(rg_audition.load_selected_and_play("/a.flac", {}, tagged).has_value(),
+                "Track load succeeds");
+        require(prepared_requests.size() == 2U && prepared_requests.back().format.has_value() &&
+                    prepared_requests.back().format->codec == output::StreamCodec::flac &&
+                    prepared_requests.back().format->gain_centidb == -500,
+                "Track mode +1.5 dB preamp bakes -5.00 dB into FLAC");
+        require(rg_renderer->volume == 100, "ReplayGain never alters speaker volume");
+        require(std::abs(rg_audition.snapshot().effective_replay_gain_multiplier -
+                         audio::replay_gain_multiplier(
+                             tagged, audio::ReplayGainMode::track,
+                             audio::ReplayGainPreamps{.with_gain_db = 1.5F,
+                                                      .without_gain_db = -3.0F})) < 0.001F,
+                "snapshot reports effective ReplayGain multiplier");
+
+        // Arm gapless next track, then switch to Album mode: next track re-arms with album gain.
+        require(rg_audition.queue_gapless_next_selected("/b.flac", {}, tagged, 77).has_value(),
+                "gapless next armed");
+        require(prepared_requests.size() == 3U &&
+                    prepared_requests.back().format->gain_centidb == -500,
+                "armed next uses Track gain initially");
+        require(rg_audition.set_replay_gain_mode(audio::ReplayGainMode::album).has_value(),
+                "switching to Album mode succeeds");
+        require(prepared_requests.size() == 4U && prepared_requests.back().format.has_value() &&
+                    prepared_requests.back().format->gain_centidb == -775 &&
+                    rg_renderer->next == "http://engine/stream?rg=4",
+                "mode change re-arms queued next track with Album gain (-9.25 + 1.50 dB)");
+    }
     std::cout << "UPnP tests passed\n";
 }

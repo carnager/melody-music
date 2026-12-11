@@ -21,7 +21,14 @@ struct RendererTrack final {
     // fetches again on resume and seek, so a track is prepared afresh before
     // then.
     std::optional<std::chrono::system_clock::time_point> expires;
+    std::optional<formats::ReplayGainInfo> replay_gain_override{};
+    float effective_replay_gain_multiplier{1.0F};
 };
+// Resolve a track's playback ReplayGain to an integer centi-dB value ([-8000,
+// 2000], non-zero) for baking into a converted stream, or nullopt for unity.
+[[nodiscard]] std::optional<int>
+resolved_stream_gain_centidb(const formats::ReplayGainInfo& info, audio::ReplayGainMode mode,
+                             const audio::ReplayGainPreamps& preamps = {}) noexcept;
 // Select an advertised HTTP MIME type, preferring the original only when the
 // container is known and the whole file is playable. Never assume a wildcard
 // means support for a codec the renderer did not name.
@@ -104,12 +111,18 @@ class UpnpAudition final : public audio::Audition {
     core::Result<void> submit(Job job, Topic topic = Topic::track, bool replaces_track = false);
     // A command's failure, shown -- unless a newer command made it moot.
     void failed(std::uint64_t generation, core::Error error, bool stop_playing);
-    core::Result<void> load_now(StreamRequest request, bool playing, std::int64_t position_ms,
-                                std::uint64_t generation);
-    core::Result<void> queue_next(StreamRequest request, std::uint64_t token);
-    core::Result<void> arm_now(StreamRequest request, std::uint64_t token);
+    core::Result<void> load_now(StreamRequest request,
+                                std::optional<formats::ReplayGainInfo> replay_gain_override,
+                                bool playing, std::int64_t position_ms, std::uint64_t generation);
+    core::Result<void> queue_next(StreamRequest request,
+                                  std::optional<formats::ReplayGainInfo> replay_gain_override,
+                                  std::uint64_t token);
+    core::Result<void> arm_now(StreamRequest request,
+                               std::optional<formats::ReplayGainInfo> replay_gain_override,
+                               std::uint64_t token);
     core::Result<void> start_now(std::uint64_t generation);
-    core::Result<RendererTrack> prepare(StreamRequest request);
+    core::Result<RendererTrack>
+    prepare(StreamRequest request, std::optional<formats::ReplayGainInfo> replay_gain_override);
     core::Result<discovery::UpnpValues> call(const std::string& action,
                                              discovery::UpnpValues arguments = {});
     [[nodiscard]] bool expiring(const RendererTrack& track) const;
@@ -140,6 +153,7 @@ class UpnpAudition final : public audio::Audition {
     // A track restored while paused is not sent until it is played: setting
     // it would stop whatever the speaker is playing for someone else.
     std::optional<StreamRequest> deferred_;
+    std::optional<formats::ReplayGainInfo> deferred_replay_gain_;
     // Some renderers reject Seek while STOPPED. A restored position waits
     // here until Play has put the transport into a seekable state.
     std::optional<std::int64_t> pending_seek_ms_;

@@ -115,7 +115,13 @@ one applied alone to a track that has none.
   `.tkmeta` sidecar entry for the track's file and range first; then what the
   client sent with the track, which is only a CUE sheet's `REM` gains; then
   the file's own tags.
-- Agents apply the gain the engine chose. UPnP renderers play at unity gain.
+- Agents apply the gain the engine chose in real time. UPnP renderers receive
+  a gain-adjusted FLAC or WAV stream from `melodyd`'s transcode cache whenever
+  the active ReplayGain mode, preamps, and peak limit resolve to a non-unity
+  gain, and keep direct streaming when ReplayGain is `Off` or resolves to unity.
+  Changing ReplayGain mode or preamps on a UPnP output applies to subsequent
+  tracks (re-arming any queued gapless next track) without interrupting the
+  currently playing stream.
 
 ## Conversion
 

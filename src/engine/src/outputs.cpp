@@ -466,7 +466,7 @@ std::vector<Outputs::Listed> Outputs::list() const {
                                 .local = false,
                                 .online = renderer->online(),
                                 .selected = selected_ == id,
-                                .replay_gain = false});
+                                .replay_gain = true});
     }
 #endif
     return listed;
