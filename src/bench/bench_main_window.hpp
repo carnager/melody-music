@@ -371,6 +371,11 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // after the window opens with those open before, and after the
     // plugins' are made again -- with the last active panel in front.
     void tabOpenSidePanels();
+    // The side panels' tabs put back in the order they were dragged to
+    // (`panels/order`, by object name), and each panel on the side it was
+    // last docked on (`<panel>/area`).
+    void arrangeSidePanelTabs();
+    void keepSidePanelOrder(const QTabBar* bar);
     bool restoring_panels_{false};
     bool initial_panels_restored_{false};
     void refreshPluginPanels(const EnginePlayback::State& state);

@@ -41,8 +41,10 @@ excuse for a weak default.
   rows through this computer's engine (`files.open`); there is no folder
   browser.
 - The side panels -- Lyrics, a plugin's -- are docks. Open together on one
-  side they share it as tabs, keeping the last active panel in front across
-  restarts; **Panels** in the header (`Ctrl+Shift+L`) hides or brings them all.
+  side they share it as tabs. Across restarts, and when Panels brings them
+  back, each panel is on the side it was last moved to, the tabs are in the
+  order they were dragged to, and the last active panel is in front;
+  **Panels** in the header (`Ctrl+Shift+L`) hides or brings them all.
 - The header holds the transport, the cover, artist and title over album and
   date, the rating of what plays, a wide seek line, volume and mute, the
   output, and the Up Next button with its count.

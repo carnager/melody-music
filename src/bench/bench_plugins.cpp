@@ -32,6 +32,7 @@
 #include <QScopedValueRollback>
 #include <QSettings>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTimer>
 #include <QUrlQuery>
 #include <QtConcurrent>
@@ -578,12 +579,33 @@ void BenchMainWindow::paintPanelIcons() {
 void BenchMainWindow::tabOpenSidePanels() {
     {
         const QScopedValueRollback restore{restoring_panels_, true};
-        const auto active_key = QSettings{}.value(QStringLiteral("panels/active")).toString();
+        const QSettings settings;
+        const auto active_key = settings.value(QStringLiteral("panels/active")).toString();
+        // In the order the user dragged them to; those never ordered after,
+        // as they come.
+        const auto order = settings.value(QStringLiteral("panels/order")).toStringList();
+        auto panels = sidePanels();
+        std::ranges::stable_sort(panels, {}, [&order](const AnimatedPanelDock* panel) {
+            const auto at = order.indexOf(panel->objectName());
+            return at < 0 ? order.size() : at;
+        });
+        // On the side each was last moved to.
+        for (auto* panel : panels) {
+            const auto side =
+                settings.value(panel->settingsKey() + QStringLiteral("/area")).toString();
+            const auto area = side == QStringLiteral("left")    ? Qt::LeftDockWidgetArea
+                              : side == QStringLiteral("right") ? Qt::RightDockWidgetArea
+                                                                : Qt::NoDockWidgetArea;
+            if (area != Qt::NoDockWidgetArea && !panel->isFloating() &&
+                dockWidgetArea(panel) != area) {
+                addDockWidget(area, panel);
+            }
+        }
         for (const auto area : {Qt::LeftDockWidgetArea, Qt::RightDockWidgetArea}) {
             AnimatedPanelDock* first = nullptr;
             AnimatedPanelDock* active = nullptr;
             int open_count = 0;
-            for (auto* panel : sidePanels()) {
+            for (auto* panel : panels) {
                 if (panel->isHidden() || dockWidgetArea(panel) != area) {
                     continue;
                 }
@@ -604,11 +626,99 @@ void BenchMainWindow::tabOpenSidePanels() {
                 (active != nullptr ? active : first)->raise();
             }
         }
+        // Tabbed together before, a group keeps its tabs' order: put right.
+        arrangeSidePanelTabs();
     }
     if (!restoring_panels_) {
         refreshLyrics(plugin_panel_state_);
         refreshPluginPanels(plugin_panel_state_);
     }
+}
+
+namespace {
+
+// The side panels a tab bar of the window shows, in its order. Qt keeps a tab
+// bar for each group of docks tabbed together, each tab's data the dock it
+// stands for. Empty for any other tab bar, and for one left over.
+QList<AnimatedPanelDock*> sidePanelTabs(const QMainWindow* window, const QTabBar* bar) {
+    QList<AnimatedPanelDock*> tabs;
+    // AnimatedPanelDock has no Q_OBJECT of its own: found as a dock.
+    const auto docks = window->findChildren<QDockWidget*>(Qt::FindDirectChildrenOnly);
+    for (int index = 0; index < bar->count(); ++index) {
+        const auto id = bar->tabData(index).value<quintptr>();
+        const auto dock = std::ranges::find_if(docks, [id](const QDockWidget* dock) {
+            return reinterpret_cast<quintptr>(dock) == id;
+        });
+        auto* panel = dock == docks.end() ? nullptr : dynamic_cast<AnimatedPanelDock*>(*dock);
+        if (panel == nullptr) {
+            return {};
+        }
+        tabs.push_back(panel);
+    }
+    return tabs;
+}
+
+} // namespace
+
+void BenchMainWindow::arrangeSidePanelTabs() {
+    // The tab bars are made when the window is next laid out.
+    if (auto* window_layout = layout(); window_layout != nullptr) {
+        window_layout->activate();
+    }
+    const QScopedValueRollback restore{restoring_panels_, true};
+    const auto order = QSettings{}.value(QStringLiteral("panels/order")).toStringList();
+    const auto rank = [&order](const AnimatedPanelDock* dock) {
+        const auto at = order.indexOf(dock->objectName());
+        return at < 0 ? order.size() : at;
+    };
+    for (auto* bar : findChildren<QTabBar*>(Qt::FindDirectChildrenOnly)) {
+        auto tabs = sidePanelTabs(this, bar);
+        if (tabs.isEmpty()) {
+            continue;
+        }
+        if (!bar->property("bench-side-panels").toBool()) {
+            bar->setProperty("bench-side-panels", true);
+            bar->setMovable(true);
+            connect(bar, &QTabBar::tabMoved, this, [this, bar] {
+                if (!restoring_panels_) {
+                    keepSidePanelOrder(bar);
+                }
+            });
+        }
+        // Moved on the bar one place at a time, as a drag moves them: Qt's
+        // dock layout follows a tab moved one place, but not reliably one
+        // moved further at once.
+        auto wanted = tabs;
+        std::ranges::stable_sort(wanted, {}, rank);
+        for (qsizetype index = 0; index < wanted.size(); ++index) {
+            for (auto at = sidePanelTabs(this, bar).indexOf(wanted[index]); at > index; --at) {
+                bar->moveTab(static_cast<int>(at), static_cast<int>(at - 1));
+            }
+        }
+    }
+}
+
+void BenchMainWindow::keepSidePanelOrder(const QTabBar* bar) {
+    QStringList shown;
+    for (const auto* dock : sidePanelTabs(this, bar)) {
+        shown << dock->objectName();
+    }
+    if (shown.isEmpty()) {
+        return;
+    }
+    // The tabs on this bar take the places they had among every panel ever
+    // ordered, in their new order; the others -- closed, on the other side,
+    // a plugin switched off -- keep theirs.
+    QSettings settings;
+    QStringList order;
+    qsizetype next = 0;
+    for (const auto& name : settings.value(QStringLiteral("panels/order")).toStringList()) {
+        order << (shown.contains(name) ? shown.at(next++) : name);
+    }
+    for (; next < shown.size(); ++next) {
+        order << shown.at(next);
+    }
+    settings.setValue(QStringLiteral("panels/order"), order);
 }
 
 void BenchMainWindow::refreshPluginPanels(const EnginePlayback::State& state) {

@@ -29,6 +29,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void aPanelsLinksAskAnotherPanelAndFillAList();
     void panelRefreshPreservesFocusAndReloadKeepsDocks();
     void activeSidePanelRestoresAcrossRestarts();
+    void sidePanelOrderAndSideRestoreAcrossRestarts();
 };
 
 // An enabled plugin's action in a tab's context menu, handed what is
@@ -903,6 +904,127 @@ void BenchMainWindowTest::Plugins::activeSidePanelRestoresAcrossRestarts() {
     QSettings{}.remove(QStringLiteral("appearance/panel-animations"));
     QDir{alpha_folder}.removeRecursively();
     QDir{beta_folder}.removeRecursively();
+}
+
+// Tabs dragged into another order, and a panel moved to the other side, are
+// as they were left when Melody opens again.
+void BenchMainWindowTest::Plugins::sidePanelOrderAndSideRestoreAcrossRestarts() {
+    const auto make_panel_plugin = [](const QString& folder, const QString& name,
+                                      const QString& label) {
+        QVERIFY(QDir{}.mkpath(folder));
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(QStringLiteral(R"({"schema": 1, "name": "%1",
+                              "panels": [{"id": "side", "label": "%2", "run": ["./side"]}]})")
+                           .arg(label, label)
+                           .toUtf8());
+        QFile script{folder + QStringLiteral("/side")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\ncat >/dev/null\nprintf '{\"title\":\"Side\",\"parts\":[]}'\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QSettings{}.setValue(pluginEnabledKey(name), true);
+    };
+    // The labels of the side panels tabbed together, in their tab order.
+    const auto tab_order = [](BenchMainWindow& window) {
+        QStringList labels;
+        for (auto* bar : window.findChildren<QTabBar*>(Qt::FindDirectChildrenOnly)) {
+            if (bar->isVisible() && bar->count() > labels.size()) {
+                labels.clear();
+                for (int index = 0; index < bar->count(); ++index) {
+                    labels << bar->tabText(index);
+                }
+            }
+        }
+        return labels;
+    };
+    const auto tab_bar = [](BenchMainWindow& window) -> QTabBar* {
+        for (auto* bar : window.findChildren<QTabBar*>(Qt::FindDirectChildrenOnly)) {
+            if (bar->isVisible() && bar->count() >= 2) {
+                return bar;
+            }
+        }
+        return nullptr;
+    };
+
+    const auto alpha_folder = pluginFolders().value(0) + QStringLiteral("/alpha");
+    const auto beta_folder = pluginFolders().value(0) + QStringLiteral("/beta");
+    const auto gamma_folder = pluginFolders().value(0) + QStringLiteral("/gamma");
+    make_panel_plugin(alpha_folder, QStringLiteral("alpha"), QStringLiteral("Alpha"));
+    make_panel_plugin(beta_folder, QStringLiteral("beta"), QStringLiteral("Beta"));
+    make_panel_plugin(gamma_folder, QStringLiteral("gamma"), QStringLiteral("Gamma"));
+    QSettings{}.setValue(QStringLiteral("appearance/panel-animations"), false);
+    QSettings{}.setValue(QStringLiteral("panels/shown"), true);
+    QSettings{}.remove(QStringLiteral("panels/active"));
+    QSettings{}.remove(QStringLiteral("panels/order"));
+
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        window.transport_timer_->stop();
+        QTRY_COMPARE(tab_order(window),
+                     (QStringList{QStringLiteral("Lyrics"), QStringLiteral("Alpha"),
+                                  QStringLiteral("Beta"), QStringLiteral("Gamma")}));
+        // Dragged, one place at a time as a drag moves a tab: Beta first,
+        // then Lyrics after Gamma.
+        auto* bar = tab_bar(window);
+        QVERIFY(bar != nullptr);
+        QVERIFY(bar->isMovable());
+        bar->moveTab(2, 1);
+        bar->moveTab(1, 0);
+        QCOMPARE(tab_order(window),
+                 (QStringList{QStringLiteral("Beta"), QStringLiteral("Lyrics"),
+                              QStringLiteral("Alpha"), QStringLiteral("Gamma")}));
+        bar->moveTab(1, 2);
+        bar->moveTab(2, 3);
+        QCOMPARE(tab_order(window),
+                 (QStringList{QStringLiteral("Beta"), QStringLiteral("Alpha"),
+                              QStringLiteral("Gamma"), QStringLiteral("Lyrics")}));
+        // Gamma moved to the left side.
+        auto* gamma =
+            window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-gamma-side"));
+        QVERIFY(gamma != nullptr);
+        window.addDockWidget(Qt::LeftDockWidgetArea, gamma);
+        QTRY_COMPARE(window.dockWidgetArea(gamma), Qt::LeftDockWidgetArea);
+        QCOMPARE(QSettings{}.value(QStringLiteral("plugin-panels/gamma-side/area")).toString(),
+                 QStringLiteral("left"));
+        window.close();
+    }
+
+    // Opened again: the order kept, Gamma on the left.
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        window.transport_timer_->stop();
+        auto* gamma =
+            window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-gamma-side"));
+        QVERIFY(gamma != nullptr);
+        QTRY_COMPARE(window.dockWidgetArea(gamma), Qt::LeftDockWidgetArea);
+        QTRY_COMPARE(tab_order(window),
+                     (QStringList{QStringLiteral("Beta"), QStringLiteral("Alpha"),
+                                  QStringLiteral("Lyrics")}));
+        // Panels hidden and shown again: still so.
+        auto* toggle_panels = window.findChild<QAction*>(QStringLiteral("action-toggle-panels"));
+        QVERIFY(toggle_panels != nullptr);
+        toggle_panels->trigger();
+        toggle_panels->trigger();
+        QTRY_COMPARE(tab_order(window),
+                     (QStringList{QStringLiteral("Beta"), QStringLiteral("Alpha"),
+                                  QStringLiteral("Lyrics")}));
+        QCOMPARE(window.dockWidgetArea(gamma), Qt::LeftDockWidgetArea);
+        window.close();
+    }
+
+    QSettings{}.remove(QStringLiteral("panels"));
+    QSettings{}.remove(QStringLiteral("plugin-panels"));
+    QSettings{}.remove(QStringLiteral("lyrics"));
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QSettings{}.remove(QStringLiteral("appearance/panel-animations"));
+    QDir{alpha_folder}.removeRecursively();
+    QDir{beta_folder}.removeRecursively();
+    QDir{gamma_folder}.removeRecursively();
 }
 
 } // namespace trackknife::bench

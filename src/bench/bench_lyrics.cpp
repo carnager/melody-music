@@ -88,6 +88,20 @@ void BenchMainWindow::watchSidePanel(QDockWidget* dock) {
         }
         QTimer::singleShot(0, this, &BenchMainWindow::refreshPanelsButton);
     });
+    // Moved to the other side by the user: kept for the next window. Not
+    // while the window is made or puts its panels back -- each panel is first
+    // added on the right.
+    connect(dock, &QDockWidget::dockLocationChanged, this,
+            [this, dock](const Qt::DockWidgetArea area) {
+                const auto* panel = dynamic_cast<const AnimatedPanelDock*>(dock);
+                if (panel == nullptr || restoring_panels_ || !initial_panels_restored_ ||
+                    (area != Qt::LeftDockWidgetArea && area != Qt::RightDockWidgetArea)) {
+                    return;
+                }
+                QSettings{}.setValue(panel->settingsKey() + QStringLiteral("/area"),
+                                     area == Qt::LeftDockWidgetArea ? QStringLiteral("left")
+                                                                    : QStringLiteral("right"));
+            });
 }
 
 std::vector<AnimatedPanelDock*> BenchMainWindow::sidePanels() const {
