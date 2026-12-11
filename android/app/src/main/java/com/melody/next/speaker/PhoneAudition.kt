@@ -12,6 +12,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.min
@@ -168,6 +170,14 @@ class PhoneAudition(
     private var bufferStartMs = 100L
     private val loudness = HashMap<String, Loudness>()
     private var underruns = 0L
+    private val _active = MutableStateFlow(false)
+    /** True while this phone's player has a track loaded from an engine. */
+    val active: StateFlow<Boolean> = _active
+
+    private fun reportChange() {
+        _active.value = loaded
+        onChange()
+    }
 
     init {
         player.addListener(object : Player.Listener {
@@ -186,21 +196,21 @@ class PhoneAudition(
                     while (player.currentMediaItemIndex > 0) player.removeMediaItem(0)
                     applyVolume()
                 }
-                onChange()
+                reportChange()
             }
 
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_BUFFERING && player.playWhenReady && player.currentPosition > 0) underruns++
-                onChange()
+                reportChange()
             }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) = onChange()
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = onChange()
-            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) = onChange()
+            override fun onIsPlayingChanged(isPlaying: Boolean) = reportChange()
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = reportChange()
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) = reportChange()
 
             override fun onPlayerError(error: PlaybackException) {
                 failure = error.cause?.message?.let { "${error.errorCodeName}: $it" } ?: error.errorCodeName
-                onChange()
+                reportChange()
             }
         })
     }
@@ -220,6 +230,7 @@ class PhoneAudition(
         player.playWhenReady = play
         player.prepare()
         applyVolume()
+        _active.value = true
     }
 
     @MainThread
@@ -259,6 +270,7 @@ class PhoneAudition(
         nextToken = 0
         currentSource = null
         nextSource = null
+        _active.value = false
     }
 
     @MainThread

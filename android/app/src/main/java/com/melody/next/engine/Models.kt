@@ -219,6 +219,10 @@ data class Output(
     val online: Boolean,
     val selected: Boolean,
 ) {
+    /** Whether this output is this phone's own speaker, even if renamed on the engine. */
+    fun isThisPhone(speakerName: String): Boolean =
+        !local && (id == "agent:$speakerName" || name == speakerName)
+
     companion object {
         fun from(json: JSONObject) = Output(
             id = json.text("id"),

@@ -171,7 +171,7 @@ fun OutputsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                         Icon(
                             when {
                                 output.local -> Icons.Default.Speaker
-                                output.name == vm.app.settings.speakerName -> Icons.Default.PhoneAndroid
+                                output.isThisPhone(vm.app.settings.speakerName) -> Icons.Default.PhoneAndroid
                                 else -> Icons.Default.Wifi
                             },
                             null,
@@ -183,7 +183,7 @@ fun OutputsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                             when {
                                 !output.online -> "Offline"
                                 output.local -> "The engine's own speakers"
-                                output.name == vm.app.settings.speakerName -> "This phone"
+                                output.isThisPhone(vm.app.settings.speakerName) -> "This phone"
                                 else -> "Agent"
                             }
                         )

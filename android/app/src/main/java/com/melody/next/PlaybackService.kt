@@ -40,6 +40,24 @@ private data class Playing(
     val outputs: List<com.melody.next.engine.Output>,
 )
 
+/**
+ * Whether hardware volume keys should control the engine's remote volume
+ * (exposed to Android as a cast/remote session) instead of this phone's own
+ * media volume. Only true when a track is playing on another output -- never
+ * while idle, while outputs are still unknown, or while this phone's speaker
+ * is selected or loaded locally.
+ */
+internal fun isRemoteOutput(
+    outputs: List<com.melody.next.engine.Output>,
+    speakerName: String,
+    phoneLoaded: Boolean,
+    hasTrack: Boolean,
+): Boolean {
+    if (!hasTrack || phoneLoaded) return false
+    val selected = outputs.firstOrNull { it.selected } ?: return false
+    return !selected.isThisPhone(speakerName)
+}
+
 @UnstableApi
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private class EnginePlayer(
@@ -48,6 +66,8 @@ private class EnginePlayer(
     private val coversOf: (EngineClient) -> Covers,
     // This phone's speaker lost the engine mid-track and is getting it back.
     private val speakerReconnecting: kotlinx.coroutines.flow.StateFlow<Boolean>,
+    // This phone's own player currently has a track loaded from an engine.
+    private val phoneActive: kotlinx.coroutines.flow.StateFlow<Boolean>,
     private val stopWaiting: () -> Unit,
     // This phone's name as a speaker: while the engine plays on it, the
     // phone's own volume is the one the keys change.
@@ -58,7 +78,7 @@ private class EnginePlayer(
     private var current: QueueEntry? = null
     private var hasBefore = false
     private var hasAfter = false
-    private var phoneIsOutput = false
+    private var remoteVolume = false
     private var artwork: Pair<String, ByteArray>? = null
     private var fetching: Job? = null
 
@@ -66,16 +86,28 @@ private class EnginePlayer(
 
     init {
         scope.launch {
+            val phoneState = combine(speakerReconnecting, phoneActive) { reconnecting, active -> reconnecting to active }
             followed.flatMapLatest { engine ->
                 combine(engine.state, engine.queue, engine.upNext, engine.playing, engine.outputs) {
                         state, queue, upNext, playing, outputs ->
                     Playing(state, queue, upNext, playing, outputs)
-                }.combine(speakerReconnecting) { playing, _ -> playing }
+                }.combine(phoneState) { playing, phone -> playing to phone }
             }
-                .collect { (next, queue, upNext, playing, outputs) ->
+                .collect { (playingData, phone) ->
+                    val (next, queue, upNext, playing, outputs) = playingData
+                    val (reconnecting, active) = phone
                     state = next
                     current = playing
-                    phoneIsOutput = outputs.any { it.selected && !it.local && it.name == speakerName() }
+                    val nextRemote = isRemoteOutput(
+                        outputs = outputs,
+                        speakerName = speakerName(),
+                        phoneLoaded = active || reconnecting,
+                        hasTrack = playing != null,
+                    )
+                    if (nextRemote != remoteVolume) {
+                        remoteVolume = nextRemote
+                        Diagnostics.note(if (nextRemote) "volume keys: remote" else "volume keys: local")
+                    }
                     val row = queue.indexOfFirst { it.entry == next.entry }
                     // The engine decides what is next -- Up Next, random,
                     // repeat -- so these only say whether skipping means
@@ -109,9 +141,9 @@ private class EnginePlayer(
         if (hasAfter) commands.addAll(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         if (entry != null) commands.addAll(COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
         // The engine's volume is what the phone's volume keys change, as
-        // they would a cast device's -- unless the engine plays on this
-        // phone, whose own volume is then the one at hand.
-        val remote = !phoneIsOutput
+        // they would a cast device's -- only when the engine plays on another
+        // speaker, never when this phone plays locally or outputs are unknown.
+        val remote = remoteVolume
         if (remote) {
             commands.addAll(COMMAND_GET_DEVICE_VOLUME, COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
         }
@@ -126,6 +158,8 @@ private class EnginePlayer(
         if (remote) {
             builder.setDeviceInfo(DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).setMinVolume(0).setMaxVolume(VOLUME_STEPS).build())
                 .setDeviceVolume((state.volume + VOLUME_STEP / 2) / VOLUME_STEP)
+        } else {
+            builder.setDeviceInfo(DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_LOCAL).build())
         }
         if (entry == null) {
             return builder.setPlaybackState(STATE_IDLE).setPlaylist(emptyList()).build()
@@ -227,7 +261,14 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaSession.Builder(
-            this, EnginePlayer(app.followed, app::coversOf, app.speakerReconnecting, app::stopWaitingForSpeaker) { app.settings.speakerName },
+            this,
+            EnginePlayer(
+                app.followed,
+                app::coversOf,
+                app.speakerReconnecting,
+                app.audition.active,
+                app::stopWaitingForSpeaker,
+            ) { app.settings.speakerName },
         )
             .setSessionActivity(open)
             .build()

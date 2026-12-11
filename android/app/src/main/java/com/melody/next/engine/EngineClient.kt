@@ -214,6 +214,7 @@ class EngineClient(
             delay(if (_state.value.playing) 5_000 else 15_000)
             try {
                 adoptState(connection.call("playback.state"))
+                if (_outputs.value.isEmpty()) refreshOutputs()
             } catch (unanswered: TimeoutCancellationException) {
                 connection.close()
             } catch (cancelled: CancellationException) {
