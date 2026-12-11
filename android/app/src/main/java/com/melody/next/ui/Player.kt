@@ -387,7 +387,8 @@ fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Un
     }
     val colours = coverColours(face.coverIdentity, face.loadCover)
     var words by rememberSaveable { mutableStateOf(false) }
-    val showWords = words && face.engine != null
+    val canShowWords = face.engine != null || (face.artist.isNotEmpty() && face.title.isNotEmpty())
+    val showWords = words && canShowWords
     val scope = rememberCoroutineScope()
     val pull = remember { Animatable(0f) }
     val density = LocalDensity.current
@@ -458,10 +459,12 @@ private fun TopBar(
             Icon(Icons.Default.KeyboardArrowDown, "Close", Modifier.size(30.dp))
         }
         Spacer(Modifier.weight(1f))
-        if (face.engine != null) {
+        if (face.engine != null || (face.artist.isNotEmpty() && face.title.isNotEmpty())) {
             IconButton(onClick = onWords) {
                 Icon(Icons.Default.Lyrics, if (words) "Show the cover" else "Show the words", tint = if (words) colours.accent else colours.soft)
             }
+        }
+        if (face.engine != null) {
             IconButton(onClick = { vm.queueOpen = true }) {
                 Icon(Icons.AutoMirrored.Filled.QueueMusic, "The queue", tint = colours.soft)
             }
@@ -823,12 +826,30 @@ private fun <T> Choices(title: String, detail: String, options: List<Pair<T, Str
  */
 @Composable
 private fun LyricsView(face: Face, colours: CoverColours, modifier: Modifier) {
-    val engine = face.engine ?: return
+    val engine = face.engine
     val path = face.path
-    // null: still asked for; Result: what came.
-    val asked by produceState<Result<Lyrics?>?>(null, path, engine) {
+    val artist = face.artist
+    val title = face.title
+    val album = face.album
+    val durationMs = face.durationMs
+    // null: still asked for; Result: what came. Local engine lyrics always win;
+    // when none exist (or when playing an offline album), fall back to LRCLIB.
+    val asked by produceState<Result<Lyrics?>?>(null, path, engine, artist, title, album) {
         value = null
-        value = if (path == null) Result.success(null) else runCatching { engine.lyrics(path) }
+        value = runCatching {
+            val local = if (engine != null && path != null) {
+                try {
+                    engine.lyrics(path)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
+            }
+            local ?: com.melody.next.MelodyApp.instance.lrcLib.lookup(artist, title, album, durationMs)
+        }
     }
     Box(modifier, contentAlignment = Alignment.Center) {
         val result = asked
@@ -858,6 +879,16 @@ private fun LyricsView(face: Face, colours: CoverColours, modifier: Modifier) {
                                 .then(if (lyrics.synced && time != null) Modifier.clickable { face.seek(time) } else Modifier)
                                 .padding(vertical = 6.dp),
                         )
+                    }
+                    if (lyrics.source == "LRCLIB") {
+                        item {
+                            Text(
+                                "Lyrics from LRCLIB",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colours.muted,
+                                modifier = Modifier.padding(top = 16.dp),
+                            )
+                        }
                     }
                 }
             }

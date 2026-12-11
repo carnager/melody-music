@@ -3,11 +3,13 @@ package com.melody.next.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.StarHalf
@@ -15,6 +17,7 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -23,14 +26,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.melody.next.CoverKey
 import com.melody.next.MelodyApp
 
@@ -69,6 +75,69 @@ fun Cover(key: CoverKey?, size: Dp, modifier: Modifier = Modifier, corner: Dp = 
             NoCover()
         }
     }
+}
+
+/**
+ * Circular artist photo from the engine's local/cached artist artwork, falling
+ * back to circular initials when the artist has no photo yet.
+ */
+@Composable
+fun ArtistAvatar(
+    artist: String,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    covers: com.melody.next.Covers = MelodyApp.instance.covers,
+) {
+    val clean = artist.trim()
+    val key = remember(clean) { if (clean.isEmpty()) null else CoverKey(artist = clean) }
+    val pixels = with(LocalDensity.current) { size.roundToPx() }
+    val asked = if (pixels <= 128) 128 else 256
+    val revision by covers.artistRevision.collectAsState()
+    val connected = covers.client.connection.collectAsState().value is com.melody.next.engine.ConnectionState.Connected
+    var image by remember(key, asked, revision, covers) { mutableStateOf(key?.let { covers.cached(it, asked) }) }
+    LaunchedEffect(key, asked, connected, revision, covers) {
+        if (key != null && image == null) image = covers.load(key, asked)
+    }
+    val rim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    Box(
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(LocalTones.current.raised)
+            .border(1.dp, rim, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        val shown = image
+        if (shown != null) {
+            Image(
+                shown,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0f, -0.35f),
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            val initials = remember(clean) { artistInitials(clean) }
+            Text(
+                initials,
+                fontSize = (size.value * 0.36f).coerceAtLeast(11f).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = LocalTones.current.muted,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun artistInitials(name: String): String {
+    val out = StringBuilder(2)
+    for (ch in name) {
+        if (ch.isLetterOrDigit()) {
+            out.append(ch.uppercaseChar())
+            if (out.length == 2) break
+        }
+    }
+    return out.toString()
 }
 
 /**

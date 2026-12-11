@@ -41,6 +41,9 @@ const val FAVORITES_LEVEL = 20
 /** The level from which dynamic playlists are the engine's. */
 const val DYNAMIC_LEVEL = 29
 
+/** The level that brought library artist artwork and fetch jobs. */
+const val ARTIST_ARTWORK_LEVEL = 43
+
 class EngineClient(
     private val scope: CoroutineScope,
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
@@ -56,6 +59,8 @@ class EngineClient(
     private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val _ratings = MutableSharedFlow<RatingChange>(extraBufferCapacity = 16)
     private val _listsChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    private val _artistImageChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    private val _jobFinished = MutableSharedFlow<JSONObject>(extraBufferCapacity = 16)
 
     val connection: StateFlow<ConnectionState> = _connection
     val state: StateFlow<PlaybackState> = _state
@@ -74,6 +79,8 @@ class EngineClient(
     val ratings: SharedFlow<RatingChange> = _ratings
     /** A list on the engine was written or deleted, by anyone: its id. */
     val listsChanged: SharedFlow<String> = _listsChanged
+    /** An artist's photo was cached or saved on the engine: the artist's name. */
+    val artistImageChanged: SharedFlow<String> = _artistImageChanged
 
     private val _engineId = MutableStateFlow<String?>(null)
     /**
@@ -229,6 +236,8 @@ class EngineClient(
                 _ratings.tryEmit(RatingChange(hash, event.data.optInt("rating")))
             }
             "list.changed" -> _listsChanged.tryEmit(event.data.optString("id"))
+            "artist_image.changed" -> event.data.optString("artist").takeIf { it.isNotEmpty() }?.let { _artistImageChanged.tryEmit(it) }
+            "job.finished" -> _jobFinished.tryEmit(event.data)
         }
     }
 
@@ -637,6 +646,71 @@ class EngineClient(
         val answer = connection.call("catalogue.artwork", params, timeoutMs = 30_000)
         if (answer.isNull("image")) return null
         return RawPath.decode(answer.getString("image")).takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * An artist's local or cached photo, scaled by the engine to `size` pixels.
+     * Never hits the network; returns null when none is stored or cached, or
+     * when talking to an engine below [ARTIST_ARTWORK_LEVEL].
+     */
+    suspend fun artistArtwork(artist: String, size: Int): ByteArray? {
+        if (artist.isBlank() || _level.value < ARTIST_ARTWORK_LEVEL) return null
+        val params = JSONObject().put("artist", artist).put("size", size)
+        val connection = coverConnection() ?: throw IOException("not connected to an engine")
+        val answer = connection.call("catalogue.artist_artwork", params, timeoutMs = 30_000)
+        if (answer.isNull("image")) return null
+        return RawPath.decode(answer.getString("image")).takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Asks the engine to resolve one artist's photo (including online sources
+     * such as fanart.tv, Discogs, and Wikipedia). Returns true when a photo is
+     * available.
+     */
+    suspend fun fetchArtistImage(artist: String, force: Boolean = true): Boolean {
+        if (artist.isBlank() || _level.value < ARTIST_ARTWORK_LEVEL) return false
+        val params = JSONObject().put("artist", artist).put("force", force)
+        val finished = kotlinx.coroutines.CompletableDeferred<JSONObject>()
+        var wantedId: String? = null
+        val buffered = ArrayList<JSONObject>()
+        val lock = Any()
+        val collector = scope.launch {
+            _jobFinished.collect { data ->
+                val matches = synchronized(lock) {
+                    val id = wantedId
+                    if (id == null) {
+                        buffered += data
+                        false
+                    } else {
+                        data.optString("job_id") == id
+                    }
+                }
+                if (matches) finished.complete(data)
+            }
+        }
+        try {
+            val submitted = call(
+                "job.submit",
+                JSONObject().put("job", "artist.image").put("params", params),
+            )
+            val jobId = submitted.optString("job_id")
+            if (jobId.isEmpty()) return false
+            val already = synchronized(lock) {
+                wantedId = jobId
+                buffered.firstOrNull { it.optString("job_id") == jobId }
+            }
+            val data = already ?: kotlinx.coroutines.withTimeout(30_000L) { finished.await() }
+            val outcome = data.optJSONObject("outcome") ?: return false
+            if (outcome.has("error") && !outcome.isNull("error")) {
+                val err = outcome.optJSONObject("error")?.optString("message")
+                    ?: outcome.optString("error", "artist image lookup failed")
+                throw IOException(err)
+            }
+            val result = outcome.optJSONObject("result") ?: return false
+            return !result.isNull("image") && result.optString("image").isNotEmpty()
+        } finally {
+            collector.cancel()
+        }
     }
 
     private suspend fun coverConnection(): EngineConnection? {

@@ -160,7 +160,11 @@ private fun ArtistList(vm: MainViewModel) {
                         modifier = Modifier.padding(top = 22.dp, bottom = 6.dp),
                     )
                 } else if (artist != null) {
-                    ArtistRow(artist) { vm.open(LibraryLevel.Albums(artist)) }
+                    ArtistRow(
+                        artist = artist,
+                        onClick = { vm.open(LibraryLevel.Albums(artist)) },
+                        onLongClick = { vm.fetchArtistImage(artist) },
+                    )
                 }
             }
         }
@@ -171,16 +175,18 @@ private fun ArtistList(vm: MainViewModel) {
     }
 }
 
-/** An artist: their name, and how many albums. */
+/** An artist: circular photo or initials, their name, and how many albums. */
 @Composable
-fun ArtistRow(artist: LibraryEntry, onClick: () -> Unit) {
+fun ArtistRow(artist: LibraryEntry, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    val name = artist.label.ifEmpty { "Unknown artist" }
     Row(
-        Modifier.fillMaxWidth().height(52.dp).combinedClickableCompat(onClick = onClick),
+        Modifier.fillMaxWidth().height(56.dp).combinedClickableCompat(onClick = onClick, onLongClick = onLongClick),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        ArtistAvatar(artist.artist.ifEmpty { artist.label }, 38.dp)
         Text(
-            artist.label.ifEmpty { "Unknown artist" },
+            name,
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -213,7 +219,15 @@ private fun AlbumGrid(vm: MainViewModel, albums: List<LibraryEntry>, newest: Boo
     ) {
         if (artist != null) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ArtistAvatar(
+                        artist = artist.artist.ifEmpty { artist.label },
+                        size = 52.dp,
+                        modifier = Modifier.combinedClickableCompat(
+                            onClick = { vm.fetchArtistImage(artist) },
+                            onLongClick = { vm.fetchArtistImage(artist) },
+                        ),
+                    )
                     Button(onClick = { vm.playArtist(artist, shuffle = false) }, contentPadding = PaddingValues(start = 16.dp, end = 22.dp)) {
                         Icon(Icons.Default.PlayArrow, null)
                         Spacer(Modifier.width(4.dp))

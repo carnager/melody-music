@@ -40,4 +40,32 @@ class LyricsTest {
         assertNull(read("""{"source":"tag","synced":false,"lines":[{"text":"  "},{"text":""}]}"""))
         assertNull(read("""{"source":"tag","synced":false}"""))
     }
+
+    @Test
+    fun parsesSyncedLrcWithMultipleTimestampsAndMetadata() {
+        val raw = """
+            [ti:Test Song]
+            [ar:Test Artist]
+            [00:12.50]First line
+            [00:05.00][01:02.125]Repeated hook
+        """.trimIndent()
+        val parsed = Lyrics.parseLrc(raw, source = "LRCLIB")!!
+        assertTrue(parsed.synced)
+        assertEquals("LRCLIB", parsed.source)
+        assertEquals(3, parsed.lines.size)
+        assertEquals(5_000L, parsed.lines[0].timeMs)
+        assertEquals("Repeated hook", parsed.lines[0].text)
+        assertEquals(12_500L, parsed.lines[1].timeMs)
+        assertEquals("First line", parsed.lines[1].text)
+        assertEquals(62_125L, parsed.lines[2].timeMs)
+        assertEquals("Repeated hook", parsed.lines[2].text)
+    }
+
+    @Test
+    fun parsesPlainTextWhenNoTimestampsPresent() {
+        val parsed = Lyrics.parseLrc("Line one\nLine two\n", source = "LRCLIB")!!
+        assertFalse(parsed.synced)
+        assertEquals("LRCLIB", parsed.source)
+        assertEquals(listOf("Line one", "Line two"), parsed.lines.map { it.text })
+    }
 }

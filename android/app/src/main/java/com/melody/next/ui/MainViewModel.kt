@@ -526,6 +526,28 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    /** Asks the engine to fetch or refresh one artist's photo. */
+    fun fetchArtistImage(artist: LibraryEntry) {
+        val name = artist.artist.ifEmpty { artist.label }.trim()
+        if (name.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                say("Fetching image for $name…")
+                val found = client.fetchArtistImage(name, force = true)
+                if (found) {
+                    app.covers.forgetArtist(name)
+                    say("Updated image for $name")
+                } else {
+                    say("No artist image found for $name")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                say(failure.message ?: "Could not fetch artist image")
+            }
+        }
+    }
+
     /** A saved list played on the engine it is on -- another engine's list plays there. */
     fun playList(list: EngineList, engine: Endpoint?, entry: String? = null) {
         val owner = clientFor(engine) ?: return

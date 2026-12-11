@@ -33,6 +33,9 @@ class MelodyApp : Application() {
         private set
     lateinit var covers: Covers
         private set
+    /** Fallback lyrics lookup via LRCLIB when an engine track has no local lyrics. */
+    lateinit var lrcLib: com.melody.next.engine.LrcLib
+        private set
     /** This phone as an output: its player, and its link to the engine. */
     lateinit var audition: PhoneAudition
         private set
@@ -82,6 +85,9 @@ class MelodyApp : Application() {
                     engine.connection.collect { state ->
                         if (state is ConnectionState.Connected) kept.engine = state.name
                     }
+                }
+                scope.launch {
+                    engine.artistImageChanged.collect { artist -> kept.forgetArtist(artist) }
                 }
             }
         }
@@ -141,10 +147,14 @@ class MelodyApp : Application() {
         }
         following = Following(client, { it.state.value.playing }, { it.stop() })
         covers = Covers(this, client)
+        lrcLib = com.melody.next.engine.LrcLib(java.io.File(cacheDir, "lrclib"))
         scope.launch {
             client.connection.collect { state ->
                 if (state is ConnectionState.Connected) covers.engine = state.name
             }
+        }
+        scope.launch {
+            client.artistImageChanged.collect { artist -> covers.forgetArtist(artist) }
         }
         network = com.melody.next.speaker.Network(this)
         scope.launch {

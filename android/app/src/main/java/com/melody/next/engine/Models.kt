@@ -333,8 +333,8 @@ class AutomaticReplayGain {
 /** A line of a track's words; `timeMs` when the lyrics are synced to it. */
 data class LyricLine(val timeMs: Long?, val text: String)
 
-/** A track's words, as `catalogue.lyrics` reads them. */
-data class Lyrics(val synced: Boolean, val lines: List<LyricLine>) {
+/** A track's words, from `catalogue.lyrics` or LRCLIB. */
+data class Lyrics(val synced: Boolean, val lines: List<LyricLine>, val source: String = "") {
     /** The line sung at `positionMs`: the last one begun, or -1 before the first. */
     fun lineAt(positionMs: Long): Int {
         if (!synced) return -1
@@ -342,12 +342,57 @@ data class Lyrics(val synced: Boolean, val lines: List<LyricLine>) {
     }
 
     companion object {
+        private val LRC_STAMP = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+        private val LRC_META = Regex("""^\[(?:ti|ar|al|au|by|length|re|ve|offset):.*]$""", RegexOption.IGNORE_CASE)
+
         fun from(json: JSONObject): Lyrics? {
             val lines = json.optJSONArray("lines").objects().map { line ->
                 LyricLine(if (line.has("time_ms") && !line.isNull("time_ms")) line.optLong("time_ms") else null, line.text("text"))
             }
             if (lines.none { it.text.isNotBlank() }) return null
-            return Lyrics(json.optBoolean("synced") && lines.any { it.timeMs != null }, lines)
+            return Lyrics(
+                synced = json.optBoolean("synced") && lines.any { it.timeMs != null },
+                lines = lines,
+                source = json.optString("source", ""),
+            )
+        }
+
+        /** Parses LRC (synced `[mm:ss.xx]` timestamps) or plain text into [Lyrics]. */
+        fun parseLrc(raw: String, source: String = ""): Lyrics? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val rawLines = trimmed.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+            val timed = ArrayList<LyricLine>()
+            val plain = ArrayList<LyricLine>()
+            for (line in rawLines) {
+                val clean = line.trim()
+                if (LRC_META.matches(clean)) continue
+                val stamps = LRC_STAMP.findAll(line).toList()
+                if (stamps.isNotEmpty()) {
+                    val body = LRC_STAMP.replace(line, "").trim()
+                    for (match in stamps) {
+                        val minutes = match.groupValues[1].toLongOrNull() ?: continue
+                        val seconds = match.groupValues[2].toLongOrNull() ?: continue
+                        val frac = match.groupValues[3]
+                        val ms = when (frac.length) {
+                            0 -> 0L
+                            1 -> (frac.toLongOrNull() ?: 0L) * 100L
+                            2 -> (frac.toLongOrNull() ?: 0L) * 10L
+                            else -> frac.take(3).toLongOrNull() ?: 0L
+                        }
+                        timed += LyricLine(minutes * 60_000L + seconds * 1_000L + ms, body)
+                    }
+                } else {
+                    plain += LyricLine(null, line.trimEnd())
+                }
+            }
+            if (timed.isNotEmpty()) {
+                val sorted = timed.sortedBy { it.timeMs ?: Long.MAX_VALUE }
+                if (sorted.none { it.text.isNotBlank() }) return null
+                return Lyrics(synced = true, lines = sorted, source = source)
+            }
+            if (plain.none { it.text.isNotBlank() }) return null
+            return Lyrics(synced = false, lines = plain, source = source)
         }
     }
 }
