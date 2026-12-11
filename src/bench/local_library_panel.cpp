@@ -51,6 +51,16 @@ namespace trackknife::bench {
 namespace {
 
 constexpr int entry_role = library_entry_role;
+constexpr QStringView edit_views_icon =
+#ifdef Q_OS_MACOS
+    u"pencil|"
+#endif
+    u"document-edit|sp:SP_FileDialogContentsView";
+constexpr QStringView fetch_artist_image_icon =
+#ifdef Q_OS_MACOS
+    u"photo.badge.arrow.down|photo|"
+#endif
+    u"view-media-artist|image-x-generic|sp:SP_FileIcon";
 
 std::array<QIcon, 3> libraryActionIcons(const QWidget* widget) {
     return {QIcon::fromTheme(QStringLiteral("list-add"),
@@ -102,7 +112,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     edit_views->setText(tr("Edit views…"));
     edit_views->setToolTip(tr("Make, change and remove library views"));
     edit_views->setAccessibleName(tr("Edit views"));
-    edit_views->setIcon(themedIcon(QStringLiteral("document-edit|sp:SP_FileDialogContentsView")));
+    edit_views->setIcon(themedIcon(edit_views_icon));
     edit_views->setToolButtonStyle(Qt::ToolButtonIconOnly);
     edit_views->setAutoRaise(true);
     edit_views->setIconSize(QSize{16, 16});
@@ -117,7 +127,7 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     layout->addWidget(query_error_);
     // Refresh and the library's folders are small icons in the footer
     // beside its news: used now and then, they need not crowd the search.
-    const auto icon_button = [this](const QString& name, const QString& icon, const QString& text) {
+    const auto icon_button = [this](const QString& name, QStringView icon, const QString& text) {
         auto* button = new QToolButton(this);
         button->setObjectName(name);
         button->setText(text);
@@ -137,10 +147,8 @@ LocalLibraryPanel::LocalLibraryPanel(const CatalogueSource& catalogues, EngineKe
     scan_button_ = icon_button(QStringLiteral("local-library-scan"),
                                QStringLiteral("view-refresh|sp:SP_BrowserReload"), tr("Refresh"));
     connect(scan_button_, &QToolButton::clicked, browser_, &LibraryBrowser::toggleScan);
-    artist_fetch_button_ =
-        icon_button(QStringLiteral("local-library-fetch-artist-images"),
-                    QStringLiteral("view-media-artist|image-x-generic|sp:SP_FileIcon"),
-                    tr("Fetch missing artist images"));
+    artist_fetch_button_ = icon_button(QStringLiteral("local-library-fetch-artist-images"),
+                                       fetch_artist_image_icon, tr("Fetch missing artist images"));
     connect(artist_fetch_button_, &QToolButton::clicked, browser_,
             &LibraryBrowser::toggleFetchArtistImages);
     auto* library_view = new ui::LibraryTreeView(this);
@@ -395,8 +403,7 @@ void LocalLibraryPanel::refreshArtistFetchButton() {
     artist_fetch_button_->setToolTip(fetching ? tr("Stop fetching artist images")
                                               : tr("Fetch missing artist images"));
     artist_fetch_button_->setIcon(
-        themedIcon(fetching ? u"process-stop|sp:SP_BrowserStop"
-                            : u"view-media-artist|image-x-generic|sp:SP_FileIcon"));
+        themedIcon(fetching ? u"process-stop|sp:SP_BrowserStop" : fetch_artist_image_icon));
 }
 
 bool LocalLibraryPanel::eventFilter(QObject* watched, QEvent* event) {
@@ -517,8 +524,7 @@ void LocalLibraryPanel::showContextMenu(const QPoint& position) {
         if (!artist.isEmpty()) {
             menu->addSeparator();
             auto* fetch_photo =
-                menu->addAction(themedIcon(u"view-media-artist|image-x-generic|sp:SP_FileIcon"),
-                                tr("Fetch artist image"));
+                menu->addAction(themedIcon(fetch_artist_image_icon), tr("Fetch artist image"));
             fetch_photo->setObjectName(QStringLiteral("action-local-library-fetch-artist-image"));
             connect(fetch_photo, &QAction::triggered, this,
                     [this, artist] { browser_->fetchArtistImage(artist); });
