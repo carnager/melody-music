@@ -60,9 +60,13 @@ class AnimatedPanelDock final : public QDockWidget {
         connect(&animation_, &QVariantAnimation::valueChanged, this,
                 [this](const QVariant& value) { setFixedWidth(value.toInt()); });
         connect(&animation_, &QVariantAnimation::finished, this, [this] { finish(); });
+        connect(this, &QDockWidget::visibilityChanged, this,
+                [this](const bool visible) { front_ = visible; });
     }
 
     QAction* panelToggleAction() const { return toggle_; }
+    [[nodiscard]] const QString& settingsKey() const { return key_; }
+    [[nodiscard]] bool isFront() const { return front_; }
 
     void setTitle(const QString& title) {
         setWindowTitle(title);
@@ -92,7 +96,9 @@ class AnimatedPanelDock final : public QDockWidget {
         viewport_->arrange();
     }
 
-    void setVisible(bool visible) override {
+    void setVisible(bool visible) override { setPanelVisible(visible, true); }
+
+    void setPanelVisible(bool visible, bool bring_to_front) {
         if (visible && wanted_ && isVisible() && animation_.state() != QAbstractAnimation::Running)
             return;
         if (visible == wanted_ && animation_.state() == QAbstractAnimation::Running)
@@ -121,7 +127,7 @@ class AnimatedPanelDock final : public QDockWidget {
             // some Qt versions (6.8) make the bar only when the window is
             // next laid out: laid out now, then raised -- and again once
             // what is queued has run.
-            if (visible) {
+            if (visible && bring_to_front) {
                 if (auto* layout = parentWidget()->layout(); layout != nullptr)
                     layout->activate();
                 raise();
@@ -235,5 +241,6 @@ class AnimatedPanelDock final : public QDockWidget {
     QTimer width_save_timer_;
     int savedWidth_{300};
     bool wanted_{false};
+    bool front_{false};
 };
 } // namespace trackknife::bench

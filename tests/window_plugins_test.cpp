@@ -28,6 +28,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void aPluginStatusShowsItsPanel();
     void aPanelsLinksAskAnotherPanelAndFillAList();
     void panelRefreshPreservesFocusAndReloadKeepsDocks();
+    void activeSidePanelRestoresAcrossRestarts();
 };
 
 // An enabled plugin's action in a tab's context menu, handed what is
@@ -753,6 +754,155 @@ void BenchMainWindowTest::Plugins::panelRefreshPreservesFocusAndReloadKeepsDocks
 
     QSettings{}.remove(QStringLiteral("plugins"));
     QDir{folder}.removeRecursively();
+}
+
+void BenchMainWindowTest::Plugins::activeSidePanelRestoresAcrossRestarts() {
+    const auto make_panel_plugin = [](const QString& folder, const QString& name,
+                                      const QString& label) {
+        QVERIFY(QDir{}.mkpath(folder));
+        QFile manifest{folder + QStringLiteral("/plugin.json")};
+        QVERIFY(manifest.open(QIODevice::WriteOnly));
+        manifest.write(QStringLiteral(R"({"schema": 1, "name": "%1",
+                              "panels": [{"id": "side", "label": "%2", "run": ["./side"]}]})")
+                           .arg(label, label)
+                           .toUtf8());
+        QFile script{folder + QStringLiteral("/side")};
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("#!/bin/sh\ncat >/dev/null\nprintf '{\"title\":\"Side\",\"parts\":[]}'\n");
+        script.close();
+        script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QSettings{}.setValue(pluginEnabledKey(name), true);
+    };
+    const auto find_panel = [](BenchMainWindow& window, const QString& name) {
+        return dynamic_cast<AnimatedPanelDock*>(window.findChild<QDockWidget*>(name));
+    };
+
+    const auto alpha_folder = pluginFolders().value(0) + QStringLiteral("/alpha");
+    const auto beta_folder = pluginFolders().value(0) + QStringLiteral("/beta");
+    make_panel_plugin(alpha_folder, QStringLiteral("alpha"), QStringLiteral("Alpha"));
+    make_panel_plugin(beta_folder, QStringLiteral("beta"), QStringLiteral("Beta"));
+    QSettings{}.setValue(QStringLiteral("appearance/panel-animations"), false);
+    QSettings{}.setValue(QStringLiteral("panels/shown"), true);
+    QSettings{}.remove(QStringLiteral("panels/active"));
+
+    // 1. Without a saved active panel, startup shows the first panel (Lyrics) rather than the last.
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        window.transport_timer_->stop();
+
+        auto* lyrics = find_panel(window, QStringLiteral("bench-lyrics"));
+        auto* alpha = find_panel(window, QStringLiteral("bench-plugin-panel-alpha-side"));
+        auto* beta = find_panel(window, QStringLiteral("bench-plugin-panel-beta-side"));
+        QVERIFY(lyrics != nullptr);
+        QVERIFY(alpha != nullptr);
+        QVERIFY(beta != nullptr);
+        QTRY_VERIFY(lyrics->isFront() && !alpha->isFront() && !beta->isFront());
+
+        // 2. Switching to Alpha via the dock tab bar remembers it, and hiding/showing all panels
+        // keeps Alpha in front instead of jumping to Beta.
+        QTabBar* dock_tabs = nullptr;
+        for (auto* bar : window.findChildren<QTabBar*>(Qt::FindDirectChildrenOnly)) {
+            if (bar->count() >= 3) {
+                dock_tabs = bar;
+                break;
+            }
+        }
+        QVERIFY(dock_tabs != nullptr);
+        int alpha_tab = -1;
+        for (int index = 0; index < dock_tabs->count(); ++index) {
+            if (dock_tabs->tabText(index) == QStringLiteral("Alpha")) {
+                alpha_tab = index;
+                break;
+            }
+        }
+        QVERIFY(alpha_tab >= 0);
+        dock_tabs->setCurrentIndex(alpha_tab);
+        QTRY_VERIFY(alpha->isFront() && !lyrics->isFront() && !beta->isFront());
+        QCOMPARE(QSettings{}.value(QStringLiteral("panels/active")).toString(),
+                 QStringLiteral("plugin-panels/alpha-side"));
+
+        auto* toggle_panels = window.findChild<QAction*>(QStringLiteral("action-toggle-panels"));
+        QVERIFY(toggle_panels != nullptr);
+        toggle_panels->trigger();
+        QTRY_VERIFY(lyrics->isHidden() && alpha->isHidden() && beta->isHidden());
+        QCOMPARE(QSettings{}.value(QStringLiteral("panels/active")).toString(),
+                 QStringLiteral("plugin-panels/alpha-side"));
+
+        toggle_panels->trigger();
+        QTRY_VERIFY(alpha->isFront() && !lyrics->isFront() && !beta->isFront());
+        QTest::qWait(50);
+        QVERIFY(alpha->isFront() && !lyrics->isFront() && !beta->isFront());
+        window.close();
+    }
+
+    // 3. Restarting Melody brings back the remembered Alpha panel instead of Beta.
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        window.transport_timer_->stop();
+
+        auto* lyrics = find_panel(window, QStringLiteral("bench-lyrics"));
+        auto* alpha = find_panel(window, QStringLiteral("bench-plugin-panel-alpha-side"));
+        auto* beta = find_panel(window, QStringLiteral("bench-plugin-panel-beta-side"));
+        QVERIFY(lyrics != nullptr);
+        QVERIFY(alpha != nullptr);
+        QVERIFY(beta != nullptr);
+        QTRY_VERIFY(alpha->isFront() && !lyrics->isFront() && !beta->isFront());
+        QTest::qWait(50);
+        QVERIFY(alpha->isFront() && !lyrics->isFront() && !beta->isFront());
+
+        // 4. Switching back to Lyrics remembers Lyrics for the next restart.
+        lyrics->raise();
+        QTRY_VERIFY(lyrics->isFront() && !alpha->isFront() && !beta->isFront());
+        QCOMPARE(QSettings{}.value(QStringLiteral("panels/active")).toString(),
+                 QStringLiteral("lyrics"));
+        window.close();
+    }
+
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        window.transport_timer_->stop();
+
+        auto* lyrics = find_panel(window, QStringLiteral("bench-lyrics"));
+        auto* alpha = find_panel(window, QStringLiteral("bench-plugin-panel-alpha-side"));
+        auto* beta = find_panel(window, QStringLiteral("bench-plugin-panel-beta-side"));
+        QVERIFY(lyrics != nullptr);
+        QVERIFY(alpha != nullptr);
+        QVERIFY(beta != nullptr);
+        QTRY_VERIFY(lyrics->isFront() && !alpha->isFront() && !beta->isFront());
+        QTest::qWait(50);
+        QVERIFY(lyrics->isFront() && !alpha->isFront() && !beta->isFront());
+        window.close();
+    }
+
+    // 5. If the remembered panel's plugin is disabled, startup falls back to Lyrics, not Beta.
+    QSettings{}.setValue(QStringLiteral("panels/active"),
+                         QStringLiteral("plugin-panels/alpha-side"));
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("alpha")), false);
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        window.transport_timer_->stop();
+
+        auto* lyrics = find_panel(window, QStringLiteral("bench-lyrics"));
+        auto* beta = find_panel(window, QStringLiteral("bench-plugin-panel-beta-side"));
+        QVERIFY(lyrics != nullptr);
+        QVERIFY(beta != nullptr);
+        QTRY_VERIFY(lyrics->isFront() && !beta->isFront());
+        window.close();
+    }
+
+    QSettings{}.remove(QStringLiteral("panels"));
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QSettings{}.remove(QStringLiteral("appearance/panel-animations"));
+    QDir{alpha_folder}.removeRecursively();
+    QDir{beta_folder}.removeRecursively();
 }
 
 } // namespace trackknife::bench

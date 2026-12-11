@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/bench_main_window.hpp"
+#include "bench/animated_panel_dock.hpp"
 #include "bench/bench_main_window_helpers.hpp"
 #include "uicommon/local_files_mime_data.hpp"
 #include "workspace/file_opening.hpp"
@@ -24,6 +25,9 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QScopedValueRollback>
+#include <QSettings>
+#include <QShowEvent>
 #include <QSplitter>
 #include <QTabBar>
 #include <QTabWidget>
@@ -91,6 +95,22 @@ void BenchMainWindow::changeEvent(QEvent* event) {
     }
 }
 
+void BenchMainWindow::showEvent(QShowEvent* event) {
+    if (!initial_panels_restored_) {
+        initial_panels_restored_ = true;
+        {
+            const QScopedValueRollback restore{restoring_panels_, true};
+            QMainWindow::showEvent(event);
+            tabOpenSidePanels();
+        }
+        refreshLyrics(plugin_panel_state_);
+        refreshPluginPanels(plugin_panel_state_);
+        QTimer::singleShot(0, this, &BenchMainWindow::tabOpenSidePanels);
+        return;
+    }
+    QMainWindow::showEvent(event);
+}
+
 void BenchMainWindow::closeEvent(QCloseEvent* event) {
     std::vector<QPointer<MetadataPropertiesDialog>> properties_tabs;
     for (auto* properties : findChildren<MetadataPropertiesDialog*>())
@@ -107,6 +127,22 @@ void BenchMainWindow::closeEvent(QCloseEvent* event) {
 }
 
 bool BenchMainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::ZOrderChange && !restoring_panels_ && isVisible()) {
+        if (auto* panel = dynamic_cast<AnimatedPanelDock*>(watched);
+            panel != nullptr && !panel->isHidden()) {
+            const auto area = dockWidgetArea(panel);
+            AnimatedPanelDock* topmost = nullptr;
+            for (auto* child : children()) {
+                if (auto* other = dynamic_cast<AnimatedPanelDock*>(child);
+                    other != nullptr && !other->isHidden() && dockWidgetArea(other) == area) {
+                    topmost = other;
+                }
+            }
+            if (topmost == panel) {
+                QSettings{}.setValue(QStringLiteral("panels/active"), panel->settingsKey());
+            }
+        }
+    }
     if (watched == sources_split_ && event->type() == QEvent::Resize) {
         placeSources();
         return false;

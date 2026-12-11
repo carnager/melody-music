@@ -23,10 +23,12 @@
 #include <QDesktopServices>
 #include <QFutureWatcher>
 #include <QGuiApplication>
+#include <QLayout>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMetaObject>
 #include <QPointer>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QStatusBar>
 #include <QTimer>
@@ -325,157 +327,165 @@ void BenchMainWindow::buildPluginPanels() {
     const auto plugins =
         plugin_host_ != nullptr ? plugin_host_->enabledPlugins() : enabledPlugins();
     std::vector<PluginPanelDock*> kept_active;
-    for (const auto& plugin : plugins) {
-        for (const auto& panel : plugin.panels) {
-            const auto id = QStringLiteral("%1-%2").arg(plugin.name, panel.id);
-            const auto found = std::ranges::find_if(existing, [&](const auto& slot) {
-                return slot != nullptr && slot->plugin.name == plugin.name &&
-                       slot->panel.id == panel.id && slot->panel.window == panel.window;
-            });
-            if (found != existing.end()) {
-                auto slot = std::move(*found);
+    {
+        const QScopedValueRollback restore{restoring_panels_, true};
+        for (const auto& plugin : plugins) {
+            for (const auto& panel : plugin.panels) {
+                const auto id = QStringLiteral("%1-%2").arg(plugin.name, panel.id);
+                const auto found = std::ranges::find_if(existing, [&](const auto& slot) {
+                    return slot != nullptr && slot->plugin.name == plugin.name &&
+                           slot->panel.id == panel.id && slot->panel.window == panel.window;
+                });
+                if (found != existing.end()) {
+                    auto slot = std::move(*found);
+                    slot->plugin = plugin;
+                    slot->panel = panel;
+                    slot->view->setLabel(panel.label);
+                    if (slot->window != nullptr) {
+                        slot->window->setWindowTitle(panel.label);
+                        add_window_entry(plugin, panel, id);
+                    } else if (slot->dock != nullptr) {
+                        slot->dock->setTitle(panel.label);
+                        slot->dock->panelToggleAction()->setToolTip(
+                            plugin.description.isEmpty() ? plugin.title : plugin.description);
+                    }
+                    if (slot->active()) {
+                        kept_active.push_back(slot.get());
+                    } else {
+                        slot->asked.reset();
+                    }
+                    plugin_panels_.push_back(std::move(slot));
+                    continue;
+                }
+
+                auto slot = std::make_unique<PluginPanelDock>();
                 slot->plugin = plugin;
                 slot->panel = panel;
-                slot->view->setLabel(panel.label);
-                if (slot->window != nullptr) {
-                    slot->window->setWindowTitle(panel.label);
+                PluginPanelView* view = nullptr;
+                auto* raw = slot.get();
+                if (panel.window) {
+                    // A window of its own, opened from Workspace, its
+                    // status or a link -- never with the side panels.
+                    auto* window = new PluginPanelWindow(
+                        panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
+                    window->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
+                    view = new PluginPanelView(panel.label, window);
+                    window->setContent(view);
+                    slot->window = window;
+                    connect(window, &PluginPanelWindow::closed, this, [raw] {
+                        raw->asked.reset();
+                        if (!raw->again.isNull()) {
+                            raw->again->stop();
+                        }
+                    });
                     add_window_entry(plugin, panel, id);
-                } else if (slot->dock != nullptr) {
-                    slot->dock->setTitle(panel.label);
-                    slot->dock->panelToggleAction()->setToolTip(
-                        plugin.description.isEmpty() ? plugin.title : plugin.description);
-                }
-                if (slot->active()) {
-                    kept_active.push_back(slot.get());
                 } else {
-                    slot->asked.reset();
+                    auto* dock = new AnimatedPanelDock(
+                        panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
+                    dock->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
+                    dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
+                    view = new PluginPanelView(panel.label, dock);
+                    dock->setPanelContent(view);
+                    addDockWidget(Qt::RightDockWidgetArea, dock);
+                    slot->dock = dock;
+                    watchSidePanel(dock);
+                    connect(dock, &QDockWidget::visibilityChanged, this,
+                            [this, raw](const bool visible) {
+                                raw->shown = visible;
+                                if (!visible) {
+                                    if (!raw->again.isNull() && raw->again->isActive()) {
+                                        raw->again->stop();
+                                        raw->asked.reset();
+                                    }
+                                    if (raw->dock->isHidden()) {
+                                        raw->asked.reset();
+                                    }
+                                    return;
+                                }
+                                if (restoring_panels_) {
+                                    return;
+                                }
+                                const auto stopped =
+                                    plugin_panel_state_.status == QStringLiteral("stopped") ||
+                                    plugin_panel_state_.entry.isEmpty();
+                                const auto entry = stopped ? QString{} : plugin_panel_state_.entry;
+                                if (!raw->asked.has_value() || *raw->asked != entry) {
+                                    askPluginPanel(*raw);
+                                }
+                            });
                 }
-                plugin_panels_.push_back(std::move(slot));
-                continue;
-            }
-
-            auto slot = std::make_unique<PluginPanelDock>();
-            slot->plugin = plugin;
-            slot->panel = panel;
-            PluginPanelView* view = nullptr;
-            auto* raw = slot.get();
-            if (panel.window) {
-                // A window of its own, opened from Workspace, its
-                // status or a link -- never with the side panels.
-                auto* window = new PluginPanelWindow(
-                    panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
-                window->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
-                view = new PluginPanelView(panel.label, window);
-                window->setContent(view);
-                slot->window = window;
-                connect(window, &PluginPanelWindow::closed, this, [raw] {
-                    raw->asked.reset();
-                    if (!raw->again.isNull()) {
-                        raw->again->stop();
+                slot->view = view;
+                // Asked again about the same when its answer asked,
+                // if it still shows and nothing else is being asked.
+                slot->again = new QTimer(view);
+                slot->again->setSingleShot(true);
+                connect(slot->again, &QTimer::timeout, this, [this, raw] {
+                    if (!raw->active() || !raw->run.isNull()) {
+                        return;
+                    }
+                    ++raw->agains;
+                    askPluginPanel(*raw);
+                });
+                // Pressed, asked again -- told what was pressed.
+                connect(view, &PluginPanelView::actionRequested, this,
+                        [this, raw](const QString& action, const QString& value) {
+                            raw->action = PluginPanelAction{.id = action,
+                                                            .value = value,
+                                                            .inputs = raw->view->inputs(),
+                                                            .more = {}};
+                            askPluginPanel(*raw);
+                        });
+                connect(view, &PluginPanelView::refreshRequested, this,
+                        [this, raw] { askPluginPanel(*raw); });
+                if (slot->window != nullptr) {
+                    plugin_panels_.push_back(std::move(slot));
+                    continue;
+                }
+                auto* dock = slot->dock;
+                auto* toggle = dock->panelToggleAction();
+                toggle->setObjectName(QStringLiteral("action-show-plugin-panel-%1").arg(id));
+                toggle->setToolTip(plugin.description.isEmpty() ? plugin.title
+                                                                : plugin.description);
+                // Opened, it asks about what plays now.
+                connect(toggle, &QAction::triggered, this, [this, raw](const bool shown) {
+                    if (shown) {
+                        raw->dock->raise();
+                        askPluginPanel(*raw);
+                    } else {
+                        raw->asked.reset();
                     }
                 });
-                add_window_entry(plugin, panel, id);
-            } else {
-                auto* dock = new AnimatedPanelDock(
-                    panel.label, QStringLiteral("plugin-panels/%1").arg(id), this);
-                dock->setObjectName(QStringLiteral("bench-plugin-panel-%1").arg(id));
-                dock->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea);
-                view = new PluginPanelView(panel.label, dock);
-                dock->setPanelContent(view);
-                addDockWidget(Qt::RightDockWidgetArea, dock);
-                slot->dock = dock;
-                watchSidePanel(dock);
-                connect(dock, &QDockWidget::visibilityChanged, this,
-                        [this, raw](const bool visible) {
-                            raw->shown = visible;
-                            if (!visible) {
-                                if (!raw->again.isNull() && raw->again->isActive()) {
-                                    raw->again->stop();
-                                    raw->asked.reset();
-                                }
-                                if (raw->dock->isHidden()) {
-                                    raw->asked.reset();
-                                }
-                                return;
-                            }
-                            const auto stopped =
-                                plugin_panel_state_.status == QStringLiteral("stopped") ||
-                                plugin_panel_state_.entry.isEmpty();
-                            const auto entry = stopped ? QString{} : plugin_panel_state_.entry;
-                            if (!raw->asked.has_value() || *raw->asked != entry) {
-                                askPluginPanel(*raw);
-                            }
-                        });
-            }
-            slot->view = view;
-            // Asked again about the same when its answer asked,
-            // if it still shows and nothing else is being asked.
-            slot->again = new QTimer(view);
-            slot->again->setSingleShot(true);
-            connect(slot->again, &QTimer::timeout, this, [this, raw] {
-                if (!raw->active() || !raw->run.isNull()) {
-                    return;
-                }
-                ++raw->agains;
-                askPluginPanel(*raw);
-            });
-            // Pressed, asked again -- told what was pressed.
-            connect(view, &PluginPanelView::actionRequested, this,
-                    [this, raw](const QString& action, const QString& value) {
-                        raw->action = PluginPanelAction{.id = action,
-                                                        .value = value,
-                                                        .inputs = raw->view->inputs(),
-                                                        .more = {}};
-                        askPluginPanel(*raw);
-                    });
-            connect(view, &PluginPanelView::refreshRequested, this,
-                    [this, raw] { askPluginPanel(*raw); });
-            if (slot->window != nullptr) {
+                // Enabled, its panel is there -- shown with the rest.
+                dock->setPanelVisible(panelsShown(), false);
                 plugin_panels_.push_back(std::move(slot));
+            }
+        }
+        // Tear down panels that were disabled, removed, or changed window mode.
+        for (auto& slot : existing) {
+            if (!slot) {
                 continue;
             }
-            auto* dock = slot->dock;
-            auto* toggle = dock->panelToggleAction();
-            toggle->setObjectName(QStringLiteral("action-show-plugin-panel-%1").arg(id));
-            toggle->setToolTip(plugin.description.isEmpty() ? plugin.title : plugin.description);
-            // Opened, it asks about what plays now.
-            connect(toggle, &QAction::triggered, this, [this, raw](const bool shown) {
-                if (shown) {
-                    raw->dock->raise();
-                    askPluginPanel(*raw);
-                } else {
-                    raw->asked.reset();
-                }
-            });
-            // Enabled, its panel is there -- shown with the rest.
-            dock->setVisible(panelsShown());
-            plugin_panels_.push_back(std::move(slot));
+            auto* run = slot->run.data();
+            slot->run = nullptr;
+            delete run;
+            if (!slot->again.isNull()) {
+                slot->again->stop();
+            }
+            if (slot->dock != nullptr) {
+                slot->dock->hideWithoutSaving();
+            }
+            delete slot->holder();
         }
+        paintPanelIcons();
+        rebuildPanelsMenu();
+        tabOpenSidePanels();
     }
-    // Tear down panels that were disabled, removed, or changed window mode.
-    for (auto& slot : existing) {
-        if (!slot) {
-            continue;
-        }
-        auto* run = slot->run.data();
-        slot->run = nullptr;
-        delete run;
-        if (!slot->again.isNull()) {
-            slot->again->stop();
-        }
-        if (slot->dock != nullptr) {
-            slot->dock->hideWithoutSaving();
-        }
-        delete slot->holder();
-    }
-    paintPanelIcons();
-    rebuildPanelsMenu();
-    tabOpenSidePanels();
     // Refresh kept active panels in place so updated settings take effect
     // without losing scroll position or input focus.
     for (auto* slot : kept_active) {
         askPluginPanel(*slot);
     }
+    refreshLyrics(plugin_panel_state_);
     refreshPluginPanels(plugin_panel_state_);
     QTimer::singleShot(0, this, &BenchMainWindow::tabOpenSidePanels);
 }
@@ -494,19 +504,38 @@ void BenchMainWindow::paintPanelIcons() {
 }
 
 void BenchMainWindow::tabOpenSidePanels() {
-    for (const auto area : {Qt::LeftDockWidgetArea, Qt::RightDockWidgetArea}) {
-        QDockWidget* first = nullptr;
-        for (auto* dock : findChildren<QDockWidget*>()) {
-            if (dynamic_cast<AnimatedPanelDock*>(dock) == nullptr || dock->isHidden() ||
-                dockWidgetArea(dock) != area) {
-                continue;
+    {
+        const QScopedValueRollback restore{restoring_panels_, true};
+        const auto active_key = QSettings{}.value(QStringLiteral("panels/active")).toString();
+        for (const auto area : {Qt::LeftDockWidgetArea, Qt::RightDockWidgetArea}) {
+            AnimatedPanelDock* first = nullptr;
+            AnimatedPanelDock* active = nullptr;
+            int open_count = 0;
+            for (auto* panel : sidePanels()) {
+                if (panel->isHidden() || dockWidgetArea(panel) != area) {
+                    continue;
+                }
+                ++open_count;
+                if (first == nullptr) {
+                    first = panel;
+                } else if (!tabifiedDockWidgets(first).contains(panel)) {
+                    tabifyDockWidget(first, panel);
+                }
+                if (!active_key.isEmpty() && panel->settingsKey() == active_key) {
+                    active = panel;
+                }
             }
-            if (first == nullptr) {
-                first = dock;
-            } else if (!tabifiedDockWidgets(first).contains(dock)) {
-                tabifyDockWidget(first, dock);
+            if (open_count > 1) {
+                if (auto* window_layout = layout(); window_layout != nullptr) {
+                    window_layout->activate();
+                }
+                (active != nullptr ? active : first)->raise();
             }
         }
+    }
+    if (!restoring_panels_) {
+        refreshLyrics(plugin_panel_state_);
+        refreshPluginPanels(plugin_panel_state_);
     }
 }
 

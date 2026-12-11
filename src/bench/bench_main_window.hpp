@@ -187,6 +187,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // hide. The side panels show together, with Panels.
     QMenu* createPopupMenu() override { return nullptr; }
     void changeEvent(QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
 
@@ -364,10 +365,14 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void buildPluginPanels();
     // Whether the side panels show, as Panels left them.
     [[nodiscard]] bool panelsShown() const;
+    // The side panels in canonical tab order: Lyrics, then enabled plugin side panels.
+    [[nodiscard]] std::vector<AnimatedPanelDock*> sidePanels() const;
     // The side panels open on a side as tabs of one group --
     // after the window opens with those open before, and after the
-    // plugins' are made again.
+    // plugins' are made again -- with the last active panel in front.
     void tabOpenSidePanels();
+    bool restoring_panels_{false};
+    bool initial_panels_restored_{false};
     void refreshPluginPanels(const EnginePlayback::State& state);
     void askPluginPanel(PluginPanelDock& slot);
     // What a plugin is told of what plays: the track, its length, the

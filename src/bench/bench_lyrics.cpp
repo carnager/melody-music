@@ -15,6 +15,7 @@
 #include <QGuiApplication>
 #include <QKeySequence>
 #include <QMenu>
+#include <QScopedValueRollback>
 #include <QSettings>
 #include <QSlider>
 #include <QStringList>
@@ -66,7 +67,9 @@ void BenchMainWindow::buildLyrics() {
     connect(lyrics_dock_, &QDockWidget::visibilityChanged, this, [this](const bool visible) {
         lyrics_shown_ = visible;
         if (visible) {
-            refreshLyrics(plugin_panel_state_);
+            if (!restoring_panels_) {
+                refreshLyrics(plugin_panel_state_);
+            }
         } else if (lyrics_dock_->isHidden()) {
             lyrics_entry_.reset();
         }
@@ -76,18 +79,36 @@ void BenchMainWindow::buildLyrics() {
 }
 
 void BenchMainWindow::watchSidePanel(QDockWidget* dock) {
-    connect(dock, &QDockWidget::visibilityChanged, this,
-            [this] { QTimer::singleShot(0, this, &BenchMainWindow::refreshPanelsButton); });
+    dock->installEventFilter(this);
+    connect(dock, &QDockWidget::visibilityChanged, this, [this, dock](const bool visible) {
+        if (visible && !restoring_panels_) {
+            if (const auto* panel = dynamic_cast<const AnimatedPanelDock*>(dock)) {
+                QSettings{}.setValue(QStringLiteral("panels/active"), panel->settingsKey());
+            }
+        }
+        QTimer::singleShot(0, this, &BenchMainWindow::refreshPanelsButton);
+    });
+}
+
+std::vector<AnimatedPanelDock*> BenchMainWindow::sidePanels() const {
+    std::vector<AnimatedPanelDock*> panels;
+    if (auto* lyrics = dynamic_cast<AnimatedPanelDock*>(lyrics_dock_)) {
+        panels.push_back(lyrics);
+    }
+    for (const auto& slot : plugin_panels_) {
+        if (slot->dock != nullptr) {
+            panels.push_back(slot->dock);
+        }
+    }
+    return panels;
 }
 
 void BenchMainWindow::refreshPanelsButton() {
     if (panels_button_ == nullptr) {
         return;
     }
-    const auto docks = findChildren<QDockWidget*>();
-    panels_button_->setChecked(std::ranges::any_of(docks, [](const QDockWidget* dock) {
-        return dynamic_cast<const AnimatedPanelDock*>(dock) != nullptr && dock->isVisible();
-    }));
+    panels_button_->setChecked(std::ranges::any_of(
+        sidePanels(), [](const AnimatedPanelDock* panel) { return panel->isVisible(); }));
 }
 
 void BenchMainWindow::rebuildPanelsMenu() {
@@ -119,22 +140,28 @@ bool BenchMainWindow::panelsShown() const {
 void BenchMainWindow::togglePanels() {
     // Lyrics and every enabled plugin's panel, shown together or
     // hidden together.
-    std::vector<AnimatedPanelDock*> panels;
-    for (auto* dock : findChildren<QDockWidget*>()) {
-        if (auto* panel = dynamic_cast<AnimatedPanelDock*>(dock)) {
-            panels.push_back(panel);
-        }
-    }
+    auto panels = sidePanels();
     const bool shown = std::ranges::any_of(
         panels, [](const AnimatedPanelDock* panel) { return panel->isVisible(); });
     QSettings{}.setValue(QStringLiteral("panels/shown"), !shown);
-    for (auto* panel : panels) {
-        if (panel->isVisible() == shown) {
-            panel->setVisible(!shown);
+    {
+        const QScopedValueRollback restore{restoring_panels_, true};
+        if (shown) {
+            // Hide obscured tabs first so the active panel closes last without
+            // flashing or waking hidden tabs.
+            std::ranges::stable_partition(
+                panels, [](const AnimatedPanelDock* panel) { return !panel->isFront(); });
+        }
+        for (auto* panel : panels) {
+            if (panel->isVisible() == shown) {
+                panel->setPanelVisible(!shown, false);
+            }
+        }
+        if (!shown) {
+            tabOpenSidePanels();
         }
     }
     if (!shown) {
-        tabOpenSidePanels();
         QTimer::singleShot(0, this, &BenchMainWindow::tabOpenSidePanels);
         // In sight again: whichever tab is in front asks about what plays now.
         refreshLyrics(plugin_panel_state_);
