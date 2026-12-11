@@ -195,24 +195,25 @@ def fmt_gap(days):
 
 
 def artist_image_url(name, mbid="", path=""):
-    params = {}
+    params = []
     if path:
-        params["path"] = path
+        params.append(("path", path))
     if name:
-        params["artist"] = name
+        params.append(("artist", name))
     if mbid:
-        params["mbid"] = mbid
+        params.append(("mbid", mbid))
     if not params:
         return ""
-    return "melody://artist-image?" + urllib.parse.urlencode(params)
+    return "melody://artist-image?" + urllib.parse.urlencode(
+        params, quote_via=urllib.parse.quote)
 
 
-def cached_album_cover(album_id, has_image=True):
-    """Caches musicdiary album artwork on disk (passing Token auth and skipping
-    SVG placeholders). Returns an absolute file path or ''."""
-    if not album_id or not has_image:
+def cached_entity_image(kind, entity_id, has_image=True):
+    """Caches musicdiary artist or album artwork on disk (passing Token auth
+    and skipping SVG placeholders). Returns an absolute file path or ''."""
+    if not entity_id:
         return ""
-    key = hashlib.sha1(("%s/img/album/%s" % (BASE, album_id)).encode("utf-8")).hexdigest()[:20]
+    key = hashlib.sha1(("%s/img/%s/%s" % (BASE, kind, entity_id)).encode("utf-8")).hexdigest()[:20]
     os.makedirs(COVERS_DIR, exist_ok=True)
     for ext in (".jpg", ".png", ".webp"):
         existing = os.path.join(COVERS_DIR, key + ext)
@@ -222,12 +223,13 @@ def cached_album_cover(album_id, has_image=True):
         except OSError:
             pass
     miss = os.path.join(COVERS_DIR, key + ".miss")
+    miss_ttl = 300 if not has_image else 3600
     try:
-        if os.path.isfile(miss) and time.time() - os.path.getmtime(miss) < 3600:
+        if os.path.isfile(miss) and time.time() - os.path.getmtime(miss) < miss_ttl:
             return ""
     except OSError:
         pass
-    request = urllib.request.Request("%s/img/album/%s" % (BASE, album_id),
+    request = urllib.request.Request("%s/img/%s/%s" % (BASE, kind, entity_id),
                                      headers=headers(accept="image/*"))
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
@@ -252,27 +254,49 @@ def cached_album_cover(album_id, has_image=True):
         return ""
 
 
-def prefetch_album_covers(album_entries):
-    """Fetches album covers concurrently for a list of (album_id, has_image)."""
+def prefetch_images(kind, entries):
+    """Fetches entity images concurrently for a list of (entity_id, has_image)."""
     wanted = []
     seen = set()
-    for album_id, has_image in album_entries:
-        if album_id and has_image and album_id not in seen:
-            seen.add(album_id)
-            wanted.append((album_id, True))
+    for entity_id, has_image in entries:
+        if entity_id and entity_id not in seen:
+            seen.add(entity_id)
+            wanted.append((entity_id, bool(has_image)))
     if not wanted:
         return {}
     covers = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futures = {pool.submit(cached_album_cover, aid, ok): aid for aid, ok in wanted}
-        for future, aid in futures.items():
+        futures = {pool.submit(cached_entity_image, kind, eid, ok): eid for eid, ok in wanted}
+        for future, eid in futures.items():
             try:
                 path = future.result()
                 if path:
-                    covers[aid] = path
+                    covers[eid] = path
             except Exception:
                 pass
     return covers
+
+
+def artist_cover_sources(name, artist_id=None, artist_covers=None, mbid="", path=""):
+    """Returns a cover value (string or fallback list) preferring Melody's
+    engine artist image and falling back to musicdiary's own cached artwork
+    (e.g. from Deezer)."""
+    sources = []
+    engine_url = artist_image_url(name, mbid, path)
+    if engine_url:
+        sources.append(engine_url)
+    md_path = (artist_covers or {}).get(artist_id) if artist_id else ""
+    if md_path:
+        sources.append(md_path)
+    if not sources:
+        return ""
+    return sources if len(sources) > 1 else sources[0]
+
+
+def plural(count, singular, plural_form=None):
+    n = int(count or 0)
+    word = singular if n == 1 else (plural_form or singular + "s")
+    return "%s %s" % (fmt_int(n), word)
 
 
 def find_artist(name, mbid=""):
@@ -330,22 +354,28 @@ def playing_artist_parts(playing):
     except Unreachable:
         if artist.get("last_listen"):
             detail_bits.append("last %s" % fmt_relative(artist["last_listen"]))
-    return [
-        {"heading": "Playing"},
-        {
-            "track": artist.get("name") or name,
-            "detail": " · ".join(detail_bits),
-            "cover": artist_image_url(artist.get("name") or name, mbid or (artist.get("mbid") or ""),
-                                      playing_path),
-            "url": "%s/artist/%s" % (BASE, artist_id),
-            "playing": True,
-        },
-    ]
+    md_cover = cached_entity_image("artist", artist_id, bool(artist.get("has_image")))
+    cover = artist_cover_sources(
+        artist.get("name") or name,
+        artist_id=artist_id,
+        artist_covers={artist_id: md_cover} if md_cover else None,
+        mbid=mbid or (artist.get("mbid") or ""),
+        path=playing_path,
+    )
+    row = {
+        "track": artist.get("name") or name,
+        "detail": " · ".join(detail_bits),
+        "url": "%s/artist/%s" % (BASE, artist_id),
+        "playing": True,
+    }
+    if cover:
+        row["cover"] = cover
+    return [{"heading": "Playing"}, row]
 
 
-def top_artist_row(item, top_plays, period):
+def top_artist_row(item, top_plays, period, artist_covers):
     plays = int(item.get("plays") or 0)
-    bits = ["%s play%s" % (fmt_int(plays), "" if plays == 1 else "s")]
+    bits = [plural(plays, "play")]
     if item.get("seconds"):
         bits.append(fmt_duration(item["seconds"]))
     move = fmt_rank_change(item.get("rank") or 1, item.get("prev_rank"), period)
@@ -357,7 +387,12 @@ def top_artist_row(item, top_plays, period):
         "url": "%s/artist/%s" % (BASE, item["id"]),
         "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
     }
-    cover = artist_image_url(item.get("name") or "", item.get("mbid") or "")
+    cover = artist_cover_sources(
+        item.get("name") or "",
+        artist_id=item.get("id"),
+        artist_covers=artist_covers,
+        mbid=item.get("mbid") or "",
+    )
     if cover:
         row["cover"] = cover
     return row
@@ -473,14 +508,15 @@ def overview_parts(period, playing):
 
     ar_items = top_ar.get("items") or []
     if ar_items:
+        ar_covers = prefetch_images("artist", [(x.get("id"), x.get("has_image")) for x in ar_items])
         parts.append({"heading": "Top artists"})
         top_plays = int(ar_items[0].get("plays") or 0)
         for item in ar_items:
-            parts.append(top_artist_row(item, top_plays, period))
+            parts.append(top_artist_row(item, top_plays, period, ar_covers))
 
     al_items = top_al.get("items") or []
     if al_items:
-        covers = prefetch_album_covers([(x.get("id"), x.get("has_image")) for x in al_items])
+        covers = prefetch_images("album", [(x.get("id"), x.get("has_image")) for x in al_items])
         parts.append({"heading": "Top albums"})
         top_plays = int(al_items[0].get("plays") or 0)
         for item in al_items:
@@ -507,14 +543,15 @@ def top_tab_parts(kind, period):
     })
     top_plays = int(items[0].get("plays") or 0)
     if kind == "artists":
+        ar_covers = prefetch_images("artist", [(x.get("id"), x.get("has_image")) for x in items])
         for item in items:
-            parts.append(top_artist_row(item, top_plays, period))
+            parts.append(top_artist_row(item, top_plays, period, ar_covers))
     elif kind == "albums":
-        covers = prefetch_album_covers([(x.get("id"), x.get("has_image")) for x in items])
+        covers = prefetch_images("album", [(x.get("id"), x.get("has_image")) for x in items])
         for item in items:
             parts.append(top_album_row(item, top_plays, period, covers))
     else:
-        covers = prefetch_album_covers([(x.get("album_id"), True) for x in items if x.get("album_id")])
+        covers = prefetch_images("album", [(x.get("album_id"), True) for x in items if x.get("album_id")])
         for item in items:
             parts.append(top_track_row(item, top_plays, period, covers))
     return parts
@@ -531,10 +568,10 @@ def discoveries_parts(period):
     parts = [
         {"heading": "Discoveries · %s" % (rng.get("label") or period)},
         {
-            "status": "%s new artists · %s new albums · %s new tracks" % (
-                fmt_int(data.get("count_artists") or 0),
-                fmt_int(data.get("count_albums") or 0),
-                fmt_int(data.get("count_tracks") or 0),
+            "status": "%s · %s · %s" % (
+                plural(data.get("count_artists") or 0, "new artist"),
+                plural(data.get("count_albums") or 0, "new album"),
+                plural(data.get("count_tracks") or 0, "new track"),
             ),
             "detail": " · ".join(summary_bits),
             "buttons": [{"text": "Open", "url": BASE + "/", "role": "quiet"}],
@@ -542,12 +579,17 @@ def discoveries_parts(period):
     ]
 
     new_artists = data.get("new_artists") or []
+    comebacks = data.get("comebacks") or []
+    artist_covers = prefetch_images(
+        "artist",
+        [(x.get("id"), x.get("has_image")) for x in new_artists[:10] + comebacks[:10]],
+    )
     if new_artists:
         parts.append({"heading": "New artists"})
         top_plays = max((int(a.get("plays") or 0) for a in new_artists), default=0)
         for item in new_artists[:10]:
             plays = int(item.get("plays") or 0)
-            bits = ["%s play%s" % (fmt_int(plays), "" if plays == 1 else "s")]
+            bits = [plural(plays, "play")]
             if item.get("first_track"):
                 bits.append("first: " + item["first_track"])
             row = {
@@ -556,39 +598,35 @@ def discoveries_parts(period):
                 "url": "%s/artist/%s" % (BASE, item["id"]),
                 "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
             }
-            cover = artist_image_url(item.get("name") or "")
+            cover = artist_cover_sources(item.get("name") or "", item.get("id"), artist_covers)
             if cover:
                 row["cover"] = cover
             parts.append(row)
 
-    comebacks = data.get("comebacks") or []
     if comebacks:
         parts.append({"heading": "Comebacks"})
         for item in comebacks[:10]:
             plays = int(item.get("plays") or 0)
             row = {
                 "track": item.get("name") or "",
-                "detail": "%s · %s play%s" % (
-                    fmt_gap(item.get("gap_days") or 0),
-                    fmt_int(plays), "" if plays == 1 else "s",
-                ),
+                "detail": "%s · %s" % (fmt_gap(item.get("gap_days") or 0), plural(plays, "play")),
                 "url": "%s/artist/%s" % (BASE, item["id"]),
             }
-            cover = artist_image_url(item.get("name") or "")
+            cover = artist_cover_sources(item.get("name") or "", item.get("id"), artist_covers)
             if cover:
                 row["cover"] = cover
             parts.append(row)
 
     new_albums = data.get("new_albums") or []
     if new_albums:
-        covers = prefetch_album_covers([(x.get("id"), x.get("has_image")) for x in new_albums[:10]])
+        covers = prefetch_images("album", [(x.get("id"), x.get("has_image")) for x in new_albums[:10]])
         parts.append({"heading": "New albums"})
         for item in new_albums[:10]:
             plays = int(item.get("plays") or 0)
             row = {
                 "track": item.get("name") or "",
                 "artist": item.get("artist") or "",
-                "detail": "%s play%s" % (fmt_int(plays), "" if plays == 1 else "s"),
+                "detail": plural(plays, "play"),
                 "url": "%s/album/%s" % (BASE, item["id"]),
             }
             cover = covers.get(item.get("id"))
@@ -610,8 +648,8 @@ def recent_parts():
     if not listens:
         parts.append({"paragraph": "No listens recorded yet."})
         return parts
-    covers = prefetch_album_covers(
-        [(x.get("album_id"), True) for x in listens if x.get("album_id")]
+    covers = prefetch_images(
+        "album", [(x.get("album_id"), True) for x in listens if x.get("album_id")]
     )
     now = time.time()
     for item in listens:

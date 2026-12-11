@@ -617,7 +617,8 @@ class ButtonedLine : public QWidget {
 class TrackRow final : public ButtonedLine {
   public:
     TrackRow(const PluginPanelContent::Track& part, QWidget* parent)
-        : ButtonedLine(parent), playing_(part.playing), progress_(part.progress), url_(part.url) {
+        : ButtonedLine(parent), playing_(part.playing), progress_(part.progress), url_(part.url),
+          title_text_(part.title) {
         setObjectName(QStringLiteral("bench-plugin-panel-track"));
         setProperty("playing", playing_);
         setAttribute(Qt::WA_Hover);
@@ -636,6 +637,7 @@ class TrackRow final : public ButtonedLine {
             PanelImageCache::instance().request(sources, target, true, this,
                                                 [this](const QImage& image) {
                                                     cover_ = image;
+                                                    cover_settled_ = true;
                                                     update();
                                                 });
         }
@@ -697,6 +699,51 @@ class TrackRow final : public ButtonedLine {
             rounded.addRoundedRect(area, 4, 4);
             if (cover_.isNull()) {
                 painter.fillPath(rounded, ui::mix(ground, ink, 0.09));
+                if (cover_settled_) {
+                    // Strip a leading rank prefix ("12. Artist") so the
+                    // fallback monogram comes from the name itself.
+                    auto name = title_text_.trimmed();
+                    int digits = 0;
+                    while (digits < name.size() && name[digits].isDigit()) {
+                        ++digits;
+                    }
+                    if (digits > 0 && digits + 1 < name.size() &&
+                        name[digits] == QLatin1Char('.') && name[digits + 1].isSpace()) {
+                        name = name.mid(digits + 2).trimmed();
+                    }
+                    QString initials;
+                    for (const auto& word : name.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+                        for (const auto ch : word) {
+                            if (ch.isLetterOrNumber()) {
+                                initials += ch.toUpper();
+                                break;
+                            }
+                        }
+                        if (initials.size() == 2) {
+                            break;
+                        }
+                    }
+                    if (initials.size() < 2) {
+                        initials.clear();
+                        for (const auto ch : name) {
+                            if (ch.isLetterOrNumber()) {
+                                initials += ch.toUpper();
+                                if (initials.size() == 2) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (!initials.isEmpty()) {
+                        auto tile_font = font();
+                        tile_font.setPixelSize(
+                            std::max(10, static_cast<int>(area.height() * 0.36)));
+                        tile_font.setWeight(QFont::DemiBold);
+                        painter.setFont(tile_font);
+                        painter.setPen(palette().color(QPalette::PlaceholderText));
+                        painter.drawText(area, Qt::AlignCenter, initials);
+                    }
+                }
             } else {
                 painter.setClipPath(rounded);
                 // Filled, as a cover is: cut to a square around its middle.
@@ -737,7 +784,9 @@ class TrackRow final : public ButtonedLine {
     bool playing_{false};
     std::optional<int> progress_;
     QString url_;
+    QString title_text_;
     QImage cover_;
+    bool cover_settled_{false};
     QWidget* cover_space_{nullptr};
 };
 

@@ -251,20 +251,36 @@ void BenchMainWindow::buildPluginPanels() {
             const auto artist = query.queryItemValue(QStringLiteral("artist"), QUrl::FullyDecoded);
             const auto mbid = query.queryItemValue(QStringLiteral("mbid"), QUrl::FullyDecoded);
             std::shared_ptr<engine::RemoteFileWork> work;
-            if (const auto* link = self->workspace_->linkOf(self->workspace_->transport_);
-                link != nullptr) {
-                work = self->workspace_->fileWorkOf(link->key);
-            }
-            if (!work) {
+            const auto library_work = [&]() -> std::shared_ptr<engine::RemoteFileWork> {
                 const auto library = bench::libraryEngine();
                 for (const auto& engine : self->workspace_->engines_) {
                     if (engine->does_file_work && engine->file_work &&
                         (library == QLatin1String(SettingsKeys::library_engine_local)
                              ? engine->key.isLocal()
                              : engine->setting.address == library)) {
-                        work = engine->file_work;
-                        break;
+                        return engine->file_work;
                     }
+                }
+                return {};
+            };
+            const auto transport_work = [&]() -> std::shared_ptr<engine::RemoteFileWork> {
+                if (const auto* link = self->workspace_->linkOf(self->workspace_->transport_);
+                    link != nullptr) {
+                    return self->workspace_->fileWorkOf(link->key);
+                }
+                return {};
+            };
+            // A track path belongs to the playing engine; an artist name alone
+            // (e.g. from stats or top lists) belongs to the library engine first.
+            if (!path.isEmpty()) {
+                work = transport_work();
+                if (!work) {
+                    work = library_work();
+                }
+            } else {
+                work = library_work();
+                if (!work) {
+                    work = transport_work();
                 }
             }
             if (!work) {

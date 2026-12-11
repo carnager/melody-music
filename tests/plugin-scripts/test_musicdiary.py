@@ -111,10 +111,11 @@ class FakeMusicDiary(http.server.BaseHTTPRequestHandler):
         if url.path == "/api/stats/discoveries":
             return self.answer_json(200, {
                 "range": {"period": "7d", "label": "Last 7 days"},
-                "count_artists": 5, "count_albums": 7, "count_tracks": 22,
+                "count_artists": 1, "count_albums": 7, "count_tracks": 22,
                 "discovery_rate": 0.25, "stickiness": 0.4,
                 "new_artists": [
-                    {"id": 11, "name": "Alcest", "plays": 12, "first_track": "Kodama", "has_image": True},
+                    {"id": 12, "name": "Daily Thompson", "plays": 9,
+                     "first_track": "Heart of Bones", "has_image": True},
                 ],
                 "new_albums": [
                     {"id": 51, "name": "Kodama", "artist_id": 11, "artist": "Alcest",
@@ -152,7 +153,7 @@ class FakeMusicDiary(http.server.BaseHTTPRequestHandler):
                 "stats": {"rank": 4, "this_month": 18, "this_year": 60},
             })
 
-        if url.path == "/img/album/50":
+        if url.path in ("/img/album/50", "/img/artist/12"):
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg")
             self.send_header("Content-Length", str(len(FAKE_JPEG)))
@@ -160,7 +161,7 @@ class FakeMusicDiary(http.server.BaseHTTPRequestHandler):
             self.wfile.write(FAKE_JPEG)
             return
 
-        if url.path == "/img/album/51":
+        if url.path in ("/img/album/51", "/img/artist/10", "/img/artist/11"):
             svg = b"<svg/>"
             self.send_response(200)
             self.send_header("Content-Type", "image/svg+xml")
@@ -264,12 +265,19 @@ class MusicDiaryPluginTest(unittest.TestCase):
         self.assertIn("NEW", tracks[1]["detail"])
         self.assertTrue(any("period=30d" in path for path in FakeMusicDiary.asked))
 
-        # Discoveries tab shows new artists & comebacks.
+        # Discoveries tab shows new artists (percent-encoded %20, musicdiary
+        # artist-image fallback, proper singular wording) & comebacks.
         disc_out = json.loads(self.run_plugin("panel", {
             "settings": self.settings(),
             "action": {"id": "tab", "value": "discoveries"},
         }).stdout)
+        statuses = [p for p in disc_out["parts"] if "status" in p]
+        self.assertIn("1 new artist ·", statuses[0]["status"])
         disc_tracks = [p for p in disc_out["parts"] if "track" in p]
+        daily = next(p for p in disc_tracks if p["track"] == "Daily Thompson")
+        self.assertIsInstance(daily["cover"], list)
+        self.assertEqual(daily["cover"][0], "melody://artist-image?artist=Daily%20Thompson")
+        self.assertTrue(os.path.isfile(daily["cover"][1]))
         self.assertTrue(any("after 1.2 years" in p.get("detail", "") for p in disc_tracks))
 
         # Tracks tab shows loved heart.
