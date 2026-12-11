@@ -368,7 +368,8 @@ def search(artist, album):
 def wikipedia(wikidata, language):
     """The summary of the Wikipedia article a Wikidata entry names, in the
     language asked for, else in English. A transient failure returns None so
-    the rest of the panel still renders."""
+    the rest of the panel still renders. Redirects to another Wikidata item
+    -- such as an album page merged into the band's article -- are skipped."""
     if not wikidata:
         return None
     try:
@@ -377,9 +378,16 @@ def wikipedia(wikidata, language):
         sitelinks = entity.get("sitelinks") or {}
         for wiki in dict.fromkeys([language, "en"]):
             title = (sitelinks.get(wiki + "wiki") or {}).get("title")
-            if title:
-                return fetch("https://%s.wikipedia.org/api/rest_v1/page/summary/%s"
-                             % (wiki, urllib.parse.quote(title.replace(" ", "_"))))
+            if not title:
+                continue
+            summary = fetch("https://%s.wikipedia.org/api/rest_v1/page/summary/%s"
+                            % (wiki, urllib.parse.quote(title.replace(" ", "_"))))
+            if not summary:
+                continue
+            target_item = summary.get("wikibase_item")
+            if target_item and target_item != wikidata:
+                continue
+            return summary
     except FetchError:
         return None
     return None
@@ -831,6 +839,17 @@ def main():
             found = dict(album_told["links"])
         else:
             name, album_artist, found = album, artist, {}
+        same_as_artist = False
+        if album_told is not None and artist_told is not None:
+            album_page = found.get("Wikipedia") or ""
+            artist_page = artist_told.get("page") or ""
+            same_as_artist = (
+                (bool(album_page) and album_page == artist_page)
+                or (bool(album_told.get("summary"))
+                    and album_told["summary"] == artist_told.get("summary"))
+            )
+            if same_as_artist:
+                found.pop("Wikipedia", None)
         parts.append({"heading": "Album"})
         # The album as Melody draws what plays: its cover, its title over
         # its kind, year and label.
@@ -851,7 +870,7 @@ def main():
             row["cover"] = cover
         parts.append(row)
         if album_told is not None:
-            if album_told["summary"]:
+            if album_told["summary"] and not same_as_artist:
                 parts.append({"paragraph": album_told["summary"]})
         elif album_error:
             parts.append({"paragraph": album_error})

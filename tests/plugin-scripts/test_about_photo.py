@@ -179,6 +179,77 @@ class ArtistPhoto(unittest.TestCase):
         self.assertEqual(artist_item["text"], "Prong")
         self.assertEqual(artist_item["detail"], "Group from New York, United States · since 1986")
 
+    def test_wikipedia_skips_redirect_to_another_wikidata_item(self):
+        self.answers["https://www.wikidata.org/wiki/Special:EntityData/Q7730588.json"] = {
+            "entities": {
+                "Q7730588": {
+                    "sitelinks": {"enwiki": {"title": "The Dom Years"}},
+                }
+            }
+        }
+        self.answers["https://en.wikipedia.org/api/rest_v1/page/summary/The_Dom_Years"] = {
+            "title": "88 Fingers Louie",
+            "wikibase_item": "Q274379",
+            "extract": "88 Fingers Louie is an American punk rock band.",
+            "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/88_Fingers_Louie"}},
+        }
+        self.assertIsNone(self.about.wikipedia("Q7730588", "en"))
+
+    def test_album_section_omits_cached_artist_summary_duplicate(self):
+        group = "rg-dom"
+        bio = "88 Fingers Louie is an American punk rock band."
+        page = "https://en.wikipedia.org/wiki/88_Fingers_Louie"
+        self.about.keep("artist-told-%s-en" % MBID, {
+            "name": "88 Fingers Louie",
+            "kind": "Group",
+            "where": "Chicago, United States",
+            "when": "since 1993",
+            "summary": bio,
+            "page": page,
+            "wikipedia_photo": "",
+            "links": {"Wikipedia": page, "MusicBrainz": "https://musicbrainz.org/artist/" + MBID},
+        })
+        self.about.keep("album-%s-en" % group, {
+            "title": "The Dom Years",
+            "artist": "88 Fingers Louie",
+            "kind": "EP",
+            "date": "1997-02-11",
+            "label": "Fat Wreck Chords",
+            "summary": bio,
+            "links": {
+                "Wikipedia": page,
+                "MusicBrainz": "https://musicbrainz.org/release-group/" + group,
+            },
+        })
+        payload = {
+            "playing": {
+                "path": "/srv/music/88 Fingers Louie/The Dom Years/01.flac",
+                "title": "Song",
+                "artist": "88 Fingers Louie",
+                "album": "The Dom Years",
+                "album_artist": "88 Fingers Louie",
+                "tags": {
+                    "albumartist": ["88 Fingers Louie"],
+                    "musicbrainzalbumartistid": [MBID],
+                    "musicbrainzreleasegroupid": [group],
+                },
+            },
+            "settings": {"missing": False},
+        }
+        old_in, old_out = sys.stdin, sys.stdout
+        sys.stdin = io.StringIO(json.dumps(payload))
+        sys.stdout = out = io.StringIO()
+        try:
+            self.about.main()
+        finally:
+            sys.stdin, sys.stdout = old_in, old_out
+        response = json.loads(out.getvalue())
+        paragraphs = [p["paragraph"] for p in response["parts"] if "paragraph" in p]
+        self.assertEqual(paragraphs, [bio])
+        wiki_links = [p for p in response["parts"] if p.get("link") == "Wikipedia"]
+        self.assertEqual(len(wiki_links), 1)
+        self.assertEqual(wiki_links[0]["detail"], "88 Fingers Louie")
+
 
 if __name__ == "__main__":
     unittest.main()
