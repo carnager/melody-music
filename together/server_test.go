@@ -140,6 +140,17 @@ func TestRooms(t *testing.T) {
 	if status, _ := c.do("PUT", state, hostKey, said); status != 404 {
 		t.Fatal("a closed room says nothing more")
 	}
+	// A closed room's name can be hosted again right away without waiting for sweep.
+	if status, reopened := c.do("POST", "/rooms", "server secret", `{"name":"reopen-me"}`); status != 200 || reopened["room"] != "reopen-me" {
+		t.Fatalf("first named room: %d %v", status, reopened)
+	} else {
+		if del, _ := c.do("DELETE", "/rooms/reopen-me", reopened["host_key"].(string), ""); del != 200 {
+			t.Fatalf("close named room: %d", del)
+		}
+		if again, fresh := c.do("POST", "/rooms", "server secret", `{"name":"reopen-me"}`); again != 200 || fresh["room"] != "reopen-me" {
+			t.Fatalf("re-hosting a closed room right away failed: %d %v", again, fresh)
+		}
+	}
 }
 
 // The root URL serves a landing page where a listener can enter a room and

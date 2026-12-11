@@ -205,7 +205,10 @@ func (r *rooms) make(password, wanted, secret string) (made, error) {
 	}
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
-	taken := func(name string) bool { return r.rooms[name] != nil }
+	taken := func(name string) bool {
+		found := r.rooms[name]
+		return found != nil && !found.closed
+	}
 	name := wanted
 	if name == "" {
 		if name, err = madeName(taken); err != nil {
