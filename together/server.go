@@ -18,6 +18,7 @@ import (
 // What a melody-together server answers -- plain HTTP, for the web
 // proxy in front of it to give TLS.
 //
+//	GET    /                              landing page: join a room by name+password or invite
 //	GET    /time                          the server's clock, in ms
 //	POST   /rooms                         {name?, password?}: a room, named so or by
 //	                                      the server, joined with that password or a
@@ -27,8 +28,8 @@ import (
 //	                                      the next state  (the invite, or the host key),
 //	                                      waited for MS at most (25 s)
 //	POST   /rooms/ROOM/chat               a line said: {name, text} (the invite)
-//	POST   /rooms/ROOM/react              {name, emoji}: a reaction to what plays, one of a
-//	                                      few emoji (the invite)
+//	POST   /rooms/ROOM/react              {name, kind}: a reaction to what plays, one of a
+//	                                      few short labels (the invite)
 //	PUT    /rooms/ROOM/party              {party: bool}: suggestions and votes (the host key)
 //	POST   /rooms/ROOM/suggestions        {name, track} -> {id, file}: a track suggested,
 //	                                      its copy then sent as TRACK=file (the invite; a party)
@@ -54,6 +55,9 @@ import (
 // never sees it, and the page is the same for every room -- which says
 // nothing of whether there is one.
 //
+//go:embed web/index.html
+var indexPage []byte
+
 //go:embed web/room.html
 var roomPage []byte
 
@@ -239,16 +243,16 @@ func (s *server) handler() http.Handler {
 	}))
 	mux.HandleFunc("POST /rooms/{room}/react", s.opened(listener, func(w http.ResponseWriter, r *http.Request, room string, _ holder) {
 		var sent struct {
-			Name  string `json:"name"`
-			Emoji string `json:"emoji"`
+			Name string `json:"name"`
+			Kind string `json:"kind"`
 		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<10))
 		if err != nil || json.Unmarshal(body, &sent) != nil || !validName(sent.Name) ||
-			!slices.Contains(reactions, sent.Emoji) {
-			refuse(w, http.StatusBadRequest, "a reaction is {name, emoji}, one of "+strings.Join(reactions, " "))
+			!slices.Contains(reactions, sent.Kind) {
+			refuse(w, http.StatusBadRequest, "a reaction is {name, kind}, one of "+strings.Join(reactions, ", "))
 			return
 		}
-		if err := s.rooms.react(room, strings.TrimSpace(sent.Name), sent.Emoji); err != nil {
+		if err := s.rooms.react(room, strings.TrimSpace(sent.Name), sent.Kind); err != nil {
 			refuse(w, http.StatusNotFound, err.Error())
 			return
 		}
@@ -329,14 +333,18 @@ func (s *server) handler() http.Handler {
 		}
 		answer(w, http.StatusOK, map[string]bool{"left": true})
 	}))
-	mux.HandleFunc("GET /rooms/{room}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy",
-			"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "+
-				"img-src 'self'; media-src 'self'; connect-src 'self'")
-		_, _ = w.Write(roomPage)
-	})
+	serveHTML := func(page []byte) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.Header().Set("Content-Security-Policy",
+				"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "+
+					"img-src 'self'; media-src 'self'; connect-src 'self'")
+			_, _ = w.Write(page)
+		}
+	}
+	mux.HandleFunc("GET /{$}", serveHTML(indexPage))
+	mux.HandleFunc("GET /rooms/{room}", serveHTML(roomPage))
 	mux.HandleFunc("GET /assets/mascot.svg", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Cache-Control", "public, max-age=86400")

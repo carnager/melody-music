@@ -6,10 +6,12 @@
 #include "uicommon/colour_mix.hpp"
 
 #include <QAbstractButton>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFrame>
 #include <QGraphicsOpacityEffect>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -925,6 +927,16 @@ class RowButton final : public QToolButton {
         button->setToolTip(each.url);
         QObject::connect(button, &QToolButton::clicked, button,
                          [url = each.url] { QDesktopServices::openUrl(QUrl{url}); });
+    } else if (!each.copy.isEmpty()) {
+        button->setToolTip(each.copy);
+        QObject::connect(
+            button, &QToolButton::clicked, button, [button, text = each.text, payload = each.copy] {
+                if (auto* clipboard = QGuiApplication::clipboard()) {
+                    clipboard->setText(payload);
+                }
+                button->setText(QStringLiteral("Copied"));
+                QTimer::singleShot(1500, button, [button, text] { button->setText(text); });
+            });
     }
     if (each.role == PluginPanelContent::Role::quiet) {
         button->setAutoRaise(true);
@@ -1223,9 +1235,9 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
         }
     }
     const auto& parts = content.parts;
-    // A row's button runs its plugin again -- one that opens a page opens it.
+    // A row's button runs its plugin again -- unless it opens a page or copies text.
     const auto run_on_press = [this](QToolButton* button, const PluginPanelContent::Button& each) {
-        if (each.url.isEmpty()) {
+        if (each.url.isEmpty() && each.copy.isEmpty()) {
             connect(button, &QToolButton::clicked, this,
                     [this, action = each.action, value = each.value] {
                         emit actionRequested(action, value);
@@ -1243,10 +1255,26 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                                         ? QStringLiteral("quiet")
                                         : QString{});
         button->setProperty("action", pressed.action);
-        connect(button, &QPushButton::clicked, this,
-                [this, action = pressed.action, value = pressed.value] {
-                    emit actionRequested(action, value);
-                });
+        if (!pressed.url.isEmpty()) {
+            button->setToolTip(pressed.url);
+            connect(button, &QPushButton::clicked, button,
+                    [url = pressed.url] { QDesktopServices::openUrl(QUrl{url}); });
+        } else if (!pressed.copy.isEmpty()) {
+            button->setToolTip(pressed.copy);
+            connect(button, &QPushButton::clicked, button,
+                    [button, text = pressed.text, payload = pressed.copy] {
+                        if (auto* clipboard = QGuiApplication::clipboard()) {
+                            clipboard->setText(payload);
+                        }
+                        button->setText(QStringLiteral("Copied"));
+                        QTimer::singleShot(1500, button, [button, text] { button->setText(text); });
+                    });
+        } else {
+            connect(button, &QPushButton::clicked, this,
+                    [this, action = pressed.action, value = pressed.value] {
+                        emit actionRequested(action, value);
+                    });
+        }
         return button;
     };
     for (std::size_t index = 0; index < parts.size(); ++index) {

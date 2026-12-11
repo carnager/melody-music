@@ -632,12 +632,15 @@ void PluginsTest::panelsHaveControls() {
         {"toggle": "party", "label": "Party", "detail": "Friends vote", "on": true},
         {"button": "Start", "action": "start", "role": "primary"},
         {"button": "Leave", "action": "leave", "value": "now"},
+        {"button": "Copy invite", "copy": "https://together.example.org/rooms/r#k"},
+        {"button": "Web page", "url": "https://together.example.org/rooms/r#k", "role": "quiet"},
         {"text": "Glow", "detail": "Ana", "buttons": [
-            {"text": "▲ 2", "action": "vote", "value": "7", "on": true}]}]})",
+            {"text": "▲ 2", "action": "vote", "value": "7", "on": true},
+            {"text": "Copy", "copy": "glow"}]}]})",
                                         &problem);
     QVERIFY2(panel.has_value(), qPrintable(problem));
     const auto& parts = panel->parts;
-    QCOMPARE(parts.size(), std::size_t{6U});
+    QCOMPARE(parts.size(), std::size_t{8U});
     const auto* input0 = std::get_if<PluginPanelContent::Input>(&parts[0]);
     QVERIFY(input0 != nullptr && input0->key == QStringLiteral("room") &&
             input0->value == QStringLiteral("friday") && input0->action == QStringLiteral("start"));
@@ -651,15 +654,26 @@ void PluginsTest::panelsHaveControls() {
     const auto* btn1 = std::get_if<PluginPanelContent::ActionButton>(&parts[4]);
     QVERIFY(btn1 != nullptr && btn1->role == PluginPanelContent::Role::normal &&
             btn1->value == QStringLiteral("now"));
-    const auto* item = std::get_if<PluginPanelContent::Item>(&parts[5]);
+    const auto* btn_copy = std::get_if<PluginPanelContent::ActionButton>(&parts[5]);
+    QVERIFY(btn_copy != nullptr &&
+            btn_copy->copy == QStringLiteral("https://together.example.org/rooms/r#k"));
+    const auto* btn_url = std::get_if<PluginPanelContent::ActionButton>(&parts[6]);
+    QVERIFY(btn_url != nullptr && btn_url->role == PluginPanelContent::Role::quiet &&
+            btn_url->url == QStringLiteral("https://together.example.org/rooms/r#k"));
+    const auto* item = std::get_if<PluginPanelContent::Item>(&parts[7]);
     QVERIFY(item != nullptr);
-    QCOMPARE(item->buttons.size(), std::size_t{1U});
+    QCOMPARE(item->buttons.size(), std::size_t{2U});
     QVERIFY(item->buttons[0].on && item->buttons[0].value == QStringLiteral("7"));
-    for (const auto* broken :
-         {R"({"parts": [{"input": ""}]})", R"({"parts": [{"toggle": ""}]})",
-          R"({"parts": [{"button": "Go"}]})", R"({"parts": [{"input": "a", "colour": 1}]})",
-          R"({"parts": [{"button": "Old", "action": "old", "primary": true}]})",
-          R"({"parts": [{"text": "x", "buttons": [{"text": "y"}]}]})"}) {
+    QCOMPARE(item->buttons[1].copy, QStringLiteral("glow"));
+    for (
+        const auto* broken :
+        {R"({"parts": [{"input": ""}]})", R"({"parts": [{"toggle": ""}]})",
+         R"({"parts": [{"button": "Go"}]})",
+         R"({"parts": [{"button": "Both", "action": "a", "copy": "b"}]})",
+         R"({"parts": [{"input": "a", "colour": 1}]})",
+         R"({"parts": [{"button": "Old", "action": "old", "primary": true}]})",
+         R"({"parts": [{"text": "x", "buttons": [{"text": "y"}]}]})",
+         R"({"parts": [{"text": "x", "buttons": [{"text": "y", "action": "a", "copy": "b"}]}]})"}) {
         QVERIFY2(!parsePluginPanel(broken, &problem), broken);
     }
 

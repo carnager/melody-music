@@ -1,0 +1,139 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Landing page for melody-together: join a listening room by name and
+     password, or by pasting an invite link. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Listen together — Melody</title>
+<link rel="icon" href="/assets/mascot.svg">
+<style>
+  :root {
+    --h: 24; --s: 30%;
+    --ground: hsl(var(--h) calc(var(--s) * .45) 93%);
+    --ink: hsl(var(--h) 25% 11%);
+    --soft: hsl(var(--h) 12% 34%);
+    --faint: hsl(var(--h) 8% 52%);
+    --rule: hsl(var(--h) 20% 20% / .14);
+    --accent: hsl(var(--h) max(62%, var(--s)) 38%);
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: hsl(var(--h) calc(var(--s) * .55) 10%);
+      --ink: hsl(var(--h) 18% 91%);
+      --soft: hsl(var(--h) 10% 68%);
+      --faint: hsl(var(--h) 8% 50%);
+      --rule: hsl(var(--h) 20% 90% / .13);
+      --accent: hsl(var(--h) max(62%, var(--s)) 64%);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh; color: var(--ink); background: var(--ground);
+    font: 15px/1.5 var(--sans);
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center;
+  }
+  button, input { font: inherit; color: inherit; }
+  .art-side {
+    height: 100vh; position: relative;
+    background: hsl(var(--h) calc(var(--s) * .6) 50% / .14);
+    display: grid; place-items: center;
+  }
+  .art-side img { width: min(46%, 240px); height: auto; opacity: .92; }
+  @media (prefers-color-scheme: dark) {
+    .art-side img { filter: drop-shadow(0 0 1px hsl(var(--h) 20% 85% / .5)); }
+  }
+  .words { padding: 48px 8vw 48px 64px; max-width: 38rem; }
+  h1 {
+    font-family: var(--serif); font-weight: 600;
+    font-size: clamp(2.2rem, 4vw, 3.4rem); line-height: 1.05; margin: 0;
+  }
+  p { color: var(--soft); margin: 14px 0 0; }
+  form { display: flex; flex-direction: column; gap: 18px; margin-top: 32px; max-width: 24rem; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--soft); }
+  input {
+    border: 0; border-bottom: 1px solid var(--rule); background: none;
+    padding: 8px 0; outline: none; color: var(--ink); font-size: 1rem;
+  }
+  input:focus { border-bottom-color: var(--accent); }
+  .actions { display: flex; gap: 16px; align-items: center; margin-top: 6px; }
+  .button {
+    border: 0; border-radius: 3px; padding: 9px 18px; cursor: pointer; font-weight: 650;
+    background: var(--ink); color: var(--ground);
+  }
+  .error { color: var(--accent); font-style: italic; margin: 0; min-height: 1.4em; }
+  @media (max-width: 860px) {
+    body { grid-template-columns: 1fr; align-content: start; }
+    .art-side { height: 34vh; }
+    .words { padding: 28px 20px 44px; }
+  }
+</style>
+</head>
+<body>
+<div class="art-side">
+  <img src="/assets/mascot.svg" alt="Melody">
+</div>
+<main class="words">
+  <h1>Listen together</h1>
+  <p>Listen along with friends in step, in the browser or in Melody. Enter a room name and password, or paste an invite link.</p>
+  <form id="join">
+    <label>
+      Room name or invite link
+      <input id="room" autocomplete="off" placeholder="friday-doom or https://…/rooms/name#key" required>
+    </label>
+    <label id="password-row">
+      Password
+      <input id="password" type="password" autocomplete="off" placeholder="Required when joining by name">
+    </label>
+    <p class="error" id="error"></p>
+    <div class="actions">
+      <button class="button" type="submit">Open room</button>
+    </div>
+  </form>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+function parseInvite(raw) {
+  const text = raw.trim();
+  const idx = text.lastIndexOf("/rooms/");
+  const hash = idx >= 0 ? text.indexOf("#", idx) : -1;
+  if (idx < 0 || hash < 0) return null;
+  const room = text.slice(idx + 7, hash).trim();
+  const key = text.slice(hash + 1).trim();
+  if (!room || !key || room.includes("/")) return null;
+  return { room, key };
+}
+
+$("room").addEventListener("input", () => {
+  $("error").textContent = "";
+  const isInvite = !!parseInvite($("room").value);
+  $("password-row").hidden = isInvite;
+});
+
+$("join").addEventListener("submit", (event) => {
+  event.preventDefault();
+  $("error").textContent = "";
+  const raw = $("room").value.trim();
+  const invite = parseInvite(raw);
+  if (invite) {
+    location.href = `/rooms/${encodeURIComponent(invite.room)}#${encodeURIComponent(invite.key)}`;
+    return;
+  }
+  const room = raw.toLowerCase();
+  const password = $("password").value.trim();
+  if (!room || !password) {
+    $("error").textContent = "Enter both a room name and password, or paste a full invite link.";
+    return;
+  }
+  location.href = `/rooms/${encodeURIComponent(room)}#${encodeURIComponent(password)}`;
+});
+</script>
+</body>
+</html>

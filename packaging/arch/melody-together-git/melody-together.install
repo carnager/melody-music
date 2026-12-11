@@ -1,0 +1,17 @@
+post_install() {
+  cat <<'MESSAGE'
+melody-together listens on 127.0.0.1:6099 by default and stores rooms in
+~/.local/state/melody-together. Optional flags go in ~/.config/melody/together.conf:
+
+  echo 'MELODY_TOGETHER_OPTIONS=-password-file /home/you/.config/melody/together-password' \
+    > ~/.config/melody/together.conf
+  systemctl --user enable --now melody-together.service
+  loginctl enable-linger $USER    # to keep running without being logged in
+MESSAGE
+}
+
+post_upgrade() {
+  cat <<'MESSAGE'
+Restart melody-together to use the new version: systemctl --user restart melody-together.service
+MESSAGE
+}

@@ -1009,10 +1009,12 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 .value = button.value(QStringLiteral("value")).toString(),
                 .on = button.value(QStringLiteral("on")).toBool(false),
                 .role = role.value_or(Role::normal),
-                .url = button.value(QStringLiteral("url")).toString()};
-            // An action to run, or a page to open -- one Melody opens.
-            if (!listed.isObject() || !role || made.text.isEmpty() ||
-                made.action.isEmpty() == made.url.isEmpty() ||
+                .url = button.value(QStringLiteral("url")).toString(),
+                .copy = button.value(QStringLiteral("copy")).toString()};
+            // Exactly one of: an action to run, a page to open, or text to copy.
+            const int targets = (made.action.isEmpty() ? 0 : 1) + (made.url.isEmpty() ? 0 : 1) +
+                                (made.copy.isEmpty() ? 0 : 1);
+            if (!listed.isObject() || !role || made.text.isEmpty() || targets != 1 ||
                 (!made.url.isEmpty() && !openableUrl(made.url))) {
                 return false;
             }
@@ -1135,12 +1137,18 @@ std::optional<PluginPanelContent> parsePluginPanel(const QByteArray& json, QStri
                 .text = part.value(QStringLiteral("button")).toString(),
                 .action = part.value(QStringLiteral("action")).toString(),
                 .value = part.value(QStringLiteral("value")).toString(),
-                .role = *role};
+                .role = *role,
+                .url = part.value(QStringLiteral("url")).toString(),
+                .copy = part.value(QStringLiteral("copy")).toString()};
             allowed = {QStringLiteral("button"), QStringLiteral("action"), QStringLiteral("value"),
-                       QStringLiteral("role")};
-            if (button.action.isEmpty()) {
-                return fail(QStringLiteral("a button needs its action: %1").arg(button.text));
+                       QStringLiteral("role"),   QStringLiteral("url"),    QStringLiteral("copy")};
+            const int targets = (button.action.isEmpty() ? 0 : 1) + (button.url.isEmpty() ? 0 : 1) +
+                                (button.copy.isEmpty() ? 0 : 1);
+            if (targets != 1) {
+                return fail(QStringLiteral("a button needs one of action, url or copy: %1")
+                                .arg(button.text));
             }
+            url = button.url;
             read = std::move(button);
         } else if (part.contains(QStringLiteral("track"))) {
             // A track's row, its title over its artist, as Melody's.

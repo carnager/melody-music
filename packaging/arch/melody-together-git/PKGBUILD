@@ -1,0 +1,37 @@
+# Maintainer: Rasmus Steinke <rasi@xssn.at>
+#
+# melody-together: listening rooms for Melody, run behind a reverse proxy.
+# Pure Go stdlib static binary with a systemd user service.
+pkgname=melody-together-git
+pkgver=r1406.g00000000
+pkgrel=1
+pkgdesc='Listening-room server for Melody (built from HEAD)'
+arch=(x86_64 aarch64)
+url='https://github.com/carnager/melody-music'
+license=(GPL-3.0-only)
+depends=()
+makedepends=(git go)
+provides=(melody-together)
+conflicts=(melody-together)
+install=melody-together.install
+source=("melody-music::git+https://github.com/carnager/melody-music.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd melody-music
+  printf 'r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd melody-music/together
+  CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o melody-together .
+}
+
+package() {
+  cd melody-music
+  install -Dm755 together/melody-together "$pkgdir/usr/bin/melody-together"
+  install -Dm644 packaging/systemd/melody-together.service \
+    "$pkgdir/usr/lib/systemd/user/melody-together.service"
+  install -Dm644 docs/together.md "$pkgdir/usr/share/doc/$pkgname/together.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

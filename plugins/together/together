@@ -3,10 +3,9 @@
 """Melody plugin: listening together, in one panel.
 
 The engine hosts a room or follows one; this asks it to, through melody-cli
--- MELODY_SERVER when the engine is elsewhere -- and is its panel: a room's
-name and password to start or join one; in a room, Stop or Leave, the party,
-the room's queue with a vote for each suggestion, what played and who
-listens. Settings are the server and a name, nothing more.
+-- MELODY_SERVER when the engine is elsewhere -- and is its panel: one click
+to start a room, one click to copy the invite, paste an invite link (or name
+and password) to join.
 """
 import json
 import os
@@ -41,6 +40,27 @@ def save_state(state):
     os.replace(temporary, STATE)
 
 
+def normalize_server(raw):
+    server = str(raw or "").strip().rstrip("/")
+    if not server:
+        return ""
+    if server.startswith(("http://", "https://")):
+        return server
+    local = (server == "localhost" or server.startswith("localhost:") or
+             server == "127.0.0.1" or server.startswith("127.0.0.1:") or
+             server == "[::1]" or server.startswith("[::1]:"))
+    return ("http://" if local else "https://") + server
+
+
+def normalize_invite(raw):
+    text = str(raw or "").strip()
+    if "/rooms/" not in text or "#" not in text:
+        return ""
+    if not text.startswith(("http://", "https://")):
+        text = normalize_server(text)
+    return text
+
+
 def cli(given, *words, password=None):
     engine = given.get("engine") or {}
     env = dict(os.environ)
@@ -71,7 +91,7 @@ def fail(message):
 
 def settings_of(given):
     settings = given.get("settings") or {}
-    server = str(settings.get("server") or "").strip()
+    server = normalize_server(settings.get("server"))
     name = str(settings.get("name") or "").strip() or os.environ.get("USER", "a friend")
     return server, name, str(settings.get("server_password") or "").strip()
 
@@ -81,23 +101,29 @@ def act(given, action, state):
     server, name, server_password = settings_of(given)
     inputs = given.get("inputs") or {}
     what, value = action.get("id", ""), action.get("value", "")
-    room = str(inputs.get("room") or "").strip().lower()
-    password = str(inputs.get("password") or "").strip()
-    if what == "submit":
-        what = "join" if (room and password) else "start"
-    if what in ("start", "join"):
+    if what == "start":
         if not server:
             return "Set your server first: Settings › Plugins › Listen together."
-        if what == "start":
-            cli(given, "together", "host", server, room or "-", password or "-", name,
-                password=server_password)
-        else:
-            if not room or not password:
-                return "To join, the room's name and its password."
-            cli(given, "together", "join", server, room, password, name)
+        room = str(inputs.get("room") or "").strip().lower()
+        password = str(inputs.get("password") or "").strip()
+        cli(given, "together", "host", server, room or "-", password or "-", name,
+            password=server_password)
         if room:
             state["room"] = room
             save_state(state)
+    elif what == "join":
+        entry = str(inputs.get("invite") or "").strip()
+        invite = normalize_invite(entry)
+        if invite:
+            cli(given, "together", "join", invite, name)
+        else:
+            room = entry.lower()
+            password = str(inputs.get("join_password") or "").strip()
+            if not room or not password:
+                return "Paste an invite link, or enter both room name and password."
+            if not server:
+                return "To join by name, set your server in Settings — or paste the full invite link."
+            cli(given, "together", "join", server, room, password, name)
     elif what in ("stop", "leave"):
         cli(given, "together", "leave")
     elif what == "party":
@@ -146,20 +172,24 @@ def panel(given):
         parts.append({"paragraph": said or room["message"]})
 
     if not role:
-        # Out of a room: start one, or join a friend's.
+        parts.append({"heading": "Start a room"})
         if not server:
             parts.append({"paragraph": "Set your server under Settings › Plugins › Listen "
-                                       "together, and your name."})
+                                       "together to host rooms."})
         parts += [
-            {"input": "room", "label": "Room", "value": state.get("room") or "",
-             "placeholder": "friday-doom", "action": "submit"},
-            {"input": "password", "label": "Password", "secret": True, "action": "join"},
+            {"input": "room", "label": "Room (optional)", "value": state.get("room") or "",
+             "placeholder": "auto-generated if empty", "action": "start"},
+            {"input": "password", "label": "Password (optional)", "secret": True,
+             "placeholder": "auto-generated if empty", "action": "start"},
             {"button": "Start room", "action": "start", "role": "primary"},
+            {"heading": "Join a room"},
+            {"input": "invite", "label": "Invite link or room name",
+             "placeholder": "https://…/rooms/name#key", "action": "join"},
+            {"input": "join_password", "label": "Password (if joining by name)", "secret": True,
+             "action": "join"},
             {"button": "Join room", "action": "join"},
-            {"paragraph": "Start a room of your own — its name and password yours to choose, "
-                          "or made for you — or join a friend's by its name and password."},
         ]
-        print(json.dumps({"title": "Start or join a room", "parts": parts}))
+        print(json.dumps({"title": "Listening room", "parts": parts}))
         return
 
     if room.get("room") and state.get("room") != room["room"]:
@@ -168,18 +198,18 @@ def panel(given):
 
     hosting = role == "host"
     listeners = room.get("listeners") or []
-    # One line: how one is in the room, its page, and the way out.
-    buttons = []
-    if room.get("invite"):
-        buttons.append({"text": "Web page", "url": room["invite"], "role": "quiet"})
-    buttons.append({"text": "Stop" if hosting else "Leave",
-                    "action": "stop" if hosting else "leave", "role": "quiet"})
     # The last reaction from the web page, while it is fresh.
     detail = " · ".join(p for p in ("%d listening" % len(listeners), room.get("reaction")) if p)
     parts.append({"status": "Hosting" if hosting else "Listening along",
-                  "detail": detail, "live": True, "buttons": buttons})
-    if hosting and room.get("invite"):
-        parts.append({"text": "Invite", "detail": room["invite"]})
+                  "detail": detail, "live": True,
+                  "buttons": [{"text": "Stop" if hosting else "Leave",
+                               "action": "stop" if hosting else "leave", "role": "quiet"}]})
+    if room.get("invite"):
+        parts += [
+            {"button": "Copy invite", "copy": room["invite"],
+             "role": "primary" if hosting else "normal"},
+            {"button": "Web page", "url": room["invite"], "role": "quiet"},
+        ]
     if hosting:
         parts.append({"toggle": "party", "label": "Party",
                       "detail": "Friends suggest tracks and vote on them",

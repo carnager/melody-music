@@ -73,17 +73,17 @@ type seen struct {
 	Reactions []reaction `json:"reactions"`
 }
 
-// A reaction to what plays: one of a few emoji, who sent it, and when on the
-// server's clock. Not kept over a restart: it is gone in seconds anyway.
+// A reaction to what plays: one of a few short words, who sent it, and when on
+// the server's clock. Not kept over a restart: it is gone in seconds anyway.
 type reaction struct {
-	ID    uint64 `json:"id"`
-	Name  string `json:"name"`
-	Emoji string `json:"emoji"`
-	Ms    int64  `json:"ms"`
+	ID   uint64 `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	Ms   int64  `json:"ms"`
 }
 
 // The reactions there are, and how many a room keeps.
-var reactions = []string{"🔥", "❤️", "😂", "🤘", "👏", "🎉"}
+var reactions = []string{"love", "great", "encore", "chills"}
 
 const keptReactions = 20
 
@@ -391,7 +391,7 @@ func (r *rooms) say(name, who, text string) error {
 }
 
 // A reaction to what plays, floated up on everyone's page.
-func (r *rooms) react(name, who, emoji string) error {
+func (r *rooms) react(name, who, kind string) error {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 	found := r.rooms[name]
@@ -400,7 +400,7 @@ func (r *rooms) react(name, who, emoji string) error {
 	}
 	found.reactionID++
 	found.reactions = append(found.reactions,
-		reaction{ID: found.reactionID, Name: who, Emoji: emoji, Ms: r.now().UnixMilli()})
+		reaction{ID: found.reactionID, Name: who, Kind: kind, Ms: r.now().UnixMilli()})
 	if len(found.reactions) > keptReactions {
 		found.reactions = found.reactions[len(found.reactions)-keptReactions:]
 	}

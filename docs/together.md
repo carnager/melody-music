@@ -13,16 +13,16 @@ however many listen -- and a listener lacking it fetches it before it is
 due.
 
 A friend **without Melody** listens in the browser: the invite opens the
-room's page, which shows what plays before they join, asks their name and
+room's page (or they can visit the server's root URL and enter a room name and
+password), which shows what plays before they join, asks their name and
 plays the host's copy, in step, with who listens and the room's chat. The
 host's engine sends each track's cover beside its copy, fitted to a phone's
-screen: the page shows it large, washed blurred behind everything, and on
-every row of the room's tracks. Melody's blackbird sits on the cover's corner
-and listens along -- moving with how loud the music is, hopping on a beat,
-dozing while the host has paused, greeting whoever comes in. Reactions --
-🔥 ❤️ 😂 🤘 👏 🎉 -- float up on every page, and the last one shows in
-Melody's Listening room panel for a minute. A party room takes suggestions
-and votes from friends in Melody.
+screen: the page shows it large, tinted to the cover's colour, and Melody's
+blackbird sits on the timeline and listens along -- moving with how loud the
+music is, hopping on a beat, dozing while the host has paused, greeting whoever
+comes in. Listeners can send short reactions (`love`, `great`, `encore`,
+`chills`) that float up on every page and show briefly in Melody's Listening
+room panel. A party room takes suggestions and votes from friends in Melody.
 
 ## The server
 
@@ -86,22 +86,22 @@ invite's key after `#` is what keeps it among friends.
 ## Hosting and joining
 
 In Melody, enable **Listen together** under Settings → Plugins and, once, in
-its **Settings…**, set the server (`https://together.example.org`) and your
-name. Everything else is the **Listening room** panel:
+its **Settings…**, set the server (`https://together.example.org`, or just
+`together.example.org`) and your name. Everything else is the **Listening
+room** panel:
 
-- **To start a room:** its name and password -- yours to choose, or left
-  empty to have them made -- then **Start room**. Send your friends the
-  room's name and password, or the room's page: `…/rooms/NAME#PASSWORD`,
-  which opens the room in their browser or their Melody.
-- **To join:** the room's name and password, then **Join room** -- or open
-  the page a friend sent.
+- **To start a room:** click **Start room** (room name and password are
+  optional — left empty, the server makes them), then click **Copy invite** to
+  share the link `…/rooms/NAME#PASSWORD`.
+- **To join:** paste an invite link into **Join a room** (no server setting
+  needed), enter a room's name and password, or open the link in a browser.
 
 In a room the panel is the room itself: a line saying whether you host or
-listen and how many listen, with the room's **Web page** and **Stop** or
-**Leave** beside it; the host's **Party** switch; the queue -- what plays and whose it is, what is
-next, at a party the suggestions with **▲** to vote and, for the host,
-**✕** to remove -- what played and who listens. Your tabs stay yours. An
-engine that restarts comes back into its room by itself.
+listen and how many listen with **Stop** or **Leave** beside it; **Copy invite**
+and **Web page** right below; the host's **Party** switch; the queue -- what
+plays and whose it is, what is next, at a party the suggestions with **▲** to
+vote and, for the host, **✕** to remove -- what played and who listens. Your
+tabs stay yours. An engine that restarts comes back into its room by itself.
 
 From a terminal, the same:
 

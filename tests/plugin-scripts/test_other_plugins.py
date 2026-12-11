@@ -78,7 +78,7 @@ class OtherPluginsTest(unittest.TestCase):
         query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["query"][0]
         self.assertEqual(query, 'releasegroup:"12\\" Mixes" AND artist:"A \\"Quoted\\" Band"')
 
-    def test_together_submit_starts_without_password_and_remembers_room(self):
+    def test_together_start_join_invite_and_bare_server(self):
         together = load_script("together_plugin", "together/together")
         calls = []
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,19 +89,35 @@ class OtherPluginsTest(unittest.TestCase):
                 return {}
 
             together.cli = fake_cli
+            # Bare hostname defaults to https:// when starting a room.
             given = {
-                "settings": {"server": "https://together.example.org", "name": "Rasi"},
+                "settings": {"server": "together.example.org", "name": "Rasi"},
                 "inputs": {"room": "friday-doom", "password": ""},
             }
             state = {}
-            msg = together.act(given, {"id": "submit", "value": ""}, state)
+            msg = together.act(given, {"id": "start", "value": ""}, state)
             self.assertEqual(msg, "")
             self.assertEqual(calls[-1], ("together", "host", "https://together.example.org",
                                          "friday-doom", "-", "Rasi"))
             self.assertEqual(together.load_state().get("room"), "friday-doom")
 
-            given["inputs"]["password"] = "secret"
-            msg = together.act(given, {"id": "submit", "value": ""}, state)
+            # Joining by pasted invite link works even without a configured server.
+            join_by_link = {
+                "settings": {"server": "", "name": "Rasi"},
+                "inputs": {"invite": "  together.example.org/rooms/melody#abc123  "},
+            }
+            msg = together.act(join_by_link, {"id": "join", "value": ""}, state)
+            self.assertEqual(msg, "")
+            self.assertEqual(calls[-1], ("together", "join",
+                                         "https://together.example.org/rooms/melody#abc123",
+                                         "Rasi"))
+
+            # Joining by room name + password uses the normalized server setting.
+            join_by_name = {
+                "settings": {"server": "together.example.org", "name": "Rasi"},
+                "inputs": {"invite": "friday-doom", "join_password": "secret"},
+            }
+            msg = together.act(join_by_name, {"id": "join", "value": ""}, state)
             self.assertEqual(msg, "")
             self.assertEqual(calls[-1], ("together", "join", "https://together.example.org",
                                          "friday-doom", "secret", "Rasi"))

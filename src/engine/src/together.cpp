@@ -417,8 +417,35 @@ struct Together::Session final {
     }
 };
 
+// Trim whitespace and trailing slashes; a bare hostname like
+// "together.example.org" defaults to https:// (http:// for loopback).
+[[nodiscard]] std::string normalize_server(std::string_view raw) {
+    while (!raw.empty() && (raw.front() == ' ' || raw.front() == '\t' || raw.front() == '\r' ||
+                            raw.front() == '\n')) {
+        raw.remove_prefix(1);
+    }
+    while (!raw.empty() && (raw.back() == ' ' || raw.back() == '\t' || raw.back() == '\r' ||
+                            raw.back() == '\n' || raw.back() == '/')) {
+        raw.remove_suffix(1);
+    }
+    if (raw.empty()) {
+        return {};
+    }
+    if (raw.starts_with("http://") || raw.starts_with("https://")) {
+        return std::string{raw};
+    }
+    const auto local = raw == "localhost" || raw.starts_with("localhost:") || raw == "127.0.0.1" ||
+                       raw.starts_with("127.0.0.1:") || raw == "[::1]" || raw.starts_with("[::1]:");
+    return std::string{local ? "http://" : "https://"} + std::string{raw};
+}
+
 std::optional<Together::Invite> Together::parse_invite(std::string_view text) {
-    while (!text.empty() && (text.back() == ' ' || text.back() == '\n' || text.back() == '\r')) {
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\t' || text.front() == '\n' ||
+                             text.front() == '\r')) {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == '\n' ||
+                             text.back() == '\r')) {
         text.remove_suffix(1);
     }
     const auto rooms = text.rfind("/rooms/");
@@ -620,9 +647,10 @@ core::Result<std::string> Together::host(const std::string& server, const std::s
     const std::lock_guard control{control_};
     end();
     auto session = std::make_shared<Session>();
-    auto base = server;
-    while (base.ends_with('/')) {
-        base.pop_back();
+    const auto base = normalize_server(server);
+    if (base.empty()) {
+        return std::unexpected(
+            together_error("the server's address is needed", core::ErrorCode::invalid_argument));
     }
     session->invite.server = base;
     session->hosting = true;
@@ -1290,7 +1318,9 @@ void Together::read_room(Session& session, const Json& answer) {
         reactions.is_array() && !reactions.empty() && reactions.back().is_object()) {
         const auto& last = reactions.back();
         if (number(answer, "ms") - number(last, "ms") < 60'000) {
-            reaction = text(last, "name") + " " + text(last, "emoji");
+            if (const auto kind = text(last, "kind"); !kind.empty()) {
+                reaction = text(last, "name") + ": " + kind;
+            }
         }
     }
     bool different = false;
@@ -1625,10 +1655,7 @@ void register_together_methods(protocol::Dispatcher& dispatcher, Together& toget
         // An invite, or the server, the room's name and its password.
         auto invite = params.value("invite", std::string{});
         if (invite.empty()) {
-            auto server = params.value("server", std::string{});
-            while (server.ends_with('/')) {
-                server.pop_back();
-            }
+            const auto server = normalize_server(params.value("server", std::string{}));
             invite = Together::invite_text(
                 Together::Invite{.server = server,
                                  .room = params.value("room", std::string{}),

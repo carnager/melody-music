@@ -217,9 +217,9 @@ A panel may hold controls:
 | --- | --- |
 | Input | `input` -- its key -- `label`, `value`, `placeholder`, `secret` (shown as dots), `action` (run on Enter) |
 | Toggle | `toggle` -- its key -- `label`, `detail`, `on` |
-| Button | `button` -- its text -- `action`, `value`, `role`; buttons side by side are a row, and those right after an input stand beside it |
+| Button | `button` -- its text -- one of `action` (with optional `value`), `url` (opens a page), or `copy` (copies text to the clipboard), plus optional `role`; buttons side by side are a row, and those right after an input stand beside it |
 
-and an item may carry `"buttons": [{"text", "action", "value", "on", "role"}]`
+and an item may carry `"buttons": [{"text", "action" | "url" | "copy", "value", "on", "role"}]`
 at its right -- a vote, one that is on drawn as chosen. Pressed, the panel's program
 runs again, told `"action": {"id", "value"}` -- a toggle's key and `on` or
 `off` -- and `"inputs"`, every input's text; its answer is the panel's new

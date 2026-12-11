@@ -142,6 +142,33 @@ func TestRooms(t *testing.T) {
 	}
 }
 
+// The root URL serves a landing page where a listener can enter a room and
+// password or paste an invite link, while unknown paths still return 404.
+func TestRootPage(t *testing.T) {
+	served := httptest.NewServer((&server{rooms: newRooms("pw"), tracks: keptIn(t), wait: time.Second}).handler())
+	defer served.Close()
+	response, err := http.Get(served.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(response.Body)
+	response.Body.Close()
+	if response.StatusCode != 200 || !strings.HasPrefix(response.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("root serves HTML: %d %s", response.StatusCode, response.Header.Get("Content-Type"))
+	}
+	if !strings.Contains(string(page), "Open room") {
+		t.Fatal("landing page has the join form")
+	}
+	missing, err := http.Get(served.URL + "/nope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing.Body.Close()
+	if missing.StatusCode != 404 {
+		t.Fatalf("unknown path stays 404: %d", missing.StatusCode)
+	}
+}
+
 // An invite opened in a browser is a page saying how to join -- the same
 // for any room, real or not.
 func TestInvitePage(t *testing.T) {
@@ -540,7 +567,7 @@ func TestCovers(t *testing.T) {
 	}
 }
 
-// A reaction: one of a few emoji, floated up on every page.
+// A reaction: one of a few short labels, floated up on every page.
 func TestReactions(t *testing.T) {
 	rooms := newRooms("pw")
 	served := httptest.NewServer((&server{rooms: rooms, tracks: keptIn(t), wait: 100 * time.Millisecond}).handler())
@@ -548,20 +575,20 @@ func TestReactions(t *testing.T) {
 	c := client{t, served.URL}
 	made, _ := rooms.make("pw", "", "")
 	react := "/rooms/" + made.Room + "/react"
-	if status, _ := c.do("POST", react, made.Invite, `{"name":"Ana","emoji":"<b>"}`); status != 400 {
-		t.Fatal("only the room's emoji")
+	if status, _ := c.do("POST", react, made.Invite, `{"name":"Ana","kind":"<b>"}`); status != 400 {
+		t.Fatal("only the room's reactions")
 	}
-	if status, _ := c.do("POST", react, made.Invite, `{"name":"","emoji":"🔥"}`); status != 400 {
+	if status, _ := c.do("POST", react, made.Invite, `{"name":"","kind":"love"}`); status != 400 {
 		t.Fatal("from someone")
 	}
 	for range keptReactions + 3 {
-		if status, _ := c.do("POST", react, made.Invite, `{"name":"Ana","emoji":"🔥"}`); status != 200 {
+		if status, _ := c.do("POST", react, made.Invite, `{"name":"Ana","kind":"love"}`); status != 200 {
 			t.Fatal("a reaction")
 		}
 	}
 	_, state := c.do("GET", "/rooms/"+made.Room+"/state?after=0", made.Invite, "")
 	kept := state["reactions"].([]any)
-	if len(kept) != keptReactions || kept[0].(map[string]any)["emoji"] != "🔥" ||
+	if len(kept) != keptReactions || kept[0].(map[string]any)["kind"] != "love" ||
 		kept[len(kept)-1].(map[string]any)["id"].(float64) != keptReactions+3 {
 		t.Fatalf("the last few, oldest first: %v", kept)
 	}

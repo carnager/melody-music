@@ -285,6 +285,8 @@ struct PluginPanelContent {
         Role role{Role::normal};
         // A page it opens instead -- http, https or melody.
         QString url;
+        // Text copied straight to the clipboard instead of running the plugin.
+        QString copy;
     };
     struct Heading {
         QString text;
@@ -330,6 +332,8 @@ struct PluginPanelContent {
         QString action;
         QString value;
         Role role{Role::normal};
+        QString url;
+        QString copy;
     };
     struct Track {
         QString title;

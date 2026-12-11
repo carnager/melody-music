@@ -1,0 +1,16 @@
+[Unit]
+Description=melody-together, listening rooms for Melody
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Optional flags in ~/.config/melody/together.conf, e.g.
+#   MELODY_TOGETHER_OPTIONS=-listen 127.0.0.1:6099 -password-file /home/you/.config/melody/together-password
+EnvironmentFile=-%h/.config/melody/together.conf
+ExecStart=/usr/bin/melody-together $MELODY_TOGETHER_OPTIONS
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
