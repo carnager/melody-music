@@ -285,6 +285,24 @@ def prefetch_images(kind, entries):
     return covers
 
 
+def library_url(action, artist="", album="", title="", mbid="", fallback=""):
+    params = []
+    if artist:
+        params.append(("artist", artist))
+    if album:
+        params.append(("album", album))
+    if title:
+        params.append(("title", title))
+    if mbid:
+        params.append(("mbid", mbid))
+    if fallback:
+        params.append(("fallback", fallback))
+    if not params:
+        return fallback
+    return "melody://library/%s?" % action + urllib.parse.urlencode(
+        params, quote_via=urllib.parse.quote)
+
+
 def artist_cover_sources(name, artist_id=None, artist_covers=None, mbid="", path=""):
     """Returns a cover value (string or fallback list) preferring Melody's
     engine artist image and falling back to musicdiary's own cached artwork
@@ -294,6 +312,27 @@ def artist_cover_sources(name, artist_id=None, artist_covers=None, mbid="", path
     if engine_url:
         sources.append(engine_url)
     md_path = (artist_covers or {}).get(artist_id) if artist_id else ""
+    if md_path:
+        sources.append(md_path)
+    if not sources:
+        return ""
+    return sources if len(sources) > 1 else sources[0]
+
+
+def album_cover_sources(artist, album, album_id=None, album_covers=None, mbid=""):
+    """Prefers Melody's library album cover when the album is in the library,
+    falling back to musicdiary's cached album artwork."""
+    sources = []
+    if album:
+        params = []
+        if artist:
+            params.append(("artist", artist))
+        params.append(("album", album))
+        if mbid:
+            params.append(("mbid", mbid))
+        sources.append("melody://album-cover?" + urllib.parse.urlencode(
+            params, quote_via=urllib.parse.quote))
+    md_path = (album_covers or {}).get(album_id) if album_id else ""
     if md_path:
         sources.append(md_path)
     if not sources:
@@ -395,6 +434,8 @@ def playing_artist_parts(playing, period="all"):
 
 
 def top_artist_row(item, top_plays, period, artist_covers):
+    name = item.get("name") or ""
+    mbid = item.get("mbid") or ""
     plays = int(item.get("plays") or 0)
     bits = [plural(plays, "play")]
     if item.get("seconds"):
@@ -402,17 +443,20 @@ def top_artist_row(item, top_plays, period, artist_covers):
     move = fmt_rank_change(item.get("rank") or 1, item.get("prev_rank"), period)
     if move:
         bits.append(move)
+    web_url = "%s/artist/%s" % (BASE, item["id"])
     row = {
-        "track": "%d. %s" % (int(item.get("rank") or 0), item.get("name") or ""),
+        "track": "%d. %s" % (int(item.get("rank") or 0), name),
         "detail": " · ".join(bits),
-        "url": "%s/artist/%s" % (BASE, item["id"]),
-        "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
+        "url": library_url("show", artist=name, mbid=mbid, fallback=web_url),
+        "progress": min(100, max(1, round(plays * 100 / top_plays))) if top_plays > 0 else 0,
+        "buttons": [{"text": "Play", "url": library_url("play", artist=name, mbid=mbid),
+                     "role": "quiet"}],
     }
     cover = artist_cover_sources(
-        item.get("name") or "",
+        name,
         artist_id=item.get("id"),
         artist_covers=artist_covers,
-        mbid=item.get("mbid") or "",
+        mbid=mbid,
     )
     if cover:
         row["cover"] = cover
@@ -420,6 +464,8 @@ def top_artist_row(item, top_plays, period, artist_covers):
 
 
 def top_album_row(item, top_plays, period, covers):
+    name = item.get("name") or ""
+    artist = item.get("artist") or ""
     plays = int(item.get("plays") or 0)
     bits = ["%s play%s" % (fmt_int(plays), "" if plays == 1 else "s")]
     if item.get("seconds"):
@@ -427,20 +473,30 @@ def top_album_row(item, top_plays, period, covers):
     move = fmt_rank_change(item.get("rank") or 1, item.get("prev_rank"), period)
     if move:
         bits.append(move)
+    web_url = "%s/album/%s" % (BASE, item["id"])
     row = {
-        "track": "%d. %s" % (int(item.get("rank") or 0), item.get("name") or ""),
-        "artist": item.get("artist") or "",
+        "track": "%d. %s" % (int(item.get("rank") or 0), name),
+        "artist": artist,
         "detail": " · ".join(bits),
-        "url": "%s/album/%s" % (BASE, item["id"]),
-        "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
+        "url": library_url("show", artist=artist, album=name, fallback=web_url),
+        "progress": min(100, max(1, round(plays * 100 / top_plays))) if top_plays > 0 else 0,
+        "buttons": [
+            {"text": "Play", "url": library_url("play", artist=artist, album=name),
+             "role": "quiet"},
+            {"text": "Queue", "url": library_url("queue", artist=artist, album=name),
+             "role": "quiet"},
+        ],
     }
-    cover = covers.get(item.get("id"))
+    cover = album_cover_sources(artist, name, item.get("id"), covers)
     if cover:
         row["cover"] = cover
     return row
 
 
 def top_track_row(item, top_plays, period, covers):
+    title = item.get("name") or ""
+    artist = item.get("artist") or ""
+    album = item.get("album") or ""
     plays = int(item.get("plays") or 0)
     bits = ["%s play%s" % (fmt_int(plays), "" if plays == 1 else "s")]
     if item.get("loved"):
@@ -448,14 +504,21 @@ def top_track_row(item, top_plays, period, covers):
     move = fmt_rank_change(item.get("rank") or 1, item.get("prev_rank"), period)
     if move:
         bits.append(move)
+    web_url = "%s/track/%s" % (BASE, item["id"])
     row = {
-        "track": "%d. %s" % (int(item.get("rank") or 0), item.get("name") or ""),
-        "artist": item.get("artist") or "",
+        "track": "%d. %s" % (int(item.get("rank") or 0), title),
+        "artist": artist,
         "detail": " · ".join(bits),
-        "url": "%s/track/%s" % (BASE, item["id"]),
-        "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
+        "url": library_url("show", artist=artist, album=album, title=title, fallback=web_url),
+        "progress": min(100, max(1, round(plays * 100 / top_plays))) if top_plays > 0 else 0,
+        "buttons": [
+            {"text": "Play", "url": library_url("play", artist=artist, album=album, title=title),
+             "role": "quiet"},
+            {"text": "Queue", "url": library_url("queue", artist=artist, album=album, title=title),
+             "role": "quiet"},
+        ],
     }
-    cover = covers.get(item.get("album_id"))
+    cover = album_cover_sources(artist, album, item.get("album_id"), covers)
     if cover:
         row["cover"] = cover
     return row
@@ -611,17 +674,21 @@ def discoveries_parts(period):
         parts.append({"heading": "New artists"})
         top_plays = max((int(a.get("plays") or 0) for a in new_artists), default=0)
         for item in new_artists[:10]:
+            name = item.get("name") or ""
             plays = int(item.get("plays") or 0)
             bits = [plural(plays, "play")]
             if item.get("first_track"):
                 bits.append("first: " + item["first_track"])
+            web_url = "%s/artist/%s" % (BASE, item["id"])
             row = {
-                "track": item.get("name") or "",
+                "track": name,
                 "detail": " · ".join(bits),
-                "url": "%s/artist/%s" % (BASE, item["id"]),
-                "progress": max(1, round(plays * 100 / top_plays)) if top_plays > 0 else 0,
+                "url": library_url("show", artist=name, fallback=web_url),
+                "progress": min(100, max(1, round(plays * 100 / top_plays))) if top_plays > 0 else 0,
+                "buttons": [{"text": "Play", "url": library_url("play", artist=name),
+                             "role": "quiet"}],
             }
-            cover = artist_cover_sources(item.get("name") or "", item.get("id"), artist_covers)
+            cover = artist_cover_sources(name, item.get("id"), artist_covers)
             if cover:
                 row["cover"] = cover
             parts.append(row)
@@ -629,13 +696,17 @@ def discoveries_parts(period):
     if comebacks:
         parts.append({"heading": "Comebacks"})
         for item in comebacks[:10]:
+            name = item.get("name") or ""
             plays = int(item.get("plays") or 0)
+            web_url = "%s/artist/%s" % (BASE, item["id"])
             row = {
-                "track": item.get("name") or "",
+                "track": name,
                 "detail": "%s · %s" % (fmt_gap(item.get("gap_days") or 0), plural(plays, "play")),
-                "url": "%s/artist/%s" % (BASE, item["id"]),
+                "url": library_url("show", artist=name, fallback=web_url),
+                "buttons": [{"text": "Play", "url": library_url("play", artist=name),
+                             "role": "quiet"}],
             }
-            cover = artist_cover_sources(item.get("name") or "", item.get("id"), artist_covers)
+            cover = artist_cover_sources(name, item.get("id"), artist_covers)
             if cover:
                 row["cover"] = cover
             parts.append(row)
@@ -645,14 +716,23 @@ def discoveries_parts(period):
         covers = prefetch_images("album", [(x.get("id"), x.get("has_image")) for x in new_albums[:10]])
         parts.append({"heading": "New albums"})
         for item in new_albums[:10]:
+            name = item.get("name") or ""
+            artist = item.get("artist") or ""
             plays = int(item.get("plays") or 0)
+            web_url = "%s/album/%s" % (BASE, item["id"])
             row = {
-                "track": item.get("name") or "",
-                "artist": item.get("artist") or "",
+                "track": name,
+                "artist": artist,
                 "detail": plural(plays, "play"),
-                "url": "%s/album/%s" % (BASE, item["id"]),
+                "url": library_url("show", artist=artist, album=name, fallback=web_url),
+                "buttons": [
+                    {"text": "Play", "url": library_url("play", artist=artist, album=name),
+                     "role": "quiet"},
+                    {"text": "Queue", "url": library_url("queue", artist=artist, album=name),
+                     "role": "quiet"},
+                ],
             }
-            cover = covers.get(item.get("id"))
+            cover = album_cover_sources(artist, name, item.get("id"), covers)
             if cover:
                 row["cover"] = cover
             parts.append(row)
@@ -832,18 +912,29 @@ def explore_parts(period, selected_tag=""):
             )
             for m in items[:10]:
                 listen = m.get("listen") or {}
+                title = listen.get("track") or ""
                 artist = listen.get("artist") or ""
                 album = listen.get("album") or ""
                 subtitle = " · ".join(p for p in (artist, album) if p)
                 ts = listen.get("listened_at")
                 when = datetime.datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d") if ts else ""
+                web_url = "%s/track/%s" % (BASE, listen["track_id"])
                 row = {
-                    "track": "#%s · %s" % (fmt_int(m.get("number") or 0), listen.get("track") or ""),
+                    "track": "#%s · %s" % (fmt_int(m.get("number") or 0), title),
                     "artist": subtitle,
                     "detail": when,
-                    "url": "%s/track/%s" % (BASE, listen["track_id"]),
+                    "url": library_url("show", artist=artist, album=album, title=title,
+                                       fallback=web_url),
+                    "buttons": [
+                        {"text": "Play",
+                         "url": library_url("play", artist=artist, album=album, title=title),
+                         "role": "quiet"},
+                        {"text": "Queue",
+                         "url": library_url("queue", artist=artist, album=album, title=title),
+                         "role": "quiet"},
+                    ],
                 }
-                cover = covers.get(listen.get("album_id"))
+                cover = album_cover_sources(artist, album, listen.get("album_id"), covers)
                 if cover:
                     row["cover"] = cover
                 parts.append(row)
@@ -931,19 +1022,29 @@ def recent_parts(playing=None, scope="all", cursor=""):
     )
     now = time.time()
     for item in listens:
+        title = item.get("track") or ""
         artist = item.get("artist") or ""
         album = item.get("album") or ""
         subtitle = " · ".join(p for p in (artist, album) if p)
         detail_bits = [fmt_relative(item.get("listened_at"), now)]
         if item.get("loved"):
             detail_bits.append("♥")
+        web_url = "%s/track/%s" % (BASE, item["track_id"])
         row = {
-            "track": item.get("track") or "",
+            "track": title,
             "artist": subtitle,
             "detail": " · ".join(b for b in detail_bits if b),
-            "url": "%s/track/%s" % (BASE, item["track_id"]),
+            "url": library_url("show", artist=artist, album=album, title=title, fallback=web_url),
+            "buttons": [
+                {"text": "Play",
+                 "url": library_url("play", artist=artist, album=album, title=title),
+                 "role": "quiet"},
+                {"text": "Queue",
+                 "url": library_url("queue", artist=artist, album=album, title=title),
+                 "role": "quiet"},
+            ],
         }
-        cover = covers.get(item.get("album_id"))
+        cover = album_cover_sources(artist, album, item.get("album_id"), covers)
         if cover:
             row["cover"] = cover
         parts.append(row)

@@ -903,10 +903,11 @@ namespace {
 }
 
 // An image or cover is a local file path, an http/https URL, or an engine-served
-// melody://artist-image?… URL.
+// melody://artist-image?… or melody://album-cover?… URL.
 [[nodiscard]] bool imageSourceOk(const QString& source) {
     return QDir::isAbsolutePath(source) || httpUrl(source) ||
-           source.startsWith(QStringLiteral("melody://artist-image?"));
+           source.startsWith(QStringLiteral("melody://artist-image?")) ||
+           source.startsWith(QStringLiteral("melody://album-cover?"));
 }
 
 } // namespace
@@ -1780,6 +1781,89 @@ std::optional<PluginReleaseChoice> parsePluginReleaseChoice(const QUrl& link, QS
                           .arg(lengths.size()));
     }
     return choice;
+}
+
+std::optional<PluginLibraryLink> parsePluginLibraryLink(const QUrl& link, QString* why) {
+    const auto refuse = [why](const QString& said) -> std::optional<PluginLibraryLink> {
+        if (why != nullptr) {
+            *why = said;
+        }
+        return std::nullopt;
+    };
+    if (link.scheme() != QStringLiteral("melody") || link.host() != QStringLiteral("library")) {
+        return refuse(QStringLiteral("not a melody://library link"));
+    }
+    PluginLibraryLink parsed;
+    const auto path = link.path();
+    if (path == QStringLiteral("/show")) {
+        parsed.action = PluginLibraryLink::Action::show;
+    } else if (path == QStringLiteral("/play")) {
+        parsed.action = PluginLibraryLink::Action::play;
+    } else if (path == QStringLiteral("/queue")) {
+        parsed.action = PluginLibraryLink::Action::queue;
+    } else {
+        return refuse(QStringLiteral("unknown library action: %1").arg(path));
+    }
+    const QUrlQuery query{link};
+    const auto value = [&query](const QString& key) {
+        return query.queryItemValue(key, QUrl::FullyDecoded).trimmed();
+    };
+    parsed.artist = value(QStringLiteral("artist"));
+    parsed.album = value(QStringLiteral("album"));
+    parsed.title = value(QStringLiteral("title"));
+    parsed.artist_mbid = value(QStringLiteral("mbid"));
+    parsed.fallback = value(QStringLiteral("fallback"));
+    if (!parsed.fallback.isEmpty() && !httpUrl(parsed.fallback)) {
+        return refuse(QStringLiteral("fallback is not an http or https URL"));
+    }
+    if (parsed.artist.isEmpty() && parsed.album.isEmpty() && parsed.title.isEmpty() &&
+        parsed.artist_mbid.isEmpty()) {
+        return refuse(QStringLiteral("it names no artist, album or track"));
+    }
+    return parsed;
+}
+
+QStringList pluginLibraryQueries(const PluginLibraryLink& link) {
+    const auto term = [](const QString& text) { return quotedTerm(text.toStdString()); };
+    QStringList artist_terms;
+    if (!link.artist_mbid.isEmpty()) {
+        const auto mbid = term(link.artist_mbid);
+        artist_terms << QStringLiteral("musicbrainzalbumartistid IS %1").arg(mbid)
+                     << QStringLiteral("musicbrainzartistid IS %1").arg(mbid);
+    }
+    if (!link.artist.isEmpty()) {
+        const auto name = term(link.artist);
+        artist_terms << QStringLiteral("albumartist IS %1").arg(name)
+                     << QStringLiteral("artist IS %1").arg(name);
+    }
+    const QString artist_clause =
+        artist_terms.isEmpty()
+            ? QString{}
+            : QStringLiteral("(%1)").arg(artist_terms.join(QStringLiteral(" OR ")));
+    const auto combine = [&artist_clause](const QString& rest) {
+        return artist_clause.isEmpty() ? rest
+                                       : QStringLiteral("%1 AND %2").arg(artist_clause, rest);
+    };
+
+    QStringList candidates;
+    if (!link.title.isEmpty()) {
+        const auto title_is = QStringLiteral("title IS %1").arg(term(link.title));
+        if (!link.album.isEmpty()) {
+            candidates << combine(
+                QStringLiteral("album IS %1 AND %2").arg(term(link.album), title_is));
+        }
+        candidates << combine(title_is);
+        return candidates;
+    }
+    if (!link.album.isEmpty()) {
+        candidates << combine(QStringLiteral("album IS %1").arg(term(link.album)));
+        candidates << combine(QStringLiteral("album HAS %1").arg(term(link.album)));
+        return candidates;
+    }
+    if (!artist_clause.isEmpty()) {
+        candidates << artist_clause;
+    }
+    return candidates;
 }
 
 QByteArray pluginStatusInput(const PluginStatus& status, const PluginEngine& engine,

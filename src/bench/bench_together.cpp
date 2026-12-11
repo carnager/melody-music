@@ -25,7 +25,8 @@ bool BenchMainWindow::openLink(const QString& link, const bool inside) {
     if (url.scheme() != QStringLiteral("melody")) {
         return false;
     }
-    if (url.host() == QStringLiteral("panel") || url.host() == QStringLiteral("list")) {
+    if (url.host() == QStringLiteral("panel") || url.host() == QStringLiteral("list") ||
+        url.host() == QStringLiteral("library")) {
         return openPluginLink(url, inside);
     }
     if (url.host() == QStringLiteral("choose")) {

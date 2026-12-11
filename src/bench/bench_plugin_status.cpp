@@ -8,20 +8,29 @@
 #include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
+#include "bench/bench_main_window_helpers.hpp"
 #include "bench/file_work_tools.hpp"
+#include "bench/local_library_panel.hpp"
 #include "bench/musicbrainz_identify_dialog.hpp"
 #include "bench/plugin_panel_view.hpp"
 #include "bench/plugin_panel_window.hpp"
 #include "bench/plugin_status_button.hpp"
+#include "bench/post_back.hpp"
+#include "trackknife/query/tkq.hpp"
+#include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QLayout>
+#include <QPointer>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QtConcurrent>
 
 #include <algorithm>
 #include <memory>
@@ -248,6 +257,117 @@ bool BenchMainWindow::openPluginLink(const QUrl& url, const bool inside) {
                             .arg(parts.join(QLatin1Char('/'))),
                         10'000);
         }
+        return true;
+    }
+    if (url.host() == QStringLiteral("library")) {
+        QString why;
+        const auto parsed = parsePluginLibraryLink(url, &why);
+        if (!parsed) {
+            showMessage(QStringLiteral("Melody cannot open that library link: %1").arg(why), 8'000);
+            return true;
+        }
+        const auto library_key = workspace_->libraryKey();
+        auto* source = workspace_->catalogueOf(library_key);
+        if (source == nullptr) {
+            if (!parsed->fallback.isEmpty()) {
+                QDesktopServices::openUrl(QUrl{parsed->fallback});
+            } else {
+                showMessage(QStringLiteral("No library engine is connected"), 6'000);
+            }
+            return true;
+        }
+        const auto queries = pluginLibraryQueries(*parsed);
+        const QString label = !parsed->title.isEmpty()   ? parsed->title
+                              : !parsed->album.isEmpty() ? parsed->album
+                                                         : parsed->artist;
+        std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
+        const QPointer<BenchMainWindow> self{this};
+        static_cast<void>(QtConcurrent::run([self, catalogue = std::move(catalogue), library_key,
+                                             parsed = *parsed, queries, label] {
+            constexpr std::size_t max_rows = 500;
+            std::vector<std::string> matched_paths;
+            QString matched_query;
+            for (const auto& candidate : queries) {
+                const auto compiled = query::compile_tkq(candidate.toStdString());
+                if (!compiled) {
+                    continue;
+                }
+                auto paths = catalogue->filter_paths(*compiled);
+                if (paths && !paths->empty()) {
+                    matched_paths = std::move(*paths);
+                    matched_query = candidate;
+                    break;
+                }
+            }
+            std::vector<LocalTrackRow> rows;
+            if (!matched_paths.empty() && parsed.action != PluginLibraryLink::Action::show) {
+                if (!parsed.title.isEmpty()) {
+                    matched_paths.resize(1U);
+                } else if (matched_paths.size() > max_rows) {
+                    matched_paths.resize(max_rows);
+                }
+                if (auto cached = catalogue->cached_tracks(matched_paths)) {
+                    rows.reserve(cached->size());
+                    for (auto& track : *cached) {
+                        rows.push_back(cached_library_row(std::move(track)));
+                    }
+                }
+            }
+            std::string first_path = matched_paths.empty() ? std::string{} : matched_paths.front();
+            postBack(self, [self, library_key, parsed, label, matched_query,
+                            first_path = std::move(first_path), rows = std::move(rows)]() mutable {
+                if (first_path.empty()) {
+                    if (!parsed.fallback.isEmpty()) {
+                        QDesktopServices::openUrl(QUrl{parsed.fallback});
+                    } else {
+                        self->showMessage(QStringLiteral("Not in library: %1").arg(label), 5'000);
+                    }
+                    return;
+                }
+                if (parsed.action == PluginLibraryLink::Action::show) {
+                    if (!parsed.title.isEmpty()) {
+                        self->locateInLibrary(library_key, std::move(first_path), false);
+                    } else if (!parsed.album.isEmpty()) {
+                        self->locateInLibrary(library_key, std::move(first_path), true);
+                    } else if (auto* panel = self->libraryOf(library_key);
+                               panel != nullptr && self->canLocate(library_key)) {
+                        int source_tab = 1;
+                        for (int index = 0;
+                             !library_key.isLocal() && index < self->local_source_tabs_->count();
+                             ++index) {
+                            if (self->local_source_tabs_->tabData(index).toString() ==
+                                library_key.text()) {
+                                source_tab = index;
+                            }
+                        }
+                        self->local_source_tabs_->setCurrentIndex(source_tab);
+                        self->refreshActiveContext();
+                        panel->browser().setQueryMode(true);
+                        panel->browser().setSearch(matched_query);
+                    } else {
+                        self->locateInLibrary(library_key, std::move(first_path), true);
+                    }
+                    return;
+                }
+                if (rows.empty()) {
+                    self->showMessage(QStringLiteral("Not in library: %1").arg(label), 5'000);
+                    return;
+                }
+                if (parsed.action == PluginLibraryLink::Action::queue) {
+                    const auto count = rows.size();
+                    self->workspace_->enqueueLocalRequests(std::move(rows), -1, library_key);
+                    self->refreshUpNext();
+                    self->showMessage(count == 1U
+                                          ? QStringLiteral("Queued %1 in Up Next").arg(label)
+                                          : QStringLiteral("Queued %1 tracks (%2) in Up Next")
+                                                .arg(count)
+                                                .arg(label),
+                                      4'000);
+                    return;
+                }
+                self->workspace_->playFoundRows(std::move(rows), library_key);
+            });
+        }));
         return true;
     }
     if (url.path() != QStringLiteral("/add")) {

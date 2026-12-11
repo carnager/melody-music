@@ -324,7 +324,7 @@ and answers what to show, in parts Melody draws:
 | Heading | `heading` |
 | Paragraph | `paragraph` |
 | Item | `text`, and `detail` beneath, a `url` it opens |
-| Image | `image` -- an absolute path, an `http`/`https` URL, or `melody://artist-image?…` (resolved asynchronously by the engine) -- and `caption`, `url`; as wide as the panel, no wider than it is |
+| Image | `image` -- an absolute path, an `http`/`https` URL, or `melody://artist-image?…` / `melody://album-cover?…` (resolved asynchronously by the engine) -- and `caption`, `url`; as wide as the panel, no wider than it is |
 | Link | `link`, its `url`, and `detail` -- what it is about, its tip; links side by side are a row of small buttons |
 
 The title is the panel's heading; a heading opens a section; a paragraph
@@ -372,8 +372,16 @@ nothing else.
 
 ## Links a panel hands on
 
-A panel's link or button may open, besides web pages, three of Melody's own -- only from within Melody, never from a browser:
+A panel's link or button may open, besides web pages, four of Melody's own -- only from within Melody, never from a browser:
 
+- `melody://library/show?artist=Band&album=Record&title=Track&mbid=…&fallback=https://…`
+  (and `/play` or `/queue`) looks up an artist, album or track on the
+  configured library engine (`tkq` query by MBID/artist/album/title).
+  `show` reveals the track or album in the Library panel (or filters the
+  Library to the artist); `play` appends and starts playing without clearing
+  the open list; `queue` adds to Up Next. When the library does not hold a
+  match, `fallback` (an `http` or `https` URL) is opened instead, or Melody
+  reports that it is not in the library.
 - `melody://panel/<plugin>/<panel>?action=search&value=Band%20Record`
   shows another plugin's panel and asks it, told
   `"action": {"id": "search", "value": "Band Record"}` as if one of its own

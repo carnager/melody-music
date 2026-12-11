@@ -377,6 +377,9 @@ class Workspace final : public QObject {
     // first, else (for another engine) its own tab; or a new tab.
     void placeFoundRows(const QString& name, std::vector<LocalTrackRow> rows,
                         LocalLibraryAction action, const EngineKey& engine);
+    // Appends rows into the library engine's current or default tab and starts
+    // playing from the first appended row without clearing existing items.
+    void playFoundRows(std::vector<LocalTrackRow> rows, const EngineKey& engine);
     // A dynamic playlist's result as a tab of its own, laid out
     // flat as it was shown: to play from (not shown), or as an editable
     // snapshot (shown).

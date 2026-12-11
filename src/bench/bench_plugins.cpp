@@ -14,6 +14,7 @@
 #include "bench/plugin_panel_view.hpp"
 #include "bench/plugin_panel_window.hpp"
 #include "bench/settings_keys.hpp"
+#include "trackknife/query/tkq.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
 #include "workspace/sources.hpp"
@@ -236,83 +237,138 @@ bool BenchMainWindow::PluginPanelDock::active() const {
 }
 
 void BenchMainWindow::buildPluginPanels() {
-    // Wire engine-served panel image URLs (`melody://artist-image?...`) so
-    // panels can ask the engine asynchronously without blocking or local paths.
-    PanelImageCache::instance().setEngineImageFetcher(
-        [self = QPointer{this}](const QUrl& url, const int max_edge, QObject* receiver,
-                                std::function<void(QByteArray)> done) {
-            if (self.isNull() || self->workspace_ == nullptr ||
-                url.host() != QStringLiteral("artist-image")) {
-                done({});
-                return;
-            }
+    // Wire engine-served panel image URLs (`melody://artist-image?...` and
+    // `melody://album-cover?...`) so panels can ask the engine asynchronously
+    // without blocking or local paths.
+    PanelImageCache::instance().setEngineImageFetcher([self = QPointer{this}](
+                                                          const QUrl& url, const int max_edge,
+                                                          QObject* receiver,
+                                                          std::function<void(QByteArray)> done) {
+        if (self.isNull() || self->workspace_ == nullptr) {
+            done({});
+            return;
+        }
+        if (url.host() == QStringLiteral("album-cover")) {
             const QUrlQuery query{url};
-            const auto path = query.queryItemValue(QStringLiteral("path"), QUrl::FullyDecoded);
-            const auto artist = query.queryItemValue(QStringLiteral("artist"), QUrl::FullyDecoded);
-            const auto mbid = query.queryItemValue(QStringLiteral("mbid"), QUrl::FullyDecoded);
-            std::shared_ptr<engine::RemoteFileWork> work;
-            const auto library_work = [&]() -> std::shared_ptr<engine::RemoteFileWork> {
-                const auto library = bench::libraryEngine();
-                for (const auto& engine : self->workspace_->engines_) {
-                    if (engine->does_file_work && engine->file_work &&
-                        (library == QLatin1String(SettingsKeys::library_engine_local)
-                             ? engine->key.isLocal()
-                             : engine->setting.address == library)) {
-                        return engine->file_work;
-                    }
-                }
-                return {};
-            };
-            const auto transport_work = [&]() -> std::shared_ptr<engine::RemoteFileWork> {
-                if (const auto* link = self->workspace_->linkOf(self->workspace_->transport_);
-                    link != nullptr) {
-                    return self->workspace_->fileWorkOf(link->key);
-                }
-                return {};
-            };
-            // A track path belongs to the playing engine; an artist name alone
-            // (e.g. from stats or top lists) belongs to the library engine first.
-            if (!path.isEmpty()) {
-                work = transport_work();
-                if (!work) {
-                    work = library_work();
-                }
-            } else {
-                work = library_work();
-                if (!work) {
-                    work = transport_work();
-                }
-            }
-            if (!work) {
-                work = self->workspace_->fileWorkOf(EngineKey::local());
-            }
-            if (!work) {
+            PluginLibraryLink target{
+                .action = PluginLibraryLink::Action::show,
+                .artist =
+                    query.queryItemValue(QStringLiteral("artist"), QUrl::FullyDecoded).trimmed(),
+                .album =
+                    query.queryItemValue(QStringLiteral("album"), QUrl::FullyDecoded).trimmed(),
+                .title = {},
+                .artist_mbid =
+                    query.queryItemValue(QStringLiteral("mbid"), QUrl::FullyDecoded).trimmed(),
+                .fallback = {}};
+            const auto queries = pluginLibraryQueries(target);
+            auto* source = self->workspace_->catalogueOf(self->workspace_->libraryKey());
+            if (target.album.isEmpty() || queries.isEmpty() || source == nullptr) {
                 done({});
                 return;
             }
+            std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
             const QPointer<QObject> guard{receiver};
-            static_cast<void>(QtConcurrent::run(
-                [work = std::move(work), raw_path = path.toLocal8Bit().toStdString(),
-                 artist = artist.toStdString(), mbid = mbid.toStdString(), max_edge, guard,
-                 done = std::move(done)]() mutable {
-                    QByteArray bytes;
-                    if (auto found = work->artist_image(raw_path, artist, mbid, max_edge);
-                        found && !found->empty()) {
-                        bytes = QByteArray(reinterpret_cast<const char*>(found->data()),
-                                           static_cast<qsizetype>(found->size()));
+            static_cast<void>(QtConcurrent::run([catalogue = std::move(catalogue), queries, guard,
+                                                 done = std::move(done)]() mutable {
+                QByteArray bytes;
+                for (const auto& candidate : queries) {
+                    const auto compiled = query::compile_tkq(candidate.toStdString());
+                    if (!compiled) {
+                        continue;
                     }
-                    if (!guard.isNull()) {
-                        QMetaObject::invokeMethod(
-                            guard.data(),
-                            [guard, bytes = std::move(bytes), done = std::move(done)]() mutable {
-                                if (!guard.isNull()) {
-                                    done(bytes);
-                                }
-                            },
-                            Qt::QueuedConnection);
+                    auto paths = catalogue->filter_paths(*compiled);
+                    if (paths && !paths->empty()) {
+                        if (auto art = catalogue->artwork(paths->front()); art && !art->empty()) {
+                            bytes = QByteArray(reinterpret_cast<const char*>(art->data()),
+                                               static_cast<qsizetype>(art->size()));
+                        }
+                        break;
                     }
-                }));
-        });
+                }
+                if (!guard.isNull()) {
+                    QMetaObject::invokeMethod(
+                        guard.data(),
+                        [guard, bytes = std::move(bytes), done = std::move(done)]() mutable {
+                            if (!guard.isNull()) {
+                                done(bytes);
+                            }
+                        },
+                        Qt::QueuedConnection);
+                }
+            }));
+            return;
+        }
+        if (url.host() != QStringLiteral("artist-image")) {
+            done({});
+            return;
+        }
+        const QUrlQuery query{url};
+        const auto path = query.queryItemValue(QStringLiteral("path"), QUrl::FullyDecoded);
+        const auto artist = query.queryItemValue(QStringLiteral("artist"), QUrl::FullyDecoded);
+        const auto mbid = query.queryItemValue(QStringLiteral("mbid"), QUrl::FullyDecoded);
+        std::shared_ptr<engine::RemoteFileWork> work;
+        const auto library_work = [&]() -> std::shared_ptr<engine::RemoteFileWork> {
+            const auto library = bench::libraryEngine();
+            for (const auto& engine : self->workspace_->engines_) {
+                if (engine->does_file_work && engine->file_work &&
+                    (library == QLatin1String(SettingsKeys::library_engine_local)
+                         ? engine->key.isLocal()
+                         : engine->setting.address == library)) {
+                    return engine->file_work;
+                }
+            }
+            return {};
+        };
+        const auto transport_work = [&]() -> std::shared_ptr<engine::RemoteFileWork> {
+            if (const auto* link = self->workspace_->linkOf(self->workspace_->transport_);
+                link != nullptr) {
+                return self->workspace_->fileWorkOf(link->key);
+            }
+            return {};
+        };
+        // A track path belongs to the playing engine; an artist name alone
+        // (e.g. from stats or top lists) belongs to the library engine first.
+        if (!path.isEmpty()) {
+            work = transport_work();
+            if (!work) {
+                work = library_work();
+            }
+        } else {
+            work = library_work();
+            if (!work) {
+                work = transport_work();
+            }
+        }
+        if (!work) {
+            work = self->workspace_->fileWorkOf(EngineKey::local());
+        }
+        if (!work) {
+            done({});
+            return;
+        }
+        const QPointer<QObject> guard{receiver};
+        static_cast<void>(
+            QtConcurrent::run([work = std::move(work), raw_path = path.toLocal8Bit().toStdString(),
+                               artist = artist.toStdString(), mbid = mbid.toStdString(), max_edge,
+                               guard, done = std::move(done)]() mutable {
+                QByteArray bytes;
+                if (auto found = work->artist_image(raw_path, artist, mbid, max_edge);
+                    found && !found->empty()) {
+                    bytes = QByteArray(reinterpret_cast<const char*>(found->data()),
+                                       static_cast<qsizetype>(found->size()));
+                }
+                if (!guard.isNull()) {
+                    QMetaObject::invokeMethod(
+                        guard.data(),
+                        [guard, bytes = std::move(bytes), done = std::move(done)]() mutable {
+                            if (!guard.isNull()) {
+                                done(bytes);
+                            }
+                        },
+                        Qt::QueuedConnection);
+                }
+            }));
+    });
     auto existing = std::move(plugin_panels_);
     plugin_panels_.clear();
     delete plugin_window_entries_.data();

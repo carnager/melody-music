@@ -444,6 +444,24 @@ struct PluginReleaseChoice {
 [[nodiscard]] std::optional<PluginReleaseChoice> parsePluginReleaseChoice(const QUrl& link,
                                                                           QString* why);
 
+// melody://library/{show|play|queue}?artist=…&album=…&title=…&mbid=…&fallback=…:
+// a panel asks Melody to locate, play or queue an artist, album or track from
+// the configured library engine, optionally falling back to an http(s) URL when
+// the library does not hold it.
+struct PluginLibraryLink {
+    enum class Action { show, play, queue };
+    Action action{Action::show};
+    QString artist;
+    QString album;
+    QString title;
+    QString artist_mbid;
+    QString fallback;
+};
+[[nodiscard]] std::optional<PluginLibraryLink> parsePluginLibraryLink(const QUrl& link,
+                                                                      QString* why);
+// Candidate tkq queries for a library link, most specific first.
+[[nodiscard]] QStringList pluginLibraryQueries(const PluginLibraryLink& link);
+
 // What a status answers -- a few words, a count drawn beside them
 // in the accent, and what it is about, said under the pointer. Neither
 // words nor a count above 0, it is not shown.

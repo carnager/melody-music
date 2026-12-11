@@ -49,6 +49,7 @@ class PluginsTest final : public QObject {
     void iconsAndProgressAreRead();
     void officialPluginsReadWithTheirIcons();
     void aReleaseIsChosenForAPanel();
+    void libraryLinksAndAlbumCoversAreRead();
     void theScriptsPluginRunsTheCommandsSet();
     void theTogetherPluginAsksTheEngine();
 
@@ -1558,6 +1559,69 @@ void PluginsTest::aReleaseIsChosenForAPanel() {
     QCOMPARE(action.value(QStringLiteral("value")).toString(),
              QStringLiteral("e672ffc3-91d4-4cd3-8bd6-b032b96701d8"));
     QCOMPARE(action.value(QStringLiteral("medium")).toInt(), 2);
+}
+
+void PluginsTest::libraryLinksAndAlbumCoversAreRead() {
+    QString why;
+    const auto show = parsePluginLibraryLink(
+        QUrl{QStringLiteral("melody://library/show?artist=Testament&album=Low"
+                            "&title=Hail%20Mary&mbid=05106775-5d45-4131-aecc-1177f813ba11"
+                            "&fallback=https://example.org/track/90")},
+        &why);
+    QVERIFY2(show.has_value(), qPrintable(why));
+    QCOMPARE(show->action, PluginLibraryLink::Action::show);
+    QCOMPARE(show->artist, QStringLiteral("Testament"));
+    QCOMPARE(show->album, QStringLiteral("Low"));
+    QCOMPARE(show->title, QStringLiteral("Hail Mary"));
+    QCOMPARE(show->artist_mbid, QStringLiteral("05106775-5d45-4131-aecc-1177f813ba11"));
+    QCOMPARE(show->fallback, QStringLiteral("https://example.org/track/90"));
+
+    const auto track_queries = pluginLibraryQueries(*show);
+    QCOMPARE(track_queries.size(), 2);
+    for (const auto& candidate : track_queries) {
+        const auto compiled = query::compile_tkq(candidate.toStdString());
+        QVERIFY2(compiled.has_value(), qPrintable(candidate));
+    }
+    QVERIFY(track_queries.first().contains(QStringLiteral("album IS \"Low\"")));
+    QVERIFY(track_queries.first().contains(QStringLiteral("title IS \"Hail Mary\"")));
+
+    const auto album = parsePluginLibraryLink(
+        QUrl{QStringLiteral(
+            "melody://library/play?artist=88%20Fingers%20Louie&album=Behind%20Bars")},
+        &why);
+    QVERIFY2(album.has_value(), qPrintable(why));
+    QCOMPARE(album->action, PluginLibraryLink::Action::play);
+    const auto album_queries = pluginLibraryQueries(*album);
+    QCOMPARE(album_queries.size(), 2);
+    QVERIFY(album_queries.at(0).contains(QStringLiteral("album IS \"Behind Bars\"")));
+    QVERIFY(album_queries.at(1).contains(QStringLiteral("album HAS \"Behind Bars\"")));
+    for (const auto& candidate : album_queries) {
+        const auto compiled = query::compile_tkq(candidate.toStdString());
+        QVERIFY2(compiled.has_value(), qPrintable(candidate));
+    }
+
+    const auto queued = parsePluginLibraryLink(
+        QUrl{QStringLiteral("melody://library/queue?artist=Testament")}, &why);
+    QVERIFY2(queued.has_value(), qPrintable(why));
+    QCOMPARE(queued->action, PluginLibraryLink::Action::queue);
+
+    for (const auto* wrong : {"melody://library/delete?artist=Testament", "melody://library/show",
+                              "melody://library/show?artist=Testament&fallback=file:///etc/passwd",
+                              "melody://other/show?artist=Testament"}) {
+        why.clear();
+        QVERIFY2(!parsePluginLibraryLink(QUrl{QString::fromLatin1(wrong)}, &why), wrong);
+        QVERIFY2(!why.isEmpty(), wrong);
+    }
+
+    // Panel track rows accept melody://album-cover? fallback sources and melody://library/ links.
+    QString problem;
+    const auto parsed = parsePluginPanel(
+        R"({"title": "", "parts": [{"track": "Low", "artist": "Testament",
+             "cover": ["melody://album-cover?artist=Testament&album=Low", "https://example.org/c.jpg"],
+             "url": "melody://library/show?artist=Testament&album=Low&fallback=https://example.org/album/50",
+             "buttons": [{"text": "Play", "url": "melody://library/play?artist=Testament&album=Low", "role": "quiet"}]}]})",
+        &problem);
+    QVERIFY2(parsed.has_value(), qPrintable(problem));
 }
 
 // Every official plugin reads, and the icons it names are there.

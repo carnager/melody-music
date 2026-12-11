@@ -119,6 +119,33 @@ void Workspace::placeFoundRows(const QString& name, std::vector<LocalTrackRow> r
     }
 }
 
+void Workspace::playFoundRows(std::vector<LocalTrackRow> rows, const EngineKey& engine) {
+    if (rows.empty()) {
+        return;
+    }
+    auto* destination = view_->currentList();
+    if (destination == nullptr || EngineKey::of(destination->document) != engine) {
+        const auto first = std::ranges::find_if(list_tabs_, [&engine](const auto& tab) {
+            return EngineKey::of(tab->document) == engine;
+        });
+        destination = first != list_tabs_.end() ? first->get()
+                      : link(engine) != nullptr ? engineTab(*link(engine))
+                                                : nullptr;
+    }
+    if (destination == nullptr) {
+        return;
+    }
+    const int first_row = destination->model->rowCount();
+    destination->model->appendRows(std::move(rows), -1);
+    markTabDirty(*destination);
+    syncArtwork(*destination);
+    schedulePersist();
+    view_->showList(*destination);
+    if (first_row < destination->model->rowCount()) {
+        playRow(*destination, first_row);
+    }
+}
+
 void Workspace::libraryAction(LibraryBrowser& browser,
                               std::vector<persistence::LibraryEntry> entries,
                               const LocalLibraryAction action, const QString& name) {

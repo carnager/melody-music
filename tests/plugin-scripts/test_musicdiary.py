@@ -343,11 +343,24 @@ class MusicDiaryPluginTest(unittest.TestCase):
         self.assertIn("120 listens", statuses[0]["status"])
         self.assertIn("+20% vs previous", statuses[0]["detail"])
 
-        # Album 50 caches real JPEG; album 51 placeholder SVG is omitted.
-        album_rows = [p for p in parts if p.get("url", "").startswith(self.base + "/album/")]
+        # Album 50 pairs melody://album-cover with the cached JPEG; album 51
+        # skips the SVG placeholder and keeps melody://album-cover alone.
+        album_rows = [p for p in parts
+                      if p.get("url", "").startswith("melody://library/show?")
+                      and "album=" in p.get("url", "")]
         self.assertEqual(len(album_rows), 2)
-        self.assertTrue(os.path.isfile(album_rows[0]["cover"]))
-        self.assertNotIn("cover", album_rows[1])
+        self.assertIsInstance(album_rows[0]["cover"], list)
+        self.assertEqual(album_rows[0]["cover"][0],
+                         "melody://album-cover?artist=Testament&album=Low")
+        self.assertTrue(os.path.isfile(album_rows[0]["cover"][1]))
+        self.assertEqual(album_rows[1]["cover"],
+                         "melody://album-cover?artist=Alcest&album=Kodama")
+        self.assertIn("fallback=" + urllib.parse.quote(self.base + "/album/50", safe=""),
+                      album_rows[0]["url"])
+        btn_texts = [b["text"] for b in album_rows[0]["buttons"]]
+        self.assertEqual(btn_texts, ["Play", "Queue"])
+        self.assertTrue(album_rows[0]["buttons"][0]["url"].startswith("melody://library/play?"))
+        self.assertTrue(album_rows[0]["buttons"][1]["url"].startswith("melody://library/queue?"))
 
     def test_switching_period_and_tabs_persists_state(self):
         # Switch to 30d and Artists tab.
