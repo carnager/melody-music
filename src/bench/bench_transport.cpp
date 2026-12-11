@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/about_dialog.hpp"
+#include "bench/animated_panel_dock.hpp"
 #include "bench/bench_main_window.hpp"
 #include "bench/desktop_media_session.hpp"
 #include "bench/desktop_notifier.hpp"
@@ -760,11 +761,25 @@ void BenchMainWindow::buildLocalPlaybackControls(QMenu* playback_menu) {
 // scheme is applied, so a light scheme after a dark one -- or the desktop
 // turning dark -- recolours them rather than leaving the last scheme's.
 void BenchMainWindow::styleHeader() {
-    const auto ground = palette().color(QPalette::Window);
+    const auto& header_surface = ColorSchemes::instance().surfaces().header;
+    const auto ground = header_surface.value_or(palette().color(QPalette::Window));
     const auto ink = palette().color(QPalette::Text);
     const auto shade = [&ground, &ink](const double amount) {
         return ui::mix(ground, ink, amount).name();
     };
+    if (auto* bar = findChild<QToolBar*>(QStringLiteral("bench-transport"))) {
+        if (header_surface) {
+            auto bar_palette = palette();
+            for (const auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+                bar_palette.setColor(group, QPalette::Window, *header_surface);
+            }
+            bar->setPalette(bar_palette);
+            bar->setAutoFillBackground(true);
+        } else {
+            bar->setPalette(QPalette{});
+            bar->setAutoFillBackground(false);
+        }
+    }
     // The one control that is always the next thing to do; with nothing to
     // play, a shade off the header rather than a dark hole.
     if (auto* play = findChild<QToolButton*>(QStringLiteral("bench-play"))) {
@@ -813,24 +828,55 @@ void BenchMainWindow::styleHeader() {
         panels_button_->setIcon(
             svgIcon(QStringLiteral(":/melody/panels/panel-right.svg"), palette()));
     }
+    styleSidebars();
+}
+
+void BenchMainWindow::styleSidebars() {
+    const auto& sidebar_surface = ColorSchemes::instance().surfaces().sidebar;
+    const auto apply_to = [this, &sidebar_surface](QWidget* widget) {
+        if (widget == nullptr) {
+            return;
+        }
+        if (sidebar_surface) {
+            auto side_palette = palette();
+            const auto alt = ui::mix(*sidebar_surface, palette().color(QPalette::Text), 0.03);
+            for (const auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
+                side_palette.setColor(group, QPalette::Window, *sidebar_surface);
+                side_palette.setColor(group, QPalette::Base, *sidebar_surface);
+                side_palette.setColor(group, QPalette::AlternateBase, alt);
+            }
+            widget->setPalette(side_palette);
+            widget->setAutoFillBackground(true);
+        } else {
+            widget->setPalette(QPalette{});
+            widget->setAutoFillBackground(false);
+        }
+    };
+    apply_to(sources_panel_);
+    for (auto* dock : sidePanels()) {
+        apply_to(dock);
+    }
 }
 
 void BenchMainWindow::styleStatusBar() {
     // The status bar as the header's counterpart: the same ground, a hairline
     // above, no frames around its parts, and the modes that are on tinted in
     // the accent -- so which are on can be seen, not hovered for.
-    const auto ground = palette().color(QPalette::Window);
+    const auto& header_surface = ColorSchemes::instance().surfaces().header;
+    const auto ground = header_surface.value_or(palette().color(QPalette::Window));
     const auto ink = palette().color(QPalette::Text);
     const auto accent = palette().color(QPalette::Highlight);
     const auto mix = [](const QColor& from, const QColor& to, const int percent) {
         return ui::mix(from, to, percent / 100.0).name();
     };
+    const auto bar_background =
+        header_surface ? QStringLiteral("background: %1; ").arg(header_surface->name()) : QString{};
     statusBar()->setSizeGripEnabled(false);
     statusBar()->setStyleSheet(
-        QStringLiteral("QStatusBar { border-top: 1px solid %1; }"
+        QStringLiteral("QStatusBar { %1border-top: 1px solid %2; }"
                        "QStatusBar::item { border: none; }"
                        "QStatusBar QLabel { color: palette(placeholder-text); }")
-            .arg(mix(ground, ink, 12)));
+            .arg(bar_background, mix(ground, ink, 12)));
     const auto mode_style =
         QStringLiteral("QToolButton { border: none; border-radius: 4px; padding: 3px; }"
                        "QToolButton:hover { background: %1; }"

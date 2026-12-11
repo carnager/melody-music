@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonDocument>
@@ -15,6 +16,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStyleHints>
+#include <QTimer>
 
 #include <algorithm>
 #include <array>
@@ -137,7 +139,10 @@ struct Roles {
         std::string_view{"success"},
         std::string_view{"warning"},
         std::string_view{"error"},
+        std::string_view{"playing"},
         // Surface overrides
+        std::string_view{"header"},
+        std::string_view{"sidebar"},
         std::string_view{"hairline"},
         std::string_view{"border"},
         std::string_view{"raised"},
@@ -158,6 +163,7 @@ struct Roles {
 struct RawTheme {
     QString id;
     QString name;
+    QString path;
     std::optional<ThemeAppearance> appearance;
     std::optional<QString> extends_id;
     std::map<QString, QColor> colors;
@@ -252,11 +258,13 @@ struct RawTheme {
     return is_dark ? SemanticColors{.star = QColor{0xf5, 0xc5, 0x18},
                                     .success = QColor{0x5c, 0xc3, 0x6b},
                                     .warning = QColor{0xf0, 0xb0, 0x4a},
-                                    .error = QColor{0xef, 0x6b, 0x6b}}
+                                    .error = QColor{0xef, 0x6b, 0x6b},
+                                    .playing = std::nullopt}
                    : SemanticColors{.star = QColor{0xf5, 0xc5, 0x18},
                                     .success = QColor{0x2e, 0x8b, 0x3a},
                                     .warning = QColor{0xb4, 0x6a, 0x00},
-                                    .error = QColor{0xc0, 0x39, 0x2b}};
+                                    .error = QColor{0xc0, 0x39, 0x2b},
+                                    .playing = std::nullopt};
 }
 
 // Turn a merged colour map (after `extends` resolution) into a complete Theme,
@@ -342,8 +350,11 @@ struct RawTheme {
         .success = pick("success", sem_defaults.success),
         .warning = pick("warning", sem_defaults.warning),
         .error = pick("error", sem_defaults.error),
+        .playing = lookup("playing"),
     };
     theme.surfaces = SurfaceColors{
+        .header = lookup("header"),
+        .sidebar = lookup("sidebar"),
         .hairline = lookup("hairline"),
         .border = lookup("border"),
         .raised = lookup("raised"),
@@ -369,7 +380,8 @@ struct RawTheme {
 [[nodiscard]] std::optional<Theme> resolve_raw_theme(const QString& id,
                                                      const std::map<QString, RawTheme>& pool,
                                                      const std::map<QString, QString>& raw_errors,
-                                                     QString* problem) {
+                                                     QString* problem,
+                                                     QStringList* source_paths = nullptr) {
     const auto fail = [problem](const QString& message) -> std::optional<Theme> {
         if (problem != nullptr) {
             *problem = message;
@@ -402,6 +414,10 @@ struct RawTheme {
             return fail(QStringLiteral("unknown base theme \"%1\"").arg(current));
         }
         chain.push_back(*node);
+        if (source_paths != nullptr && !node->path.isEmpty() &&
+            !node->path.startsWith(QLatin1Char(':')) && !source_paths->contains(node->path)) {
+            source_paths->push_back(node->path);
+        }
         if (!node->extends_id) {
             break;
         }
@@ -425,6 +441,27 @@ struct RawTheme {
     }
     const auto& leaf = chain.front();
     return finalize_theme(leaf.id, leaf.name, appearance, merged, leaf.builtin, problem);
+}
+
+void apply_accent_to_palette(QPalette& palette, const QColor& accent, const bool is_dark) {
+    if (!accent.isValid()) {
+        return;
+    }
+    const QColor on_accent =
+        luma(accent) > 0.55F ? QColor{0x00, 0x00, 0x00} : QColor{0xff, 0xff, 0xff};
+    const QColor link = is_dark ? accent.lighter(115) : accent.darker(110);
+    for (const auto group : {QPalette::Active, QPalette::Inactive}) {
+        palette.setColor(group, QPalette::Highlight, accent);
+        palette.setColor(group, QPalette::Accent, accent);
+        palette.setColor(group, QPalette::HighlightedText, on_accent);
+        palette.setColor(group, QPalette::Link, link);
+    }
+}
+
+[[nodiscard]] bool same_theme(const Theme& a, const Theme& b) {
+    return a.id == b.id && a.name == b.name && a.appearance == b.appearance &&
+           a.palette == b.palette && a.semantic == b.semantic && a.surfaces == b.surfaces &&
+           a.builtin == b.builtin;
 }
 
 [[nodiscard]] Theme builtin_theme(const QString& id) {
@@ -488,6 +525,12 @@ QString chosenThemeId() {
     return stored.isEmpty() ? QLatin1String(system_theme_id) : stored;
 }
 
+QColor chosenAccentOverride() {
+    const auto stored = QSettings{}.value(QLatin1String(accent_override_key)).toString().trimmed();
+    const auto parsed = parse_hex_color(stored);
+    return parsed.value_or(QColor{});
+}
+
 QStringList themeFolders() {
     if (const auto named = qEnvironmentVariable("MELODY_THEME_PATH"); !named.isEmpty()) {
         return named.split(QDir::listSeparator(), Qt::SkipEmptyParts);
@@ -540,6 +583,7 @@ std::vector<FoundTheme> discoverThemes() {
             FoundTheme item{
                 .id = id,
                 .path = entry.absoluteFilePath(),
+                .source_paths = {},
                 .theme = {},
                 .problem = {},
                 .builtin = false,
@@ -552,6 +596,7 @@ std::vector<FoundTheme> discoverThemes() {
                 continue;
             }
             if (auto raw = parse_raw_theme(file.readAll(), id, false, &item.problem)) {
+                raw->path = item.path;
                 raw_pool.emplace(id, std::move(*raw));
             } else {
                 raw_errors.emplace(id, item.problem);
@@ -570,10 +615,12 @@ std::vector<FoundTheme> discoverThemes() {
                 FoundTheme item{
                     .id = id,
                     .path = QStringLiteral(":/themes/%1.json").arg(id),
+                    .source_paths = {},
                     .theme = {},
                     .problem = {},
                     .builtin = true,
                 };
+                raw->path = item.path;
                 raw_pool.emplace(id, std::move(*raw));
                 found.push_back(std::move(item));
             }
@@ -584,7 +631,8 @@ std::vector<FoundTheme> discoverThemes() {
         if (!item.problem.isEmpty()) {
             continue;
         }
-        item.theme = resolve_raw_theme(item.id, raw_pool, raw_errors, &item.problem);
+        item.theme =
+            resolve_raw_theme(item.id, raw_pool, raw_errors, &item.problem, &item.source_paths);
     }
 
     // Shipped Light and Dark first, then user themes alphabetically by name.
@@ -627,21 +675,119 @@ ColorSchemes& ColorSchemes::instance() {
 
 ColorSchemes::ColorSchemes() : semantic_{defaultSemanticColors(false)} {}
 
-void ColorSchemes::applyTheme(const Theme& theme) {
-    QGuiApplication::setPalette(theme.palette);
+void ColorSchemes::applyTheme(const Theme& theme, const QColor& accent_override) {
+    auto palette = theme.palette;
+    auto surfaces = theme.surfaces;
+    const bool is_dark = theme.appearance == ThemeAppearance::dark;
+    if (accent_override.isValid()) {
+        apply_accent_to_palette(palette, accent_override, is_dark);
+        // Let selection follow the user's chosen accent rather than staying on
+        // the base theme's pinned selection tint.
+        surfaces.selection.reset();
+    }
+    QGuiApplication::setPalette(palette);
     own_ = true;
     semantic_ = theme.semantic;
-    surfaces_ = theme.surfaces;
+    surfaces_ = surfaces;
+    active_theme_ = theme;
+}
+
+void ColorSchemes::watchThemeFiles(const QStringList& paths) {
+    watched_files_ = paths;
+    if (paths.isEmpty()) {
+        if (watcher_ != nullptr) {
+            if (!watcher_->files().isEmpty()) {
+                watcher_->removePaths(watcher_->files());
+            }
+            if (!watcher_->directories().isEmpty()) {
+                watcher_->removePaths(watcher_->directories());
+            }
+        }
+        if (reload_timer_ != nullptr) {
+            reload_timer_->stop();
+        }
+        return;
+    }
+    if (watcher_ == nullptr) {
+        watcher_ = new QFileSystemWatcher(this);
+        reload_timer_ = new QTimer(this);
+        reload_timer_->setSingleShot(true);
+        reload_timer_->setInterval(150);
+        connect(watcher_, &QFileSystemWatcher::fileChanged, this, &ColorSchemes::scheduleReload);
+        connect(watcher_, &QFileSystemWatcher::directoryChanged, this,
+                &ColorSchemes::scheduleReload);
+        connect(reload_timer_, &QTimer::timeout, this, &ColorSchemes::reloadWatchedTheme);
+    }
+    if (!watcher_->files().isEmpty()) {
+        watcher_->removePaths(watcher_->files());
+    }
+    if (!watcher_->directories().isEmpty()) {
+        watcher_->removePaths(watcher_->directories());
+    }
+    QStringList dirs;
+    for (const auto& path : paths) {
+        if (QFileInfo::exists(path)) {
+            watcher_->addPath(path);
+        }
+        const auto dir = QFileInfo{path}.absolutePath();
+        if (!dir.isEmpty() && !dirs.contains(dir) && QDir{dir}.exists()) {
+            dirs.push_back(dir);
+        }
+    }
+    if (!dirs.isEmpty()) {
+        watcher_->addPaths(dirs);
+    }
+}
+
+void ColorSchemes::scheduleReload() {
+    if (reload_timer_ != nullptr) {
+        reload_timer_->start();
+    }
+}
+
+void ColorSchemes::reloadWatchedTheme() {
+    if (theme_id_ == QLatin1String(system_theme_id) || watched_files_.isEmpty()) {
+        return;
+    }
+    const auto themes = discoverThemes();
+    const auto it = std::ranges::find_if(
+        themes, [this](const FoundTheme& item) { return item.id == theme_id_; });
+    if (it == themes.end() || !it->theme) {
+        // Keep the current palette while the user is mid-edit with invalid JSON,
+        // and re-arm the watcher so the next valid save reloads automatically.
+        watchThemeFiles(watched_files_);
+        return;
+    }
+    watchThemeFiles(it->source_paths);
+    if (active_theme_ && same_theme(*active_theme_, *it->theme)) {
+        return;
+    }
+    applyTheme(*it->theme, accent_override_);
+    const bool dark_icons = it->theme->appearance == ThemeAppearance::dark;
+    if (desktop_icon_theme_) {
+        const auto icon_theme = iconThemeVariant(*desktop_icon_theme_, dark_icons);
+        if (icon_theme != QIcon::themeName()) {
+            QIcon::setThemeName(icon_theme);
+            ++icon_revision_;
+        }
+    }
+    emit applied();
 }
 
 void ColorSchemes::apply(const QString& requested_id) {
+    apply(requested_id, chosenAccentOverride());
+}
+
+void ColorSchemes::apply(const QString& requested_id, const QColor& accent_override) {
     if (!desktop_icon_theme_) {
         desktop_icon_theme_ = QIcon::themeName();
     }
+    accent_override_ = accent_override.isValid() ? accent_override : QColor{};
     const auto id =
         requested_id.trimmed().isEmpty() ? QLatin1String(system_theme_id) : requested_id.trimmed();
     bool applied_custom = false;
     bool dark_icons = false;
+    QStringList watch_paths;
 
     if (id != QLatin1String(system_theme_id)) {
         const auto themes = discoverThemes();
@@ -649,13 +795,14 @@ void ColorSchemes::apply(const QString& requested_id) {
                 themes, [&id](const FoundTheme& item) { return item.id == id && item.theme; });
             it != themes.end()) {
             theme_id_ = id;
-            applyTheme(*it->theme);
+            applyTheme(*it->theme, accent_override_);
             dark_icons = it->theme->appearance == ThemeAppearance::dark;
+            watch_paths = it->source_paths;
             applied_custom = true;
         } else if (id == QStringLiteral("dark") || id == QStringLiteral("light")) {
             const auto builtin = builtin_theme(id);
             theme_id_ = id;
-            applyTheme(builtin);
+            applyTheme(builtin, accent_override_);
             dark_icons = builtin.appearance == ThemeAppearance::dark;
             applied_custom = true;
         }
@@ -663,6 +810,7 @@ void ColorSchemes::apply(const QString& requested_id) {
 
     if (!applied_custom) {
         theme_id_ = QLatin1String(system_theme_id);
+        active_theme_.reset();
         // The desktop's own, unset, to follow it; the dark theme only where
         // the desktop says dark and hands over a light palette.
         QGuiApplication::setPalette(QPalette{});
@@ -672,15 +820,22 @@ void ColorSchemes::apply(const QString& requested_id) {
         if (hints != nullptr && hints->colorScheme() == Qt::ColorScheme::Dark &&
             luma(QGuiApplication::palette().color(QPalette::Window)) > 0.5F) {
             const auto dark = builtin_theme(QStringLiteral("dark"));
-            applyTheme(dark);
+            applyTheme(dark, accent_override_);
             dark_icons = true;
         } else {
             const bool desktop_dark =
                 QGuiApplication::palette().color(QPalette::Window).lightness() < 128;
             semantic_ = defaultSemanticColors(desktop_dark);
             dark_icons = desktop_dark;
+            if (accent_override_.isValid()) {
+                auto desktop = QGuiApplication::palette();
+                apply_accent_to_palette(desktop, accent_override_, desktop_dark);
+                QGuiApplication::setPalette(desktop);
+            }
         }
     }
+
+    watchThemeFiles(watch_paths);
 
     // Icons to match: the desktop's own theme with its colours, else its
     // variant for the theme in use.
@@ -695,7 +850,7 @@ void ColorSchemes::apply(const QString& requested_id) {
         if (const auto* hints = QGuiApplication::styleHints(); hints != nullptr) {
             connect(hints, &QStyleHints::colorSchemeChanged, this, [this] {
                 if (theme_id_ == QLatin1String(system_theme_id)) {
-                    apply(QLatin1String(system_theme_id));
+                    apply(QLatin1String(system_theme_id), accent_override_);
                 }
             });
         }

@@ -3,6 +3,7 @@
 
 #include "uicommon/application_style.hpp"
 #include "uicommon/colour_mix.hpp"
+#include "workspace/color_scheme.hpp"
 
 #include <QAbstractButton>
 #include <QApplication>
@@ -34,7 +35,8 @@ inline QIcon playbackSpeakerIcon(const QPalette& palette) {
         QPainter painter(&pixmap);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.scale(size / 32.0, size / 32.0);
-        const auto color = palette.color(QPalette::Highlight);
+        const auto color = ColorSchemes::instance().semantic().playing.value_or(
+            palette.color(QPalette::Highlight));
         painter.setPen(QPen(color, 2.5, Qt::SolidLine, Qt::RoundCap));
         painter.setBrush(color);
         QPainterPath speaker;
@@ -261,7 +263,8 @@ class PlaybackTabBar final : public QTabBar {
             if (marked) {
                 painter.save();
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(palette().color(QPalette::Highlight));
+                painter.setBrush(ColorSchemes::instance().semantic().playing.value_or(
+                    palette().color(QPalette::Highlight)));
                 painter.drawEllipse(QPointF(x + 3.5, rect.center().y() + 1), 3.5, 3.5);
                 painter.restore();
                 x += dot;

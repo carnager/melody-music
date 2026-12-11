@@ -5,6 +5,7 @@
 #include "uicommon/colour_mix.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "uicommon/track_row_roles.hpp"
+#include "workspace/color_scheme.hpp"
 
 #include <QApplication>
 #include <QEvent>
@@ -85,11 +86,14 @@ namespace {
 }
 
 // The row that plays, as every list draws it: its text semi-bold in the
-// accent, unless a cell has a colour of its own -- the rating's stars.
+// theme's playing colour (or the accent), unless a cell has a colour of its
+// own -- the rating's stars.
 void markPlaying(QStyleOptionViewItem& item, const QModelIndex& index) {
     item.font.setWeight(QFont::DemiBold);
     if (!index.data(Qt::ForegroundRole).isValid()) {
-        const auto accent = item.palette.color(QPalette::Highlight).lighter(115);
+        const auto playing = bench::ColorSchemes::instance().semantic().playing;
+        const auto accent =
+            playing ? *playing : item.palette.color(QPalette::Highlight).lighter(115);
         item.palette.setColor(QPalette::Text, accent);
         item.palette.setColor(QPalette::HighlightedText, accent);
     }

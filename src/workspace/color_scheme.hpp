@@ -11,11 +11,15 @@
 #include <optional>
 #include <vector>
 
+class QFileSystemWatcher;
+class QTimer;
+
 namespace trackknife::bench {
 
 // Settings › General › Appearance, as stored: "system", "light", "dark", or
 // any user theme's id (its filename without .json).
 inline constexpr auto color_scheme_key = "appearance/color-scheme";
+inline constexpr auto accent_override_key = "appearance/accent-override";
 inline constexpr auto system_theme_id = "system";
 
 enum class ThemeAppearance : std::uint8_t { light, dark };
@@ -26,6 +30,8 @@ struct SemanticColors {
     QColor success;
     QColor warning;
     QColor error;
+    // Currently playing track / tab indicator; unset falls back to accent.
+    std::optional<QColor> playing;
 
     friend bool operator==(const SemanticColors&, const SemanticColors&) = default;
 };
@@ -33,6 +39,8 @@ struct SemanticColors {
 // Optional overrides for the chrome surfaces TrackknifeStyle otherwise mixes
 // from QPalette. Unset fields fall back to the style's palette mixes.
 struct SurfaceColors {
+    std::optional<QColor> header;
+    std::optional<QColor> sidebar;
     std::optional<QColor> hairline;
     std::optional<QColor> border;
     std::optional<QColor> raised;
@@ -61,6 +69,9 @@ struct Theme {
 struct FoundTheme {
     QString id;
     QString path;
+    // On-disk files in this theme's inheritance chain (self + ancestors), for
+    // live reloading when edited.
+    QStringList source_paths;
     std::optional<Theme> theme;
     QString problem;
     bool builtin{false};
@@ -69,6 +80,10 @@ struct FoundTheme {
 // What theme id is chosen in Settings now ("system", "light", "dark", or a
 // user theme id).
 [[nodiscard]] QString chosenThemeId();
+
+// What accent override is chosen in Settings now; invalid QColor when using
+// the active theme's own accent.
+[[nodiscard]] QColor chosenAccentOverride();
 
 // Folders searched for *.json theme files, in precedence order (first wins).
 // MELODY_THEME_PATH replaces all of them when set.
@@ -112,9 +127,11 @@ class ColorSchemes final : public QObject {
     [[nodiscard]] static ColorSchemes& instance();
 
     void apply(const QString& theme_id);
+    void apply(const QString& theme_id, const QColor& accent_override);
     // Whatever Settings holds now.
-    void applyChosen() { apply(chosenThemeId()); }
+    void applyChosen() { apply(chosenThemeId(), chosenAccentOverride()); }
     [[nodiscard]] const QString& themeId() const { return theme_id_; }
+    [[nodiscard]] const QColor& accentOverride() const { return accent_override_; }
     // Whether a Melody theme palette is in use (explicitly chosen, or the dark
     // theme standing in for a desktop that gave none).
     [[nodiscard]] bool ownPalette() const { return own_; }
@@ -129,9 +146,13 @@ class ColorSchemes final : public QObject {
 
   private:
     ColorSchemes();
-    void applyTheme(const Theme& theme);
+    void applyTheme(const Theme& theme, const QColor& accent_override);
+    void watchThemeFiles(const QStringList& paths);
+    void scheduleReload();
+    void reloadWatchedTheme();
 
     QString theme_id_{QLatin1String(system_theme_id)};
+    QColor accent_override_;
     bool own_{false};
     bool following_{false};
     // The desktop's icon theme, as it was before any theme was applied.
@@ -139,6 +160,10 @@ class ColorSchemes final : public QObject {
     int icon_revision_{0};
     SemanticColors semantic_;
     SurfaceColors surfaces_;
+    std::optional<Theme> active_theme_;
+    QStringList watched_files_;
+    QFileSystemWatcher* watcher_{nullptr};
+    QTimer* reload_timer_{nullptr};
 };
 
 } // namespace trackknife::bench

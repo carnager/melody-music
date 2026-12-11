@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -271,6 +272,117 @@ class ThemesTest final : public QObject {
         // Applying an unknown theme falls back cleanly to system.
         ColorSchemes::instance().apply(QStringLiteral("does-not-exist"));
         QCOMPARE(ColorSchemes::instance().themeId(), QStringLiteral("system"));
+    }
+
+    void headerSidebarPlayingTokensAndAccentOverride() {
+        QString problem;
+        const auto parsed = parseTheme(R"({
+            "schema": 1,
+            "name": "Three-Tone",
+            "extends": "dark",
+            "colors": {
+                "header": "#181825",
+                "sidebar": "#1e1e2e",
+                "playing": "#a6e3a1",
+                "selection": "#313244"
+            }
+        })",
+                                       QStringLiteral("three-tone"), &problem);
+        QVERIFY2(parsed.has_value(), qPrintable(problem));
+        QCOMPARE(parsed->surfaces.header, std::optional<QColor>{QColor(0x18, 0x18, 0x25)});
+        QCOMPARE(parsed->surfaces.sidebar, std::optional<QColor>{QColor(0x1e, 0x1e, 0x2e)});
+        QCOMPARE(parsed->semantic.playing, std::optional<QColor>{QColor(0xa6, 0xe3, 0xa1)});
+        QCOMPARE(parsed->surfaces.selection, std::optional<QColor>{QColor(0x31, 0x32, 0x44)});
+
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        QVERIFY(writeFile(root.filePath(QStringLiteral("three-tone.json")), R"({
+            "schema": 1,
+            "name": "Three-Tone",
+            "extends": "dark",
+            "colors": {
+                "header": "#181825",
+                "sidebar": "#1e1e2e",
+                "playing": "#a6e3a1",
+                "selection": "#313244"
+            }
+        })"));
+        const EnvGuard guard{"MELODY_THEME_PATH", root.path()};
+
+        // Explicit accent override replaces Highlight/Accent/HighlightedText/Link
+        // and clears pinned selection while leaving explicit semantic `playing` intact.
+        ColorSchemes::instance().apply(QStringLiteral("three-tone"), QColor(0xe6, 0x91, 0x38));
+        QCOMPARE(QGuiApplication::palette().color(QPalette::Highlight), QColor(0xe6, 0x91, 0x38));
+        QCOMPARE(QGuiApplication::palette().color(QPalette::Accent), QColor(0xe6, 0x91, 0x38));
+        QCOMPARE(ColorSchemes::instance().accentOverride(), QColor(0xe6, 0x91, 0x38));
+        QCOMPARE(ColorSchemes::instance().surfaces().header,
+                 std::optional<QColor>{QColor(0x18, 0x18, 0x25)});
+        QCOMPARE(ColorSchemes::instance().surfaces().sidebar,
+                 std::optional<QColor>{QColor(0x1e, 0x1e, 0x2e)});
+        QVERIFY(!ColorSchemes::instance().surfaces().selection.has_value());
+        QCOMPARE(ColorSchemes::instance().semantic().playing,
+                 std::optional<QColor>{QColor(0xa6, 0xe3, 0xa1)});
+
+        // Resetting accent override restores the theme's own accent and pinned selection.
+        ColorSchemes::instance().apply(QStringLiteral("three-tone"), QColor{});
+        QCOMPARE(QGuiApplication::palette().color(QPalette::Highlight), QColor(0x3a, 0x8e, 0xe6));
+        QVERIFY(!ColorSchemes::instance().accentOverride().isValid());
+        QCOMPARE(ColorSchemes::instance().surfaces().selection,
+                 std::optional<QColor>{QColor(0x31, 0x32, 0x44)});
+        ColorSchemes::instance().apply(QLatin1String(system_theme_id), QColor{});
+    }
+
+    void hotReloadsEditedThemeFileAndKeepsPaletteOnSyntaxError() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto file_path = root.filePath(QStringLiteral("live.json"));
+        QVERIFY(writeFile(file_path, R"({
+            "schema": 1,
+            "name": "Live",
+            "appearance": "dark",
+            "colors": {
+                "window": "#202024",
+                "base": "#18181c",
+                "text": "#f0f0f2",
+                "accent": "#3a8ee6"
+            }
+        })"));
+        const EnvGuard guard{"MELODY_THEME_PATH", root.path()};
+
+        ColorSchemes::instance().apply(QStringLiteral("live"), QColor{});
+        QCOMPARE(QGuiApplication::palette().color(QPalette::Highlight), QColor(0x3a, 0x8e, 0xe6));
+
+        // Broken JSON mid-edit must not reset the active palette.
+        QSignalSpy applied_spy{&ColorSchemes::instance(), &ColorSchemes::applied};
+        QVERIFY(writeFile(file_path, R"({ "schema": 1, broken )"));
+        QTest::qWait(300);
+        QCOMPARE(applied_spy.count(), 0);
+        QCOMPARE(ColorSchemes::instance().themeId(), QStringLiteral("live"));
+        QCOMPARE(QGuiApplication::palette().color(QPalette::Highlight), QColor(0x3a, 0x8e, 0xe6));
+
+        // Saving a valid update (via atomic temp-and-rename as editors do)
+        // reloads automatically and emits applied().
+        const auto temp_path = root.filePath(QStringLiteral("live.json.tmp"));
+        QVERIFY(writeFile(temp_path, R"({
+            "schema": 1,
+            "name": "Live",
+            "appearance": "dark",
+            "colors": {
+                "window": "#202024",
+                "base": "#18181c",
+                "text": "#f0f0f2",
+                "accent": "#e05a7a",
+                "header": "#141418"
+            }
+        })"));
+        QVERIFY(QFile::remove(file_path));
+        QVERIFY(QFile::rename(temp_path, file_path));
+        QTRY_COMPARE_WITH_TIMEOUT(applied_spy.count(), 1, 2000);
+        QCOMPARE(QGuiApplication::palette().color(QPalette::Highlight), QColor(0xe0, 0x5a, 0x7a));
+        QCOMPARE(ColorSchemes::instance().surfaces().header,
+                 std::optional<QColor>{QColor(0x14, 0x14, 0x18)});
+
+        ColorSchemes::instance().apply(QLatin1String(system_theme_id), QColor{});
     }
 };
 

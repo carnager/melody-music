@@ -20,6 +20,7 @@
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
@@ -60,6 +61,52 @@ namespace {
 
 // An engine row's address: "local" for this computer's.
 constexpr int engine_address_role = Qt::UserRole + 2;
+
+// A round colour swatch for the Accent override row in Appearance.
+class AccentSwatch final : public QAbstractButton {
+  public:
+    AccentSwatch(const QColor& color, const QString& label, QWidget* parent)
+        : QAbstractButton(parent), color_(color) {
+        setCheckable(true);
+        setFixedSize(24, 24);
+        setToolTip(label);
+        setAccessibleName(label);
+        setCursor(Qt::PointingHandCursor);
+    }
+    [[nodiscard]] const QColor& color() const { return color_; }
+
+  protected:
+    void paintEvent(QPaintEvent*) override {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QRectF bounds{rect()};
+        if (isChecked()) {
+            painter.setPen(QPen{palette().color(QPalette::WindowText), 2.0});
+            painter.setBrush(Qt::NoBrush);
+            painter.drawEllipse(bounds.adjusted(1.5, 1.5, -1.5, -1.5));
+        }
+        const auto inset = isChecked() ? 4.5 : 3.0;
+        const auto edge = ui::mix(color_, palette().color(QPalette::WindowText), 0.22);
+        painter.setPen(QPen{edge, 1.0});
+        painter.setBrush(color_);
+        painter.drawEllipse(bounds.adjusted(inset, inset, -inset, -inset));
+    }
+
+  private:
+    QColor color_;
+};
+
+[[nodiscard]] QIcon swatchIcon(const QColor& color, const QPalette& palette) {
+    QPixmap pixmap{14, 14};
+    pixmap.fill(Qt::transparent);
+    QPainter painter{&pixmap};
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen{ui::mix(color, palette.color(QPalette::WindowText), 0.25), 1.0});
+    painter.setBrush(color);
+    painter.drawEllipse(QRectF{1.5, 1.5, 11.0, 11.0});
+    painter.end();
+    return QIcon{pixmap};
+}
 
 class SettingsPageDelegate final : public QStyledItemDelegate {
   public:
@@ -376,6 +423,75 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         warning->setPalette(pal);
         appearance_form->addRow(QString{}, warning);
     }
+    // Optional accent override on top of any theme ("Dark + pick your accent").
+    auto* accent_row = new QWidget(appearance_card);
+    auto* accent_layout = new QHBoxLayout(accent_row);
+    accent_layout->setContentsMargins(0, 0, 0, 0);
+    accent_layout->setSpacing(6);
+    struct AccentPreset {
+        const char* label;
+        const char* hex;
+    };
+    static constexpr AccentPreset accent_presets[] = {
+        {"Blue", "#3a8ee6"},  {"Indigo", "#7c6ef0"},  {"Rose", "#e05a7a"}, {"Coral", "#e0644a"},
+        {"Amber", "#e69138"}, {"Emerald", "#3ab77a"}, {"Teal", "#2ba6a4"},
+    };
+    auto swatches = std::make_shared<std::vector<AccentSwatch*>>();
+    for (const auto& preset : accent_presets) {
+        const QColor color{QLatin1String(preset.hex)};
+        auto* swatch = new AccentSwatch(color, QLatin1String(preset.label), accent_row);
+        swatch->setObjectName(QStringLiteral("bench-settings-accent-%1")
+                                  .arg(QString::fromLatin1(preset.label).toLower()));
+        connect(swatch, &QAbstractButton::clicked, this, [this, hex = color.name()] {
+            session_->setValue(QLatin1String(accent_override_key), hex);
+        });
+        accent_layout->addWidget(swatch);
+        swatches->push_back(swatch);
+    }
+    auto* custom_accent = new QPushButton(QStringLiteral("Custom…"), accent_row);
+    custom_accent->setObjectName(QStringLiteral("bench-settings-accent-custom"));
+    custom_accent->setAutoDefault(false);
+    connect(custom_accent, &QPushButton::clicked, this, [this] {
+        const auto current_hex = session_->value(QLatin1String(accent_override_key)).toString();
+        const QColor initial = QColor::isValidColorName(current_hex)
+                                   ? QColor{current_hex}
+                                   : palette().color(QPalette::Highlight);
+        const auto chosen =
+            QColorDialog::getColor(initial, this, QStringLiteral("Choose accent colour"));
+        if (chosen.isValid()) {
+            session_->setValue(QLatin1String(accent_override_key), chosen.name());
+        }
+    });
+    accent_layout->addWidget(custom_accent);
+    auto* reset_accent = new QPushButton(QStringLiteral("Theme default"), accent_row);
+    reset_accent->setObjectName(QStringLiteral("bench-settings-accent-reset"));
+    reset_accent->setAutoDefault(false);
+    reset_accent->setToolTip(QStringLiteral("Use the active theme's own accent colour"));
+    connect(reset_accent, &QPushButton::clicked, this,
+            [this] { session_->setValue(QLatin1String(accent_override_key), QString{}); });
+    accent_layout->addWidget(reset_accent);
+    accent_layout->addStretch(1);
+    syncs_.emplace_back([this, swatches, custom_accent, reset_accent] {
+        const auto hex = session_->value(QLatin1String(accent_override_key)).toString().trimmed();
+        const QColor chosen = QColor::isValidColorName(hex) ? QColor{hex} : QColor{};
+        bool matched_preset = false;
+        for (auto* swatch : *swatches) {
+            const bool active = chosen.isValid() && swatch->color().name().compare(
+                                                        chosen.name(), Qt::CaseInsensitive) == 0;
+            const QSignalBlocker block{swatch};
+            swatch->setChecked(active);
+            matched_preset = matched_preset || active;
+        }
+        if (chosen.isValid() && !matched_preset) {
+            custom_accent->setIcon(swatchIcon(chosen, custom_accent->palette()));
+            custom_accent->setText(chosen.name());
+        } else {
+            custom_accent->setIcon({});
+            custom_accent->setText(QStringLiteral("Custom…"));
+        }
+        reset_accent->setEnabled(chosen.isValid());
+    });
+    appearance_form->addRow(QStringLiteral("Accent:"), accent_row);
     // Larger or smaller than the desktop's own scaling.
     auto* interface_scale = new QComboBox(appearance_card);
     interface_scale->setObjectName(QStringLiteral("bench-settings-interface-scale"));

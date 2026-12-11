@@ -4,6 +4,7 @@
 #include "bench/output_icons.hpp"
 #include "bench/panel_image_cache.hpp"
 #include "uicommon/colour_mix.hpp"
+#include "workspace/color_scheme.hpp"
 
 #include <QAbstractButton>
 #include <QClipboard>
@@ -688,10 +689,10 @@ class TrackRow final : public ButtonedLine {
         const auto ink = palette().color(QPalette::Text);
         const bool hovered = testAttribute(Qt::WA_UnderMouse);
         if (playing_ || hovered) {
-            painter.setPen(
-                playing_ ? QPen{ui::mix(ground, palette().color(QPalette::Highlight), 0.28), 1.0}
-                         : Qt::NoPen);
-            painter.setBrush(playing_ ? ui::mix(ground, palette().color(QPalette::Highlight), 0.14)
+            const auto playing_accent = ColorSchemes::instance().semantic().playing.value_or(
+                palette().color(QPalette::Highlight));
+            painter.setPen(playing_ ? QPen{ui::mix(ground, playing_accent, 0.28), 1.0} : Qt::NoPen);
+            painter.setBrush(playing_ ? ui::mix(ground, playing_accent, 0.14)
                                       : ui::mix(ground, ink, 0.06));
             painter.drawRoundedRect(QRectF{rect()}.adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
         }

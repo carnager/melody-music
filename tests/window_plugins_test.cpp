@@ -784,6 +784,7 @@ void BenchMainWindowTest::Plugins::activeSidePanelRestoresAcrossRestarts() {
     QSettings{}.setValue(QStringLiteral("appearance/panel-animations"), false);
     QSettings{}.setValue(QStringLiteral("panels/shown"), true);
     QSettings{}.remove(QStringLiteral("panels/active"));
+    QSettings{}.remove(QStringLiteral("panels/order"));
 
     // 1. Without a saved active panel, startup shows the first panel (Lyrics) rather than the last.
     {
@@ -877,10 +878,78 @@ void BenchMainWindowTest::Plugins::activeSidePanelRestoresAcrossRestarts() {
         QTRY_VERIFY(lyrics->isFront() && !alpha->isFront() && !beta->isFront());
         QTest::qWait(50);
         QVERIFY(lyrics->isFront() && !alpha->isFront() && !beta->isFront());
+
+        // 4b. Reordering tabs in Qt's dock tab bar persists across hide/show and restarts.
+        const auto find_dock_tabs = [](BenchMainWindow& target) -> QTabBar* {
+            for (auto* bar : target.findChildren<QTabBar*>(Qt::FindDirectChildrenOnly)) {
+                if (bar->count() >= 3) {
+                    return bar;
+                }
+            }
+            return nullptr;
+        };
+        const auto tab_titles = [](const QTabBar* bar) {
+            QStringList titles;
+            for (int i = 0; i < bar->count(); ++i) {
+                titles << bar->tabText(i);
+            }
+            return titles;
+        };
+        auto* dock_tabs = find_dock_tabs(window);
+        QVERIFY(dock_tabs != nullptr);
+        const auto beta_tab =
+            static_cast<int>(tab_titles(dock_tabs).indexOf(QStringLiteral("Beta")));
+        QVERIFY(beta_tab > 0);
+        dock_tabs->moveTab(beta_tab, 0);
+        const QStringList expected_order{QStringLiteral("plugin-panels/beta-side"),
+                                         QStringLiteral("lyrics"),
+                                         QStringLiteral("plugin-panels/alpha-side")};
+        QCOMPARE(QSettings{}.value(QStringLiteral("panels/order")).toStringList(), expected_order);
+
+        auto* toggle_panels = window.findChild<QAction*>(QStringLiteral("action-toggle-panels"));
+        QVERIFY(toggle_panels != nullptr);
+        toggle_panels->trigger();
+        QTRY_VERIFY(lyrics->isHidden() && alpha->isHidden() && beta->isHidden());
+        toggle_panels->trigger();
+        QTRY_VERIFY(!lyrics->isHidden() && !alpha->isHidden() && !beta->isHidden());
+        QTest::qWait(50);
+        dock_tabs = find_dock_tabs(window);
+        QVERIFY(dock_tabs != nullptr);
+        QCOMPARE(tab_titles(dock_tabs),
+                 (QStringList{QStringLiteral("Beta"), QStringLiteral("Lyrics"),
+                              QStringLiteral("Alpha")}));
         window.close();
     }
 
-    // 5. If the remembered panel's plugin is disabled, startup falls back to Lyrics, not Beta.
+    // 4c. Restarting Melody restores the custom panel tab order.
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        window.transport_timer_->stop();
+
+        QTabBar* dock_tabs = nullptr;
+        QTRY_VERIFY([&] {
+            for (auto* bar : window.findChildren<QTabBar*>(Qt::FindDirectChildrenOnly)) {
+                if (bar->count() >= 3) {
+                    dock_tabs = bar;
+                    return true;
+                }
+            }
+            return false;
+        }());
+        QTest::qWait(50);
+        QStringList titles;
+        for (int i = 0; i < dock_tabs->count(); ++i) {
+            titles << dock_tabs->tabText(i);
+        }
+        QCOMPARE(titles, (QStringList{QStringLiteral("Beta"), QStringLiteral("Lyrics"),
+                                      QStringLiteral("Alpha")}));
+        window.close();
+    }
+
+    // 5. If the remembered panel's plugin is disabled, startup falls back to the first panel.
+    QSettings{}.remove(QStringLiteral("panels/order"));
     QSettings{}.setValue(QStringLiteral("panels/active"),
                          QStringLiteral("plugin-panels/alpha-side"));
     QSettings{}.setValue(pluginEnabledKey(QStringLiteral("alpha")), false);

@@ -32,6 +32,7 @@
 #include <QScopedValueRollback>
 #include <QSettings>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTimer>
 #include <QUrlQuery>
 #include <QtConcurrent>
@@ -549,6 +550,7 @@ void BenchMainWindow::buildPluginPanels() {
             delete slot->holder();
         }
         paintPanelIcons();
+        styleSidebars();
         rebuildPanelsMenu();
         tabOpenSidePanels();
     }
@@ -575,36 +577,155 @@ void BenchMainWindow::paintPanelIcons() {
     }
 }
 
-void BenchMainWindow::tabOpenSidePanels() {
-    {
-        const QScopedValueRollback restore{restoring_panels_, true};
-        const auto active_key = QSettings{}.value(QStringLiteral("panels/active")).toString();
-        for (const auto area : {Qt::LeftDockWidgetArea, Qt::RightDockWidgetArea}) {
-            AnimatedPanelDock* first = nullptr;
-            AnimatedPanelDock* active = nullptr;
-            int open_count = 0;
-            for (auto* panel : sidePanels()) {
-                if (panel->isHidden() || dockWidgetArea(panel) != area) {
-                    continue;
-                }
-                ++open_count;
-                if (first == nullptr) {
-                    first = panel;
-                } else if (!tabifiedDockWidgets(first).contains(panel)) {
-                    tabifyDockWidget(first, panel);
-                }
-                if (!active_key.isEmpty() && panel->settingsKey() == active_key) {
-                    active = panel;
-                }
-            }
-            if (open_count > 1) {
-                if (auto* window_layout = layout(); window_layout != nullptr) {
-                    window_layout->activate();
-                }
-                (active != nullptr ? active : first)->raise();
+namespace {
+
+[[nodiscard]] AnimatedPanelDock* panelForDockTab(const QTabBar* bar, const int index,
+                                                 const std::vector<AnimatedPanelDock*>& panels) {
+    if (bar == nullptr || index < 0 || index >= bar->count()) {
+        return nullptr;
+    }
+    // Qt's QMainWindowLayout stores the QDockWidget* pointer in each dock
+    // tab's tabData; match by pointer first, falling back to title order.
+    if (const auto raw = bar->tabData(index).value<quintptr>(); raw != 0U) {
+        for (auto* panel : panels) {
+            if (reinterpret_cast<quintptr>(static_cast<QDockWidget*>(panel)) == raw) {
+                return panel;
             }
         }
     }
+    const auto title = bar->tabText(index);
+    int occurrence = 0;
+    for (int i = 0; i < index; ++i) {
+        if (bar->tabText(i) == title) {
+            ++occurrence;
+        }
+    }
+    AnimatedPanelDock* fallback = nullptr;
+    int seen = 0;
+    for (auto* panel : panels) {
+        if (panel->isHidden() || panel->windowTitle() != title) {
+            continue;
+        }
+        fallback = panel;
+        if (seen++ == occurrence) {
+            return panel;
+        }
+    }
+    return fallback;
+}
+
+} // namespace
+
+void BenchMainWindow::watchSidePanelTabBars() {
+    for (auto* bar : findChildren<QTabBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
+        if (bar->property("bench-order-watched").toBool()) {
+            continue;
+        }
+        bar->setProperty("bench-order-watched", true);
+        connect(bar, &QTabBar::tabMoved, this, [this](int, int) {
+            if (!restoring_panels_) {
+                saveSidePanelOrder();
+            }
+        });
+    }
+}
+
+void BenchMainWindow::saveSidePanelOrder() {
+    const auto panels = sidePanels();
+    QStringList ordered;
+    for (const auto* bar : findChildren<QTabBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
+        for (int index = 0; index < bar->count(); ++index) {
+            if (const auto* panel = panelForDockTab(bar, index, panels); panel != nullptr) {
+                const auto key = panel->settingsKey();
+                if (!key.isEmpty() && !ordered.contains(key)) {
+                    ordered.push_back(key);
+                }
+            }
+        }
+    }
+    if (ordered.isEmpty()) {
+        return;
+    }
+    // Keep any hidden or currently disabled panels' remembered slots after the
+    // visible tabs so temporarily hiding a panel does not forget its order.
+    const auto previous = QSettings{}.value(QStringLiteral("panels/order")).toStringList();
+    for (const auto& key : previous) {
+        if (!key.isEmpty() && !ordered.contains(key)) {
+            ordered.push_back(key);
+        }
+    }
+    QSettings{}.setValue(QStringLiteral("panels/order"), ordered);
+    rebuildPanelsMenu();
+}
+
+void BenchMainWindow::arrangeSidePanelTabs() {
+    const QScopedValueRollback restore{restoring_panels_, true};
+    const auto active_key = QSettings{}.value(QStringLiteral("panels/active")).toString();
+    const auto panels = sidePanels();
+    for (const auto area : {Qt::LeftDockWidgetArea, Qt::RightDockWidgetArea}) {
+        AnimatedPanelDock* first = nullptr;
+        AnimatedPanelDock* previous = nullptr;
+        AnimatedPanelDock* active = nullptr;
+        std::vector<AnimatedPanelDock*> open_panels;
+        for (auto* panel : panels) {
+            if (panel->isHidden() || dockWidgetArea(panel) != area) {
+                continue;
+            }
+            open_panels.push_back(panel);
+            if (first == nullptr) {
+                first = panel;
+            } else if (!tabifiedDockWidgets(first).contains(panel)) {
+                tabifyDockWidget(previous, panel);
+            }
+            previous = panel;
+            if (!active_key.isEmpty() && panel->settingsKey() == active_key) {
+                active = panel;
+            }
+        }
+        if (open_panels.size() > 1U) {
+            if (auto* window_layout = layout(); window_layout != nullptr) {
+                window_layout->activate();
+            }
+            // Reorder Qt's dock tab bar to match the saved panel order when
+            // docks were already tabified in a different sequence.
+            for (auto* bar : findChildren<QTabBar*>(QString{}, Qt::FindDirectChildrenOnly)) {
+                std::vector<AnimatedPanelDock*> expected;
+                for (auto* panel : open_panels) {
+                    for (int i = 0; i < bar->count(); ++i) {
+                        if (panelForDockTab(bar, i, panels) == panel) {
+                            expected.push_back(panel);
+                            break;
+                        }
+                    }
+                }
+                if (expected.size() < 2U) {
+                    continue;
+                }
+                for (int target = 0; target < static_cast<int>(expected.size()); ++target) {
+                    int current = -1;
+                    for (int i = target; i < bar->count(); ++i) {
+                        if (panelForDockTab(bar, i, panels) ==
+                            expected[static_cast<std::size_t>(target)]) {
+                            current = i;
+                            break;
+                        }
+                    }
+                    if (current > target) {
+                        bar->moveTab(current, target);
+                    }
+                }
+            }
+            auto* front = active != nullptr ? active : first;
+            if (!front->isFront()) {
+                front->raise();
+            }
+        }
+    }
+    watchSidePanelTabBars();
+}
+
+void BenchMainWindow::tabOpenSidePanels() {
+    arrangeSidePanelTabs();
     if (!restoring_panels_) {
         refreshLyrics(plugin_panel_state_);
         refreshPluginPanels(plugin_panel_state_);

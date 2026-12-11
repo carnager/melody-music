@@ -371,6 +371,10 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // after the window opens with those open before, and after the
     // plugins' are made again -- with the last active panel in front.
     void tabOpenSidePanels();
+    void arrangeSidePanelTabs();
+    // Watch Qt's dock tab bars so dragging a side panel tab persists its order.
+    void watchSidePanelTabBars();
+    void saveSidePanelOrder();
     bool restoring_panels_{false};
     bool initial_panels_restored_{false};
     void refreshPluginPanels(const EnginePlayback::State& state);
@@ -518,6 +522,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void refreshLocalPlaybackControls() override;
     void styleHeader();
     void styleStatusBar();
+    void styleSidebars();
     void showReplayGainPreampDialog();
     // The transport view: controls, cursor, output and buffer, all from the
     // engine's state. Resume, listening and gapless are the engine's own.

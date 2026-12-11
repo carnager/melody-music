@@ -85,6 +85,7 @@ void BenchMainWindow::watchSidePanel(QDockWidget* dock) {
             if (const auto* panel = dynamic_cast<const AnimatedPanelDock*>(dock)) {
                 QSettings{}.setValue(QStringLiteral("panels/active"), panel->settingsKey());
             }
+            QTimer::singleShot(0, this, &BenchMainWindow::arrangeSidePanelTabs);
         }
         QTimer::singleShot(0, this, &BenchMainWindow::refreshPanelsButton);
     });
@@ -99,6 +100,17 @@ std::vector<AnimatedPanelDock*> BenchMainWindow::sidePanels() const {
         if (slot->dock != nullptr) {
             panels.push_back(slot->dock);
         }
+    }
+    const auto saved = QSettings{}.value(QStringLiteral("panels/order")).toStringList();
+    if (!saved.isEmpty()) {
+        const auto rank = [&saved](const AnimatedPanelDock* panel) -> qsizetype {
+            const auto index = saved.indexOf(panel->settingsKey());
+            return index >= 0 ? index : saved.size();
+        };
+        std::ranges::stable_sort(panels,
+                                 [&](const AnimatedPanelDock* a, const AnimatedPanelDock* b) {
+                                     return rank(a) < rank(b);
+                                 });
     }
     return panels;
 }
@@ -116,13 +128,8 @@ void BenchMainWindow::rebuildPanelsMenu() {
         return;
     }
     panels_menu_->clear();
-    if (auto* lyrics = dynamic_cast<AnimatedPanelDock*>(lyrics_dock_)) {
-        panels_menu_->addAction(lyrics->panelToggleAction());
-    }
-    for (const auto& slot : plugin_panels_) {
-        if (slot->dock != nullptr) {
-            panels_menu_->addAction(slot->dock->panelToggleAction());
-        }
+    for (auto* panel : sidePanels()) {
+        panels_menu_->addAction(panel->panelToggleAction());
     }
     if (toggle_panels_action_ != nullptr) {
         panels_menu_->addSeparator();

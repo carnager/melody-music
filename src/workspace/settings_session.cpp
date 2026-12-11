@@ -58,6 +58,9 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
                              [&chosen](const Choice& choice) { return choice.value == chosen; })) {
         values_.insert(QLatin1String(color_scheme_key), QLatin1String(system_theme_id));
     }
+    const auto accent = chosenAccentOverride();
+    values_.insert(QLatin1String(accent_override_key),
+                   accent.isValid() ? accent.name() : QString{});
     // As its choices hold it, so the combo shows what is chosen: unread, it
     // showed "As the system" whatever the next start would use.
     values_.insert(QLatin1String(interface_scale_key), QString::number(chosenInterfaceScale()));

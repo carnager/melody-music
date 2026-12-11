@@ -11,6 +11,17 @@ Colours**.
 Choosing **As the system** follows the desktop's own palette (falling back to
 `dark` when a desktop reports dark mode without supplying Qt a dark palette).
 
+Right below **Colours**, **Accent** lets you override the active theme's accent
+colour with a preset swatch or a custom colour without writing a JSON file (or
+reset to **Theme default**).
+
+## Live reload
+
+While a user theme file from disk is active, Melody watches that file (and any
+local base theme it `extends`) and reloads the window automatically whenever
+you save changes. If the file has a syntax error mid-edit, Melody keeps the
+current colours until the next valid save.
+
 ## Where
 
 One JSON file per theme; its filename without `.json` is its id:
@@ -118,6 +129,7 @@ Omitted tokens are derived automatically from the four core colours:
 | `success` | Positive status: added tags, good MusicBrainz track matches. |
 | `warning` | Caution status: modified tags, doubtful matches, expression warnings. |
 | `error` | Error status: removed tags, poor matches, broken plugin cards. |
+| `playing` | Currently playing track row, playing tab dot, and playing rows in plugin panels (defaults to `accent`). |
 
 #### Optional chrome surface overrides
 
@@ -126,6 +138,8 @@ By default, Melody's widget style mixes these dynamically from `window`,
 
 | Token | Meaning |
 | --- | --- |
+| `header` | Transport header bar and bottom status bar ground (defaults to `window`). |
+| `sidebar` | Left Library / Playlists sidebar and right side panels ground (defaults to `window` / `base`). |
 | `hairline` | 1 px dividers, frame borders, header and tab-bar rules. |
 | `border` | Input and checkbox borders. |
 | `raised` | Unpressed button fill. |
