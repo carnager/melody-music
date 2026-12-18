@@ -331,8 +331,7 @@ ArtworkSession::ArtworkSession(QObject* parent)
     export_progress_timer_.setInterval(50);
     connect(&export_progress_timer_, &QTimer::timeout, this, &ArtworkSession::updateExportProgress);
     connect(&paste_watcher_, &QFutureWatcher<core::Result<QString>>::finished, this, [this] {
-        cover_fetch_running_ = false;
-        emit operationRunningChanged(false);
+        setCoverFetchRunning(false);
         const auto result = paste_watcher_.result();
         if (result) {
             stageFrontCover(*result);
@@ -376,12 +375,17 @@ void ArtworkSession::setWorking(const bool working) {
 
 // Enablement.
 
+void ArtworkSession::setCoverFetchRunning(const bool running) {
+    cover_fetch_running_ = running;
+    emit operationRunningChanged(running);
+}
+
 bool ArtworkSession::operationIdle() const {
     return !plan_running_ && !apply_running_ && !export_running_ && !cover_fetch_running_;
 }
 
 bool ArtworkSession::mutationIdle() const {
-    return static_cast<bool>(applier_factory_) && operationIdle() && !job_running_ &&
+    return !working_ && static_cast<bool>(applier_factory_) && operationIdle() && !job_running_ &&
            displayed_generation_ == generation_;
 }
 
@@ -470,8 +474,7 @@ void ArtworkSession::pasteFrontCover(const QImage& image) {
         return;
     }
     const auto directory = coverDraftDirectory();
-    cover_fetch_running_ = true;
-    emit operationRunningChanged(true);
+    setCoverFetchRunning(true);
     emit changed();
     paste_watcher_.setFuture(QtConcurrent::run([image, directory]() -> core::Result<QString> {
         const auto fail = [] {
@@ -1156,7 +1159,7 @@ void ArtworkSession::useArchiveImage(const musicbrainz::CoverArtImage& image) {
         !cover_release_id_) {
         return;
     }
-    cover_fetch_running_ = true;
+    setCoverFetchRunning(true);
     const auto role = archive_image_role(image);
     setStatus(QStringLiteral("Fetching the %1 image from %2…")
                   .arg(archive_type_text(image), image.source.empty()
@@ -1169,7 +1172,7 @@ void ArtworkSession::useArchiveImage(const musicbrainz::CoverArtImage& image) {
                                    display_utf8(metadata::artwork_role_name(role)));
     const QPointer self{this};
     const auto refused = [self](const QString& text) {
-        self->cover_fetch_running_ = false;
+        self->setCoverFetchRunning(false);
         self->setStatus(text);
         emit self->changed();
         self->finishArchiveFront(false, text);
@@ -1209,7 +1212,7 @@ void ArtworkSession::useArchiveImage(const musicbrainz::CoverArtImage& image) {
                             "The selection changed while fetching; no image was added"));
                         return;
                     }
-                    self->cover_fetch_running_ = false;
+                    self->setCoverFetchRunning(false);
                     const auto encoded = QFile::encodeName(*stored);
                     std::string raw_path{encoded.constData(),
                                          static_cast<std::size_t>(encoded.size())};
@@ -1247,7 +1250,7 @@ void ArtworkSession::coverFromFile(const QString& path,
         then(std::move(original));
         return;
     }
-    cover_fetch_running_ = true;
+    setCoverFetchRunning(true);
     setStatus(QStringLiteral("Reading %1…").arg(QFileInfo{path}.fileName()));
     emit changed();
     const auto identity =
@@ -1274,7 +1277,7 @@ void ArtworkSession::coverFromFile(const QString& path,
             if (self.isNull()) {
                 return;
             }
-            self->cover_fetch_running_ = false;
+            self->setCoverFetchRunning(false);
             const auto stored =
                 cover ? self->cover_service_.store_image(identity, *cover)
                       : core::Result<QString>{std::unexpected(std::move(cover.error()))};
@@ -1582,6 +1585,17 @@ void ArtworkSession::discardPendingChanges() {
     pending_intents_.clear();
     updatePendingPresentation();
     showFront(front_image_, front_mixed_);
+}
+
+void ArtworkSession::clearSavedArtwork(const std::set<std::string>& paths) {
+    if (std::erase_if(pending_intents_, [&paths](const auto& intent) {
+            return paths.contains(intent.raw_media_path);
+        }) > 0U) {
+        updatePendingPresentation();
+        if (!hasPendingChanges()) {
+            showFront(front_image_, front_mixed_);
+        }
+    }
 }
 
 void ArtworkSession::undoSelectedPending() {

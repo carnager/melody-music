@@ -380,11 +380,15 @@ void TaggerSession::closeWhenIdle() {
     close_check_queued_ = true;
     QTimer::singleShot(0, this, [this] {
         close_check_queued_ = false;
-        const bool busy =
-            (artwork_ != nullptr && artwork_->isWritingFiles()) || apply_running_ || undoing_write_;
+        const bool busy = (artwork_ != nullptr && artwork_->isWritingFiles()) ||
+                          write_plan_running_ || apply_running_ || reading_written_ ||
+                          undoing_write_;
         if (close_waiting_ && !busy) {
             close_waiting_ = false;
-            emit closeRequested();
+            // A blocked or partial save needs attention in the editor.
+            if (artwork_ == nullptr || !artwork_->hasPendingChanges()) {
+                emit closeRequested();
+            }
         }
     });
 }
@@ -1367,7 +1371,7 @@ bool TaggerSession::canApply() const {
     const auto has_metadata_effect = save_tags_ && draft_count_ > 0;
     const auto has_path_effect = rename_files_ || move_files_;
     const auto converts = convert_on_apply_ && convertAvailable();
-    return grid_model_ != nullptr && !provisional_ && !replaygain_running_ &&
+    return grid_model_ != nullptr && !provisional_ && !replaygain_running_ && !fetchingCovers() &&
            (has_metadata_effect || has_path_effect || replaygain_on_apply_ || converts ||
             (artwork_ != nullptr && artwork_->hasPendingChanges())) &&
            !transformation_catalog_loading_ && !write_plan_running_ && !apply_running_ &&
@@ -2968,6 +2972,11 @@ void TaggerSession::invalidateWritePlan() {
 }
 
 void TaggerSession::startWritePlan() {
+    // Identify stages each album separately, including time spent waiting
+    // for the archive listing before any image download starts.
+    if (fetchingCovers() || artwork_operation_running_) {
+        return;
+    }
     // Never a plan from cached tags.
     if (provisional_) {
         setStatus(QStringLiteral("Save waits for the tags to be read"));
@@ -3488,8 +3497,12 @@ void TaggerSession::finishMetadataApply() {
     // again once said.
     {
         // Gathered until read: a retry adds to what the first try wrote.
+        std::set<std::string> saved_paths;
         std::vector<operations::UndoRequest> written;
         for (const auto& source : outcome.sources) {
+            if (source.state == operations::MetadataApplySourceState::committed) {
+                saved_paths.insert(source.raw_path);
+            }
             if (!source.commit) {
                 continue;
             }
@@ -3508,6 +3521,9 @@ void TaggerSession::finishMetadataApply() {
         }
         std::ranges::reverse(written);
         rememberWrite(std::move(written));
+        if (artwork_ != nullptr && artwork_->hasPendingChanges()) {
+            artwork_->clearSavedArtwork(saved_paths);
+        }
     }
     // Committed CUE sheets and loudness sidecars count as
     // saved files; any failure keeps the editor open with the problem listed.
@@ -3528,9 +3544,6 @@ void TaggerSession::finishMetadataApply() {
     apply_committed_ = apply_committed_ || saved_sheets > 0U || saved_sidecars > 0U;
     const auto saved = outcome.committed_source_count() + saved_sheets + saved_sidecars;
     if (saved == outcome.sources.size() + outcome.cue_sheets.size() + outcome.sidecars.size()) {
-        if (artwork_ != nullptr) {
-            artwork_->discardPendingChanges();
-        }
         written_status_ =
             QStringLiteral("Saved %1 %2")
                 .arg(saved)
@@ -3634,6 +3647,7 @@ void TaggerSession::finishFileApply() {
     const auto& outcome = **result;
     {
         // Gathered until read: a retry adds to what the first try wrote.
+        std::set<std::string> saved_paths;
         std::vector<operations::UndoRequest> written;
         // Folder covers written in a moved album's folder, undone
         // first -- the cover that travelled along is then back before it
@@ -3643,6 +3657,7 @@ void TaggerSession::finishFileApply() {
             if (source.state != operations::FilePublicationApplySourceState::committed) {
                 continue;
             }
+            saved_paths.insert(source.source_raw_path);
             if (source.metadata_commit && !source.metadata_commit->journal_id.is_nil()) {
                 written.push_back({.kind = operations::UndoKind::metadata,
                                    .journal_id = source.metadata_commit->journal_id});
@@ -3670,6 +3685,9 @@ void TaggerSession::finishFileApply() {
         std::ranges::reverse(written);
         written.insert(written.begin(), covers.begin(), covers.end());
         rememberWrite(std::move(written));
+        if (artwork_ != nullptr && artwork_->hasPendingChanges()) {
+            artwork_->clearSavedArtwork(saved_paths);
+        }
     }
     const auto changed_count = outcome.committed_source_count();
     const auto unchanged = outcome.unchanged_source_count();
@@ -3694,9 +3712,6 @@ void TaggerSession::finishFileApply() {
         }
     }
     if (changed_count + unchanged == outcome.sources.size()) {
-        if (artwork_ != nullptr) {
-            artwork_->discardPendingChanges();
-        }
         const auto updated =
             QStringLiteral("Updated %1 %2")
                 .arg(changed_count)
@@ -3744,7 +3759,13 @@ void TaggerSession::finishFileApply() {
 // Closing.
 
 TaggerSession::CloseAnswer TaggerSession::requestClose() {
-    if (artwork_ != nullptr && artwork_->hasPendingChanges() && !artwork_->isBusy()) {
+    if (reading_written_ || (artwork_ != nullptr && artwork_->hasPendingChanges() &&
+                             (write_plan_running_ || (apply_running_ && !converting_)))) {
+        close_waiting_ = true;
+        emit changed();
+        return CloseAnswer::wait;
+    }
+    if (artwork_ != nullptr && artwork_->hasPendingChanges() && !artwork_->isWritingFiles()) {
         return CloseAnswer::confirm_artwork;
     }
     // Waiting, the window closes itself once the work is done (closeWhenIdle).

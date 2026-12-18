@@ -124,7 +124,9 @@ Files are written one by one; a batch is not one transaction. Files written
 before a failure or a stop stay written, and the feedback window lists what
 failed or was never started. **Retry failed / stopped files** retries only the
 unfinished tag writes with the same plan; files that changed meanwhile stay
-blocked. A run that wrote everything closes the editor.
+blocked. Only unsaved covers remain pending. The editor stays open for undo
+after a successful Apply. If you close it while Apply is saving covers, it
+waits for the save to finish.
 
 With **Save tags** off, Rename and Move use the tags in the files, not the
 unsaved edits, and scripts do not feed the path.
@@ -243,7 +245,8 @@ Equal images in several files are one row. Actions:
 The pending list shows **Before** and **After** for each change; **Undo
 selected** drops entries, **Discard changes** drops all. Covers are written by
 the same Apply as tags, one prepared file each with one undo; Save tags off
-writes the covers alone.
+writes the covers alone. Apply becomes available once Identify has finished
+fetching covers for all the albums.
 
 Settings › Covers chooses embedding, a folder image (`cover.jpg` by default),
 or both, and a longest-edge limit for each. A new cover over its limit is

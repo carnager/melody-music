@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -66,7 +67,8 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
         return plan_running_ || apply_running_ || export_running_;
     }
     void setWorking(bool working) override;
-    void discardPendingChanges() override;
+    void discardPendingChanges();
+    void clearSavedArtwork(const std::set<std::string>& paths) override;
     void requestOperationCancellation() override;
     void setScope(std::vector<MetadataArtworkScopeSource> sources) override;
     void setCoverArtRelease(std::optional<QString> release_id) override;
@@ -165,6 +167,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
         QString details;
     };
 
+    void setCoverFetchRunning(bool running);
     [[nodiscard]] bool operationIdle() const;
     [[nodiscard]] bool mutationIdle() const;
     [[nodiscard]] std::vector<int> selectedItemRows() const;

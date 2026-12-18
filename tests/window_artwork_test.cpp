@@ -332,13 +332,23 @@ void BenchMainWindowTest::Artwork::metadataApplyCombinesTagsAndArtwork() {
     QCOMPARE(metadata::read_local_artwork_inventory(raw)->items.size(), 1U);
     QTRY_VERIFY(apply->isEnabled());
     QPointer guard{dialog};
+    auto* session = dialog->findChild<TaggerSession*>();
+    QVERIFY(session != nullptr);
+    QCOMPARE(session->requestClose(), TaggerSession::CloseAnswer::confirm_artwork);
     apply->click();
+    if (save_tags) {
+        QCOMPARE(session->requestClose(), TaggerSession::CloseAnswer::wait);
+    }
     QTRY_VERIFY_WITH_TIMEOUT(observed.has_value(), 10000);
     QVERIFY2(observed->committed_source_count() == 1U,
              qPrintable(observed->sources.front().issue
                             ? QString::fromStdString(observed->sources.front().issue->message)
                             : QString{}));
-    QVERIFY(window_test::closeTaggerAfterWrite(guard));
+    if (save_tags) {
+        QTRY_VERIFY(guard.isNull() || !guard->isVisible());
+    } else {
+        QVERIFY(window_test::closeTaggerAfterWrite(guard));
+    }
     const auto after = metadata::read_local_metadata(raw);
     const auto artwork = metadata::read_local_artwork_inventory(raw);
     QVERIFY(after && artwork);

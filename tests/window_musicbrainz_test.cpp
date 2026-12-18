@@ -900,6 +900,15 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
     auto* next = dialog->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-next"));
     QVERIFY(fetch != nullptr && apply != nullptr && next != nullptr);
     QVERIFY(fetch->isChecked());
+    auto* tagger = properties->findChild<TaggerSession*>();
+    QVERIFY(tagger != nullptr);
+    bool saw_fetch = false;
+    connect(tagger, &TaggerSession::changed, properties, [tagger, &saw_fetch] {
+        if (tagger->fetchingCovers()) {
+            saw_fetch = true;
+            QVERIFY(!tagger->canApply());
+        }
+    });
     // Both albums seen, each previewed.
     QTRY_COMPARE_WITH_TIMEOUT(apply->text(), QStringLiteral("Apply 1 album"), 10'000);
     next->click();
@@ -920,6 +929,8 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
         return paths;
     };
     QTRY_COMPARE_WITH_TIMEOUT(covered().size(), std::size_t{2U}, 20'000);
+    QVERIFY(saw_fetch);
+    QTRY_VERIFY(tagger->canApply());
     QVERIFY(covered().contains(sources[0].source.raw_path));
     QVERIFY(covered().contains(sources[1].source.raw_path));
     QCOMPARE(covers_asked.size(), 2);

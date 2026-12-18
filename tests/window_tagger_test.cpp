@@ -490,6 +490,12 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
     apply->click();
     QTRY_COMPARE(outcomes.size(), 1U);
     QCOMPARE(outcomes.front().committed_source_count(), 1U);
+    // A fresh Apply must not try the saved file again at its old revision.
+    const auto* artwork = dialog->findChild<ArtworkSession*>();
+    QVERIFY(artwork != nullptr);
+    const auto pending = artwork->pendingIntents();
+    QCOMPARE(pending.size(), 1U);
+    QCOMPARE(pending.front().raw_media_path, paths[1]);
     QFile first{QString::fromStdString(paths[0])};
     QVERIFY(first.open(QIODevice::ReadOnly));
     const auto saved_bytes = first.readAll();
