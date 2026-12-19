@@ -654,33 +654,35 @@ const AudioSourceSelection& AudioDecoder::source_selection() const noexcept {
 }
 
 core::Result<void> AudioDecoder::seek_to_sample(const std::int64_t target_sample) {
-    auto& decoder = *implementation_;
-    if (target_sample < decoder.range.start_sample ||
-        (decoder.range.end_sample && target_sample > *decoder.range.end_sample) ||
-        (decoder.total_samples && target_sample > *decoder.total_samples)) {
+    const auto& initial = *implementation_;
+    if (target_sample < initial.range.start_sample ||
+        (initial.range.end_sample && target_sample > *initial.range.end_sample) ||
+        (initial.total_samples && target_sample > *initial.total_samples)) {
         return std::unexpected(core::Error{
             .code = core::ErrorCode::invalid_argument,
             .message = "audio seek target is outside the decoder sample range",
-            .context = {{.key = "path", .value = decoder.raw_path},
+            .context = {{.key = "path", .value = initial.raw_path},
                         {.key = "target_sample", .value = std::to_string(target_sample)}},
         });
     }
-    if (decoder.cancellation.is_cancellation_requested()) {
+    if (initial.cancellation.is_cancellation_requested()) {
         return std::unexpected(core::Error{
             .code = core::ErrorCode::cancelled,
             .message = "seeking local audio was cancelled",
-            .context = {{.key = "path", .value = decoder.raw_path}},
+            .context = {{.key = "path", .value = initial.raw_path}},
         });
     }
     // Establish the physical stream's decoded origin before a first seek.
     // Some containers expose coarse timestamps; later frames are counted in
     // contiguous PCM rather than independently rounded from those stamps.
-    if (target_sample > decoder.seek_preroll_samples && !decoder.timeline_origin_sample) {
+    if (target_sample > initial.seek_preroll_samples && !initial.timeline_origin_sample) {
         auto primed = next_chunk();
         if (!primed) {
             return std::unexpected(std::move(primed.error()));
         }
     }
+    // Priming can replace the decoder after a read failure.
+    auto& decoder = *implementation_;
     decoder.range_finished =
         (decoder.range.end_sample && target_sample == *decoder.range.end_sample) ||
         (decoder.total_samples && target_sample == *decoder.total_samples);
@@ -730,34 +732,39 @@ core::Result<void> AudioDecoder::seek_to_sample(const std::int64_t target_sample
     return {};
 }
 
-bool AudioDecoder::reopen_if_replaced() {
+bool AudioDecoder::reopen_after_failure(const bool at_eof) {
     auto& decoder = *implementation_;
-    // A few times a track: a file rewritten again and again is not chased.
-    constexpr unsigned most_reopens = 3U;
-    if (!decoder.identity || decoder.reopened >= most_reopens ||
-        decoder.cancellation.is_cancellation_requested()) {
+    if (decoder.cancellation.is_cancellation_requested()) {
         return false;
     }
-    struct stat now{};
-    if (::stat(decoder.raw_path.c_str(), &now) != 0 ||
-        (now.st_dev == decoder.identity->first && now.st_ino == decoder.identity->second)) {
+    if (decoder.identity) {
+        // A few times a track: a file rewritten again and again is not chased.
+        struct stat now{};
+        if (decoder.reopened >= 3U || ::stat(decoder.raw_path.c_str(), &now) != 0 ||
+            (now.st_dev == decoder.identity->first && now.st_ino == decoder.identity->second)) {
+            return false;
+        }
+    } else if (at_eof || decoder.reopened != 0U ||
+               !(decoder.raw_path.starts_with("http://") ||
+                 decoder.raw_path.starts_with("https://")) ||
+               !decoder.format->pb || !(decoder.format->pb->seekable & AVIO_SEEKABLE_NORMAL)) {
         return false;
     }
+
+    auto fresh = open_selected(decoder.raw_path, decoder.selection, decoder.cancellation);
+    if (!fresh || fresh->output_format() != decoder.output ||
+        fresh->duration_samples() != decoder.total_samples) {
+        return false;
+    }
+    // A seek can itself decode a frame. Charge the retry before priming so
+    // persistent damage cannot trigger an unbounded chain of opens.
+    fresh->implementation_->reopened = decoder.reopened + 1U;
     const auto resume = decoder.next_output_sample;
-    const bool whole = decoder.range.start_sample == 0 && !decoder.range.end_sample;
-    auto fresh = whole ? open_selected(decoder.raw_path, decoder.selection, decoder.cancellation)
-                       : open_selected_segment(decoder.raw_path, decoder.selection, decoder.range,
-                                               decoder.cancellation);
-    if (!fresh) {
+    if (resume > 0 && !fresh->seek_to_sample(resume)) {
         return false;
     }
-    // The same audio, its tags rewritten: on from the next sample.
-    if (resume > fresh->implementation_->range.start_sample && !fresh->seek_to_sample(resume)) {
-        return false;
-    }
-    const auto times = decoder.reopened + 1U;
+    fresh->implementation_->range = decoder.range;
     implementation_ = std::move(fresh->implementation_);
-    implementation_->reopened = times;
     return true;
 }
 
@@ -801,7 +808,7 @@ core::Result<std::optional<PcmChunk>> AudioDecoder::next_chunk() {
             return std::optional<PcmChunk>{};
         }
         if (receive_result != AVERROR(EAGAIN)) {
-            if (reopen_if_replaced()) {
+            if (reopen_after_failure()) {
                 return next_chunk();
             }
             return std::unexpected(decoder_error(receive_result, "receiving decoded audio",
@@ -828,14 +835,14 @@ core::Result<std::optional<PcmChunk>> AudioDecoder::next_chunk() {
         } while (read_result >= 0 && decoder.packet->stream_index != decoder.stream_index);
         if (read_result == AVERROR_EOF) {
             // A read cut off by the file going reads as its end, too early.
-            if (reopen_if_replaced()) {
+            if (reopen_after_failure(true)) {
                 return next_chunk();
             }
             decoder.input_finished = true;
             continue;
         }
         if (read_result < 0) {
-            if (reopen_if_replaced()) {
+            if (reopen_after_failure()) {
                 return next_chunk();
             }
             return std::unexpected(decoder_error(read_result, "reading encoded audio",
@@ -844,7 +851,7 @@ core::Result<std::optional<PcmChunk>> AudioDecoder::next_chunk() {
         const auto send_result = avcodec_send_packet(decoder.codec, decoder.packet);
         av_packet_unref(decoder.packet);
         if (send_result < 0 && send_result != AVERROR(EAGAIN)) {
-            if (reopen_if_replaced()) {
+            if (reopen_after_failure()) {
                 return next_chunk();
             }
             return std::unexpected(decoder_error(send_result, "submitting encoded audio",

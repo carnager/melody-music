@@ -864,6 +864,16 @@ core::Result<void> Player::resume() {
         }
         return start_locked(0U);
     }
+    const auto snapshot = audition_->snapshot();
+    if (snapshot.state == audio::LocalAuditionState::failed) {
+        follow_gapless_locked(snapshot);
+        const auto* entry = find_locked(anchors_.current);
+        if (entry && snapshot.raw_path == entry->source.raw_path && snapshot.format &&
+            snapshot.format->sample_rate > 0) {
+            return take_up_locked(audio::resume_position_ms(snapshot), true,
+                                  snapshot.source_revision);
+        }
+    }
     return audition_->play();
 }
 

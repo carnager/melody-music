@@ -12,6 +12,10 @@ Closing the window never interrupts playback, and an engine that restarts
 restores its queue and position paused, without opening an output until Play.
 A file that changed or is missing is not resumed.
 
+If reading or decoding a seekable HTTP stream fails, Melody tries once to
+reopen it at the next sample. If playback still fails, Play reloads the
+track at the last position heard.
+
 ### Modes
 
 The status bar and the Playback menu offer Repeat, Random, Album shuffle,

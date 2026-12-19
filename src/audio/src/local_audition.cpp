@@ -19,7 +19,7 @@ namespace {
 
 enum class CommandKind {
     load_and_play,
-    load_network_stream_and_play,
+    load_network_stream,
     play,
     pause,
     stop,
@@ -53,6 +53,7 @@ struct Command {
     std::uint64_t occurrence_token{0U};
     std::optional<core::LocalSourceRevision> restore_revision{};
     std::int64_t restore_position_ms{0};
+    bool start_paused{false};
 };
 
 // Sliders are perceptual: PipeWire's stream mixer is linear amplitude, so the
@@ -572,11 +573,12 @@ struct LocalAuditionService::Impl {
         current_duration_samples = opened_snapshot.end_sample
                                        ? std::optional{*opened_snapshot.end_sample - track_base}
                                        : std::nullopt;
-        if (command.restore_revision) {
+        if (command.restore_position_ms > 0 || command.restore_revision) {
             const auto rate = source->output_format().sample_rate;
             const auto relative = command.restore_position_ms / 1000 * rate +
                                   command.restore_position_ms % 1000 * rate / 1000;
-            if (!current_duration_samples || relative >= *current_duration_samples) {
+            if ((local_source && !current_duration_samples) ||
+                (current_duration_samples && relative >= *current_duration_samples)) {
                 fail(invalid_config("saved playback position is outside the restored track"));
                 return;
             }
@@ -584,6 +586,8 @@ struct LocalAuditionService::Impl {
                 fail(std::move(sought.error()));
                 return;
             }
+        }
+        if (command.start_paused) {
             if (auto prepared = source->play(); !prepared) {
                 fail(std::move(prepared.error()));
                 return;
@@ -966,7 +970,7 @@ struct LocalAuditionService::Impl {
     void execute(Command command) {
         switch (command.kind) {
         case CommandKind::load_and_play:
-        case CommandKind::load_network_stream_and_play:
+        case CommandKind::load_network_stream:
             load(std::move(command));
             break;
         case CommandKind::play:
@@ -1230,6 +1234,7 @@ core::Result<void> LocalAuditionService::restore_paused(
     command.selection = selection;
     command.segment = segment;
     command.restore_revision = expected_revision;
+    command.start_paused = true;
     command.restore_position_ms = position_ms;
     command.replay_gain_override = replay_gain_override;
     return implementation_->enqueue(std::move(command));
@@ -1252,15 +1257,19 @@ core::Result<void> LocalAuditionService::load_selected_and_play(
                                             .replay_gain_override = replay_gain_override});
 }
 
-core::Result<void> LocalAuditionService::load_network_stream_and_play(
+core::Result<void> LocalAuditionService::load_network_stream(
     std::string url, std::optional<formats::ReplayGainInfo> replay_gain_override,
     const formats::AudioSourceSelection selection,
-    const std::optional<formats::SampleRange> segment) {
+    const std::optional<formats::SampleRange> segment, const bool play,
+    const std::int64_t position_ms) {
     if (!url.starts_with("http://") && !url.starts_with("https://")) {
         return std::unexpected(invalid_config("network audition URL must use HTTP or HTTPS"));
     }
+    if (position_ms < 0 || position_ms > 365LL * 24 * 60 * 60 * 1000) {
+        return std::unexpected(invalid_config("invalid stream position"));
+    }
     return implementation_->enqueue(Command{
-        .kind = CommandKind::load_network_stream_and_play,
+        .kind = CommandKind::load_network_stream,
         .raw_path = std::move(url),
         .selection = selection,
         .segment = segment,
@@ -1269,6 +1278,8 @@ core::Result<void> LocalAuditionService::load_network_stream_and_play(
         .target = {},
         .buffer = {},
         .replay_gain_override = replay_gain_override,
+        .restore_position_ms = position_ms,
+        .start_paused = !play,
     });
 }
 

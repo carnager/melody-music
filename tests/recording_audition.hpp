@@ -86,6 +86,10 @@ class RecordingAudition final : public audio::Audition {
     [[nodiscard]] core::Result<void> clear_gapless_next() override { return {}; }
     [[nodiscard]] core::Result<void> play() override {
         const std::lock_guard guard{mutex_};
+        if (state_ == audio::LocalAuditionState::failed) {
+            return std::unexpected(core::Error{
+                .code = core::ErrorCode::conflict, .message = "reload required", .context = {}});
+        }
         state_ = audio::LocalAuditionState::playing;
         return {};
     }
@@ -145,6 +149,11 @@ class RecordingAudition final : public audio::Audition {
     [[nodiscard]] std::optional<trackknife::formats::ReplayGainInfo> gain() const {
         const std::lock_guard guard{mutex_};
         return gain_;
+    }
+
+    void fail_playback() {
+        const std::lock_guard guard{mutex_};
+        state_ = audio::LocalAuditionState::failed;
     }
 
     void advance_to(const std::int64_t position_ms) {

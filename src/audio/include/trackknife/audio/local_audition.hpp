@@ -141,11 +141,10 @@ class LocalAuditionService final : public Audition {
         std::optional<formats::ReplayGainInfo> replay_gain_override = {}) override;
     // Network media is deliberately explicit: unlike local sources it has no
     // inode revision to observe/revalidate around decoder open.
-    [[nodiscard]] core::Result<void>
-    load_network_stream_and_play(std::string url,
-                                 std::optional<formats::ReplayGainInfo> replay_gain_override = {},
-                                 formats::AudioSourceSelection selection = {},
-                                 std::optional<formats::SampleRange> segment = std::nullopt);
+    [[nodiscard]] core::Result<void> load_network_stream(
+        std::string url, std::optional<formats::ReplayGainInfo> replay_gain_override,
+        formats::AudioSourceSelection selection, std::optional<formats::SampleRange> segment,
+        bool play, std::int64_t position_ms);
     [[nodiscard]] core::Result<void> load_segment_and_play(std::string raw_path,
                                                            formats::SampleRange segment);
     [[nodiscard]] core::Result<void> load_selected_segment_and_play(

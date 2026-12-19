@@ -71,15 +71,9 @@ void register_audition_methods(protocol::Dispatcher& dispatcher,
         const auto position_ms = params.value("position_ms", std::int64_t{0});
         std::cerr << "melody-agent: loading a stream, " << gain_text(source->replay_gain)
                   << "; ReplayGain " << mode_name(audition.snapshot().replay_gain_mode) << "\n";
-        auto loaded = audition.load_network_stream_and_play(source->url, source->replay_gain,
-                                                            source->selection, source->segment);
-        if (loaded && !play) {
-            loaded = audition.pause();
-        }
-        if (loaded && position_ms > 0) {
-            loaded = audition.seek_to_seconds(static_cast<double>(position_ms) / 1000.0);
-        }
-        return answered(loaded);
+        return answered(audition.load_network_stream(source->url, source->replay_gain,
+                                                     source->selection, source->segment, play,
+                                                     position_ms));
     });
 
     dispatcher.on("audition.queue_next", [&audition](const Json& params) -> core::Result<Json> {

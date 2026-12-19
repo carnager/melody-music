@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -31,6 +32,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -69,6 +71,46 @@ using checks::require;
     const auto head_end = response.find("\r\n\r\n");
     return {response.substr(0, response.find("\r\n")),
             head_end == std::string::npos ? std::string{} : response.substr(head_end + 4U)};
+}
+
+// The penultimate frame in rich-metadata-long-flac is damaged in transit.
+// The first transfer must fail after delivering PCM, the second is clean.
+void retry_stream(const std::string& track, std::string bytes) {
+    const auto damaged = track + ".damaged.flac";
+    bytes.at(22'006) = static_cast<char>(0x80);
+    std::ofstream{damaged, std::ios::binary} << bytes;
+    std::atomic_uint requests{0};
+    std::atomic_bool persistent{false};
+    auto server = engine::StreamServer::listen("127.0.0.1", 0, [&](std::string_view) {
+        return requests++ == 0 || persistent.load() ? damaged : track;
+    });
+    require(server.has_value(), "stream for a transient decode failure");
+    (*server)->start();
+    const auto decode = [](const std::string& path) {
+        auto decoder = trackknife::formats::AudioDecoder::open(path);
+        require(decoder.has_value(), "open the FLAC");
+        std::vector<float> samples;
+        while (true) {
+            auto chunk = decoder->next_chunk();
+            require(chunk.has_value(), "decode through the broken frame");
+            if (!*chunk) {
+                return samples;
+            }
+            const auto& pcm = (*chunk)->interleaved_samples;
+            samples.insert(samples.end(), pcm.begin(), pcm.end());
+        }
+    };
+    const auto url = "http://127.0.0.1:" + std::to_string((*server)->port()) + "/stream?test";
+    require(decode(url) == decode(track), "reopening neither skips nor repeats any PCM");
+    require(requests >= 2U, "the damaged stream was reopened");
+    persistent = true;
+    auto broken = trackknife::formats::AudioDecoder::open(url);
+    require(broken.has_value(), "a persistently damaged track opens");
+    while (auto chunk = broken->next_chunk()) {
+        require(chunk->has_value(), "persistent damage is reported instead of ending the track");
+    }
+    (*server)->stop();
+    std::filesystem::remove(damaged);
 }
 
 } // namespace
@@ -137,6 +179,8 @@ int main(int argc, char** argv) {
     const auto original = ask(protocol::Json{{"path", protocol::encode_raw_path(track)}});
     const auto whole = get(port, "/stream?" + original.result->at("query").get<std::string>());
     require(whole.first == "HTTP/1.1 200 OK" && whole.second.starts_with("fLaC"), "or as it is");
+
+    retry_stream(track, whole.second);
 
     // A ticket is for what it names, and until it says.
     auto forged = query;

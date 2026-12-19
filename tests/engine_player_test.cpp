@@ -1111,6 +1111,22 @@ void a_restored_place_survives_the_output_chosen_after_it() {
     }
 }
 
+void play_reloads_a_failed_track() {
+    RecordingAudition output;
+    auto player = engine::Player::create_without_audio();
+    const auto track = entry("/music/one.flac");
+    player->replace_queue({track, entry("/music/two.flac")});
+    require(player->set_output(&output) && player->play_entry(track.entry_id), "playing");
+    output.advance_to(42'123);
+    output.fail_playback();
+    require(player->resume().has_value(), "Play reloads a failed decoder");
+    const auto resumed = output.snapshot();
+    require(resumed.state == audio::LocalAuditionState::playing &&
+                resumed.raw_path == track.source.raw_path && resumed.position_sample == 42'123 &&
+                player->state().entry == track.entry_id,
+            "same entry and audible position");
+}
+
 // An output takes a volume or a seek on its own thread -- an agent over the
 // network -- so the state answering the command still showed the old one,
 // and a client put its slider back: a mute undone for a moment. The player
@@ -1313,6 +1329,7 @@ int main(int argc, char** argv) {
 
     // Needs no audio device, so it runs before the check for one.
     the_player_plays_on_the_output_it_is_given();
+    play_reloads_a_failed_track();
     what_the_output_was_told_shows_until_it_catches_up();
     a_restored_place_survives_the_output_chosen_after_it();
     a_failure_to_play_says_why();
