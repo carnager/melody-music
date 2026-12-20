@@ -223,22 +223,24 @@ void readsWavPackAndRawBytePath(const std::filesystem::path& fixture_directory) 
                                                       .source_revision = {},
                                                       .baseline = {},
                                                       .needs_metadata_capture = true};
-    auto prepared = trackknife::metadata::capture_uncached_metadata_sources({cached, cached});
-    CHECK(prepared && prepared->size() == 2);
-    CHECK(prepared && prepared->at(0).source_revision == raw_read->source_revision);
-    CHECK(prepared && prepared->at(0).baseline == raw_read->document);
-    CHECK(prepared && prepared->at(0) == prepared->at(1));
-    CHECK(prepared && !prepared->at(0).needs_metadata_capture);
-    auto stale = prepared->at(0);
+    const auto local = trackknife::metadata::local_metadata_file_access();
+    auto prepared = trackknife::metadata::capture_metadata_sources({cached, cached}, local);
+    CHECK(prepared && prepared->sources.size() == 2 && prepared->unreadable.empty());
+    CHECK(prepared && prepared->sources.at(0).source_revision == raw_read->source_revision);
+    CHECK(prepared && prepared->sources.at(0).baseline == raw_read->document);
+    CHECK(prepared && prepared->sources.at(0) == prepared->sources.at(1));
+    CHECK(prepared && !prepared->sources.at(0).needs_metadata_capture);
+    auto stale = prepared->sources.at(0);
     stale.raw_path = "/already-captured-but-missing.flac";
-    auto unchanged = trackknife::metadata::capture_uncached_metadata_sources({stale});
-    CHECK(unchanged && unchanged->front() == stale);
     cached.raw_path = "/missing-cache-source.flac";
-    CHECK(!trackknife::metadata::capture_uncached_metadata_sources({cached}));
+    auto partial = trackknife::metadata::capture_metadata_sources({stale, cached}, local);
+    CHECK(partial && partial->sources.front() == stale);
+    CHECK(partial && partial->unreadable.size() == 1U &&
+          partial->unreadable.front().first == cached.raw_path &&
+          !partial->sources.back().source_revision);
     trackknife::core::CancellationSource cancel;
     cancel.request_cancellation();
-    auto stopped =
-        trackknife::metadata::capture_uncached_metadata_sources({cached}, cancel.token());
+    auto stopped = trackknife::metadata::capture_metadata_sources({cached}, local, cancel.token());
     CHECK(!stopped && stopped.error().code == trackknife::core::ErrorCode::cancelled);
 
     // At scale: files read in batches through read_many, progress
@@ -303,6 +305,37 @@ void readsWavPackAndRawBytePath(const std::filesystem::path& fixture_directory) 
               !captured->sources[7].needs_metadata_capture);
         CHECK(captured && captured->sources[8].source_revision == raw_read->source_revision &&
               captured->sources[8].baseline == raw_read->document);
+
+        CHECK(captured && captured->sources[597] == captured->sources[7]);
+        CHECK(captured && captured->sources[598] == captured->sources[8]);
+
+        // A short answer cannot be paired with the requested rows. A result
+        // for another file must never supply an editable revision.
+        bool short_answer = true;
+        access.read_many = [&](const auto&, const auto&) {
+            std::vector<trackknife::core::Result<metadata::LocalMetadataRead>> results;
+            if (!short_answer) {
+                results.emplace_back(*raw_read);
+            }
+            return results;
+        };
+        auto incomplete = metadata::capture_metadata_sources({cached}, access);
+        CHECK(!incomplete && incomplete.error().code == trackknife::core::ErrorCode::backend);
+        short_answer = false;
+        auto wrong = metadata::capture_metadata_sources({cached}, access);
+        CHECK(wrong && wrong->unreadable.size() == 1U &&
+              wrong->unreadable.front().second.code == trackknife::core::ErrorCode::invariant &&
+              !wrong->sources.front().source_revision);
+
+        // Only physical cache rows sharing a path get the fresh document.
+        auto logical = cached;
+        logical.logical_track = true;
+        auto bound = cached;
+        bound.source_revision = raw_read->source_revision;
+        cached.raw_path = logical.raw_path = bound.raw_path = raw_read->raw_path;
+        auto mixed = metadata::capture_metadata_sources({logical, cached, bound}, access);
+        CHECK(mixed && mixed->sources[0] == logical && mixed->sources[2] == bound);
+        CHECK(mixed && mixed->sources[1] == prepared->sources[0]);
 
         // The engine away: the batch not asked at all fails the capture.
         access.read_many = [](const std::vector<std::string>&,

@@ -26,9 +26,9 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace trackknife::metadata {
@@ -307,13 +307,6 @@ core::Result<LocalMetadataRead> read_local_metadata(const std::string& raw_path,
     return read;
 }
 
-core::Result<std::vector<StagedMetadataSource>>
-capture_uncached_metadata_sources(std::vector<StagedMetadataSource> sources,
-                                  const core::CancellationToken& cancellation) {
-    return capture_uncached_metadata_sources(std::move(sources), local_metadata_file_access(),
-                                             cancellation);
-}
-
 MetadataFileAccess local_metadata_file_access() {
     return MetadataFileAccess{
         .read =
@@ -327,118 +320,104 @@ MetadataFileAccess local_metadata_file_access() {
         .read_many = {}};
 }
 
-core::Result<std::vector<StagedMetadataSource>>
-capture_uncached_metadata_sources(std::vector<StagedMetadataSource> sources,
-                                  const MetadataFileAccess& access,
-                                  const core::CancellationToken& cancellation) {
-    std::map<std::string, LocalMetadataRead> captured;
-    for (auto& source : sources) {
-        if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(cancelled(source.raw_path));
-        }
-        if (!source.needs_metadata_capture || source.source_revision || source.logical_track) {
-            continue;
-        }
-        auto found = captured.find(source.raw_path);
-        if (found == captured.end()) {
-            auto read = access.read(source.raw_path, cancellation);
-            if (!read) {
-                // Tagless decodable formats can still store gains in a sidecar.
-                // No native metadata baseline is claimed for these sources.
-                if (read.error().code != core::ErrorCode::unsupported) {
-                    return std::unexpected(read.error());
-                }
-                auto revision = access.revision(source.raw_path);
-                if (!revision)
-                    return std::unexpected(revision.error());
-                source.source_revision = *revision;
-                source.needs_metadata_capture = false;
-                continue;
-            }
-            found = captured.emplace(source.raw_path, std::move(*read)).first;
-        }
-        source.source_revision = found->second.source_revision;
-        source.baseline = found->second.document;
-        source.needs_metadata_capture = false;
+core::Result<void> read_metadata_batches(
+    const std::vector<std::string>& paths, const MetadataFileAccess& access,
+    const core::CancellationToken& cancellation,
+    const std::function<void(std::size_t, core::Result<LocalMetadataRead>)>& accept,
+    const MetadataCaptureProgress& progress) {
+    constexpr std::size_t batch_size = 256U;
+    if (progress) {
+        progress(0U, paths.size());
     }
-    return sources;
+    for (std::size_t first = 0; first < paths.size(); first += batch_size) {
+        if (cancellation.is_cancellation_requested()) {
+            return std::unexpected(cancelled(paths[first]));
+        }
+        const auto last = std::min(paths.size(), first + batch_size);
+        std::vector<core::Result<LocalMetadataRead>> results;
+        if (access.read_many) {
+            const std::vector<std::string> batch{paths.begin() + static_cast<std::ptrdiff_t>(first),
+                                                 paths.begin() + static_cast<std::ptrdiff_t>(last)};
+            auto asked = access.read_many(batch, cancellation);
+            if (!asked) {
+                return std::unexpected(std::move(asked.error()));
+            }
+            if (asked->size() != batch.size()) {
+                return core::fail(core::ErrorCode::backend, "a batch of files was answered in part",
+                                  {{"path", core::escape_raw_path(batch.front())}});
+            }
+            results = std::move(*asked);
+        }
+        for (auto index = first; index < last; ++index) {
+            const auto& path = paths[index];
+            if (cancellation.is_cancellation_requested()) {
+                return std::unexpected(cancelled(path));
+            }
+            auto read = access.read_many ? std::move(results[index - first])
+                                         : access.read(path, cancellation);
+            if (!read && read.error().code == core::ErrorCode::cancelled) {
+                return std::unexpected(std::move(read.error()));
+            }
+            if (read && read->raw_path != path) {
+                read = std::unexpected(error(core::ErrorCode::invariant,
+                                             "metadata reader returned a different raw source path",
+                                             path));
+            }
+            accept(index, std::move(read));
+        }
+        if (progress) {
+            progress(last, paths.size());
+        }
+    }
+    return {};
 }
 
 core::Result<CapturedMetadataSources> capture_metadata_sources(
     std::vector<StagedMetadataSource> sources, const MetadataFileAccess& access,
     const core::CancellationToken& cancellation, const MetadataCaptureProgress& progress) {
-    // Each file once, however often it is listed.
+    // The rows and their paths stay in place until the last batch is done.
+    std::unordered_map<std::string_view, std::vector<StagedMetadataSource*>> rows;
     std::vector<std::string> wanted;
-    {
-        std::set<std::string> seen;
-        for (const auto& source : sources) {
-            if (source.needs_metadata_capture && !source.source_revision && !source.logical_track &&
-                seen.insert(source.raw_path).second) {
+    for (auto& source : sources) {
+        if (source.needs_read()) {
+            auto& occurrences = rows[source.raw_path];
+            if (occurrences.empty()) {
                 wanted.push_back(source.raw_path);
             }
-        }
-    }
-    std::map<std::string, core::Result<LocalMetadataRead>> read;
-    std::map<std::string, core::LocalSourceRevision> tagless;
-    std::vector<std::pair<std::string, core::Error>> unreadable;
-    if (progress) {
-        progress(0U, wanted.size());
-    }
-    for (std::size_t first = 0; first < wanted.size(); first += metadata_capture_batch) {
-        if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(cancelled(wanted[first]));
-        }
-        const auto last = std::min(wanted.size(), first + metadata_capture_batch);
-        const std::vector<std::string> batch{wanted.begin() + static_cast<std::ptrdiff_t>(first),
-                                             wanted.begin() + static_cast<std::ptrdiff_t>(last)};
-        std::vector<core::Result<LocalMetadataRead>> results;
-        if (access.read_many) {
-            auto asked = access.read_many(batch, cancellation);
-            if (!asked) {
-                return std::unexpected(std::move(asked.error()));
-            }
-            results = std::move(*asked);
-        } else {
-            results.reserve(batch.size());
-            for (const auto& path : batch) {
-                results.push_back(access.read(path, cancellation));
-            }
-        }
-        if (results.size() != batch.size()) {
-            return core::fail(core::ErrorCode::backend, "a batch of files was answered in part");
-        }
-        for (std::size_t index = 0; index < batch.size(); ++index) {
-            auto& result = results[index];
-            if (result) {
-                read.emplace(batch[index], std::move(result));
-                continue;
-            }
-            switch (result.error().code) {
-            case core::ErrorCode::cancelled:
-                return std::unexpected(std::move(result.error()));
-            case core::ErrorCode::unsupported: {
-                // Tagless decodable formats can still store gains in a
-                // sidecar. No native metadata baseline is claimed for them.
-                auto revision = access.revision(batch[index]);
-                if (revision) {
-                    tagless.emplace(batch[index], *revision);
-                } else {
-                    unreadable.emplace_back(batch[index], std::move(revision.error()));
-                }
-                break;
-            }
-            default:
-                unreadable.emplace_back(batch[index], std::move(result.error()));
-                break;
-            }
-        }
-        if (progress) {
-            progress(last, wanted.size());
+            occurrences.push_back(&source);
         }
     }
     CapturedMetadataSources captured;
-    captured.unreadable = std::move(unreadable);
-    captured.sources.reserve(sources.size());
+    auto accept = [&](std::size_t index, core::Result<LocalMetadataRead> read) {
+        const auto& path = wanted[index];
+        auto& occurrences = rows.at(path);
+        std::optional<core::LocalSourceRevision> revision;
+        if (read) {
+            revision = read->source_revision;
+        } else if (read.error().code == core::ErrorCode::unsupported && access.revision) {
+            // Tagless formats can still store gains in a sidecar.
+            auto observed = access.revision(path);
+            if (observed) {
+                revision = *observed;
+            } else {
+                captured.unreadable.emplace_back(path, std::move(observed.error()));
+            }
+        } else {
+            captured.unreadable.emplace_back(path, std::move(read.error()));
+        }
+        for (auto* source : occurrences) {
+            source->source_revision = revision;
+            source->needs_metadata_capture = false;
+            if (read) {
+                source->baseline =
+                    source == occurrences.back() ? std::move(read->document) : read->document;
+            }
+        }
+    };
+    if (auto result = read_metadata_batches(wanted, access, cancellation, accept, progress);
+        !result) {
+        return std::unexpected(std::move(result.error()));
+    }
     // A CUE track's gains go into its sheet, whose revision is
     // observed where the files are, as the tags are read there.
     std::map<std::string, std::optional<core::LocalSourceRevision>> sheets;
@@ -452,26 +431,8 @@ core::Result<CapturedMetadataSources> capture_metadata_sources(
             }
             source.cue_sheet->cue_revision = sheet->second;
         }
-        if (!source.needs_metadata_capture || source.source_revision || source.logical_track) {
-            captured.sources.push_back(std::move(source));
-            continue;
-        }
-        if (const auto found = read.find(source.raw_path); found != read.end()) {
-            source.source_revision = found->second->source_revision;
-            source.baseline = found->second->document;
-            source.needs_metadata_capture = false;
-            captured.sources.push_back(std::move(source));
-        } else if (const auto revision = tagless.find(source.raw_path); revision != tagless.end()) {
-            source.source_revision = revision->second;
-            source.needs_metadata_capture = false;
-            captured.sources.push_back(std::move(source));
-        } else {
-            // Unreadable: kept as cached, with no revision -- shown, never
-            // written from.
-            source.needs_metadata_capture = false;
-            captured.sources.push_back(std::move(source));
-        }
     }
+    captured.sources = std::move(sources);
     return captured;
 }
 

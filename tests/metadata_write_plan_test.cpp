@@ -131,18 +131,18 @@ void groupsEveryIntentAndReportsLogicalConflicts() {
     CHECK(patches.remove_field(extended, 2U, date).has_value());
 
     std::unordered_map<std::string, int> reads;
-    const auto planned = trackknife::metadata::build_metadata_write_plan(
-        extended, patches,
-        [&reads](const std::string& path, const trackknife::core::CancellationToken&) {
-            ++reads[path];
-            if (path == "/music/shared.flac") {
-                return trackknife::core::Result<trackknife::metadata::LocalMetadataRead>{
-                    read(path, revision(11U),
-                         {field("TITLE", {"Physical title"}), field("TRACKNUMBER", {"1"})})};
-            }
+    const auto reader = [&reads](const std::string& path,
+                                 const trackknife::core::CancellationToken&) {
+        ++reads[path];
+        if (path == "/music/shared.flac") {
             return trackknife::core::Result<trackknife::metadata::LocalMetadataRead>{
-                read(path, revision(12U), {field("DATE", {"2024"})})};
-        });
+                read(path, revision(11U),
+                     {field("TITLE", {"Physical title"}), field("TRACKNUMBER", {"1"})})};
+        }
+        return trackknife::core::Result<trackknife::metadata::LocalMetadataRead>{
+            read(path, revision(12U), {field("DATE", {"2024"})})};
+    };
+    const auto planned = trackknife::metadata::build_metadata_write_plan(extended, patches, reader);
     CHECK(planned.has_value());
     if (!planned) {
         return;
@@ -151,6 +151,19 @@ void groupsEveryIntentAndReportsLogicalConflicts() {
     CHECK(planned->sources.size() == 2U);
     CHECK(reads["/music/shared.flac"] == 1);
     CHECK(reads["/music/other.flac"] == 1);
+
+    auto access = trackknife::metadata::local_metadata_file_access();
+    bool batched = false;
+    access.read_many = [&](const auto& paths, const auto& token) {
+        batched = true;
+        std::vector<trackknife::core::Result<trackknife::metadata::LocalMetadataRead>> results;
+        for (const auto& path : paths) {
+            results.push_back(reader(path, token));
+        }
+        return results;
+    };
+    const auto remote = trackknife::metadata::build_metadata_write_plan(extended, patches, access);
+    CHECK(batched && remote && *remote == *planned);
 
     const auto& shared = planned->sources[0];
     CHECK(shared.raw_path == "/music/shared.flac");

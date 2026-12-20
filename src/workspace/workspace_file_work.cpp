@@ -1007,74 +1007,60 @@ void Workspace::readRowsAgain(std::string raw_path) {
 void Workspace::flushRowReads() {
     const auto wanted = std::exchange(rows_to_read_, {});
     // Each list's rows are read from the engine the list is of.
-    std::map<EngineKey, std::vector<std::string>> by_engine;
+    struct Pending {
+        std::set<std::string_view> seen;
+        std::vector<std::string> paths;
+    };
+    std::map<EngineKey, Pending> by_engine;
     for (const auto& tab : list_tabs_) {
-        auto& paths = by_engine[EngineKey::of(tab->document)];
+        auto& pending = by_engine[EngineKey::of(tab->document)];
         for (const auto& row : tab->model->rows()) {
-            if (wanted.contains(row.raw_path) && !std::ranges::contains(paths, row.raw_path)) {
-                paths.push_back(row.raw_path);
+            if (wanted.contains(row.raw_path) && pending.seen.insert(row.raw_path).second) {
+                pending.paths.push_back(row.raw_path);
             }
         }
     }
-    for (auto& [key, engine_paths] : by_engine) {
+    for (auto& [key, pending] : by_engine) {
         auto work = fileWorkOf(key);
-        if (engine_paths.empty() || !work) {
+        if (pending.paths.empty() || !work) {
             continue;
         }
-        using Reads = std::vector<std::pair<std::string, metadata::LocalMetadataRead>>;
+        using Reads = std::vector<metadata::LocalMetadataRead>;
         auto* watcher = new QFutureWatcher<Reads>(this);
         connect(watcher, &QFutureWatcher<Reads>::finished, this, [this, watcher, key] {
             watcher->deleteLater();
-            const auto reads = watcher->result();
+            const auto reads = watcher->future().takeResult();
             for (const auto& tab : list_tabs_) {
                 if (EngineKey::of(tab->document) != key) {
                     continue;
                 }
-                for (const auto& [path, read] : reads) {
-                    static_cast<void>(tab->model->applyCommittedMetadata(path, read.document,
-                                                                         read.source_revision));
+                for (const auto& read : reads) {
+                    static_cast<void>(tab->model->applyCommittedMetadata(
+                        read.raw_path, read.document, read.source_revision));
                 }
             }
             // Read again because they were written: a cover may be new, and
             // a miss cached before must not outlive it -- under the album as
             // the files now name it.
             std::set<std::string> written;
-            for (const auto& [path, read] : reads) {
-                written.insert(path);
+            for (const auto& read : reads) {
+                written.insert(read.raw_path);
             }
             invalidateArtwork(written);
             if (!reads.empty()) {
                 schedulePersist();
             }
         });
-        watcher->setFuture(QtConcurrent::run([access = work->access(),
-                                              paths = std::move(engine_paths)] {
+        watcher->setFuture(QtConcurrent::run([work, paths = std::move(pending.paths)] {
             Reads reads;
-            for (std::size_t first = 0U; first < paths.size();
-                 first += metadata::metadata_capture_batch) {
-                const auto last = std::min(paths.size(), first + metadata::metadata_capture_batch);
-                const std::vector<std::string> batch{
-                    paths.begin() + static_cast<std::ptrdiff_t>(first),
-                    paths.begin() + static_cast<std::ptrdiff_t>(last)};
-                std::vector<core::Result<metadata::LocalMetadataRead>> results;
-                if (access.read_many) {
-                    auto asked = access.read_many(batch, {});
-                    if (!asked) {
-                        break;
+            // Keep successful reads even if the engine leaves mid-refresh.
+            static_cast<void>(metadata::read_metadata_batches(
+                paths, work->access(), {},
+                [&reads](std::size_t, core::Result<metadata::LocalMetadataRead> read) {
+                    if (read) {
+                        reads.push_back(std::move(*read));
                     }
-                    results = std::move(*asked);
-                } else {
-                    for (const auto& path : batch) {
-                        results.push_back(access.read(path, {}));
-                    }
-                }
-                for (std::size_t index = 0U; index < results.size() && index < batch.size();
-                     ++index) {
-                    if (results[index]) {
-                        reads.emplace_back(batch[index], std::move(*results[index]));
-                    }
-                }
-            }
+                }));
             return reads;
         }));
     }

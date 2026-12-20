@@ -71,6 +71,10 @@ struct StagedMetadataSource {
     // becoming an editable baseline. Other revisionless previews stay read-only.
     bool needs_metadata_capture{false};
 
+    [[nodiscard]] bool needs_read() const noexcept {
+        return needs_metadata_capture && !source_revision && !logical_track;
+    }
+
     friend bool operator==(const StagedMetadataSource&, const StagedMetadataSource&) = default;
 };
 

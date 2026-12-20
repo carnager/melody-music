@@ -383,11 +383,10 @@ build_metadata_write_plan(const StagedMetadataSelection& selection, StagedMetada
                           const MetadataFileAccess& access,
                           const core::CancellationToken& cancellation,
                           const MetadataWritePlanOptions& options) {
-    const auto& reader = access.read;
     if (cancellation.is_cancellation_requested()) {
         return cancelled();
     }
-    if (!reader || !access.revision) {
+    if (!access.read || !access.revision) {
         return std::unexpected(planner_error(core::ErrorCode::invalid_argument,
                                              "metadata write-plan reader is not configured"));
     }
@@ -616,66 +615,14 @@ build_metadata_write_plan(const StagedMetadataSelection& selection, StagedMetada
         }
     }
 
-    // Every source read again, as it is now, to check nothing changed since
-    // the draft: through read_many where the access has it, a batch a
-    // request, rather than one request a file.
-    std::unordered_map<std::string, core::Result<LocalMetadataRead>> prefetched;
-    if (access.read_many) {
-        std::vector<std::string> paths;
-        paths.reserve(plan.sources.size());
-        for (const auto& source : plan.sources) {
-            paths.push_back(source.raw_path);
-        }
-        for (std::size_t first = 0; first < paths.size(); first += metadata_capture_batch) {
-            if (cancellation.is_cancellation_requested()) {
-                return cancelled();
-            }
-            const auto last = std::min(paths.size(), first + metadata_capture_batch);
-            const std::vector<std::string> batch{paths.begin() + static_cast<std::ptrdiff_t>(first),
-                                                 paths.begin() + static_cast<std::ptrdiff_t>(last)};
-            auto results = access.read_many(batch, cancellation);
-            if (!results) {
-                if (results.error().code == core::ErrorCode::cancelled ||
-                    cancellation.is_cancellation_requested()) {
-                    return cancelled();
-                }
-                return std::unexpected(std::move(results.error()));
-            }
-            if (results->size() != batch.size()) {
-                return std::unexpected(planner_error(core::ErrorCode::backend,
-                                                     "a batch of files was answered in part",
-                                                     batch.front()));
-            }
-            for (std::size_t index = 0; index < batch.size(); ++index) {
-                prefetched.insert_or_assign(batch[index], std::move((*results)[index]));
-            }
-        }
-    }
-    for (auto& source : plan.sources) {
-        if (cancellation.is_cancellation_requested()) {
-            return cancelled();
-        }
-        auto read = [&]() -> core::Result<LocalMetadataRead> {
-            if (const auto found = prefetched.find(source.raw_path); found != prefetched.end()) {
-                return std::move(found->second);
-            }
-            return reader(source.raw_path, cancellation);
-        }();
+    // Revalidate one source at a time so its document can be released before
+    // the next batch arrives.
+    auto revalidate = [&](std::size_t position, core::Result<LocalMetadataRead> read) {
+        auto& source = plan.sources[position];
         if (!read) {
-            if (read.error().code == core::ErrorCode::cancelled ||
-                cancellation.is_cancellation_requested()) {
-                return cancelled();
-            }
             add_issue(source, MetadataWritePlanIssueKind::source_revalidation_failed,
                       std::move(read.error()));
-            continue;
-        }
-        if (read->raw_path != source.raw_path) {
-            add_issue(source, MetadataWritePlanIssueKind::source_revalidation_failed,
-                      planner_error(core::ErrorCode::invariant,
-                                    "metadata reader returned a different raw source path",
-                                    source.raw_path));
-            continue;
+            return;
         }
         source.observed_revision = read->source_revision;
         source.adapter_name = read->adapter_name;
@@ -848,7 +795,7 @@ build_metadata_write_plan(const StagedMetadataSelection& selection, StagedMetada
             if (source.changes.empty()) {
                 // The whole draft moved to the sidecar; the tag plan no
                 // longer owns this source.
-                continue;
+                return;
             }
         }
 
@@ -904,6 +851,19 @@ build_metadata_write_plan(const StagedMetadataSelection& selection, StagedMetada
                 }
             }
         }
+    };
+    std::vector<std::string> paths;
+    paths.reserve(plan.sources.size());
+    for (const auto& source : plan.sources) {
+        paths.push_back(source.raw_path);
+    }
+    auto checked = read_metadata_batches(paths, access, cancellation, revalidate);
+    if (cancellation.is_cancellation_requested() ||
+        (!checked && checked.error().code == core::ErrorCode::cancelled)) {
+        return cancelled();
+    }
+    if (!checked) {
+        return std::unexpected(std::move(checked.error()));
     }
 
     std::map<std::pair<std::uint64_t, std::uint64_t>, std::vector<std::size_t>> physical_sources;

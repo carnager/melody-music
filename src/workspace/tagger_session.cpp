@@ -734,10 +734,8 @@ void TaggerSession::startSelection() {
     // Rows a list holds cached tags for are shown on those at once,
     // while the files are read behind them.
     const bool show_cached =
-        grid_model_ == nullptr && std::ranges::any_of(sources_, [](const auto& source) {
-            return source.needs_metadata_capture && !source.source_revision &&
-                   !source.logical_track;
-        });
+        grid_model_ == nullptr &&
+        std::ranges::any_of(sources_, &metadata::StagedMetadataSource::needs_read);
     const QPointer<TaggerSession> self{this};
     selection_watcher_.setFuture(
         QtConcurrent::run([sources = std::move(sources_), preferred = preferred_fields_,

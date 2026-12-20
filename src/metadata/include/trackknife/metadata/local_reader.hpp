@@ -74,26 +74,18 @@ struct CapturedMetadataSources {
 // Told how many of the files to read have been, of how many.
 using MetadataCaptureProgress = std::function<void(std::size_t read, std::size_t total)>;
 
-// As many files as one read_many is given.
-inline constexpr std::size_t metadata_capture_batch = 256U;
+// Deliver each result in path order on the caller's worker. A file error goes
+// to accept. Cancellation or a failed batch stops delivery and fails the call.
+[[nodiscard]] core::Result<void> read_metadata_batches(
+    const std::vector<std::string>& paths, const MetadataFileAccess& access,
+    const core::CancellationToken& cancellation,
+    const std::function<void(std::size_t, core::Result<LocalMetadataRead>)>& accept,
+    const MetadataCaptureProgress& progress = {});
 
-// This process's own file access.
 [[nodiscard]] MetadataFileAccess local_metadata_file_access();
 
-// Prepare revisionless physical cache rows for an explicit metadata operation.
-// Repeated paths share one fresh read; existing revisions and logical overlays
-// remain subject to the existing stale-source checks. Run on a worker.
-[[nodiscard]] core::Result<std::vector<StagedMetadataSource>>
-capture_uncached_metadata_sources(std::vector<StagedMetadataSource> sources,
-                                  const core::CancellationToken& cancellation = {});
-[[nodiscard]] core::Result<std::vector<StagedMetadataSource>>
-capture_uncached_metadata_sources(std::vector<StagedMetadataSource> sources,
-                                  const MetadataFileAccess& access,
-                                  const core::CancellationToken& cancellation = {});
-// The same, for a selection of any size: files read in batches (read_many
-// where the access has it), progress told after each, and a file that cannot
-// be read kept unread rather than failing the rest. Fails only when cancelled,
-// or when the engine cannot be reached at all. Run on a worker.
+// Read each revisionless physical cache entry once, leaving existing revisions
+// and logical overlays alone. Unreadable rows keep their cached tags.
 [[nodiscard]] core::Result<CapturedMetadataSources> capture_metadata_sources(
     std::vector<StagedMetadataSource> sources, const MetadataFileAccess& access,
     const core::CancellationToken& cancellation = {}, const MetadataCaptureProgress& progress = {});

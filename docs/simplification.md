@@ -69,6 +69,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Plugin settings and commands | 194,503 | 8,455 |
 | Tagger preparation and cover review | 194,473 | 8,485 |
 | Tagger Apply results and retries | 194,388 | 8,570 |
+| Batched tag reads | 194,289 | 8,669 |
 
 ## Catalogue and file requests
 
@@ -704,6 +705,20 @@ track moved away from a cover destination. The median for the successful
 case fell from 59.22 ms to 1.35 ms. The sample alternated the order of
 six pairs and discarded the first pair. It excludes preparing the input,
 file I/O, painting and the rest of Apply.
+
+## Batched tag reads
+
+The editor, ReplayGain, write planning and list refresh read metadata in the
+same batches. Check the reply count and each raw path before using a revision.
+Move each document into its row as the batch arrives, copying only for repeated
+occurrences. Keep the engine alive for background list reads. Retire the
+separate capture path used only by tests and exercise the real one with a FLAC
+whose name contains a non-UTF-8 byte.
+
+In a local debug build, a synthetic reader returned 12 text fields per file
+for 24,000 distinct paths. Median peak process memory over three fresh runs
+fell from 202 MiB at `b9d18e35` to 114 MiB. The sample checked revisions and
+field values and excluded file I/O, network time and the Qt grid.
 
 ## Build sample
 
