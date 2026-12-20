@@ -2,6 +2,8 @@
 
 // The window test: editing lists: reordering, undo and history.
 
+#include "trackknife/formats/cue_sheet.hpp"
+#include "trackknife/operations/loudness_sidecar_apply.hpp"
 #include "window_test.hpp"
 
 namespace trackknife::bench {
@@ -12,11 +14,66 @@ class BenchMainWindowTest::ListEditing final : public window_test::Fixture {
   private slots:
     void localListUndoRestoresOccurrencesAndFreshMetadata();
     void localListHistoryBranchesAndBounds();
+    void staleRelocationRejectsVisibleRowsAndDiscardsUnsafeUndo();
+    void replayGainRefreshPreservesLayersAndUndo();
     void crossTabMoveUndoIsOneTransaction();
     void localListUndoActionsRespectAuthorityAndTextEditing();
     void localListOrderingActionsRespectAuthorityAndPersist();
     void noncontiguousLocalReorderPreservesOccurrences();
 };
+
+void BenchMainWindowTest::ListEditing::replayGainRefreshPreservesLayersAndUndo() {
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
+    QVERIFY(view);
+    auto* model = qobject_cast<LocalListModel*>(view->model());
+    QVERIFY(model);
+
+    const std::string sheet = "/music/album-\xff.cue";
+    LocalTrackRow track;
+    track.probed = true;
+    track.evaluated = std::make_shared<lists::EvaluatedRow>();
+    track.raw_path = "/music/album.flac";
+    track.logical_reference = formats::cue_track_logical_reference(sheet, 0, 1);
+    track.selection.stream_index = 1;
+    track.segment = formats::SampleRange{100, 200};
+    auto other_track = track;
+    other_track.logical_reference = formats::cue_track_logical_reference(sheet, 0, 2);
+    other_track.segment = formats::SampleRange{200, 300};
+    auto other_sheet = track;
+    other_sheet.logical_reference = formats::cue_track_logical_reference(sheet + ".old", 0, 1);
+    other_sheet.selection.stream_index = 2;
+    model->replaceRows({track, other_track, other_sheet, track});
+    model->removeRowIndexes({3});
+
+    operations::CueReplayGainCommitResult cue;
+    cue.raw_cue_path = sheet;
+    cue.album_fields = {{"album gain", "Album gain", "-3 dB"}};
+    cue.tracks = {{0, 1, {}, {{"track gain", "Track gain", "-6 dB"}}}};
+    window.workspace_->applyCommittedCueReplayGain(cue);
+    operations::LoudnessSidecarCommitResult sidecar;
+    sidecar.raw_audio_path = track.raw_path;
+    sidecar.entries = {{{1, {}, 100, 200}, {}, {{"track gain", "Track gain", "-8 dB"}}}};
+    window.workspace_->applyCommittedLoudnessSidecar(sidecar);
+    const auto& fields = model->rows()[0].metadata.fields;
+    QCOMPARE(fields.size(), 3U);
+    QCOMPARE(fields[1].provenance, metadata::FieldProvenance::segment);
+    QCOMPARE(fields[2].provenance, metadata::FieldProvenance::sidecar);
+    QCOMPARE(model->rows()[1].metadata.fields.size(), 1U);
+    QCOMPARE(model->rows()[1].metadata.fields[0].values.front(), std::string{"-3 dB"});
+    QVERIFY(model->rows()[2].metadata.fields.empty());
+    sidecar.entries[0].fields[0].value.reset();
+    window.workspace_->applyCommittedLoudnessSidecar(sidecar);
+    QVERIFY(model->undo());
+    QCOMPARE(model->rows()[0].metadata.fields.size(), 2U);
+    QCOMPARE(model->rows()[0].metadata.fields[1].values.front(), std::string{"-6 dB"});
+    QCOMPARE(model->rows()[3].metadata.fields, model->rows()[0].metadata.fields);
+    QVERIFY(!model->rows()[3].evaluated);
+    QCOMPARE(model->rows()[2].evaluated, track.evaluated);
+}
 
 void BenchMainWindowTest::ListEditing::noncontiguousLocalReorderPreservesOccurrences() {
     LocalListModel model;
@@ -63,6 +120,7 @@ void BenchMainWindowTest::ListEditing::localListUndoRestoresOccurrencesAndFreshM
     LocalTrackRow whole;
     whole.raw_path = std::string{"/music/raw-"} + static_cast<char>(0xff) + ".flac";
     whole.title = "Original";
+    whole.evaluated = std::make_shared<lists::EvaluatedRow>();
     whole.probed = true;
     const core::LocalSourceRevision before{.device = 1,
                                            .inode = 2,
@@ -113,6 +171,7 @@ void BenchMainWindowTest::ListEditing::localListUndoRestoresOccurrencesAndFreshM
     QVERIFY(model.index(2, 0).data(ui::track_current_role).toBool());
     QCOMPARE(model.rows()[0].raw_path, std::string{"/archive/renamed.flac"});
     QCOMPARE(model.rows()[0].title, std::string{"Published title"});
+    QVERIFY(!model.rows()[0].evaluated);
     QCOMPARE(model.rows()[0].source_revision, std::optional{relocated});
     QCOMPARE(model.rows()[1].title, std::string{"Logical title"});
     QCOMPARE(model.rows()[1].segment, logical.segment);
@@ -123,6 +182,32 @@ void BenchMainWindowTest::ListEditing::localListUndoRestoresOccurrencesAndFreshM
     QCOMPARE(playback.row(), 0);
     QVERIFY(model.undo());
     QCOMPARE(model.rows()[0].raw_path, std::string{"/archive/renamed.flac"});
+}
+
+void BenchMainWindowTest::ListEditing::staleRelocationRejectsVisibleRowsAndDiscardsUnsafeUndo() {
+    LocalTrackRow original;
+    original.raw_path = "/music/old.flac";
+    const core::LocalSourceRevision before{.device = 1, .inode = 10};
+    const core::LocalSourceRevision after{.device = 1, .inode = 11};
+    original.source_revision = before;
+    auto stale = original;
+    stale.source_revision.reset();
+    LocalListModel model;
+    model.replaceRows({original, stale});
+    const auto move = [&] {
+        return model.applyCommittedRelocation(original.raw_path, "/music/new.flac", before, after);
+    };
+    QVERIFY(!move());
+    QCOMPARE(model.rows()[0], original);
+    model.removeRowIndexes({1});
+    QVERIFY(model.canUndo());
+    QSignalSpy discarded{&model, &LocalListModel::historyDiscarded};
+    const auto moved = move();
+    QVERIFY(moved && *moved == 1U);
+    QCOMPARE(model.rows()[0].raw_path, std::string{"/music/new.flac"});
+    QCOMPARE(model.rows()[0].source_revision, std::optional{after});
+    QCOMPARE(discarded.size(), 1);
+    QVERIFY(!model.canUndo());
 }
 
 void BenchMainWindowTest::ListEditing::localListHistoryBranchesAndBounds() {

@@ -4,6 +4,8 @@
 #include <QTimer>
 
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/formats/cue_sheet.hpp"
+#include "trackknife/operations/loudness_sidecar_apply.hpp"
 #include "uicommon/rating_color.hpp"
 #include "uicommon/track_row_roles.hpp"
 
@@ -14,6 +16,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <map>
 #include <numeric>
 #include <set>
 #include <string_view>
@@ -569,14 +572,6 @@ bool LocalListModel::redo() {
     emit historyChanged();
     return true;
 }
-std::vector<LocalTrackRow*> LocalListModel::retainedRows() {
-    touched();
-    std::vector<LocalTrackRow*> retained;
-    for (auto& edit : history_)
-        for (auto& row : edit.detached)
-            retained.push_back(&row);
-    return retained;
-}
 
 bool LocalListModel::applyMetadata(const std::string& raw_path, const int hint_row,
                                    LocalTrackRow metadata) {
@@ -709,164 +704,176 @@ bool LocalListModel::applyProbeRows(const std::string& raw_path, const int hint_
     return true;
 }
 
+// A stale detached row invalidates undo. A stale visible one must reject
+// the whole update before any matching row is changed.
+LocalListModel::SourceRows LocalListModel::sourceRows(const std::string& path, auto valid,
+                                                      const char* history_reason) {
+    SourceRows result;
+    for (auto& edit : history_) {
+        for (auto& row : edit.detached) {
+            if (row.raw_path == path) {
+                result.matches.push_back(&row);
+            }
+        }
+    }
+    if (std::ranges::any_of(result.matches, [&](const auto* row) { return !valid(*row); })) {
+        result.matches.clear();
+        clearHistory();
+        emit historyDiscarded(tr(history_reason));
+    }
+    for (std::size_t i = 0; i < rows_.size(); ++i) {
+        if (rows_[i].raw_path == path) {
+            result.stale = result.stale || !valid(rows_[i]);
+            result.matches.push_back(&rows_[i]);
+            result.visible.push_back(static_cast<int>(i));
+        }
+    }
+    return result;
+}
+
+std::size_t LocalListModel::finishCommit(const SourceRows& rows) {
+    if (!rows.matches.empty()) {
+        // An undo must never restore cached cells computed before the write.
+        for (auto* row : rows.matches) {
+            forgetEvaluation(*row);
+        }
+        for (const int row : rows.visible) {
+            emit dataChanged(index(row, 0), index(row, columnCount() - 1));
+        }
+        trimHistory();
+        refreshCurrentRow();
+    }
+    return rows.visible.size();
+}
+
 core::Result<std::size_t>
 LocalListModel::applyCommittedMetadata(const std::string& raw_path,
                                        const metadata::MetadataDocument& document,
                                        const core::LocalSourceRevision& published_revision) {
     touched();
-    const auto matches = [&raw_path](const LocalTrackRow& row) { return row.raw_path == raw_path; };
-    auto retained_rows = retainedRows();
-    if (std::ranges::any_of(retained_rows, [&](const auto* row) {
-            return matches(*row) && row->logical_reference &&
-                   std::ranges::any_of(row->metadata.fields, [](const auto& field) {
-                       return field.provenance == metadata::FieldProvenance::cached_snapshot;
-                   });
-        })) {
-        clearHistory();
-        retained_rows.clear();
-        emit historyDiscarded(
-            tr("List undo was cleared because a removed logical track needs fresh metadata."));
-    }
-    const auto affected = static_cast<std::size_t>(std::ranges::count_if(rows_, matches));
-    if (affected == 0U &&
-        !std::ranges::any_of(retained_rows, [&](const auto* row) { return matches(*row); })) {
-        return std::size_t{0U};
-    }
-    auto candidates = retained_rows;
-    for (auto& row : rows_)
-        candidates.push_back(&row);
-    const auto ambiguous = std::ranges::any_of(candidates, [&](const LocalTrackRow* row) {
-        return matches(*row) && row->logical_reference &&
-               std::ranges::any_of(row->metadata.fields, [](const metadata::MetadataField& field) {
+    const auto fresh = [](const LocalTrackRow& row) {
+        return !row.logical_reference ||
+               std::ranges::none_of(row.metadata.fields, [](const auto& field) {
                    return field.provenance == metadata::FieldProvenance::cached_snapshot;
                });
-    });
-    if (ambiguous) {
+    };
+    const auto affected = sourceRows(
+        raw_path, fresh,
+        QT_TR_NOOP("List undo was cleared because a removed logical track needs fresh metadata."));
+    if (affected.stale) {
         return core::fail(core::ErrorCode::conflict,
                           "Logical tracks must be freshly probed before metadata commit",
                           {{"source_path", raw_path}});
     }
-
-    for (auto* candidate : candidates) {
-        auto& row = *candidate;
-        if (!matches(row)) {
-            continue;
-        }
-        std::vector<metadata::MetadataField> retained;
-        retained.reserve(row.metadata.fields.size());
-        std::ranges::copy_if(
-            row.metadata.fields, std::back_inserter(retained),
-            [](const metadata::MetadataField& field) { return !replaceable_source_field(field); });
-        row.metadata = document;
-        row.metadata.fields.insert(row.metadata.fields.end(),
-                                   std::make_move_iterator(retained.begin()),
-                                   std::make_move_iterator(retained.end()));
-        row.source_revision = published_revision;
-        row.probed = true;
-        project_display_metadata(row);
-    }
-    for (std::size_t index = 0; index < rows_.size(); ++index) {
-        if (matches(rows_[index]))
-            emitRowChanged(static_cast<int>(index));
-    }
-    trimHistory();
-    refreshCurrentRow();
-    return affected;
-}
-
-std::size_t
-LocalListModel::applyCueReplayGain(const std::string& reference, const bool prefix_match,
-                                   const std::vector<CueReplayGainFieldUpdate>& fields) {
-    touched();
-    if (fields.empty()) {
-        return 0U;
-    }
-    const auto matches = [&](const LocalTrackRow& row) {
-        return row.logical_reference &&
-               (prefix_match ? row.logical_reference->starts_with(reference)
-                             : *row.logical_reference == reference);
-    };
-    const auto update_row = [&fields](LocalTrackRow& row) {
-        for (const auto& field : fields) {
-            std::erase_if(row.metadata.fields, [&field](const metadata::MetadataField& existing) {
-                return existing.provenance == metadata::FieldProvenance::segment &&
-                       existing.canonical_name == field.canonical_name;
-            });
-            if (field.value) {
-                row.metadata.fields.push_back(metadata::MetadataField{
-                    .canonical_name = field.canonical_name,
-                    .native_name = field.display_name,
-                    .values = {*field.value},
-                    .qualifier = {},
-                    .provenance = metadata::FieldProvenance::segment,
-                });
+    for (auto* row : affected.matches) {
+        auto updated = document;
+        for (auto& field : row->metadata.fields) {
+            if (!replaceable_source_field(field)) {
+                updated.fields.push_back(std::move(field));
             }
         }
-    };
-    std::size_t affected = 0U;
-    for (std::size_t index = 0U; index < rows_.size(); ++index) {
-        if (!matches(rows_[index])) {
-            continue;
-        }
-        update_row(rows_[index]);
-        ++affected;
-        emitRowChanged(static_cast<int>(index));
+        row->metadata = std::move(updated);
+        row->source_revision = published_revision;
+        row->probed = true;
+        project_display_metadata(*row);
     }
-    for (auto* row : retainedRows()) {
-        if (matches(*row)) {
-            update_row(*row);
-        }
-    }
-    return affected;
+    return finishCommit(affected);
 }
 
-std::size_t
-LocalListModel::applySidecarLoudness(const std::string& raw_path,
-                                     const SidecarRowIdentity& identity,
-                                     const std::vector<CueReplayGainFieldUpdate>& fields) {
-    touched();
-    if (fields.empty()) {
-        return 0U;
+metadata::StagedLogicalIdentity LocalTrackRow::logicalIdentity() const {
+    return {.stream_index = selection.stream_index,
+            .subsong_index = selection.subsong_index,
+            .start_sample = segment ? std::optional{segment->start_sample} : std::nullopt,
+            .end_sample = segment ? segment->end_sample : std::nullopt};
+}
+
+namespace {
+using GainFields = std::vector<operations::CueReplayGainAppliedField>;
+
+void update_gain_fields(LocalTrackRow& row, metadata::FieldProvenance layer,
+                        const GainFields& fields) {
+    for (const auto& field : fields) {
+        std::erase_if(row.metadata.fields, [&](const auto& existing) {
+            return existing.provenance == layer && existing.canonical_name == field.canonical_name;
+        });
+        if (field.value) {
+            row.metadata.fields.push_back({.canonical_name = field.canonical_name,
+                                           .native_name = field.display_name,
+                                           .values = {*field.value},
+                                           .qualifier = {},
+                                           .provenance = layer});
+        }
     }
-    const auto matches = [&](const LocalTrackRow& row) {
-        const auto start = row.segment ? std::optional{row.segment->start_sample} : std::nullopt;
-        const auto end = row.segment ? row.segment->end_sample : std::nullopt;
-        return row.raw_path == raw_path && row.selection.stream_index == identity.stream_index &&
-               row.selection.subsong_index == identity.subsong_index &&
-               start == identity.start_sample && end == identity.end_sample;
-    };
-    const auto update_row = [&fields](LocalTrackRow& row) {
-        for (const auto& field : fields) {
-            std::erase_if(row.metadata.fields, [&field](const metadata::MetadataField& existing) {
-                return existing.provenance == metadata::FieldProvenance::sidecar &&
-                       existing.canonical_name == field.canonical_name;
-            });
-            if (field.value) {
-                row.metadata.fields.push_back(metadata::MetadataField{
-                    .canonical_name = field.canonical_name,
-                    .native_name = field.display_name,
-                    .values = {*field.value},
-                    .qualifier = {},
-                    .provenance = metadata::FieldProvenance::sidecar,
-                });
+}
+} // namespace
+
+void LocalListModel::updateReplayGain(auto update) {
+    touched();
+    for (auto& edit : history_) {
+        for (auto& row : edit.detached) {
+            if (update(row)) {
+                forgetEvaluation(row);
             }
         }
-    };
-    std::size_t affected = 0U;
-    for (std::size_t index = 0U; index < rows_.size(); ++index) {
-        if (!matches(rows_[index])) {
-            continue;
-        }
-        update_row(rows_[index]);
-        ++affected;
-        emitRowChanged(static_cast<int>(index));
     }
-    for (auto* row : retainedRows()) {
-        if (matches(*row)) {
-            update_row(*row);
+    std::vector<int> changed;
+    for (std::size_t i = 0; i < rows_.size(); ++i) {
+        if (update(rows_[i])) {
+            forgetEvaluation(rows_[i]);
+            changed.push_back(static_cast<int>(i));
         }
     }
-    return affected;
+    emitRowRuns(changed, 0, columnCount() - 1, {});
+}
+
+void LocalListModel::applyCueReplayGain(const operations::CueReplayGainCommitResult& result) {
+    const auto prefix = formats::cue_sheet_logical_prefix(result.raw_cue_path);
+    std::multimap<std::string, const GainFields*> tracks;
+    for (const auto& track : result.tracks) {
+        if (!track.fields.empty()) {
+            tracks.emplace(formats::cue_track_logical_reference(
+                               result.raw_cue_path, track.file_index, track.track_index),
+                           &track.fields);
+        }
+    }
+    if (tracks.empty() && result.album_fields.empty()) {
+        return;
+    }
+    updateReplayGain([&](LocalTrackRow& row) {
+        if (!row.logical_reference || !row.logical_reference->starts_with(prefix)) {
+            return false;
+        }
+        // Album REMs live in the header and apply even to tracks outside the selection.
+        constexpr auto layer = metadata::FieldProvenance::segment;
+        update_gain_fields(row, layer, result.album_fields);
+        const auto [first, last] = tracks.equal_range(*row.logical_reference);
+        for (auto it = first; it != last; ++it) {
+            update_gain_fields(row, layer, *it->second);
+        }
+        return !result.album_fields.empty() || first != last;
+    });
+}
+
+void LocalListModel::applySidecarLoudness(const operations::LoudnessSidecarCommitResult& result) {
+    std::multimap<metadata::StagedLogicalIdentity, const GainFields*> entries;
+    for (const auto& entry : result.entries) {
+        if (!entry.fields.empty()) {
+            entries.emplace(entry.identity, &entry.fields);
+        }
+    }
+    if (entries.empty()) {
+        return;
+    }
+    updateReplayGain([&](LocalTrackRow& row) {
+        if (row.raw_path != result.raw_audio_path) {
+            return false;
+        }
+        const auto [first, last] = entries.equal_range(row.logicalIdentity());
+        for (auto it = first; it != last; ++it) {
+            update_gain_fields(row, metadata::FieldProvenance::sidecar, *it->second);
+        }
+        return first != last;
+    });
 }
 
 core::Result<std::size_t>
@@ -880,28 +887,16 @@ LocalListModel::applyCommittedRelocation(const std::string& source_raw_path,
         return core::fail(core::ErrorCode::invalid_argument,
                           "Committed relocation requires distinct paths and valid revisions");
     }
-    const auto matches_source = [&source_raw_path](const LocalTrackRow& row) {
-        return row.raw_path == source_raw_path;
-    };
-    auto candidates = retainedRows();
     // A row the engine described again after the write already names the
     // published file: it is the same row, and follows.
     const auto identifies = [&](const LocalTrackRow& row) {
         return row.source_revision == previous_revision ||
                row.source_revision == published_revision;
     };
-    if (std::ranges::any_of(candidates, [&](const auto* row) {
-            return matches_source(*row) && !identifies(*row);
-        })) {
-        clearHistory();
-        candidates.clear();
-        emit historyDiscarded(
-            tr("List undo was cleared because a removed file's revision changed."));
-    }
-    for (auto& row : rows_)
-        candidates.push_back(&row);
-    const auto affected = static_cast<std::size_t>(std::ranges::count_if(rows_, matches_source));
-    if (!std::ranges::any_of(candidates, [&](const auto* row) { return matches_source(*row); })) {
+    const auto affected =
+        sourceRows(source_raw_path, identifies,
+                   QT_TR_NOOP("List undo was cleared because a removed file's revision changed."));
+    if (affected.matches.empty()) {
         return std::size_t{0U};
     }
     if (std::ranges::any_of(rows_, [&target_raw_path](const LocalTrackRow& row) {
@@ -911,9 +906,7 @@ LocalListModel::applyCommittedRelocation(const std::string& source_raw_path,
                           "Relocation target already exists in the local list",
                           {{"target_path", target_raw_path}});
     }
-    if (std::ranges::any_of(candidates, [&](const LocalTrackRow* row) {
-            return matches_source(*row) && !identifies(*row);
-        })) {
+    if (affected.stale) {
         return core::fail(core::ErrorCode::conflict,
                           "Relocated rows no longer identify the published source",
                           {{"source_path", source_raw_path}});
@@ -922,24 +915,11 @@ LocalListModel::applyCommittedRelocation(const std::string& source_raw_path,
     if (current_source_.raw_path == source_raw_path) {
         current_source_.raw_path = target_raw_path;
     }
-    std::vector<int> changed_rows;
-    for (int index = 0; index < rowCount(); ++index) {
-        if (matches_source(rows_[static_cast<std::size_t>(index)]))
-            changed_rows.push_back(index);
+    for (auto* row : affected.matches) {
+        row->raw_path = target_raw_path;
+        row->source_revision = published_revision;
     }
-    for (auto* candidate : candidates) {
-        auto& row = *candidate;
-        if (!matches_source(row)) {
-            continue;
-        }
-        row.raw_path = target_raw_path;
-        row.source_revision = published_revision;
-    }
-    for (const auto index : changed_rows)
-        emitRowChanged(index);
-    trimHistory();
-    refreshCurrentRow();
-    return affected;
+    return finishCommit(affected);
 }
 
 void LocalListModel::setCurrentPath(std::string raw_path, const int hint_row) {

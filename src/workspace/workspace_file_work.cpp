@@ -642,15 +642,7 @@ Workspace::selectionSourceReader(LocalListModel* source_model,
                              row.selection.stream_index || row.selection.subsong_index;
         // non-CUE logical occurrences carry their in-file
         // identity so loudness drafts can resolve to the sidecar.
-        auto logical_identity =
-            logical ? std::optional{metadata::StagedLogicalIdentity{
-                          .stream_index = row.selection.stream_index,
-                          .subsong_index = row.selection.subsong_index,
-                          .start_sample =
-                              row.segment ? std::optional{row.segment->start_sample} : std::nullopt,
-                          .end_sample = row.segment ? row.segment->end_sample : std::nullopt,
-                      }}
-                    : std::nullopt;
+        const auto logical_identity = logical ? std::optional{row.logicalIdentity()} : std::nullopt;
         // The file is read in the background, what the row holds
         // shown meanwhile -- always, whatever the row knows of the file. Its
         // revision and tags are of the file as it was when the row learned
@@ -954,64 +946,16 @@ void Workspace::applyCommittedMetadata(const operations::MetadataCommitResult& r
 
 void Workspace::applyCommittedCueReplayGain(const operations::CueReplayGainCommitResult& result) {
     refreshLocalLibrary();
-    const auto to_updates = [](const std::vector<operations::CueReplayGainAppliedField>& fields) {
-        std::vector<LocalListModel::CueReplayGainFieldUpdate> updates;
-        updates.reserve(fields.size());
-        for (const auto& field : fields) {
-            updates.push_back({.display_name = field.display_name,
-                               .canonical_name = field.canonical_name,
-                               .value = field.value});
-        }
-        return updates;
-    };
-    // Album REMs live in the sheet header and project onto every logical
-    // track of the sheet, planned or not.
-    std::string sheet_prefix{"cue-v1"};
-    sheet_prefix.push_back('\0');
-    sheet_prefix += result.raw_cue_path;
-    sheet_prefix.push_back('\0');
-    const auto album_updates = to_updates(result.album_fields);
     for (auto& tab : list_tabs_) {
-        if (!album_updates.empty()) {
-            static_cast<void>(tab->model->applyCueReplayGain(sheet_prefix, true, album_updates));
-        }
-        for (const auto& track : result.tracks) {
-            const auto track_updates = to_updates(track.fields);
-            if (track_updates.empty()) {
-                continue;
-            }
-            static_cast<void>(tab->model->applyCueReplayGain(
-                cue_track_logical_reference(result.raw_cue_path, track.file_index,
-                                            track.track_index),
-                false, track_updates));
-        }
+        tab->model->applyCueReplayGain(result);
     }
 }
 
 void Workspace::applyCommittedLoudnessSidecar(
     const operations::LoudnessSidecarCommitResult& result) {
     refreshLocalLibrary();
-    for (const auto& entry : result.entries) {
-        std::vector<LocalListModel::CueReplayGainFieldUpdate> updates;
-        updates.reserve(entry.fields.size());
-        for (const auto& field : entry.fields) {
-            updates.push_back({.display_name = field.display_name,
-                               .canonical_name = field.canonical_name,
-                               .value = field.value});
-        }
-        if (updates.empty()) {
-            continue;
-        }
-        const LocalListModel::SidecarRowIdentity identity{
-            .stream_index = entry.identity.stream_index,
-            .subsong_index = entry.identity.subsong_index,
-            .start_sample = entry.identity.start_sample,
-            .end_sample = entry.identity.end_sample,
-        };
-        for (auto& tab : list_tabs_) {
-            static_cast<void>(
-                tab->model->applySidecarLoudness(result.raw_audio_path, identity, updates));
-        }
+    for (auto& tab : list_tabs_) {
+        tab->model->applySidecarLoudness(result);
     }
 }
 

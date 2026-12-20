@@ -29,6 +29,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Playback commands and gapless transitions | 199,296 | 3,662 |
 | Settings pages and tag editor | 199,202 | 3,756 |
 | Track selection across outputs | 198,894 | 4,064 |
+| List updates after a write | 198,822 | 4,136 |
 
 ## Catalogue and file requests
 
@@ -203,6 +204,13 @@ the engine has converted that part into a whole stream.
 The UPnP test checks the selected stream, range and token after a gain
 change re-arms a queued track. It also checks the stream request for a
 direct start. Both checks passed before and after the change.
+
+## List updates after a write
+
+A list applies a CUE or sidecar result in one pass over its rows and undo
+history. Album and track fields keep their distinct scopes. Metadata writes
+and relocations share the checks for stale rows before changing any visible
+row. Undo now drops cached display values for changed tracks, too.
 
 ## Build sample
 

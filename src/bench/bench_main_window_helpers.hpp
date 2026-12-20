@@ -101,7 +101,6 @@ void project_display_metadata(LocalTrackRow& row);
 [[nodiscard]] LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot);
 
 // The stable CUE logical identity, as formats writes it.
-using formats::cue_track_logical_reference;
 
 using formats::CueLogicalReferenceParts;
 using formats::parse_cue_logical_reference;

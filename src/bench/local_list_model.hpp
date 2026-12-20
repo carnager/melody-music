@@ -32,6 +32,14 @@ class QTimer;
 #include <unordered_set>
 #include <vector>
 
+namespace trackknife::metadata {
+struct StagedLogicalIdentity;
+}
+namespace trackknife::operations {
+struct CueReplayGainCommitResult;
+struct LoudnessSidecarCommitResult;
+} // namespace trackknife::operations
+
 namespace trackknife::bench {
 
 // Trackknife's local presentation has a real artwork/status column followed by
@@ -119,6 +127,8 @@ struct LocalTrackRow {
     std::optional<std::array<std::int64_t, 6>> history{};
     bool history_requested{false};
     bool history_loaded{false};
+
+    [[nodiscard]] metadata::StagedLogicalIdentity logicalIdentity() const;
 
     friend bool operator==(const LocalTrackRow& left, const LocalTrackRow& right) {
         const auto salient = [](const LocalTrackRow& row) {
@@ -229,28 +239,8 @@ class LocalListModel final : public QAbstractTableModel {
     [[nodiscard]] core::Result<std::size_t>
     applyCommittedMetadata(const std::string& raw_path, const metadata::MetadataDocument& document,
                            const core::LocalSourceRevision& published_revision);
-    // Refreshes segment-provenance ReplayGain projections after
-    // a committed CUE sheet rewrite. Prefix matching addresses every
-    // logical track of one sheet (album values), exact matching one track.
-    struct CueReplayGainFieldUpdate {
-        std::string display_name;
-        std::string canonical_name;
-        std::optional<std::string> value;
-    };
-    std::size_t applyCueReplayGain(const std::string& reference, bool prefix_match,
-                                   const std::vector<CueReplayGainFieldUpdate>& fields);
-    // Refreshes sidecar-provenance ReplayGain projections for
-    // the rows matching one in-file logical identity after a committed
-    // sidecar merge.
-    struct SidecarRowIdentity {
-        std::optional<int> stream_index;
-        std::optional<int> subsong_index;
-        std::optional<std::int64_t> start_sample;
-        std::optional<std::int64_t> end_sample;
-    };
-    std::size_t applySidecarLoudness(const std::string& raw_path,
-                                     const SidecarRowIdentity& identity,
-                                     const std::vector<CueReplayGainFieldUpdate>& fields);
+    void applyCueReplayGain(const operations::CueReplayGainCommitResult& result);
+    void applySidecarLoudness(const operations::LoudnessSidecarCommitResult& result);
     // Advances every in-memory occurrence of one durably relocated physical
     // source while retaining logical identities and playback selection.
     [[nodiscard]] core::Result<std::size_t>
@@ -369,7 +359,15 @@ class LocalListModel final : public QAbstractTableModel {
     void replayEdit(Edit& edit, bool undo);
     void removePositions(const std::vector<int>& positions, std::vector<LocalTrackRow>* detached);
     void applyOrder(const std::vector<int>& order);
-    [[nodiscard]] std::vector<LocalTrackRow*> retainedRows();
+    void updateReplayGain(auto update);
+    struct SourceRows {
+        std::vector<LocalTrackRow*> matches;
+        std::vector<int> visible;
+        bool stale{false};
+    };
+    [[nodiscard]] SourceRows sourceRows(const std::string& path, auto valid,
+                                        const char* history_reason);
+    std::size_t finishCommit(const SourceRows& rows);
     void touched() {
         ++content_revision_;
         scheduleEvaluation();
