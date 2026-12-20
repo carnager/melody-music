@@ -8,7 +8,6 @@
 #include "trackknife/engine/player.hpp"
 
 #include <cstdint>
-#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -83,9 +82,5 @@ class ListenSampler final {
     core::StableId cached_entry_;
     std::optional<HeardTrack> cached_track_;
 };
-
-// Writes a scrobbler's state -- which holds its credentials -- private from
-// the first byte, and whole or not at all.
-[[nodiscard]] bool write_private_state(const std::filesystem::path& file, const std::string& text);
 
 } // namespace trackknife::engine

@@ -239,6 +239,17 @@ void writesInOneStep() {
     CHECK(std::filesystem::is_symlink(linked));
     CHECK(contents(dotfiles) == "name = b\n");
 
+    // A private state save replaces the link and leaves its target alone.
+    CHECK(trackknife::core::write_private_state(linked, "private").has_value());
+    CHECK(!std::filesystem::is_symlink(linked));
+    CHECK(contents(linked) == "private" && contents(dotfiles) == "name = b\n");
+    ::chmod(linked.c_str(), 0644);
+    std::filesystem::create_symlink(dotfiles, linked.string() + ".new");
+    CHECK(trackknife::core::write_private_state(linked, "changed").has_value());
+    CHECK(mode_of(linked) == 0600U && contents(linked) == "changed");
+    CHECK(contents(dotfiles) == "name = b\n");
+    CHECK(!trackknife::core::write_private_state(root / "melody", "cannot replace a directory"));
+
     // No prepared copy is left behind.
     std::size_t files = 0;
     for ([[maybe_unused]] const auto& entry :

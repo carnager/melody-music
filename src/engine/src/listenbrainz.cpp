@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/listenbrainz.hpp"
+#include "trackknife/core/config_file.hpp"
 
 #include "scrobbling_http.hpp"
 
@@ -217,7 +218,7 @@ bool ListenBrainz::save_locked() {
         pending.push_back(listen_json(listen));
     }
     document["pending"] = std::move(pending);
-    return write_private_state(state_file_, document.dump());
+    return core::write_private_state(state_file_, document.dump()).has_value();
 }
 
 core::Result<void> ListenBrainz::set_account(std::string server, std::string token,

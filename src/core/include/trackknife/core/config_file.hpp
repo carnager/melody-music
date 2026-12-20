@@ -89,4 +89,9 @@ class ConfigFile {
 [[nodiscard]] Result<void> write_config_file(const std::filesystem::path& path,
                                              std::string_view text);
 
+// Engine state can contain credentials. Replace the named entry itself,
+// even a symlink, and always install an owner-only file.
+[[nodiscard]] Result<void> write_private_state(const std::filesystem::path& path,
+                                               std::string_view text);
+
 } // namespace trackknife::core

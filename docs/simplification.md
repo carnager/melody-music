@@ -60,6 +60,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Audio fields on the wire | 195,006 | 7,952 |
 | Playback checkpoints | 194,996 | 7,962 |
 | Playback order and track lookup | 194,858 | 8,100 |
+| Private engine state | 194,848 | 8,110 |
 
 ## Catalogue and file requests
 
@@ -583,6 +584,13 @@ about 2.8 ms to under 1 µs. The medians cover four runs per version,
 alternating order, with 11 samples each after warmup. Each sample averaged
 500 state reads and timed one checkpoint. This excludes the first lookup,
 database writes, audio decoding and UI work.
+
+## Private engine state
+
+Last.fm, ListenBrainz and listening rooms now use the same prepared-file
+writer as configuration. Engine state always replaces its own directory
+entry with an owner-only file. Configuration keeps its existing permissions
+and follows links as before. Each write gets a fresh temporary file.
 
 ## Build sample
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/engine/together.hpp"
+#include "trackknife/core/config_file.hpp"
 #include "trackknife/formats/artwork.hpp"
 #include "trackknife/formats/cover_fitting.hpp"
 
@@ -7,8 +8,6 @@
 #include "trackknife/query/tkq.hpp"
 
 #include <curl/curl.h>
-#include <fcntl.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -529,25 +528,7 @@ void Together::remember(const Session& session, const std::string& invite) const
                         {"key", session.invite.key},
                         {"invite", invite},
                         {"name", session.name}};
-    // The keys are the room's: private from the first byte, whole or not at
-    // all.
-    std::error_code ignored;
-    std::filesystem::create_directories(directory_, ignored);
-    const auto file = directory_ / "session.json";
-    const auto temporary = file.string() + ".new";
-    const auto descriptor =
-        ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (descriptor < 0) {
-        return;
-    }
-    const auto text = document.dump();
-    const bool written =
-        ::write(descriptor, text.data(), text.size()) == static_cast<ssize_t>(text.size()) &&
-        ::fsync(descriptor) == 0;
-    ::close(descriptor);
-    if (written) {
-        static_cast<void>(::rename(temporary.c_str(), file.c_str()));
-    }
+    static_cast<void>(core::write_private_state(directory_ / "session.json", document.dump()));
 }
 
 void Together::forget() const {

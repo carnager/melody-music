@@ -2,13 +2,9 @@
 
 #include "trackknife/engine/scrobbling.hpp"
 
-#include <fcntl.h>
-#include <unistd.h>
-
 #include <algorithm>
 #include <cctype>
 #include <chrono>
-#include <system_error>
 #include <utility>
 
 namespace trackknife::engine {
@@ -177,22 +173,6 @@ std::optional<HeardListen> ListenSampler::sample(const std::int64_t now_ms,
 
 std::optional<HeardTrack> ListenSampler::take_now_playing() {
     return std::exchange(now_playing_, std::nullopt);
-}
-
-bool write_private_state(const std::filesystem::path& file, const std::string& text) {
-    std::error_code ignored;
-    std::filesystem::create_directories(file.parent_path(), ignored);
-    const auto temporary = file.string() + ".new";
-    const auto descriptor =
-        ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (descriptor < 0) {
-        return false;
-    }
-    const bool written =
-        ::write(descriptor, text.data(), text.size()) == static_cast<ssize_t>(text.size()) &&
-        ::fsync(descriptor) == 0;
-    ::close(descriptor);
-    return written && ::rename(temporary.c_str(), file.c_str()) == 0;
 }
 
 } // namespace trackknife::engine
