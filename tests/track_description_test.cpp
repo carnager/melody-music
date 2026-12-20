@@ -44,6 +44,44 @@ void aDescriptionRoundTrips() {
     CHECK(old_read && old_read->facts.added == 0 && old_read->facts.album_added == 0);
 }
 
+// Query snapshots keep the original and folded spellings, and have a
+// different representation of the revision from a tab's description.
+void snapshotsKeepSearchFactsAndRawPaths() {
+    using namespace trackknife;
+    persistence::LibraryTrackSnapshot track;
+    track.raw_path = "/music/\xff.flac";
+    track.facts.fields["artist"] = {{"One", "one"}, {"Two", "two"}};
+    track.facts.search_text = "one two";
+    track.facts.title = "An untagged title";
+    track.facts.history = {1, 2, 3, 4, 5, 6};
+    track.revision = core::LocalSourceRevision{.device = 12,
+                                               .inode = 23,
+                                               .size = 34,
+                                               .modification_time_seconds = -1,
+                                               .modification_time_nanoseconds = 42};
+    const auto description = engine::describe_track(track);
+    CHECK(description.at("revision").is_object());
+    CHECK(!description.contains("path") && !description.contains("history"));
+    const auto tab = engine::described_track(description, track.raw_path);
+    CHECK(tab && tab->revision == track.revision);
+    auto snapshot = engine::describe_track(track, engine::TrackForm::snapshot);
+    CHECK(snapshot.at("revision").is_array() && !snapshot.contains("album_added"));
+    const auto decoded = engine::read_snapshot(snapshot);
+    CHECK(decoded && decoded->raw_path == track.raw_path && decoded->revision == track.revision);
+    CHECK(decoded && decoded->facts.fields == track.facts.fields);
+    CHECK(decoded && decoded->facts.search_text == track.facts.search_text);
+    CHECK(decoded && decoded->facts.history == track.facts.history);
+    CHECK(decoded && decoded->facts.title == track.facts.title);
+    snapshot["history"] = nullptr;
+    auto without = engine::read_snapshot(snapshot);
+    CHECK(without && !without->facts.history);
+    snapshot["history"] = {1, 2, 3, 4, 5, "invalid"};
+    CHECK(!engine::read_snapshot(snapshot));
+    snapshot["history"] = nullptr;
+    snapshot["fields"]["artist"][0][1] = false;
+    CHECK(!engine::read_snapshot(snapshot));
+}
+
 // Level 32: an untagged track keeps the name the library gives it -- its
 // file's -- across the wire; an older engine's description has none.
 void anUntaggedTrackKeepsItsName() {
@@ -68,6 +106,7 @@ void anUntaggedTrackKeepsItsName() {
 
 int main() {
     aDescriptionRoundTrips();
+    snapshotsKeepSearchFactsAndRawPaths();
     anUntaggedTrackKeepsItsName();
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

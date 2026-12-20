@@ -50,6 +50,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Playlist entry lookup and edits | 195,681 | 7,277 |
 | Playlist and queue batches | 195,623 | 7,335 |
 | Stored playlist edits | 195,604 | 7,354 |
+| Track descriptions and query snapshots | 195,561 | 7,397 |
 
 ## Catalogue and file requests
 
@@ -457,6 +458,17 @@ local GCC -O2 sample alternated the order of nine pairs after a warm-up
 pair. The timing covers the repository edit through commit. Each run
 checked the resulting revision and reloaded all remaining entries outside
 the timed section. Playing lists can still require the complete result.
+
+## Track descriptions and query snapshots
+
+Library queries and playlist descriptions share their track fields and
+technical data. Query snapshots still carry raw paths, folded values and
+optional history. Descriptions keep the dates added and display values.
+Move lookups now use the same named file revision as the descriptions,
+and a short reply or incomplete move no longer invents a revision.
+
+Tests cover raw path bytes, repeated artists, signed modification times,
+missing history and malformed field pairs.
 
 ## Build sample
 

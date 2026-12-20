@@ -2,6 +2,9 @@
 
 #include "trackknife/engine/track_description.hpp"
 
+#include "trackknife/engine/revision_wire.hpp"
+
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 
@@ -9,20 +12,25 @@ namespace trackknife::engine {
 
 using protocol::Json;
 
-Json describe_track(const persistence::LibraryTrackSnapshot& track) {
+Json describe_track(const persistence::LibraryTrackSnapshot& track, const TrackForm form) {
+    const bool snapshot = form == TrackForm::snapshot;
     Json fields = Json::object();
     for (const auto& [name, values] : track.facts.fields) {
         auto shown = Json::array();
-        for (const auto& value : values) {
-            shown.push_back(protocol::displayable_text(value.first));
+        for (const auto& [original, folded] : values) {
+            auto text = protocol::displayable_text(original);
+            if (snapshot) {
+                shown.push_back(Json::array({std::move(text), protocol::displayable_text(folded)}));
+            } else {
+                shown.push_back(std::move(text));
+            }
         }
         fields[protocol::displayable_text(name)] = std::move(shown);
     }
     // Level 32: the names the library shows when a tag is absent -- a title
     // from the file's name -- beside the tags, or an untagged track
     // described to a window has no name at all.
-    Json described{{"fields", std::move(fields)},
-                   {"title", protocol::displayable_text(track.facts.title)},
+    Json described{{"title", protocol::displayable_text(track.facts.title)},
                    {"artist", protocol::displayable_text(track.facts.artist)},
                    {"album", protocol::displayable_text(track.facts.album)},
                    {"date", protocol::displayable_text(track.facts.date)},
@@ -32,25 +40,29 @@ Json describe_track(const persistence::LibraryTrackSnapshot& track) {
                    {"bits", track.facts.bits},
                    {"channels", track.facts.channels},
                    {"rating", track.facts.rating},
-                   {"album_rating", track.facts.album_rating},
-                   // When the track, and its album's newest track,
-                   // came into the library (Unix seconds; 0 not known).
-                   {"added", track.facts.added},
-                   {"album_added", track.facts.album_added},
-                   {"revision", nullptr}};
-    if (track.revision) {
-        const auto& revision = *track.revision;
-        described["revision"] = Json{{"device", revision.device},
-                                     {"inode", revision.inode},
-                                     {"size", revision.size},
-                                     {"seconds", revision.modification_time_seconds},
-                                     {"nanoseconds", revision.modification_time_nanoseconds}};
+                   {"album_rating", track.facts.album_rating}};
+    described["fields"] = std::move(fields);
+    if (snapshot) {
+        described["path"] = protocol::encode_raw_path(track.raw_path);
+        described["search_text"] = protocol::displayable_text(track.facts.search_text);
+        // Null means unavailable. Zeroes would mean never played.
+        described["history"] = track.facts.history ? Json(*track.facts.history) : Json(nullptr);
+        if (track.revision) {
+            described["revision"] = wire::encode(*track.revision);
+        }
+    } else {
+        described["added"] = track.facts.added;
+        described["album_added"] = track.facts.album_added;
+        described["revision"] =
+            track.revision ? wire::describe_revision(*track.revision) : Json(nullptr);
     }
     return described;
 }
 
-std::optional<persistence::LibraryTrackSnapshot> described_track(const Json& description,
-                                                                 std::string raw_path) {
+namespace {
+
+std::optional<persistence::LibraryTrackSnapshot> read_track(const Json& description,
+                                                            std::string raw_path, TrackForm form) {
     if (!description.is_object()) {
         return std::nullopt;
     }
@@ -63,11 +75,19 @@ std::optional<persistence::LibraryTrackSnapshot> described_track(const Json& des
                 return std::nullopt;
             }
             auto& kept = track.facts.fields[name];
+            kept.reserve(values.size());
             for (const auto& value : values) {
-                if (!value.is_string()) {
+                if (form == TrackForm::snapshot) {
+                    if (!value.is_array() || value.size() != 2 || !value[0].is_string() ||
+                        !value[1].is_string()) {
+                        return std::nullopt;
+                    }
+                    kept.emplace_back(value[0].get<std::string>(), value[1].get<std::string>());
+                } else if (value.is_string()) {
+                    kept.emplace_back(value.get<std::string>(), std::string{});
+                } else {
                     return std::nullopt;
                 }
-                kept.emplace_back(value.get<std::string>(), std::string{});
             }
         }
     }
@@ -77,12 +97,12 @@ std::optional<persistence::LibraryTrackSnapshot> described_track(const Json& des
                                                                         : fallback;
     };
     track.facts.duration_ms = number("duration_ms", -1);
-    track.facts.codec = description.value("codec", std::string{});
     const auto text = [&description](const char* key) {
         const auto found = description.find(key);
         return found != description.end() && found->is_string() ? found->get<std::string>()
                                                                 : std::string{};
     };
+    track.facts.codec = text("codec");
     track.facts.title = text("title");
     track.facts.artist = text("artist");
     track.facts.album = text("album");
@@ -92,30 +112,48 @@ std::optional<persistence::LibraryTrackSnapshot> described_track(const Json& des
     track.facts.channels = number("channels", 0);
     track.facts.rating = number("rating", -1);
     track.facts.album_rating = number("album_rating", -1);
-    track.facts.added = number("added", 0);
-    track.facts.album_added = number("album_added", 0);
-    if (const auto revision = description.find("revision");
-        revision != description.end() && revision->is_object()) {
-        const auto unsigned_of = [&revision](const char* key) {
-            const auto found = revision->find(key);
-            return found != revision->end() && found->is_number_unsigned()
-                       ? found->get<std::uint64_t>()
-                       : std::uint64_t{0};
-        };
-        const auto signed_of = [&revision](const char* key) {
-            const auto found = revision->find(key);
-            return found != revision->end() && found->is_number_integer()
-                       ? found->get<std::int64_t>()
-                       : std::int64_t{0};
-        };
-        track.revision =
-            core::LocalSourceRevision{.device = unsigned_of("device"),
-                                      .inode = unsigned_of("inode"),
-                                      .size = unsigned_of("size"),
-                                      .modification_time_seconds = signed_of("seconds"),
-                                      .modification_time_nanoseconds = signed_of("nanoseconds")};
+    if (form == TrackForm::snapshot) {
+        track.facts.search_text = text("search_text");
+        if (const auto history = description.find("history");
+            history != description.end() && !history->is_null()) {
+            if (!history->is_array() || history->size() != 6U ||
+                !std::ranges::all_of(*history, &Json::is_number_integer)) {
+                return std::nullopt;
+            }
+            track.facts.history = history->get<std::array<std::int64_t, 6>>();
+        }
+        if (const auto revision = description.find("revision"); revision != description.end()) {
+            auto read = wire::decode_revision(*revision);
+            if (!read) {
+                return std::nullopt;
+            }
+            track.revision = *read;
+        }
+    } else {
+        track.facts.added = number("added", 0);
+        track.facts.album_added = number("album_added", 0);
+        track.revision = wire::described_revision(description);
     }
     return track;
+}
+
+} // namespace
+
+std::optional<persistence::LibraryTrackSnapshot> described_track(const Json& description,
+                                                                 std::string raw_path) {
+    return read_track(description, std::move(raw_path), TrackForm::description);
+}
+
+std::optional<persistence::LibraryTrackSnapshot> read_snapshot(const Json& snapshot) {
+    const auto path = snapshot.find("path");
+    if (path == snapshot.end() || !path->is_string()) {
+        return std::nullopt;
+    }
+    auto raw = protocol::decode_raw_path(path->get_ref<const std::string&>());
+    if (!raw) {
+        return std::nullopt;
+    }
+    return read_track(snapshot, std::move(*raw), TrackForm::snapshot);
 }
 
 } // namespace trackknife::engine

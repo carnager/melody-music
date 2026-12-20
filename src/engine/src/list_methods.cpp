@@ -4,6 +4,7 @@
 
 #include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/player.hpp"
+#include "trackknife/engine/revision_wire.hpp"
 #include "trackknife/engine/track_description.hpp"
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/persistence/list_edits.hpp"
@@ -294,47 +295,6 @@ namespace {
                        .message = "working lists are Melody's tabs now; only saved "
                                   "playlists live on the engine",
                        .context = {}};
-}
-
-[[nodiscard]] Json revision_json(const core::LocalSourceRevision& revision) {
-    return Json{{"device", revision.device},
-                {"inode", revision.inode},
-                {"size", revision.size},
-                {"seconds", revision.modification_time_seconds},
-                {"nanoseconds", revision.modification_time_nanoseconds}};
-}
-
-// A revision as revision_json gives it, under "revision".
-[[nodiscard]] std::optional<core::LocalSourceRevision> persistence_revision(const Json& value) {
-    const auto found = value.find("revision");
-    if (found == value.end() || !found->is_object()) {
-        return std::nullopt;
-    }
-    const auto unsigned_of = [&found](const char* key) -> std::optional<std::uint64_t> {
-        const auto at = found->find(key);
-        return at != found->end() && at->is_number_unsigned()
-                   ? std::optional{at->get<std::uint64_t>()}
-                   : std::nullopt;
-    };
-    const auto signed_of = [&found](const char* key) -> std::optional<std::int64_t> {
-        const auto at = found->find(key);
-        return at != found->end() && at->is_number_integer()
-                   ? std::optional{at->get<std::int64_t>()}
-                   : std::nullopt;
-    };
-    const auto device = unsigned_of("device");
-    const auto inode = unsigned_of("inode");
-    const auto size = unsigned_of("size");
-    const auto seconds = signed_of("seconds");
-    const auto nanoseconds = signed_of("nanoseconds");
-    if (!device || !inode || !size || !seconds || !nanoseconds) {
-        return std::nullopt;
-    }
-    return core::LocalSourceRevision{.device = *device,
-                                     .inode = *inode,
-                                     .size = *size,
-                                     .modification_time_seconds = *seconds,
-                                     .modification_time_nanoseconds = *nanoseconds};
 }
 
 // What the player plays for a list entry: the same identity, so a client
@@ -935,7 +895,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                         ? protocol::decode_raw_path(value.at("path").get<std::string>())
                         : core::Result<std::string>{std::unexpected(core::Error{})};
                 const auto described =
-                    value.is_object() ? persistence_revision(value) : std::nullopt;
+                    value.is_object() ? wire::described_revision(value) : std::nullopt;
                 if (!path || !described) {
                     return std::unexpected(
                         bad_params("each item is a path with its revision", "items"));
@@ -952,7 +912,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                           {"moved", nullptr}};
                 if (const auto& now = (*moved)[index]) {
                     item["moved"] = Json{{"path", protocol::encode_raw_path(now->first)},
-                                         {"revision", revision_json(now->second)}};
+                                         {"revision", wire::describe_revision(now->second)}};
                 }
                 items.push_back(std::move(item));
             }

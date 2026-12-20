@@ -3,6 +3,8 @@
 #include "trackknife/engine/remote_catalogue.hpp"
 
 #include "requests.hpp"
+#include "trackknife/engine/revision_wire.hpp"
+#include "trackknife/engine/track_description.hpp"
 
 #include <algorithm>
 
@@ -92,69 +94,14 @@ constexpr std::size_t request_budget_bytes = 256U * 1024U;
 // The tracks catalogue.cached_tracks and catalogue.read_tracks answer.
 [[nodiscard]] core::Result<std::vector<persistence::LibraryTrackSnapshot>>
 decode_snapshots(const Json& joined) {
-    const auto* tracks = &joined;
     std::vector<persistence::LibraryTrackSnapshot> snapshots;
-    snapshots.reserve(tracks->size());
-    for (const auto& value : *tracks) {
-        if (!value.is_object() || !value.contains("path")) {
+    snapshots.reserve(joined.size());
+    for (const auto& value : joined) {
+        auto track = read_snapshot(value);
+        if (!track) {
             return std::unexpected(malformed("tracks"));
         }
-        auto raw = protocol::decode_raw_path(value.at("path").get<std::string>());
-        if (!raw) {
-            return std::unexpected(malformed("tracks"));
-        }
-        persistence::LibraryTrackSnapshot snapshot;
-        snapshot.raw_path = std::move(*raw);
-        if (const auto fields = value.find("fields");
-            fields != value.end() && fields->is_object()) {
-            for (const auto& [name, values] : fields->items()) {
-                if (!values.is_array()) {
-                    return std::unexpected(malformed("tracks"));
-                }
-                std::vector<std::pair<std::string, std::string>> pairs;
-                for (const auto& pair : values) {
-                    if (!pair.is_array() || pair.size() != 2U) {
-                        return std::unexpected(malformed("tracks"));
-                    }
-                    pairs.emplace_back(pair[0].get<std::string>(), pair[1].get<std::string>());
-                }
-                snapshot.facts.fields.emplace(name, std::move(pairs));
-            }
-        }
-        snapshot.facts.search_text = value.value("search_text", std::string{});
-        snapshot.facts.title = value.value("title", std::string{});
-        snapshot.facts.artist = value.value("artist", std::string{});
-        snapshot.facts.album = value.value("album", std::string{});
-        snapshot.facts.date = value.value("date", std::string{});
-        snapshot.facts.codec = value.value("codec", std::string{});
-        snapshot.facts.sample_rate = value.value("sample_rate", std::int64_t{0});
-        snapshot.facts.bits = value.value("bits", std::int64_t{0});
-        snapshot.facts.channels = value.value("channels", std::int64_t{0});
-        snapshot.facts.duration_ms = value.value("duration_ms", std::int64_t{-1});
-        snapshot.facts.rating = value.value("rating", std::int64_t{-1});
-        snapshot.facts.album_rating = value.value("album_rating", std::int64_t{-1});
-        // Null history means unavailable; zeroes would mean never played.
-        if (const auto history = value.find("history");
-            history != value.end() && history->is_array() && history->size() == 6U) {
-            std::array<std::int64_t, 6> facts{};
-            for (std::size_t index = 0; index < 6U; ++index) {
-                facts[index] = (*history)[index].get<std::int64_t>();
-            }
-            snapshot.facts.history = facts;
-        }
-        // The file as it was read, for a list to follow it by.
-        if (const auto revision = value.find("revision");
-            revision != value.end() && revision->is_array() && revision->size() == 5U &&
-            std::ranges::all_of(*revision,
-                                [](const Json& part) { return part.is_number_integer(); })) {
-            snapshot.revision = core::LocalSourceRevision{
-                .device = (*revision)[0].get<std::uint64_t>(),
-                .inode = (*revision)[1].get<std::uint64_t>(),
-                .size = (*revision)[2].get<std::uint64_t>(),
-                .modification_time_seconds = (*revision)[3].get<std::int64_t>(),
-                .modification_time_nanoseconds = (*revision)[4].get<std::int64_t>()};
-        }
-        snapshots.push_back(std::move(snapshot));
+        snapshots.push_back(std::move(*track));
     }
     return snapshots;
 }
@@ -826,10 +773,7 @@ RemoteCatalogue::history_facts(const std::vector<persistence::LibraryHistorySour
         Json entry = Json::object();
         entry["path"] = protocol::encode_raw_path(source.source.source_reference);
         if (source.source.source_revision) {
-            const auto& revision = *source.source.source_revision;
-            entry["revision"] = Json::array({revision.device, revision.inode, revision.size,
-                                             revision.modification_time_seconds,
-                                             revision.modification_time_nanoseconds});
+            entry["revision"] = wire::encode(*source.source.source_revision);
         }
         if (source.source.source_selection) {
             Json selection = Json::object();

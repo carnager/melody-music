@@ -225,6 +225,40 @@ core::Result<core::LocalSourceRevision> decode_revision(const Json& value) {
                                      .modification_time_nanoseconds = *nanoseconds};
 }
 
+Json describe_revision(const core::LocalSourceRevision& revision) {
+    return Json{{"device", revision.device},
+                {"inode", revision.inode},
+                {"size", revision.size},
+                {"seconds", revision.modification_time_seconds},
+                {"nanoseconds", revision.modification_time_nanoseconds}};
+}
+
+// A revision as describe_revision gives it, under "revision".
+std::optional<core::LocalSourceRevision> described_revision(const Json& value) {
+    const auto found = value.find("revision");
+    if (found == value.end() || !found->is_object()) {
+        return std::nullopt;
+    }
+    for (const auto* key : {"device", "inode", "size"}) {
+        const auto field = found->find(key);
+        if (field == found->end() || !field->is_number_unsigned()) {
+            return std::nullopt;
+        }
+    }
+    for (const auto* key : {"seconds", "nanoseconds"}) {
+        const auto field = found->find(key);
+        if (field == found->end() || !field->is_number_integer()) {
+            return std::nullopt;
+        }
+    }
+    return core::LocalSourceRevision{
+        .device = found->at("device").get<std::uint64_t>(),
+        .inode = found->at("inode").get<std::uint64_t>(),
+        .size = found->at("size").get<std::uint64_t>(),
+        .modification_time_seconds = found->at("seconds").get<std::int64_t>(),
+        .modification_time_nanoseconds = found->at("nanoseconds").get<std::int64_t>()};
+}
+
 Json encode(const formats::AudioSourceSelection& selection) {
     return Json{
         {"stream_index", selection.stream_index ? Json(*selection.stream_index) : Json()},

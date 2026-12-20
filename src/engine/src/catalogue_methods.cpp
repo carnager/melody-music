@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/catalogue_methods.hpp"
+#include "trackknife/engine/revision_wire.hpp"
+#include "trackknife/engine/track_description.hpp"
 #include "trackknife/formats/artwork.hpp"
 #include "trackknife/formats/cover_fitting.hpp"
 
@@ -70,41 +72,7 @@ using protocol::Json;
 render_snapshots(const std::vector<persistence::LibraryTrackSnapshot>& snapshots) {
     auto rendered = Json::array();
     for (const auto& snapshot : snapshots) {
-        Json entry = Json::object();
-        entry["path"] = protocol::encode_raw_path(snapshot.raw_path);
-        Json fields = Json::object();
-        for (const auto& [name, values] : snapshot.facts.fields) {
-            auto pairs = Json::array();
-            for (const auto& [original, folded] : values) {
-                pairs.push_back(Json::array(
-                    {protocol::displayable_text(original), protocol::displayable_text(folded)}));
-            }
-            fields[protocol::displayable_text(name)] = std::move(pairs);
-        }
-        entry["fields"] = std::move(fields);
-        entry["search_text"] = protocol::displayable_text(snapshot.facts.search_text);
-        entry["title"] = protocol::displayable_text(snapshot.facts.title);
-        entry["artist"] = protocol::displayable_text(snapshot.facts.artist);
-        entry["album"] = protocol::displayable_text(snapshot.facts.album);
-        entry["date"] = protocol::displayable_text(snapshot.facts.date);
-        entry["codec"] = protocol::displayable_text(snapshot.facts.codec);
-        entry["sample_rate"] = snapshot.facts.sample_rate;
-        entry["bits"] = snapshot.facts.bits;
-        entry["channels"] = snapshot.facts.channels;
-        entry["duration_ms"] = snapshot.facts.duration_ms;
-        entry["rating"] = snapshot.facts.rating;
-        entry["album_rating"] = snapshot.facts.album_rating;
-        // Absent history means unavailable, not unplayed, so
-        // it is null rather than zeroes.
-        entry["history"] = snapshot.facts.history ? Json(*snapshot.facts.history) : Json(nullptr);
-        // The file as it was read, for a list to follow it by.
-        if (snapshot.revision) {
-            const auto& revision = *snapshot.revision;
-            entry["revision"] = Json::array({revision.device, revision.inode, revision.size,
-                                             revision.modification_time_seconds,
-                                             revision.modification_time_nanoseconds});
-        }
-        rendered.push_back(std::move(entry));
+        rendered.push_back(describe_track(snapshot, TrackForm::snapshot));
     }
     return rendered;
 }
@@ -611,12 +579,11 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
                 source.source.source_reference = std::move(*raw);
                 if (const auto revision = value.find("revision");
                     revision != value.end() && revision->is_array() && revision->size() == 5U) {
-                    source.source.source_revision = core::LocalSourceRevision{
-                        .device = (*revision)[0].get<std::uint64_t>(),
-                        .inode = (*revision)[1].get<std::uint64_t>(),
-                        .size = (*revision)[2].get<std::uint64_t>(),
-                        .modification_time_seconds = (*revision)[3].get<std::int64_t>(),
-                        .modification_time_nanoseconds = (*revision)[4].get<std::int64_t>()};
+                    auto decoded = wire::decode_revision(*revision);
+                    if (!decoded) {
+                        return std::unexpected(bad_params("invalid source revision", "sources"));
+                    }
+                    source.source.source_revision = *decoded;
                 }
                 if (const auto selection = value.find("selection");
                     selection != value.end() && selection->is_object()) {

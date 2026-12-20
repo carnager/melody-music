@@ -3,8 +3,8 @@
 #pragma once
 
 #include "trackknife/core/error.hpp"
-#include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/result.hpp"
+#include "trackknife/engine/revision_wire.hpp"
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/loudness/scan.hpp"
 #include "trackknife/metadata/artwork.hpp"
@@ -41,9 +41,6 @@ using protocol::Json;
 
 [[nodiscard]] Json encode(const core::Error& error);
 [[nodiscard]] core::Result<core::Error> decode_error(const Json& value);
-
-[[nodiscard]] Json encode(const core::LocalSourceRevision& revision);
-[[nodiscard]] core::Result<core::LocalSourceRevision> decode_revision(const Json& value);
 
 [[nodiscard]] Json encode(const formats::AudioSourceSelection& selection);
 [[nodiscard]] core::Result<formats::AudioSourceSelection> decode_selection(const Json& value);
