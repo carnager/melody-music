@@ -88,6 +88,12 @@ read_artwork_image_file(const std::string& raw_path,
                         std::uint64_t maximum_bytes = 16U * 1024U * 1024U,
                         const core::CancellationToken& cancellation = {});
 
+// Inspect and return a newly picked local image in one bounded read.
+// For a previously reviewed image, use read_artwork_image_bytes.
+[[nodiscard]] core::Result<std::vector<unsigned char>>
+read_picked_artwork_bytes(const std::string& raw_path, std::uint64_t maximum_bytes,
+                          const core::CancellationToken& cancellation = {});
+
 // Rereads one already inspected standalone or embedded image under its exact
 // source revision and content fingerprint. The returned bytes are transient;
 // callers must not persist them as plan or journal state.

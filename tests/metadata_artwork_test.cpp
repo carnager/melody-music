@@ -285,6 +285,25 @@ void plansNativeFlacReplaceAndRemove(const std::filesystem::path& fixture_direct
         return;
     }
 
+    const auto picked = trackknife::metadata::read_picked_artwork_bytes(
+        replacement.native(), replacement_evidence->byte_size);
+    const auto reviewed = trackknife::metadata::read_artwork_image_bytes(*replacement_evidence);
+    CHECK(picked && reviewed && *picked == *reviewed);
+    const auto too_large = trackknife::metadata::read_picked_artwork_bytes(
+        replacement.native(), replacement_evidence->byte_size - 1U);
+    CHECK(!too_large && too_large.error().code == trackknife::core::ErrorCode::limit_exceeded);
+    auto wrong = *replacement_evidence;
+    wrong.content_fingerprint = {};
+    auto mismatch = trackknife::metadata::read_artwork_image_bytes(wrong);
+    CHECK(!mismatch && mismatch.error().code == trackknife::core::ErrorCode::conflict);
+    wrong = inventory->items.front().image_file();
+    ++wrong.byte_size;
+    mismatch = trackknife::metadata::read_artwork_image_bytes(wrong);
+    CHECK(!mismatch && mismatch.error().code == trackknife::core::ErrorCode::conflict);
+    wrong.embedded_source_ordinal = inventory->items.size();
+    mismatch = trackknife::metadata::read_artwork_image_bytes(wrong);
+    CHECK(!mismatch && mismatch.error().code == trackknife::core::ErrorCode::conflict);
+
     const ArtworkWritePlanIntent first{
         .occurrence_index = 2U,
         .raw_media_path = media.native(),

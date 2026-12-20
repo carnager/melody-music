@@ -45,6 +45,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | One prepared copy for cover edits | 196,092 | 6,866 |
 | Batch cover review | 196,042 | 6,916 |
 | Cover selection and folder review | 196,036 | 6,922 |
+| Reading artwork once | 195,880 | 7,078 |
 
 ## Catalogue and file requests
 
@@ -372,10 +373,12 @@ from an inventory item. Cache the donor inventory once, then check every
 target's review against it. A regression test reproduces a stale second
 review that used to pass by reusing the first target's result.
 
-In a local development build, merging 5,000 synthetic cover additions into
-an empty tag plan took about 4 ms versus 216 ms before indexing (median of
-five runs). This measures the in-memory merge alone, excluding file reads,
-image conversion, saving and the UI.
+For a local comparison, compile the merge from `5aefd485` and the indexed
+one together with GCC's debug settings. Merge 5,000 synthetic cover additions
+into an empty tag plan five times each, alternating which runs first. Verify
+the paths, occurrence indexes and artwork after each run. Median merge time
+was 174.2 ms before indexing and 5.5 ms after. This excludes input setup,
+file reads, image conversion, saving and the UI.
 
 ## Cover selection and folder review
 
@@ -389,6 +392,15 @@ Folder copies follow the target track and picture. Two originals can shrink
 to identical embedded JPEGs and still need different folder images. Review
 refuses conflicting originals in one folder, shares equal-size conversions
 and inspects each destination once. Commits still check the files afresh.
+
+## Reading artwork once
+
+Inventory and individual picture reads now share the container adapters and
+the rules for missing MIME types and dimensions. A selected picture is
+checked against its reviewed size before copying its bytes. Real-file tests
+check the returned bytes for MP3, MP4, Opus and Vorbis alongside the FLAC
+donor test. Picked images take one bounded read per preview or upload.
+Saving reviewed images still checks their revision and fingerprint.
 
 ## Build sample
 

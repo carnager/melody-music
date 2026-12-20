@@ -1657,50 +1657,43 @@ void ArtworkSession::startPendingPreviews() {
     preview_running_ = true;
     preview_job_generation_ = preview_generation_;
     preview_cancellation_ = core::CancellationSource{};
-    preview_watcher_.setFuture(QtConcurrent::run([rows = pending_rows_,
-                                                  token = preview_cancellation_.token(),
-                                                  artwork = tools_.artwork] {
-        std::vector<QImage> images(rows.size());
-        std::unordered_map<std::string, QImage> cache;
-        for (std::size_t index = 0; index < rows.size(); ++index) {
-            if (token.is_cancellation_requested()) {
-                break;
-            }
-            const auto& intent = rows[index];
-            if (intent.kind == metadata::ArtworkWritePlanIntentKind::remove) {
-                continue;
-            }
-            const auto& donor = intent.replacement_donor;
-            const auto key = donor
-                                 ? std::string{"engine:"} +
-                                       metadata::artwork_fingerprint_hex(donor->content_fingerprint)
-                                 : "local:" + intent.replacement_raw_path.value_or("");
-            if (const auto found = cache.find(key); found != cache.end()) {
-                images[index] = found->second;
-                continue;
-            }
-            auto evidence =
-                donor ? core::Result<metadata::ArtworkImageFile>{*donor}
-                      : metadata::read_artwork_image_file(intent.replacement_raw_path.value_or(""),
-                                                          maximum_thumbnail_source_bytes, token);
-            QImage thumbnail;
-            if (evidence) {
+    preview_watcher_.setFuture(QtConcurrent::run(
+        [rows = pending_rows_, token = preview_cancellation_.token(), artwork = tools_.artwork] {
+            std::vector<QImage> images(rows.size());
+            std::unordered_map<std::string, QImage> cache;
+            for (std::size_t index = 0; index < rows.size(); ++index) {
+                if (token.is_cancellation_requested()) {
+                    break;
+                }
+                const auto& intent = rows[index];
+                if (intent.kind == metadata::ArtworkWritePlanIntentKind::remove) {
+                    continue;
+                }
+                const auto& donor = intent.replacement_donor;
+                const auto key = donor ? std::string{"engine:"} + metadata::artwork_fingerprint_hex(
+                                                                      donor->content_fingerprint)
+                                       : "local:" + intent.replacement_raw_path.value_or("");
+                if (const auto found = cache.find(key); found != cache.end()) {
+                    images[index] = found->second;
+                    continue;
+                }
                 // Copied covers belong to the engine. Picked or downloaded images are local.
                 auto bytes =
-                    donor ? artwork.image_bytes(*evidence, maximum_thumbnail_source_bytes, token)
-                          : metadata::read_artwork_image_bytes(
-                                *evidence, maximum_thumbnail_source_bytes, token);
+                    donor ? artwork.image_bytes(*donor, maximum_thumbnail_source_bytes, token)
+                          : metadata::read_picked_artwork_bytes(
+                                intent.replacement_raw_path.value_or(""),
+                                maximum_thumbnail_source_bytes, token);
+                QImage thumbnail;
                 if (bytes && !token.is_cancellation_requested()) {
                     thumbnail =
                         decode_thumbnail(QByteArray{reinterpret_cast<const char*>(bytes->data()),
                                                     static_cast<qsizetype>(bytes->size())});
                 }
+                cache.emplace(key, thumbnail);
+                images[index] = std::move(thumbnail);
             }
-            cache.emplace(key, thumbnail);
-            images[index] = std::move(thumbnail);
-        }
-        return images;
-    }));
+            return images;
+        }));
 }
 
 void ArtworkSession::finishPendingPreviews() {

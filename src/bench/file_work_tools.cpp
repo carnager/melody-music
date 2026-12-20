@@ -78,13 +78,8 @@ stageReplacements(std::vector<metadata::ArtworkWritePlanIntent> intents, const F
         const auto here = *intent.replacement_raw_path;
         auto found = staged.find(here);
         if (found == staged.end()) {
-            auto image = metadata::read_artwork_image_file(
+            auto bytes = metadata::read_picked_artwork_bytes(
                 here, operations::maximum_fittable_artwork_bytes, cancellation);
-            if (!image) {
-                return std::unexpected(std::move(image.error()));
-            }
-            auto bytes = metadata::read_artwork_image_bytes(
-                *image, operations::maximum_fittable_artwork_bytes, cancellation);
             if (!bytes) {
                 return std::unexpected(std::move(bytes.error()));
             }

@@ -28,6 +28,7 @@ extern "C" {
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <ranges>
@@ -348,8 +349,7 @@ void mark_duplicate(std::vector<ArtworkInventoryItem>& items, ArtworkInventoryIt
 // `covr` entries carry a format enum instead of a MIME string; unknown
 // formats fall back to the signature sniff. The inventory and the byte
 // reread must derive MIME identically.
-[[nodiscard]] std::string covr_mime_type(const TagLib::MP4::CoverArt::Format format,
-                                         const std::span<const unsigned char> bytes) {
+[[nodiscard]] std::string covr_mime_type(const TagLib::MP4::CoverArt::Format format) {
     switch (format) {
     case TagLib::MP4::CoverArt::JPEG:
         return "image/jpeg";
@@ -362,40 +362,87 @@ void mark_duplicate(std::vector<ArtworkInventoryItem>& items, ArtworkInventoryIt
     default:
         break;
     }
-    const auto inspected = inspect_encoded_image(bytes);
-    return inspected ? inspected->mime_type : std::string{};
+    return {};
 }
 
-// One embedded picture as its adapter exposes it; empty MIME and absent
-// dimensions fall back to the signature sniff in append_embedded_item so
-// every adapter derives them identically.
-struct EmbeddedPictureView {
+// TagLib shares the encoded buffer. It stays alive through the callback.
+struct EmbeddedPicture {
     ArtworkRole role{ArtworkRole::other};
     std::string native_type;
     std::string mime_type;
     std::string description;
     std::optional<std::uint32_t> width;
     std::optional<std::uint32_t> height;
-    std::span<const unsigned char> bytes;
+    TagLib::ByteVector data;
+
+    std::span<const unsigned char> bytes() const {
+        return {reinterpret_cast<const unsigned char*>(data.data()), data.size()};
+    }
+
+    void fill_missing_attributes() {
+        if (const auto inspected = inspect_encoded_image(bytes())) {
+            if (mime_type.empty())
+                mime_type = inspected->mime_type;
+            if (!width)
+                width = inspected->width;
+            if (!height)
+                height = inspected->height;
+        }
+    }
 };
+
+EmbeddedPicture picture_of(const TagLib::FLAC::Picture& picture) {
+    return {
+        .role = artwork_role(picture.type()),
+        .native_type = TagLib::FLAC::Picture::typeToString(picture.type()).to8Bit(true),
+        .mime_type = picture.mimeType().to8Bit(true),
+        .description = picture.description().to8Bit(true),
+        .width = picture.width() > 0 ? std::optional{static_cast<std::uint32_t>(picture.width())}
+                                     : std::nullopt,
+        .height = picture.height() > 0 ? std::optional{static_cast<std::uint32_t>(picture.height())}
+                                       : std::nullopt,
+        .data = picture.data()};
+}
+
+EmbeddedPicture picture_of(const TagLib::ID3v2::AttachedPictureFrame& frame) {
+    // ID3 and FLAC use the same picture type numbers.
+    const auto type = static_cast<TagLib::FLAC::Picture::Type>(frame.type());
+    return {.role = artwork_role(type),
+            .native_type = TagLib::FLAC::Picture::typeToString(type).to8Bit(true),
+            .mime_type = frame.mimeType().to8Bit(true),
+            .description = frame.description().to8Bit(true),
+            .width = {},
+            .height = {},
+            .data = frame.picture()};
+}
+
+EmbeddedPicture picture_of(const TagLib::MP4::CoverArt& cover) {
+    return {.role = ArtworkRole::front,
+            .native_type = {},
+            .mime_type = covr_mime_type(cover.format()),
+            .description = {},
+            .width = {},
+            .height = {},
+            .data = cover.data()};
+}
 
 [[nodiscard]] core::Result<void>
 append_embedded_item(LocalArtworkInventory& result, const ArtworkInventoryPolicy& policy,
                      std::uint64_t& total_bytes, const std::string& raw_media_path,
                      const core::LocalSourceRevision& media_revision, const std::size_t ordinal,
-                     EmbeddedPictureView view) {
-    if (view.bytes.empty()) {
+                     EmbeddedPicture view) {
+    if (view.bytes().empty()) {
         return std::unexpected(error(core::ErrorCode::backend,
                                      "an embedded artwork picture has no encoded bytes",
                                      raw_media_path));
     }
-    const auto byte_size = static_cast<std::uint64_t>(view.bytes.size());
+    const auto byte_size = static_cast<std::uint64_t>(view.bytes().size());
     if (auto reserved =
             reserve_item(policy, byte_size, total_bytes, result.items.size(), raw_media_path);
         !reserved) {
         return std::unexpected(std::move(reserved.error()));
     }
-    auto item_fingerprint = fingerprint(view.bytes, raw_media_path);
+    auto item_fingerprint = fingerprint(view.bytes(), raw_media_path);
     if (!item_fingerprint) {
         return std::unexpected(std::move(item_fingerprint.error()));
     }
@@ -405,19 +452,14 @@ append_embedded_item(LocalArtworkInventory& result, const ArtworkInventoryPolicy
                                      "embedded artwork attributes exceed the text limit",
                                      raw_media_path));
     }
-    const auto inspected = inspect_encoded_image(view.bytes);
+    view.fill_missing_attributes();
     ArtworkInventoryItem item{
         .role = view.role,
         .native_type = std::move(view.native_type),
-        .mime_type = !view.mime_type.empty()
-                         ? std::move(view.mime_type)
-                         : inspected.transform([](const auto& image) { return image.mime_type; })
-                               .value_or(""),
+        .mime_type = std::move(view.mime_type),
         .description = std::move(view.description),
-        .width = view.width ? view.width
-                            : inspected.and_then([](const auto& image) { return image.width; }),
-        .height = view.height ? view.height
-                              : inspected.and_then([](const auto& image) { return image.height; }),
+        .width = view.width,
+        .height = view.height,
         .byte_size = byte_size,
         .content_fingerprint = *item_fingerprint,
         .provenance = ArtworkProvenance::embedded,
@@ -432,18 +474,80 @@ append_embedded_item(LocalArtworkInventory& result, const ArtworkInventoryPolicy
     return {};
 }
 
-// APIC frames of one ID3v2 tag, in frame order; a non-APIC entry in the
-// APIC list is a malformed tag.
-[[nodiscard]] std::vector<TagLib::ID3v2::AttachedPictureFrame*>
-apic_frames(TagLib::ID3v2::Tag* tag) {
-    std::vector<TagLib::ID3v2::AttachedPictureFrame*> frames;
-    if (tag == nullptr) {
-        return frames;
+// Read either the inventory or one reviewed ordinal. Only the inventory
+// needs to decide whether an Ogg comment is safe to rewrite.
+core::Result<std::string_view>
+read_embedded(const std::string& path, std::optional<std::size_t> only,
+              const core::CancellationToken& cancellation,
+              const std::function<core::Result<void>(std::size_t, EmbeddedPicture)>& consume) {
+    const auto rejected = [&](const std::string& format) {
+        return std::unexpected(error(core::ErrorCode::backend,
+                                     "TagLib rejected the " + format + " artwork source", path));
+    };
+    const auto visit = [&](std::string_view adapter, const auto& pictures,
+                           auto get) -> core::Result<std::string_view> {
+        if (only && *only >= pictures.size())
+            return std::unexpected(error(core::ErrorCode::conflict,
+                                         "embedded artwork donor ordinal no longer exists", path));
+        const auto end = only ? *only + 1U : pictures.size();
+        for (auto index = only.value_or(0U); index < end; ++index) {
+            if (cancellation.is_cancellation_requested())
+                return std::unexpected(cancelled(path));
+            const auto* picture = get(pictures[static_cast<unsigned int>(index)]);
+            if (!picture)
+                return std::unexpected(
+                    error(only ? core::ErrorCode::conflict : core::ErrorCode::backend,
+                          "the artwork inventory contains a malformed picture", path));
+            if (auto result = consume(index, picture_of(*picture)); !result)
+                return std::unexpected(std::move(result.error()));
+        }
+        return adapter;
+    };
+    // Read-only streams avoid spurious file-change notifications.
+    if (is_native_flac(path)) {
+        TagLib::FileStream stream{path.c_str(), true};
+        TagLib::FLAC::File file{&stream, false};
+        if (!file.isValid())
+            return rejected("FLAC");
+        return visit("taglib-flac-picture-v1", file.pictureList(), std::identity{});
     }
-    for (auto* frame : tag->frameListMap()["APIC"]) {
-        frames.push_back(dynamic_cast<TagLib::ID3v2::AttachedPictureFrame*>(frame));
+    if (const auto codec = native_ogg(path)) {
+        const auto opened = open_ogg_comment(path, *codec);
+        if (!opened.comment)
+            return rejected("Ogg");
+        const auto opus = *codec == ogg_stream_detail::OggCodec::opus;
+        const auto pictures = opened.comment->pictureList();
+        const auto adapter =
+            only || ogg_covers_clean(path, *codec, pictures.size())
+                ? (opus ? "taglib-opus-picture-v1" : "taglib-vorbis-picture-v1")
+                : (opus ? "taglib-opus-picture-readonly-v1" : "taglib-vorbis-picture-readonly-v1");
+        return visit(adapter, pictures, std::identity{});
     }
-    return frames;
+    if (is_native_mp4(path)) {
+        TagLib::FileStream stream{path.c_str(), true};
+        TagLib::MP4::File file{&stream, false};
+        if (!file.isValid())
+            return rejected("MP4");
+        const auto covers = file.tag() && file.tag()->contains("covr")
+                                ? file.tag()->item("covr").toCoverArtList()
+                                : TagLib::MP4::CoverArtList{};
+        return visit("taglib-mp4-covr-v1", covers, [](const auto& cover) { return &cover; });
+    }
+    if (is_native_mpeg(path)) {
+        TagLib::FileStream stream{path.c_str(), true};
+        TagLib::MPEG::File file{&stream, false};
+        if (!file.isValid())
+            return rejected("MP3");
+        const auto* tag = file.ID3v2Tag(false);
+        const auto frames = tag ? tag->frameList("APIC") : TagLib::ID3v2::FrameList{};
+        return visit("taglib-id3v2-apic-v1", frames, [](const auto* frame) {
+            return dynamic_cast<const TagLib::ID3v2::AttachedPictureFrame*>(frame);
+        });
+    }
+    if (only)
+        return std::unexpected(error(core::ErrorCode::unsupported,
+                                     "this container has no embedded artwork adapter", path));
+    return std::string_view{};
 }
 
 } // namespace
@@ -489,9 +593,64 @@ ArtworkInventoryPolicy default_artwork_inventory_policy() {
     };
 }
 
-core::Result<ArtworkImageFile>
-read_artwork_image_file(const std::string& raw_path, const std::uint64_t maximum_bytes,
-                        const core::CancellationToken& cancellation) {
+namespace {
+struct StandaloneImage {
+    ArtworkImageFile image;
+    std::vector<unsigned char> bytes;
+};
+
+// The caller checks the size against the relevant policy before allocation.
+core::Result<StandaloneImage> read_standalone(const std::string& raw_path,
+                                              const core::LocalSourceRevision& revision,
+                                              const core::CancellationToken& cancellation) {
+    if (revision.size > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+        return std::unexpected(error(core::ErrorCode::limit_exceeded,
+                                     "artwork image input exceeds addressable memory", raw_path));
+    }
+    std::vector<unsigned char> bytes(static_cast<std::size_t>(revision.size));
+    std::ifstream input{std::filesystem::path{raw_path}, std::ios::binary};
+    if (!input.read(reinterpret_cast<char*>(bytes.data()),
+                    static_cast<std::streamsize>(bytes.size())) ||
+        input.peek() != std::ifstream::traits_type::eof()) {
+        return std::unexpected(
+            error(core::ErrorCode::io, "artwork image input could not be read exactly", raw_path));
+    }
+    if (cancellation.is_cancellation_requested()) {
+        return std::unexpected(cancelled(raw_path));
+    }
+    auto revision_after = core::observe_local_source_revision(raw_path);
+    if (!revision_after || *revision_after != revision) {
+        return std::unexpected(error(core::ErrorCode::conflict,
+                                     "artwork image input changed while it was being read",
+                                     raw_path));
+    }
+    const auto inspected = inspect_encoded_image(bytes);
+    if (!inspected) {
+        return std::unexpected(error(core::ErrorCode::unsupported,
+                                     "artwork image input is not a supported PNG or JPEG image",
+                                     raw_path));
+    }
+    auto image_fingerprint = fingerprint(bytes, raw_path);
+    if (!image_fingerprint) {
+        return std::unexpected(std::move(image_fingerprint.error()));
+    }
+    return StandaloneImage{.image =
+                               ArtworkImageFile{
+                                   .raw_path = raw_path,
+                                   .source_revision = *revision_after,
+                                   .mime_type = inspected->mime_type,
+                                   .width = inspected->width,
+                                   .height = inspected->height,
+                                   .byte_size = revision_after->size,
+                                   .content_fingerprint = *image_fingerprint,
+                                   .embedded_source_ordinal = std::nullopt,
+                               },
+                           .bytes = std::move(bytes)};
+}
+
+core::Result<StandaloneImage> open_image(const std::string& raw_path,
+                                         const std::uint64_t maximum_bytes,
+                                         const core::CancellationToken& cancellation) {
     if (cancellation.is_cancellation_requested()) {
         return std::unexpected(cancelled(raw_path));
     }
@@ -510,48 +669,26 @@ read_artwork_image_file(const std::string& raw_path, const std::uint64_t maximum
                                          : "artwork image input exceeds the encoded-size limit",
                                      raw_path));
     }
-    if (revision_before->size >
-        static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
-        return std::unexpected(error(core::ErrorCode::limit_exceeded,
-                                     "artwork image input exceeds addressable memory", raw_path));
-    }
-    std::vector<unsigned char> bytes(static_cast<std::size_t>(revision_before->size));
-    std::ifstream input{std::filesystem::path{raw_path}, std::ios::binary};
-    if (!input.read(reinterpret_cast<char*>(bytes.data()),
-                    static_cast<std::streamsize>(bytes.size())) ||
-        input.peek() != std::ifstream::traits_type::eof()) {
-        return std::unexpected(
-            error(core::ErrorCode::io, "artwork image input could not be read exactly", raw_path));
-    }
-    if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(cancelled(raw_path));
-    }
-    auto revision_after = core::observe_local_source_revision(raw_path);
-    if (!revision_after || *revision_after != *revision_before) {
-        return std::unexpected(error(core::ErrorCode::conflict,
-                                     "artwork image input changed while it was being read",
-                                     raw_path));
-    }
-    const auto inspected = inspect_encoded_image(bytes);
-    if (!inspected) {
-        return std::unexpected(error(core::ErrorCode::unsupported,
-                                     "artwork image input is not a supported PNG or JPEG image",
-                                     raw_path));
-    }
-    auto image_fingerprint = fingerprint(bytes, raw_path);
-    if (!image_fingerprint) {
-        return std::unexpected(std::move(image_fingerprint.error()));
-    }
-    return ArtworkImageFile{
-        .raw_path = raw_path,
-        .source_revision = *revision_after,
-        .mime_type = inspected->mime_type,
-        .width = inspected->width,
-        .height = inspected->height,
-        .byte_size = revision_after->size,
-        .content_fingerprint = *image_fingerprint,
-        .embedded_source_ordinal = std::nullopt,
-    };
+    return read_standalone(raw_path, *revision_before, cancellation);
+}
+} // namespace
+
+core::Result<ArtworkImageFile>
+read_artwork_image_file(const std::string& raw_path, const std::uint64_t maximum_bytes,
+                        const core::CancellationToken& cancellation) {
+    auto loaded = open_image(raw_path, maximum_bytes, cancellation);
+    if (!loaded)
+        return std::unexpected(std::move(loaded.error()));
+    return std::move(loaded->image);
+}
+
+core::Result<std::vector<unsigned char>>
+read_picked_artwork_bytes(const std::string& raw_path, const std::uint64_t maximum_bytes,
+                          const core::CancellationToken& cancellation) {
+    auto loaded = open_image(raw_path, maximum_bytes, cancellation);
+    if (!loaded)
+        return std::unexpected(std::move(loaded.error()));
+    return std::move(loaded->bytes);
 }
 
 core::Result<std::vector<unsigned char>>
@@ -577,159 +714,45 @@ read_artwork_image_bytes(const ArtworkImageFile& image, const std::uint64_t maxi
                                      image.raw_path));
     }
 
-    std::vector<unsigned char> bytes;
-    std::string observed_mime;
-    std::optional<std::uint32_t> observed_width;
-    std::optional<std::uint32_t> observed_height;
-    if (image.embedded_source_ordinal) {
-        const auto ordinal = *image.embedded_source_ordinal;
-        const auto missing_ordinal =
-            error(core::ErrorCode::conflict, "embedded artwork donor ordinal no longer exists",
-                  image.raw_path);
-        // A FLAC picture block -- of a FLAC file, or an Opus or Vorbis
-        // comment -- as the inventory derived it.
-        const auto take_picture =
-            [&](const TagLib::List<TagLib::FLAC::Picture*>& pictures) -> core::Result<void> {
-            if (ordinal >= pictures.size() ||
-                pictures[static_cast<unsigned int>(ordinal)] == nullptr) {
-                return std::unexpected(missing_ordinal);
-            }
-            const auto* picture = pictures[static_cast<unsigned int>(ordinal)];
-            const auto data = picture->data();
-            const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
-            bytes.assign(begin, begin + data.size());
-            const auto inspected = inspect_encoded_image(bytes);
-            observed_mime = picture->mimeType().to8Bit(true);
-            if (observed_mime.empty() && inspected) {
-                observed_mime = inspected->mime_type;
-            }
-            observed_width =
-                picture->width() > 0
-                    ? std::optional{static_cast<std::uint32_t>(picture->width())}
-                    : inspected.and_then([](const auto& value) { return value.width; });
-            observed_height =
-                picture->height() > 0
-                    ? std::optional{static_cast<std::uint32_t>(picture->height())}
-                    : inspected.and_then([](const auto& value) { return value.height; });
-            return {};
-        };
-        // Every embedded adapter rereads through the same derivation the
-        // inventory used, so the equality contract below stays exact.
-        if (is_native_flac(image.raw_path)) {
-            // Read-only: opened for writing, closing it reads as a change to
-            // anything watching the folder.
-            TagLib::FileStream stream{image.raw_path.c_str(), true};
-            TagLib::FLAC::File file{&stream, false};
-            if (!file.isValid()) {
-                return std::unexpected(error(core::ErrorCode::backend,
-                                             "TagLib rejected the embedded artwork donor",
-                                             image.raw_path));
-            }
-            if (auto taken = take_picture(file.pictureList()); !taken) {
-                return std::unexpected(std::move(taken.error()));
-            }
-        } else if (const auto codec = native_ogg(image.raw_path)) {
-            const auto opened = open_ogg_comment(image.raw_path, *codec);
-            if (opened.comment == nullptr) {
-                return std::unexpected(error(core::ErrorCode::backend,
-                                             "TagLib rejected the embedded artwork donor",
-                                             image.raw_path));
-            }
-            if (auto taken = take_picture(opened.comment->pictureList()); !taken) {
-                return std::unexpected(std::move(taken.error()));
-            }
-        } else if (is_native_mp4(image.raw_path)) {
-            TagLib::FileStream stream{image.raw_path.c_str(), true};
-            TagLib::MP4::File file{&stream, false};
-            if (!file.isValid()) {
-                return std::unexpected(error(core::ErrorCode::backend,
-                                             "TagLib rejected the embedded artwork donor",
-                                             image.raw_path));
-            }
-            const auto covers = file.tag() != nullptr && file.tag()->contains("covr")
-                                    ? file.tag()->item("covr").toCoverArtList()
-                                    : TagLib::MP4::CoverArtList{};
-            if (ordinal >= covers.size()) {
-                return std::unexpected(missing_ordinal);
-            }
-            const auto& cover = covers[static_cast<unsigned int>(ordinal)];
-            const auto data = cover.data();
-            const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
-            bytes.assign(begin, begin + data.size());
-            const auto inspected = inspect_encoded_image(bytes);
-            observed_mime = covr_mime_type(cover.format(), bytes);
-            observed_width = inspected.and_then([](const auto& value) { return value.width; });
-            observed_height = inspected.and_then([](const auto& value) { return value.height; });
-        } else if (is_native_mpeg(image.raw_path)) {
-            TagLib::FileStream stream{image.raw_path.c_str(), true};
-            TagLib::MPEG::File file{&stream, false};
-            if (!file.isValid()) {
-                return std::unexpected(error(core::ErrorCode::backend,
-                                             "TagLib rejected the embedded artwork donor",
-                                             image.raw_path));
-            }
-            const auto frames = apic_frames(file.ID3v2Tag(false));
-            if (ordinal >= frames.size() || frames[ordinal] == nullptr) {
-                return std::unexpected(missing_ordinal);
-            }
-            const auto data = frames[ordinal]->picture();
-            const auto* begin = reinterpret_cast<const unsigned char*>(data.data());
-            bytes.assign(begin, begin + data.size());
-            const auto inspected = inspect_encoded_image(bytes);
-            observed_mime = frames[ordinal]->mimeType().to8Bit(true);
-            if (observed_mime.empty() && inspected) {
-                observed_mime = inspected->mime_type;
-            }
-            observed_width = inspected.and_then([](const auto& value) { return value.width; });
-            observed_height = inspected.and_then([](const auto& value) { return value.height; });
-        } else {
-            return std::unexpected(error(core::ErrorCode::unsupported,
-                                         "this container has no embedded artwork adapter",
-                                         image.raw_path));
-        }
-        if (bytes.empty()) {
-            return std::unexpected(error(core::ErrorCode::conflict,
-                                         "embedded artwork donor has no encoded bytes",
-                                         image.raw_path));
-        }
-    } else {
-        if (revision_before->size != image.byte_size) {
-            return std::unexpected(error(core::ErrorCode::conflict,
-                                         "standalone artwork size differs from inspection",
-                                         image.raw_path));
-        }
-        bytes.resize(static_cast<std::size_t>(image.byte_size));
-        std::ifstream input{std::filesystem::path{image.raw_path}, std::ios::binary};
-        if (!input.read(reinterpret_cast<char*>(bytes.data()),
-                        static_cast<std::streamsize>(bytes.size())) ||
-            input.peek() != std::ifstream::traits_type::eof()) {
-            return std::unexpected(error(core::ErrorCode::io,
-                                         "standalone artwork could not be read exactly",
-                                         image.raw_path));
-        }
-        const auto inspected = inspect_encoded_image(bytes);
-        if (!inspected) {
-            return std::unexpected(error(core::ErrorCode::unsupported,
-                                         "artwork input is no longer a supported PNG or JPEG",
-                                         image.raw_path));
-        }
-        observed_mime = inspected->mime_type;
-        observed_width = inspected->width;
-        observed_height = inspected->height;
-    }
-    if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(cancelled(image.raw_path));
-    }
-    auto revision_after = core::observe_local_source_revision(image.raw_path);
-    auto observed_fingerprint = fingerprint(bytes, image.raw_path);
-    if (!revision_after || *revision_after != image.source_revision || !observed_fingerprint ||
-        bytes.size() != image.byte_size || *observed_fingerprint != image.content_fingerprint ||
-        observed_mime != image.mime_type || observed_width != image.width ||
-        observed_height != image.height) {
+    const auto changed = [&] {
         return std::unexpected(error(core::ErrorCode::conflict,
                                      "artwork image bytes differ from the reviewed evidence",
                                      image.raw_path));
+    };
+    if (!image.embedded_source_ordinal) {
+        if (revision_before->size != image.byte_size)
+            return changed();
+        auto loaded = read_standalone(image.raw_path, *revision_before, cancellation);
+        if (!loaded)
+            return std::unexpected(std::move(loaded.error()));
+        if (loaded->image != image)
+            return changed();
+        return std::move(loaded->bytes);
     }
+
+    std::vector<unsigned char> bytes;
+    const auto take = [&](std::size_t, EmbeddedPicture picture) -> core::Result<void> {
+        const auto data = picture.bytes();
+        if (data.size() != image.byte_size)
+            return changed();
+        picture.fill_missing_attributes();
+        if (picture.mime_type != image.mime_type || picture.width != image.width ||
+            picture.height != image.height)
+            return changed();
+        auto observed = fingerprint(data, image.raw_path);
+        if (!observed || *observed != image.content_fingerprint)
+            return changed();
+        bytes.assign(data.begin(), data.end());
+        return {};
+    };
+    auto read = read_embedded(image.raw_path, image.embedded_source_ordinal, cancellation, take);
+    if (!read)
+        return std::unexpected(std::move(read.error()));
+    if (cancellation.is_cancellation_requested())
+        return std::unexpected(cancelled(image.raw_path));
+    auto revision_after = core::observe_local_source_revision(image.raw_path);
+    if (!revision_after || *revision_after != image.source_revision)
+        return changed();
     return bytes;
 }
 
@@ -771,160 +794,17 @@ read_local_artwork_inventory(const std::string& raw_media_path,
     };
     std::uint64_t total_bytes = 0U;
 
-    // FLAC picture blocks, in FLAC files and Opus and Vorbis comments alike.
-    const auto append_pictures =
-        [&](const TagLib::List<TagLib::FLAC::Picture*>& pictures) -> core::Result<void> {
-        for (std::size_t ordinal = 0U; ordinal < pictures.size(); ++ordinal) {
-            if (cancellation.is_cancellation_requested()) {
-                return std::unexpected(cancelled(raw_media_path));
-            }
-            const auto* picture = pictures[static_cast<unsigned int>(ordinal)];
-            if (picture == nullptr) {
-                return std::unexpected(error(core::ErrorCode::backend,
-                                             "the artwork inventory contains a null picture",
-                                             raw_media_path));
-            }
-            const auto data = picture->data();
-            if (auto appended = append_embedded_item(
-                    result, policy, total_bytes, raw_media_path, *media_revision, ordinal,
-                    EmbeddedPictureView{
-                        .role = artwork_role(picture->type()),
-                        .native_type =
-                            TagLib::FLAC::Picture::typeToString(picture->type()).to8Bit(true),
-                        .mime_type = picture->mimeType().to8Bit(true),
-                        .description = picture->description().to8Bit(true),
-                        .width = picture->width() > 0
-                                     ? std::optional{static_cast<std::uint32_t>(picture->width())}
-                                     : std::nullopt,
-                        .height = picture->height() > 0
-                                      ? std::optional{static_cast<std::uint32_t>(picture->height())}
-                                      : std::nullopt,
-                        .bytes = {reinterpret_cast<const unsigned char*>(data.data()),
-                                  static_cast<std::size_t>(data.size())},
-                    });
-                !appended) {
-                return std::unexpected(std::move(appended.error()));
-            }
-        }
-        return {};
-    };
-    bool embedded_read = false;
-    if (is_native_flac(raw_media_path)) {
-        TagLib::FileStream stream{raw_media_path.c_str(), true};
-        TagLib::FLAC::File file{&stream, false};
-        if (!file.isValid()) {
-            return std::unexpected(error(core::ErrorCode::backend,
-                                         "TagLib rejected the FLAC artwork source",
-                                         raw_media_path));
-        }
+    auto adapter =
+        read_embedded(raw_media_path, std::nullopt, cancellation,
+                      [&](std::size_t ordinal, EmbeddedPicture picture) {
+                          return append_embedded_item(result, policy, total_bytes, raw_media_path,
+                                                      *media_revision, ordinal, std::move(picture));
+                      });
+    if (!adapter)
+        return std::unexpected(std::move(adapter.error()));
+    if (!adapter->empty()) {
         result.capabilities.embedded_readable = true;
-        result.embedded_adapter_name = "taglib-flac-picture-v1";
-        embedded_read = true;
-        if (auto appended = append_pictures(file.pictureList()); !appended) {
-            return std::unexpected(std::move(appended.error()));
-        }
-    } else if (const auto codec = native_ogg(raw_media_path)) {
-        const auto opened = open_ogg_comment(raw_media_path, *codec);
-        if (opened.comment == nullptr) {
-            return std::unexpected(error(core::ErrorCode::backend,
-                                         "TagLib rejected the Ogg artwork source", raw_media_path));
-        }
-        const auto opus = *codec == ogg_stream_detail::OggCodec::opus;
-        const auto pictures = opened.comment->pictureList();
-        result.capabilities.embedded_readable = true;
-        // Covers TagLib cannot all read are shown, not written: a write
-        // through it would lose them.
-        result.embedded_adapter_name =
-            ogg_covers_clean(raw_media_path, *codec, pictures.size())
-                ? (opus ? "taglib-opus-picture-v1" : "taglib-vorbis-picture-v1")
-                : (opus ? "taglib-opus-picture-readonly-v1" : "taglib-vorbis-picture-readonly-v1");
-        embedded_read = true;
-        if (auto appended = append_pictures(pictures); !appended) {
-            return std::unexpected(std::move(appended.error()));
-        }
-    } else if (is_native_mp4(raw_media_path)) {
-        TagLib::FileStream stream{raw_media_path.c_str(), true};
-        TagLib::MP4::File file{&stream, false};
-        if (!file.isValid()) {
-            return std::unexpected(error(core::ErrorCode::backend,
-                                         "TagLib rejected the MP4 artwork source", raw_media_path));
-        }
-        result.capabilities.embedded_readable = true;
-        result.embedded_adapter_name = "taglib-mp4-covr-v1";
-        embedded_read = true;
-        const auto covers = file.tag() != nullptr && file.tag()->contains("covr")
-                                ? file.tag()->item("covr").toCoverArtList()
-                                : TagLib::MP4::CoverArtList{};
-        std::size_t ordinal = 0U;
-        for (const auto& cover : covers) {
-            if (cancellation.is_cancellation_requested()) {
-                return std::unexpected(cancelled(raw_media_path));
-            }
-            const auto data = cover.data();
-            const std::span<const unsigned char> bytes{
-                reinterpret_cast<const unsigned char*>(data.data()),
-                static_cast<std::size_t>(data.size())};
-            // covr entries are untyped cover art: no picture type, no
-            // description, dimensions from the signature sniff.
-            if (auto appended = append_embedded_item(
-                    result, policy, total_bytes, raw_media_path, *media_revision, ordinal,
-                    EmbeddedPictureView{
-                        .role = ArtworkRole::front,
-                        .native_type = {},
-                        .mime_type = covr_mime_type(cover.format(), bytes),
-                        .description = {},
-                        .width = {},
-                        .height = {},
-                        .bytes = bytes,
-                    });
-                !appended) {
-                return std::unexpected(std::move(appended.error()));
-            }
-            ++ordinal;
-        }
-    } else if (is_native_mpeg(raw_media_path)) {
-        TagLib::FileStream stream{raw_media_path.c_str(), true};
-        TagLib::MPEG::File file{&stream, false};
-        if (!file.isValid()) {
-            return std::unexpected(error(core::ErrorCode::backend,
-                                         "TagLib rejected the MP3 artwork source", raw_media_path));
-        }
-        result.capabilities.embedded_readable = true;
-        result.embedded_adapter_name = "taglib-id3v2-apic-v1";
-        embedded_read = true;
-        const auto frames = apic_frames(file.ID3v2Tag(false));
-        for (std::size_t ordinal = 0U; ordinal < frames.size(); ++ordinal) {
-            if (cancellation.is_cancellation_requested()) {
-                return std::unexpected(cancelled(raw_media_path));
-            }
-            const auto* frame = frames[ordinal];
-            if (frame == nullptr) {
-                return std::unexpected(error(core::ErrorCode::backend,
-                                             "ID3v2 APIC inventory contains a malformed frame",
-                                             raw_media_path));
-            }
-            const auto data = frame->picture();
-            // APIC picture types share FLAC's numbering, so the role
-            // mapping and type vocabulary are the same.
-            const auto type = static_cast<TagLib::FLAC::Picture::Type>(frame->type());
-            if (auto appended = append_embedded_item(
-                    result, policy, total_bytes, raw_media_path, *media_revision, ordinal,
-                    EmbeddedPictureView{
-                        .role = artwork_role(type),
-                        .native_type = TagLib::FLAC::Picture::typeToString(type).to8Bit(true),
-                        .mime_type = frame->mimeType().to8Bit(true),
-                        .description = frame->description().to8Bit(true),
-                        .width = {},
-                        .height = {},
-                        .bytes = {reinterpret_cast<const unsigned char*>(data.data()),
-                                  static_cast<std::size_t>(data.size())},
-                    });
-                !appended) {
-                return std::unexpected(std::move(appended.error()));
-            }
-        }
-    }
-    if (embedded_read) {
+        result.embedded_adapter_name = *adapter;
         auto revision_after = core::observe_local_source_revision(raw_media_path);
         if (!revision_after || *revision_after != *media_revision) {
             return std::unexpected(error(core::ErrorCode::conflict,
@@ -967,64 +847,34 @@ read_local_artwork_inventory(const std::string& raw_media_path,
             !reserved) {
             return std::unexpected(std::move(reserved.error()));
         }
-        if (revision_before->size >
-            static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
-            return std::unexpected(error(core::ErrorCode::limit_exceeded,
-                                         "external artwork size exceeds addressable memory",
-                                         candidate_path));
-        }
-        std::vector<unsigned char> bytes(static_cast<std::size_t>(revision_before->size));
-        std::ifstream input{candidate, std::ios::binary};
-        if (!input.read(reinterpret_cast<char*>(bytes.data()),
-                        static_cast<std::streamsize>(bytes.size())) ||
-            input.peek() != std::ifstream::traits_type::eof()) {
-            result.issues.push_back(
-                issue(candidate_path,
-                      error(core::ErrorCode::io, "external artwork could not be read exactly",
-                            candidate_path)));
+        auto loaded = read_standalone(candidate_path, *revision_before, cancellation);
+        if (!loaded) {
+            const auto code = loaded.error().code;
+            if (code != core::ErrorCode::io && code != core::ErrorCode::unsupported &&
+                code != core::ErrorCode::conflict)
+                return std::unexpected(std::move(loaded.error()));
+            result.issues.push_back(issue(candidate_path, std::move(loaded.error())));
             continue;
         }
-        if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(cancelled(raw_media_path));
-        }
-        auto revision_after = core::observe_local_source_revision(candidate_path);
-        if (!revision_after || *revision_after != *revision_before) {
-            result.issues.push_back(
-                issue(candidate_path,
-                      error(core::ErrorCode::conflict,
-                            "external artwork changed while it was being read", candidate_path)));
-            continue;
-        }
-        const auto inspected = inspect_encoded_image(bytes);
-        if (!inspected) {
-            result.issues.push_back(
-                issue(candidate_path, error(core::ErrorCode::unsupported,
-                                            "external artwork is not a supported PNG or JPEG image",
-                                            candidate_path)));
-            continue;
-        }
-        auto item_fingerprint = fingerprint(bytes, candidate_path);
-        if (!item_fingerprint) {
-            return std::unexpected(std::move(item_fingerprint.error()));
-        }
+        auto& image = loaded->image;
         ArtworkInventoryItem item{
             .role = policy.external_patterns[ordinal].role,
             .native_type = {},
-            .mime_type = inspected->mime_type,
+            .mime_type = std::move(image.mime_type),
             .description = {},
-            .width = inspected->width,
-            .height = inspected->height,
-            .byte_size = revision_after->size,
-            .content_fingerprint = *item_fingerprint,
+            .width = image.width,
+            .height = image.height,
+            .byte_size = image.byte_size,
+            .content_fingerprint = image.content_fingerprint,
             .provenance = ArtworkProvenance::external,
-            .raw_source_path = candidate_path,
-            .source_revision = *revision_after,
+            .raw_source_path = std::move(image.raw_path),
+            .source_revision = image.source_revision,
             .source_ordinal = ordinal,
             .duplicate_of = {},
         };
         mark_duplicate(result.items, item);
         result.items.push_back(std::move(item));
-        total_bytes += revision_after->size;
+        total_bytes += image.byte_size;
     }
     return result;
 }

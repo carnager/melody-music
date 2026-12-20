@@ -912,6 +912,9 @@ void roundTripsApicArtworkEdits(const std::filesystem::path& fixture_directory) 
     CHECK(replaced->inventory.items.size() == 1U);
     CHECK(replaced->inventory.items[0].native_type == "Other");
     CHECK(replaced->inventory.items[0].description == "Secondary");
+    const auto reread =
+        trackknife::metadata::read_artwork_image_bytes(replaced->inventory.items[0].image_file());
+    CHECK(reread && *reread == read_bytes(replacement));
     CHECK(replaced->inventory.items[0].content_fingerprint !=
           inventory->items[0].content_fingerprint);
     CHECK(replaced->document.first_effective_value("title") ==

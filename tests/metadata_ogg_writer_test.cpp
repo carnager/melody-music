@@ -401,6 +401,9 @@ void roundTripsOggArtworkEdits(const std::filesystem::path& fixture_directory,
     CHECK(inventory->items[0].role == ArtworkRole::front);
     CHECK(inventory->items[0].description == "the front");
     CHECK(inventory->items[1].role == ArtworkRole::back);
+    const auto back_bytes =
+        trackknife::metadata::read_artwork_image_bytes(inventory->items[1].image_file());
+    CHECK(back_bytes && *back_bytes == back);
 
     const ArtworkWritePlanIntent replace_intent{
         .occurrence_index = 0U,

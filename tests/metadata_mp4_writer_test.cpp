@@ -482,6 +482,9 @@ void roundTripsCovrArtworkEdits(const std::filesystem::path& fixture_directory) 
         return;
     }
     CHECK(replaced->inventory.items.size() == 2U);
+    const auto reread =
+        trackknife::metadata::read_artwork_image_bytes(replaced->inventory.items[0].image_file());
+    CHECK(reread && *reread == read_bytes(replacement));
     CHECK(replaced->inventory.items[0].content_fingerprint !=
           inventory->items[0].content_fingerprint);
     CHECK(replaced->inventory.items[0].mime_type == "image/jpeg");
