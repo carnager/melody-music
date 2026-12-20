@@ -113,6 +113,38 @@ void MetadataTransformationInterchangeTest::roundTripsEveryTypedActionExactly() 
     const auto serialized = serializeMetadataTransformationChain(chain);
     QVERIFY2(serialized.has_value(), serialized ? "" : serialized.error().message.c_str());
     QVERIFY(serialized->contains("trackknife-metadata-transformation-chain"));
+    // A misspelled field must not be silently replaced by the action's
+    // default, even when the object still has the expected number of keys.
+    auto root = QJsonDocument::fromJson(*serialized).object();
+    auto script = root.value(QStringLiteral("chain")).toObject();
+    const auto actions = script.value(QStringLiteral("actions")).toArray();
+    for (qsizetype index = 0; index < actions.size(); ++index) {
+        const auto original = actions.at(index).toObject();
+        const auto check_invalid = [&](const QJsonObject& changed) {
+            script.insert(QStringLiteral("actions"), QJsonArray{changed});
+            root.insert(QStringLiteral("chain"), script);
+            const auto imported =
+                deserializeMetadataTransformationChain(QJsonDocument{root}.toJson());
+            QVERIFY(!imported);
+            QCOMPARE(imported.error().code, core::ErrorCode::invalid_argument);
+            QVERIFY(!imported.error().context.empty());
+            QCOMPARE(imported.error().context.front().value, "actions[0]");
+        };
+        auto extra = original;
+        extra.insert(QStringLiteral("future_field"), true);
+        check_invalid(extra);
+        for (const auto& key : original.keys()) {
+            auto changed = original;
+            changed.insert(key, QJsonValue::Null);
+            check_invalid(changed);
+            if (key != QStringLiteral("kind")) {
+                changed = original;
+                changed.insert(QStringLiteral("misspelled"), changed.take(key));
+                check_invalid(changed);
+            }
+        }
+    }
+
     // Exports written under the interim application name import unchanged.
     auto legacy = *serialized;
     legacy.replace("trackknife-metadata-transformation-chain",

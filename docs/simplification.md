@@ -38,6 +38,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Moves with and without tag edits | 198,070 | 4,888 |
 | Filesystem metadata on prepared copies | 197,810 | 5,148 |
 | Tag and artwork save workers | 197,620 | 5,338 |
+| Portable tagging scripts | 197,263 | 5,695 |
 
 ## Catalogue and file requests
 
@@ -307,6 +308,13 @@ a later one. Counting and reporting now happen under the same lock. An
 eight-worker test caught the old race and passed ten consecutive runs
 after the change. The engine test checks the final artwork progress event
 through a client connection.
+
+## Portable tagging scripts
+
+Import, export and the early text size check now walk the same fields.
+This includes the expression and dialect for grouped numbering. A sample
+covering every action exported byte for byte as before. The test also
+rejects extra keys, misspellings and nulls on each action.
 
 ## Build sample
 
