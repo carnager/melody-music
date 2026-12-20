@@ -165,6 +165,8 @@ class EnginePlayback final : public QObject {
     // What of an entry the engine plays by -- its file and the part
     // of it -- for the queue it holds and a tab's rows to be compared alike.
     [[nodiscard]] static std::size_t queuePrint(const LocalTrackRow& row);
+    [[nodiscard]] static std::vector<persistence::ListEntryPrint>
+    queuePrints(const std::vector<LocalTrackRow>& rows);
     // The calls that turn the queue the engine holds, `before`, into `rows`
     // by edits (playback.edit_queue), within its line: what was removed,
     // what is new or moved, and what changed under the same identity. None
@@ -369,8 +371,6 @@ class EnginePlayback final : public QObject {
     // Drops a dead connection and tries again. Cheap when connected.
     void maintain();
 
-    [[nodiscard]] static protocol::Json
-    entryJson(const LocalTrackRow& row, const std::optional<formats::ReplayGainInfo>& gain);
     // One worker, so commands reach the socket in the order they were made.
     // Two threads racing would let playback.play arrive before the queue it
     // names -- and the engine, serving one connection in order, would faithfully

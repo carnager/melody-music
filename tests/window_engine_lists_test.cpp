@@ -262,6 +262,23 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     QCOMPARE(held.at(10).at("group").value("album_artist", std::string{}), std::string{"Someone"});
     QCOMPARE(summary(id).value("revision", std::uint64_t{0}), made_at + 1U);
 
+    // A move split across calls resumes after the last identity actually sent.
+    auto before = EnginePlayback::queuePrints(tab->model->rows());
+    std::ranges::reverse(before);
+    const auto calls = window.localPlayback()->editQueueCalls(before, tab->model->rows(), {},
+                                                              QString::fromStdString(id));
+    QVERIFY(calls.size() > 1);
+    protocol::Json after = nullptr;
+    std::size_t moved = 0;
+    for (const auto& [method, params] : calls) {
+        QCOMPARE(method, QStringLiteral("playback.edit_queue"));
+        const auto& move = params.at("edits").front();
+        QVERIFY(move.at("after") == after);
+        after = move.at("move").back();
+        moved += move.at("move").size();
+    }
+    QCOMPARE(moved, 7'999U);
+
     // A tab that is no saved playlist plays as long as it is: its
     // queue sent in parts, each within a line, and never a list.
     auto* scratch =
@@ -293,6 +310,20 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     QCOMPARE(queue->at("entries").at(5'000).at("group").value("album", std::string{}),
              std::string{"An album of some length"});
     QVERIFY(summary(scratch->document.id.to_string()).empty());
+    // A middle insertion also spans several writes. Each acknowledgment
+    // must describe just the prefix sent so far, with the old tail intact.
+    std::vector<LocalTrackRow> extra(160);
+    for (auto& row : extra) {
+        row.raw_path = "/music/insert.flac";
+        row.title = std::string(2'048, 'x');
+    }
+    tab->model->appendRows(std::move(extra), 25);
+    window.workspace_->markTabDirty(*tab);
+    tab->document.dirty = false;
+    window.workspace_->persistNow(false);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        summary(id).value("tracks", 0) == 8'160 && !window.workspace_->list_sync_->busy(), 30'000);
+    QCOMPARE(entries(id), shown(*tab->model));
     QVERIFY2(!engine_.log().contains("refused a"), "nothing the window sent was too long");
     (*engine)->close();
 }

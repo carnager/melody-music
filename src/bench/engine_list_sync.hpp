@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -87,10 +88,6 @@ class EngineListSync final : public QObject {
     // For tests: whether anything is on its way to or from an engine.
     [[nodiscard]] bool busy() const noexcept { return in_flight_ > 0; }
 
-    // The most a single list write carries, in bytes of JSON: a quarter of
-    // the engine's line limit, so nothing the window sends comes near it.
-    static constexpr std::size_t batch_bytes = 256U * 1024U;
-
   signals:
     // The engine's version of a list open here, to be shown in its place.
     void adopted(const persistence::ListDocument& document);
@@ -103,22 +100,31 @@ class EngineListSync final : public QObject {
     void wantsSave();
 
   private:
+    using Snapshot = std::shared_ptr<const std::vector<persistence::ListEntryPrint>>;
     // What the engine holds of a list, as far as this window knows.
     struct Acked {
         std::uint64_t revision{0};
         std::string name;
-        std::vector<persistence::ListEntryPrint> entries;
+        // The acknowledged prefix shares the immutable snapshot with the
+        // tab until another edit. Sending a batch advances only the count.
+        Snapshot snapshot;
+        std::size_t count{snapshot ? snapshot->size() : 0U};
+
+        [[nodiscard]] std::span<const persistence::ListEntryPrint> entries() const {
+            return std::span{*snapshot}.first(count);
+        }
+        [[nodiscard]] bool isPrefixOf(const Snapshot& other) const;
     };
     struct Known {
         EngineKey engine;
         bool dirty{false};
         std::string name;
         // The window's entries at its last save; empty, not read yet.
-        std::optional<std::vector<persistence::ListEntryPrint>> local;
+        Snapshot local;
         // Those entries whole, read with `local`, kept while there is
         // something to send: a long list goes in many batches, and the tab is
         // not read again for each.
-        std::shared_ptr<const std::vector<persistence::EngineListItem>> items;
+        std::optional<std::vector<persistence::EngineListItem>> items;
         std::optional<Acked> acked;
         // Compared: the engine has no such list, so it is made.
         bool missing{false};
@@ -161,13 +167,8 @@ class EngineListSync final : public QObject {
     void compare(const EngineKey& key);
     void compared(const EngineKey& key);
     void fetch(const std::string& id, const EngineKey& key, Fetch why);
-    void create(const std::string& id, Known& known,
-                const std::vector<persistence::EngineListItem>& items);
-    void edit(const std::string& id, Known& known,
-              const std::vector<persistence::EngineListItem>& items);
-    // A write's answer: `applied` takes a success into what is acknowledged.
-    void written(const std::string& id, const core::Result<protocol::Json>& answer,
-                 const std::function<void(Known&, const protocol::Json&)>& applied);
+    void write(const std::string& id, Known& known);
+    void written(const std::string& id, const core::Result<protocol::Json>& answer, Acked sent);
     void remove(const std::string& id, const EngineKey& key);
     void flushRemovals(const EngineKey& key);
     void storeRemovals() const;

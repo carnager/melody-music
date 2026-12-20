@@ -830,8 +830,11 @@ std::optional<LocalTrackRow> EnginePlayback::rowOfEntry(const protocol::Json& en
     return row;
 }
 
-protocol::Json EnginePlayback::entryJson(const LocalTrackRow& row,
-                                         const std::optional<formats::ReplayGainInfo>& gain) {
+namespace {
+enum class QueueForm : std::uint8_t { entry, edit };
+
+protocol::Json queue_item(const LocalTrackRow& row,
+                          const std::optional<formats::ReplayGainInfo>& gain, QueueForm form) {
     protocol::Json item = protocol::Json::object();
     item["path"] = protocol::encode_raw_path(row.raw_path);
     // The row's own identity, so the engine's queue and this
@@ -848,12 +851,12 @@ protocol::Json EnginePlayback::entryJson(const LocalTrackRow& row,
     // units. Sent because its queue is paths and this is a tagging decision
     // the client has already made.
     if (!row.album.empty() || !row.album_artist.empty() || !row.artist.empty()) {
-        protocol::Json group = protocol::Json::object();
+        // Edits carry the same album fields directly on the item.
+        auto& group = form == QueueForm::entry ? item["group"] : item;
         group["album_artist"] = row.album_artist;
         group["artist"] = row.artist;
         group["album"] = row.album;
         group["date"] = row.date;
-        item["group"] = std::move(group);
     }
     // Which audio in the container, and which range of it. A CUE album is one
     // file and many segments, so an entry without these plays the whole file
@@ -892,13 +895,23 @@ protocol::Json EnginePlayback::entryJson(const LocalTrackRow& row,
     return item;
 }
 
+void add_queue_call(std::vector<std::pair<QString, protocol::Json>>& calls, const QString& method,
+                    protocol::Json params, const QString& list) {
+    if (!list.isEmpty()) {
+        params["list"] = list.toStdString();
+    }
+    calls.emplace_back(method, std::move(params));
+}
+
+} // namespace
+
 void EnginePlayback::setRequests(const std::vector<LocalTrackRow>& rows,
                                  const std::vector<std::optional<formats::ReplayGainInfo>>& gains) {
     auto entries = protocol::Json::array();
     auto identities = protocol::Json::array();
     for (std::size_t index = 0; index < rows.size(); ++index) {
-        entries.push_back(
-            entryJson(rows[index], index < gains.size() ? gains[index] : std::nullopt));
+        entries.push_back(queue_item(
+            rows[index], index < gains.size() ? gains[index] : std::nullopt, QueueForm::entry));
         identities.push_back(rows[index].entry_id.to_string());
     }
     // Enqueue first: a request names an entry the engine holds, and up-next
@@ -912,77 +925,33 @@ void EnginePlayback::setRequests(const std::vector<LocalTrackRow>& rows,
     send(std::move(calls));
 }
 
-namespace {
-
-// A queue entry as list.edit's items have it -- the group's fields
-// on the item itself -- for playback.edit_queue.
-[[nodiscard]] protocol::Json listItemOf(protocol::Json entry) {
-    if (const auto group = entry.find("group"); group != entry.end() && group->is_object()) {
-        for (const auto* key : {"album_artist", "artist", "album", "date"}) {
-            if (const auto value = group->find(key); value != group->end()) {
-                entry[key] = *value;
-            }
-        }
-        entry.erase("group");
-    }
-    return entry;
-}
-
-// Within the line an engine takes (a megabyte), as the list sync's batches.
-constexpr std::size_t queue_part_bytes = 256U * 1024U;
-
-} // namespace
-
 std::vector<std::pair<QString, protocol::Json>>
 EnginePlayback::queueCalls(const std::vector<LocalTrackRow>& rows,
                            const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
                            const QString& list) const {
-    std::vector<protocol::Json> entries;
-    entries.reserve(rows.size());
-    for (std::size_t index = 0; index < rows.size(); ++index) {
-        entries.push_back(
-            entryJson(rows[index], index < overrides.size() ? overrides[index] : std::nullopt));
-    }
     std::vector<std::pair<QString, protocol::Json>> calls;
-    const auto with_list = [&list](protocol::Json params) {
-        if (!list.isEmpty()) {
-            params["list"] = list.toStdString();
+    // The first request replaces the queue, even when the new queue is empty.
+    std::size_t first = 0;
+    do {
+        auto items = list_batch(first, rows.size(), [&](std::size_t index) {
+            return queue_item(rows[index],
+                              index < overrides.size() ? overrides[index] : std::nullopt,
+                              first == 0 ? QueueForm::entry : QueueForm::edit);
+        });
+        const auto count = items.size();
+        protocol::Json params;
+        if (first == 0) {
+            params["entries"] = std::move(items);
+            add_queue_call(calls, QStringLiteral("playback.replace_queue"), std::move(params),
+                           list);
+        } else {
+            auto& insert = params["edits"][0];
+            insert["after"] = rows[first - 1].entry_id.to_string();
+            insert["insert"] = std::move(items);
+            add_queue_call(calls, QStringLiteral("playback.edit_queue"), std::move(params), list);
         }
-        return params;
-    };
-    // In parts, each within a line: the first replaces the queue,
-    // each after it is inserted after the last entry so far.
-    auto part = protocol::Json::array();
-    std::size_t bytes = 0U;
-    std::string after;
-    bool first = true;
-    const auto flush = [&] {
-        if (first) {
-            calls.emplace_back(QStringLiteral("playback.replace_queue"),
-                               with_list(protocol::Json{{"entries", std::move(part)}}));
-            first = false;
-        } else if (!part.empty()) {
-            protocol::Json insert{{"insert", std::move(part)}, {"after", after}};
-            calls.emplace_back(
-                QStringLiteral("playback.edit_queue"),
-                with_list(protocol::Json{{"edits", protocol::Json::array({std::move(insert)})}}));
-        }
-        part = protocol::Json::array();
-        bytes = 0U;
-    };
-    for (auto& entry : entries) {
-        auto item = first ? std::move(entry) : listItemOf(std::move(entry));
-        const auto size = item.dump().size();
-        if (!part.empty() && bytes + size > queue_part_bytes) {
-            const auto last = part.back().value("entry", std::string{});
-            flush();
-            after = last;
-            item = listItemOf(std::move(item));
-        }
-        bytes += size;
-        part.push_back(std::move(item));
-    }
-    flush();
+        first += count;
+    } while (first < rows.size());
     return calls;
 }
 
@@ -993,86 +962,34 @@ std::size_t EnginePlayback::queuePrint(const LocalTrackRow& row) {
                              row.selection.stream_index, row.selection.subsong_index);
 }
 
+std::vector<persistence::ListEntryPrint>
+EnginePlayback::queuePrints(const std::vector<LocalTrackRow>& rows) {
+    std::vector<persistence::ListEntryPrint> prints;
+    prints.reserve(rows.size());
+    for (const auto& row : rows) {
+        prints.push_back({.entry = row.entry_id, .print = queuePrint(row)});
+    }
+    return prints;
+}
+
 std::vector<std::pair<QString, protocol::Json>>
 EnginePlayback::editQueueCalls(const std::vector<persistence::ListEntryPrint>& before,
                                const std::vector<LocalTrackRow>& rows,
                                const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
                                const QString& list) const {
-    using persistence::ListEdit;
-    std::vector<persistence::ListEntryPrint> wanted;
-    wanted.reserve(rows.size());
-    for (const auto& row : rows) {
-        wanted.push_back({.entry = row.entry_id, .print = queuePrint(row)});
-    }
+    const auto wanted = queuePrints(rows);
     const auto plan = persistence::plan_list_edits(before, wanted);
     std::vector<std::pair<QString, protocol::Json>> calls;
-    auto edits = protocol::Json::array();
-    std::size_t bytes = 0U;
-    const auto send = [&] {
-        if (edits.empty()) {
-            return;
-        }
-        protocol::Json params{{"edits", std::move(edits)}};
-        if (!list.isEmpty()) {
-            params["list"] = list.toStdString();
-        }
-        calls.emplace_back(QStringLiteral("playback.edit_queue"), std::move(params));
-        edits = protocol::Json::array();
-        bytes = 0U;
-    };
-    const auto kind_of = [](const ListEdit::Kind kind) {
-        switch (kind) {
-        case ListEdit::Kind::remove:
-            return "remove";
-        case ListEdit::Kind::insert:
-            return "insert";
-        case ListEdit::Kind::move:
-            return "move";
-        case ListEdit::Kind::update:
-            return "update";
-        }
-        return "remove";
-    };
-    for (const auto& planned : plan) {
-        const bool placed =
-            planned.kind == ListEdit::Kind::insert || planned.kind == ListEdit::Kind::move;
-        // A run cut in parts goes on after the last of the part before.
-        auto after = planned.after;
-        auto part = protocol::Json::array();
-        std::optional<core::StableId> last;
-        const auto close_part = [&] {
-            if (part.empty()) {
-                return;
-            }
-            protocol::Json op{{kind_of(planned.kind), std::move(part)}};
-            if (placed) {
-                op["after"] = after ? protocol::Json(after->to_string()) : protocol::Json(nullptr);
-            }
-            edits.push_back(std::move(op));
-            part = protocol::Json::array();
-            after = last;
-        };
-        const auto add = [&](protocol::Json value, const core::StableId& entry) {
-            const auto size = value.dump().size() + 1U;
-            if (bytes + size > queue_part_bytes && (bytes > 0U || !part.empty())) {
-                close_part();
-                send();
-            }
-            bytes += size;
-            part.push_back(std::move(value));
-            last = entry;
-        };
-        for (const auto& entry : planned.entries) {
-            add(entry.to_string(), entry);
-        }
-        for (const auto index : planned.rows) {
-            add(listItemOf(entryJson(rows[index],
-                                     index < overrides.size() ? overrides[index] : std::nullopt)),
-                rows[index].entry_id);
-        }
-        close_part();
+    EditCursor cursor;
+    while (cursor.operation < plan.size()) {
+        protocol::Json params;
+        params["edits"] = cursor.take(plan, wanted, [&](std::size_t index) {
+            return queue_item(rows[index],
+                              index < overrides.size() ? overrides[index] : std::nullopt,
+                              QueueForm::edit);
+        });
+        add_queue_call(calls, QStringLiteral("playback.edit_queue"), std::move(params), list);
     }
-    send();
     return calls;
 }
 

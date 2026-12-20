@@ -148,6 +148,8 @@ qt_add_library(
     ../bench/engine_launcher.hpp
     ../bench/engine_list_sync.cpp
     ../bench/engine_list_sync.hpp
+    ../bench/list_requests.cpp
+    ../bench/list_requests.hpp
     ../bench/engine_playback.cpp
     ../bench/engine_playback.hpp
     ../bench/file_work_tools.cpp

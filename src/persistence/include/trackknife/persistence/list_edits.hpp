@@ -10,6 +10,7 @@
 #include <iterator>
 #include <list>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -168,8 +169,7 @@ struct PlannedListEdit {
 // before it, then updates of entries whose fingerprint changed. Entries are
 // moved only when they left the longest run that kept its order, so dragging
 // three rows moves three. Both lists hold each identity at most once.
-[[nodiscard]] std::vector<PlannedListEdit>
-plan_list_edits(const std::vector<ListEntryPrint>& before,
-                const std::vector<ListEntryPrint>& wanted);
+[[nodiscard]] std::vector<PlannedListEdit> plan_list_edits(std::span<const ListEntryPrint> before,
+                                                           std::span<const ListEntryPrint> wanted);
 
 } // namespace trackknife::persistence

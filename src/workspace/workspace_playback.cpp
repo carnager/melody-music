@@ -251,21 +251,6 @@ void Workspace::syncEngineRequests() {
     transport_->setRequests(rows, gains);
 }
 
-namespace {
-
-// A queue as the window knows the engine holds it.
-[[nodiscard]] std::vector<persistence::ListEntryPrint>
-queue_prints(const std::vector<LocalTrackRow>& rows) {
-    std::vector<persistence::ListEntryPrint> prints;
-    prints.reserve(rows.size());
-    for (const auto& row : rows) {
-        prints.push_back({.entry = row.entry_id, .print = EnginePlayback::queuePrint(row)});
-    }
-    return prints;
-}
-
-} // namespace
-
 void Workspace::syncEngineQueue() {
     if (!playingOnEngine()) {
         return;
@@ -275,7 +260,7 @@ void Workspace::syncEngineQueue() {
         return;
     }
     const auto& rows = tab->model->rows();
-    auto stated = queue_prints(rows);
+    auto stated = EnginePlayback::queuePrints(rows);
     if (engine_queue_ == stated) {
         return;
     }
@@ -359,7 +344,7 @@ void Workspace::adoptEngineQueue(std::vector<LocalTrackRow> held) {
         }
         merged.push_back(std::move(fresh));
     }
-    auto stated = queue_prints(merged);
+    auto stated = EnginePlayback::queuePrints(merged);
     if (engine_queue_ == stated) {
         return;
     }
@@ -441,7 +426,7 @@ void Workspace::reattachToQueue(std::vector<LocalTrackRow> rows) {
                 core::display_raw_path(row.raw_path.substr(row.raw_path.find_last_of('/') + 1));
         }
     }
-    auto stated = queue_prints(rows);
+    auto stated = EnginePlayback::queuePrints(rows);
     const auto* playing_engine = linkOf(transport_);
     auto* tab = playingTab(playing_engine != nullptr ? playing_engine->key : EngineKey::local());
     if (tab == nullptr) {

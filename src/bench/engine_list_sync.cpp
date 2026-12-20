@@ -22,13 +22,14 @@ using persistence::ListEdit;
 using persistence::ListEntryPrint;
 using protocol::Json;
 
-[[nodiscard]] std::vector<ListEntryPrint> prints_of(const std::vector<EngineListItem>& items) {
+[[nodiscard]] std::shared_ptr<const std::vector<ListEntryPrint>>
+prints_of(const std::vector<EngineListItem>& items) {
     std::vector<ListEntryPrint> prints;
     prints.reserve(items.size());
     for (const auto& item : items) {
         prints.push_back({.entry = item.entry_id, .print = EngineListSync::fingerprint(item)});
     }
-    return prints;
+    return std::make_shared<const std::vector<ListEntryPrint>>(std::move(prints));
 }
 
 [[nodiscard]] std::vector<EngineListItem> items_of_answer(const Json& answer) {
@@ -165,11 +166,10 @@ std::optional<persistence::ListDocument> EngineListSync::opened(const Json& answ
     known.engine = engine;
     known.dirty = false;
     known.name = answer.value("name", std::string{});
-    auto prints = prints_of(items);
-    known.local = prints;
+    known.local = prints_of(items);
     known.acked = Acked{.revision = answer.value("revision", std::uint64_t{0}),
                         .name = known.name,
-                        .entries = std::move(prints)};
+                        .snapshot = known.local};
     known.missing = false;
     // Open again: not to be deleted after all.
     if (removals_.erase({engine, id}) > 0) {
@@ -250,14 +250,18 @@ void EngineListSync::take(const persistence::ListDocument& document, const bool 
     if (changed || !known.local) {
         if (auto items = items_of(document.id)) {
             known.local = prints_of(*items);
-            known.items = std::make_shared<const std::vector<EngineListItem>>(std::move(*items));
+            known.items = std::move(*items);
         }
     }
 }
 
+bool EngineListSync::Acked::isPrefixOf(const Snapshot& other) const {
+    return snapshot == other || std::ranges::starts_with(*other, entries());
+}
+
 bool EngineListSync::inStep(const Known& known) {
     return known.acked && known.local && !known.overwrite && known.acked->name == known.name &&
-           known.acked->entries == *known.local;
+           known.acked->count == known.local->size() && known.acked->isPrefixOf(known.local);
 }
 
 void EngineListSync::settle(Known& known, const bool ready) {
@@ -374,187 +378,108 @@ void EngineListSync::sync(const std::string& id) {
             return;
         }
         known.local = prints_of(*items);
-        known.items = std::make_shared<const std::vector<EngineListItem>>(std::move(*items));
+        known.items = std::move(*items);
         if (inStep(known)) {
             known.items.reset();
             settle(known, true);
             return;
         }
     }
-    // Held, not borrowed: a save while this is on its way replaces them.
-    const auto items = known.items;
-    if (!known.acked) {
-        create(id, known, *items);
-    } else {
-        edit(id, known, *items);
-    }
+    write(id, known);
 }
 
-void EngineListSync::create(const std::string& id, Known& known,
-                            const std::vector<EngineListItem>& items) {
-    // Made with as many items as one batch holds; the rest follow as inserts.
-    auto batch = Json::array();
-    std::size_t bytes = 0;
-    for (const auto& item : items) {
-        auto rendered = engine::list_item_json(item, engine::ListItemForm::edit);
-        const auto size = rendered.dump().size() + 1U;
-        if (!batch.empty() && bytes + size > batch_bytes) {
-            break;
+namespace {
+
+// A general edit split across requests needs the exact intermediate state.
+// Whole edits and appends already have the fingerprints they need.
+bool apply_prefix(std::vector<ListEntryPrint>& entries,
+                  const std::vector<persistence::PlannedListEdit>& plan,
+                  const std::vector<EngineListItem>& items, EditCursor sent) {
+    std::vector<ListEdit> edits;
+    for (std::size_t i = 0; i < sent.operation + (sent.offset > 0 ? 1U : 0U); ++i) {
+        const auto& op = plan[i];
+        ListEdit edit{.kind = op.kind, .entries = {}, .items = {}, .after = op.after};
+        const auto count = i == sent.operation ? sent.offset : op.entries.size() + op.rows.size();
+        if (!op.entries.empty()) {
+            edit.entries.assign(op.entries.begin(),
+                                op.entries.begin() + static_cast<std::ptrdiff_t>(count));
+        } else {
+            for (std::size_t row = 0; row < count; ++row) {
+                edit.items.push_back(items[op.rows[row]]);
+            }
         }
-        bytes += size;
-        batch.push_back(std::move(rendered));
+        edits.push_back(std::move(edit));
     }
-    std::vector<ListEntryPrint> sent(
-        known.local->begin(), known.local->begin() + static_cast<std::ptrdiff_t>(batch.size()));
-    Json params{{"id", id},
-                {"name", protocol::displayable_text(known.name)},
-                {"kind", "saved"},
-                {"items", std::move(batch)},
-                {"revision", 0}};
-    known.in_flight = true;
-    ++in_flight_;
-    const QPointer self{this};
-    engineFor(known.engine)
-        ->request(
-            QStringLiteral("list.save"), std::move(params),
-            [self, id, sent = std::move(sent), name = known.name](core::Result<Json> answer) {
-                if (!self) {
-                    return;
-                }
-                // As it was sent: a save while this was on its way
-                // changed the window's, not what the engine has.
-                self->written(id, answer, [&sent, &name](Known& list, const Json& summary) {
-                    list.acked = Acked{.revision = summary.value("revision", std::uint64_t{0}),
-                                       .name = name,
-                                       .entries = sent};
-                    list.missing = false;
-                });
-            },
-            true);
+    return persistence::apply_list_edits(
+               entries, edits, [](const ListEntryPrint& entry) { return entry.entry; },
+               [](const EngineListItem& item) {
+                   return ListEntryPrint{.entry = item.entry_id,
+                                         .print = EngineListSync::fingerprint(item)};
+               })
+        .has_value();
 }
 
-void EngineListSync::edit(const std::string& id, Known& known,
-                          const std::vector<EngineListItem>& items) {
-    // What the engine holds leading what is shown -- a long list being made,
-    // batch after batch -- needs no working out: the rest goes after it.
-    const auto& held = known.acked->entries;
+} // namespace
+
+void EngineListSync::write(const std::string& id, Known& known) {
     const auto& wanted = *known.local;
-    std::vector<persistence::PlannedListEdit> plan;
-    if (held.size() < wanted.size() && std::ranges::starts_with(wanted, held)) {
-        persistence::PlannedListEdit rest{.kind = ListEdit::Kind::insert,
-                                          .entries = {},
-                                          .rows = {},
-                                          .after = held.empty() ? std::nullopt
-                                                                : std::optional{held.back().entry}};
-        rest.rows.reserve(wanted.size() - held.size());
-        for (auto row = held.size(); row < wanted.size(); ++row) {
-            rest.rows.push_back(row);
-        }
-        plan.push_back(std::move(rest));
-    } else {
-        plan = persistence::plan_list_edits(held, wanted);
-    }
-    // As much of the plan as one batch holds, in order. What is left is
-    // worked out again once this is answered, from what the engine then has.
-    auto edits = Json::array();
-    std::vector<ListEdit> sent;
-    std::size_t bytes = 0;
-    bool full = false;
-    for (const auto& planned : plan) {
-        ListEdit piece{.kind = planned.kind, .entries = {}, .items = {}, .after = planned.after};
-        auto listed = Json::array();
-        const auto fits = [&](const std::size_t size) {
-            if ((!sent.empty() || !listed.empty()) && bytes + size > batch_bytes) {
-                full = true;
-                return false;
-            }
-            bytes += size;
-            return true;
-        };
-        for (const auto& entry : planned.entries) {
-            auto text = entry.to_string();
-            if (!fits(text.size() + 3U)) {
-                break;
-            }
-            listed.push_back(std::move(text));
-            piece.entries.push_back(entry);
-        }
-        for (const auto row : planned.rows) {
-            auto rendered = engine::list_item_json(items[row], engine::ListItemForm::edit);
-            if (!fits(rendered.dump().size() + 1U)) {
-                break;
-            }
-            listed.push_back(std::move(rendered));
-            piece.items.push_back(items[row]);
-        }
-        if (!listed.empty()) {
-            Json op;
-            switch (planned.kind) {
-            case ListEdit::Kind::remove:
-                op = Json{{"remove", std::move(listed)}};
-                break;
-            case ListEdit::Kind::insert:
-                op = Json{{"insert", std::move(listed)}};
-                break;
-            case ListEdit::Kind::move:
-                op = Json{{"move", std::move(listed)}};
-                break;
-            case ListEdit::Kind::update:
-                op = Json{{"update", std::move(listed)}};
-                break;
-            }
-            if (planned.kind == ListEdit::Kind::insert || planned.kind == ListEdit::Kind::move) {
-                op["after"] = planned.after ? Json(planned.after->to_string()) : Json(nullptr);
-            }
-            edits.push_back(std::move(op));
-            sent.push_back(std::move(piece));
-        }
-        if (full) {
-            break;
-        }
-    }
-    Json params{{"id", id}, {"revision", known.acked->revision}, {"edits", std::move(edits)}};
-    if (known.acked->name != known.name) {
+    const auto render = [&known](std::size_t index) {
+        return engine::list_item_json((*known.items)[index], engine::ListItemForm::edit);
+    };
+    const bool create = !known.acked;
+    Acked sent{.revision = create ? 0 : known.acked->revision,
+               .name = known.name,
+               .snapshot = known.local};
+    Json params{{"id", id}, {"revision", sent.revision}};
+    if (create || known.acked->name != known.name) {
         params["name"] = protocol::displayable_text(known.name);
     }
+
+    // A long list starts with list.save and continues one batch at a time
+    // after its acknowledged tail. Never plan the entire remaining suffix.
+    if (create || (known.acked->count < wanted.size() && known.acked->isPrefixOf(known.local))) {
+        const auto first = create ? 0U : known.acked->count;
+        auto batch = list_batch(first, wanted.size(), render);
+        sent.count = first + batch.size();
+        if (create) {
+            params["kind"] = "saved";
+            params["items"] = std::move(batch);
+        } else {
+            auto& insert = params["edits"][0];
+            insert["after"] = first ? Json(wanted[first - 1].entry.to_string()) : Json(nullptr);
+            insert["insert"] = std::move(batch);
+        }
+    } else {
+        const auto held = known.acked->entries();
+        const auto plan = persistence::plan_list_edits(held, wanted);
+        EditCursor cursor;
+        params["edits"] = cursor.take(plan, wanted, render);
+        if (cursor.operation < plan.size()) {
+            auto intermediate =
+                std::make_shared<std::vector<ListEntryPrint>>(held.begin(), held.end());
+            if (!apply_prefix(*intermediate, plan, *known.items, cursor)) {
+                settle(known, false);
+                return;
+            }
+            sent.count = intermediate->size();
+            sent.snapshot = std::move(intermediate);
+        }
+    }
     known.in_flight = true;
     ++in_flight_;
     const QPointer self{this};
     engineFor(known.engine)
         ->request(
-            QStringLiteral("list.edit"), std::move(params),
-            [self, id, sent = std::move(sent), name = known.name](core::Result<Json> answer) {
-                if (!self) {
-                    return;
+            create ? QStringLiteral("list.save") : QStringLiteral("list.edit"), std::move(params),
+            [self, id, sent = std::move(sent)](core::Result<Json> answer) mutable {
+                if (self) {
+                    self->written(id, answer, std::move(sent));
                 }
-                self->written(id, answer, [&sent, &name](Known& list, const Json& summary) {
-                    if (!list.acked) {
-                        return;
-                    }
-                    auto applied = persistence::apply_list_edits(
-                        list.acked->entries, sent,
-                        [](const ListEntryPrint& entry) { return entry.entry; },
-                        [](const EngineListItem& item) {
-                            return ListEntryPrint{.entry = item.entry_id,
-                                                  .print = fingerprint(item)};
-                        });
-                    if (!applied) {
-                        // The engine took what this window cannot
-                        // follow: what it holds is read again.
-                        list.acked.reset();
-                        return;
-                    }
-                    // The name and kind as sent with it: a save on the
-                    // way since is the next edit's.
-                    list.acked->revision = summary.value("revision", std::uint64_t{0});
-                    list.acked->name = name;
-                });
             },
             true);
 }
 
-void EngineListSync::written(const std::string& id, const core::Result<Json>& answer,
-                             const std::function<void(Known&, const Json&)>& applied) {
+void EngineListSync::written(const std::string& id, const core::Result<Json>& answer, Acked sent) {
     --in_flight_;
     const auto found = known_.find(id);
     if (found == known_.end()) {
@@ -563,7 +488,10 @@ void EngineListSync::written(const std::string& id, const core::Result<Json>& an
     auto& known = found->second;
     known.in_flight = false;
     if (answer) {
-        applied(known, *answer);
+        // The tab may have changed again while this request was in flight.
+        sent.revision = answer->value("revision", std::uint64_t{0});
+        known.acked = std::move(sent);
+        known.missing = false;
         known.overwrite = false;
         // Whatever is left -- the rest of a long list, or what changed while
         // this was on its way -- goes next.
@@ -735,10 +663,10 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
                         }
                         auto items = items_of_answer(*answer);
                         auto entries = prints_of(items);
-                        const bool same = known.local == entries;
+                        const bool same = known.local && *known.local == *entries;
                         known.acked = Acked{.revision = answer->value("revision", std::uint64_t{0}),
                                             .name = answer->value("name", std::string{}),
-                                            .entries = std::move(entries)};
+                                            .snapshot = std::move(entries)};
                         known.missing = false;
                         if (why == Fetch::rewrite || same) {
                             // This window's version goes on from what the
@@ -750,7 +678,8 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
                             // Changed there while edited here: settled when saved.
                             known.conflict = true;
                         } else {
-                            known.local = known.acked->entries;
+                            known.local = known.acked->snapshot;
+                            known.items.reset();
                             known.name = known.acked->name;
                             known.conflict = false;
                             known.asked = false;

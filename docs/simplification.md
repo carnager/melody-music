@@ -48,6 +48,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Reading artwork once | 195,880 | 7,078 |
 | Saved playlist sync | 195,727 | 7,231 |
 | Playlist entry lookup and edits | 195,681 | 7,277 |
+| Playlist and queue batches | 195,623 | 7,335 |
 
 ## Catalogue and file requests
 
@@ -425,6 +426,21 @@ all operations have passed validation, avoiding a copy of every track.
 
 Tests cover reordering during a lookup, a late reply, undo, moving an
 updated insert, and rollback after an invalid move.
+
+## Playlist and queue batches
+
+A single cursor splits moves, inserts, updates and removals across requests.
+Queues continue after the last entry sent. Saved lists wait for each revision
+and share an immutable set of fingerprints with the tab, advancing just a
+count while appending. The tests cover a 7,999-entry move and a split middle
+insert in an 8,000-track list.
+
+For the preceding planner and application changes, a local GCC -O2 sample
+moved three entries from index 100 to just before index 90,000 in 100,000
+synthetic tracks. Against ace35c51, median planning time fell from 18.84 ms
+to 9.95 ms and application from 29.62 ms to 11.52 ms. Nine pairs alternated
+order after a warm-up pair and checked every resulting identity and title.
+This measures in-memory edits only, excluding SQLite, network and rendering.
 
 ## Build sample
 

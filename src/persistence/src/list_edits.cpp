@@ -16,8 +16,8 @@ core::Result<void> apply_list_edits(std::vector<EngineListItem>& items,
         [](const EngineListItem& item) { return item; });
 }
 
-std::vector<PlannedListEdit> plan_list_edits(const std::vector<ListEntryPrint>& before,
-                                             const std::vector<ListEntryPrint>& wanted) {
+std::vector<PlannedListEdit> plan_list_edits(std::span<const ListEntryPrint> before,
+                                             std::span<const ListEntryPrint> wanted) {
     std::vector<PlannedListEdit> planned;
     std::unordered_map<core::StableId, std::size_t> was;
     was.reserve(before.size());
