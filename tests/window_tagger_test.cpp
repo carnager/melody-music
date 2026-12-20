@@ -165,8 +165,9 @@ void BenchMainWindowTest::Tagger::aTaggerUndoesItsWriteUntilClosed() {
     QVERIFY(list_model != nullptr);
     QTRY_COMPARE_WITH_TIMEOUT(list_model->rowCount(), 1, 5'000);
     QTRY_VERIFY_WITH_TIMEOUT(list_model->rows().front().probed, 5'000);
-    view->selectionModel()->select(list_model->index(0, 0),
-                                   QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    // Two occurrences, one physical write. Both must follow the write and undo.
+    list_model->appendRows({list_model->rows().front()});
+    view->selectAll();
     QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
     QTRY_VERIFY(properties_action->isEnabled());
     properties_action->trigger();
@@ -181,6 +182,15 @@ void BenchMainWindowTest::Tagger::aTaggerUndoesItsWriteUntilClosed() {
         properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-apply-changes"));
     auto* undo = properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-undo-write"));
     QVERIFY(aggregate_model != nullptr && apply != nullptr && undo != nullptr);
+    auto* grid = aggregate_model->parent()->findChild<MetadataGridModel*>();
+    QVERIFY(grid != nullptr);
+    QCOMPARE(grid->selection().item_count(), 2U);
+    const auto both_titles = [&](const std::vector<std::string>& values) {
+        const auto& selection = grid->selection();
+        return selection.item_count() == 2U && grid->patches().empty() &&
+               selection.source(0).baseline.effective_values("title") == values &&
+               selection.source(1).baseline.effective_values("title") == values;
+    };
     QVERIFY(!undo->isVisible());
     const auto write_title = [&](const QString& title) {
         const auto row = aggregate_model->fieldRow(QStringLiteral("title"));
@@ -196,6 +206,7 @@ void BenchMainWindowTest::Tagger::aTaggerUndoesItsWriteUntilClosed() {
     QVERIFY(!properties.isNull() && properties->isVisible());
     QCOMPARE(metadata::read_local_metadata(raw_path)->document.effective_values("title"),
              (std::vector<std::string>{"Written to be undone"}));
+    QTRY_VERIFY(both_titles({"Written to be undone"}));
     QCOMPARE(engine::kept_undo_copies(database).size(), 1U);
 
     // Undone: the file as it was, the row too, nothing more to undo.
@@ -206,10 +217,12 @@ void BenchMainWindowTest::Tagger::aTaggerUndoesItsWriteUntilClosed() {
     QTRY_COMPARE_WITH_TIMEOUT(list_model->rows().front().title,
                               original_title.empty() ? std::string{} : original_title.front(),
                               5'000);
+    QTRY_VERIFY(both_titles(original_title));
     QVERIFY(engine::kept_undo_copies(database).empty());
 
     // Written again and closed: kept no longer.
     write_title(QStringLiteral("Written and kept"));
+    QTRY_VERIFY(both_titles({"Written and kept"}));
     QCOMPARE(engine::kept_undo_copies(database).size(), 1U);
     properties->close();
     QTRY_VERIFY(properties.isNull() || !properties->isVisible());

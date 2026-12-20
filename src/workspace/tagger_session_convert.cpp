@@ -16,7 +16,6 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
-#include <map>
 #include <ranges>
 #include <set>
 #include <utility>
@@ -187,7 +186,7 @@ void TaggerSession::finishConversion() {
         return;
     }
     const auto& made = **outcome;
-    std::map<std::string, std::string> converted;
+    RereadPaths converted;
     std::vector<PreparationFeedbackRow> rows;
     for (const auto& file : made.files) {
         if (file.converted) {
@@ -202,24 +201,20 @@ void TaggerSession::finishConversion() {
         rows.push_back(PreparationFeedbackRow{.file = {}, .detail = display_utf8(problem)});
     }
     const auto& selection = grid_model_->selection();
-    std::vector<Rewritten> moved;
     for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-        const auto found = converted.find(selection.source(item).raw_path);
-        if (found == converted.end()) {
+        if (!converted.contains(selection.source(item).raw_path)) {
             if (rows.empty()) {
                 rows.push_back(PreparationFeedbackRow{
                     .file = QString::fromStdString(
                         core::display_raw_path(selection.source(item).raw_path)),
                     .detail = QStringLiteral("The engine did not say what it made of it")});
             }
-            moved.clear();
             break;
         }
-        moved.push_back({.item = item, .raw_path = found->second});
     }
     // All or nothing: the editor goes on with what was made only when every
     // file was. What was made stays beside its original either way.
-    if (!rows.empty() || moved.empty()) {
+    if (!rows.empty() || selection.item_count() == 0U) {
         const auto summary =
             QStringLiteral("%1 of %2 files converted. Nothing else was done; the files below "
                            "were not converted, and those that were are beside their originals.")
@@ -238,8 +233,7 @@ void TaggerSession::finishConversion() {
             .arg(converted.size())
             .arg(pluralized(converted.size(), QStringLiteral("file"), QStringLiteral("files")));
     // Read where they were made, the draft kept for them; Apply goes on.
-    readAgain(metadata::MetadataReread::converted, std::move(moved),
-              converted_status_ + QStringLiteral(" · reading them…"));
+    readAgain(metadata::MetadataReread::converted, converted);
 }
 
 } // namespace trackknife::bench

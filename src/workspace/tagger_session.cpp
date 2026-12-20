@@ -738,21 +738,19 @@ void TaggerSession::startSelection() {
     reading_progress_timer_.start();
     // Rows a list holds cached tags for are shown on those at once,
     // while the files are read behind them.
-    const bool unread = std::ranges::any_of(sources_, [](const auto& source) {
-        return source.needs_metadata_capture && !source.source_revision && !source.logical_track;
-    });
+    const bool show_cached =
+        grid_model_ == nullptr && std::ranges::any_of(sources_, [](const auto& source) {
+            return source.needs_metadata_capture && !source.source_revision &&
+                   !source.logical_track;
+        });
     const QPointer<TaggerSession> self{this};
     selection_watcher_.setFuture(
         QtConcurrent::run([sources = std::move(sources_), preferred = preferred_fields_,
                            access = services_.tools.access, token = technical_cancellation_.token(),
-                           reading = reading_, unread, self]() mutable {
-            std::vector<std::string_view> cached_views;
-            cached_views.reserve(preferred.size());
-            for (const auto& field : preferred) {
-                cached_views.emplace_back(field);
-            }
-            if (unread) {
-                auto cached = metadata::StagedMetadataSelection::create(sources, cached_views);
+                           reading = reading_, show_cached, self]() mutable {
+            const std::vector<std::string_view> preferred_views(preferred.begin(), preferred.end());
+            if (show_cached) {
+                auto cached = metadata::StagedMetadataSelection::create(sources, preferred_views);
                 if (cached) {
                     auto shared =
                         std::make_shared<metadata::StagedMetadataSelection>(std::move(*cached));
@@ -776,11 +774,6 @@ void TaggerSession::startSelection() {
                 return std::make_shared<SelectionResult>(std::unexpected(captured.error()));
             }
             reading->unreadable = std::move(captured->unreadable);
-            std::vector<std::string_view> preferred_views;
-            preferred_views.reserve(preferred.size());
-            for (const auto& field : preferred) {
-                preferred_views.emplace_back(field);
-            }
             return std::make_shared<SelectionResult>(metadata::StagedMetadataSelection::create(
                 std::move(captured->sources), preferred_views));
         }));
@@ -2055,35 +2048,47 @@ bool TaggerSession::canStageProposals() const {
            !automatic_stage_running_ && !waiting_proposals_;
 }
 
-void TaggerSession::readAgain(metadata::MetadataReread reason, std::vector<Rewritten> files,
-                              const QString& status) {
+bool TaggerSession::readAgain(metadata::MetadataReread reason, const RereadPaths& paths) {
+    if (paths.empty() || grid_model_ == nullptr) {
+        return false;
+    }
     const auto& selection = grid_model_->selection();
     sources_.clear();
     sources_.reserve(selection.item_count());
+    reread_rows_.assign(selection.item_count(), metadata::MetadataReread::original);
+    std::size_t count = 0U;
     for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-        sources_.push_back(selection.source(item));
-    }
-    reread_reason_ = reason;
-    reread_rows_.assign(sources_.size(), metadata::MetadataReread::original);
-    for (auto& file : files) {
-        if (file.item >= sources_.size()) {
+        auto& source = sources_.emplace_back(selection.source(item));
+        const auto path = paths.find(source.raw_path);
+        if (path == paths.end()) {
             continue;
         }
-        reread_rows_[file.item] = reason;
-        auto& source = sources_[file.item];
-        if (reason != metadata::MetadataReread::changed) {
-            source.raw_path = std::move(file.raw_path);
-        }
+        ++count;
+        reread_rows_[item] = reason;
+        source.raw_path = path->second;
         source.source_revision.reset();
         source.needs_metadata_capture = true;
     }
+    if (count == 0U) {
+        sources_.clear();
+        reread_rows_.clear();
+        return false;
+    }
+    reread_reason_ = reason;
     provisional_ = true;
     if (reason == metadata::MetadataReread::converted) {
         updateApplySummary();
+        setStatus(converted_status_ + QStringLiteral(" · reading them…"));
+    } else if (reason == metadata::MetadataReread::changed) {
+        setStatus(QStringLiteral("%L1 %2 changed since read · reading again, the draft kept…")
+                      .arg(count)
+                      .arg(count == 1U ? QStringLiteral("file") : QStringLiteral("files")));
+    } else {
+        setStatus(QStringLiteral("Reading the files written…"));
     }
-    setStatus(status);
     emit changed();
     startSelection();
+    return true;
 }
 
 std::vector<TaggerSession::Identify> TaggerSession::identifyAlbums() const {
@@ -3120,7 +3125,7 @@ void TaggerSession::finishWritePlan() {
                 return std::ranges::any_of(sidecar.issues,
                                            [](const auto& issue) { return issue.blocking; });
             });
-        std::set<std::string> changed;
+        RereadPaths changed;
         bool other = false;
         for (const auto& source : plan->metadata->sources) {
             for (const auto& issue : source.issues) {
@@ -3128,28 +3133,14 @@ void TaggerSession::finishWritePlan() {
                     continue;
                 }
                 if (issue.kind == metadata::MetadataWritePlanIssueKind::source_changed) {
-                    changed.insert(source.raw_path);
+                    changed.emplace(source.raw_path, source.raw_path);
                 } else {
                     other = true;
                 }
             }
         }
-        if (changed_only && !other && !changed.empty()) {
-            std::vector<Rewritten> items;
-            const auto& selection = grid_model_->selection();
-            for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-                if (changed.contains(selection.source(item).raw_path)) {
-                    items.push_back({.item = item, .raw_path = {}});
-                }
-            }
-            if (!items.empty()) {
-                const auto status =
-                    QStringLiteral("%L1 %2 changed since read · reading again, the draft kept…")
-                        .arg(items.size())
-                        .arg(items.size() == 1U ? QStringLiteral("file") : QStringLiteral("files"));
-                readAgain(metadata::MetadataReread::changed, std::move(items), status);
-                return;
-            }
+        if (changed_only && !other && readAgain(metadata::MetadataReread::changed, changed)) {
+            return;
         }
     }
 
@@ -3242,7 +3233,7 @@ void TaggerSession::showFeedback(const QString& title, const QString& summary,
 }
 
 void TaggerSession::feedbackFinished() {
-    if (!written_items_.empty()) {
+    if (!written_paths_.empty()) {
         written_status_ = status_;
         readWrittenAgain();
     } else {
@@ -3465,14 +3456,7 @@ void TaggerSession::finishMetadataApply() {
                 written.push_back({.kind = operations::UndoKind::metadata,
                                    .journal_id = source.commit->journal_id});
             }
-            if (grid_model_ != nullptr) {
-                const auto& selection = grid_model_->selection();
-                for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-                    if (selection.source(item).raw_path == source.raw_path) {
-                        written_items_.push_back({.item = item, .raw_path = source.raw_path});
-                    }
-                }
-            }
+            written_paths_.insert_or_assign(source.raw_path, source.raw_path);
         }
         std::ranges::reverse(written);
         rememberWrite(std::move(written));
@@ -3625,17 +3609,9 @@ void TaggerSession::finishFileApply() {
                 covers.push_back({.kind = operations::UndoKind::metadata,
                                   .journal_id = source.folder_image_commit->journal_id});
             }
-            if (grid_model_ != nullptr) {
-                const auto& selection = grid_model_->selection();
-                for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-                    if (selection.source(item).raw_path == source.source_raw_path) {
-                        written_items_.push_back({.item = item,
-                                                  .raw_path = source.target_raw_path.empty()
-                                                                  ? source.source_raw_path
-                                                                  : source.target_raw_path});
-                    }
-                }
-            }
+            written_paths_.insert_or_assign(source.source_raw_path, source.target_raw_path.empty()
+                                                                        ? source.source_raw_path
+                                                                        : source.target_raw_path);
         }
         std::ranges::reverse(written);
         written.insert(written.begin(), covers.begin(), covers.end());
@@ -3781,13 +3757,9 @@ void TaggerSession::releaseUndoCopies() {
 }
 
 void TaggerSession::readWrittenAgain() {
-    auto written = std::exchange(written_items_, {});
-    if (written.empty() || grid_model_ == nullptr) {
+    if (!readAgain(metadata::MetadataReread::written, std::exchange(written_paths_, {}))) {
         emit changed();
-        return;
     }
-    readAgain(metadata::MetadataReread::written, std::move(written),
-              QStringLiteral("Reading the files written…"));
 }
 
 bool TaggerSession::canUndoWrite() const {
@@ -3834,8 +3806,7 @@ void TaggerSession::writeUndone(
     operations::MetadataApplyResult restored;
     operations::FilePublicationApplyResult moved_back;
     std::size_t refused = 0U;
-    std::vector<Rewritten> rewritten;
-    const auto& selection = grid_model_->selection();
+    RereadPaths rewritten;
     for (const auto& undone : **outcome) {
         if (undone.issue) {
             ++refused;
@@ -3862,12 +3833,8 @@ void TaggerSession::writeUndone(
                 .published_metadata = undone.published_metadata,
                 .issue = std::nullopt});
         }
-        for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-            if (selection.source(item).raw_path == undone.from_raw_path &&
-                std::ranges::none_of(rewritten, [item](const auto& r) { return r.item == item; })) {
-                rewritten.push_back({.item = item, .raw_path = undone.to_raw_path});
-            }
-        }
+        // A file can have several undo records. The first names its restored path.
+        rewritten.try_emplace(undone.from_raw_path, undone.to_raw_path);
     }
     if (!restored.sources.empty() && services_.apply_observer) {
         services_.apply_observer(restored);
@@ -3883,7 +3850,7 @@ void TaggerSession::writeUndone(
                   .arg(pluralized(refused, QStringLiteral("file"), QStringLiteral("files")));
     setStatus(written_status_);
     emit changed();
-    written_items_ = std::move(rewritten);
+    written_paths_ = std::move(rewritten);
     readWrittenAgain();
 }
 

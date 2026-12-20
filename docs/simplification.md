@@ -32,6 +32,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | List updates after a write | 198,822 | 4,136 |
 | ReplayGain write plans | 198,664 | 4,294 |
 | Draft reads and tagger reloads | 198,565 | 4,393 |
+| Matching files after a batch save | 198,522 | 4,436 |
 
 ## Catalogue and file requests
 
@@ -218,8 +219,8 @@ row. Undo now drops cached display values for changed tracks, too.
 
 The planner groups edits by sheet or sidecar and finds all their occurrences
 in one pass over the selection. Revision checks and field validation are
-shared. A duplicate with no edit still belongs to the write, without getting
-a vote in a conflict.
+shared. A duplicate with no edit still belongs to the write. Only edited rows
+can cause a conflict.
 
 A temporary harness compared the complete plans against the previous code
 for 1,000 seeded drafts. All matched. In a separate stress case with 4,096
@@ -242,6 +243,17 @@ back a removed title. A regression test failed before this change.
 One reload path covers changes elsewhere, writes here and conversions.
 A row records what happened to it. Reload carries its edits directly,
 skipping the saved rows without first copying and pruning the draft.
+
+## Matching files after a batch save
+
+After Save, conversion or Undo, the tagger looks up the new path for each
+row while preparing the next read. It used to scan the entire selection
+for every written file. Reload also skips building a provisional selection
+that an open grid would discard.
+
+The tagger test now edits two occurrences of the same FLAC file. It
+checks both copies after Save, Undo and a second Save, with just one
+backup for the physical file. It passed before the change.
 
 ## Build sample
 

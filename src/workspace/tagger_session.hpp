@@ -376,11 +376,6 @@ class TaggerSession final : public QObject {
     // nothing else is being staged. proposalsSettled says when one was.
     [[nodiscard]] bool canStageProposals() const;
 
-    // Which row to read again and where to find it after writing or conversion.
-    struct Rewritten {
-        std::size_t item{0U};
-        std::string raw_path;
-    };
     // Apply.
     void startWritePlan();
     // The folder images a plan writes were seen (accepted) or not.
@@ -398,7 +393,7 @@ class TaggerSession final : public QObject {
     [[nodiscard]] bool undoingWrite() const { return undoing_write_; }
     // The files a write changed being read again.
     [[nodiscard]] bool readingWritten() const {
-        return reread_reason_ == metadata::MetadataReread::written || !written_items_.empty();
+        return reread_reason_ == metadata::MetadataReread::written || !written_paths_.empty();
     }
     void undoWrite();
 
@@ -632,12 +627,13 @@ class TaggerSession final : public QObject {
     bool undoing_write_{false};
     // The files the last Apply changed, to read again once it is told; and
     // reading them, what the status says after.
-    std::vector<Rewritten> written_items_;
+    // A file can appear in the selection more than once.
+    using RereadPaths = std::map<std::string, std::string>;
+    RereadPaths written_paths_;
     QString written_status_;
     void rememberWrite(std::vector<operations::UndoRequest> requests);
     void readWrittenAgain();
-    void readAgain(metadata::MetadataReread reason, std::vector<Rewritten> files,
-                   const QString& status);
+    bool readAgain(metadata::MetadataReread reason, const RereadPaths& paths);
     void writeUndone(std::shared_ptr<core::Result<std::vector<operations::UndoOutcome>>> outcome);
     void releaseUndoCopies();
     // Proposals waiting for the automatic scripts to finish staging, and
