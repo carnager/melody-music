@@ -320,6 +320,31 @@ void copyReadsAFreeformSource() {
         CHECK(preview->cells[0].canonical_field == "comment");
         CHECK(preview->cells[0].after == (std::optional<std::vector<std::string>>{{"4", "extra"}}));
     }
+
+    const auto native = created->exact_native_field_index("strangetag");
+    CHECK(native.has_value());
+    if (!native) {
+        return;
+    }
+    StagedMetadataPatchSet edits;
+    CHECK(edits.replace_values(*created, 0U, *native, {"A:B", "C:D"}).value_or(false));
+    const MetadataTransformationChain capture{
+        .name = "Repeated capture from the draft",
+        .actions = {MetadataCaptureValuesAction{.dialect = {},
+                                                .source_kind = MetadataCaptureSourceKind::field,
+                                                .source = "STRANGETAG",
+                                                .pattern = "%artist%:%ARTIST%"}}};
+    const auto combined = plan_metadata_transformation(*created, edits, items, capture);
+    CHECK(combined && combined->cells.size() == 1U);
+    if (combined && combined->cells.size() == 1U) {
+        CHECK(combined->cells[0].display_field == "artist");
+        CHECK(combined->cells[0].after ==
+              (std::optional<std::vector<std::string>>{{"A", "B", "C", "D"}}));
+    }
+    MetadataTransformationLimits limits;
+    limits.values_per_cell = 3U;
+    const auto limited = plan_metadata_transformation(*created, edits, items, capture, {}, limits);
+    CHECK(!limited && limited.error().code == trackknife::core::ErrorCode::limit_exceeded);
 }
 
 void fieldListsRemoveOnlyPreviewedMetadata() {

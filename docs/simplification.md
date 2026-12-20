@@ -40,6 +40,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Tag and artwork save workers | 197,620 | 5,338 |
 | Portable tagging scripts | 197,263 | 5,695 |
 | Saved tagging script rows | 197,159 | 5,799 |
+| Script previews | 197,033 | 5,925 |
 
 ## Catalogue and file requests
 
@@ -324,6 +325,21 @@ row before constructing a typed action. Literal lists use the same mapping
 on save and load. A repository test reads every stored kind and injects
 seven invalid payloads, including absent versions and oversized integers.
 Each error identifies the affected script. The schema is unchanged.
+
+## Script previews
+
+A preview uses the logical metadata already in the grid and builds a
+second document only for native fields, freeform targets or exact draft
+edits. Filter membership and target lookup are indexed. Repeated captures
+share a destination resolved once per pattern. A test combines two draft
+values into one field and checks both their order and the per-cell limit.
+
+In a local dev build, trimming Title and copying AlbumArtist to Artist
+on 5,000 synthetic rows with 16 tags each took a median 46 ms, down from
+138 ms. The same test executable loaded each version of the metadata
+library for two batches of three calls, reversing the order for the second
+pair. Each call produced 5,000 changed cells. Only preview planning was
+timed, excluding grid creation and display.
 
 ## Build sample
 

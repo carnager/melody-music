@@ -12,11 +12,13 @@
 #include <filesystem>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -41,21 +43,44 @@ struct PreparedCaptureField {
     std::string canonical_field;
     std::string exact_native_field;
     std::string native_canonical_field;
-    std::string display_field;
     MetadataFieldMatchMode match_mode{MetadataFieldMatchMode::logical};
 };
 
 struct PreparedAction {
-    const MetadataTransformationAction* action{nullptr};
+    explicit PreparedAction(const MetadataTransformationAction& step) : action(step) {}
+    const MetadataTransformationAction& action;
     std::string canonical_field;
     std::string exact_native_field;
     std::string canonical_source_field;
     std::string exact_native_source_field;
-    std::string display_field;
     std::optional<titleformat::Program> program;
     std::optional<CapturePatternProgram> capture_program;
     std::vector<PreparedCaptureField> capture_fields;
-    std::vector<std::string> filter_fields;
+    std::vector<std::size_t> capture_slots;
+    std::unordered_set<std::string> filter_fields;
+
+    bool removes(const std::string& field) const {
+        return filter_fields.contains(field) ==
+               std::holds_alternative<MetadataBlocklistFieldsAction>(action);
+    }
+
+    void set_source(const std::string& name) {
+        canonical_source_field = canonicalize_field_name(name);
+        if (!resolve_text_property_identity(name).conventional) {
+            exact_native_source_field = canonicalize_native_field_name(name);
+        }
+    }
+
+    // Freeform tags live only in the native document.
+    const Values* source_values(const WorkingDocument& document,
+                                const WorkingNativeDocument& native) const {
+        if (!exact_native_source_field.empty()) {
+            const auto found = native.find(exact_native_source_field);
+            return found == native.end() ? nullptr : &found->second.values;
+        }
+        const auto found = document.find(canonical_source_field);
+        return found == document.end() ? nullptr : &found->second;
+    }
 };
 
 struct Target {
@@ -69,6 +94,11 @@ struct Target {
 struct PreparedChain {
     std::vector<PreparedAction> actions;
     std::vector<Target> targets;
+    std::unordered_multimap<std::string, std::size_t> by_name;
+
+    [[nodiscard]] core::Result<void>
+    add_target(const std::string& canonical, const std::string& exact, const std::string& display,
+               MetadataFieldMatchMode mode, std::size_t action_index);
 };
 
 [[nodiscard]] core::Error transformation_error(const core::ErrorCode code, std::string message,
@@ -82,6 +112,39 @@ struct PreparedChain {
         error.context.push_back({.key = "item", .value = std::to_string(*item)});
     }
     return error;
+}
+
+core::Result<void> PreparedChain::add_target(const std::string& canonical, const std::string& exact,
+                                             const std::string& display,
+                                             MetadataFieldMatchMode mode,
+                                             std::size_t action_index) {
+    const auto [first, last] = by_name.equal_range(canonical);
+    for (auto it = first; it != last; ++it) {
+        auto& current = targets[it->second];
+        if (current.match_mode == mode) {
+            if (current.exact_native_field == exact) {
+                // Keep the first display spelling and preview order.
+                current.last_action_index = action_index;
+                return {};
+            }
+        } else if (actions[action_index].filter_fields.empty()) {
+            // A filter addresses the whole grid, including native fields.
+            // Two explicit actions must agree on how to address a field.
+            const auto& native =
+                mode == MetadataFieldMatchMode::exact_native ? exact : current.exact_native_field;
+            const auto identity = resolve_text_property_identity(native);
+            if (identity.conventional && identity.canonical_name == canonical) {
+                return std::unexpected(
+                    transformation_error(core::ErrorCode::invalid_argument,
+                                         "metadata transformation cannot mix logical and "
+                                         "exact-native actions for one field",
+                                         action_index));
+            }
+        }
+    }
+    by_name.emplace(canonical, targets.size());
+    targets.push_back({canonical, exact, display, mode, action_index});
+    return {};
 }
 
 [[nodiscard]] core::Result<void> validate_utf8(const std::string_view value,
@@ -98,16 +161,11 @@ struct PreparedChain {
 [[nodiscard]] const std::string& target_field(const MetadataTransformationAction& action) {
     return std::visit(
         [](const auto& typed) -> const std::string& {
-            using Action = std::decay_t<decltype(typed)>;
-            if constexpr (std::is_same_v<Action, MetadataCaptureValuesAction>) {
-                static const std::string empty;
-                return empty;
-            } else if constexpr (std::is_same_v<Action, MetadataBlocklistFieldsAction> ||
-                                 std::is_same_v<Action, MetadataAllowlistFieldsAction>) {
-                static const std::string empty;
-                return empty;
-            } else {
+            if constexpr (requires { typed.target_field; }) {
                 return typed.target_field;
+            } else {
+                static const std::string empty;
+                return empty;
             }
         },
         action);
@@ -116,9 +174,7 @@ struct PreparedChain {
 [[nodiscard]] MetadataFieldMatchMode field_match_mode(const MetadataTransformationAction& action) {
     return std::visit(
         [](const auto& typed) {
-            using Action = std::decay_t<decltype(typed)>;
-            if constexpr (std::is_same_v<Action, MetadataRemoveFieldAction> ||
-                          std::is_same_v<Action, MetadataRemoveFieldIfAction>) {
+            if constexpr (requires { typed.match_mode; }) {
                 return typed.match_mode;
             }
             return MetadataFieldMatchMode::logical;
@@ -290,54 +346,35 @@ class TransformationEvaluationContext final : public titleformat::EvaluationCont
 };
 
 [[nodiscard]] core::Result<std::string> transform_value(std::string value,
-                                                        const MetadataValueTransformKind transform,
-                                                        const std::size_t action_index,
-                                                        const std::size_t item_index) {
+                                                        MetadataValueTransformKind transform) {
     switch (transform) {
     case MetadataValueTransformKind::trim_ascii:
         return trim_ascii(std::move(value));
-    case MetadataValueTransformKind::lowercase: {
-        auto lowered = core::unicodeSimpleLower(value);
-        if (!lowered) {
-            auto error = std::move(lowered.error());
-            error.context.push_back({.key = "action", .value = std::to_string(action_index)});
-            error.context.push_back({.key = "item", .value = std::to_string(item_index)});
-            return std::unexpected(std::move(error));
-        }
-        return lowered;
-    }
-    case MetadataValueTransformKind::uppercase: {
-        auto uppered = core::unicodeSimpleUpper(value);
-        if (!uppered) {
-            auto error = std::move(uppered.error());
-            error.context.push_back({.key = "action", .value = std::to_string(action_index)});
-            error.context.push_back({.key = "item", .value = std::to_string(item_index)});
-            return std::unexpected(std::move(error));
-        }
-        return uppered;
-    }
+    case MetadataValueTransformKind::lowercase:
+        return core::unicodeSimpleLower(value);
+    case MetadataValueTransformKind::uppercase:
+        return core::unicodeSimpleUpper(value);
     case MetadataValueTransformKind::capitalize_first: {
         auto first_end = core::unicodeByteOffset(value, 1U);
         if (!first_end) {
-            auto error = std::move(first_end.error());
-            error.context.push_back({.key = "action", .value = std::to_string(action_index)});
-            error.context.push_back({.key = "item", .value = std::to_string(item_index)});
-            return std::unexpected(std::move(error));
+            return std::unexpected(std::move(first_end.error()));
         }
         auto capitalized = core::unicodeSimpleUpper(std::string_view{value}.substr(0U, *first_end));
         if (!capitalized) {
-            auto error = std::move(capitalized.error());
-            error.context.push_back({.key = "action", .value = std::to_string(action_index)});
-            error.context.push_back({.key = "item", .value = std::to_string(item_index)});
-            return std::unexpected(std::move(error));
+            return std::unexpected(std::move(capitalized.error()));
         }
-        capitalized->append(value.substr(*first_end));
+        capitalized->append(value, *first_end);
         return capitalized;
     }
     }
-    return std::unexpected(transformation_error(core::ErrorCode::invariant,
-                                                "unknown metadata value transformation",
-                                                action_index, item_index));
+    return core::fail(core::ErrorCode::invariant, "unknown metadata value transformation");
+}
+
+[[nodiscard]] std::unexpected<core::Error> at_cell(core::Error error, std::size_t action,
+                                                   std::size_t item) {
+    error.context.push_back({"action", std::to_string(action)});
+    error.context.push_back({"item", std::to_string(item)});
+    return std::unexpected(std::move(error));
 }
 
 [[nodiscard]] core::Result<std::string>
@@ -357,10 +394,7 @@ evaluate_action_program(const PreparedAction& prepared, const WorkingDocument& d
                                                              .maximum_expanded_results = 1U,
                                                              .cancellation = cancellation});
     if (!evaluated) {
-        auto error = std::move(evaluated.error());
-        error.context.push_back({.key = "action", .value = std::to_string(action_index)});
-        error.context.push_back({.key = "item", .value = std::to_string(item_index)});
-        return std::unexpected(std::move(error));
+        return at_cell(std::move(evaluated.error()), action_index, item_index);
     }
     if (auto valid = validate_utf8(evaluated->text, "metadata transformation expression result",
                                    action_index);
@@ -422,73 +456,45 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
                         action_index, item_index));
                 }
                 values.insert(values.end(), action.values.begin(), action.values.end());
-            } else if constexpr (std::is_same_v<Action, MetadataRemoveFieldAction>) {
+            } else if constexpr (std::is_same_v<Action, MetadataRemoveFieldAction> ||
+                                 std::is_same_v<Action, MetadataRemoveFieldIfAction>) {
+                if constexpr (std::is_same_v<Action, MetadataRemoveFieldIfAction>) {
+                    auto condition = evaluate_action_program(prepared, document, action_index,
+                                                             item_index, cancellation);
+                    if (!condition) {
+                        return std::unexpected(std::move(condition.error()));
+                    }
+                    if (condition->empty()) {
+                        return {};
+                    }
+                }
                 if (action.match_mode == MetadataFieldMatchMode::exact_native) {
                     native_document.erase(prepared.exact_native_field);
                     rebuild_logical_field(document, native_document, prepared.canonical_field);
                 } else {
                     document.erase(prepared.canonical_field);
                 }
-            } else if constexpr (std::is_same_v<Action, MetadataRemoveFieldIfAction>) {
-                auto condition = evaluate_action_program(prepared, document, action_index,
-                                                         item_index, cancellation);
-                if (!condition) {
-                    return std::unexpected(std::move(condition.error()));
-                }
-                if (!condition->empty()) {
-                    if (action.match_mode == MetadataFieldMatchMode::exact_native) {
-                        native_document.erase(prepared.exact_native_field);
-                        rebuild_logical_field(document, native_document, prepared.canonical_field);
-                    } else {
-                        document.erase(prepared.canonical_field);
-                    }
-                }
             } else if constexpr (std::is_same_v<Action, MetadataBlocklistFieldsAction> ||
                                  std::is_same_v<Action, MetadataAllowlistFieldsAction>) {
-                const auto should_remove = [&](const std::string& canonical) {
-                    const auto listed = std::ranges::find(prepared.filter_fields, canonical) !=
-                                        prepared.filter_fields.end();
-                    if constexpr (std::is_same_v<Action, MetadataBlocklistFieldsAction>) {
-                        return listed;
-                    }
-                    return !listed;
-                };
                 std::erase_if(document,
-                              [&](const auto& entry) { return should_remove(entry.first); });
+                              [&](const auto& entry) { return prepared.removes(entry.first); });
                 std::erase_if(native_document, [&](const auto& entry) {
-                    return should_remove(entry.second.canonical_field);
+                    return prepared.removes(entry.second.canonical_field);
                 });
             } else if constexpr (std::is_same_v<Action, MetadataTransformValuesAction>) {
                 const auto found = document.find(prepared.canonical_field);
                 if (found == document.end()) {
                     return {};
                 }
-                Values transformed;
-                transformed.reserve(found->second.size());
-                for (auto value : found->second) {
-                    auto result = transform_value(std::move(value), action.transform, action_index,
-                                                  item_index);
+                for (auto& value : found->second) {
+                    auto result = transform_value(std::move(value), action.transform);
                     if (!result) {
-                        return std::unexpected(std::move(result.error()));
+                        return at_cell(std::move(result.error()), action_index, item_index);
                     }
-                    transformed.push_back(std::move(*result));
+                    value = std::move(*result);
                 }
-                found->second = std::move(transformed);
             } else if constexpr (std::is_same_v<Action, MetadataCopyFieldAction>) {
-                // A freeform source is kept by its exact native name, not in
-                // the logical document: read from there, or the copy found
-                // nothing and emptied its target.
-                const Values* values = nullptr;
-                if (!prepared.exact_native_source_field.empty()) {
-                    if (const auto native =
-                            native_document.find(prepared.exact_native_source_field);
-                        native != native_document.end()) {
-                        values = &native->second.values;
-                    }
-                } else if (const auto logical = document.find(prepared.canonical_source_field);
-                           logical != document.end()) {
-                    values = &logical->second;
-                }
+                const auto* values = prepared.source_values(document, native_document);
                 if (values == nullptr) {
                     document.erase(prepared.canonical_field);
                 } else {
@@ -498,19 +504,7 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
                 // The first value, read as the engine reads a player's rating;
                 // anything it cannot place on the scale, or no rating at all,
                 // leaves FMPS_RATING alone.
-                // A player's own tag is usually no conventional field: then it
-                // is found by its exact native name, as a capture's source is.
-                const Values* values = nullptr;
-                if (!prepared.exact_native_source_field.empty()) {
-                    if (const auto native =
-                            native_document.find(prepared.exact_native_source_field);
-                        native != native_document.end()) {
-                        values = &native->second.values;
-                    }
-                } else if (const auto logical = document.find(prepared.canonical_source_field);
-                           logical != document.end()) {
-                    values = &logical->second;
-                }
+                const auto* values = prepared.source_values(document, native_document);
                 if (values == nullptr || values->empty()) {
                     return {};
                 }
@@ -585,27 +579,18 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
                     }
                 }
                 found->second = std::move(replaced);
-            } else if constexpr (std::is_same_v<Action, MetadataNumberGroupedItemsAction>) {
-                auto group = evaluate_action_program(prepared, document, action_index, item_index,
-                                                     cancellation);
-                if (!group) {
-                    return std::unexpected(std::move(group.error()));
+            } else if constexpr (std::is_same_v<Action, MetadataNumberGroupedItemsAction> ||
+                                 std::is_same_v<Action, MetadataNumberSelectedItemsAction>) {
+                std::uint64_t position = selection_position;
+                if constexpr (std::is_same_v<Action, MetadataNumberGroupedItemsAction>) {
+                    auto group = evaluate_action_program(prepared, document, action_index,
+                                                         item_index, cancellation);
+                    if (!group) {
+                        return std::unexpected(std::move(group.error()));
+                    }
+                    position = group_counters[*group]++;
                 }
-                const auto position = group_counters[*group]++;
                 const auto number = static_cast<std::uint64_t>(action.start) + position;
-                if (number > std::numeric_limits<std::uint32_t>::max()) {
-                    return std::unexpected(transformation_error(
-                        core::ErrorCode::limit_exceeded,
-                        "metadata numbering exceeds the supported integer range", action_index,
-                        item_index));
-                }
-                auto value = std::to_string(number);
-                if (value.size() < action.padding) {
-                    value.insert(0U, static_cast<std::size_t>(action.padding) - value.size(), '0');
-                }
-                document[prepared.canonical_field] = {std::move(value)};
-            } else if constexpr (std::is_same_v<Action, MetadataNumberSelectedItemsAction>) {
-                const auto number = static_cast<std::uint64_t>(action.start) + selection_position;
                 if (number > std::numeric_limits<std::uint32_t>::max()) {
                     return std::unexpected(transformation_error(
                         core::ErrorCode::limit_exceeded,
@@ -625,12 +610,7 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
                 for (auto& value : found->second) {
                     auto end = core::unicodeByteOffset(value, action.character_count);
                     if (!end) {
-                        auto error = std::move(end.error());
-                        error.context.push_back(
-                            {.key = "action", .value = std::to_string(action_index)});
-                        error.context.push_back(
-                            {.key = "item", .value = std::to_string(item_index)});
-                        return std::unexpected(std::move(error));
+                        return at_cell(std::move(end.error()), action_index, item_index);
                     }
                     value.resize(*end);
                 }
@@ -674,26 +654,14 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
                     break;
                 }
                 case MetadataCaptureSourceKind::field: {
-                    if (!prepared.exact_native_source_field.empty()) {
-                        const auto source =
-                            native_document.find(prepared.exact_native_source_field);
-                        if (source == native_document.end()) {
-                            return std::unexpected(transformation_error(
-                                core::ErrorCode::invalid_argument,
-                                "capture source field is missing in the working metadata",
-                                action_index, item_index));
-                        }
-                        sources = source->second.values;
-                        break;
-                    }
-                    const auto logical_source = document.find(prepared.canonical_source_field);
-                    if (logical_source == document.end()) {
+                    const auto* values = prepared.source_values(document, native_document);
+                    if (values == nullptr) {
                         return std::unexpected(transformation_error(
                             core::ErrorCode::invalid_argument,
                             "capture source field is missing in the working metadata", action_index,
                             item_index));
                     }
-                    sources = logical_source->second;
+                    sources = *values;
                     break;
                 }
                 }
@@ -703,21 +671,11 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
                         "capture source field has no ordered values", action_index, item_index));
                 }
 
-                struct CapturedTarget {
-                    const PreparedCaptureField* field{nullptr};
-                    Values values;
-                };
-                std::vector<CapturedTarget> captured;
-                captured.reserve(prepared.capture_fields.size());
+                std::vector<Values> captured(prepared.capture_fields.size());
                 for (const auto& source : sources) {
                     auto matched = match_capture_pattern(*prepared.capture_program, source);
                     if (!matched) {
-                        auto error = std::move(matched.error());
-                        error.context.push_back(
-                            {.key = "action", .value = std::to_string(action_index)});
-                        error.context.push_back(
-                            {.key = "item", .value = std::to_string(item_index)});
-                        return std::unexpected(std::move(error));
+                        return at_cell(std::move(matched.error()), action_index, item_index);
                     }
                     if (matched->kind == CapturePatternMatchKind::unmatched) {
                         return std::unexpected(transformation_error(
@@ -731,36 +689,27 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
                                                  "capture pattern has more than one possible parse",
                                                  action_index, item_index));
                     }
-                    if (matched->values.size() != prepared.capture_fields.size()) {
+                    if (matched->values.size() != prepared.capture_slots.size()) {
                         return std::unexpected(transformation_error(
                             core::ErrorCode::invariant,
                             "capture pattern result does not match its prepared targets",
                             action_index, item_index));
                     }
                     for (std::size_t index = 0U; index < matched->values.size(); ++index) {
-                        const auto& field = prepared.capture_fields[index];
-                        const auto found =
-                            std::ranges::find_if(captured, [&field](const auto& item) {
-                                return item.field->match_mode == field.match_mode &&
-                                       item.field->canonical_field == field.canonical_field &&
-                                       item.field->exact_native_field == field.exact_native_field;
-                            });
-                        auto* target = found == captured.end()
-                                           ? &captured.emplace_back(
-                                                 CapturedTarget{.field = &field, .values = {}})
-                                           : &*found;
-                        if (target->values.size() >= limits.values_per_cell) {
+                        auto& values = captured[prepared.capture_slots[index]];
+                        if (values.size() >= limits.values_per_cell) {
                             return std::unexpected(transformation_error(
                                 core::ErrorCode::limit_exceeded,
                                 "metadata capture exceeds the per-cell value limit", action_index,
                                 item_index));
                         }
-                        target->values.push_back(std::move(matched->values[index].value));
+                        values.push_back(std::move(matched->values[index].value));
                     }
                 }
-                for (auto& target : captured) {
-                    if (target.field->match_mode == MetadataFieldMatchMode::logical) {
-                        document[target.field->canonical_field] = std::move(target.values);
+                for (std::size_t index = 0; index < captured.size(); ++index) {
+                    const auto& field = prepared.capture_fields[index];
+                    if (field.match_mode == MetadataFieldMatchMode::logical) {
+                        document[field.canonical_field] = std::move(captured[index]);
                         continue;
                     }
                     std::size_t next_order = 0U;
@@ -768,9 +717,9 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
                         static_cast<void>(name);
                         next_order = std::max(next_order, existing.order + 1U);
                     }
-                    native_document[target.field->exact_native_field] = WorkingNativeField{
-                        .canonical_field = target.field->native_canonical_field,
-                        .values = std::move(target.values),
+                    native_document[field.exact_native_field] = WorkingNativeField{
+                        .canonical_field = field.native_canonical_field,
+                        .values = std::move(captured[index]),
                         .provenance = FieldProvenance::sidecar,
                         .order = next_order,
                     };
@@ -778,7 +727,7 @@ apply_action(const PreparedAction& prepared, WorkingDocument& document,
             }
             return {};
         },
-        *prepared.action);
+        prepared.action);
 }
 
 [[nodiscard]] core::Result<PreparedChain>
@@ -797,42 +746,26 @@ prepare_chain(const MetadataTransformationChain& chain,
     PreparedChain result;
     result.actions.reserve(chain.actions.size());
     result.targets.reserve(chain.actions.size());
-    const auto add_target = [&result](std::string canonical, std::string exact_native,
-                                      std::string display, const MetadataFieldMatchMode match_mode,
-                                      const std::size_t action_index) -> core::Result<void> {
-        if (std::ranges::any_of(result.targets, [&](const auto& candidate) {
-                if (candidate.canonical_field != canonical || candidate.match_mode == match_mode) {
-                    return false;
-                }
-                const auto& exact_name = match_mode == MetadataFieldMatchMode::exact_native
-                                             ? exact_native
-                                             : candidate.exact_native_field;
-                const auto identity = resolve_text_property_identity(exact_name);
-                return identity.conventional && identity.canonical_name == canonical;
-            })) {
-            return std::unexpected(transformation_error(
-                core::ErrorCode::invalid_argument,
-                "metadata transformation cannot mix logical and exact-native actions for one "
-                "field",
-                action_index));
-        }
-        const auto existing = std::ranges::find_if(result.targets, [&](const auto& candidate) {
-            return candidate.match_mode == match_mode && candidate.canonical_field == canonical &&
-                   candidate.exact_native_field == exact_native;
-        });
-        if (existing == result.targets.end()) {
-            result.targets.push_back(Target{.canonical_field = std::move(canonical),
-                                            .exact_native_field = std::move(exact_native),
-                                            .display_field = std::move(display),
-                                            .match_mode = match_mode,
-                                            .last_action_index = action_index});
-        } else {
-            existing->last_action_index = action_index;
-        }
-        return {};
-    };
     for (std::size_t action_index = 0U; action_index < chain.actions.size(); ++action_index) {
         const auto& action = chain.actions[action_index];
+        auto& prepared_action = result.actions.emplace_back(action);
+        const auto compile_expression = [&](const std::string& source,
+                                            const titleformat::DialectVersion& dialect,
+                                            const char* message) -> core::Result<void> {
+            titleformat::CompileOptions options;
+            options.context = titleformat::FormatContextKind::metadata_transformation;
+            options.dialect = dialect;
+            auto compiled = titleformat::compile(source, options);
+            if (!compiled.isValid()) {
+                const auto& reason = !compiled.parse_diagnostics.empty()
+                                         ? compiled.parse_diagnostics.front().message
+                                         : compiled.diagnostics.front().message;
+                return std::unexpected(transformation_error(core::ErrorCode::invalid_argument,
+                                                            message + reason, action_index));
+            }
+            prepared_action.program = std::move(*compiled.program);
+            return {};
+        };
         const auto* blocklist = std::get_if<MetadataBlocklistFieldsAction>(&action);
         const auto* allowlist = std::get_if<MetadataAllowlistFieldsAction>(&action);
         if (blocklist != nullptr || allowlist != nullptr) {
@@ -842,18 +775,6 @@ prepare_chain(const MetadataTransformationChain& chain,
                     core::ErrorCode::invalid_argument,
                     "metadata field filter requires a bounded non-empty field list", action_index));
             }
-            PreparedAction prepared_action{
-                .action = &action,
-                .canonical_field = {},
-                .exact_native_field = {},
-                .canonical_source_field = {},
-                .exact_native_source_field = {},
-                .display_field = {},
-                .program = std::nullopt,
-                .capture_program = std::nullopt,
-                .capture_fields = {},
-                .filter_fields = {},
-            };
             prepared_action.filter_fields.reserve(fields.size());
             for (const auto& field : fields) {
                 const auto canonical = canonicalize_field_name(field);
@@ -867,12 +788,8 @@ prepare_chain(const MetadataTransformationChain& chain,
                     !valid) {
                     return std::unexpected(std::move(valid.error()));
                 }
-                if (std::ranges::find(prepared_action.filter_fields, canonical) ==
-                    prepared_action.filter_fields.end()) {
-                    prepared_action.filter_fields.push_back(canonical);
-                }
+                prepared_action.filter_fields.insert(canonical);
             }
-            result.actions.push_back(std::move(prepared_action));
             continue;
         }
         if (const auto* capture = std::get_if<MetadataCaptureValuesAction>(&action)) {
@@ -917,18 +834,7 @@ prepare_chain(const MetadataTransformationChain& chain,
                 error.context.push_back({.key = "action", .value = std::to_string(action_index)});
                 return std::unexpected(std::move(error));
             }
-            PreparedAction prepared_action{
-                .action = &action,
-                .canonical_field = {},
-                .exact_native_field = {},
-                .canonical_source_field = {},
-                .exact_native_source_field = {},
-                .display_field = {},
-                .program = std::nullopt,
-                .capture_program = std::move(*capture_program),
-                .capture_fields = {},
-                .filter_fields = {},
-            };
+            prepared_action.capture_program = std::move(*capture_program);
             prepared_action.capture_fields.reserve(
                 prepared_action.capture_program->named_capture_count);
             for (const auto& token : prepared_action.capture_program->tokens) {
@@ -950,26 +856,27 @@ prepare_chain(const MetadataTransformationChain& chain,
                         "metadata capture target field is empty or exceeds its byte limit",
                         action_index));
                 }
-                prepared_action.capture_fields.push_back(PreparedCaptureField{
-                    .canonical_field = canonical,
-                    .exact_native_field = exact_native,
-                    .native_canonical_field = identity.canonical_name,
-                    .display_field = token.text,
-                    .match_mode = match_mode,
+                // A pattern can name one target more than once. Resolve its
+                // output slot once, preserving capture order for every input value.
+                auto& fields = prepared_action.capture_fields;
+                const auto found = std::ranges::find_if(fields, [&](const auto& field) {
+                    return field.match_mode == match_mode && field.canonical_field == canonical &&
+                           field.exact_native_field == exact_native;
                 });
-                if (auto added =
-                        add_target(canonical, exact_native, token.text, match_mode, action_index);
+                prepared_action.capture_slots.push_back(
+                    static_cast<std::size_t>(found - fields.begin()));
+                if (found == fields.end()) {
+                    fields.push_back(
+                        {canonical, exact_native, identity.canonical_name, match_mode});
+                }
+                if (auto added = result.add_target(canonical, exact_native, token.text, match_mode,
+                                                   action_index);
                     !added) {
                     return std::unexpected(std::move(added.error()));
                 }
             }
             if (capture->source_kind == MetadataCaptureSourceKind::field) {
-                const auto identity = resolve_text_property_identity(capture->source);
-                prepared_action.canonical_source_field = canonicalize_field_name(capture->source);
-                if (!identity.conventional) {
-                    prepared_action.exact_native_source_field =
-                        canonicalize_native_field_name(capture->source);
-                }
+                prepared_action.set_source(capture->source);
                 if (prepared_action.canonical_source_field.empty() ||
                     capture->source.size() > limits.field_name_bytes) {
                     return std::unexpected(transformation_error(
@@ -978,20 +885,12 @@ prepare_chain(const MetadataTransformationChain& chain,
                         action_index));
                 }
             } else if (capture->source_kind == MetadataCaptureSourceKind::formatted) {
-                titleformat::CompileOptions options;
-                options.context = titleformat::FormatContextKind::metadata_transformation;
-                auto compiled = titleformat::compile(capture->source, options);
-                if (!compiled.isValid()) {
-                    const auto message = !compiled.parse_diagnostics.empty()
-                                             ? compiled.parse_diagnostics.front().message
-                                             : compiled.diagnostics.front().message;
-                    return std::unexpected(transformation_error(
-                        core::ErrorCode::invalid_argument,
-                        "metadata capture source expression is invalid: " + message, action_index));
+                if (auto compiled = compile_expression(
+                        capture->source, {}, "metadata capture source expression is invalid: ");
+                    !compiled) {
+                    return std::unexpected(std::move(compiled.error()));
                 }
-                prepared_action.program = std::move(*compiled.program);
             }
-            result.actions.push_back(std::move(prepared_action));
             continue;
         }
         const auto& target = target_field(action);
@@ -1017,18 +916,8 @@ prepare_chain(const MetadataTransformationChain& chain,
             !valid) {
             return std::unexpected(std::move(valid.error()));
         }
-        PreparedAction prepared_action{
-            .action = &action,
-            .canonical_field = canonical,
-            .exact_native_field = exact_native,
-            .canonical_source_field = {},
-            .exact_native_source_field = {},
-            .display_field = target,
-            .program = std::nullopt,
-            .capture_program = std::nullopt,
-            .capture_fields = {},
-            .filter_fields = {},
-        };
+        prepared_action.canonical_field = canonical;
+        prepared_action.exact_native_field = exact_native;
         const auto validate_values = [&](const std::vector<std::string>& values,
                                          const std::string_view description) -> core::Result<void> {
             if (values.empty() || values.size() > limits.values_per_cell) {
@@ -1063,11 +952,7 @@ prepare_chain(const MetadataTransformationChain& chain,
                 return std::unexpected(std::move(valid.error()));
             }
         } else if (const auto* copy = std::get_if<MetadataCopyFieldAction>(&action)) {
-            prepared_action.canonical_source_field = canonicalize_field_name(copy->source_field);
-            if (!resolve_text_property_identity(copy->source_field).conventional) {
-                prepared_action.exact_native_source_field =
-                    canonicalize_native_field_name(copy->source_field);
-            }
+            prepared_action.set_source(copy->source_field);
             if (copy->source_field.empty() || copy->source_field.size() > limits.field_name_bytes ||
                 prepared_action.canonical_source_field.empty()) {
                 return std::unexpected(transformation_error(
@@ -1082,11 +967,7 @@ prepare_chain(const MetadataTransformationChain& chain,
                 return std::unexpected(std::move(valid.error()));
             }
         } else if (const auto* convert = std::get_if<MetadataConvertRatingAction>(&action)) {
-            prepared_action.canonical_source_field = canonicalize_field_name(convert->source_field);
-            if (!resolve_text_property_identity(convert->source_field).conventional) {
-                prepared_action.exact_native_source_field =
-                    canonicalize_native_field_name(convert->source_field);
-            }
+            prepared_action.set_source(convert->source_field);
             if (convert->source_field.empty() ||
                 convert->source_field.size() > limits.field_name_bytes ||
                 prepared_action.canonical_source_field.empty()) {
@@ -1236,19 +1117,12 @@ prepare_chain(const MetadataTransformationChain& chain,
                 !valid) {
                 return std::unexpected(std::move(valid.error()));
             }
-            titleformat::CompileOptions options;
-            options.context = titleformat::FormatContextKind::metadata_transformation;
-            options.dialect = conditional->dialect;
-            auto compiled = titleformat::compile(conditional->condition, options);
-            if (!compiled.isValid()) {
-                const auto message = !compiled.parse_diagnostics.empty()
-                                         ? compiled.parse_diagnostics.front().message
-                                         : compiled.diagnostics.front().message;
-                return std::unexpected(transformation_error(
-                    core::ErrorCode::invalid_argument,
-                    "metadata conditional-remove expression is invalid: " + message, action_index));
+            if (auto compiled =
+                    compile_expression(conditional->condition, conditional->dialect,
+                                       "metadata conditional-remove expression is invalid: ");
+                !compiled) {
+                return std::unexpected(std::move(compiled.error()));
             }
-            prepared_action.program = std::move(*compiled.program);
         } else if (const auto* format = std::get_if<MetadataFormatValueAction>(&action)) {
             const titleformat::DialectVersion current_dialect;
             if (format->dialect != current_dialect) {
@@ -1268,22 +1142,15 @@ prepare_chain(const MetadataTransformationChain& chain,
                 !valid) {
                 return std::unexpected(std::move(valid.error()));
             }
-            titleformat::CompileOptions options;
-            options.context = titleformat::FormatContextKind::metadata_transformation;
-            options.dialect = format->dialect;
-            auto compiled = titleformat::compile(format->source, options);
-            if (!compiled.isValid()) {
-                const auto message = !compiled.parse_diagnostics.empty()
-                                         ? compiled.parse_diagnostics.front().message
-                                         : compiled.diagnostics.front().message;
-                return std::unexpected(transformation_error(
-                    core::ErrorCode::invalid_argument,
-                    "metadata transformation expression is invalid: " + message, action_index));
+            if (auto compiled =
+                    compile_expression(format->source, format->dialect,
+                                       "metadata transformation expression is invalid: ");
+                !compiled) {
+                return std::unexpected(std::move(compiled.error()));
             }
-            prepared_action.program = std::move(*compiled.program);
         }
-        result.actions.push_back(std::move(prepared_action));
-        if (auto added = add_target(canonical, exact_native, target, match_mode, action_index);
+        if (auto added =
+                result.add_target(canonical, exact_native, target, match_mode, action_index);
             !added) {
             return std::unexpected(std::move(added.error()));
         }
@@ -1334,19 +1201,12 @@ core::Result<MetadataTransformationPreview> plan_metadata_transformation(
     for (std::size_t action_index = 0U; action_index < prepared_chain->actions.size();
          ++action_index) {
         const auto& prepared_action = prepared_chain->actions[action_index];
-        const auto blocklist =
-            std::holds_alternative<MetadataBlocklistFieldsAction>(*prepared_action.action);
-        const auto allowlist =
-            std::holds_alternative<MetadataAllowlistFieldsAction>(*prepared_action.action);
-        if (!blocklist && !allowlist) {
+        if (prepared_action.filter_fields.empty()) {
             continue;
         }
         for (std::size_t field_index = 0U; field_index < selection.field_count(); ++field_index) {
             const auto& field = selection.field(field_index);
-            const auto listed =
-                std::ranges::find(prepared_action.filter_fields, field.canonical_name) !=
-                prepared_action.filter_fields.end();
-            if ((blocklist && !listed) || (allowlist && listed)) {
+            if (!prepared_action.removes(field.canonical_name)) {
                 continue;
             }
             const auto match_mode = field.exact_native_name ? MetadataFieldMatchMode::exact_native
@@ -1354,18 +1214,10 @@ core::Result<MetadataTransformationPreview> plan_metadata_transformation(
             const auto exact = field.exact_native_name
                                    ? canonicalize_native_field_name(*field.exact_native_name)
                                    : std::string{};
-            const auto existing = std::ranges::find_if(prepared_chain->targets, [&](const auto& t) {
-                return t.canonical_field == field.canonical_name && t.exact_native_field == exact &&
-                       t.match_mode == match_mode;
-            });
-            if (existing == prepared_chain->targets.end()) {
-                prepared_chain->targets.push_back(Target{.canonical_field = field.canonical_name,
-                                                         .exact_native_field = exact,
-                                                         .display_field = field.display_name,
-                                                         .match_mode = match_mode,
-                                                         .last_action_index = action_index});
-            } else {
-                existing->last_action_index = action_index;
+            if (auto added = prepared_chain->add_target(
+                    field.canonical_name, exact, field.display_name, match_mode, action_index);
+                !added) {
+                return std::unexpected(std::move(added.error()));
             }
         }
     }
@@ -1376,6 +1228,20 @@ core::Result<MetadataTransformationPreview> plan_metadata_transformation(
         return std::unexpected(
             transformation_error(core::ErrorCode::limit_exceeded,
                                  "metadata transformation addressed-cell limit was exceeded"));
+    }
+
+    // A conventional field already has its effective values in the grid.
+    // Only native sources, exact targets and freeform spellings need a second document.
+    bool uses_native = std::ranges::any_of(
+        prepared, [](const auto& step) { return !step.exact_native_source_field.empty(); });
+    std::vector<std::string> freeform_targets;
+    for (const auto& target : targets) {
+        if (target.match_mode == MetadataFieldMatchMode::exact_native) {
+            uses_native = true;
+        } else if (!is_conventional_metadata_field(target.canonical_field)) {
+            freeform_targets.push_back(target.canonical_field);
+            uses_native = true;
+        }
     }
 
     std::vector<MetadataTransformationCellPreview> cells;
@@ -1403,23 +1269,33 @@ core::Result<MetadataTransformationPreview> plan_metadata_transformation(
             }
         }
         WorkingNativeDocument native_document;
-        auto native_fields = selection.source(item_index).baseline.effective_native_fields();
-        native_document.reserve(native_fields.size());
-        for (std::size_t native_index = 0U; native_index < native_fields.size(); ++native_index) {
-            auto& field = native_fields[native_index];
-            native_document.emplace(
-                canonicalize_native_field_name(field.native_name),
-                WorkingNativeField{.canonical_field = std::move(field.canonical_name),
-                                   .values = std::move(field.values),
-                                   .provenance = field.provenance,
-                                   .order = native_index});
+        const auto patches = current_draft.for_item(item_index);
+        const bool need_native =
+            uses_native || std::ranges::any_of(patches, [&](const auto& patch) {
+                return selection.field(patch.field_index).exact_native_name.has_value();
+            });
+        if (need_native) {
+            auto native_fields = selection.source(item_index).baseline.effective_native_fields();
+            native_document.reserve(native_fields.size());
+            for (std::size_t native_index = 0U; native_index < native_fields.size();
+                 ++native_index) {
+                auto& field = native_fields[native_index];
+                native_document.emplace(
+                    canonicalize_native_field_name(field.native_name),
+                    WorkingNativeField{.canonical_field = std::move(field.canonical_name),
+                                       .values = std::move(field.values),
+                                       .provenance = field.provenance,
+                                       .order = native_index});
+            }
         }
         // The file's fields need not follow grid order. Apply the draft
         // after loading them so a removed field cannot reappear.
         std::vector<std::string> exact_draft_logical_fields;
-        for (const auto& patch : current_draft.for_item(item_index)) {
+        for (const auto& patch : patches) {
             const auto& field = selection.field(patch.field_index);
-            apply_draft_to_native(native_document, field, patch);
+            if (need_native) {
+                apply_draft_to_native(native_document, field, patch);
+            }
             if (field.exact_native_name) {
                 exact_draft_logical_fields.push_back(field.canonical_name);
             } else if (patch.kind == StagedMetadataPatchKind::replace_values) {
@@ -1440,21 +1316,19 @@ core::Result<MetadataTransformationPreview> plan_metadata_transformation(
         // from the value the file holds under that spelling, so it sees an
         // existing rating rather than none, and stages nothing when it
         // would only write the same value again.
-        for (const auto& target : targets) {
-            if (target.match_mode != MetadataFieldMatchMode::logical ||
-                document.contains(target.canonical_field) ||
-                is_conventional_metadata_field(target.canonical_field)) {
+        for (const auto& name : freeform_targets) {
+            if (document.contains(name)) {
                 continue;
             }
             const WorkingNativeField* spelled = nullptr;
             for (const auto& [native_name, field] : native_document) {
-                if (canonicalize_field_name(native_name) == target.canonical_field &&
+                if (canonicalize_field_name(native_name) == name &&
                     (spelled == nullptr || field.order < spelled->order)) {
                     spelled = &field;
                 }
             }
             if (spelled != nullptr) {
-                document.emplace(target.canonical_field, spelled->values);
+                document.emplace(name, spelled->values);
             }
         }
         std::vector<OptionalValues> before;
