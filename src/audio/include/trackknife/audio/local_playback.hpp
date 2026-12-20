@@ -126,7 +126,6 @@ class LocalPlayback final {
     // Already buffered PCM is unchanged.
     void set_replay_gain_mode(ReplayGainMode mode) noexcept;
     void set_replay_gain_preamps(ReplayGainPreamps preamps) noexcept;
-    void set_replay_gain_info(formats::ReplayGainInfo info) noexcept;
 
     // Queues a source to continue seamlessly in the same ring the moment the
     // active source's decode ends. The queued source must match the active

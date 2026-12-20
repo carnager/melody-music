@@ -26,6 +26,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Engine settings in the desktop | 199,990 | 2,968 |
 | Desktop presets and saved searches | 199,656 | 3,302 |
 | SQLite connections and recovery journals | 199,490 | 3,468 |
+| Playback commands and gapless transitions | 199,296 | 3,662 |
 
 ## Catalogue and file requests
 
@@ -165,6 +166,18 @@ The journals share the encoding of backup transitions and failure evidence.
 One metadata query defines the columns read by recovery, individual lookups
 and undo. A test uses an in-memory database to detect a second connection
 and checks recovery order for multiple attempts and raw paths.
+
+## Playback commands and gapless transitions
+
+The playback worker moves the queued track into the current slot in one
+operation. Its path, revision, selection, sample range, gain and occurrence
+token travel together. Transport commands now specify only the values they
+use. One rule defines the settings that survive a replacement load.
+
+The real-time test queues a second segment of the same file with its own
+gain and token. It checks both slots before and after the handoff, including
+a late request to change what comes next once the audio is already buffered.
+These checks passed before and after the change.
 
 ## Build sample
 

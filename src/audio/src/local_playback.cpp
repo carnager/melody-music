@@ -392,10 +392,6 @@ void LocalPlayback::set_replay_gain_preamps(const ReplayGainPreamps preamps) noe
     implementation_->replay_gain_preamps = preamps;
 }
 
-void LocalPlayback::set_replay_gain_info(formats::ReplayGainInfo info) noexcept {
-    implementation_->replay_gain = info;
-}
-
 const formats::PcmFormat& LocalPlayback::output_format() const noexcept {
     return implementation_->output;
 }

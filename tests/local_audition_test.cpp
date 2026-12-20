@@ -148,6 +148,7 @@ int main() {
     CHECK(!(*service)->set_buffer_config({.capacity = 11s, .start_threshold = 100ms}).has_value());
     const auto empty_path = (*service)->load_and_play({});
     CHECK(!empty_path);
+    CHECK(!(*service)->queue_gapless_next({}));
     CHECK(empty_path.error().code == trackknife::core::ErrorCode::invalid_argument);
 
     const auto missing_path =
@@ -397,11 +398,18 @@ int main() {
                snapshot.state == LocalAuditionState::failed;
     });
     CHECK(playing_first.state == LocalAuditionState::playing);
-    CHECK((*service)->queue_gapless_next_segment(path.native(), next_part).has_value());
+    trackknife::formats::ReplayGainInfo next_gain;
+    next_gain.track_gain_db = -3.0;
+    constexpr std::uint64_t token = 27;
+    CHECK((*service)
+              ->queue_gapless_next_selected_segment(path.native(), {}, next_part, next_gain, token)
+              .has_value());
     const auto approaching = wait_for(**service, [](const auto& snapshot) {
         return snapshot.position_sample >= 42'000 || snapshot.state == LocalAuditionState::failed;
     });
     CHECK(approaching.next_segment == next_part);
+    CHECK(approaching.next_occurrence_token == token);
+    CHECK(approaching.next_replay_gain_override == next_gain);
     CHECK((*service)->clear_gapless_next().has_value());
     CHECK((*service)->queue_gapless_next_segment(path.native(), first_part).has_value());
     // A following setting gives an observable acknowledgement that both
@@ -416,6 +424,12 @@ int main() {
     });
     CHECK(crossed.segment == next_part);
     CHECK(crossed.raw_path == path.native());
+    CHECK(crossed.source_revision == approaching.next_source_revision);
+    CHECK(crossed.occurrence_token == token);
+    CHECK(crossed.replay_gain_override == next_gain);
+    CHECK(crossed.next_occurrence_token == 0U);
+    CHECK(!crossed.next_replay_gain_override);
+    CHECK(!crossed.next_source_revision);
     CHECK(crossed.chain_transitions == playing_first.chain_transitions + 1U);
     CHECK((*service)->clear().has_value());
 
