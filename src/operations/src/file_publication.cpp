@@ -439,15 +439,18 @@ observe_direct_revision(const std::string& raw_path, const std::string& source_r
     return std::optional{revision_from_stat(descriptor_status)};
 }
 
-[[nodiscard]] core::Result<void> require_target_absent(const Descriptor& target_parent,
-                                                       const std::string& target_name,
-                                                       const FilePublicationJournalRecord& record) {
+// On filesystems that renumber inodes, the locked source can have a newer
+// identity than the one the journal records from preflight. Use the live
+// revision for the initial alias check of a byte-preserving move.
+[[nodiscard]] core::Result<void>
+require_target_absent(const Descriptor& target_parent, const std::string& target_name,
+                      const FilePublicationJournalRecord& record,
+                      const core::LocalSourceRevision& expected_source) {
     struct stat status{};
     if (::fstatat(target_parent.get(), target_name.c_str(), &status, AT_SYMLINK_NOFOLLOW) == 0) {
         const auto same_source =
             S_ISREG(status.st_mode) &&
-            core::same_file(record.target_raw_path, record.expected_source_revision,
-                            revision_from_stat(status));
+            core::same_file(record.target_raw_path, expected_source, revision_from_stat(status));
         return std::unexpected(publication_error(
             same_source ? core::ErrorCode::unsupported : core::ErrorCode::conflict,
             same_source ? "Case-only aliases are not yet safe for crash-recoverable atomic rename"
@@ -460,6 +463,13 @@ observe_direct_revision(const std::string& raw_path, const std::string& source_r
                                             record.id));
     }
     return {};
+}
+
+[[nodiscard]] core::Result<void> require_target_absent(const Descriptor& target_parent,
+                                                       const std::string& target_name,
+                                                       const FilePublicationJournalRecord& record) {
+    return require_target_absent(target_parent, target_name, record,
+                                 record.expected_source_revision);
 }
 
 [[nodiscard]] core::Result<void> require_descriptor_entry(
@@ -1727,33 +1737,18 @@ core::Result<FilePublicationCommitResult> commit_same_filesystem_publication(
             "Publication filesystem or directory permissions changed after preflight",
             checked.planned.source_raw_path, checked.planned.target_raw_path));
     }
-    if (fresh_target->missing_raw_paths.empty()) {
-        FilePublicationJournalRecord provisional{
-            .id = core::StableId::random(),
-            .state = State::planned,
-            .publication = OutputPathPublicationKind::same_filesystem_rename,
-            .source_raw_path = checked.planned.source_raw_path,
-            .target_raw_path = checked.planned.target_raw_path,
-            .prepared_raw_path = {},
-            .expected_source_revision = source->revision,
-            .prepared_revision = std::nullopt,
-            .target_revision = std::nullopt,
-            .occurrence_indexes = checked.planned.item_indexes,
-            .planned_missing_directory_raw_paths = checked.missing_directory_raw_paths,
-            .reverses_journal_id = std::nullopt,
-            .failure = std::nullopt,
-        };
-        if (auto absent = require_target_absent(fresh_target->descriptor,
-                                                target_path.filename().native(), provisional);
-            !absent) {
-            return std::unexpected(std::move(absent.error()));
-        }
-    }
-
     auto record =
         make_file_publication_journal_record(preflight, source_index, core::StableId::random());
     if (!record) {
         return std::unexpected(std::move(record.error()));
+    }
+    if (fresh_target->missing_raw_paths.empty()) {
+        if (auto absent =
+                require_target_absent(fresh_target->descriptor, target_path.filename().native(),
+                                      *record, source->revision);
+            !absent) {
+            return std::unexpected(std::move(absent.error()));
+        }
     }
     if (auto created = journal.create(*record); !created) {
         return std::unexpected(std::move(created.error()));
@@ -1905,36 +1900,19 @@ core::Result<FilePublicationCommitResult> undo_same_filesystem_publication(
                                                   dependent_state_committer, cancellation);
 }
 
-core::Result<FilePublicationCommitResult> commit_cross_filesystem_publication(
+namespace {
+
+// Both executors publish a prepared file beside the target. An ordinary move
+// copies the source byte for byte. A move with edits supplies a preparer that
+// writes and verifies the new content. Both follow the same journal states.
+core::Result<FilePublicationCommitResult> commit_staged_publication(
     const OutputPathPreflight& preflight, const std::size_t source_index,
     FilePublicationJournal& journal,
+    const FilePublicationDestinationArtifactPreparer& artifact_preparer,
     const FilePublicationDependentStateCommitter& dependent_state_committer,
     const core::CancellationToken& cancellation,
     const FilePublicationDirectoryCreationObserver& directory_creation_observer) {
-    if (cancellation.is_cancellation_requested()) {
-        const auto source = source_index < preflight.sources.size()
-                                ? preflight.sources[source_index].planned.source_raw_path
-                                : std::string{};
-        return std::unexpected(cancelled(source));
-    }
-    if (!dependent_state_committer || !preflight.ready() ||
-        source_index >= preflight.sources.size()) {
-        return std::unexpected(publication_error(
-            core::ErrorCode::invalid_argument,
-            "Cross-filesystem publication requires a ready source and state committer", {}));
-    }
     const auto& checked = preflight.sources[source_index];
-    if (checked.publication != OutputPathPublicationKind::cross_filesystem_copy ||
-        checked.planned.no_change ||
-        !core::same_file(checked.planned.source_raw_path, checked.planned.source_revision,
-                         checked.observed_revision) ||
-        checked.target_filesystem_device == checked.observed_revision.device) {
-        return std::unexpected(
-            publication_error(core::ErrorCode::invalid_argument,
-                              "This executor requires one ready cross-filesystem move",
-                              checked.planned.source_raw_path, checked.planned.target_raw_path));
-    }
-
     auto source = open_locked_source(checked.planned.source_raw_path, checked.observed_revision,
                                      cancellation, checked.planned.target_raw_path);
     if (!source) {
@@ -1948,10 +1926,12 @@ core::Result<FilePublicationCommitResult> commit_cross_filesystem_publication(
         return std::unexpected(std::move(fresh_target.error()));
     }
     if (fresh_target->missing_raw_paths != checked.missing_directory_raw_paths) {
-        return std::unexpected(
-            publication_error(core::ErrorCode::conflict,
-                              "Target directory topology changed after cross-filesystem preflight",
-                              checked.planned.source_raw_path, checked.planned.target_raw_path));
+        return std::unexpected(publication_error(
+            core::ErrorCode::conflict,
+            artifact_preparer
+                ? "Target directory topology changed after destination-artifact preflight"
+                : "Target directory topology changed after cross-filesystem preflight",
+            checked.planned.source_raw_path, checked.planned.target_raw_path));
     }
     struct stat target_parent_status{};
     if (::fstat(fresh_target->descriptor.get(), &target_parent_status) != 0 ||
@@ -1961,39 +1941,39 @@ core::Result<FilePublicationCommitResult> commit_cross_filesystem_publication(
         ::faccessat(fresh_target->descriptor.get(), ".", W_OK | X_OK, 0) != 0) {
         return std::unexpected(publication_error(
             core::ErrorCode::conflict,
-            "Cross-filesystem target or directory permissions changed after preflight",
+            artifact_preparer
+                ? "Destination-artifact filesystem or directory permissions changed after preflight"
+                : "Cross-filesystem target or directory permissions changed after preflight",
             checked.planned.source_raw_path, checked.planned.target_raw_path));
     }
+    const auto journal_id = core::StableId::random();
+    auto record =
+        artifact_preparer
+            ? make_destination_artifact_journal_record(preflight, source_index, journal_id)
+            : make_file_publication_journal_record(preflight, source_index, journal_id);
+    if (!record) {
+        return std::unexpected(std::move(record.error()));
+    }
     if (fresh_target->missing_raw_paths.empty()) {
-        const auto provisional_id = core::StableId::random();
-        FilePublicationJournalRecord provisional{
-            .id = provisional_id,
-            .state = State::planned,
-            .publication = OutputPathPublicationKind::cross_filesystem_copy,
-            .source_raw_path = checked.planned.source_raw_path,
-            .target_raw_path = checked.planned.target_raw_path,
-            .prepared_raw_path =
-                file_publication_prepared_path(checked.planned.target_raw_path, provisional_id)
-                    .native(),
-            .expected_source_revision = source->revision,
-            .prepared_revision = std::nullopt,
-            .target_revision = std::nullopt,
-            .occurrence_indexes = checked.planned.item_indexes,
-            .planned_missing_directory_raw_paths = {},
-            .reverses_journal_id = std::nullopt,
-            .failure = std::nullopt,
-        };
-        if (auto absent = require_target_absent(fresh_target->descriptor,
-                                                target_path.filename().native(), provisional);
+        if (auto absent = require_target_absent(
+                fresh_target->descriptor, target_path.filename().native(), *record,
+                artifact_preparer ? record->expected_source_revision : source->revision);
             !absent) {
             return std::unexpected(std::move(absent.error()));
         }
-    }
-
-    auto record =
-        make_file_publication_journal_record(preflight, source_index, core::StableId::random());
-    if (!record) {
-        return std::unexpected(std::move(record.error()));
+        if (artifact_preparer) {
+            auto prepared =
+                observe_direct_revision(record->prepared_raw_path, record->source_raw_path,
+                                        record->target_raw_path, record->id);
+            if (!prepared) {
+                return std::unexpected(std::move(prepared.error()));
+            }
+            if (*prepared) {
+                return std::unexpected(publication_error(
+                    core::ErrorCode::conflict, "Destination-artifact path already exists",
+                    record->source_raw_path, record->target_raw_path, record->id));
+            }
+        }
     }
     if (auto created = journal.create(*record); !created) {
         return std::unexpected(std::move(created.error()));
@@ -2032,7 +2012,9 @@ core::Result<FilePublicationCommitResult> commit_cross_filesystem_publication(
         static_cast<std::uint64_t>(target_parent_status.st_dev) !=
             checked.target_filesystem_device) {
         return finish_planned(publication_error(
-            core::ErrorCode::conflict, "Created copy target parent is on another filesystem",
+            core::ErrorCode::conflict,
+            artifact_preparer ? "Created destination-artifact parent is on another filesystem"
+                              : "Created copy target parent is on another filesystem",
             record->source_raw_path, record->target_raw_path, record->id));
     }
     if (auto absent = require_target_absent(target_parent->descriptor,
@@ -2041,7 +2023,10 @@ core::Result<FilePublicationCommitResult> commit_cross_filesystem_publication(
         return finish_planned(absent.error());
     }
     auto prepared =
-        copy_source_to_prepared(*source, target_parent->descriptor, *record, cancellation);
+        artifact_preparer
+            ? prepare_destination_artifact(*source, target_parent->descriptor, *record,
+                                           artifact_preparer, cancellation)
+            : copy_source_to_prepared(*source, target_parent->descriptor, *record, cancellation);
     if (!prepared) {
         return finish_planned(prepared.error());
     }
@@ -2052,7 +2037,8 @@ core::Result<FilePublicationCommitResult> commit_cross_filesystem_publication(
         const auto removed = remove_descriptor_entry(
             prepared->descriptor, target_parent->descriptor,
             std::filesystem::path{record->prepared_raw_path}.filename().native(),
-            prepared->revision, *record, "prepared target copy");
+            prepared->revision, *record,
+            artifact_preparer ? "prepared destination artifact" : "prepared target copy");
         auto terminal =
             cross_terminal_transition(journal, *record, State::planned, std::nullopt, std::nullopt,
                                       prepared_state.error(), removed.has_value());
@@ -2066,6 +2052,43 @@ core::Result<FilePublicationCommitResult> commit_cross_filesystem_publication(
     return execute_prepared_publication(std::move(*record), *source, target_parent->descriptor,
                                         *prepared, journal, dependent_state_committer,
                                         cancellation);
+}
+
+} // namespace
+
+core::Result<FilePublicationCommitResult> commit_cross_filesystem_publication(
+    const OutputPathPreflight& preflight, const std::size_t source_index,
+    FilePublicationJournal& journal,
+    const FilePublicationDependentStateCommitter& dependent_state_committer,
+    const core::CancellationToken& cancellation,
+    const FilePublicationDirectoryCreationObserver& directory_creation_observer) {
+    if (cancellation.is_cancellation_requested()) {
+        const auto source = source_index < preflight.sources.size()
+                                ? preflight.sources[source_index].planned.source_raw_path
+                                : std::string{};
+        return std::unexpected(cancelled(source));
+    }
+    if (!dependent_state_committer || !preflight.ready() ||
+        source_index >= preflight.sources.size()) {
+        return std::unexpected(publication_error(
+            core::ErrorCode::invalid_argument,
+            "Cross-filesystem publication requires a ready source and state committer", {}));
+    }
+    const auto& checked = preflight.sources[source_index];
+    if (checked.publication != OutputPathPublicationKind::cross_filesystem_copy ||
+        checked.planned.no_change ||
+        !core::same_file(checked.planned.source_raw_path, checked.planned.source_revision,
+                         checked.observed_revision) ||
+        checked.target_filesystem_device == checked.observed_revision.device) {
+        return std::unexpected(
+            publication_error(core::ErrorCode::invalid_argument,
+                              "This executor requires one ready cross-filesystem move",
+                              checked.planned.source_raw_path, checked.planned.target_raw_path));
+    }
+
+    return commit_staged_publication(preflight, source_index, journal, {},
+                                     dependent_state_committer, cancellation,
+                                     directory_creation_observer);
 }
 
 core::Result<FilePublicationCommitResult> commit_destination_artifact_publication(
@@ -2105,129 +2128,9 @@ core::Result<FilePublicationCommitResult> commit_destination_artifact_publicatio
             checked.planned.source_raw_path, checked.planned.target_raw_path));
     }
 
-    auto source = open_locked_source(checked.planned.source_raw_path, checked.observed_revision,
-                                     cancellation, checked.planned.target_raw_path);
-    if (!source) {
-        return std::unexpected(std::move(source.error()));
-    }
-    const auto target_path = std::filesystem::path{checked.planned.target_raw_path};
-    auto fresh_target =
-        walk_directory(target_path.parent_path().native(), true, checked.planned.source_raw_path,
-                       checked.planned.target_raw_path);
-    if (!fresh_target) {
-        return std::unexpected(std::move(fresh_target.error()));
-    }
-    if (fresh_target->missing_raw_paths != checked.missing_directory_raw_paths) {
-        return std::unexpected(publication_error(
-            core::ErrorCode::conflict,
-            "Target directory topology changed after destination-artifact preflight",
-            checked.planned.source_raw_path, checked.planned.target_raw_path));
-    }
-    struct stat target_parent_status{};
-    if (::fstat(fresh_target->descriptor.get(), &target_parent_status) != 0 ||
-        static_cast<std::uint64_t>(target_parent_status.st_dev) !=
-            checked.target_filesystem_device ||
-        ::faccessat(source->parent.get(), ".", W_OK | X_OK, 0) != 0 ||
-        ::faccessat(fresh_target->descriptor.get(), ".", W_OK | X_OK, 0) != 0) {
-        return std::unexpected(publication_error(
-            core::ErrorCode::conflict,
-            "Destination-artifact filesystem or directory permissions changed after preflight",
-            checked.planned.source_raw_path, checked.planned.target_raw_path));
-    }
-    const auto journal_id = core::StableId::random();
-    auto record = make_destination_artifact_journal_record(preflight, source_index, journal_id);
-    if (!record) {
-        return std::unexpected(std::move(record.error()));
-    }
-    if (fresh_target->missing_raw_paths.empty()) {
-        if (auto absent = require_target_absent(fresh_target->descriptor,
-                                                target_path.filename().native(), *record);
-            !absent) {
-            return std::unexpected(std::move(absent.error()));
-        }
-        auto prepared = observe_direct_revision(record->prepared_raw_path, record->source_raw_path,
-                                                record->target_raw_path, record->id);
-        if (!prepared) {
-            return std::unexpected(std::move(prepared.error()));
-        }
-        if (*prepared) {
-            return std::unexpected(publication_error(
-                core::ErrorCode::conflict, "Destination-artifact path already exists",
-                record->source_raw_path, record->target_raw_path, record->id));
-        }
-    }
-    if (auto created = journal.create(*record); !created) {
-        return std::unexpected(std::move(created.error()));
-    }
-    const auto finish_planned =
-        [&](const core::Error& failure) -> core::Result<FilePublicationCommitResult> {
-        auto persisted_source = observe_direct_revision(
-            record->source_raw_path, record->source_raw_path, record->target_raw_path, record->id);
-        auto prepared = observe_direct_revision(record->prepared_raw_path, record->source_raw_path,
-                                                record->target_raw_path, record->id);
-        auto target = observe_direct_revision(record->target_raw_path, record->source_raw_path,
-                                              record->target_raw_path, record->id);
-        const bool rolled_back =
-            persisted_source && prepared && target && *persisted_source &&
-            core::same_file(record->source_raw_path, record->expected_source_revision,
-                            **persisted_source) &&
-            !*prepared && !*target;
-        auto terminal = cross_terminal_transition(journal, *record, State::planned, std::nullopt,
-                                                  std::nullopt, failure, rolled_back);
-        if (!terminal) {
-            return std::unexpected(std::move(terminal.error()));
-        }
-        return std::unexpected(failure);
-    };
-    if (cancellation.is_cancellation_requested()) {
-        return finish_planned(cancelled(record->source_raw_path, record->target_raw_path));
-    }
-    auto target_parent = create_planned_directories(*record);
-    if (!target_parent) {
-        return finish_planned(target_parent.error());
-    }
-    if (directory_creation_observer && !record->planned_missing_directory_raw_paths.empty()) {
-        directory_creation_observer(record->planned_missing_directory_raw_paths);
-    }
-    if (::fstat(target_parent->descriptor.get(), &target_parent_status) != 0 ||
-        static_cast<std::uint64_t>(target_parent_status.st_dev) !=
-            checked.target_filesystem_device) {
-        return finish_planned(
-            publication_error(core::ErrorCode::conflict,
-                              "Created destination-artifact parent is on another filesystem",
-                              record->source_raw_path, record->target_raw_path, record->id));
-    }
-    if (auto absent = require_target_absent(target_parent->descriptor,
-                                            target_path.filename().native(), *record);
-        !absent) {
-        return finish_planned(absent.error());
-    }
-    auto prepared = prepare_destination_artifact(*source, target_parent->descriptor, *record,
-                                                 artifact_preparer, cancellation);
-    if (!prepared) {
-        return finish_planned(prepared.error());
-    }
-    if (auto prepared_state =
-            cross_transition(journal, *record, State::planned, State::target_prepared,
-                             prepared->revision, std::nullopt);
-        !prepared_state) {
-        const auto removed = remove_descriptor_entry(
-            prepared->descriptor, target_parent->descriptor,
-            std::filesystem::path{record->prepared_raw_path}.filename().native(),
-            prepared->revision, *record, "prepared destination artifact");
-        auto terminal =
-            cross_terminal_transition(journal, *record, State::planned, std::nullopt, std::nullopt,
-                                      prepared_state.error(), removed.has_value());
-        if (!terminal) {
-            return std::unexpected(std::move(terminal.error()));
-        }
-        return std::unexpected(removed ? prepared_state.error() : removed.error());
-    }
-    record->state = State::target_prepared;
-    record->prepared_revision = prepared->revision;
-    return execute_prepared_publication(std::move(*record), *source, target_parent->descriptor,
-                                        *prepared, journal, dependent_state_committer,
-                                        cancellation);
+    return commit_staged_publication(preflight, source_index, journal, artifact_preparer,
+                                     dependent_state_committer, cancellation,
+                                     directory_creation_observer);
 }
 
 core::Result<std::vector<FilePublicationRecoveryResult>> recover_same_filesystem_publications(

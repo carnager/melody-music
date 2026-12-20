@@ -338,6 +338,20 @@ void changedSourceOrAppearedTargetFailsBeforeJournalCreation() {
                 occupied_journal.load_incomplete()->empty() &&
                 read_file(occupied_source) == "source" && read_file(occupied_target) == "intruder",
             "appeared target must fail before journal creation without replacement");
+
+    bool prepared = false;
+    const auto artifact = operations::commit_destination_artifact_publication(
+        occupied, 0U, occupied_journal,
+        [&](const std::string&,
+            const core::CancellationToken&) -> core::Result<core::LocalSourceRevision> {
+            prepared = true;
+            return core::fail(core::ErrorCode::invariant, "unexpected artifact preparation");
+        },
+        successful_dependent_commit);
+    require(!artifact && artifact.error().code == core::ErrorCode::conflict && !prepared &&
+                occupied_journal.load_incomplete()->empty() &&
+                read_file(occupied_source) == "source" && read_file(occupied_target) == "intruder",
+            "a newly occupied target also blocks a move with edits before preparation");
 }
 
 void recoversBothSidesOfTheAtomicJournalBoundary() {
@@ -1108,6 +1122,35 @@ void keptSourcesMoveWhereUndoCopiesAreKept() {
     }
 }
 
+void failedPreparationTransitionLeavesOriginalUntouched() {
+    TemporaryDirectory directory;
+    const auto source = directory.path() / "source.flac";
+    const auto target = directory.path() / "target.flac";
+    write_file(source, "original");
+    const auto checked = preflight(source, target);
+    auto durable = open_journal(directory, "failed-preparation.sqlite3");
+    FailingOnceTransitionJournal failing{durable, State::target_prepared};
+    std::string staged;
+    const auto prepare = [&](const std::string& path, const core::CancellationToken&) {
+        staged = path;
+        write_file(path, "changed");
+        return core::observe_local_source_revision(path);
+    };
+    bool followed = false;
+    const auto result = operations::commit_destination_artifact_publication(
+        checked, 0U, failing, prepare, [&](const auto&) -> core::Result<void> {
+            followed = true;
+            return {};
+        });
+    require(!result && result.error().code == core::ErrorCode::database && !followed,
+            "a failed prepared transition must stop before publishing or updating the library");
+    const auto pending = durable.load_incomplete();
+    require(!staged.empty() && !std::filesystem::exists(staged) &&
+                !std::filesystem::exists(target) && read_file(source) == "original" && pending &&
+                pending->empty(),
+            "roll back the staged file and its journal while keeping the original");
+}
+
 void destinationArtifactPublishesChangedContentAndRecoversItsJournalBoundary() {
     TemporaryDirectory directory;
     const auto source = directory.path() / "source.flac";
@@ -1281,6 +1324,7 @@ int main() {
         crossFilesystemRecoveryAdoptsOnlyAnExactUnrecordedPreparedCopy();
         crossFilesystemRecoveryInfersPublishedAndRemovedBoundaries();
     }
+    failedPreparationTransitionLeavesOriginalUntouched();
     destinationArtifactPublishesChangedContentAndRecoversItsJournalBoundary();
     publicationsKeepTheirSourceForUndo();
     keptSourcesMoveWhereUndoCopiesAreKept();

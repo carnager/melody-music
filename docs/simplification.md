@@ -18,6 +18,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Transactions and presets | 202,007 | 951 |
 | Desktop dependencies and plugins | 201,838 | 1,120 |
 | Error returns | 200,985 | 1,973 |
+| File moves | 200,888 | 2,070 |
 
 ## Catalogue and file requests
 
@@ -69,3 +70,16 @@ ordered context. This replaces 494 repeated error returns, including 13
 local helper implementations. Existing errors with domain-specific work
 such as path escaping keep that work. The core test checks the same ordered
 context through a value result and an empty context through a void result.
+
+## File moves
+
+Cross-filesystem copies and moves that also edit tags share the journal
+sequence for preparing a file at its destination. Each still validates its
+own inputs and verifies the prepared bytes in its own way. The initial
+target check now uses the planned record directly, keeping the locked
+source revision for alias detection on a byte-preserving move.
+
+The new tests ran against both implementations. They cover a target that
+appeared after preflight and a journal failure after preparation. In the
+latter case, the original survives, the temporary file is gone and the
+library has received no update.
