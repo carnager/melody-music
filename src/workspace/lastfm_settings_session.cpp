@@ -7,15 +7,13 @@
 #include "workspace/workspace.hpp"
 
 #include <QDesktopServices>
-#include <QFutureWatcher>
-#include <QPointer>
 #include <QSettings>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <chrono>
-#include <memory>
+#include <expected>
 #include <utility>
 
 namespace trackknife::bench {
@@ -31,7 +29,7 @@ namespace {
 } // namespace
 
 LastFmSettingsSession::LastFmSettingsSession(Workspace& work, QObject* parent)
-    : QObject(parent), work_(work),
+    : ScrobblingSettings(work, QStringLiteral("lastfm-engine"), parent), work_(work),
       // A key kept for dynamic playlists once starts the form.
       key_(QSettings{}.value(QStringLiteral("lastfm/api-key")).toString()) {
     poll_.setObjectName(QStringLiteral("lastfm-auth-poll"));
@@ -60,28 +58,6 @@ LastFmSettingsSession::LastFmSettingsSession(Workspace& work, QObject* parent)
     });
     refresh_.start(10000);
 
-    // The engines scrobble what they play. One session serves
-    // them all; it is handed over, never read back.
-    if (work_.localCatalogue() && work_.localCatalogue()->endpoint()) {
-        engines_.push_back({.name = QStringLiteral("This computer"),
-                            .id = QStringLiteral("lastfm-engine-local"),
-                            .user = {},
-                            .endpoint = *work_.localCatalogue()->endpoint()});
-    }
-    // Each engine elsewhere, in the order Settings have them.
-    for (int number = 0; const auto& engine : work_.engines_) {
-        if (engine->key.isLocal() || engine->catalogue == nullptr ||
-            !engine->catalogue->endpoint()) {
-            continue;
-        }
-        engines_.push_back({.name = engine->catalogue->name(),
-                            .id = number == 0
-                                      ? QStringLiteral("lastfm-engine-remote")
-                                      : QStringLiteral("lastfm-engine-remote-%1").arg(number),
-                            .user = {},
-                            .endpoint = *engine->catalogue->endpoint()});
-        ++number;
-    }
     for (int row = 0; row < static_cast<int>(engines_.size()); ++row) {
         ask(row);
     }
@@ -107,7 +83,7 @@ bool LastFmSettingsSession::inUse(const int row) const {
     if (row < 0 || row >= static_cast<int>(engines_.size())) {
         return false;
     }
-    const auto& user = engines_[static_cast<std::size_t>(row)].user;
+    const auto& user = engines_[static_cast<std::size_t>(row)].account;
     return !user.isEmpty() && user == work_.desktop_->lastfm_user_;
 }
 
@@ -169,35 +145,39 @@ void LastFmSettingsSession::setLibraryOnly(const bool on) {
     library_only_ = on;
     send(QStringLiteral("library-only"), {on ? QStringLiteral("1") : QStringLiteral("0")});
     for (int row = 0; row < static_cast<int>(engines_.size()); ++row) {
+        setEngineState(row, QStringLiteral("Telling it…"));
         const auto& engine = engines_[static_cast<std::size_t>(row)];
-        setEngineState(engine.id, QStringLiteral("Telling it…"), {}, false);
-        auto* watcher = new QFutureWatcher<QString>(this);
-        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, row, id = engine.id] {
-            watcher->deleteLater();
-            if (const auto error = watcher->result(); !error.isEmpty()) {
-                setEngineState(id, error, {}, false);
-                return;
-            }
-            ask(row);
-        });
-        watcher->setFuture(QtConcurrent::run([endpoint = engine.endpoint, on] {
+        QtConcurrent::run([endpoint = engine.endpoint, on] {
             auto client = protocol::Client::connect(endpoint);
             if (!client) {
                 return QStringLiteral("Not reachable");
             }
             auto answer = (*client)->call("lastfm.set_options", {{"library_only", on}},
                                           std::chrono::seconds{3});
-            (*client)->close();
-            if (!answer) {
-                return QString::fromStdString(answer.error().message);
+            return answer ? QString{} : QString::fromStdString(answer.error().message);
+        }).then(this, [this, row](const QString& error) {
+            if (error.isEmpty()) {
+                ask(row);
+            } else {
+                setEngineState(row, error);
             }
-            return QString{};
-        }));
+        });
     }
 }
 
 void LastFmSettingsSession::received(const QString& op, const QJsonObject& state,
                                      const QString& error) {
+    if (op == QStringLiteral("session")) {
+        // One sign-in supplies every engine waiting for the account.
+        for (const int row : std::exchange(waiting_for_session_, {})) {
+            if (error.isEmpty()) {
+                handOver(row, state);
+            } else {
+                setEngineState(row, error);
+            }
+        }
+        return;
+    }
     static const QStringList answered{QStringLiteral("status"), QStringLiteral("begin"),
                                       QStringLiteral("finish"), QStringLiteral("disconnect"),
                                       QStringLiteral("library-only")};
@@ -255,37 +235,10 @@ void LastFmSettingsSession::received(const QString& op, const QJsonObject& state
     emit changed();
 }
 
-void LastFmSettingsSession::setEngineState(const QString& id, const QString& state,
-                                           const QString& user, const bool answered) {
-    const auto found = std::ranges::find(engines_, id, &Engine::id);
-    if (found == engines_.end()) {
-        return;
-    }
-    found->state = state;
-    if (answered) {
-        found->user = user;
-    }
-    emit enginesChanged();
-}
-
 void LastFmSettingsSession::ask(const int row) {
-    const auto& engine = engines_[static_cast<std::size_t>(row)];
-    // The line to show, and the account the engine uses (empty for none).
-    using Answer = std::pair<QString, QString>;
-    auto* watcher = new QFutureWatcher<Answer>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, id = engine.id] {
-        watcher->deleteLater();
-        const auto [text, user] = watcher->result();
-        setEngineState(id, text, user, true);
-    });
-    watcher->setFuture(QtConcurrent::run([endpoint = engine.endpoint]() -> Answer {
-        auto client = protocol::Client::connect(endpoint);
-        if (!client) {
-            return {QStringLiteral("Not reachable"), {}};
-        }
+    query(row, [](protocol::Client& client) -> Status {
         auto answer =
-            (*client)->call("lastfm.status", protocol::Json::object(), std::chrono::seconds{3});
-        (*client)->close();
+            client.call("lastfm.status", protocol::Json::object(), std::chrono::seconds{3});
         if (!answer) {
             return {QString::fromStdString(answer.error().message), {}};
         }
@@ -300,60 +253,46 @@ void LastFmSettingsSession::ask(const int row) {
                                    : QString{})
                     .arg(answer->value("pending", 0)),
                 name};
-    }));
+    });
 }
 
 void LastFmSettingsSession::useAccount(const int row) {
     if (row < 0 || row >= static_cast<int>(engines_.size()) || work_.desktop_->lastfm_ == nullptr) {
         return;
     }
-    const auto id = engines_[static_cast<std::size_t>(row)].id;
-    const auto endpoint = engines_[static_cast<std::size_t>(row)].endpoint;
-    setEngineState(id, QStringLiteral("Handing over…"), {}, false);
-    // The session, from this window's own sign-in, then to the engine.
-    auto connection = std::make_shared<QMetaObject::Connection>();
-    *connection =
-        connect(work_.desktop_->lastfm_, &LastFmService::completed, this,
-                [this, endpoint, id, connection](const QString& op, const QJsonObject& session,
-                                                 const QString& error) {
-                    if (op != QStringLiteral("session")) {
-                        return;
-                    }
-                    disconnect(*connection);
-                    if (!error.isEmpty()) {
-                        setEngineState(id, error, {}, false);
-                        return;
-                    }
-                    const protocol::Json params{
-                        {"api_key", session.value("api_key").toString().toStdString()},
-                        {"secret", session.value("secret").toString().toStdString()},
-                        {"session_key", session.value("session_key").toString().toStdString()},
-                        {"user", session.value("user").toString().toStdString()},
-                        {"library_only", library_only_}};
-                    auto* watcher = new QFutureWatcher<QString>(this);
-                    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, id] {
-                        watcher->deleteLater();
-                        const auto said = watcher->result();
-                        const bool handed = said.startsWith(QStringLiteral("Scrobbling as "));
-                        setEngineState(id, said, work_.desktop_->lastfm_user_, handed);
-                    });
-                    watcher->setFuture(QtConcurrent::run([endpoint, params] {
-                        auto client = protocol::Client::connect(endpoint);
-                        if (!client) {
-                            return QStringLiteral("Not reachable: %1")
-                                .arg(QString::fromStdString(client.error().message));
-                        }
-                        auto answer = (*client)->call("lastfm.set_session", params);
-                        (*client)->close();
-                        if (!answer) {
-                            return QStringLiteral("Not handed over: %1")
-                                .arg(QString::fromStdString(answer.error().message));
-                        }
-                        return QStringLiteral("Scrobbling as %1")
-                            .arg(QString::fromStdString(answer->value("user", std::string{})));
-                    }));
-                });
+    setEngineState(row, QStringLiteral("Handing over…"));
+    waiting_for_session_.push_back(row);
     work_.desktop_->lastfm_->execute(QStringLiteral("session"));
+}
+
+void LastFmSettingsSession::handOver(int row, const QJsonObject& session) {
+    const protocol::Json params{
+        {"api_key", session.value("api_key").toString().toStdString()},
+        {"secret", session.value("secret").toString().toStdString()},
+        {"session_key", session.value("session_key").toString().toStdString()},
+        {"user", session.value("user").toString().toStdString()},
+        {"library_only", library_only_}};
+    const auto& engine = engines_[static_cast<std::size_t>(row)];
+    QtConcurrent::run([endpoint = engine.endpoint, params]() -> std::expected<QString, QString> {
+        auto client = protocol::Client::connect(endpoint);
+        if (!client) {
+            return std::unexpected(QStringLiteral("Not reachable: %1")
+                                       .arg(QString::fromStdString(client.error().message)));
+        }
+        auto answer = (*client)->call("lastfm.set_session", params);
+        if (!answer) {
+            return std::unexpected(QStringLiteral("Not handed over: %1")
+                                       .arg(QString::fromStdString(answer.error().message)));
+        }
+        return QString::fromStdString(answer->value("user", std::string{}));
+    }).then(this, [this, row](const std::expected<QString, QString>& user) {
+        if (user) {
+            setEngineState(row, QStringLiteral("Scrobbling as %1").arg(*user),
+                           work_.desktop_->lastfm_user_);
+        } else {
+            setEngineState(row, user.error());
+        }
+    });
 }
 
 QString LastFmSettingsSession::addEngine(const QString& address, const QString& password) {
@@ -366,11 +305,12 @@ QString LastFmSettingsSession::addEngine(const QString& address, const QString& 
                         .id = other_engines_ == 0
                                   ? QStringLiteral("lastfm-engine-other")
                                   : QStringLiteral("lastfm-engine-other-%1").arg(other_engines_),
-                        .user = {},
+                        .account = {},
                         .endpoint = *endpoint});
     ++other_engines_;
-    emit enginesChanged();
-    ask(static_cast<int>(engines_.size()) - 1);
+    const auto row = static_cast<int>(engines_.size()) - 1;
+    emit engineAdded(row);
+    ask(row);
     return {};
 }
 

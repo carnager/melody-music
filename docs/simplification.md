@@ -21,6 +21,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | File moves | 200,888 | 2,070 |
 | Opening a catalogue once | 200,899 | 2,059 |
 | Playback workers and scrobbling | 200,767 | 2,191 |
+| Desktop scrobbling settings | 200,685 | 2,273 |
 
 ## Catalogue and file requests
 
@@ -102,6 +103,14 @@ Last.fm and ListenBrainz share the pending now-playing update and HTTP
 response limits. Each keeps its own credentials, retry rules and queue format.
 Tests cover restarting a worker and resending a queued Last.fm listen with
 its original timestamp after reopening the state file.
+
+## Desktop scrobbling settings
+
+Both services use the same list of engine endpoints, row construction and
+asynchronous status updates. Rows only append, so a reply can use the same
+index even when the list grows. The window tests add an engine during a
+Last.fm handover and check that a refused replacement token still leaves the
+previous ListenBrainz account available to disconnect.
 
 ## Build sample
 

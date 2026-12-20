@@ -2,14 +2,11 @@
 
 #pragma once
 
-#include "trackknife/protocol/client.hpp"
+#include "workspace/scrobbling_settings.hpp"
 
 #include <QJsonObject>
-#include <QObject>
 #include <QString>
 #include <QTimer>
-
-#include <vector>
 
 namespace trackknife::bench {
 
@@ -19,21 +16,10 @@ class Workspace;
 // secret pasted, access approved in the browser while this waits for it --
 // and the account handed to each engine so it scrobbles what it plays.
 // Account actions take effect at once. The window's Last.fm page draws it.
-class LastFmSettingsSession final : public QObject {
+class LastFmSettingsSession final : public ScrobblingSettings {
     Q_OBJECT
 
   public:
-    // An engine the account can be handed to.
-    struct Engine {
-        QString name;
-        // What its row is called, for finding it: lastfm-engine-local, ...
-        QString id;
-        QString state{QStringLiteral("Asking…")};
-        // The account it scrobbles as; empty for none.
-        QString user;
-        protocol::Endpoint endpoint;
-    };
-
     explicit LastFmSettingsSession(Workspace& work, QObject* parent = nullptr);
 
     // The draft credentials.
@@ -48,10 +34,7 @@ class LastFmSettingsSession final : public QObject {
     [[nodiscard]] bool canConnect() const { return !waiting_ && !request_pending_; }
     [[nodiscard]] bool waiting() const { return waiting_; }
     [[nodiscard]] bool connected() const { return connected_; }
-    // Only tracks in the playing engine's library are scrobbled.
-    [[nodiscard]] bool libraryOnly() const { return library_only_; }
     [[nodiscard]] QString status() const { return status_; }
-    [[nodiscard]] const std::vector<Engine>& engines() const { return engines_; }
     // The engine already scrobbles as this account: handing it over again
     // would do nothing.
     [[nodiscard]] bool inUse(int row) const;
@@ -63,13 +46,12 @@ class LastFmSettingsSession final : public QObject {
     // Kept here for engines handed the account later; every engine listed
     // and reached is told at once.
     void setLibraryOnly(bool on);
-    void useAccount(int row);
+    void useAccount(int row) override;
     // Another engine, by address and password; the error, if it is not one.
     [[nodiscard]] QString addEngine(const QString& address, const QString& password);
 
   signals:
-    void changed();
-    void enginesChanged();
+    void engineAdded(int row);
 
   private:
     friend class BenchMainWindowTest;
@@ -78,8 +60,7 @@ class LastFmSettingsSession final : public QObject {
     void setWaiting(bool active);
     void received(const QString& op, const QJsonObject& state, const QString& error);
     void ask(int row);
-    void setEngineState(const QString& id, const QString& state, const QString& user,
-                        bool answered);
+    void handOver(int row, const QJsonObject& session);
 
     Workspace& work_;
     QString key_;
@@ -88,9 +69,8 @@ class LastFmSettingsSession final : public QObject {
     bool waiting_{false};
     bool request_pending_{false};
     bool connected_{false};
-    bool library_only_{false};
     QString status_;
-    std::vector<Engine> engines_;
+    std::vector<int> waiting_for_session_;
     int other_engines_{0};
     QTimer poll_;
     QTimer deadline_;

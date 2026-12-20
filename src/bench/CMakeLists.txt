@@ -46,7 +46,7 @@ qt_add_library(
     dynamic_playlist_dialog.cpp
     bench_track_views.cpp
     bench_lastfm.cpp
-    bench_listenbrainz.cpp
+    bench_scrobbling.cpp
     bench_up_next.cpp
     bench_lyrics.cpp
     lyrics_look.cpp

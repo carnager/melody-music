@@ -78,6 +78,8 @@ qt_add_library(
     script_session.hpp
     engine_folder_session.cpp
     engine_folder_session.hpp
+    scrobbling_settings.cpp
+    scrobbling_settings.hpp
     lastfm_settings_session.cpp
     lastfm_settings_session.hpp
     listenbrainz_settings_session.cpp

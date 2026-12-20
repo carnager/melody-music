@@ -176,7 +176,15 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     auto* state = page->findChild<QLabel*>(QStringLiteral("lastfm-engine-local-state"));
     QVERIFY(use != nullptr && state != nullptr);
     QTRY_COMPARE(state->text(), QStringLiteral("Not scrobbling"));
+    // Adding another row while the handover is pending must keep both replies
+    // on their own rows, even if the vector grows.
+    auto* session = page->findChild<LastFmSettingsSession*>();
+    QVERIFY(session);
     use->click();
+    QVERIFY(session->addEngine(engine_.socket() + QStringLiteral(".missing"), {}).isEmpty());
+    auto* other = page->findChild<QLabel*>(QStringLiteral("lastfm-engine-other-state"));
+    QVERIFY(other);
+    QTRY_COMPARE(other->text(), QStringLiteral("Not reachable"));
     QTRY_COMPARE(state->text(), QStringLiteral("Scrobbling as listener"));
     QFile::remove(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                   QStringLiteral("/lastfm-v1.json"));
@@ -186,16 +194,18 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
 // the token with the server and then submits what it plays; taken back, it
 // stops.
 void BenchMainWindowTest::Settings::listenBrainzIsHandedToTheEngine() {
-    // A server that takes any token, as "listener".
+    bool accept_token = true;
     QTcpServer server;
     QVERIFY(server.listen(QHostAddress::LocalHost));
-    connect(&server, &QTcpServer::newConnection, &server, [&server] {
+    connect(&server, &QTcpServer::newConnection, &server, [&server, &accept_token] {
         while (auto* socket = server.nextPendingConnection()) {
-            connect(socket, &QTcpSocket::readyRead, socket, [socket] {
+            connect(socket, &QTcpSocket::readyRead, socket, [socket, &accept_token] {
                 if (!socket->readAll().contains("\r\n\r\n")) {
                     return;
                 }
-                const QByteArray body = R"({"code":200,"valid":true,"user_name":"listener"})";
+                const QByteArray body = accept_token
+                                            ? R"({"code":200,"valid":true,"user_name":"listener"})"
+                                            : R"({"code":200,"valid":false})";
                 socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                               "Connection: close\r\nContent-Length: " +
                               QByteArray::number(body.size()) + "\r\n\r\n" + body);
@@ -228,8 +238,16 @@ void BenchMainWindowTest::Settings::listenBrainzIsHandedToTheEngine() {
         state->text(), QStringLiteral("Submitting as listener at %1 · 0 waiting").arg(at), 10'000);
     // Kept for the next engine, and the next time.
     QCOMPARE(QSettings{}.value(QStringLiteral("listenbrainz/server")).toString(), at);
+    // A rejected replacement leaves the original account in place.
+    accept_token = false;
+    token->clear();
+    QTest::keyClicks(token, QStringLiteral("bad-token"));
+    use->click();
+    QTRY_VERIFY(state->text().startsWith(QStringLiteral("Not handed over: ")));
+    QVERIFY(!stop->isHidden());
     stop->click();
     QTRY_COMPARE(state->text(), QStringLiteral("Not submitting listens"));
+    QVERIFY(stop->isHidden());
     QSettings{}.remove(QStringLiteral("listenbrainz"));
 }
 
