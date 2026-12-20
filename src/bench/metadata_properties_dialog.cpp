@@ -16,7 +16,6 @@
 #include "bench/metadata_text_section.hpp"
 #include "bench/metadata_transformation_dialog.hpp"
 #include "bench/preparation_feedback_dialog.hpp"
-#include "bench/settings_dialog.hpp"
 #include "bench/themed_icon.hpp"
 #include "bench/trackknife_style.hpp"
 
@@ -92,18 +91,6 @@ class EmptyStateListWidget final : public QListWidget {
 };
 
 } // namespace
-
-SettingsDialog::Page settingsPage(const TaggerSession::SettingsPage page) {
-    switch (page) {
-    case TaggerSession::SettingsPage::naming:
-        return SettingsDialog::Page::naming;
-    case TaggerSession::SettingsPage::covers:
-        return SettingsDialog::Page::covers;
-    case TaggerSession::SettingsPage::replaygain:
-        return SettingsDialog::Page::replaygain;
-    }
-    return SettingsDialog::Page::naming;
-}
 
 MetadataPropertiesDialog::MetadataPropertiesDialog(
     const std::size_t requested_item_count, MetadataPropertiesSourceReader source_reader,
@@ -359,7 +346,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
 
     // Profile management lives in Settings; these open it.
     connect(manage_layouts_button, &QPushButton::clicked, this,
-            [this] { emit openSettingsRequested(SettingsDialog::Page::naming); });
+            [this] { emit openSettingsRequested(SettingsPage::naming); });
     connect(manage_destinations_button, &QPushButton::clicked, this,
             [this] { emit openDestinationsRequested(); });
 
@@ -618,9 +605,7 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
             });
     connect(session_, &TaggerSession::closeRequested, this, &QDialog::close);
     connect(session_, &TaggerSession::openSettingsRequested, this,
-            [this](const TaggerSession::SettingsPage page) {
-                emit openSettingsRequested(settingsPage(page));
-            });
+            &MetadataPropertiesDialog::openSettingsRequested);
     connect(session_, &TaggerSession::openDestinationsRequested, this,
             &MetadataPropertiesDialog::openDestinationsRequested);
     connect(session_, &TaggerSession::statusMessage, this,
@@ -959,7 +944,7 @@ void MetadataPropertiesDialog::buildGrid() {
     connect(artwork_section_, &MetadataArtworkSection::openArtworkRequested, this,
             [this] { metadata_sections_->setCurrentWidget(artwork_section_); });
     connect(artwork_section_, &MetadataArtworkSection::coverSettingsRequested, this,
-            [this] { emit openSettingsRequested(SettingsDialog::Page::covers); });
+            [this] { emit openSettingsRequested(SettingsPage::covers); });
     artwork_section_->setActive(true);
     artwork_section_->setUnifiedApply(static_cast<bool>(session_->services().plan_applier_factory));
     artwork_section_->setMutationServices(session_->artworkApplierFactory(),

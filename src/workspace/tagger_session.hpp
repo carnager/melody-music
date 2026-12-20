@@ -3,6 +3,7 @@
 #pragma once
 
 #include "workspace/keep_awake.hpp"
+#include "workspace/settings_page.hpp"
 #include "workspace/tagger_services.hpp"
 
 #include "bench/preparation_feedback.hpp"
@@ -94,8 +95,6 @@ class TaggerSession final : public QObject {
     Q_OBJECT
 
   public:
-    // The Settings pages the editor asks for.
-    enum class SettingsPage { naming, covers, replaygain };
     // What closing the editor needs first.
     enum class CloseAnswer { close, confirm_artwork, confirm_drafts, wait };
 

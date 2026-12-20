@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "bench/metadata_properties_dialog.hpp"
+#include "trackknife/metadata/transformation.hpp"
+#include "workspace/tagger_services.hpp"
 
 #include <QStringList>
 

@@ -27,6 +27,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Desktop presets and saved searches | 199,656 | 3,302 |
 | SQLite connections and recovery journals | 199,490 | 3,468 |
 | Playback commands and gapless transitions | 199,296 | 3,662 |
+| Settings pages and tag editor | 199,202 | 3,756 |
 
 ## Catalogue and file requests
 
@@ -178,6 +179,17 @@ The real-time test queues a second segment of the same file with its own
 gain and token. It checks both slots before and after the handoff, including
 a late request to change what comes next once the audio is already buffered.
 These checks passed before and after the change.
+
+## Settings pages and tag editor
+
+The Settings constructor lists the pages in order. Each builds its own
+controls, removing 28 widget pointers from the dialog. The tag editor and
+Settings share a page identifier, so opening a page from the editor no
+longer needs a translation between enums.
+
+The engine password and three service keys share the Show control code.
+A test checks that each one edits its own draft value and reveals only its
+own text. It passed before and after the change.
 
 ## Build sample
 

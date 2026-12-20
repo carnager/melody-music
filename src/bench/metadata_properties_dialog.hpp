@@ -4,9 +4,9 @@
 
 #include "bench/metadata_artwork_section.hpp"
 #include "bench/musicbrainz_identify_dialog.hpp"
-#include "bench/output_profiles_widget.hpp"
+#include "bench/output_profile_store.hpp"
 #include "bench/preparation_feedback_dialog.hpp"
-#include "bench/settings_dialog.hpp"
+#include "workspace/settings_page.hpp"
 #include "workspace/tagger_session.hpp"
 
 #include <QByteArray>
@@ -43,9 +43,6 @@ class QVBoxLayout;
 
 namespace trackknife::bench {
 
-// The Settings page a tagger asks for.
-[[nodiscard]] SettingsDialog::Page settingsPage(TaggerSession::SettingsPage page);
-
 class ApplyActionsPopover;
 class FileScopeView;
 
@@ -60,7 +57,7 @@ class MetadataPropertiesDialog final : public QDialog {
   signals:
     // The Actions menu and Edit buttons ask the bench
     // window to open Settings on a specific page.
-    void openSettingsRequested(SettingsDialog::Page page);
+    void openSettingsRequested(SettingsPage page);
     // The move destinations of the engine these tracks are on -- not the
     // naming layouts, which openSettingsRequested(naming) shows.
     void openDestinationsRequested();

@@ -139,9 +139,9 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     grid->addWidget(destination_, row++, 1);
     auto* manage = new QHBoxLayout;
     manage->setSpacing(16);
-    manage->addWidget(link(
-        QStringLiteral("Manage naming layouts…"), QStringLiteral("bench-actions-manage-layouts"),
-        [this] { emit session_->openSettingsRequested(TaggerSession::SettingsPage::naming); }));
+    manage->addWidget(link(QStringLiteral("Manage naming layouts…"),
+                           QStringLiteral("bench-actions-manage-layouts"),
+                           [this] { emit session_->openSettingsRequested(SettingsPage::naming); }));
     manage->addWidget(link(QStringLiteral("Manage move destinations…"),
                            QStringLiteral("bench-actions-manage-destinations"),
                            [this] { emit session_->openDestinationsRequested(); }));
@@ -191,7 +191,7 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     }
     replaygain_links->addWidget(link(
         QStringLiteral("ReplayGain settings…"), QStringLiteral("bench-actions-replaygain-settings"),
-        [this] { emit session_->openSettingsRequested(TaggerSession::SettingsPage::replaygain); }));
+        [this] { emit session_->openSettingsRequested(SettingsPage::replaygain); }));
     replaygain_links->addStretch(1);
     grid->addLayout(replaygain_links, row++, 1);
 

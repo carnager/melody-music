@@ -40,9 +40,46 @@ class BenchMainWindowTest::Settings final : public window_test::Fixture {
     void playbackSettingsApplyLiveAndCancel();
     void ratingsInTagsIsAnEngineOption();
     void settingsLeftOffReadAsOff();
+    void serviceKeysHaveIndependentDraftsAndRevealControls();
     void engineSelectionKeepsTheLibraryOnItsChosenEngine();
     void failedSettingsKeepTheLastEngineAnswer();
 };
+
+void BenchMainWindowTest::Settings::serviceKeysHaveIndependentDraftsAndRevealControls() {
+    SettingsDialog dialog;
+    auto* session = dialog.findChild<SettingsSession*>();
+    QVERIFY(session);
+    struct Field {
+        const char* name;
+        const char* reveal;
+        const char* key;
+    };
+    constexpr Field fields[]{
+        {"acoustid-key", "acoustid-show", SettingsKeys::acoustid_client_key},
+        {"discogs-token", "discogs-show", SettingsKeys::discogs_token_key},
+        {"fanart-key", "fanart-show", SettingsKeys::fanart_api_key},
+        {"engine-password", "engine-password-show", SettingsKeys::engine_password_key},
+    };
+    const auto prefix = QStringLiteral("bench-settings-");
+    for (const auto& field : fields) {
+        auto* edit = dialog.findChild<QLineEdit*>(prefix + QLatin1String(field.name));
+        auto* reveal = dialog.findChild<QCheckBox*>(prefix + QLatin1String(field.reveal));
+        QVERIFY(edit && reveal);
+        QCOMPARE(edit->echoMode(), QLineEdit::Password);
+        edit->setText(QLatin1String(field.name));
+        reveal->click();
+        for (const auto& other : fields) {
+            auto* input = dialog.findChild<QLineEdit*>(prefix + QLatin1String(other.name));
+            QVERIFY(input);
+            QCOMPARE(input->echoMode(), input == edit ? QLineEdit::Normal : QLineEdit::Password);
+        }
+        reveal->click();
+        QCOMPARE(edit->echoMode(), QLineEdit::Password);
+    }
+    for (const auto& field : fields) {
+        QCOMPARE(session->value(QLatin1String(field.key)).toString(), QLatin1String(field.name));
+    }
+}
 
 void BenchMainWindowTest::Settings::shortcutSettingsValidateSaveAndCancel() {
     QSettings{}.remove(QStringLiteral("shortcuts"));
