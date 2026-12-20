@@ -19,6 +19,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Desktop dependencies and plugins | 201,838 | 1,120 |
 | Error returns | 200,985 | 1,973 |
 | File moves | 200,888 | 2,070 |
+| Opening a catalogue once | 200,899 | 2,059 |
 
 ## Catalogue and file requests
 
@@ -83,3 +84,29 @@ The new tests ran against both implementations. They cover a target that
 appeared after preflight and a journal failure after preparation. In the
 latter case, the original survives, the temporary file is gone and the
 library has received no update.
+
+## Opening a catalogue once
+
+A deferred future made the first connection lazy but added work to compile
+the remote catalogue. The final implementation uses std::call_once. Eager
+clients pass their result directly. The new test starts two callers together
+and checks that an unavailable engine is contacted once and both receive the
+same error.
+
+## Build sample
+
+On this Linux machine, compile each file using its dev command from
+build/dev/compile_commands.json, bypassing sccache and writing a temporary
+object. Compare the source and include paths from an archive of 53d49e17
+with the working tree, keeping the compiler, flags and Qt precompiled header
+fixed. Alternate the order, discard the first pair and take the median of
+the remaining three pairs.
+
+| File | Baseline | After cleanup |
+| --- | ---: | ---: |
+| bench_transport.cpp | 3.709 s | 2.757 s |
+| remote_catalogue.cpp | 2.895 s | 2.959 s |
+
+The transport sample improved considerably. The remote catalogue remained
+slightly slower to compile. Neither measurement predicts whole-build time
+or playback performance.

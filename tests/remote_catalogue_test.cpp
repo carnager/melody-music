@@ -14,6 +14,8 @@
 #include "trackknife/query/tkq.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <barrier>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +24,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -255,7 +258,7 @@ int main(int argc, char** argv) {
     auto client = protocol::Client::connect(socket);
     require(client.has_value(), "the client must connect");
     std::shared_ptr<protocol::Client> shared = std::move(*client);
-    int opens = 0;
+    std::atomic_int opens{0};
     engine::RemoteCatalogue remote{[&] {
         ++opens;
         return shared;
@@ -268,12 +271,22 @@ int main(int argc, char** argv) {
         return std::unexpected(
             core::Error{.code = core::ErrorCode::backend, .message = "offline", .context = {}});
     }};
-    const auto roots = offline.roots();
+    std::barrier start{2};
+    std::string first_error;
+    std::jthread reader{[&] {
+        start.arrive_and_wait();
+        const auto roots = offline.roots();
+        if (!roots) {
+            first_error = roots.error().message;
+        }
+    }};
     persistence::LibraryScanProgress counters;
+    start.arrive_and_wait();
     const auto scanned = offline.scan({}, counters);
-    require(!roots && !scanned && roots.error().message == "offline" &&
-                scanned.error().message == "offline" && opens == 2,
-            "calls and jobs report the same failure without retrying mid-operation");
+    reader.join();
+    require(!scanned && first_error == "offline" && scanned.error().message == "offline" &&
+                opens == 2,
+            "concurrent calls and jobs share the first failure without retrying");
 
     a_catalogue_behaves_the_same_either_side(local, "local");
     a_catalogue_behaves_the_same_either_side(remote, "remote");

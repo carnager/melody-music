@@ -161,8 +161,18 @@ decode_snapshots(const Json& joined) {
 
 } // namespace
 
+const RemoteCatalogue::Connection& RemoteCatalogue::connection() const {
+    std::call_once(opened_, [this] {
+        if (open_) {
+            client_ = open_();
+            open_ = {};
+        }
+    });
+    return client_;
+}
+
 core::Result<std::vector<persistence::LibraryRoot>> RemoteCatalogue::roots() const {
-    auto answer = requests::call(client_.get(), "catalogue.roots");
+    auto answer = requests::call(connection(), "catalogue.roots");
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -194,7 +204,7 @@ RemoteCatalogue::filter_paths(const query::CompiledTkq& compiled,
     // client and engine agreeing on a compiled form would be a second wire
     // contract for no gain.
     auto answer =
-        requests::call(client_.get(), "catalogue.filter_paths", Json{{"query", compiled.source}});
+        requests::call(connection(), "catalogue.filter_paths", Json{{"query", compiled.source}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -204,7 +214,7 @@ RemoteCatalogue::filter_paths(const query::CompiledTkq& compiled,
 core::Result<std::vector<unsigned>> RemoteCatalogue::ratings(const std::vector<std::string>& hashes,
                                                              const core::CancellationToken&) const {
     auto joined =
-        call_in_chunks(client_.get(), "catalogue.ratings", "hashes", Json(hashes), "ratings");
+        call_in_chunks(connection(), "catalogue.ratings", "hashes", Json(hashes), "ratings");
     if (!joined) {
         return std::unexpected(std::move(joined.error()));
     }
@@ -223,7 +233,7 @@ core::Result<std::vector<unsigned>> RemoteCatalogue::ratings(const std::vector<s
 core::Result<void> RemoteCatalogue::set_rating(const std::string& hash, const bool album,
                                                const unsigned rating) {
     return requests::acknowledge(
-        requests::call(client_.get(), "catalogue.set_rating",
+        requests::call(connection(), "catalogue.set_rating",
                        Json{{"hash", hash}, {"album", album}, {"rating", rating}}));
 }
 
@@ -239,7 +249,7 @@ core::Result<std::size_t> RemoteCatalogue::refresh(const std::vector<std::string
     }
     // Each part answers with how many it changed, as a one-element list, so
     // the parts join like any other list.
-    auto joined = call_in_chunks(client_.get(), "catalogue.refresh", "paths", encoded, "refreshed");
+    auto joined = call_in_chunks(connection(), "catalogue.refresh", "paths", encoded, "refreshed");
     if (!joined) {
         return std::unexpected(std::move(joined.error()));
     }
@@ -252,7 +262,7 @@ core::Result<std::size_t> RemoteCatalogue::refresh(const std::vector<std::string
 
 core::Result<std::vector<unsigned char>>
 RemoteCatalogue::artwork(const std::string& raw_path, const core::CancellationToken&) const {
-    auto answer = requests::call(client_.get(), "catalogue.artwork",
+    auto answer = requests::call(connection(), "catalogue.artwork",
                                  Json{{"path", protocol::encode_raw_path(raw_path)}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -277,7 +287,7 @@ RemoteCatalogue::artwork(const std::string& raw_path, const core::CancellationTo
 
 core::Result<std::optional<metadata::Lyrics>>
 RemoteCatalogue::lyrics(const std::string& raw_path, const core::CancellationToken&) const {
-    auto answer = requests::call(client_.get(), "catalogue.lyrics",
+    auto answer = requests::call(connection(), "catalogue.lyrics",
                                  Json{{"path", protocol::encode_raw_path(raw_path)}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -326,7 +336,7 @@ RemoteCatalogue::lyrics(const std::string& raw_path, const core::CancellationTok
 core::Result<std::optional<std::string>>
 RemoteCatalogue::artwork_source(const std::string& album_key,
                                 const core::CancellationToken&) const {
-    auto answer = requests::call(client_.get(), "catalogue.artwork_source",
+    auto answer = requests::call(connection(), "catalogue.artwork_source",
                                  Json{{"album_key", protocol::encode_raw_path(album_key)}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -353,7 +363,7 @@ core::Result<persistence::LibraryScanResult>
 RemoteCatalogue::scan(const core::CancellationToken& cancellation,
                       persistence::LibraryScanProgress& progress) {
     auto outcome = requests::run_job(
-        client_.get(), "catalogue.scan", Json::object(),
+        connection(), "catalogue.scan", Json::object(),
         [&progress](const Json& reported) {
             // The counters the caller is already polling are fed from the
             // job's progress events, so a remote scan looks like a local one.
@@ -406,7 +416,7 @@ RemoteCatalogue::artist_artwork(const std::string& artist, const int size,
     if (size > 0) {
         params["size"] = size;
     }
-    auto answer = requests::call(client_.get(), "catalogue.artist_artwork", params);
+    auto answer = requests::call(connection(), "catalogue.artist_artwork", params);
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -434,7 +444,7 @@ RemoteCatalogue::fetch_artist_image(const std::string& artist, const bool force,
     if (force) {
         params["force"] = true;
     }
-    auto outcome = requests::run_job(client_.get(), "artist.image", params, {}, cancellation);
+    auto outcome = requests::run_job(connection(), "artist.image", params, {}, cancellation);
     if (!outcome) {
         return std::unexpected(std::move(outcome.error()));
     }
@@ -458,7 +468,7 @@ core::Result<ArtistImageFetchResult>
 RemoteCatalogue::fetch_missing_artist_images(const core::CancellationToken& cancellation,
                                              ArtistImageFetchProgress& progress) {
     auto outcome = requests::run_job(
-        client_.get(), "artist.fetch_missing", Json::object(),
+        connection(), "artist.fetch_missing", Json::object(),
         [&progress](const Json& reported) {
             progress.done.store(reported.value("done", std::size_t{0}));
             progress.total.store(reported.value("total", std::size_t{0}));
@@ -498,7 +508,7 @@ RemoteCatalogue::fetch_missing_artist_images(const core::CancellationToken& canc
 }
 
 core::Result<void> RemoteCatalogue::add_root(const std::string& raw_path) {
-    auto answer = requests::call(client_.get(), "catalogue.add_root",
+    auto answer = requests::call(connection(), "catalogue.add_root",
                                  Json{{"path", protocol::encode_raw_path(raw_path)}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -507,7 +517,7 @@ core::Result<void> RemoteCatalogue::add_root(const std::string& raw_path) {
 }
 
 core::Result<void> RemoteCatalogue::remove_root(const std::string& raw_path) {
-    auto answer = requests::call(client_.get(), "catalogue.remove_root",
+    auto answer = requests::call(connection(), "catalogue.remove_root",
                                  Json{{"path", protocol::encode_raw_path(raw_path)}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -669,7 +679,7 @@ RemoteCatalogue::find(const query::CompiledTkq& compiled, const std::string& for
                       const std::size_t limit, const core::CancellationToken&) const {
     // Formatted there, where the tags are: only the lines cross.
     auto answer =
-        requests::call(client_.get(), "catalogue.find",
+        requests::call(connection(), "catalogue.find",
                        Json{{"query", compiled.source}, {"format", format}, {"limit", limit}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -698,7 +708,7 @@ core::Result<DynamicSelected> RemoteCatalogue::select(const DynamicSelection& se
     for (const auto& path : exclude) {
         excluded.push_back(protocol::encode_raw_path(path));
     }
-    auto answer = requests::call(client_.get(), "catalogue.select",
+    auto answer = requests::call(connection(), "catalogue.select",
                                  Json{{"query", selection.query},
                                       {"limit", selection.limit},
                                       {"shuffle", selection.shuffle},
@@ -720,7 +730,7 @@ core::Result<DynamicSelected> RemoteCatalogue::select(const DynamicSelection& se
 core::Result<persistence::LibraryPage>
 RemoteCatalogue::query(const persistence::LibraryQuery& request,
                        const core::CancellationToken&) const {
-    auto answer = requests::call(client_.get(), "catalogue.query", encode_query(request));
+    auto answer = requests::call(connection(), "catalogue.query", encode_query(request));
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -729,7 +739,7 @@ RemoteCatalogue::query(const persistence::LibraryQuery& request,
 
 core::Result<persistence::LibraryFolder>
 RemoteCatalogue::folder(const std::string& raw_path, const core::CancellationToken&) const {
-    auto answer = requests::call(client_.get(), "catalogue.folder",
+    auto answer = requests::call(connection(), "catalogue.folder",
                                  Json{{"path", protocol::encode_raw_path(raw_path)}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -761,7 +771,7 @@ RemoteCatalogue::filter(const query::CompiledTkq& compiled, const std::size_t of
     // compiles for itself; agreeing on a compiled form would be a second wire
     // contract for no gain.
     auto answer = requests::call(
-        client_.get(), "catalogue.filter",
+        connection(), "catalogue.filter",
         Json{{"query", compiled.source}, {"offset", offset}, {"limit", limit}, {"compact", true}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -772,7 +782,7 @@ RemoteCatalogue::filter(const query::CompiledTkq& compiled, const std::size_t of
 core::Result<std::vector<std::string>>
 RemoteCatalogue::paths(const persistence::LibraryQuery& request,
                        const core::CancellationToken&) const {
-    auto answer = requests::call(client_.get(), "catalogue.paths", encode_query(request));
+    auto answer = requests::call(connection(), "catalogue.paths", encode_query(request));
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -787,7 +797,7 @@ RemoteCatalogue::cached_tracks(const std::vector<std::string>& raw_paths,
         encoded.push_back(protocol::encode_raw_path(raw_path));
     }
     auto joined =
-        call_in_chunks(client_.get(), "catalogue.cached_tracks", "paths", encoded, "tracks");
+        call_in_chunks(connection(), "catalogue.cached_tracks", "paths", encoded, "tracks");
     if (!joined) {
         return std::unexpected(std::move(joined.error()));
     }
@@ -801,8 +811,7 @@ RemoteCatalogue::read_tracks(const std::vector<std::string>& raw_paths,
     for (const auto& raw_path : raw_paths) {
         encoded.push_back(protocol::encode_raw_path(raw_path));
     }
-    auto joined =
-        call_in_chunks(client_.get(), "catalogue.read_tracks", "paths", encoded, "tracks");
+    auto joined = call_in_chunks(connection(), "catalogue.read_tracks", "paths", encoded, "tracks");
     if (!joined) {
         return std::unexpected(std::move(joined.error()));
     }
@@ -844,7 +853,7 @@ RemoteCatalogue::history_facts(const std::vector<persistence::LibraryHistorySour
         encoded.push_back(std::move(entry));
     }
     auto joined =
-        call_in_chunks(client_.get(), "catalogue.history_facts", "sources", encoded, "facts");
+        call_in_chunks(connection(), "catalogue.history_facts", "sources", encoded, "facts");
     if (!joined) {
         return std::unexpected(std::move(joined.error()));
     }

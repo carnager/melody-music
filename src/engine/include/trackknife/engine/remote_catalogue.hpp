@@ -5,8 +5,9 @@
 #include "trackknife/engine/catalogue.hpp"
 #include "trackknife/protocol/client.hpp"
 
-#include <future>
+#include <functional>
 #include <memory>
+#include <mutex>
 
 namespace trackknife::engine {
 
@@ -15,13 +16,8 @@ namespace trackknife::engine {
 class RemoteCatalogue final : public Catalogue {
   public:
     using Connection = core::Result<std::shared_ptr<protocol::Client>>;
-    explicit RemoteCatalogue(Connection client)
-        : RemoteCatalogue([client = std::move(client)]() mutable { return std::move(client); }) {}
-
-    // The first caller connects on its own thread. shared_future synchronizes
-    // concurrent readers without holding a lock across subsequent requests.
-    explicit RemoteCatalogue(std::function<Connection()> open)
-        : client_(std::async(std::launch::deferred, std::move(open))) {}
+    explicit RemoteCatalogue(Connection client) : client_(std::move(client)) {}
+    explicit RemoteCatalogue(std::function<Connection()> open) : open_(std::move(open)) {}
 
     [[nodiscard]] core::Result<std::vector<persistence::LibraryRoot>> roots() const override;
     [[nodiscard]] core::Result<void> add_root(const std::string& raw_path) override;
@@ -94,7 +90,13 @@ class RemoteCatalogue final : public Catalogue {
                                 ArtistImageFetchProgress& progress) override;
 
   private:
-    std::shared_future<Connection> client_;
+    // Only the first caller opens the connection. Other callers see the
+    // same client or failure, with no lock held during requests.
+    [[nodiscard]] const Connection& connection() const;
+
+    mutable std::once_flag opened_;
+    mutable std::function<Connection()> open_;
+    mutable Connection client_;
 };
 
 } // namespace trackknife::engine
