@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstddef>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -20,6 +21,7 @@
 #include <ranges>
 #include <set>
 #include <span>
+#include <string_view>
 #include <thread>
 #include <unistd.h>
 #include <unordered_map>
@@ -197,8 +199,14 @@ require_reviewed_topology(const OutputPathPreflightSource& reviewed,
 [[nodiscard]] core::Result<OutputPathPreflight>
 refresh_source_preflight(const OutputPathPreflight& reviewed, const std::size_t source_index,
                          const core::CancellationToken& cancellation) {
-    auto source_plan = reviewed.plan;
-    source_plan.sources = {reviewed.sources[source_index].planned};
+    // Keep the reviewed policy and issues, but copy only this file.
+    const OutputPathPlan source_plan{
+        .layout = reviewed.plan.layout,
+        .destination = reviewed.plan.destination,
+        .operations = reviewed.plan.operations,
+        .sources = {reviewed.sources[source_index].planned},
+        .issues = reviewed.plan.issues,
+    };
     auto refreshed = preflight_output_paths(source_plan, cancellation);
     if (!refreshed) {
         return std::unexpected(std::move(refreshed.error()));
@@ -300,10 +308,6 @@ namespace {
     };
 }
 
-} // namespace
-
-namespace {
-
 // The folders an album left, removed where nothing stayed in them --
 // rmdir takes only an empty one. Their own folders only: never one above,
 // which may be a library's.
@@ -325,6 +329,233 @@ void remove_left_folders(const FilePublicationApplyResult& result) {
     }
 }
 
+using State = FilePublicationApplySourceState;
+using Kind = OutputPathPublicationKind;
+
+struct MetadataWork {
+    const std::vector<const metadata::MetadataWritePlanSource*>& sources;
+    MetadataOperationJournal& journal;
+    const MetadataDependentStateCommitter& update_tags;
+    const DestinationArtifactDependentStateCommitter& update_artifact;
+};
+
+struct PublicationBatch {
+    const OutputPathPreflight& preflight;
+    FilePublicationJournal& journal;
+    const FilePublicationDependentStateCommitter& update_path;
+    const core::CancellationToken& cancellation;
+    const MetadataWork* edits{nullptr};
+
+    [[nodiscard]] const metadata::MetadataWritePlanSource* tags(std::size_t index) const {
+        return edits ? edits->sources[index] : nullptr;
+    }
+
+    [[nodiscard]] core::Result<void> publish(FilePublicationApplySourceResult& result,
+                                             DirectoryTopologyGroup* group) const;
+    [[nodiscard]] FilePublicationApplyResult
+    run(const FilePublicationApplyProgressCallback& progress, std::size_t parallelism) const;
+};
+
+core::Result<void> PublicationBatch::publish(FilePublicationApplySourceResult& result,
+                                             DirectoryTopologyGroup* group) const {
+    const auto index = result.source_index;
+    const auto& reviewed = preflight.sources[index];
+    const auto* source = tags(index);
+    // An unchanged path reaches a worker only when the file has edits.
+    if (reviewed.publication == Kind::no_change) {
+        auto committed =
+            commit_metadata_source(*source, edits->journal, edits->update_tags, cancellation);
+        if (!committed) {
+            return std::unexpected(std::move(committed.error()));
+        }
+        result.published_metadata = committed->document;
+        result.metadata_commit = std::move(*committed);
+        return {};
+    }
+
+    std::unique_lock<std::mutex> topology_lock;
+    if (group) {
+        topology_lock = std::unique_lock{group->mutex};
+    }
+    auto fresh = refresh_source_preflight(preflight, index, cancellation);
+    if (!fresh) {
+        return std::unexpected(std::move(fresh.error()));
+    }
+    const auto& target = fresh->sources.front();
+    if (auto topology = require_reviewed_topology(reviewed, target, group); !topology) {
+        return topology;
+    }
+    // Serialize only the members still responsible for creating directories.
+    if (group && target.missing_directory_raw_paths.empty()) {
+        topology_lock.unlock();
+    }
+    const auto created = [group](std::span<const std::string> paths) {
+        if (group) {
+            group->created_raw_paths.insert(paths.begin(), paths.end());
+        }
+    };
+    std::optional<metadata::MetadataDocument> published_document;
+    const auto commit = [&]() -> core::Result<FilePublicationCommitResult> {
+        if (source) {
+            const auto preparer =
+                [source, &published_document](const std::string& prepared_raw_path,
+                                              const core::CancellationToken& source_cancellation)
+                -> core::Result<core::LocalSourceRevision> {
+                auto prepared = metadata::prepare_qualified_metadata_write_copy(
+                    *source, prepared_raw_path, source_cancellation);
+                if (!prepared) {
+                    return std::unexpected(std::move(prepared.error()));
+                }
+                published_document = std::move(prepared->document);
+                return prepared->prepared_revision;
+            };
+            const auto dependent =
+                [&published_document,
+                 this](const FilePublicationCommitResult& committed) -> core::Result<void> {
+                if (!published_document) {
+                    return std::unexpected(
+                        apply_error(core::ErrorCode::invariant,
+                                    "Destination artifact reached dependent state without verified "
+                                    "metadata",
+                                    committed.source_raw_path, committed.target_raw_path));
+                }
+                return edits->update_artifact(committed, *published_document);
+            };
+
+            return commit_destination_artifact_publication(*fresh, 0U, journal, preparer, dependent,
+                                                           cancellation, created);
+        }
+        if (auto sheet = rewritten_cue(preflight, index)) {
+            return commit_destination_artifact_publication(*fresh, 0U, journal,
+                                                           sheet_preparer(std::move(*sheet)),
+                                                           update_path, cancellation, created);
+        }
+        switch (target.publication) {
+        case Kind::same_filesystem_rename:
+            return commit_same_filesystem_publication(*fresh, 0U, journal, update_path,
+                                                      cancellation, created);
+        case Kind::cross_filesystem_copy:
+            return commit_cross_filesystem_publication(*fresh, 0U, journal, update_path,
+                                                       cancellation, created);
+        case Kind::no_change:
+            break;
+        }
+        return std::unexpected(apply_error(core::ErrorCode::invariant,
+                                           "Refreshed publication kind is invalid",
+                                           result.source_raw_path, result.target_raw_path));
+    };
+    auto committed = commit();
+    if (!committed) {
+        return std::unexpected(std::move(committed.error()));
+    }
+    result.commit = std::move(*committed);
+    result.published_metadata = std::move(published_document);
+    return {};
+}
+
+FilePublicationApplyResult
+PublicationBatch::run(const FilePublicationApplyProgressCallback& progress,
+                      std::size_t parallelism) const {
+    FilePublicationApplyResult result;
+    result.sources.reserve(preflight.sources.size());
+    std::size_t completed = 0U;
+    std::mutex progress_mutex;
+    const auto report = [&](const FilePublicationApplySourceResult& item) {
+        if (!progress) {
+            return;
+        }
+        std::scoped_lock lock{progress_mutex};
+        if (item.state != State::running) {
+            ++completed;
+        }
+        progress({.source_index = item.source_index,
+                  .source_raw_path = item.source_raw_path,
+                  .target_raw_path = item.target_raw_path,
+                  .publication = item.publication,
+                  .state = item.state,
+                  .completed_sources = completed,
+                  .total_sources = preflight.sources.size(),
+                  .issue = item.issue});
+    };
+
+    struct Work {
+        std::size_t index;
+        DirectoryTopologyGroup* group;
+    };
+    std::unordered_map<std::string_view, DirectoryTopologyGroup> groups;
+    std::vector<Work> work;
+    work.reserve(preflight.sources.size());
+    for (const auto& source : preflight.sources) {
+        const auto index = result.sources.size();
+        auto& item = result.sources.emplace_back();
+        item.source_index = index;
+        item.source_raw_path = source.planned.source_raw_path;
+        item.target_raw_path = source.planned.target_raw_path;
+        item.publication = source.publication;
+        if (source.publication == Kind::no_change && !tags(index)) {
+            item.state = State::unchanged;
+            report(item);
+            continue;
+        }
+        const auto& missing = source.missing_directory_raw_paths;
+        auto* group = source.publication == Kind::no_change || missing.empty()
+                          ? nullptr
+                          : &groups[missing.front()];
+        work.push_back({index, group});
+    }
+
+    const auto cancel = [&](FilePublicationApplySourceResult& item) {
+        item.state = State::cancelled;
+        item.issue =
+            apply_error(core::ErrorCode::cancelled,
+                        edits ? "Preparation Apply was cancelled before this source started"
+                              : "File Apply was cancelled before this source started",
+                        item.source_raw_path, item.target_raw_path);
+        report(item);
+    };
+    std::atomic_size_t next{0U};
+    const auto worker = [&] {
+        while (!cancellation.is_cancellation_requested()) {
+            const auto position = next.fetch_add(1U, std::memory_order_relaxed);
+            if (position >= work.size()) {
+                return;
+            }
+            const auto [index, group] = work[position];
+            auto& item = result.sources[index];
+            if (cancellation.is_cancellation_requested()) {
+                cancel(item);
+                return;
+            }
+            item.state = State::running;
+            report(item);
+            auto outcome = publish(item, group);
+            if (outcome) {
+                item.state = State::committed;
+            } else {
+                item.issue = std::move(outcome.error());
+                item.state = item.issue->code == core::ErrorCode::cancelled ? State::cancelled
+                                                                            : State::failed;
+            }
+            report(item);
+        }
+    };
+
+    {
+        const auto count = std::min(parallelism, work.size());
+        std::vector<std::jthread> workers;
+        workers.reserve(count);
+        for (std::size_t i = 0U; i < count; ++i) {
+            workers.emplace_back(worker);
+        }
+    }
+    for (auto& item : result.sources) {
+        if (item.state == State::pending) {
+            cancel(item);
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 core::Result<FilePublicationApplyResult>
@@ -342,181 +573,9 @@ apply_file_publications(const OutputPathPreflight& preflight, FilePublicationJou
             "1–8 workers"));
     }
 
-    FilePublicationApplyResult result;
-    result.sources.reserve(preflight.sources.size());
-    std::vector<std::size_t> changed_sources;
-    changed_sources.reserve(preflight.sources.size());
-    for (std::size_t index = 0U; index < preflight.sources.size(); ++index) {
-        const auto& source = preflight.sources[index];
-        const bool unchanged = source.publication == OutputPathPublicationKind::no_change;
-        result.sources.push_back(FilePublicationApplySourceResult{
-            .source_index = index,
-            .source_raw_path = source.planned.source_raw_path,
-            .target_raw_path = source.planned.target_raw_path,
-            .publication = source.publication,
-            .state = unchanged ? FilePublicationApplySourceState::unchanged
-                               : FilePublicationApplySourceState::pending,
-            .commit = std::nullopt,
-            .metadata_commit = std::nullopt,
-            .folder_image_commit = std::nullopt,
-            .published_metadata = std::nullopt,
-            .issue = std::nullopt,
-        });
-        if (!unchanged) {
-            changed_sources.push_back(index);
-        }
-    }
-
-    std::unordered_map<std::string, std::shared_ptr<DirectoryTopologyGroup>> groups_by_root;
-    std::vector<std::shared_ptr<DirectoryTopologyGroup>> topology_groups(preflight.sources.size());
-    for (const auto index : changed_sources) {
-        const auto& missing = preflight.sources[index].missing_directory_raw_paths;
-        if (missing.empty()) {
-            continue;
-        }
-        auto [found, inserted] = groups_by_root.try_emplace(missing.front());
-        if (inserted) {
-            found->second = std::make_shared<DirectoryTopologyGroup>();
-        }
-        topology_groups[index] = found->second;
-    }
-
-    std::atomic_size_t next_changed_source{0U};
-    std::size_t completed_sources{0U};
-    std::mutex progress_mutex;
-    const auto report = [&](const std::size_t index, const FilePublicationApplySourceState state,
-                            const bool completes_source,
-                            const std::optional<core::Error>& issue = std::nullopt) {
-        std::scoped_lock lock{progress_mutex};
-        if (completes_source) {
-            ++completed_sources;
-        }
-        if (!progress) {
-            return;
-        }
-        const auto& source = preflight.sources[index];
-        const FilePublicationApplyProgress update{
-            .source_index = index,
-            .source_raw_path = source.planned.source_raw_path,
-            .target_raw_path = source.planned.target_raw_path,
-            .publication = source.publication,
-            .state = state,
-            .completed_sources = completed_sources,
-            .total_sources = preflight.sources.size(),
-            .issue = issue,
-        };
-        progress(update);
-    };
-    for (std::size_t index = 0U; index < preflight.sources.size(); ++index) {
-        if (result.sources[index].state == FilePublicationApplySourceState::unchanged) {
-            report(index, FilePublicationApplySourceState::unchanged, true);
-        }
-    }
-
-    SynchronizedJournal synchronized_journal{journal};
-    const auto worker = [&] {
-        while (!cancellation.is_cancellation_requested()) {
-            const auto changed_index = next_changed_source.fetch_add(1U, std::memory_order_relaxed);
-            if (changed_index >= changed_sources.size()) {
-                return;
-            }
-            const auto index = changed_sources[changed_index];
-            auto& source_result = result.sources[index];
-            if (cancellation.is_cancellation_requested()) {
-                source_result.state = FilePublicationApplySourceState::cancelled;
-                source_result.issue =
-                    apply_error(core::ErrorCode::cancelled,
-                                "File Apply was cancelled before this source started",
-                                source_result.source_raw_path, source_result.target_raw_path);
-            } else {
-                source_result.state = FilePublicationApplySourceState::running;
-                report(index, source_result.state, false);
-
-                const auto& group = topology_groups[index];
-                std::unique_lock<std::mutex> topology_lock;
-                if (group) {
-                    topology_lock = std::unique_lock{group->mutex};
-                }
-                auto refreshed = refresh_source_preflight(preflight, index, cancellation);
-                if (refreshed) {
-                    auto topology = require_reviewed_topology(
-                        preflight.sources[index], refreshed->sources.front(), group.get());
-                    if (!topology) {
-                        refreshed = std::unexpected(std::move(topology.error()));
-                    }
-                }
-                const bool creates_directories =
-                    refreshed && !refreshed->sources.front().missing_directory_raw_paths.empty();
-                if (topology_lock.owns_lock() && !creates_directories) {
-                    topology_lock.unlock();
-                }
-                const auto remember_created_directories =
-                    [&group](const std::span<const std::string> paths) {
-                        if (group) {
-                            group->created_raw_paths.insert(paths.begin(), paths.end());
-                        }
-                    };
-
-                core::Result<FilePublicationCommitResult> committed =
-                    std::unexpected(refreshed ? apply_error(core::ErrorCode::invariant,
-                                                            "Refreshed publication kind is invalid",
-                                                            source_result.source_raw_path,
-                                                            source_result.target_raw_path)
-                                              : std::move(refreshed.error()));
-                auto sheet = refreshed ? rewritten_cue(preflight, index) : std::nullopt;
-                if (refreshed && sheet) {
-                    committed = commit_destination_artifact_publication(
-                        *refreshed, 0U, synchronized_journal, sheet_preparer(std::move(*sheet)),
-                        dependent_state_committer, cancellation, remember_created_directories);
-                } else if (refreshed) {
-                    switch (refreshed->sources.front().publication) {
-                    case OutputPathPublicationKind::same_filesystem_rename:
-                        committed = commit_same_filesystem_publication(
-                            *refreshed, 0U, synchronized_journal, dependent_state_committer,
-                            cancellation, remember_created_directories);
-                        break;
-                    case OutputPathPublicationKind::cross_filesystem_copy:
-                        committed = commit_cross_filesystem_publication(
-                            *refreshed, 0U, synchronized_journal, dependent_state_committer,
-                            cancellation, remember_created_directories);
-                        break;
-                    case OutputPathPublicationKind::no_change:
-                        break;
-                    }
-                }
-                if (committed) {
-                    source_result.state = FilePublicationApplySourceState::committed;
-                    source_result.commit = std::move(*committed);
-                } else {
-                    source_result.issue = std::move(committed.error());
-                    source_result.state = source_result.issue->code == core::ErrorCode::cancelled
-                                              ? FilePublicationApplySourceState::cancelled
-                                              : FilePublicationApplySourceState::failed;
-                }
-            }
-            report(index, source_result.state, true, source_result.issue);
-        }
-    };
-
-    const auto worker_count = std::min(options.maximum_parallelism, changed_sources.size());
-    std::vector<std::jthread> workers;
-    workers.reserve(worker_count);
-    for (std::size_t index = 0U; index < worker_count; ++index) {
-        workers.emplace_back(worker);
-    }
-    workers.clear();
-
-    for (const auto index : changed_sources) {
-        auto& source_result = result.sources[index];
-        if (source_result.state != FilePublicationApplySourceState::pending) {
-            continue;
-        }
-        source_result.state = FilePublicationApplySourceState::cancelled;
-        source_result.issue = apply_error(
-            core::ErrorCode::cancelled, "File Apply was cancelled before this source started",
-            source_result.source_raw_path, source_result.target_raw_path);
-        report(index, source_result.state, true, source_result.issue);
-    }
+    SynchronizedJournal files{journal};
+    const PublicationBatch batch{preflight, files, dependent_state_committer, cancellation};
+    auto result = batch.run(progress, options.maximum_parallelism);
     result.cancellation_requested =
         cancellation.is_cancellation_requested() || result.cancelled_source_count() > 0U;
     remove_left_folders(result);
@@ -549,24 +608,25 @@ core::Result<FilePublicationApplyResult> apply_preparation_publications(
     const auto& preflight = *plan.path_preflight;
     std::vector<const metadata::MetadataWritePlanSource*> metadata_sources(preflight.sources.size(),
                                                                            nullptr);
+    std::unordered_map<std::string_view, std::size_t> positions;
+    positions.reserve(preflight.sources.size());
+    for (std::size_t index = 0U; index < preflight.sources.size(); ++index) {
+        positions.try_emplace(preflight.sources[index].planned.source_raw_path, index);
+    }
     for (const auto& metadata_source : plan.metadata->sources) {
-        const auto found = std::ranges::find(preflight.sources, metadata_source.raw_path,
-                                             [](const auto& source) -> const std::string& {
-                                                 return source.planned.source_raw_path;
-                                             });
-        if (found == preflight.sources.end() || !metadata_source.expected_revision ||
+        const auto found = positions.find(metadata_source.raw_path);
+        if (found == positions.end() || !metadata_source.expected_revision ||
             !metadata_source.observed_revision ||
             !core::same_file(metadata_source.raw_path, *metadata_source.expected_revision,
                              *metadata_source.observed_revision) ||
             !core::same_file(metadata_source.raw_path, *metadata_source.observed_revision,
-                             found->observed_revision)) {
+                             preflight.sources[found->second].observed_revision)) {
             return std::unexpected(apply_error(
                 core::ErrorCode::invalid_argument,
                 "Preparation Apply metadata does not match its reviewed filesystem source",
                 metadata_source.raw_path));
         }
-        const auto index =
-            static_cast<std::size_t>(std::distance(preflight.sources.begin(), found));
+        const auto index = found->second;
         if (metadata_sources[index] != nullptr) {
             return std::unexpected(
                 apply_error(core::ErrorCode::invalid_argument,
@@ -579,10 +639,8 @@ core::Result<FilePublicationApplyResult> apply_preparation_publications(
     // A file that moves writes its tags and embedded cover into
     // its new copy; its folder cover is written in the folder it moves to
     // once every file -- and what travels with them -- is there.
-    std::vector<std::optional<metadata::MetadataWritePlanSource>> moving_metadata(
-        preflight.sources.size());
-    std::vector<std::optional<metadata::FolderImageWritePlan>> folder_after(
-        preflight.sources.size());
+    std::deque<metadata::MetadataWritePlanSource> moving_metadata;
+    std::vector<const metadata::FolderImageWritePlan*> folder_after(preflight.sources.size());
     for (std::size_t index = 0U; index < preflight.sources.size(); ++index) {
         const auto* metadata_source = metadata_sources[index];
         if (metadata_source == nullptr ||
@@ -590,8 +648,8 @@ core::Result<FilePublicationApplyResult> apply_preparation_publications(
             !metadata_source->artwork || !metadata_source->artwork->folder_image) {
             continue;
         }
-        folder_after[index] = *metadata_source->artwork->folder_image;
-        auto stripped = *metadata_source;
+        folder_after[index] = &*metadata_source->artwork->folder_image;
+        auto& stripped = moving_metadata.emplace_back(*metadata_source);
         if (metadata_source->artwork->embed) {
             auto embedded =
                 std::make_shared<metadata::ArtworkWritePlanSource>(*metadata_source->artwork);
@@ -600,245 +658,18 @@ core::Result<FilePublicationApplyResult> apply_preparation_publications(
         } else {
             stripped.artwork.reset();
         }
-        moving_metadata[index] = std::move(stripped);
         // Nothing left for the file itself: only moved.
         metadata_sources[index] =
-            moving_metadata[index]->changes.empty() && !moving_metadata[index]->artwork
-                ? nullptr
-                : &*moving_metadata[index];
+            stripped.changes.empty() && !stripped.artwork ? nullptr : &stripped;
     }
 
-    FilePublicationApplyResult result;
-    result.sources.reserve(preflight.sources.size());
-    std::vector<std::size_t> work_sources;
-    work_sources.reserve(preflight.sources.size());
-    for (std::size_t index = 0U; index < preflight.sources.size(); ++index) {
-        const auto& source = preflight.sources[index];
-        const auto has_work = source.publication != OutputPathPublicationKind::no_change ||
-                              metadata_sources[index] != nullptr;
-        result.sources.push_back(FilePublicationApplySourceResult{
-            .source_index = index,
-            .source_raw_path = source.planned.source_raw_path,
-            .target_raw_path = source.planned.target_raw_path,
-            .publication = source.publication,
-            .state = has_work ? FilePublicationApplySourceState::pending
-                              : FilePublicationApplySourceState::unchanged,
-            .commit = std::nullopt,
-            .metadata_commit = std::nullopt,
-            .folder_image_commit = std::nullopt,
-            .published_metadata = std::nullopt,
-            .issue = std::nullopt,
-        });
-        if (has_work) {
-            work_sources.push_back(index);
-        }
-    }
-
-    std::unordered_map<std::string, std::shared_ptr<DirectoryTopologyGroup>> groups_by_root;
-    std::vector<std::shared_ptr<DirectoryTopologyGroup>> topology_groups(preflight.sources.size());
-    for (const auto index : work_sources) {
-        const auto& source = preflight.sources[index];
-        if (source.publication == OutputPathPublicationKind::no_change ||
-            source.missing_directory_raw_paths.empty()) {
-            continue;
-        }
-        auto [found, inserted] =
-            groups_by_root.try_emplace(source.missing_directory_raw_paths.front());
-        if (inserted) {
-            found->second = std::make_shared<DirectoryTopologyGroup>();
-        }
-        topology_groups[index] = found->second;
-    }
-
-    std::atomic_size_t next_work_source{0U};
-    std::size_t completed_sources{0U};
-    std::mutex progress_mutex;
-    const auto report = [&](const std::size_t index, const FilePublicationApplySourceState state,
-                            const bool completes_source,
-                            const std::optional<core::Error>& issue = std::nullopt) {
-        std::scoped_lock lock{progress_mutex};
-        if (completes_source) {
-            ++completed_sources;
-        }
-        if (progress) {
-            const auto& source = preflight.sources[index];
-            progress(FilePublicationApplyProgress{
-                .source_index = index,
-                .source_raw_path = source.planned.source_raw_path,
-                .target_raw_path = source.planned.target_raw_path,
-                .publication = source.publication,
-                .state = state,
-                .completed_sources = completed_sources,
-                .total_sources = preflight.sources.size(),
-                .issue = issue,
-            });
-        }
-    };
-    for (std::size_t index = 0U; index < preflight.sources.size(); ++index) {
-        if (result.sources[index].state == FilePublicationApplySourceState::unchanged) {
-            report(index, FilePublicationApplySourceState::unchanged, true);
-        }
-    }
-
-    SynchronizedJournal synchronized_file_journal{file_journal};
-    SynchronizedMetadataJournal synchronized_metadata_journal{metadata_journal};
-    const auto worker = [&] {
-        while (!cancellation.is_cancellation_requested()) {
-            const auto work_index = next_work_source.fetch_add(1U, std::memory_order_relaxed);
-            if (work_index >= work_sources.size()) {
-                return;
-            }
-            const auto index = work_sources[work_index];
-            auto& source_result = result.sources[index];
-            source_result.state = FilePublicationApplySourceState::running;
-            report(index, source_result.state, false);
-
-            const auto& reviewed_source = preflight.sources[index];
-            const auto* metadata_source = metadata_sources[index];
-            std::optional<OutputPathPreflight> refreshed;
-            core::Result<void> outcome;
-            auto& group = topology_groups[index];
-            std::unique_lock<std::mutex> topology_lock;
-            if (group) {
-                topology_lock = std::unique_lock{group->mutex};
-            }
-            if (reviewed_source.publication != OutputPathPublicationKind::no_change) {
-                auto fresh = refresh_source_preflight(preflight, index, cancellation);
-                if (!fresh) {
-                    outcome = std::unexpected(std::move(fresh.error()));
-                } else if (auto topology = require_reviewed_topology(
-                               reviewed_source, fresh->sources.front(), group.get());
-                           !topology) {
-                    outcome = std::unexpected(std::move(topology.error()));
-                } else {
-                    refreshed = std::move(*fresh);
-                }
-            }
-            const auto creates_directories =
-                refreshed && !refreshed->sources.front().missing_directory_raw_paths.empty();
-            if (topology_lock.owns_lock() && !creates_directories) {
-                topology_lock.unlock();
-            }
-            const auto remember_created_directories =
-                [&group](const std::span<const std::string> paths) {
-                    if (group) {
-                        group->created_raw_paths.insert(paths.begin(), paths.end());
-                    }
-                };
-
-            if (outcome && metadata_source != nullptr && !refreshed) {
-                auto committed =
-                    commit_metadata_source(*metadata_source, synchronized_metadata_journal,
-                                           metadata_dependent_state_committer, cancellation);
-                if (committed) {
-                    source_result.published_metadata = committed->document;
-                    source_result.metadata_commit = std::move(*committed);
-                } else {
-                    outcome = std::unexpected(std::move(committed.error()));
-                }
-            } else if (outcome && metadata_source != nullptr && refreshed) {
-                std::optional<metadata::MetadataDocument> published_document;
-                const auto preparer = [metadata_source, &published_document](
-                                          const std::string& prepared_raw_path,
-                                          const core::CancellationToken& source_cancellation)
-                    -> core::Result<core::LocalSourceRevision> {
-                    auto prepared = metadata::prepare_qualified_metadata_write_copy(
-                        *metadata_source, prepared_raw_path, source_cancellation);
-                    if (!prepared) {
-                        return std::unexpected(std::move(prepared.error()));
-                    }
-                    published_document = std::move(prepared->document);
-                    return prepared->prepared_revision;
-                };
-                const auto dependent =
-                    [&published_document, &artifact_dependent_state_committer](
-                        const FilePublicationCommitResult& committed) -> core::Result<void> {
-                    if (!published_document) {
-                        return std::unexpected(apply_error(
-                            core::ErrorCode::invariant,
-                            "Destination artifact reached dependent state without verified "
-                            "metadata",
-                            committed.source_raw_path, committed.target_raw_path));
-                    }
-                    return artifact_dependent_state_committer(committed, *published_document);
-                };
-                auto committed = commit_destination_artifact_publication(
-                    *refreshed, 0U, synchronized_file_journal, preparer, dependent, cancellation,
-                    remember_created_directories);
-                if (committed) {
-                    source_result.commit = std::move(*committed);
-                    source_result.published_metadata = std::move(published_document);
-                } else {
-                    outcome = std::unexpected(std::move(committed.error()));
-                }
-            } else if (auto sheet =
-                           outcome && refreshed ? rewritten_cue(preflight, index) : std::nullopt;
-                       sheet) {
-                auto committed = commit_destination_artifact_publication(
-                    *refreshed, 0U, synchronized_file_journal, sheet_preparer(std::move(*sheet)),
-                    file_dependent_state_committer, cancellation, remember_created_directories);
-                if (committed) {
-                    source_result.commit = std::move(*committed);
-                } else {
-                    outcome = std::unexpected(std::move(committed.error()));
-                }
-            } else if (outcome && refreshed) {
-                core::Result<FilePublicationCommitResult> committed = std::unexpected(
-                    apply_error(core::ErrorCode::invariant, "Refreshed publication kind is invalid",
-                                source_result.source_raw_path, source_result.target_raw_path));
-                switch (refreshed->sources.front().publication) {
-                case OutputPathPublicationKind::same_filesystem_rename:
-                    committed = commit_same_filesystem_publication(
-                        *refreshed, 0U, synchronized_file_journal, file_dependent_state_committer,
-                        cancellation, remember_created_directories);
-                    break;
-                case OutputPathPublicationKind::cross_filesystem_copy:
-                    committed = commit_cross_filesystem_publication(
-                        *refreshed, 0U, synchronized_file_journal, file_dependent_state_committer,
-                        cancellation, remember_created_directories);
-                    break;
-                case OutputPathPublicationKind::no_change:
-                    break;
-                }
-                if (committed) {
-                    source_result.commit = std::move(*committed);
-                } else {
-                    outcome = std::unexpected(std::move(committed.error()));
-                }
-            }
-
-            if (outcome) {
-                source_result.state = FilePublicationApplySourceState::committed;
-            } else {
-                source_result.issue = std::move(outcome.error());
-                source_result.state = source_result.issue->code == core::ErrorCode::cancelled
-                                          ? FilePublicationApplySourceState::cancelled
-                                          : FilePublicationApplySourceState::failed;
-            }
-            report(index, source_result.state, true, source_result.issue);
-        }
-    };
-
-    const auto worker_count = std::min(options.maximum_parallelism, work_sources.size());
-    std::vector<std::jthread> workers;
-    workers.reserve(worker_count);
-    for (std::size_t index = 0U; index < worker_count; ++index) {
-        workers.emplace_back(worker);
-    }
-    workers.clear();
-
-    for (const auto index : work_sources) {
-        auto& source_result = result.sources[index];
-        if (source_result.state != FilePublicationApplySourceState::pending) {
-            continue;
-        }
-        source_result.state = FilePublicationApplySourceState::cancelled;
-        source_result.issue =
-            apply_error(core::ErrorCode::cancelled,
-                        "Preparation Apply was cancelled before this source started",
-                        source_result.source_raw_path, source_result.target_raw_path);
-        report(index, source_result.state, true, source_result.issue);
-    }
+    SynchronizedJournal files{file_journal};
+    SynchronizedMetadataJournal tags{metadata_journal};
+    const MetadataWork edits{metadata_sources, tags, metadata_dependent_state_committer,
+                             artifact_dependent_state_committer};
+    const PublicationBatch batch{preflight, files, file_dependent_state_committer, cancellation,
+                                 &edits};
+    auto result = batch.run(progress, options.maximum_parallelism);
     // The folder covers of the files that moved, in their new
     // folders: once each, kept as the files are, the image they replace --
     // the old cover that travelled along -- kept to undo.

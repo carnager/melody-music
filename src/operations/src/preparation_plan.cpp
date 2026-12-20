@@ -3,22 +3,12 @@
 #include "trackknife/operations/preparation_plan.hpp"
 
 #include <algorithm>
-#include <ranges>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 
 namespace trackknife::operations {
-namespace {
-
-[[nodiscard]] core::Error invalid_plan(std::string message) {
-    return core::Error{
-        .code = core::ErrorCode::invalid_argument,
-        .message = std::move(message),
-        .context = {},
-    };
-}
-
-} // namespace
 
 bool PreparationPlan::has_path_operation() const noexcept {
     return operations.rename_files || operations.move_files;
@@ -64,27 +54,29 @@ assemble_preparation_plan(const PreparationOperationSelection operations,
                           std::optional<OutputPathPreflight> output_path_preflight) {
     const auto has_path = operations.rename_files || operations.move_files;
     if (!operations.save_tags && !has_path && !operations.replaygain) {
-        return std::unexpected(invalid_plan("preparation requires at least one operation"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "preparation requires at least one operation");
     }
     if (!operations.save_tags && (metadata_context_change_count > 0U || metadata_plan)) {
-        return std::unexpected(
-            invalid_plan("metadata drafts cannot influence Rename or Move while Save tags is off"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "metadata drafts cannot influence Rename or Move while Save tags is off");
     }
     if (!has_path && (output_path_plan || output_path_preflight)) {
-        return std::unexpected(invalid_plan("an output-path component requires Rename or Move"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "an output-path component requires Rename or Move");
     }
     if (output_path_preflight && !output_path_plan) {
-        return std::unexpected(
-            invalid_plan("an output-path preflight requires its pure path plan"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "an output-path preflight requires its pure path plan");
     }
     if (output_path_plan && (output_path_plan->operations.rename_files != operations.rename_files ||
                              output_path_plan->operations.move_files != operations.move_files)) {
-        return std::unexpected(
-            invalid_plan("output-path operation choices disagree with the preparation plan"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "output-path operation choices disagree with the preparation plan");
     }
     if (output_path_preflight && output_path_preflight->plan != *output_path_plan) {
-        return std::unexpected(
-            invalid_plan("output-path preflight does not retain the reviewed pure plan"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "output-path preflight does not retain the reviewed pure plan");
     }
 
     PreparationPlan plan{
@@ -119,13 +111,17 @@ assemble_preparation_plan(const PreparationOperationSelection operations,
     }
     if (operations.save_tags && metadata_context_change_count > 0U && has_path && plan.metadata &&
         plan.output_paths) {
+        std::unordered_map<std::string_view, const core::LocalSourceRevision*> revisions;
+        revisions.reserve(plan.output_paths->sources.size());
+        for (const auto& path : plan.output_paths->sources) {
+            revisions.try_emplace(path.source_raw_path, &path.source_revision);
+        }
         for (const auto& source : plan.metadata->sources) {
-            const auto path_source = std::ranges::find(plan.output_paths->sources, source.raw_path,
-                                                       &PlannedOutputPathSource::source_raw_path);
-            if (path_source == plan.output_paths->sources.end() || !source.expected_revision ||
+            const auto found = revisions.find(source.raw_path);
+            if (found == revisions.end() || !source.expected_revision ||
                 !source.observed_revision ||
                 *source.expected_revision != *source.observed_revision ||
-                path_source->source_revision != *source.observed_revision) {
+                *found->second != *source.observed_revision) {
                 add_issue(PreparationPlanIssueKind::combined_source_mismatch,
                           "A changed metadata source does not match the exact reviewed path source "
                           "revision");

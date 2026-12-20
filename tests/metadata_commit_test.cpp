@@ -2917,8 +2917,12 @@ void combined_apply_reuses_directories_created_by_a_rolled_back_member(
     const auto second_target = target_parent / "second-target.flac";
     auto first_plan = title_plan(first, "First rolled-back title");
     auto second_plan = title_plan(second, "Second committed title");
-    CHECK(first_plan && second_plan);
-    if (!first_plan || !second_plan) {
+    const auto move_only = materialize(fixture_directory, directory.path() / "move.flac");
+    const auto leave = materialize(fixture_directory, directory.path() / "leave.flac");
+    auto moved = title_plan(move_only, "Not submitted");
+    auto unchanged = title_plan(leave, "Not submitted");
+    CHECK(first_plan && second_plan && moved && unchanged);
+    if (!first_plan || !second_plan || !moved || !unchanged) {
         return;
     }
 
@@ -2942,13 +2946,15 @@ void combined_apply_reuses_directories_created_by_a_rolled_back_member(
             .sanitized_basename = target.stem().native(),
             .item_indexes = {index},
             .sanitized = false,
-            .no_change = false,
+            .no_change = source_plan.raw_path == target.native(),
         });
     };
     add_path(*first_plan, first_target, 0U);
     add_path(*second_plan, second_target, 1U);
+    add_path(*moved, target_parent / "moved.flac", 2U);
+    add_path(*unchanged, leave, 3U);
     auto checked = operations::preflight_output_paths(path_plan);
-    CHECK(checked && checked->ready() && checked->sources.size() == 2U &&
+    CHECK(checked && checked->ready() && checked->sources.size() == 4U &&
           checked->sources[0].missing_directory_raw_paths ==
               checked->sources[1].missing_directory_raw_paths);
     if (!checked || !checked->ready()) {
@@ -2956,7 +2962,7 @@ void combined_apply_reuses_directories_created_by_a_rolled_back_member(
     }
     auto plan = operations::assemble_preparation_plan(
         {.save_tags = true, .rename_files = true, .move_files = false, .replaygain = false}, 2U,
-        metadata::MetadataWritePlan{.sources = {*first_plan, *second_plan}, .patch_count = 2U},
+        metadata::MetadataWritePlan{.sources = {*second_plan, *first_plan}, .patch_count = 2U},
         path_plan, *checked);
     const auto database_path = directory.path() / "rollback-directories.sqlite3";
     auto file_journal = persistence::SqliteFilePublicationJournal::open(database_path);
@@ -2966,6 +2972,9 @@ void combined_apply_reuses_directories_created_by_a_rolled_back_member(
         return;
     }
 
+    // Metadata edits can be reviewed in a different order than the paths.
+    // Unchanged rows finish before any worker starts.
+    std::vector<operations::FilePublicationApplyProgress> progress;
     auto applied = operations::apply_preparation_publications(
         *plan, *file_journal, *metadata_journal,
         [](const operations::MetadataCommitResult&) -> core::Result<void> { return {}; },
@@ -2981,9 +2990,19 @@ void combined_apply_reuses_directories_created_by_a_rolled_back_member(
             }
             return {};
         },
-        {}, {}, operations::FilePublicationApplyOptions{.maximum_parallelism = 1U});
+        [&progress](const auto& event) { progress.push_back(event); }, {},
+        operations::FilePublicationApplyOptions{.maximum_parallelism = 1U});
+    using ApplyState = operations::FilePublicationApplySourceState;
+    CHECK(progress.size() == 7U && progress.front().state == ApplyState::unchanged &&
+          progress.front().source_index == 3U && progress.front().completed_sources == 1U &&
+          progress.back().completed_sources == 4U && progress.back().total_sources == 4U);
+    CHECK(applied && applied->sources.size() == 4U && applied->sources[2].commit &&
+          !applied->sources[2].published_metadata &&
+          applied->sources[3].state == ApplyState::unchanged);
+    CHECK(!std::filesystem::exists(move_only) &&
+          std::filesystem::exists(target_parent / "moved.flac") && std::filesystem::exists(leave));
     CHECK(applied && applied->failed_source_count() == 1U &&
-          applied->committed_source_count() == 1U && applied->sources[0].issue &&
+          applied->committed_source_count() == 2U && applied->sources[0].issue &&
           applied->sources[0].issue->message == "injected combined dependent-state conflict" &&
           applied->sources[1].state == operations::FilePublicationApplySourceState::committed);
     CHECK(std::filesystem::exists(first) && !std::filesystem::exists(first_target) &&

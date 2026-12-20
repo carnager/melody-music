@@ -35,6 +35,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Matching files after a batch save | 198,522 | 4,436 |
 | Tagger and artwork progress | 198,397 | 4,561 |
 | Open files and revisions | 198,243 | 4,715 |
+| Moves with and without tag edits | 198,070 | 4,888 |
 
 ## Catalogue and file requests
 
@@ -275,6 +276,14 @@ for an open descriptor. Explicit close failures can still stop a write.
 The same conversion from a filesystem status to a revision is used at
 discovery, preflight and commit. A test moves a live descriptor twice
 and checks that the replaced descriptor closes and the new one stays open.
+
+## Moves with and without tag edits
+
+One bounded worker queue handles both cases, including progress, cancellation
+and checking which missing directories this batch created. Preparation and
+Apply index reviewed paths once. Rechecking a file copies only its own plan
+entry. A mixed FLAC batch exercises rollback, directory reuse, out-of-order
+tag edits, a plain move and an unchanged file.
 
 ## Build sample
 
