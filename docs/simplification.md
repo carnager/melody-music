@@ -30,6 +30,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Settings pages and tag editor | 199,202 | 3,756 |
 | Track selection across outputs | 198,894 | 4,064 |
 | List updates after a write | 198,822 | 4,136 |
+| ReplayGain write plans | 198,664 | 4,294 |
 
 ## Catalogue and file requests
 
@@ -211,6 +212,20 @@ A list applies a CUE or sidecar result in one pass over its rows and undo
 history. Album and track fields keep their distinct scopes. Metadata writes
 and relocations share the checks for stale rows before changing any visible
 row. Undo now drops cached display values for changed tracks, too.
+
+## ReplayGain write plans
+
+The planner groups edits by sheet or sidecar and finds all their occurrences
+in one pass over the selection. Revision checks and field validation are
+shared. A duplicate with no edit still belongs to the write, without getting
+a vote in a conflict.
+
+A temporary harness compared the complete plans against the previous code
+for 1,000 seeded drafts. All matched. In a separate stress case with 4,096
+chapter gains on one file, median planning time over five runs went from
+673 ms to 1.66 ms. Both planner functions were compiled at `-O2` against the
+dev libraries with an in-memory revision reader. This isolates the repeated
+scans. It excludes measurement, file I/O and writing.
 
 ## Build sample
 

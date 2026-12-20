@@ -9,6 +9,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <map>
 #include <ranges>
@@ -30,8 +31,8 @@ namespace {
     return result;
 }
 
-void add_issue(MetadataWritePlanSource& source, const MetadataWritePlanIssueKind kind,
-               core::Error error, const std::optional<std::size_t> field_index = std::nullopt,
+void add_issue(auto& source, const MetadataWritePlanIssueKind kind, core::Error error,
+               const std::optional<std::size_t> field_index = std::nullopt,
                std::vector<std::size_t> item_indexes = {}) {
     source.issues.push_back(MetadataWritePlanIssue{
         .kind = kind,
@@ -47,16 +48,19 @@ void add_issue(MetadataWritePlanSource& source, const MetadataWritePlanIssueKind
     return left.kind == right.kind && left.values == right.values;
 }
 
+// ReplayGain fields on a CUE-bound logical track resolve to a
+// sheet rewrite. R128 fields have no CUE convention and stay blocked.
+[[nodiscard]] bool is_replay_gain_field(const std::string& canonical_name) {
+    return canonical_name == "replaygaintrackgain" || canonical_name == "replaygaintrackpeak" ||
+           canonical_name == "replaygainalbumgain" || canonical_name == "replaygainalbumpeak";
+}
+
 [[nodiscard]] bool is_non_embedded(const StagedMetadataSelection& selection,
                                    const MetadataWritePlanIntent& intent,
                                    const std::size_t field_index) {
-    const auto& field = selection.field(field_index);
+    const auto& name = selection.field(field_index).canonical_name;
     if (selection.source(intent.item_index).logical_track &&
-        (field.canonical_name == "replaygaintrackgain" ||
-         field.canonical_name == "replaygaintrackpeak" ||
-         field.canonical_name == "replaygainalbumgain" ||
-         field.canonical_name == "replaygainalbumpeak" || field.canonical_name == "r128trackgain" ||
-         field.canonical_name == "r128albumgain")) {
+        (is_replay_gain_field(name) || name == "r128trackgain" || name == "r128albumgain")) {
         return true;
     }
     const auto* cell = selection.cell(intent.item_index, field_index);
@@ -101,21 +105,14 @@ void add_issue(MetadataWritePlanSource& source, const MetadataWritePlanIssueKind
     return core::fail(core::ErrorCode::cancelled, "metadata write-plan revalidation was cancelled");
 }
 
-// ReplayGain fields on a CUE-bound logical track resolve to a
-// sheet rewrite. R128 fields have no CUE convention and stay blocked.
-[[nodiscard]] bool is_cue_replay_gain_field(const std::string& canonical_name) {
-    return canonical_name == "replaygaintrackgain" || canonical_name == "replaygaintrackpeak" ||
-           canonical_name == "replaygainalbumgain" || canonical_name == "replaygainalbumpeak";
-}
-
 [[nodiscard]] bool is_cue_album_field(const std::string& canonical_name) {
     return canonical_name == "replaygainalbumgain" || canonical_name == "replaygainalbumpeak";
 }
 
 // Staged text must already be a number the sheet committer can
 // canonicalize: optional +, optional dB suffix on gains, sane ranges.
-[[nodiscard]] bool valid_cue_replay_gain_value(const std::string& canonical_name,
-                                               std::string_view text) {
+[[nodiscard]] bool valid_replay_gain_value(const std::string& canonical_name,
+                                           std::string_view text) {
     const bool gain =
         canonical_name == "replaygaintrackgain" || canonical_name == "replaygainalbumgain";
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) {
@@ -143,57 +140,148 @@ void add_issue(MetadataWritePlanSource& source, const MetadataWritePlanIssueKind
     return suffix.empty() && (gain ? std::abs(value) <= 60.0 : value >= 0.0);
 }
 
-void add_cue_issue(MetadataWritePlanCueSheet& sheet, const MetadataWritePlanIssueKind kind,
-                   core::Error error, const std::optional<std::size_t> field_index = std::nullopt,
-                   std::vector<std::size_t> item_indexes = {}) {
-    sheet.issues.push_back(MetadataWritePlanIssue{
-        .kind = kind,
-        .error = std::move(error),
-        .field_index = field_index,
-        .item_indexes = std::move(item_indexes),
-        .blocking = true,
-    });
-}
+struct BaselineRevisions {
+    std::optional<core::LocalSourceRevision> expected;
+    std::vector<std::size_t> missing;
+    std::vector<std::size_t> inconsistent;
 
-void add_sidecar_issue(MetadataWritePlanSidecar& sidecar, const MetadataWritePlanIssueKind kind,
-                       core::Error error,
-                       const std::optional<std::size_t> field_index = std::nullopt,
-                       std::vector<std::size_t> item_indexes = {}) {
-    sidecar.issues.push_back(MetadataWritePlanIssue{
-        .kind = kind,
-        .error = std::move(error),
-        .field_index = field_index,
-        .item_indexes = std::move(item_indexes),
-        .blocking = true,
-    });
-}
+    void observe(std::size_t item, const std::optional<core::LocalSourceRevision>& revision) {
+        if (!revision) {
+            missing.push_back(item);
+        } else if (!expected) {
+            expected = revision;
+        } else if (expected != revision) {
+            inconsistent.push_back(item);
+        }
+    }
 
-struct CueIntentRecord {
-    std::size_t field_index{0U};
-    std::string canonical_name;
-    std::size_t item_index{0U};
-    StagedMetadataPatchKind kind{StagedMetadataPatchKind::replace_values};
-    std::vector<std::string> values;
-    std::size_t file_index{0U};
-    std::size_t track_index{0U};
-    std::optional<core::LocalSourceRevision> cue_revision;
-};
-
-struct SidecarIntentRecord {
-    std::size_t field_index{0U};
-    std::string canonical_name;
-    std::size_t item_index{0U};
-    StagedMetadataPatchKind kind{StagedMetadataPatchKind::replace_values};
-    std::vector<std::string> values;
-    StagedLogicalIdentity identity;
-    std::optional<core::LocalSourceRevision> source_revision;
+    template <class Target> void report(Target& target, const std::string& path) {
+        // Embedded changes are visited by field and reported once per item.
+        // Sheet and sidecar issues retain the original patch order.
+        if constexpr (std::same_as<Target, MetadataWritePlanSource>) {
+            for (auto* items : {&missing, &inconsistent}) {
+                std::ranges::sort(*items);
+                items->erase(std::ranges::unique(*items).begin(), items->end());
+            }
+        }
+        constexpr bool cue = std::same_as<Target, MetadataWritePlanCueSheet>;
+        target.expected_revision = expected;
+        if (!missing.empty()) {
+            add_issue(target, MetadataWritePlanIssueKind::missing_baseline_revision,
+                      planner_error(core::ErrorCode::conflict,
+                                    cue ? "a staged CUE occurrence has no captured sheet revision"
+                                        : "a staged occurrence has no captured source revision",
+                                    path),
+                      std::nullopt, std::move(missing));
+        }
+        if (!inconsistent.empty()) {
+            add_issue(target, MetadataWritePlanIssueKind::inconsistent_baseline_revision,
+                      planner_error(core::ErrorCode::conflict,
+                                    cue ? "staged CUE occurrences disagree about the sheet revision"
+                                        : "staged occurrences disagree about the source revision",
+                                    path),
+                      std::nullopt, std::move(inconsistent));
+        }
+    }
 };
 
 // Ordered map key for one logical identity inside a physical file.
-[[nodiscard]] std::tuple<int, int, std::int64_t, std::int64_t>
-identity_key(const StagedLogicalIdentity& identity) {
+using IdentityKey = std::tuple<int, int, std::int64_t, std::int64_t>;
+[[nodiscard]] IdentityKey identity_key(const StagedLogicalIdentity& identity) {
     return {identity.stream_index.value_or(-1), identity.subsong_index.value_or(-1),
             identity.start_sample.value_or(-1), identity.end_sample.value_or(-1)};
+}
+
+// Group references into staged_patches. A field owns its values only once
+// the plan is built, even when many occurrences agree on the same edit.
+using GainFields = std::map<std::string, std::vector<const StagedMetadataPatch*>>;
+struct GainTrack {
+    GainFields fields;
+    std::vector<std::size_t> occurrences;
+};
+
+struct CueEdits {
+    BaselineRevisions revisions;
+    GainFields album;
+    std::map<std::pair<std::size_t, std::size_t>, GainTrack> tracks;
+};
+
+struct SidecarEdits {
+    BaselineRevisions revisions;
+    std::map<IdentityKey, GainTrack> entries;
+};
+
+template <class Target>
+void validate_gain(Target& target, const std::string& path,
+                   const MetadataWritePlanLoudnessField& field) {
+    constexpr bool cue = std::same_as<Target, MetadataWritePlanCueSheet>;
+    if (field.kind == StagedMetadataPatchKind::replace_values &&
+        (field.values.size() != 1U ||
+         !valid_replay_gain_value(field.canonical_name, field.values.front()))) {
+        add_issue(target, MetadataWritePlanIssueKind::unsupported_field_mapping,
+                  planner_error(core::ErrorCode::unsupported,
+                                cue ? "a CUE ReplayGain value must be a single number the sheet "
+                                      "writer can canonicalize"
+                                    : "a sidecar loudness value must be a single number the writer "
+                                      "can canonicalize",
+                                path),
+                  field.field_index, field.item_indexes);
+    }
+}
+
+template <class Target>
+std::vector<MetadataWritePlanLoudnessField> gain_fields(Target& target, const std::string& path,
+                                                        const GainFields& groups) {
+    constexpr bool cue = std::same_as<Target, MetadataWritePlanCueSheet>;
+    std::vector<MetadataWritePlanLoudnessField> fields;
+    fields.reserve(groups.size());
+    for (const auto& [name, edits] : groups) {
+        const auto& first = *edits.front();
+        auto& field = fields.emplace_back(MetadataWritePlanLoudnessField{
+            .field_index = first.field_index,
+            .canonical_name = name,
+            .kind = first.kind,
+            .values = first.values,
+            .item_indexes = {},
+        });
+        bool conflicting = false;
+        for (const auto* edit : edits) {
+            field.item_indexes.push_back(edit->item_index);
+            conflicting = conflicting || edit->kind != first.kind || edit->values != first.values;
+        }
+        if (conflicting) {
+            add_issue(
+                target, MetadataWritePlanIssueKind::conflicting_logical_edits,
+                planner_error(core::ErrorCode::conflict,
+                              cue ? "staged occurrences disagree about one CUE ReplayGain value"
+                                  : "staged occurrences disagree about one sidecar loudness value",
+                              path),
+                field.field_index, field.item_indexes);
+        } else {
+            validate_gain(target, path, field);
+        }
+    }
+    return fields;
+}
+
+template <class Target>
+void revalidate_gain(Target& target, const std::string& path, const MetadataFileAccess& access) {
+    constexpr bool cue = std::same_as<Target, MetadataWritePlanCueSheet>;
+    auto observed = access.revision(path);
+    if (!observed) {
+        add_issue(target, MetadataWritePlanIssueKind::source_revalidation_failed,
+                  std::move(observed.error()));
+        return;
+    }
+    target.observed_revision = *observed;
+    if (target.expected_revision && *target.expected_revision != *observed) {
+        add_issue(
+            target, MetadataWritePlanIssueKind::source_changed,
+            planner_error(core::ErrorCode::conflict,
+                          cue ? "the CUE sheet changed after the ReplayGain draft was captured"
+                              : "the source changed after the loudness draft was captured",
+                          path));
+    }
 }
 
 } // namespace
@@ -312,8 +400,8 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
     std::unordered_map<std::string, std::size_t> source_positions;
     source_positions.reserve(std::min(patches.patch_count(), selection.item_count()));
     std::vector<std::unordered_map<std::size_t, std::size_t>> change_positions;
-    std::map<std::string, std::vector<CueIntentRecord>> cue_buckets;
-    std::map<std::string, std::vector<SidecarIntentRecord>> sidecar_buckets;
+    std::map<std::string, CueEdits> cue_buckets;
+    std::map<std::string, SidecarEdits> sidecar_buckets;
 
     const auto staged_patches = patches.patches();
     for (const auto& patch : staged_patches) {
@@ -327,40 +415,28 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
                               "metadata write plan contains a patch outside its staged selection"));
         }
         const auto& staged_source = selection.source(patch.item_index);
-        if (staged_source.cue_sheet && staged_source.logical_track &&
-            is_cue_replay_gain_field(selection.field(patch.field_index).canonical_name)) {
-            cue_buckets[staged_source.cue_sheet->raw_cue_path].push_back(CueIntentRecord{
-                .field_index = patch.field_index,
-                .canonical_name = selection.field(patch.field_index).canonical_name,
-                .item_index = patch.item_index,
-                .kind = patch.kind,
-                .values = patch.values,
-                .file_index = staged_source.cue_sheet->file_index,
-                .track_index = staged_source.cue_sheet->track_index,
-                .cue_revision = staged_source.cue_sheet->cue_revision,
-            });
-            continue;
-        }
-        // The same fields on a non-CUE logical track resolve to
-        // its loudness sidecar, keyed by the captured logical identity.
-        // The sidecar-only policy widens the routing to
-        // every non-CUE source; whole-file drafts use the empty identity.
-        const auto sidecar_target =
-            !staged_source.cue_sheet &&
-            is_cue_replay_gain_field(selection.field(patch.field_index).canonical_name) &&
-            (options.sidecar_loudness ||
-             (staged_source.logical_track && staged_source.logical_identity));
-        if (sidecar_target) {
-            sidecar_buckets[staged_source.raw_path].push_back(SidecarIntentRecord{
-                .field_index = patch.field_index,
-                .canonical_name = selection.field(patch.field_index).canonical_name,
-                .item_index = patch.item_index,
-                .kind = patch.kind,
-                .values = patch.values,
-                .identity = staged_source.logical_identity.value_or(StagedLogicalIdentity{}),
-                .source_revision = staged_source.source_revision,
-            });
-            continue;
+        const auto& name = selection.field(patch.field_index).canonical_name;
+        if (is_replay_gain_field(name)) {
+            const auto& cue = staged_source.cue_sheet;
+            if (cue && staged_source.logical_track) {
+                auto& sheet = cue_buckets[cue->raw_cue_path];
+                sheet.revisions.observe(patch.item_index, cue->cue_revision);
+                auto& fields = is_cue_album_field(name)
+                                   ? sheet.album
+                                   : sheet.tracks[{cue->file_index, cue->track_index}].fields;
+                fields[name].push_back(&patch);
+                continue;
+            }
+            // The sidecar-only policy includes whole files under the empty identity.
+            if (!cue && (options.sidecar_loudness ||
+                         (staged_source.logical_track && staged_source.logical_identity))) {
+                auto& sidecar = sidecar_buckets[staged_source.raw_path];
+                sidecar.revisions.observe(patch.item_index, staged_source.source_revision);
+                const auto identity =
+                    staged_source.logical_identity.value_or(StagedLogicalIdentity{});
+                sidecar.entries[identity_key(identity)].fields[name].push_back(&patch);
+                continue;
+            }
         }
         auto [source_position, inserted] =
             source_positions.emplace(staged_source.raw_path, plan.sources.size());
@@ -402,300 +478,79 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
         });
     }
 
-    for (std::size_t item_index = 0U; item_index < selection.item_count(); ++item_index) {
-        const auto found = source_positions.find(selection.source(item_index).raw_path);
+    // A write affects every occurrence, even those with no patch of their own.
+    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
+        const auto& source = selection.source(item);
+        const auto found = source_positions.find(source.raw_path);
         if (found != source_positions.end()) {
-            plan.sources[found->second].occurrence_indexes.push_back(item_index);
+            plan.sources[found->second].occurrence_indexes.push_back(item);
         }
-    }
-
-    for (auto& [raw_cue_path, records] : cue_buckets) {
-        MetadataWritePlanCueSheet sheet{
-            .raw_cue_path = raw_cue_path,
-            .expected_revision = std::nullopt,
-            .observed_revision = std::nullopt,
-            .tracks = {},
-            .album_fields = {},
-            .issues = {},
-        };
-
-        std::optional<core::LocalSourceRevision> expected;
-        std::vector<std::size_t> missing_revision_items;
-        std::vector<std::size_t> inconsistent_revision_items;
-        for (const auto& record : records) {
-            if (!record.cue_revision) {
-                missing_revision_items.push_back(record.item_index);
-            } else if (!expected) {
-                expected = record.cue_revision;
-            } else if (*expected != *record.cue_revision) {
-                inconsistent_revision_items.push_back(record.item_index);
-            }
-        }
-        sheet.expected_revision = expected;
-        if (!missing_revision_items.empty()) {
-            add_cue_issue(sheet, MetadataWritePlanIssueKind::missing_baseline_revision,
-                          planner_error(core::ErrorCode::conflict,
-                                        "a staged CUE occurrence has no captured sheet revision",
-                                        raw_cue_path),
-                          std::nullopt, std::move(missing_revision_items));
-        }
-        if (!inconsistent_revision_items.empty()) {
-            add_cue_issue(sheet, MetadataWritePlanIssueKind::inconsistent_baseline_revision,
-                          planner_error(core::ErrorCode::conflict,
-                                        "staged CUE occurrences disagree about the sheet revision",
-                                        raw_cue_path),
-                          std::nullopt, std::move(inconsistent_revision_items));
-        }
-
-        const auto finalize_field =
-            [&sheet, &raw_cue_path](const std::vector<const CueIntentRecord*>& intents)
-            -> MetadataWritePlanLoudnessField {
-            MetadataWritePlanLoudnessField field{
-                .field_index = intents.front()->field_index,
-                .canonical_name = intents.front()->canonical_name,
-                .kind = intents.front()->kind,
-                .values = intents.front()->values,
-                .item_indexes = {},
-            };
-            bool conflicting = false;
-            for (const auto* intent : intents) {
-                field.item_indexes.push_back(intent->item_index);
-                conflicting =
-                    conflicting || intent->kind != field.kind || intent->values != field.values;
-            }
-            if (conflicting) {
-                add_cue_issue(
-                    sheet, MetadataWritePlanIssueKind::conflicting_logical_edits,
-                    planner_error(core::ErrorCode::conflict,
-                                  "staged occurrences disagree about one CUE ReplayGain value",
-                                  raw_cue_path),
-                    field.field_index, field.item_indexes);
-            } else if (field.kind == StagedMetadataPatchKind::replace_values &&
-                       (field.values.size() != 1U ||
-                        !valid_cue_replay_gain_value(field.canonical_name, field.values.front()))) {
-                add_cue_issue(sheet, MetadataWritePlanIssueKind::unsupported_field_mapping,
-                              planner_error(core::ErrorCode::unsupported,
-                                            "a CUE ReplayGain value must be a single number the "
-                                            "sheet writer can canonicalize",
-                                            raw_cue_path),
-                              field.field_index, field.item_indexes);
-            }
-            return field;
-        };
-
-        std::map<std::string, std::vector<const CueIntentRecord*>> album_groups;
-        std::map<std::tuple<std::size_t, std::size_t, std::string>,
-                 std::vector<const CueIntentRecord*>>
-            track_groups;
-        for (const auto& record : records) {
-            if (is_cue_album_field(record.canonical_name)) {
-                album_groups[record.canonical_name].push_back(&record);
-            } else {
-                track_groups[{record.file_index, record.track_index, record.canonical_name}]
-                    .push_back(&record);
-            }
-        }
-        for (const auto& [name, intents] : album_groups) {
-            sheet.album_fields.push_back(finalize_field(intents));
-        }
-        std::map<std::pair<std::size_t, std::size_t>, std::size_t> track_positions;
-        for (const auto& [key, intents] : track_groups) {
-            const auto track_key = std::pair{std::get<0>(key), std::get<1>(key)};
-            auto [position, inserted] = track_positions.emplace(track_key, sheet.tracks.size());
-            if (inserted) {
-                sheet.tracks.push_back(MetadataWritePlanCueTrack{
-                    .file_index = track_key.first,
-                    .track_index = track_key.second,
-                    .occurrence_indexes = {},
-                    .fields = {},
-                });
-            }
-            sheet.tracks[position->second].fields.push_back(finalize_field(intents));
-        }
-        for (auto& track : sheet.tracks) {
-            for (std::size_t item_index = 0U; item_index < selection.item_count(); ++item_index) {
-                const auto& binding = selection.source(item_index).cue_sheet;
-                if (binding && binding->raw_cue_path == raw_cue_path &&
-                    binding->file_index == track.file_index &&
-                    binding->track_index == track.track_index) {
-                    track.occurrence_indexes.push_back(item_index);
+        if (const auto& cue = source.cue_sheet) {
+            const auto sheet = cue_buckets.find(cue->raw_cue_path);
+            if (sheet != cue_buckets.end()) {
+                auto& tracks = sheet->second.tracks;
+                const auto track = tracks.find({cue->file_index, cue->track_index});
+                if (track != tracks.end()) {
+                    track->second.occurrences.push_back(item);
                 }
             }
         }
-
-        auto observed = access.revision(raw_cue_path);
-        if (!observed) {
-            add_cue_issue(sheet, MetadataWritePlanIssueKind::source_revalidation_failed,
-                          std::move(observed.error()));
-        } else {
-            sheet.observed_revision = *observed;
-            if (sheet.expected_revision && *sheet.expected_revision != *observed) {
-                add_cue_issue(
-                    sheet, MetadataWritePlanIssueKind::source_changed,
-                    planner_error(core::ErrorCode::conflict,
-                                  "the CUE sheet changed after the ReplayGain draft was captured",
-                                  raw_cue_path));
+        if (source.logical_identity) {
+            const auto sidecar = sidecar_buckets.find(source.raw_path);
+            if (sidecar != sidecar_buckets.end()) {
+                auto& entries = sidecar->second.entries;
+                const auto entry = entries.find(identity_key(*source.logical_identity));
+                if (entry != entries.end()) {
+                    entry->second.occurrences.push_back(item);
+                }
             }
         }
+    }
+
+    for (auto& [path, edits] : cue_buckets) {
+        MetadataWritePlanCueSheet sheet;
+        sheet.raw_cue_path = path;
+        edits.revisions.report(sheet, path);
+        sheet.album_fields = gain_fields(sheet, path, edits.album);
+        for (auto& [key, track] : edits.tracks) {
+            sheet.tracks.push_back({
+                .file_index = key.first,
+                .track_index = key.second,
+                .occurrence_indexes = std::move(track.occurrences),
+                .fields = gain_fields(sheet, path, track.fields),
+            });
+        }
+        revalidate_gain(sheet, path, access);
         plan.cue_sheets.push_back(std::move(sheet));
     }
 
-    for (auto& [raw_audio_path, records] : sidecar_buckets) {
-        MetadataWritePlanSidecar sidecar{
-            .raw_audio_path = raw_audio_path,
-            .expected_revision = std::nullopt,
-            .observed_revision = std::nullopt,
-            .entries = {},
-            .issues = {},
-        };
-
-        std::optional<core::LocalSourceRevision> expected;
-        std::vector<std::size_t> missing_revision_items;
-        std::vector<std::size_t> inconsistent_revision_items;
-        for (const auto& record : records) {
-            if (!record.source_revision) {
-                missing_revision_items.push_back(record.item_index);
-            } else if (!expected) {
-                expected = record.source_revision;
-            } else if (*expected != *record.source_revision) {
-                inconsistent_revision_items.push_back(record.item_index);
-            }
-        }
-        sidecar.expected_revision = expected;
-        if (!missing_revision_items.empty()) {
-            add_sidecar_issue(sidecar, MetadataWritePlanIssueKind::missing_baseline_revision,
-                              planner_error(core::ErrorCode::conflict,
-                                            "a staged occurrence has no captured source revision",
-                                            raw_audio_path),
-                              std::nullopt, std::move(missing_revision_items));
-        }
-        if (!inconsistent_revision_items.empty()) {
-            add_sidecar_issue(sidecar, MetadataWritePlanIssueKind::inconsistent_baseline_revision,
-                              planner_error(core::ErrorCode::conflict,
-                                            "staged occurrences disagree about the source revision",
-                                            raw_audio_path),
-                              std::nullopt, std::move(inconsistent_revision_items));
-        }
-
-        const auto finalize_field =
-            [&sidecar, &raw_audio_path](const std::vector<const SidecarIntentRecord*>& intents)
-            -> MetadataWritePlanLoudnessField {
-            MetadataWritePlanLoudnessField field{
-                .field_index = intents.front()->field_index,
-                .canonical_name = intents.front()->canonical_name,
-                .kind = intents.front()->kind,
-                .values = intents.front()->values,
-                .item_indexes = {},
-            };
-            bool conflicting = false;
-            for (const auto* intent : intents) {
-                field.item_indexes.push_back(intent->item_index);
-                conflicting =
-                    conflicting || intent->kind != field.kind || intent->values != field.values;
-            }
-            if (conflicting) {
-                add_sidecar_issue(
-                    sidecar, MetadataWritePlanIssueKind::conflicting_logical_edits,
-                    planner_error(core::ErrorCode::conflict,
-                                  "staged occurrences disagree about one sidecar loudness value",
-                                  raw_audio_path),
-                    field.field_index, field.item_indexes);
-            } else if (field.kind == StagedMetadataPatchKind::replace_values &&
-                       (field.values.size() != 1U ||
-                        !valid_cue_replay_gain_value(field.canonical_name, field.values.front()))) {
-                add_sidecar_issue(sidecar, MetadataWritePlanIssueKind::unsupported_field_mapping,
-                                  planner_error(core::ErrorCode::unsupported,
-                                                "a sidecar loudness value must be a single "
-                                                "number the writer can canonicalize",
-                                                raw_audio_path),
-                                  field.field_index, field.item_indexes);
-            }
-            return field;
-        };
-
-        std::map<std::tuple<int, int, std::int64_t, std::int64_t>,
-                 std::map<std::string, std::vector<const SidecarIntentRecord*>>>
-            identity_groups;
-        for (const auto& record : records) {
-            identity_groups[identity_key(record.identity)][record.canonical_name].push_back(
-                &record);
-        }
-        for (const auto& [key, field_groups] : identity_groups) {
-            MetadataWritePlanSidecarEntry entry{
-                .identity = field_groups.begin()->second.front()->identity,
-                .occurrence_indexes = {},
-                .fields = {},
+    for (auto& [path, edits] : sidecar_buckets) {
+        MetadataWritePlanSidecar sidecar;
+        sidecar.raw_audio_path = path;
+        edits.revisions.report(sidecar, path);
+        for (auto& [key, entry] : edits.entries) {
+            auto fields = gain_fields(sidecar, path, entry.fields);
+            const auto& first = selection.source(fields.front().item_indexes.front());
+            sidecar.entries.push_back({
+                .identity = first.logical_identity.value_or(StagedLogicalIdentity{}),
+                .occurrence_indexes = std::move(entry.occurrences),
+                .fields = std::move(fields),
                 .true_peak = options.true_peak_loudness,
-            };
-            for (const auto& [name, intents] : field_groups) {
-                entry.fields.push_back(finalize_field(intents));
-            }
-            for (std::size_t item_index = 0U; item_index < selection.item_count(); ++item_index) {
-                const auto& source = selection.source(item_index);
-                if (source.raw_path == raw_audio_path && source.logical_identity &&
-                    identity_key(*source.logical_identity) == key) {
-                    entry.occurrence_indexes.push_back(item_index);
-                }
-            }
-            sidecar.entries.push_back(std::move(entry));
+            });
         }
-
-        auto observed = access.revision(raw_audio_path);
-        if (!observed) {
-            add_sidecar_issue(sidecar, MetadataWritePlanIssueKind::source_revalidation_failed,
-                              std::move(observed.error()));
-        } else {
-            sidecar.observed_revision = *observed;
-            if (sidecar.expected_revision && *sidecar.expected_revision != *observed) {
-                add_sidecar_issue(
-                    sidecar, MetadataWritePlanIssueKind::source_changed,
-                    planner_error(core::ErrorCode::conflict,
-                                  "the source changed after the loudness draft was captured",
-                                  raw_audio_path));
-            }
-        }
+        revalidate_gain(sidecar, path, access);
         plan.sidecars.push_back(std::move(sidecar));
     }
 
     for (auto& source : plan.sources) {
-        std::optional<core::LocalSourceRevision> expected;
-        std::vector<std::size_t> missing_revision_items;
-        std::vector<std::size_t> inconsistent_revision_items;
+        BaselineRevisions revisions;
         for (const auto& change : source.changes) {
             for (const auto& intent : change.intents) {
-                const auto& revision = selection.source(intent.item_index).source_revision;
-                if (!revision) {
-                    missing_revision_items.push_back(intent.item_index);
-                } else if (!expected) {
-                    expected = revision;
-                } else if (*expected != *revision) {
-                    inconsistent_revision_items.push_back(intent.item_index);
-                }
+                revisions.observe(intent.item_index,
+                                  selection.source(intent.item_index).source_revision);
             }
         }
-        std::ranges::sort(missing_revision_items);
-        missing_revision_items.erase(
-            std::unique(missing_revision_items.begin(), missing_revision_items.end()),
-            missing_revision_items.end());
-        std::ranges::sort(inconsistent_revision_items);
-        inconsistent_revision_items.erase(
-            std::unique(inconsistent_revision_items.begin(), inconsistent_revision_items.end()),
-            inconsistent_revision_items.end());
-        source.expected_revision = expected;
-        if (!missing_revision_items.empty()) {
-            add_issue(source, MetadataWritePlanIssueKind::missing_baseline_revision,
-                      planner_error(core::ErrorCode::conflict,
-                                    "a staged occurrence has no captured source revision",
-                                    source.raw_path),
-                      std::nullopt, std::move(missing_revision_items));
-        }
-        if (!inconsistent_revision_items.empty()) {
-            add_issue(source, MetadataWritePlanIssueKind::inconsistent_baseline_revision,
-                      planner_error(core::ErrorCode::conflict,
-                                    "staged occurrences disagree about the source revision",
-                                    source.raw_path),
-                      std::nullopt, std::move(inconsistent_revision_items));
-        }
+        revisions.report(source, source.raw_path);
 
         for (auto& change : source.changes) {
             const auto& first = change.intents.front();
@@ -936,7 +791,7 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
             std::vector<MetadataWritePlanLoudnessField> diverted;
             std::erase_if(source.changes, [&diverted](const MetadataWritePlanChange& change) {
                 if (change.conflicting_intents || change.exact_native_name ||
-                    change.intents.empty() || !is_cue_replay_gain_field(change.canonical_name)) {
+                    change.intents.empty() || !is_replay_gain_field(change.canonical_name)) {
                     return false;
                 }
                 MetadataWritePlanLoudnessField field{
@@ -965,27 +820,14 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
                     });
                     sidecar_position = std::prev(plan.sidecars.end());
                 } else if (sidecar_position->expected_revision != source.expected_revision) {
-                    add_sidecar_issue(
-                        *sidecar_position,
-                        MetadataWritePlanIssueKind::inconsistent_baseline_revision,
-                        planner_error(core::ErrorCode::conflict,
-                                      "staged occurrences disagree about the source revision",
-                                      source.raw_path));
+                    add_issue(*sidecar_position,
+                              MetadataWritePlanIssueKind::inconsistent_baseline_revision,
+                              planner_error(core::ErrorCode::conflict,
+                                            "staged occurrences disagree about the source revision",
+                                            source.raw_path));
                 }
                 for (const auto& field : diverted) {
-                    if (field.kind == StagedMetadataPatchKind::replace_values &&
-                        (field.values.size() != 1U ||
-                         !valid_cue_replay_gain_value(field.canonical_name,
-                                                      field.values.front()))) {
-                        add_sidecar_issue(*sidecar_position,
-                                          MetadataWritePlanIssueKind::unsupported_field_mapping,
-                                          planner_error(core::ErrorCode::unsupported,
-                                                        "a sidecar loudness value must be a "
-                                                        "single number the writer can "
-                                                        "canonicalize",
-                                                        source.raw_path),
-                                          field.field_index, field.item_indexes);
-                    }
+                    validate_gain(*sidecar_position, source.raw_path, field);
                 }
                 const auto whole_file = std::ranges::find_if(
                     sidecar_position->entries, [](const MetadataWritePlanSidecarEntry& entry) {

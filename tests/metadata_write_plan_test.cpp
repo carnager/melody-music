@@ -457,8 +457,9 @@ void routesCueReplayGainIntoSheetPlans() {
         return trackknife::core::Result<LocalMetadataRead>{read(path, revision(11U), {})};
     };
 
-    auto selection = StagedMetadataSelection::create(
-        {bound_source(0U, *cue_revision), bound_source(1U, *cue_revision)});
+    auto selection = StagedMetadataSelection::create({bound_source(0U, *cue_revision),
+                                                      bound_source(1U, *cue_revision),
+                                                      bound_source(0U, *cue_revision)});
     CHECK(selection.has_value());
     if (!selection) {
         return;
@@ -497,7 +498,9 @@ void routesCueReplayGainIntoSheetPlans() {
                   sheet.tracks[0].fields.size() == 2U && sheet.tracks[1].track_index == 1U &&
                   sheet.tracks[1].fields.size() == 1U);
             CHECK(sheet.tracks.size() == 2U &&
-                  sheet.tracks[0].occurrence_indexes == std::vector<std::size_t>{0U} &&
+                  sheet.tracks[0].occurrence_indexes == (std::vector<std::size_t>{0U, 2U}) &&
+                  !sheet.tracks[0].fields.empty() &&
+                  sheet.tracks[0].fields.front().item_indexes == std::vector<std::size_t>{0U} &&
                   sheet.tracks[1].occurrence_indexes == std::vector<std::size_t>{1U});
         }
     }
@@ -594,7 +597,7 @@ void routesNonCueLogicalLoudnessIntoSidecarPlans() {
         return trackknife::core::Result<LocalMetadataRead>{read(path, revision(11U), {})};
     };
     auto selection = StagedMetadataSelection::create(
-        {chapter_source(0, 44'100), chapter_source(44'100, 88'200)});
+        {chapter_source(0, 44'100), chapter_source(44'100, 88'200), chapter_source(0, 44'100)});
     CHECK(selection.has_value());
     if (!selection) {
         return;
@@ -628,7 +631,9 @@ void routesNonCueLogicalLoudnessIntoSidecarPlans() {
             CHECK(sidecar.entries.size() == 2U && sidecar.entries[0].fields.size() == 2U &&
                   sidecar.entries[1].fields.size() == 1U);
             CHECK(sidecar.entries.size() == 2U &&
-                  sidecar.entries[0].occurrence_indexes == std::vector<std::size_t>{0U} &&
+                  sidecar.entries[0].occurrence_indexes == (std::vector<std::size_t>{0U, 2U}) &&
+                  !sidecar.entries[0].fields.empty() &&
+                  sidecar.entries[0].fields.front().item_indexes == std::vector<std::size_t>{0U} &&
                   sidecar.entries[1].occurrence_indexes == std::vector<std::size_t>{1U});
         }
     }
