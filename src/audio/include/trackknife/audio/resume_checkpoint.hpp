@@ -28,9 +28,12 @@ namespace trackknife::audio {
 // The snapshot's offset in milliseconds, truncated toward zero.
 //
 // Equal to position_sample * 1000 / sample_rate, computed as whole seconds
-// plus the remainder so the large intermediate product is never formed. The
-// caller must have established sample_rate > 0 -- `resumable` above does.
+// plus the remainder so the large intermediate product is never formed. A
+// track still opening has no format and reports zero.
 [[nodiscard]] inline std::int64_t resume_position_ms(const LocalAuditionSnapshot& snapshot) {
+    if (!snapshot.format || snapshot.format->sample_rate <= 0) {
+        return 0;
+    }
     const auto rate = static_cast<std::int64_t>(snapshot.format->sample_rate);
     return snapshot.position_sample / rate * 1000 + snapshot.position_sample % rate * 1000 / rate;
 }

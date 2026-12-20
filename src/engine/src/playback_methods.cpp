@@ -45,16 +45,6 @@ format_queue_entries(const Catalogue* catalogue, const std::vector<QueueEntry>& 
                        .context = {{.key = "param", .value = std::move(member)}}};
 }
 
-[[nodiscard]] Json modes_to_json(const audio::PlaybackModes& modes) {
-    Json rendered = Json::object();
-    rendered["repeat"] = modes.repeat;
-    rendered["random"] = modes.random;
-    rendered["album_random"] = modes.album_random;
-    rendered["single"] = static_cast<int>(modes.single);
-    rendered["consume"] = static_cast<int>(modes.consume);
-    return rendered;
-}
-
 [[nodiscard]] core::Result<std::vector<QueueEntry>> entries_from_json(const Json& params) {
     const auto entries = params.find("entries");
     if (entries == params.end() || !entries->is_array()) {
@@ -157,7 +147,32 @@ Json to_json(const QueueEntry& entry) {
     return rendered;
 }
 
-Json to_json(const audio::PlaybackModes& modes) { return modes_to_json(modes); }
+Json queue_json(const std::vector<QueueEntry>& entries) {
+    Json::array_t result;
+    result.reserve(entries.size());
+    for (const auto& entry : entries) {
+        result.push_back(to_json(entry));
+    }
+    return result;
+}
+
+Json gain_settings_json(audio::ReplayGainMode mode, audio::ReplayGainPreamps preamps) {
+    return Json{{"mode", mode == audio::ReplayGainMode::track   ? "track"
+                         : mode == audio::ReplayGainMode::album ? "album"
+                                                                : "off"},
+                {"preamp_with_gain_db", preamps.with_gain_db},
+                {"preamp_without_gain_db", preamps.without_gain_db}};
+}
+
+Json to_json(const audio::PlaybackModes& modes) {
+    Json rendered = Json::object();
+    rendered["repeat"] = modes.repeat;
+    rendered["random"] = modes.random;
+    rendered["album_random"] = modes.album_random;
+    rendered["single"] = static_cast<int>(modes.single);
+    rendered["consume"] = static_cast<int>(modes.consume);
+    return rendered;
+}
 
 audio::PlaybackModes modes_from_json(const Json& value) {
     audio::PlaybackModes modes;
@@ -186,7 +201,7 @@ Json to_json(const Player::State& state) {
     rendered["dynamic_rule"] = state.queue_rule.empty() ? Json(nullptr) : Json(state.queue_rule);
     rendered["requests"] = state.requests;
     rendered["requests_revision"] = state.requests_revision;
-    rendered["modes"] = modes_to_json(state.modes);
+    rendered["modes"] = to_json(state.modes);
     rendered["volume_percent"] = state.volume_percent;
     rendered["instance"] = state.instance;
     rendered["queue_revision"] = state.queue_revision;
@@ -195,13 +210,7 @@ Json to_json(const Player::State& state) {
         state.consumed.is_nil() ? Json(nullptr) : Json(state.consumed.to_string());
     rendered["gapless_entry"] =
         state.gapless_entry.is_nil() ? Json(nullptr) : Json(state.gapless_entry.to_string());
-    Json gain = Json::object();
-    gain["mode"] = state.replay_gain_mode == audio::ReplayGainMode::track   ? "track"
-                   : state.replay_gain_mode == audio::ReplayGainMode::album ? "album"
-                                                                            : "off";
-    gain["preamp_with_gain_db"] = state.replay_gain_preamps.with_gain_db;
-    gain["preamp_without_gain_db"] = state.replay_gain_preamps.without_gain_db;
-    rendered["replay_gain"] = std::move(gain);
+    rendered["replay_gain"] = gain_settings_json(state.replay_gain_mode, state.replay_gain_preamps);
     Json output = Json::object();
     output["target"] = state.output_target ? Json(*state.output_target) : Json(nullptr);
     output["default"] = state.default_output ? Json(*state.default_output) : Json(nullptr);
@@ -230,11 +239,7 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
     // With a format, each entry also as one line of text.
     const auto rendered = [catalogue](const std::vector<QueueEntry>& queue,
                                       const Json& params) -> core::Result<Json> {
-        Json::array_t entries;
-        entries.reserve(queue.size());
-        for (const auto& entry : queue) {
-            entries.push_back(to_json(entry));
-        }
+        auto entries = queue_json(queue);
         const auto format = params.find("format");
         if (format == params.end()) {
             return entries;

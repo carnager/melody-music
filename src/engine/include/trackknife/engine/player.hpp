@@ -326,10 +326,7 @@ class Player final {
     };
     [[nodiscard]] State state() const;
 
-    // The queue is the engine's, so the engine remembers it. This is
-    // everything that has to survive a restart -- not the wire's State, which
-    // is what a client renders and includes derived things like the status.
-    struct Persisted final {
+    struct SavedQueue final {
         std::vector<QueueEntry> queue;
         // The list the queue was played from.
         std::string queue_list;
@@ -337,7 +334,6 @@ class Player final {
         std::string queue_rule;
         // Requested tracks that are not in the list.
         std::vector<QueueEntry> asks;
-        core::StableId entry;
         core::StableId request_return;
         bool playing_request{false};
         std::vector<core::StableId> requests;
@@ -346,18 +342,28 @@ class Player final {
         // is kept by Outputs and given back when it plays.
         audio::ReplayGainMode replay_gain_mode{audio::ReplayGainMode::album};
         audio::ReplayGainPreamps replay_gain_preamps;
+    };
+    struct Position final {
+        core::StableId entry;
         std::int64_t position_ms{0};
-        // What the file looked like when the position was taken. Resuming
-        // into a file that has changed underneath would seek to a position
+        // Resuming into a file that has changed would seek to a position
         // that no longer means anything.
         std::optional<core::LocalSourceRevision> revision;
+        bool operator==(const Position&) const = default;
     };
-    [[nodiscard]] Persisted persisted() const;
+    struct Checkpoint final {
+        std::uint64_t revision;
+        Position position;
+        std::optional<SavedQueue> contents;
+    };
+    // Sample both records under one lock. Copy the lists only when the
+    // writer has yet to store this revision.
+    [[nodiscard]] Checkpoint checkpoint(std::optional<std::uint64_t> written = {}) const;
 
     // Comes back holding the queue, paused where it left off. Answers whether
     // the audio was restored: the queue and the modes are restored either way,
     // because a queue whose file has changed is still a queue.
-    bool restore(Persisted state);
+    bool restore(SavedQueue state, const Position& position);
 
     // Bumped whenever something worth remembering changes -- the queue, the
     // modes, the asks, which entry is playing. A writer polls this rather than
@@ -463,11 +469,7 @@ class Player final {
     // output restores in the background (a file on a NAS takes a moment to
     // open), and one chosen meanwhile -- a speaker found on the network just
     // after the restart -- takes it up there, not at its beginning.
-    struct RestoredPosition final {
-        core::StableId entry;
-        std::int64_t position_ms{0};
-    };
-    std::optional<RestoredPosition> restored_position_;
+    std::optional<Position> restored_position_;
     core::ListenAccounting listening_;
     std::vector<QueueEntry> queue_;
     std::string queue_list_;

@@ -99,45 +99,35 @@ bool PlaybackStore::restore() {
         return false;
     }
 
-    Player::Persisted state;
-    if (const auto entries = document.find("queue");
-        entries != document.end() && entries->is_array()) {
-        for (const auto& value : *entries) {
-            auto entry = queue_entry_from_json(value);
-            if (!entry) {
-                continue; // One unreadable entry does not cost the whole queue.
-            }
-            state.queue.push_back(std::move(*entry));
-        }
-    }
-    if (const auto asks = document.find("asks"); asks != document.end() && asks->is_array()) {
-        for (const auto& value : *asks) {
-            if (auto entry = queue_entry_from_json(value)) {
-                state.asks.push_back(std::move(*entry));
+    const auto entries = [&document](const char* key) {
+        std::vector<QueueEntry> result;
+        if (const auto list = document.find(key); list != document.end() && list->is_array()) {
+            result.reserve(list->size());
+            for (const auto& value : *list) {
+                // One unreadable entry does not cost the whole queue.
+                if (auto entry = queue_entry_from_json(value)) {
+                    result.push_back(std::move(*entry));
+                }
             }
         }
-    }
+        return result;
+    };
+    Player::SavedQueue state;
+    state.queue = entries("queue");
+    state.asks = entries("asks");
     if (state.queue.empty() && state.asks.empty()) {
         return false;
     }
-    if (const auto list = document.find("list"); list != document.end() && list->is_string()) {
-        state.queue_list = list->get<std::string>();
-    }
-    if (const auto rule = document.find("dynamic_rule");
-        rule != document.end() && rule->is_string()) {
-        state.queue_rule = rule->get<std::string>();
-    }
-    if (const auto entry = document.find("entry"); entry != document.end() && entry->is_string()) {
-        if (auto parsed = core::StableId::parse(entry->get<std::string>())) {
-            state.entry = *parsed;
-        }
-    }
-    if (const auto entry = document.find("request_return");
-        entry != document.end() && entry->is_string()) {
-        if (auto parsed = core::StableId::parse(entry->get<std::string>())) {
-            state.request_return = *parsed;
-        }
-    }
+    const auto text = [&document](const char* key) {
+        const auto value = document.find(key);
+        return value != document.end() && value->is_string() ? value->get<std::string>()
+                                                             : std::string{};
+    };
+    state.queue_list = text("list");
+    state.queue_rule = text("dynamic_rule");
+    Player::Position place;
+    place.entry = core::StableId::parse(text("entry")).value_or(core::StableId{});
+    state.request_return = core::StableId::parse(text("request_return")).value_or(core::StableId{});
     state.playing_request = document.value("playing_request", false);
     if (const auto asks = document.find("requests"); asks != document.end() && asks->is_array()) {
         for (const auto& value : *asks) {
@@ -179,24 +169,23 @@ bool PlaybackStore::restore() {
             // anchored: otherwise it belongs to a track the engine has since
             // moved on from, and resuming would seek the wrong one.
             const auto recorded = where.value("entry", std::string{});
-            if (!state.entry.is_nil() && recorded == state.entry.to_string()) {
-                state.position_ms = where.value("position_ms", std::int64_t{0});
+            if (!place.entry.is_nil() && recorded == place.entry.to_string()) {
+                place.position_ms = where.value("position_ms", std::int64_t{0});
                 if (const auto revision = where.find("revision"); revision != where.end()) {
-                    state.revision = revision_from_json(*revision);
+                    place.revision = revision_from_json(*revision);
                 }
             }
         }
     }
 
-    static_cast<void>(player_->restore(std::move(state)));
+    static_cast<void>(player_->restore(std::move(state), place));
     written_revision_ = player_->revision();
-    written_anything_ = true;
     return true;
 }
 
 void PlaybackStore::persist() {
-    const auto revision = player_->revision();
-    const auto state = player_->persisted();
+    const auto snapshot = player_->checkpoint(written_revision_);
+    const auto& place = snapshot.position;
 
     if (const auto settings = player_->local_settings()) {
         if (auto output = output_document(*settings); output != written_output_) {
@@ -206,23 +195,15 @@ void PlaybackStore::persist() {
         }
     }
 
-    if (revision != written_revision_ || !written_anything_) {
+    if (snapshot.contents) {
+        const auto& state = *snapshot.contents;
         Json document = Json::object();
-        auto entries = Json::array();
-        for (const auto& entry : state.queue) {
-            entries.push_back(to_json(entry));
-        }
-        document["queue"] = std::move(entries);
-        auto held = Json::array();
-        for (const auto& entry : state.asks) {
-            held.push_back(to_json(entry));
-        }
-        document["asks"] = std::move(held);
-        // Which list the queue was played from.
+        document["queue"] = queue_json(state.queue);
+        document["asks"] = queue_json(state.asks);
         document["list"] = state.queue_list;
         // Which dynamic rule's selection it is.
         document["dynamic_rule"] = state.queue_rule;
-        document["entry"] = state.entry.is_nil() ? Json(nullptr) : Json(state.entry.to_string());
+        document["entry"] = place.entry.is_nil() ? Json(nullptr) : Json(place.entry.to_string());
         document["request_return"] =
             state.request_return.is_nil() ? Json(nullptr) : Json(state.request_return.to_string());
         document["playing_request"] = state.playing_request;
@@ -233,25 +214,21 @@ void PlaybackStore::persist() {
         document["requests"] = std::move(asks);
         document["modes"] = to_json(state.modes);
         document["replay_gain"] =
-            Json{{"mode", state.replay_gain_mode == audio::ReplayGainMode::album   ? "album"
-                          : state.replay_gain_mode == audio::ReplayGainMode::track ? "track"
-                                                                                   : "off"},
-                 {"preamp_with_gain_db", state.replay_gain_preamps.with_gain_db},
-                 {"preamp_without_gain_db", state.replay_gain_preamps.without_gain_db}};
+            gain_settings_json(state.replay_gain_mode, state.replay_gain_preamps);
         if (workspace_->save_engine_state(queue_key, document.dump(), now_ms())) {
-            written_revision_ = revision;
-            written_anything_ = true;
+            written_revision_ = snapshot.revision;
         }
     }
 
-    if (state.entry.is_nil()) {
+    if (place.entry.is_nil() || place == written_position_) {
         return;
     }
-    Json where = Json::object();
-    where["entry"] = state.entry.to_string();
-    where["position_ms"] = state.position_ms;
-    where["revision"] = revision_to_json(state.revision);
-    static_cast<void>(workspace_->save_engine_state(position_key, where.dump(), now_ms()));
+    Json where{{"entry", place.entry.to_string()},
+               {"position_ms", place.position_ms},
+               {"revision", revision_to_json(place.revision)}};
+    if (workspace_->save_engine_state(position_key, where.dump(), now_ms())) {
+        written_position_ = place;
+    }
 }
 
 void PlaybackStore::start() {

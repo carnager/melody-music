@@ -282,7 +282,7 @@ int main(const int argc, char** argv) {
         require(!call(dispatcher, "dynamic.play", Json{{"id", "nothing"}}).result, "fails");
         require(origin() == saved_id, "and the queue is still the earlier rule's");
         // Kept across a restart, with the queue.
-        require(player->persisted().queue_rule == saved_id, "remembered");
+        require(player->checkpoint().contents->queue_rule == saved_id, "remembered");
         // Edited, it is not the rule's selection any more.
         const auto first = player->queue().front().entry_id;
         require(player
@@ -336,9 +336,9 @@ int main(const int argc, char** argv) {
         require(restarted->queue_rule() == saved_id, "its rule is still there");
 
         auto gone = engine::Player::create_without_audio();
-        auto persisted = player->persisted();
-        persisted.queue_rule = "removed-meanwhile";
-        static_cast<void>(gone->restore(std::move(persisted)));
+        auto persisted = player->checkpoint();
+        persisted.contents->queue_rule = "removed-meanwhile";
+        static_cast<void>(gone->restore(std::move(*persisted.contents), persisted.position));
         require(gone->queue_rule() == "removed-meanwhile", "restored as it was kept");
         engine::follow_queue_rule(rules, *gone);
         require(gone->queue_rule().empty(), "but a rule that is gone is not claimed");

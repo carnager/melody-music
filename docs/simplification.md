@@ -58,6 +58,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Audio values in lists and history | 195,308 | 7,650 |
 | CUE gain and queue edits | 195,227 | 7,731 |
 | Audio fields on the wire | 195,006 | 7,952 |
+| Playback checkpoints | 194,996 | 7,962 |
 
 ## Catalogue and file requests
 
@@ -542,6 +543,21 @@ and writers for sample ranges, stream selections and ReplayGain. The
 desktop reads queue entries using the engine's parser. An explicit stream
 zero stays distinct from a missing index. Out-of-range integers are
 rejected before an enqueue or replacement can change the queue.
+
+## Playback checkpoints
+
+The five-second save samples the position and queue revision together.
+It copies the queue and Up Next only when they need saving, and skips
+unchanged position writes. Stop clears the stored anchor on the next save.
+A restart that is still waiting for its speaker keeps its saved position
+and the file revision needed to check it.
+
+In a local dev build with 50,000 synthetic tracks and a recording output,
+taking a full player snapshot took about 9 ms. An unchanged revision
+returned only the position and revision in under 1 µs. This measures the
+in-memory snapshot including destruction, excluding JSON and SQLite. The
+sample used the median of 11 alternating runs after warmup, with the
+position-only call averaged over 10,000 iterations per run.
 
 ## Build sample
 

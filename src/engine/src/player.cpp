@@ -166,9 +166,7 @@ core::Result<void> Player::set_output(audio::Audition* output) {
     const bool was_playing = sounding(before.state);
     std::int64_t position_ms = 0;
     if (before.format && before.format->sample_rate > 0 && !before.raw_path.empty()) {
-        const auto rate = static_cast<std::int64_t>(before.format->sample_rate);
-        position_ms =
-            before.position_sample / rate * 1000 + before.position_sample % rate * 1000 / rate;
+        position_ms = audio::resume_position_ms(before);
         restored_position_.reset();
     } else if (pending_resume_) {
         // Nothing loaded where it was: whatever was waiting to resume still is.
@@ -851,6 +849,9 @@ core::Result<void> Player::pause() {
 core::Result<void> Player::stop() {
     const std::lock_guard guard{mutex_};
     auto stopped = audition_->stop();
+    if (!anchors_.current.is_nil()) {
+        ++revision_;
+    }
     restored_position_.reset();
     anchors_.current = core::StableId{};
     anchors_.source = {};
@@ -998,31 +999,35 @@ Player::Observations Player::observe(const std::int64_t monotonic_ms) {
     return observations;
 }
 
-Player::Persisted Player::persisted() const {
+Player::Checkpoint Player::checkpoint(const std::optional<std::uint64_t> written) const {
     const std::lock_guard guard{mutex_};
     const auto snapshot = audition_->snapshot();
-    Persisted stored;
-    stored.queue = queue_;
-    stored.queue_list = queue_list_;
-    stored.queue_rule = queue_rule_;
-    stored.asks = asks_;
-    stored.entry = anchors_.current;
-    stored.request_return = anchors_.request_return;
-    stored.playing_request = playing_request_;
-    stored.requests = requests_;
-    stored.modes = modes_;
-    stored.replay_gain_mode = replay_gain_mode_;
-    stored.replay_gain_preamps = replay_gain_preamps_;
-    if (snapshot.format && snapshot.format->sample_rate > 0) {
-        const auto rate = static_cast<std::int64_t>(snapshot.format->sample_rate);
-        stored.position_ms =
-            snapshot.position_sample / rate * 1000 + snapshot.position_sample % rate * 1000 / rate;
+    Position position{.entry = anchors_.current,
+                      .position_ms = audio::resume_position_ms(snapshot),
+                      .revision = snapshot.source_revision};
+    // An output may still be opening the file, or may not have connected
+    // yet. A save in the meantime must not erase the place we just read.
+    if (restored_position_ && restored_position_->entry == position.entry &&
+        (snapshot.raw_path.empty() || snapshot.state == audio::LocalAuditionState::loading)) {
+        position = *restored_position_;
     }
-    stored.revision = snapshot.source_revision;
-    return stored;
+    Checkpoint result{.revision = revision_, .position = position, .contents = std::nullopt};
+    if (written != revision_) {
+        result.contents = SavedQueue{.queue = queue_,
+                                     .queue_list = queue_list_,
+                                     .queue_rule = queue_rule_,
+                                     .asks = asks_,
+                                     .request_return = anchors_.request_return,
+                                     .playing_request = playing_request_,
+                                     .requests = requests_,
+                                     .modes = modes_,
+                                     .replay_gain_mode = replay_gain_mode_,
+                                     .replay_gain_preamps = replay_gain_preamps_};
+    }
+    return result;
 }
 
-bool Player::restore(Persisted state) {
+bool Player::restore(SavedQueue state, const Position& position) {
     const std::lock_guard guard{mutex_};
     queue_ = std::move(state.queue);
     queue_list_ = std::move(state.queue_list);
@@ -1037,7 +1042,7 @@ bool Player::restore(Persisted state) {
     ++requests_revision_;
     anchors_.request_return = state.request_return;
     playing_request_ = state.playing_request;
-    anchors_.current = state.entry;
+    anchors_.current = position.entry;
     consumed_ = core::StableId{};
     ++revision_;
 
@@ -1056,21 +1061,20 @@ bool Player::restore(Persisted state) {
     const auto entry = *anchored;
     anchors_.source = entry.source;
     reset_order_locked();
-    if (!state.revision) {
+    if (!position.revision) {
         // Nothing was playing when this was written, or the source had no
         // revision to check. The queue is restored and nothing is loaded.
         return false;
     }
-    restored_position_ =
-        RestoredPosition{.entry = entry.entry_id, .position_ms = state.position_ms};
+    restored_position_ = position;
     // Paused rather than playing: coming back from a restart and starting to
     // make noise unasked is not a restore, it is a surprise.
-    auto restored =
-        audition_->restore_paused(entry.source, *state.revision, state.position_ms, gain_of(entry));
+    auto restored = audition_->restore_paused(entry.source, *position.revision,
+                                              position.position_ms, gain_of(entry));
     if (!restored) {
         // No output yet, or one that cannot take it: the place waits for the
         // output that can, as resume_output() and set_output() expect.
-        pending_resume_ = PendingResume{.position_ms = state.position_ms, .playing = false};
+        pending_resume_ = PendingResume{.position_ms = position.position_ms, .playing = false};
         return false;
     }
     seen_transitions_ = audition_->snapshot().chain_transitions;
@@ -1106,11 +1110,7 @@ Player::State Player::state() const {
     }
     current.entry = anchors_.current;
     current.source = anchors_.source;
-    if (snapshot.format && snapshot.format->sample_rate > 0) {
-        const auto rate = static_cast<std::int64_t>(snapshot.format->sample_rate);
-        current.position_ms =
-            snapshot.position_sample / rate * 1000 + snapshot.position_sample % rate * 1000 / rate;
-    }
+    current.position_ms = audio::resume_position_ms(snapshot);
     if (const auto* playing = find_locked(anchors_.current); playing != nullptr) {
         current.duration_ms = playing->duration_ms.value_or(-1);
     }

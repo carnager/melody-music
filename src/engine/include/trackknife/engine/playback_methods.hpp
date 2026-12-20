@@ -23,6 +23,9 @@ namespace trackknife::engine {
 // the wire carries, and a second encoding of the same thing is a second thing
 // to keep in step.
 [[nodiscard]] protocol::Json to_json(const QueueEntry& entry);
+[[nodiscard]] protocol::Json queue_json(const std::vector<QueueEntry>& entries);
+[[nodiscard]] protocol::Json gain_settings_json(audio::ReplayGainMode mode,
+                                                audio::ReplayGainPreamps preamps);
 [[nodiscard]] core::Result<QueueEntry> queue_entry_from_json(const protocol::Json& value);
 [[nodiscard]] protocol::Json to_json(const audio::PlaybackModes& modes);
 [[nodiscard]] audio::PlaybackModes modes_from_json(const protocol::Json& value);

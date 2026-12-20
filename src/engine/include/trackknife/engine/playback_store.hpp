@@ -54,8 +54,8 @@ class PlaybackStore final {
     Player* player_;
     Workspace* workspace_;
     std::chrono::milliseconds interval_;
-    std::uint64_t written_revision_{0};
-    bool written_anything_{false};
+    std::optional<std::uint64_t> written_revision_;
+    Player::Position written_position_;
     std::string written_output_;
     PeriodicWorker worker_;
 };
