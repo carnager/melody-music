@@ -208,6 +208,7 @@ class LibraryBrowser final : public QObject {
     void reloadStarted();
     void levelLoaded();
     void coverLoaded(const QString& album_key);
+    void albumCoverResolved(const QString& group_key, const QImage& image);
     void artistImageLoaded(const QString& artist);
     // What the window is asked to do with entries.
     void actionRequested(std::vector<persistence::LibraryEntry> entries, LocalLibraryAction action);

@@ -1451,7 +1451,13 @@ void LibraryBrowser::resolveEntries(std::vector<persistence::LibraryEntry> entri
 
 void LibraryBrowser::resolveEntryRows(std::vector<persistence::LibraryEntry> entries,
                                       std::function<void(std::vector<LocalTrackRow>)> completion) {
-    resolveEntries(std::move(entries), [this, completion = std::move(completion)](
+    // Only a single album selection unambiguously ties the tree's cover
+    // to the list group. Other selections take the usual per-track route.
+    const auto album =
+        entries.size() == 1U && entries.front().kind == persistence::LibraryEntryKind::album
+            ? text(entries.front().key)
+            : QString{};
+    resolveEntries(std::move(entries), [this, album, completion = std::move(completion)](
                                            std::vector<std::string> paths) {
         enqueue({[paths = std::move(paths),
                   cancellation = lifetime_cancellation_.token()](engine::Catalogue& library) {
@@ -1466,10 +1472,17 @@ void LibraryBrowser::resolveEntryRows(std::vector<persistence::LibraryEntry> ent
                      }
                      return outcome;
                  },
-                 [this, completion](Outcome outcome) {
+                 [this, album, completion](Outcome outcome) {
                      if (!outcome.error.isEmpty()) {
                          setStatus(outcome.error);
                          return;
+                     }
+                     if (!album.isEmpty() && !outcome.rows.empty()) {
+                         const auto image = cover(album);
+                         if (!image.isNull()) {
+                             emit albumCoverResolved(
+                                 LocalListModel::groupKeyOf(outcome.rows.front()), image);
+                         }
                      }
                      completion(std::move(outcome.rows));
                  }});

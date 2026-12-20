@@ -36,6 +36,15 @@ void CoverLoader::request(const QString& key, Fetch fetch) {
     pump();
 }
 
+void CoverLoader::supply(const QString& key, const QImage& image) {
+    if (stopped_ || image.isNull() || !cached(key).value_or(QImage{}).isNull()) {
+        return;
+    }
+    forget(key);
+    cache_.insert(key, new QImage(image));
+    emit loaded(key, image);
+}
+
 void CoverLoader::keepOnly(const QSet<QString>& keys) {
     std::erase_if(queue_, [this, &keys](const Job& job) {
         if (keys.contains(job.key)) {

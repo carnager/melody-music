@@ -46,6 +46,8 @@ class CoverLoader final : public QObject {
     [[nodiscard]] bool pending(const QString& key) const;
     // Asked once: a cover known or on its way is not asked again.
     void request(const QString& key, Fetch fetch);
+    // A thumbnail already loaded by the library can satisfy a list request.
+    void supply(const QString& key, const QImage& image);
     // Only these are still wanted: the rest waiting are dropped, and one
     // being asked for is let go.
     void keepOnly(const QSet<QString>& keys);

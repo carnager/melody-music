@@ -65,6 +65,7 @@ void Workspace::attachLibrary(LibraryBrowser* browser) {
                     librarySearchCommitted(*guard, query, std::move(rows));
                 }
             });
+    connect(browser, &LibraryBrowser::albumCoverResolved, &covers_, &CoverLoader::supply);
     // Ratings set in a library are stored on its engine, and read from it.
     connect(browser, &LibraryBrowser::ratingsChanged, this, &Workspace::refreshRatings);
 }

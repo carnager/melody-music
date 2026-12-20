@@ -15,11 +15,79 @@ class BenchMainWindowTest::Library final : public window_test::Fixture {
     Q_OBJECT
 
   private slots:
+    void libraryAlbumSuppliesMissingListCover();
+    void changedFolderRetriesMissingListCover();
     void discsOfAnAlbumAreNamed();
     void cachedRowsAreReadEvenWithARevision();
     void folderDiscoveryAdmitsWave64();
     void cueSheetsExpandIntoPersistentSegmentRows();
 };
+
+void BenchMainWindowTest::Library::libraryAlbumSuppliesMissingListCover() {
+    QTemporaryDir media;
+    QVERIFY(media.isValid());
+    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"),
+                                      media.filePath(QStringLiteral("art.flac"))));
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    auto catalogue = window.localCatalogue()->open();
+    QVERIFY(catalogue->add_root(QFile::encodeName(media.path()).toStdString()).has_value());
+    persistence::LibraryScanProgress progress;
+    QVERIFY(catalogue->scan({}, progress).has_value());
+    persistence::LibraryQuery albums;
+    albums.kind = persistence::LibraryEntryKind::album;
+    const auto page = catalogue->query(albums);
+    QVERIFY(page && page->entries.size() == 1U);
+    auto& browser = window.localLibrary()->browser();
+    const auto album = QString::fromStdString(page->entries.front().key);
+    browser.wantCovers({album});
+    QTRY_VERIFY(!browser.cover(album).isNull());
+
+    auto* tab = window.currentListTab();
+    QVERIFY(tab != nullptr);
+    LocalTrackRow row;
+    row.artist = "Trackknife Project";
+    row.album = "Trackbench Fixtures";
+    row.date = "2026";
+    const auto key = LocalListModel::groupKeyOf(row);
+    auto& covers = window.workspace_->covers_;
+    covers.request(key,
+                   [](const core::CancellationToken&) { return std::vector<unsigned char>{}; });
+    QTRY_VERIFY(covers.cached(key).has_value());
+    QVERIFY(covers.cached(key)->isNull());
+    emit browser.actionRequested(page->entries, LocalLibraryAction::append);
+    QTRY_COMPARE(tab->model->rowCount(), 1);
+    QCOMPARE(tab->model->artwork(key), browser.cover(album));
+}
+
+void BenchMainWindowTest::Library::changedFolderRetriesMissingListCover() {
+    QTemporaryDir media;
+    QVERIFY(media.isValid());
+    const auto path = media.filePath(QStringLiteral("track.wav"));
+    write_wave(path, wave_sample_rate / 10U);
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    auto* tab = window.currentListTab();
+    QVERIFY(tab != nullptr);
+    LocalTrackRow row;
+    row.raw_path = QFile::encodeName(path).toStdString();
+    row.album = "Record";
+    row.probed = true;
+    tab->model->replaceRows({row});
+    window.workspace_->syncArtwork(*tab);
+    const auto key = tab->model->groupKey(0);
+    QTRY_VERIFY(window.workspace_->covers_.cached(key).has_value());
+    QVERIFY(!tab->model->hasArtwork(key));
+    QImage cover{8, 8, QImage::Format_RGB32};
+    cover.fill(Qt::green);
+    QVERIFY(cover.save(media.filePath(QStringLiteral("cover.png"))));
+    window.workspace_->adoptLibraryChange(
+        EngineKey::local(), {QFile::encodeName(media.path()).toStdString()}, {}, false);
+    QTRY_VERIFY(tab->model->hasArtwork(key));
+    QCOMPARE(tab->model->artwork(key).pixelColor(0, 0), QColor{Qt::green});
+}
 
 // OK Computer with its bonus disc read as one album numbered 1 to 12 and
 // then 1 to 15 again. Each disc's first row now names it -- but only in an

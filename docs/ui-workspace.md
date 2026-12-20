@@ -219,6 +219,8 @@ What the user sees:
   results of a search that was replaced.
 - Changing a view, sort or grouping never blocks the window.
 - Cover placeholders appear at once and fill in without moving rows.
+  Adding an album from the library reuses its visible cover. Lists check
+  again for missing covers when the engine reports changed files or folders.
 - Cancelling shows at once, even when the work takes a moment to stop.
 - Resizing, switching tabs and restoring the window neither interrupt audio
   nor recompute the library.

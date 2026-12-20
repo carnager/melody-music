@@ -445,15 +445,28 @@ void Workspace::adoptLibraryChange(const EngineKey& engine, const std::vector<st
         if (auto entries = tab->model->entriesAt(paths, everything); !entries.empty()) {
             describeEngineEntries(*tab, std::move(entries));
         }
-        if (everything) {
-            scheduleMissingCheck(id);
-            continue;
-        }
+        // A cover may have appeared since the list cached a miss. The
+        // album group can stay the same even when the file has changed.
+        bool retry_covers = false;
         std::vector<std::string> touched;
         for (const auto& row : tab->model->rows()) {
-            if (at.covers(row.raw_path)) {
+            if (!everything && !at.covers(row.raw_path)) {
+                continue;
+            }
+            if (!everything) {
                 touched.push_back(row.raw_path);
             }
+            const auto key = LocalListModel::groupKeyOf(row);
+            if (const auto cached = covers_.cached(key); cached && cached->isNull()) {
+                covers_.forget(key);
+                retry_covers = true;
+            }
+        }
+        if (retry_covers) {
+            syncArtwork(*tab);
+        }
+        if (everything) {
+            scheduleMissingCheck(id);
         }
         if (!touched.empty()) {
             checkMissing(id, std::move(touched));
