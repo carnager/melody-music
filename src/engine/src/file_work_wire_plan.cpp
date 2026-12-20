@@ -364,16 +364,52 @@ core::Result<metadata::MetadataWritePlan> decode_write_plan(const Json& value) {
     return plan;
 }
 
+namespace {
+
+Json encode_sources(const std::vector<operations::MetadataApplySourceResult>& sources) {
+    return encode_list(sources, [](const operations::MetadataApplySourceResult& source) {
+        Json commit = source.commit ? encode_commit(*source.commit) : Json();
+        return Json{{"source_index", source.source_index},
+                    {"path", protocol::encode_raw_path(source.raw_path)},
+                    {"state", name_of(source.state, apply_states)},
+                    {"commit", std::move(commit)},
+                    {"issue", encode_optional_error(source.issue)}};
+    });
+}
+
+std::vector<operations::MetadataApplySourceResult> read_sources(Reader& in) {
+    return in.list<operations::MetadataApplySourceResult>("sources", [](Reader& source_in) {
+        operations::MetadataApplySourceResult source;
+        source.source_index = source_in.index("source_index");
+        source.raw_path = source_in.bytes("path");
+        source.state = source_in.named("state", apply_states);
+        source.commit =
+            source_in.optional_object<operations::MetadataCommitResult>("commit", read_commit);
+        source.issue = source_in.optional_error("issue");
+        return source;
+    });
+}
+
+} // namespace
+
+Json encode(const operations::ArtworkApplyResult& result) {
+    return Json{{"sources", encode_sources(result.sources)},
+                {"cancellation_requested", result.cancellation_requested}};
+}
+
+core::Result<operations::ArtworkApplyResult> decode_artwork_apply_result(const Json& value) {
+    Reader in{value};
+    operations::ArtworkApplyResult result;
+    result.sources = read_sources(in);
+    result.cancellation_requested = in.flag("cancellation_requested");
+    if (!in.ok()) {
+        return std::unexpected(in.error());
+    }
+    return result;
+}
+
 Json encode(const operations::MetadataApplyResult& result) {
-    auto sources =
-        encode_list(result.sources, [](const operations::MetadataApplySourceResult& source) {
-            Json commit = source.commit ? encode_commit(*source.commit) : Json();
-            return Json{{"source_index", source.source_index},
-                        {"path", protocol::encode_raw_path(source.raw_path)},
-                        {"state", name_of(source.state, apply_states)},
-                        {"commit", std::move(commit)},
-                        {"issue", encode_optional_error(source.issue)}};
-        });
+    auto sources = encode_sources(result.sources);
     auto sheets =
         encode_list(result.cue_sheets, [](const operations::CueReplayGainApplyOutcome& sheet) {
             Json commit = nullptr;
@@ -429,17 +465,7 @@ Json encode(const operations::MetadataApplyResult& result) {
 core::Result<operations::MetadataApplyResult> decode_apply_result(const Json& value) {
     Reader in{value};
     operations::MetadataApplyResult result;
-    result.sources =
-        in.list<operations::MetadataApplySourceResult>("sources", [](Reader& source_in) {
-            operations::MetadataApplySourceResult source;
-            source.source_index = source_in.index("source_index");
-            source.raw_path = source_in.bytes("path");
-            source.state = source_in.named("state", apply_states);
-            source.commit =
-                source_in.optional_object<operations::MetadataCommitResult>("commit", read_commit);
-            source.issue = source_in.optional_error("issue");
-            return source;
-        });
+    result.sources = read_sources(in);
     result.cue_sheets =
         in.list<operations::CueReplayGainApplyOutcome>("cue_sheets", [](Reader& sheet_in) {
             operations::CueReplayGainApplyOutcome sheet;

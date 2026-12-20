@@ -37,6 +37,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Open files and revisions | 198,243 | 4,715 |
 | Moves with and without tag edits | 198,070 | 4,888 |
 | Filesystem metadata on prepared copies | 197,810 | 5,148 |
+| Tag and artwork save workers | 197,620 | 5,338 |
 
 ## Catalogue and file requests
 
@@ -293,6 +294,19 @@ the same checks for ownership, permissions and user attributes. Moves
 retain their destination-specific warnings. The journal record supplies
 the file paths and operation ID for errors. A FLAC save test checks empty
 and binary attributes on the published file and its backup.
+
+## Tag and artwork save workers
+
+Tag and artwork jobs now share per-file results, progress events, their
+wire representation and the worker queue. The two plans and the overall
+job results remain distinct. CUE sheets and sidecars still follow the tag
+writes in order.
+
+A parallel tag save could count a completion and deliver the update after
+a later one. Counting and reporting now happen under the same lock. An
+eight-worker test caught the old race and passed ten consecutive runs
+after the change. The engine test checks the final artwork progress event
+through a client connection.
 
 ## Build sample
 

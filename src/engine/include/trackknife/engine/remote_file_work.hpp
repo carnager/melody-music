@@ -102,7 +102,7 @@ class RemoteFileWork final {
     stage(std::span<const unsigned char> bytes);
     [[nodiscard]] core::Result<operations::ArtworkApplyResult>
     artwork_apply(const metadata::ArtworkWritePlan& plan,
-                  const operations::ArtworkApplyProgressCallback& progress,
+                  const operations::MetadataApplyProgressCallback& progress,
                   const core::CancellationToken& cancellation, bool keep_undo = false);
 
     // Stage 5, moves and renames: a path plan built here, looked at on the

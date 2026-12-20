@@ -2231,9 +2231,9 @@ void batch_apply_commits_real_sources_and_reports_partial_results(
           partial->sources[1].issue->message == "injected source failure");
 }
 
-void batch_apply_cancellation_stops_new_source_admission() {
-    metadata::MetadataWritePlan plan{.sources = {}, .patch_count = 4U};
-    for (std::size_t index = 0U; index < 4U; ++index) {
+metadata::MetadataWritePlan synthetic_metadata_plan(std::size_t count) {
+    metadata::MetadataWritePlan plan{.sources = {}, .patch_count = count};
+    for (std::size_t index = 0U; index < count; ++index) {
         plan.sources.push_back(metadata::MetadataWritePlanSource{
             .raw_path = "cancel-" + std::to_string(index),
             .occurrence_indexes = {index},
@@ -2244,6 +2244,37 @@ void batch_apply_cancellation_stops_new_source_admission() {
             .issues = {},
         });
     }
+    return plan;
+}
+
+void batch_progress_counts_terminal_events_in_delivery_order() {
+    const auto plan = synthetic_metadata_plan(256U);
+    std::vector<operations::MetadataApplyProgress> events;
+    const auto applied = operations::apply_metadata_write_plan(
+        plan,
+        [](const auto&, const auto&) -> core::Result<operations::MetadataCommitResult> {
+            return core::fail(core::ErrorCode::io, "injected source failure");
+        },
+        {}, {},
+        [&](const auto& event) {
+            events.push_back(event);
+            std::this_thread::yield();
+        },
+        {}, {.maximum_parallelism = 8U});
+    CHECK(applied && applied->failed_source_count() == plan.sources.size());
+    CHECK(events.size() == 2U * plan.sources.size());
+    std::size_t completed = 0U;
+    for (const auto& event : events) {
+        if (event.state == operations::MetadataApplySourceState::failed) {
+            ++completed;
+        }
+        CHECK(event.completed_sources == completed && event.total_sources == plan.sources.size());
+    }
+    CHECK(completed == plan.sources.size());
+}
+
+void batch_apply_cancellation_stops_new_source_admission() {
+    const auto plan = synthetic_metadata_plan(4U);
     core::CancellationSource cancellation;
     std::atomic_size_t admitted{0U};
     auto future = std::async(std::launch::async, [&] {
@@ -2577,7 +2608,7 @@ void artwork_multiple_changes_per_file(const std::filesystem::path& fixture_dire
 void artwork_batch_apply_reports_ordered_partial_results_and_cancellation() {
     auto plan = synthetic_artwork_plan(3U);
     CHECK(plan.ready());
-    std::vector<operations::ArtworkApplyProgress> progress;
+    std::vector<operations::MetadataApplyProgress> progress;
     const auto partial = operations::apply_artwork_write_plan(
         plan,
         [](const metadata::ArtworkWritePlanSource& source_plan,
@@ -2599,14 +2630,16 @@ void artwork_batch_apply_reports_ordered_partial_results_and_cancellation() {
                 .occurrence_indexes = source_plan.occurrence_indexes,
             };
         },
-        [&progress](const operations::ArtworkApplyProgress& update) { progress.push_back(update); },
-        {}, operations::ArtworkApplyOptions{.maximum_parallelism = 2U});
+        [&progress](const operations::MetadataApplyProgress& update) {
+            progress.push_back(update);
+        },
+        {}, operations::MetadataApplyOptions{.maximum_parallelism = 2U});
     CHECK(partial && partial->sources.size() == 3U &&
-          partial->sources[0].state == operations::ArtworkApplySourceState::committed &&
-          partial->sources[1].state == operations::ArtworkApplySourceState::failed &&
+          partial->sources[0].state == operations::MetadataApplySourceState::committed &&
+          partial->sources[1].state == operations::MetadataApplySourceState::failed &&
           partial->sources[1].issue &&
           partial->sources[1].issue->message == "injected artwork source failure" &&
-          partial->sources[2].state == operations::ArtworkApplySourceState::committed &&
+          partial->sources[2].state == operations::MetadataApplySourceState::committed &&
           partial->committed_source_count() == 2U && partial->failed_source_count() == 1U &&
           progress.size() == 6U && progress.back().completed_sources == 3U);
 
@@ -2654,7 +2687,7 @@ void artwork_batch_apply_reports_ordered_partial_results_and_cancellation() {
                     .context = {},
                 });
             },
-            {}, cancellation.token(), operations::ArtworkApplyOptions{.maximum_parallelism = 2U});
+            {}, cancellation.token(), operations::MetadataApplyOptions{.maximum_parallelism = 2U});
     });
     while (admitted.load(std::memory_order_relaxed) < 2U) {
         std::this_thread::sleep_for(std::chrono::milliseconds{1});
@@ -4102,6 +4135,7 @@ int main(const int argc, char** argv) {
         release_lets_go_of_a_backup(fixture_directory);
         undo_conflicts_become_visible_reconciliation_evidence(fixture_directory);
         batch_apply_commits_real_sources_and_reports_partial_results(fixture_directory);
+        batch_progress_counts_terminal_events_in_delivery_order();
         batch_apply_cancellation_stops_new_source_admission();
         artwork_batch_apply_reports_ordered_partial_results_and_cancellation();
         artwork_multiple_changes_per_file(fixture_directory);

@@ -338,7 +338,7 @@ void TaggerSession::artworkApplied(const operations::ArtworkApplyResult& result)
     // Kept to undo while this is open, as a tag write is.
     std::vector<operations::UndoRequest> written;
     for (const auto& source : result.sources) {
-        if (source.state == operations::ArtworkApplySourceState::committed && source.commit &&
+        if (source.state == operations::MetadataApplySourceState::committed && source.commit &&
             !source.commit->journal_id.is_nil()) {
             written.push_back(
                 {.kind = operations::UndoKind::metadata, .journal_id = source.commit->journal_id});
@@ -348,7 +348,7 @@ void TaggerSession::artworkApplied(const operations::ArtworkApplyResult& result)
     rememberWrite(std::move(written));
     if (grid_model_ != nullptr) {
         for (const auto& source : result.sources) {
-            if (source.state != operations::ArtworkApplySourceState::committed || !source.commit) {
+            if (source.state != operations::MetadataApplySourceState::committed || !source.commit) {
                 continue;
             }
             const auto& commit = *source.commit;

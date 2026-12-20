@@ -856,7 +856,7 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
         ArtworkWritePlanApplierFactory{[database_path] {
             return ArtworkWritePlanApplier{
                 [database_path](const metadata::ArtworkWritePlan& plan,
-                                const operations::ArtworkApplyProgressCallback& progress,
+                                const operations::MetadataApplyProgressCallback& progress,
                                 const core::CancellationToken& cancellation)
                     -> core::Result<operations::ArtworkApplyResult> {
                     auto opened = persistence::SqliteMetadataOperationJournal::open(database_path);
@@ -875,7 +875,7 @@ void BenchMainWindowTest::MusicBrainz::identifyFetchesTheCoversOfTheAlbumsApplie
                                 },
                                 source_cancellation);
                         },
-                        progress, cancellation, operations::ArtworkApplyOptions{});
+                        progress, cancellation, operations::MetadataApplyOptions{});
                 }};
         }},
         {});

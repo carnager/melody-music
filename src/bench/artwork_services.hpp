@@ -32,7 +32,7 @@ struct MetadataArtworkScopeSource {
 };
 
 using ArtworkWritePlanApplier = std::function<core::Result<operations::ArtworkApplyResult>(
-    const metadata::ArtworkWritePlan&, const operations::ArtworkApplyProgressCallback&,
+    const metadata::ArtworkWritePlan&, const operations::MetadataApplyProgressCallback&,
     const core::CancellationToken&)>;
 using ArtworkWritePlanApplierFactory = std::function<ArtworkWritePlanApplier()>;
 using ArtworkApplyObserver = std::function<void(const operations::ArtworkApplyResult&)>;

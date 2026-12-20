@@ -818,11 +818,11 @@ RemoteFileWork::stage(const std::span<const unsigned char> bytes) {
 
 core::Result<operations::ArtworkApplyResult>
 RemoteFileWork::artwork_apply(const metadata::ArtworkWritePlan& plan,
-                              const operations::ArtworkApplyProgressCallback& progress,
+                              const operations::MetadataApplyProgressCallback& progress,
                               const core::CancellationToken& cancellation, const bool keep_undo) {
     auto outcome = requests::run_job(
         client(), "artwork.apply", Json{{"plan", wire::encode(plan)}, {"keep_undo", keep_undo}},
-        report_steps(progress, wire::decode_artwork_apply_progress), cancellation);
+        report_steps(progress, wire::decode_apply_progress), cancellation);
     return outcome_of(outcome, wire::decode_artwork_apply_result);
 }
 

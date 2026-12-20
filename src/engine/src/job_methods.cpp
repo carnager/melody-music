@@ -390,10 +390,10 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                         }
                         return committed;
                     },
-                    [&report](const operations::ArtworkApplyProgress& progress) {
+                    [&report](const operations::MetadataApplyProgress& progress) {
                         report(wire::encode(progress));
                     },
-                    token, operations::ArtworkApplyOptions{.maximum_parallelism = 2U});
+                    token, operations::MetadataApplyOptions{.maximum_parallelism = 2U});
                 if (!applied) {
                     return Json{{"error", wire::encode(applied.error())}};
                 }

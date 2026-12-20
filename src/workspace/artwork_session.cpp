@@ -192,8 +192,8 @@ thumbnail_evidence(const metadata::ArtworkInventoryItem& item) {
     };
 }
 
-[[nodiscard]] QString artwork_state_text(const operations::ArtworkApplySourceState state) {
-    using State = operations::ArtworkApplySourceState;
+[[nodiscard]] QString artwork_state_text(const operations::MetadataApplySourceState state) {
+    using State = operations::MetadataApplySourceState;
     switch (state) {
     case State::pending:
         return QStringLiteral("Waiting");
@@ -2092,7 +2092,7 @@ void ArtworkSession::finishApply() {
         } else {
             std::vector<PreparationFeedbackRow> rows;
             for (const auto& source_result : outcome.sources) {
-                if (source_result.state == operations::ArtworkApplySourceState::committed) {
+                if (source_result.state == operations::MetadataApplySourceState::committed) {
                     continue;
                 }
                 rows.push_back(PreparationFeedbackRow{

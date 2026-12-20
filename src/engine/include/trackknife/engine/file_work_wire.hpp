@@ -109,10 +109,6 @@ decode_artwork_source(const Json& value);
 [[nodiscard]] core::Result<operations::ArtworkApplyResult>
 decode_artwork_apply_result(const Json& value);
 
-[[nodiscard]] Json encode(const operations::ArtworkApplyProgress& progress);
-[[nodiscard]] core::Result<operations::ArtworkApplyProgress>
-decode_artwork_apply_progress(const Json& value);
-
 // Moves and renames. The path plan is built by the client
 // from the saved layout and destination; the engine observes its filesystem
 // for it (the preflight) and publishes a reviewed preparation -- tags, paths,

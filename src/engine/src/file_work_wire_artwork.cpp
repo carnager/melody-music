@@ -63,15 +63,6 @@ constexpr std::array<std::pair<metadata::ArtworkWritePlanIssueKind, std::string_
         {metadata::ArtworkWritePlanIssueKind::replacement_unchanged, "replacement_unchanged"},
     }};
 
-constexpr std::array<std::pair<operations::ArtworkApplySourceState, std::string_view>, 5>
-    apply_states{{
-        {operations::ArtworkApplySourceState::pending, "pending"},
-        {operations::ArtworkApplySourceState::running, "running"},
-        {operations::ArtworkApplySourceState::committed, "committed"},
-        {operations::ArtworkApplySourceState::failed, "failed"},
-        {operations::ArtworkApplySourceState::cancelled, "cancelled"},
-    }};
-
 [[nodiscard]] std::string fingerprint_text(const core::ContentFingerprint& fingerprint) {
     constexpr std::string_view hex = "0123456789abcdef";
     std::string text;
@@ -394,64 +385,6 @@ core::Result<metadata::ArtworkWritePlan> decode_artwork_plan(const Json& value) 
         return std::unexpected(in.error());
     }
     return plan;
-}
-
-Json encode(const operations::ArtworkApplyResult& result) {
-    auto sources = Json::array();
-    for (const auto& source : result.sources) {
-        sources.push_back(Json{{"source_index", source.source_index},
-                               {"path", protocol::encode_raw_path(source.raw_path)},
-                               {"state", name_of(source.state, apply_states)},
-                               {"commit", source.commit ? encode_commit(*source.commit) : Json()},
-                               {"issue", encode_optional_error(source.issue)}});
-    }
-    return Json{{"sources", std::move(sources)},
-                {"cancellation_requested", result.cancellation_requested}};
-}
-
-core::Result<operations::ArtworkApplyResult> decode_artwork_apply_result(const Json& value) {
-    Reader in{value};
-    operations::ArtworkApplyResult result;
-    result.sources =
-        in.list<operations::ArtworkApplySourceResult>("sources", [](Reader& source_in) {
-            operations::ArtworkApplySourceResult source;
-            source.source_index = source_in.index("source_index");
-            source.raw_path = source_in.bytes("path");
-            source.state = source_in.named("state", apply_states);
-            source.commit =
-                source_in.optional_object<operations::MetadataCommitResult>("commit", read_commit);
-            source.issue = source_in.optional_error("issue");
-            return source;
-        });
-    result.cancellation_requested = in.flag("cancellation_requested");
-    if (!in.ok()) {
-        return std::unexpected(in.error());
-    }
-    return result;
-}
-
-Json encode(const operations::ArtworkApplyProgress& progress) {
-    return Json{{"source_index", progress.source_index},
-                {"path", protocol::encode_raw_path(progress.raw_path)},
-                {"state", name_of(progress.state, apply_states)},
-                {"completed_sources", progress.completed_sources},
-                {"total_sources", progress.total_sources},
-                {"issue", encode_optional_error(progress.issue)}};
-}
-
-core::Result<operations::ArtworkApplyProgress> decode_artwork_apply_progress(const Json& value) {
-    Reader in{value};
-    operations::ArtworkApplyProgress progress;
-    progress.source_index = in.index("source_index");
-    progress.raw_path = in.bytes("path");
-    progress.state = in.named("state", apply_states);
-    progress.completed_sources = in.index("completed_sources");
-    progress.total_sources = in.index("total_sources");
-    progress.issue = in.optional_error("issue");
-    if (!in.ok()) {
-        return std::unexpected(in.error());
-    }
-    return progress;
 }
 
 } // namespace trackknife::engine::wire

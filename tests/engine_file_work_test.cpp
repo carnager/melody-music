@@ -1956,7 +1956,14 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
                     *carried->sources.front().artwork == plan_there->sources.front(),
                 "a tag plan carries its artwork");
 
-        const auto art_applied = remote.artwork_apply(*plan_there, {}, {});
+        operations::MetadataApplyProgress last_artwork_step;
+        const auto art_applied = remote.artwork_apply(
+            *plan_there, [&](const auto& step) { last_artwork_step = step; }, {});
+        require(last_artwork_step.state == operations::MetadataApplySourceState::committed &&
+                    last_artwork_step.raw_path == art &&
+                    last_artwork_step.completed_sources == 1U &&
+                    last_artwork_step.total_sources == 1U,
+                "the artwork job reports the committed file and the final count");
         require(art_applied && art_applied->committed_source_count() == 1U,
                 "the engine writes the picture");
         const auto art_after = local_access.inventory(art, policy, {});

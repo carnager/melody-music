@@ -425,7 +425,7 @@ void BenchMainWindowTest::Artwork::closingWaitsForACoverThenCloses() {
         ArtworkWritePlanApplierFactory{[released, saving] {
             return ArtworkWritePlanApplier{
                 [released, saving](const metadata::ArtworkWritePlan&,
-                                   const operations::ArtworkApplyProgressCallback&,
+                                   const operations::MetadataApplyProgressCallback&,
                                    const core::CancellationToken&)
                     -> core::Result<operations::ArtworkApplyResult> {
                     *saving = true;
@@ -547,7 +547,7 @@ void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront
         ArtworkWritePlanApplierFactory{[work] {
             return ArtworkWritePlanApplier{
                 [work](const metadata::ArtworkWritePlan& plan,
-                       const operations::ArtworkApplyProgressCallback& progress,
+                       const operations::MetadataApplyProgressCallback& progress,
                        const core::CancellationToken& cancellation) {
                     return work->artwork_apply(plan, progress, cancellation);
                 }};
@@ -775,7 +775,7 @@ void BenchMainWindowTest::Artwork::removingEmbeddedCoversKeepsTheOneBesideTheFil
         ArtworkWritePlanApplierFactory{[work] {
             return ArtworkWritePlanApplier{
                 [work](const metadata::ArtworkWritePlan& plan,
-                       const operations::ArtworkApplyProgressCallback& progress,
+                       const operations::MetadataApplyProgressCallback& progress,
                        const core::CancellationToken& cancellation) {
                     return work->artwork_apply(plan, progress, cancellation);
                 }};
