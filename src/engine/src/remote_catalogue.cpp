@@ -43,67 +43,13 @@ using protocol::Json;
     return paths;
 }
 
-// The most one request carries. The engine refuses a line over 1 MiB by
-// closing the connection, and a selection is not bounded: 21,984 paths of a
-// real library came to several MiB. Lists are sent in parts well under it.
-constexpr std::size_t request_budget_bytes = 256U * 1024U;
-
-// Sends `items` under `key`, in as many requests as the budget takes, and
-// returns every answer's `answer_key` array joined, in order.
-[[nodiscard]] core::Result<Json> call_in_chunks(const requests::Connection& client,
-                                                const std::string& method, const std::string& key,
-                                                const Json& items, const std::string& answer_key) {
-    auto joined = Json::array();
-    auto chunk = Json::array();
-    std::size_t bytes = 0U;
-    const auto send = [&]() -> core::Result<void> {
-        auto answer = requests::call(client, method, Json{{key, std::move(chunk)}});
-        chunk = Json::array();
-        bytes = 0U;
-        if (!answer) {
-            return std::unexpected(std::move(answer.error()));
-        }
-        const auto found = answer->find(answer_key);
-        if (found == answer->end() || !found->is_array()) {
-            return std::unexpected(malformed(answer_key));
-        }
-        for (auto& value : *found) {
-            joined.push_back(std::move(value));
-        }
-        return {};
-    };
-    for (const auto& item : items) {
-        const auto size = item.dump().size() + 1U;
-        if (!chunk.empty() && bytes + size > request_budget_bytes) {
-            if (auto sent = send(); !sent) {
-                return std::unexpected(std::move(sent.error()));
-            }
-        }
-        chunk.push_back(item);
-        bytes += size;
+bool append_snapshot(std::vector<persistence::LibraryTrackSnapshot>& tracks, const Json& value) {
+    auto track = read_snapshot(value);
+    if (!track) {
+        return false;
     }
-    // An empty list is still asked once: the answer's shape is the engine's.
-    if (!chunk.empty() || joined.empty()) {
-        if (auto sent = send(); !sent) {
-            return std::unexpected(std::move(sent.error()));
-        }
-    }
-    return joined;
-}
-
-// The tracks catalogue.cached_tracks and catalogue.read_tracks answer.
-[[nodiscard]] core::Result<std::vector<persistence::LibraryTrackSnapshot>>
-decode_snapshots(const Json& joined) {
-    std::vector<persistence::LibraryTrackSnapshot> snapshots;
-    snapshots.reserve(joined.size());
-    for (const auto& value : joined) {
-        auto track = read_snapshot(value);
-        if (!track) {
-            return std::unexpected(malformed("tracks"));
-        }
-        snapshots.push_back(std::move(*track));
-    }
-    return snapshots;
+    tracks.push_back(std::move(*track));
+    return true;
 }
 
 } // namespace
@@ -158,23 +104,18 @@ RemoteCatalogue::filter_paths(const query::CompiledTkq& compiled,
     return decode_paths(*answer, "paths");
 }
 
-core::Result<std::vector<unsigned>> RemoteCatalogue::ratings(const std::vector<std::string>& hashes,
-                                                             const core::CancellationToken&) const {
-    auto joined =
-        call_in_chunks(connection(), "catalogue.ratings", "hashes", Json(hashes), "ratings");
-    if (!joined) {
-        return std::unexpected(std::move(joined.error()));
-    }
-    const auto* found = &*joined;
-    std::vector<unsigned> ratings;
-    ratings.reserve(found->size());
-    for (const auto& value : *found) {
-        if (!value.is_number_integer()) {
-            return std::unexpected(malformed("ratings"));
-        }
-        ratings.push_back(value.get<unsigned>());
-    }
-    return ratings;
+core::Result<std::vector<unsigned>>
+RemoteCatalogue::ratings(const std::vector<std::string>& hashes,
+                         const core::CancellationToken& cancellation) const {
+    return requests::batches<std::vector<unsigned>>(
+        connection(), {"catalogue.ratings", "hashes", "ratings"}, hashes, cancellation,
+        std::identity{}, [](auto& ratings, const Json& value) {
+            if (!value.is_number_integer()) {
+                return false;
+            }
+            ratings.push_back(value.get<unsigned>());
+            return true;
+        });
 }
 
 core::Result<void> RemoteCatalogue::set_rating(const std::string& hash, const bool album,
@@ -185,26 +126,19 @@ core::Result<void> RemoteCatalogue::set_rating(const std::string& hash, const bo
 }
 
 core::Result<std::size_t> RemoteCatalogue::refresh(const std::vector<std::string>& raw_paths,
-                                                   const core::CancellationToken&,
+                                                   const core::CancellationToken& cancellation,
                                                    const bool changed_only) {
-    // A client asks for files it changed itself: those are read again.
-    // Only a watcher, which runs where the engine is, asks for changed ones.
-    static_cast<void>(changed_only);
-    auto encoded = Json::array();
-    for (const auto& raw_path : raw_paths) {
-        encoded.push_back(protocol::encode_raw_path(raw_path));
-    }
-    // Each part answers with how many it changed, as a one-element list, so
-    // the parts join like any other list.
-    auto joined = call_in_chunks(connection(), "catalogue.refresh", "paths", encoded, "refreshed");
-    if (!joined) {
-        return std::unexpected(std::move(joined.error()));
-    }
-    std::size_t refreshed = 0U;
-    for (const auto& count : *joined) {
-        refreshed += count.is_number_unsigned() ? count.get<std::size_t>() : 0U;
-    }
-    return refreshed;
+    return requests::batches<std::size_t>(
+        connection(), {"catalogue.refresh", "paths", "refreshed", requests::Rows::count}, raw_paths,
+        cancellation, protocol::encode_raw_path,
+        [](std::size_t& total, const Json& count) {
+            if (!count.is_number_unsigned()) {
+                return false;
+            }
+            total += count.get<std::size_t>();
+            return true;
+        },
+        Json{{"changed_only", changed_only}});
 }
 
 core::Result<std::vector<unsigned char>>
@@ -738,88 +672,64 @@ RemoteCatalogue::paths(const persistence::LibraryQuery& request,
 
 core::Result<std::vector<persistence::LibraryTrackSnapshot>>
 RemoteCatalogue::cached_tracks(const std::vector<std::string>& raw_paths,
-                               const core::CancellationToken&) const {
-    auto encoded = Json::array();
-    for (const auto& raw_path : raw_paths) {
-        encoded.push_back(protocol::encode_raw_path(raw_path));
-    }
-    auto joined =
-        call_in_chunks(connection(), "catalogue.cached_tracks", "paths", encoded, "tracks");
-    if (!joined) {
-        return std::unexpected(std::move(joined.error()));
-    }
-    return decode_snapshots(*joined);
+                               const core::CancellationToken& cancellation) const {
+    return requests::batches<std::vector<persistence::LibraryTrackSnapshot>>(
+        connection(), {"catalogue.cached_tracks", "paths", "tracks"}, raw_paths, cancellation,
+        protocol::encode_raw_path, append_snapshot);
 }
 
 core::Result<std::vector<persistence::LibraryTrackSnapshot>>
 RemoteCatalogue::read_tracks(const std::vector<std::string>& raw_paths,
-                             const core::CancellationToken&) const {
-    auto encoded = Json::array();
-    for (const auto& raw_path : raw_paths) {
-        encoded.push_back(protocol::encode_raw_path(raw_path));
-    }
-    auto joined = call_in_chunks(connection(), "catalogue.read_tracks", "paths", encoded, "tracks");
-    if (!joined) {
-        return std::unexpected(std::move(joined.error()));
-    }
-    return decode_snapshots(*joined);
+                             const core::CancellationToken& cancellation) const {
+    return requests::batches<std::vector<persistence::LibraryTrackSnapshot>>(
+        connection(), {"catalogue.read_tracks", "paths", "tracks", requests::Rows::subset},
+        raw_paths, cancellation, protocol::encode_raw_path, append_snapshot);
 }
+
+namespace {
+Json history_source(const persistence::LibraryHistorySource& source) {
+    Json entry = Json::object();
+    entry["path"] = protocol::encode_raw_path(source.source.source_reference);
+    if (source.source.source_revision) {
+        entry["revision"] = wire::encode(*source.source.source_revision);
+    }
+    if (source.source.source_selection) {
+        Json selection = Json::object();
+        if (source.source.source_selection->audio_stream_index) {
+            selection["stream"] = *source.source.source_selection->audio_stream_index;
+        }
+        if (source.source.source_selection->subsong_index) {
+            selection["subsong"] = *source.source.source_selection->subsong_index;
+        }
+        entry["selection"] = std::move(selection);
+    }
+    if (source.source.segment) {
+        Json segment = Json::object();
+        segment["start"] = source.source.segment->start_sample;
+        if (source.source.segment->end_sample) {
+            segment["end"] = *source.source.segment->end_sample;
+        }
+        entry["segment"] = std::move(segment);
+    }
+    entry["album_hash"] = source.album_hash;
+    return entry;
+}
+} // namespace
 
 core::Result<std::vector<std::array<std::int64_t, 6>>>
 RemoteCatalogue::history_facts(const std::vector<persistence::LibraryHistorySource>& sources,
-                               const core::CancellationToken&) const {
-    auto encoded = Json::array();
-    for (const auto& source : sources) {
-        Json entry = Json::object();
-        entry["path"] = protocol::encode_raw_path(source.source.source_reference);
-        if (source.source.source_revision) {
-            entry["revision"] = wire::encode(*source.source.source_revision);
-        }
-        if (source.source.source_selection) {
-            Json selection = Json::object();
-            if (source.source.source_selection->audio_stream_index) {
-                selection["stream"] = *source.source.source_selection->audio_stream_index;
+                               const core::CancellationToken& cancellation) const {
+    using Facts = std::array<std::int64_t, 6>;
+    return requests::batches<std::vector<Facts>>(
+        connection(), {"catalogue.history_facts", "sources", "facts"}, sources, cancellation,
+        history_source, [](auto& history, const Json& value) {
+            if (!value.is_array() || value.size() != 6U ||
+                !std::ranges::all_of(value, &Json::is_number_integer)) {
+                return false;
             }
-            if (source.source.source_selection->subsong_index) {
-                selection["subsong"] = *source.source.source_selection->subsong_index;
-            }
-            entry["selection"] = std::move(selection);
-        }
-        if (source.source.segment) {
-            Json segment = Json::object();
-            segment["start"] = source.source.segment->start_sample;
-            if (source.source.segment->end_sample) {
-                segment["end"] = *source.source.segment->end_sample;
-            }
-            entry["segment"] = std::move(segment);
-        }
-        entry["album_hash"] = source.album_hash;
-        encoded.push_back(std::move(entry));
-    }
-    auto joined =
-        call_in_chunks(connection(), "catalogue.history_facts", "sources", encoded, "facts");
-    if (!joined) {
-        return std::unexpected(std::move(joined.error()));
-    }
-    const auto* facts = &*joined;
-    std::vector<std::array<std::int64_t, 6>> history;
-    history.reserve(facts->size());
-    for (const auto& value : *facts) {
-        if (!value.is_array() || value.size() != 6U) {
-            return std::unexpected(malformed("facts"));
-        }
-        std::array<std::int64_t, 6> row{};
-        for (std::size_t index = 0; index < 6U; ++index) {
-            row[index] = value[index].get<std::int64_t>();
-        }
-        history.push_back(row);
-    }
-    if (history.size() != sources.size()) {
-        // One row per source, in order, or a caller would silently read
-        // another track's play count.
-        return std::unexpected(malformed("facts"));
-    }
-    return history;
+            history.push_back(value.get<Facts>());
+            return true;
+        });
 }
 
 } // namespace trackknife::engine

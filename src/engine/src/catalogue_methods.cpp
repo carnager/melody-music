@@ -626,20 +626,9 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
     // next scan. The count comes as a one-element list, so a client that
     // sends a long list in parts joins the answers like any other.
     dispatcher.on("catalogue.refresh", [&catalogue](const Json& params) -> core::Result<Json> {
-        const auto paths = params.find("paths");
-        if (paths == params.end() || !paths->is_array()) {
-            return std::unexpected(bad_params("paths must be a list", "paths"));
-        }
-        std::vector<std::string> raw_paths;
-        raw_paths.reserve(paths->size());
-        for (const auto& encoded : *paths) {
-            auto decoded = encoded.is_string()
-                               ? protocol::decode_raw_path(encoded.get<std::string>())
-                               : core::Result<std::string>{};
-            if (!encoded.is_string() || !decoded) {
-                return std::unexpected(bad_params("a path is not an encoded path", "paths"));
-            }
-            raw_paths.push_back(std::move(*decoded));
+        auto raw_paths = track_paths(params);
+        if (!raw_paths) {
+            return std::unexpected(std::move(raw_paths.error()));
         }
         // A watcher's reports -- melody-watch's -- with
         // changed_only: a file indexed as it is now is not read again.
@@ -648,7 +637,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
             return std::unexpected(bad_params("changed_only is true or false", "changed_only"));
         }
         auto refreshed = catalogue.refresh(
-            raw_paths, {}, changed_only != params.end() && changed_only->get<bool>());
+            *raw_paths, {}, changed_only != params.end() && changed_only->get<bool>());
         if (!refreshed) {
             return std::unexpected(std::move(refreshed.error()));
         }

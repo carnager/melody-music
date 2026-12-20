@@ -51,6 +51,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Playlist and queue batches | 195,623 | 7,335 |
 | Stored playlist edits | 195,604 | 7,354 |
 | Track descriptions and query snapshots | 195,561 | 7,397 |
+| Bounded library reads | 195,495 | 7,463 |
 
 ## Catalogue and file requests
 
@@ -469,6 +470,13 @@ and a short reply or incomplete move no longer invents a revision.
 
 Tests cover raw path bytes, repeated artists, signed modification times,
 missing history and malformed field pairs.
+
+## Bounded library reads
+
+Library and file requests now decode and release each batch before asking
+for the next one. Ordered reads reject short batches before a later result
+can land on the wrong track. Bulk reads respect cancellation between calls,
+and remote refresh passes the same changed-files-only option as local refresh.
 
 ## Build sample
 

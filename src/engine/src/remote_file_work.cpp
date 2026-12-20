@@ -4,6 +4,7 @@
 
 #include "requests.hpp"
 
+#include "trackknife/engine/file_work_methods.hpp"
 #include "trackknife/engine/file_work_wire.hpp"
 #include "trackknife/engine/list_methods.hpp"
 #include "trackknife/formats/probe.hpp"
@@ -154,36 +155,19 @@ namespace {
 core::Result<std::vector<core::Result<metadata::LocalMetadataRead>>>
 RemoteFileWork::read_many(const std::vector<std::string>& raw_paths,
                           const core::CancellationToken& cancellation) {
-    std::vector<core::Result<metadata::LocalMetadataRead>> results;
-    results.reserve(raw_paths.size());
-    // As many a request as the engine reads in one (metadata_read_limit).
-    constexpr std::size_t per_request = 256U;
-    for (std::size_t first = 0; first < raw_paths.size(); first += per_request) {
-        if (cancellation.is_cancellation_requested()) {
-            return core::fail(core::ErrorCode::cancelled, "reading cancelled");
-        }
-        auto connection = client();
-        if (!connection) {
-            return std::unexpected(std::move(connection.error()));
-        }
-        const auto last = std::min(raw_paths.size(), first + per_request);
-        auto paths = Json::array();
-        for (auto index = first; index < last; ++index) {
-            paths.push_back(protocol::encode_raw_path(raw_paths[index]));
-        }
-        auto answer = (*connection)->call("metadata.read", Json{{"paths", std::move(paths)}});
-        if (!answer) {
-            return std::unexpected(std::move(answer.error()));
-        }
-        const auto files = answer->find("files");
-        if (files == answer->end() || !files->is_array() || files->size() != last - first) {
-            return std::unexpected(unexpected_answer("metadata.read"));
-        }
-        for (const auto& file : *files) {
-            results.push_back(read_of(file));
-        }
+    using Reads = std::vector<core::Result<metadata::LocalMetadataRead>>;
+    if (raw_paths.empty()) {
+        return Reads{};
     }
-    return results;
+    if (cancellation.is_cancellation_requested()) {
+        return core::fail(core::ErrorCode::cancelled, "reading cancelled");
+    }
+    return requests::batches<Reads>(
+        client(), {"metadata.read", "paths", "files", requests::Rows::ordered, metadata_read_limit},
+        raw_paths, cancellation, protocol::encode_raw_path, [](Reads& reads, const Json& file) {
+            reads.push_back(read_of(file));
+            return true;
+        });
 }
 
 metadata::MetadataFileAccess RemoteFileWork::access() {
@@ -1179,76 +1163,59 @@ core::Result<void> RemoteFileWork::remove_destination(const core::StableId& id) 
 
 core::Result<std::vector<std::string>>
 RemoteFileWork::missing(const std::vector<std::string>& paths) {
-    auto connection = client();
-    if (!connection) {
-        return std::unexpected(std::move(connection.error()));
+    if (paths.empty()) {
+        return std::vector<std::string>{};
     }
-    std::vector<std::string> gone;
-    constexpr std::size_t part = 2'000U;
-    for (std::size_t from = 0; from < paths.size(); from += part) {
-        auto encoded = Json::array();
-        for (std::size_t at = from; at < std::min(paths.size(), from + part); ++at) {
-            encoded.push_back(protocol::encode_raw_path(paths[at]));
-        }
-        auto answer = (*connection)->call("files.missing", Json{{"paths", std::move(encoded)}});
-        if (!answer) {
-            return std::unexpected(std::move(answer.error()));
-        }
-        for (const auto& value : answer->value("missing", Json::array())) {
-            if (value.is_string()) {
-                if (auto raw = protocol::decode_raw_path(value.get<std::string>())) {
-                    gone.push_back(std::move(*raw));
-                }
+    return requests::batches<std::vector<std::string>>(
+        client(), {"files.missing", "paths", "missing", requests::Rows::subset, 2'000}, paths, {},
+        protocol::encode_raw_path, [](auto& gone, const Json& value) {
+            if (!value.is_string()) {
+                return false;
             }
-        }
-    }
-    return gone;
+            auto raw = protocol::decode_raw_path(value.get_ref<const std::string&>());
+            if (!raw) {
+                return false;
+            }
+            gone.push_back(std::move(*raw));
+            return true;
+        });
 }
 
 core::Result<std::vector<std::optional<RemoteFileWork::Moved>>> RemoteFileWork::resolve_moves(
     const std::vector<std::pair<std::string, core::LocalSourceRevision>>& sources) {
-    auto connection = client();
-    if (!connection) {
-        return std::unexpected(std::move(connection.error()));
+    using Moves = std::vector<std::optional<Moved>>;
+    if (sources.empty()) {
+        return Moves{};
     }
-    std::vector<std::optional<Moved>> moved;
-    moved.reserve(sources.size());
-    constexpr std::size_t part = 2'000U;
-    for (std::size_t from = 0; from < sources.size(); from += part) {
-        auto items = Json::array();
-        const auto to = std::min(sources.size(), from + part);
-        for (std::size_t at = from; at < to; ++at) {
-            items.push_back(Json{{"path", protocol::encode_raw_path(sources[at].first)},
-                                 {"revision", wire::describe_revision(sources[at].second)}});
-        }
-        auto answer =
-            (*connection)->call("catalogue.resolve_moves", Json{{"items", std::move(items)}});
-        if (!answer) {
-            return std::unexpected(std::move(answer.error()));
-        }
-        const auto answered = answer->find("items");
-        if (answered == answer->end() || !answered->is_array() || answered->size() != to - from) {
-            return std::unexpected(unexpected_answer("catalogue.resolve_moves"));
-        }
-        for (const auto& item : *answered) {
+    return requests::batches<Moves>(
+        client(), {"catalogue.resolve_moves", "items", "items", requests::Rows::ordered, 2'000},
+        sources, {},
+        [](const auto& source) {
+            return Json{{"path", protocol::encode_raw_path(source.first)},
+                        {"revision", wire::describe_revision(source.second)}};
+        },
+        [&sources](Moves& moved, const Json& item) {
             const auto found = item.find("moved");
-            if (found == item.end() || found->is_null()) {
+            if (found == item.end() || !item.contains("path") ||
+                item.at("path") != protocol::encode_raw_path(sources[moved.size()].first)) {
+                return false;
+            }
+            if (found->is_null()) {
                 moved.emplace_back(std::nullopt);
-                continue;
+                return true;
             }
             const auto revision = wire::described_revision(*found);
             const auto path = found->find("path");
             if (!revision || path == found->end() || !path->is_string()) {
-                return std::unexpected(unexpected_answer("catalogue.resolve_moves"));
+                return false;
             }
             auto raw = protocol::decode_raw_path(path->get_ref<const std::string&>());
             if (!raw) {
-                return std::unexpected(unexpected_answer("catalogue.resolve_moves"));
+                return false;
             }
             moved.emplace_back(Moved{.raw_path = std::move(*raw), .revision = *revision});
-        }
-    }
-    return moved;
+            return true;
+        });
 }
 
 core::Result<RemoteFileWork::FolderListing> RemoteFileWork::folders(const std::string& path,

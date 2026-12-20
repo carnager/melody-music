@@ -140,6 +140,12 @@ void adding_and_scanning_a_folder_works(engine::Catalogue& catalogue, const std:
         require(facts.has_value(), label + ": reading cached facts");
         require(facts->size() == indexed->size(), label + ": one per path, in order");
         require((*facts)[0].raw_path == (*indexed)[0], label + ": paths survive exactly");
+        const auto unchanged = catalogue.refresh(*indexed, {}, true);
+        require(unchanged && *unchanged == 0U,
+                label + ": changed-only refresh skips unchanged files");
+        const auto reread = catalogue.refresh(*indexed);
+        require(reread && *reread == indexed->size(),
+                label + ": ordinary refresh still reads every file");
         // Absent history is null, not zeroes: unavailable and never-played are
         // different answers.
         require(!(*facts)[0].facts.history.has_value() || (*facts)[0].facts.history->size() == 6U,
@@ -227,6 +233,57 @@ void history_crosses_with_its_sources(engine::Catalogue& catalogue, const std::s
     require((*facts)[0][0] == 0, label + ": an unplayed track has no plays");
 }
 
+// A test engine answers with its input order, can truncate a reply or
+// cancel after receiving the first batch. No timing assumptions.
+void batched_reads(const std::filesystem::path& socket) {
+    using protocol::Json;
+    protocol::Dispatcher methods;
+    core::CancellationSource stop;
+    std::atomic_int calls{0};
+    methods.on("catalogue.ratings", [&](const Json& params) -> core::Result<Json> {
+        ++calls;
+        const auto& hashes = params.at("hashes");
+        auto ratings = Json::array();
+        for (const auto& hash : hashes) {
+            const auto code = hash.get_ref<const std::string&>().front();
+            if (code == 'X') {
+                stop.request_cancellation();
+            } else if (code == 'Y') {
+                continue;
+            }
+            ratings.push_back(code - '0');
+        }
+        return Json{{"ratings", std::move(ratings)}};
+    });
+    auto server = engine::Server::listen(socket, methods);
+    require(server.has_value(), "batch test engine binds");
+    (*server)->start();
+    auto client = protocol::Client::connect(socket);
+    require(client.has_value(), "batch test client connects");
+    std::shared_ptr<protocol::Client> shared = std::move(*client);
+    engine::RemoteCatalogue remote{shared};
+    std::vector<std::string> hashes;
+    std::vector<unsigned> expected;
+    for (unsigned index = 0; index < 17'000U; ++index) {
+        expected.push_back(index % 10U);
+        hashes.emplace_back(64U, static_cast<char>('0' + index % 10U));
+    }
+    const auto ratings = remote.ratings(hashes);
+    require(ratings && *ratings == expected && calls > 1, "batches preserve order and duplicates");
+    calls = 0;
+    hashes.front().front() = 'Y';
+    const auto short_reply = remote.ratings(hashes);
+    require(!short_reply && short_reply.error().code == core::ErrorCode::backend && calls == 1,
+            "a missing rating stops the read before later results can shift");
+    calls = 0;
+    hashes.front().front() = 'X';
+    const auto cancelled = remote.ratings(hashes, stop.token());
+    require(!cancelled && cancelled.error().code == core::ErrorCode::cancelled && calls == 1,
+            "cancelling after one batch prevents another request");
+    shared->close();
+    (*server)->stop();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -234,6 +291,8 @@ int main(int argc, char** argv) {
     const auto directory = std::filesystem::temp_directory_path() /
                            ("trackknife-remote-catalogue-" + core::StableId::random().to_string());
     std::filesystem::create_directory(directory);
+
+    batched_reads(directory / "batch.sock");
 
     // The local side, and the engine that serves the remote side, share one
     // database: the point is that the same data answers the same either way.
