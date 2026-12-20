@@ -13,6 +13,8 @@
 
 #include <QGroupBox>
 #include <QMessageBox>
+#include <QProgressBar>
+#include <QSemaphore>
 #include <sqlite3.h>
 
 namespace trackknife::bench {
@@ -430,6 +432,7 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
                                       .baseline = read->document},
                            .track_label = path});
     }
+    QSemaphore finish_second;
     std::array<int, 2> attempts{};
     std::vector<operations::MetadataApplyResult> outcomes;
     const auto database = std::filesystem::path{
@@ -458,6 +461,8 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
                             const auto index = source.raw_path == paths[0] ? 0U : 1U;
                             ++attempts[index];
                             if (index == 1U && attempts[index] == 1) {
+                                // Leave the first real commit visible in the footer.
+                                finish_second.tryAcquire(1, 10000);
                                 return std::unexpected(
                                     core::Error{.code = stopped ? core::ErrorCode::cancelled
                                                                 : core::ErrorCode::io,
@@ -501,7 +506,15 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
     QVERIFY(apply != nullptr);
     QTRY_VERIFY(apply->isEnabled());
     apply->click();
+    auto* progress =
+        dialog->findChild<QProgressBar*>(QStringLiteral("bench-metadata-apply-progress"));
+    QVERIFY(progress != nullptr);
+    QTRY_COMPARE(progress->value(), 1);
+    QCOMPARE(progress->maximum(), 2);
+    QVERIFY(progress->isVisible());
+    finish_second.release();
     QTRY_COMPARE(outcomes.size(), 1U);
+    QTRY_VERIFY(!progress->isVisible());
     QCOMPARE(outcomes.front().committed_source_count(), 1U);
     // A fresh Apply must not try the saved file again at its old revision.
     const auto* artwork = dialog->findChild<ArtworkSession*>();

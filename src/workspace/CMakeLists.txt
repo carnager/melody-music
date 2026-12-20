@@ -121,6 +121,7 @@ qt_add_library(
     tagger_session.cpp
     tagger_session_convert.cpp
     tagger_session.hpp
+    apply_progress.hpp
     keep_awake.cpp
     keep_awake.hpp
     ../bench/artwork_fitting.cpp

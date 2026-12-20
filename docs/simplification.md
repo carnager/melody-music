@@ -33,6 +33,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | ReplayGain write plans | 198,664 | 4,294 |
 | Draft reads and tagger reloads | 198,565 | 4,393 |
 | Matching files after a batch save | 198,522 | 4,436 |
+| Tagger and artwork progress | 198,397 | 4,561 |
 
 ## Catalogue and file requests
 
@@ -254,6 +255,17 @@ that an open grid would discard.
 The tagger test now edits two occurrences of the same FLAC file. It
 checks both copies after Save, Undo and a second Save, with just one
 backup for the physical file. It passed before the change.
+
+## Tagger and artwork progress
+
+The progress bars poll two counters per job. The three save workers no
+longer build a second list of states and errors that the windows never
+read. Conversion shares the tagger's start and finish logic. Retry looks
+up each file's outcome by raw path and keeps the reviewed revision.
+
+A test pauses after one of two files is written, checks the progress bar
+and lets the second file fail or stop before retrying. It passed before
+and after the change.
 
 ## Build sample
 

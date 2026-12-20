@@ -29,7 +29,6 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <span>
@@ -44,21 +43,7 @@ namespace trackknife::bench {
 class MetadataGridModel;
 class MetadataAggregateModel;
 
-// Shared between the UI thread and the background Apply worker; the worker
-// writes under the mutex and the footer progress readout copies under it.
-struct MetadataApplyProgressState {
-    mutable std::mutex mutex;
-    std::vector<operations::MetadataApplySourceState> states;
-    std::vector<std::optional<core::Error>> issues;
-    std::size_t completed_sources{0U};
-};
-
-struct FilePublicationApplyProgressState {
-    mutable std::mutex mutex;
-    std::vector<operations::FilePublicationApplySourceState> states;
-    std::vector<std::optional<core::Error>> issues;
-    std::size_t completed_sources{0U};
-};
+struct ApplyProgress;
 
 // The tagger's artwork, as the session needs it: its pending covers, whether
 // it is at work, and the files it applies to.
@@ -217,12 +202,12 @@ class TaggerSession final : public QObject {
     [[nodiscard]] bool canScanReplayGain() const;
     [[nodiscard]] bool canShowProvenance() const { return grid_model_ != nullptr; }
     [[nodiscard]] bool canApply() const;
-    [[nodiscard]] bool applyRunning() const { return apply_running_; }
+    [[nodiscard]] bool applyRunning() const { return apply_progress_ != nullptr; }
     [[nodiscard]] bool writePlanRunning() const { return write_plan_running_; }
-    [[nodiscard]] bool progressVisible() const { return apply_running_; }
+    [[nodiscard]] bool progressVisible() const { return applyRunning(); }
     [[nodiscard]] int progressValue() const { return progress_value_; }
     [[nodiscard]] int progressMaximum() const { return progress_maximum_; }
-    [[nodiscard]] bool canStopApply() const { return apply_running_ && !apply_stop_requested_; }
+    [[nodiscard]] bool canStopApply() const { return applyRunning() && !apply_stop_requested_; }
     [[nodiscard]] bool fileListEnabled() const;
 
     // The view says what its fields table has: a row selected, a cell
@@ -500,6 +485,9 @@ class TaggerSession final : public QObject {
     void startApply(std::shared_ptr<const operations::PreparationPlan> plan);
     void startMetadataApply(std::shared_ptr<const operations::PreparationPlan> plan);
     void startFileApply(std::shared_ptr<const operations::PreparationPlan> plan);
+    enum class ApplyKind { tags, files, convert };
+    void beginApply(ApplyKind kind, std::size_t count);
+    void endApply();
     void updateApplyProgress();
     void finishMetadataApply();
     void finishFileApply();
@@ -601,8 +589,8 @@ class TaggerSession final : public QObject {
     std::shared_ptr<const operations::PreparationPlan> pending_plan_;
     std::shared_ptr<const operations::PreparationPlan> retry_plan_;
     bool metadata_had_commits_{false};
-    std::shared_ptr<MetadataApplyProgressState> apply_progress_state_;
-    std::shared_ptr<FilePublicationApplyProgressState> file_apply_progress_state_;
+    ApplyKind apply_kind_{ApplyKind::tags};
+    std::shared_ptr<ApplyProgress> apply_progress_;
     std::size_t loaded_item_count_{0U};
     std::size_t loaded_source_count_{0U};
     std::size_t loaded_field_count_{0U};
@@ -652,9 +640,6 @@ class TaggerSession final : public QObject {
     bool convert_on_apply_{false};
     QString encoder_preset_id_;
     std::vector<persistence::SavedEncoderPreset> saved_encoder_presets_;
-    bool converting_{false};
-    std::shared_ptr<std::atomic_size_t> convert_completed_;
-    std::shared_ptr<std::atomic_size_t> convert_total_;
     // Converted once in this editor: what it holds is what was made.
     bool converted_{false};
     QString converted_status_;
@@ -688,10 +673,8 @@ class TaggerSession final : public QObject {
     [[nodiscard]] std::optional<TaggerServices::LibraryFolder> chosenLibraryFolder() const;
     std::optional<std::string> move_folder_;
     bool write_plan_running_{false};
-    bool apply_running_{false};
     // The computer kept awake while this runs.
     KeepAwake::Hold awake_;
-    bool applying_file_paths_{false};
     bool apply_stop_requested_{false};
     bool apply_committed_{false};
     bool proposal_running_{false};

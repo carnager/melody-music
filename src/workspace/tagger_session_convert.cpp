@@ -5,6 +5,7 @@
 // the file it is made from; the editor then holds what was made, the draft
 // carried onto it, and the rest of Apply is done to that.
 
+#include "workspace/apply_progress.hpp"
 #include "workspace/tagger_session.hpp"
 
 #include "bench/metadata_dialog_helpers.hpp"
@@ -128,34 +129,16 @@ void TaggerSession::startConversion() {
     if (paths.empty()) {
         return;
     }
-    apply_cancellation_.request_cancellation();
-    apply_cancellation_ = core::CancellationSource{};
-    apply_progress_state_.reset();
-    file_apply_progress_state_.reset();
-    apply_running_ = true;
-    converting_ = true;
-    apply_stop_requested_ = false;
-    awake_ = KeepAwake::hold(QStringLiteral("Converting"));
-    if (artwork_ != nullptr) {
-        artwork_->setWorking(true);
-    }
-    convert_completed_ = std::make_shared<std::atomic_size_t>(0U);
-    convert_total_ = std::make_shared<std::atomic_size_t>(paths.size());
-    progress_maximum_ = static_cast<int>(paths.size());
-    progress_value_ = 0;
-    setStatus(QStringLiteral("Converting · 0 of %1 files").arg(paths.size()));
-    apply_progress_timer_.start();
-    emit changed();
+    beginApply(ApplyKind::convert, paths.size());
     convert_watcher_.setFuture(QtConcurrent::run(
         [convert = services_.convert, paths = std::move(paths), preset = std::move(*preset),
-         completed = convert_completed_, total = convert_total_,
-         cancellation = apply_cancellation_.token()]() mutable {
+         progress = apply_progress_, cancellation = apply_cancellation_.token()]() mutable {
             return std::make_shared<core::Result<engine::ConvertedFiles>>(convert(
                 std::move(paths), std::move(preset),
-                [completed, total](const std::size_t done, const std::size_t of) {
-                    completed->store(done);
+                [progress](const std::size_t done, const std::size_t of) {
+                    progress->completed.store(done);
                     if (of > 0U) {
-                        total->store(of);
+                        progress->total.store(of);
                     }
                 },
                 cancellation));
@@ -163,13 +146,7 @@ void TaggerSession::startConversion() {
 }
 
 void TaggerSession::finishConversion() {
-    apply_progress_timer_.stop();
-    apply_running_ = false;
-    converting_ = false;
-    awake_.reset();
-    if (artwork_ != nullptr) {
-        artwork_->setWorking(false);
-    }
+    endApply();
     const auto outcome = convert_watcher_.result();
     if (close_waiting_) {
         // Closing: nothing more is begun.

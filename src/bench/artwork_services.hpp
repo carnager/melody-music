@@ -13,21 +13,11 @@
 
 #include <cstddef>
 #include <functional>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace trackknife::bench {
-
-// Shared between the UI thread and the background Apply worker; the worker
-// writes under the mutex and the inline progress readout copies under it.
-struct ArtworkApplyProgressState {
-    mutable std::mutex mutex;
-    std::vector<operations::ArtworkApplySourceState> states;
-    std::vector<std::optional<core::Error>> issues;
-    std::size_t completed_sources{0U};
-};
 
 struct MetadataArtworkScopeSource {
     std::string raw_path;

@@ -61,10 +61,10 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
         return pending_intents_;
     }
     [[nodiscard]] bool isBusy() const override {
-        return plan_running_ || apply_running_ || export_running_ || cover_fetch_running_;
+        return plan_running_ || apply_progress_ || export_running_ || cover_fetch_running_;
     }
     [[nodiscard]] bool isWritingFiles() const override {
-        return plan_running_ || apply_running_ || export_running_;
+        return plan_running_ || apply_progress_ || export_running_;
     }
     void setWorking(bool working) override;
     void discardPendingChanges();
@@ -259,7 +259,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     std::optional<QString> cover_release_id_;
     core::CancellationSource cancellation_;
     core::CancellationSource mutation_cancellation_;
-    std::shared_ptr<ArtworkApplyProgressState> apply_progress_state_;
+    std::shared_ptr<ApplyProgress> apply_progress_;
     std::shared_ptr<std::atomic_size_t> export_completed_items_;
     std::shared_ptr<const metadata::ArtworkWritePlan> pending_plan_;
     // Front images found beside the files -- cover.jpg and the like -- as
@@ -278,7 +278,6 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     bool active_{false};
     bool job_running_{false};
     bool plan_running_{false};
-    bool apply_running_{false};
     bool export_running_{false};
     bool cover_fetch_running_{false};
     std::shared_ptr<std::function<void(bool, QString)>> archive_front_;

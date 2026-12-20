@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "workspace/artwork_session.hpp"
+#include "workspace/apply_progress.hpp"
 
 #include "bench/artwork_fitting.hpp"
 #include "bench/file_work_tools.hpp"
@@ -25,7 +26,6 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
-#include <mutex>
 #include <set>
 #include <span>
 #include <string_view>
@@ -353,7 +353,7 @@ ArtworkSession::~ArtworkSession() {
     if (plan_running_) {
         plan_watcher_.waitForFinished();
     }
-    if (apply_running_) {
+    if (apply_progress_) {
         apply_watcher_.waitForFinished();
     }
     if (export_running_) {
@@ -381,7 +381,7 @@ void ArtworkSession::setCoverFetchRunning(const bool running) {
 }
 
 bool ArtworkSession::operationIdle() const {
-    return !plan_running_ && !apply_running_ && !export_running_ && !cover_fetch_running_;
+    return !plan_running_ && !apply_progress_ && !export_running_ && !cover_fetch_running_;
 }
 
 bool ArtworkSession::mutationIdle() const {
@@ -1023,7 +1023,7 @@ bool ArtworkSession::archiveReady() const {
 }
 
 bool ArtworkSession::openPicker() {
-    if (cover_fetch_running_ || plan_running_ || apply_running_ || !applier_factory_ ||
+    if (cover_fetch_running_ || plan_running_ || apply_progress_ || !applier_factory_ ||
         picker_open_ || (!localCoversOffered() && !archiveReady())) {
         return false;
     }
@@ -1153,7 +1153,7 @@ void ArtworkSession::usePicker(const int row) {
 }
 
 void ArtworkSession::useArchiveImage(const musicbrainz::CoverArtImage& image) {
-    if (cover_fetch_running_ || plan_running_ || apply_running_ || !coverServiceReady() ||
+    if (cover_fetch_running_ || plan_running_ || apply_progress_ || !coverServiceReady() ||
         !cover_release_id_) {
         return;
     }
@@ -1412,7 +1412,7 @@ void ArtworkSession::startReview(const metadata::ArtworkWritePlanIntentKind kind
                                  const metadata::ArtworkRole added_role,
                                  std::string added_description,
                                  std::optional<metadata::ArtworkInventoryItem> embedded_donor) {
-    if (!applier_factory_ || plan_running_ || apply_running_) {
+    if (!applier_factory_ || plan_running_ || apply_progress_) {
         return;
     }
     std::vector<metadata::ArtworkWritePlanIntent> intents;
@@ -1497,7 +1497,7 @@ void ArtworkSession::dispatchReview(std::vector<metadata::ArtworkWritePlanIntent
 // existing embedded front picture where one exists, adding one otherwise —
 // never stacking a second front.
 bool ArtworkSession::reviewFetchedCover(const std::string& replacement_raw_path) {
-    if (!applier_factory_ || plan_running_ || apply_running_ || job_running_ ||
+    if (!applier_factory_ || plan_running_ || apply_progress_ || job_running_ ||
         displayed_generation_ != generation_ || !add_available_) {
         return false;
     }
@@ -1892,7 +1892,7 @@ void ArtworkSession::finishExport() {
 // Saving.
 
 void ArtworkSession::requestStop() {
-    if (stop_requested_ || (!plan_running_ && !apply_running_ && !export_running_)) {
+    if (stop_requested_ || (!plan_running_ && !apply_progress_ && !export_running_)) {
         return;
     }
     stop_requested_ = true;
@@ -2007,7 +2007,7 @@ void ArtworkSession::folderImagesReviewed(const bool accepted) {
 }
 
 void ArtworkSession::startApply(std::shared_ptr<const metadata::ArtworkWritePlan> plan) {
-    if (!plan || !plan->ready() || !applier_factory_ || apply_running_) {
+    if (!plan || !plan->ready() || !applier_factory_ || apply_progress_) {
         return;
     }
     auto applier = applier_factory_();
@@ -2018,49 +2018,24 @@ void ArtworkSession::startApply(std::shared_ptr<const metadata::ArtworkWritePlan
     }
     mutation_cancellation_.request_cancellation();
     mutation_cancellation_ = core::CancellationSource{};
-    apply_progress_state_ = std::make_shared<ArtworkApplyProgressState>();
-    apply_progress_state_->states.assign(plan->sources.size(),
-                                         operations::ArtworkApplySourceState::pending);
-    apply_progress_state_->issues.resize(plan->sources.size());
-    apply_running_ = true;
-    emit operationRunningChanged(true);
     const auto total = plan->sources.size();
+    apply_progress_ = std::make_shared<ApplyProgress>(total);
+    emit operationRunningChanged(true);
     setStatus(QStringLiteral("Saving artwork · 0 of %1").arg(total));
     setProgressVisible(true, static_cast<int>(total));
     apply_progress_timer_.start();
     emit changed();
 
-    const auto cancellation = mutation_cancellation_.token();
-    const auto progress_state = apply_progress_state_;
-    apply_watcher_.setFuture(
-        QtConcurrent::run([plan = std::move(plan), applier = std::move(applier), progress_state,
-                           cancellation]() mutable {
-            const operations::ArtworkApplyProgressCallback progress =
-                [progress_state](const operations::ArtworkApplyProgress& update) {
-                    std::scoped_lock lock{progress_state->mutex};
-                    if (update.source_index >= progress_state->states.size()) {
-                        return;
-                    }
-                    progress_state->states[update.source_index] = update.state;
-                    progress_state->issues[update.source_index] = update.issue;
-                    progress_state->completed_sources = update.completed_sources;
-                };
-            return std::make_shared<core::Result<operations::ArtworkApplyResult>>(
-                applier(*plan, progress, cancellation));
-        }));
+    runApply(apply_watcher_, std::move(plan), std::move(applier), apply_progress_,
+             mutation_cancellation_.token());
 }
 
 void ArtworkSession::updateApplyProgress() {
-    if (!apply_running_ || !apply_progress_state_) {
+    if (!apply_progress_) {
         return;
     }
-    std::size_t completed = 0U;
-    std::size_t total = 0U;
-    {
-        std::scoped_lock lock{apply_progress_state_->mutex};
-        completed = apply_progress_state_->completed_sources;
-        total = apply_progress_state_->states.size();
-    }
+    const auto completed = apply_progress_->completed.load();
+    const auto total = apply_progress_->total.load();
     progress_value_ = static_cast<int>(completed);
     setStatus(QStringLiteral("Saving artwork · %1 of %2%3")
                   .arg(completed)
@@ -2070,7 +2045,7 @@ void ArtworkSession::updateApplyProgress() {
 }
 
 void ArtworkSession::finishApply() {
-    apply_running_ = false;
+    apply_progress_.reset();
     apply_progress_timer_.stop();
     setProgressVisible(false);
     emit operationRunningChanged(false);
@@ -2145,7 +2120,6 @@ void ArtworkSession::finishApply() {
                 std::move(rows));
         }
     }
-    apply_progress_state_.reset();
     emit changed();
 }
 
