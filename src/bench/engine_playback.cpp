@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/engine_playback.hpp"
-#include "bench/list_requests.hpp"
 
+#include "bench/list_requests.hpp"
+#include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/formats/cue_sheet.hpp"
+#include "trackknife/output/source_wire.hpp"
 #include "trackknife/protocol/message.hpp"
 #include "trackknife/protocol/version.hpp"
 
@@ -477,65 +479,40 @@ void EnginePlayback::nowPlaying(NowPlayingAnswer answer) {
             });
 }
 
+namespace {
+std::optional<LocalTrackRow> queue_row(const protocol::Json& value) {
+    auto entry = engine::queue_entry_from_json(value);
+    if (!entry || entry->source.empty()) {
+        return std::nullopt;
+    }
+    LocalTrackRow row;
+    row.entry_id = entry->entry_id;
+    row.raw_path = std::move(entry->source.raw_path);
+    row.selection = entry->source.selection;
+    row.segment = entry->source.segment;
+    row.title = std::move(entry->title);
+    row.album_artist = std::move(entry->group.album_artist);
+    row.artist = std::move(entry->group.artist);
+    row.album = std::move(entry->group.album);
+    row.date = std::move(entry->group.date);
+    if (entry->duration_ms && *entry->duration_ms >= 0) {
+        row.duration_ms = entry->duration_ms;
+    }
+    return row;
+}
+} // namespace
+
 std::vector<LocalTrackRow> EnginePlayback::queueRows(const protocol::Json& answer) {
-    if (!answer.contains("entries")) {
+    const auto entries = answer.find("entries");
+    if (entries == answer.end() || !entries->is_array()) {
         return {};
     }
     std::vector<LocalTrackRow> rows;
-    for (const auto& item : answer.at("entries")) {
-        auto decoded = protocol::decode_raw_path(item.value("path", std::string{}));
-        if (!decoded) {
-            continue;
+    rows.reserve(entries->size());
+    for (const auto& item : *entries) {
+        if (auto row = queue_row(item)) {
+            rows.push_back(std::move(*row));
         }
-        LocalTrackRow row;
-        row.raw_path = std::move(*decoded);
-        // The engine's identity, not a fresh one: the entry the engine says it
-        // is playing has to be findable in this list.
-        if (const auto identity = item.find("entry");
-            identity != item.end() && identity->is_string()) {
-            if (auto parsed = core::StableId::parse(identity->get<std::string>())) {
-                row.entry_id = *parsed;
-            }
-        }
-        // Its tags as the engine holds them -- given by whoever queued it --
-        // so a list made from the queue is not a list of filenames, and
-        // handed back it does not strip them.
-        row.title = item.value("title", std::string{});
-        if (const auto group = item.find("group"); group != item.end() && group->is_object()) {
-            row.album_artist = group->value("album_artist", std::string{});
-            row.artist = group->value("artist", std::string{});
-            row.album = group->value("album", std::string{});
-            row.date = group->value("date", std::string{});
-        }
-        if (const auto duration = item.find("duration_ms");
-            duration != item.end() && duration->is_number_integer()) {
-            const auto value = duration->get<std::int64_t>();
-            if (value >= 0) {
-                row.duration_ms = value;
-            }
-        }
-        if (const auto selection = item.find("selection");
-            selection != item.end() && selection->is_object()) {
-            if (const auto stream = selection->find("stream_index");
-                stream != selection->end() && stream->is_number_integer()) {
-                row.selection.stream_index = stream->get<int>();
-            }
-            if (const auto subsong = selection->find("subsong_index");
-                subsong != selection->end() && subsong->is_number_integer()) {
-                row.selection.subsong_index = subsong->get<int>();
-            }
-        }
-        if (const auto segment = item.find("segment");
-            segment != item.end() && segment->is_object()) {
-            formats::SampleRange range;
-            range.start_sample = segment->value("start_sample", std::int64_t{0});
-            if (const auto end = segment->find("end_sample");
-                end != segment->end() && end->is_number_integer()) {
-                range.end_sample = end->get<std::int64_t>();
-            }
-            row.segment = range;
-        }
-        rows.push_back(std::move(row));
     }
     return rows;
 }
@@ -586,11 +563,7 @@ void EnginePlayback::adopt(const protocol::Json& payload) {
                           ? QString::fromStdString(payload.at("consumed").get<std::string>())
                           : QString{};
     if (const auto modes = payload.find("modes"); modes != payload.end() && modes->is_object()) {
-        state_.modes.repeat = modes->value("repeat", false);
-        state_.modes.random = modes->value("random", false);
-        state_.modes.album_random = modes->value("album_random", false);
-        state_.modes.single = audio::mode_state_from_int(modes->value("single", 0));
-        state_.modes.consume = audio::mode_state_from_int(modes->value("consume", 0));
+        state_.modes = engine::modes_from_json(*modes);
     }
     state_.output_target.reset();
     state_.default_output.reset();
@@ -784,50 +757,14 @@ void EnginePlayback::send(std::vector<std::pair<QString, protocol::Json>> calls)
 }
 
 std::optional<LocalTrackRow> EnginePlayback::rowOfEntry(const protocol::Json& entry) {
-    if (!entry.is_object()) {
+    if (!entry.contains("entry")) {
         return std::nullopt;
     }
-    auto path = protocol::decode_raw_path(entry.value("path", std::string{}));
-    const auto identity = core::StableId::parse(entry.value("entry", std::string{}));
-    if (!path || path->empty() || !identity) {
-        return std::nullopt;
+    auto row = queue_row(entry);
+    if (row) {
+        // Up Next displays the title the engine holds without another probe.
+        row->probed = !row->title.empty();
     }
-    LocalTrackRow row;
-    row.entry_id = *identity;
-    row.raw_path = std::move(*path);
-    row.title = entry.value("title", std::string{});
-    if (const auto duration = entry.value("duration_ms", std::int64_t{-1}); duration >= 0) {
-        row.duration_ms = duration;
-    }
-    if (const auto group = entry.find("group"); group != entry.end() && group->is_object()) {
-        row.album_artist = group->value("album_artist", std::string{});
-        row.artist = group->value("artist", std::string{});
-        row.album = group->value("album", std::string{});
-        row.date = group->value("date", std::string{});
-    }
-    if (const auto selection = entry.find("selection");
-        selection != entry.end() && selection->is_object()) {
-        if (const auto stream = selection->find("stream_index");
-            stream != selection->end() && stream->is_number_integer()) {
-            row.selection.stream_index = stream->get<int>();
-        }
-        if (const auto subsong = selection->find("subsong_index");
-            subsong != selection->end() && subsong->is_number_integer()) {
-            row.selection.subsong_index = subsong->get<int>();
-        }
-    }
-    if (const auto segment = entry.find("segment");
-        segment != entry.end() && segment->is_object()) {
-        formats::SampleRange range;
-        range.start_sample = segment->value("start_sample", std::int64_t{0});
-        if (const auto end = segment->find("end_sample");
-            end != segment->end() && end->is_number_integer()) {
-            range.end_sample = end->get<std::int64_t>();
-        }
-        row.segment = range;
-    }
-    // Shown by what the engine was told; read no further.
-    row.probed = !row.title.empty();
     return row;
 }
 
@@ -875,39 +812,15 @@ protocol::Json queue_item(const LocalTrackRow& row, QueueForm form) {
         group["album"] = row.album;
         group["date"] = row.date;
     }
-    // Which audio in the container, and which range of it. A CUE album is one
-    // file and many segments, so an entry without these plays the whole file
-    // from the start.
+    constexpr auto compact = output::MissingFields::omit;
     if (row.selection.stream_index || row.selection.subsong_index) {
-        protocol::Json selection = protocol::Json::object();
-        if (row.selection.stream_index) {
-            selection["stream_index"] = *row.selection.stream_index;
-        }
-        if (row.selection.subsong_index) {
-            selection["subsong_index"] = *row.selection.subsong_index;
-        }
-        item["selection"] = std::move(selection);
+        item["selection"] = output::selection_json(row.selection, compact);
     }
     if (row.segment) {
-        protocol::Json segment = protocol::Json::object();
-        segment["start_sample"] = row.segment->start_sample;
-        if (row.segment->end_sample) {
-            segment["end_sample"] = *row.segment->end_sample;
-        }
-        item["segment"] = std::move(segment);
+        item["segment"] = output::segment_json(*row.segment, compact);
     }
     if (const auto gain = cueReplayGain(row)) {
-        protocol::Json rendered = protocol::Json::object();
-        const auto number = [&rendered](const char* member, const std::optional<double>& value) {
-            if (value) {
-                rendered[member] = *value;
-            }
-        };
-        number("track_gain_db", gain->track_gain_db);
-        number("track_peak", gain->track_peak);
-        number("album_gain_db", gain->album_gain_db);
-        number("album_peak", gain->album_peak);
-        item["replay_gain"] = std::move(rendered);
+        item["replay_gain"] = output::gain_json(*gain, compact);
     }
     return item;
 }
@@ -1269,12 +1182,7 @@ void EnginePlayback::setVolume(const int percent) {
 }
 
 void EnginePlayback::setModes(const audio::PlaybackModes& modes) {
-    send(QStringLiteral("playback.set_modes"),
-         protocol::Json{{"repeat", modes.repeat},
-                        {"random", modes.random},
-                        {"album_random", modes.album_random},
-                        {"single", static_cast<int>(modes.single)},
-                        {"consume", static_cast<int>(modes.consume)}});
+    send(QStringLiteral("playback.set_modes"), engine::to_json(modes));
 }
 
 void EnginePlayback::setReplayGain(const audio::ReplayGainMode mode,

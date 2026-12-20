@@ -57,6 +57,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Job delivery and client buffers | 195,391 | 7,567 |
 | Audio values in lists and history | 195,308 | 7,650 |
 | CUE gain and queue edits | 195,227 | 7,731 |
+| Audio fields on the wire | 195,006 | 7,952 |
 
 ## Catalogue and file requests
 
@@ -533,6 +534,14 @@ Opening a CUE sheet and playing its projected tab rows now use the same
 ReplayGain parser, including leading plus signs and sanity limits. Queue
 edits notice changes to those overrides. They no longer need a separate
 vector of gains aligned by row, and Up Next sends its pending rows directly.
+
+## Audio fields on the wire
+
+Queue edits, stored lists, file work and output agents share the readers
+and writers for sample ranges, stream selections and ReplayGain. The
+desktop reads queue entries using the engine's parser. An explicit stream
+zero stays distinct from a missing index. Out-of-range integers are
+rejected before an enqueue or replacement can change the queue.
 
 ## Build sample
 

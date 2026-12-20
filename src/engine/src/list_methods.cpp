@@ -7,6 +7,7 @@
 #include "trackknife/engine/revision_wire.hpp"
 #include "trackknife/engine/track_description.hpp"
 #include "trackknife/engine/workspace.hpp"
+#include "trackknife/output/source_wire.hpp"
 #include "trackknife/persistence/list_edits.hpp"
 #include "trackknife/protocol/message.hpp"
 #include "trackknife/query/tkq.hpp"
@@ -140,55 +141,26 @@ Json list_item_json(const persistence::EngineListItem& item, const ListItemForm 
         rendered["duration_ms"] = nullptr;
     }
     if (item.replay_gain) {
-        const auto& gain = *item.replay_gain;
-        const auto number = [](const std::optional<double>& value) {
-            return value ? Json(*value) : Json(nullptr);
-        };
-        rendered["replay_gain"] = Json{{"track_gain_db", number(gain.track_gain_db)},
-                                       {"track_peak", number(gain.track_peak)},
-                                       {"album_gain_db", number(gain.album_gain_db)},
-                                       {"album_peak", number(gain.album_peak)}};
+        rendered["replay_gain"] = output::gain_json(*item.replay_gain);
     }
     if (item.logical_reference) {
         rendered["logical"] = protocol::encode_raw_path(*item.logical_reference);
     } else if (full) {
         rendered["logical"] = nullptr;
     }
-    const auto put = [full](Json& object, const char* key, const auto& value) {
-        if (value) {
-            object[key] = *value;
-        } else if (full) {
-            object[key] = nullptr;
-        }
-    };
+    const auto missing = full ? output::MissingFields::null : output::MissingFields::omit;
     if (item.segment) {
-        auto& segment = rendered["segment"];
-        segment = Json{{"start_sample", item.segment->start_sample}};
-        put(segment, "end_sample", item.segment->end_sample);
+        rendered["segment"] = output::segment_json(*item.segment, missing);
     } else if (full) {
         rendered["segment"] = nullptr;
     }
     if (item.source_selection) {
-        auto& selection = rendered["selection"];
-        selection = Json::object();
-        put(selection, "stream_index", item.source_selection->stream_index);
-        put(selection, "subsong_index", item.source_selection->subsong_index);
+        rendered["selection"] = output::selection_json(*item.source_selection, missing);
     } else if (full) {
         rendered["selection"] = nullptr;
     }
     return rendered;
 }
-
-namespace {
-[[nodiscard]] std::optional<int> optional_int(const Json& object, const char* key) {
-    const auto found = object.find(key);
-    if (found == object.end() || !found->is_number_integer()) {
-        return std::nullopt;
-    }
-    return found->get<int>();
-}
-
-} // namespace
 
 core::Result<persistence::EngineListItem> list_item_from_json(const Json& value) {
     if (!value.is_object()) {
@@ -215,18 +187,22 @@ core::Result<persistence::EngineListItem> list_item_from_json(const Json& value)
     } else {
         identity = core::StableId::random();
     }
+    auto fields = output::audio_fields(value);
+    if (!fields) {
+        return std::unexpected(std::move(fields.error()));
+    }
     persistence::EngineListItem item{.entry_id = identity,
                                      .raw_path = std::move(*raw_path),
                                      .logical_reference = {},
-                                     .segment = {},
-                                     .source_selection = {},
+                                     .segment = fields->segment,
+                                     .source_selection = fields->selection,
                                      .duration_ms = {},
                                      .title = {},
                                      .artist = {},
                                      .album = {},
                                      .album_artist = {},
                                      .date = {},
-                                     .replay_gain = {}};
+                                     .replay_gain = fields->replay_gain};
     if (const auto logical = value.find("logical");
         logical != value.end() && logical->is_string()) {
         auto decoded = protocol::decode_raw_path(logical->get<std::string>());
@@ -234,25 +210,6 @@ core::Result<persistence::EngineListItem> list_item_from_json(const Json& value)
             return std::unexpected(bad_params("an item's logical is not encoded", "items"));
         }
         item.logical_reference = std::move(*decoded);
-    }
-    if (const auto segment = value.find("segment");
-        segment != value.end() && segment->is_object()) {
-        const auto start = segment->find("start_sample");
-        if (start == segment->end() || !start->is_number_integer()) {
-            return std::unexpected(bad_params("a segment needs start_sample", "items"));
-        }
-        item.segment = formats::SampleRange{.start_sample = start->get<std::int64_t>(),
-                                            .end_sample = std::nullopt};
-        if (const auto end = segment->find("end_sample");
-            end != segment->end() && end->is_number_integer()) {
-            item.segment->end_sample = end->get<std::int64_t>();
-        }
-    }
-    if (const auto selection = value.find("selection");
-        selection != value.end() && selection->is_object()) {
-        item.source_selection = formats::AudioSourceSelection{
-            .stream_index = optional_int(*selection, "stream_index"),
-            .subsong_index = optional_int(*selection, "subsong_index")};
     }
     if (const auto duration = value.find("duration_ms"); duration != value.end() &&
                                                          duration->is_number_integer() &&
@@ -268,21 +225,6 @@ core::Result<persistence::EngineListItem> list_item_from_json(const Json& value)
                 return std::unexpected(bad_params("an item's text must be a string", "items"));
             }
             field->get_to(*text);
-        }
-    }
-    if (const auto gain = value.find("replay_gain"); gain != value.end() && gain->is_object()) {
-        formats::ReplayGainInfo read;
-        const auto number = [&gain](const char* member) -> std::optional<double> {
-            const auto found = gain->find(member);
-            return found != gain->end() && found->is_number() ? std::optional{found->get<double>()}
-                                                              : std::nullopt;
-        };
-        read.track_gain_db = number("track_gain_db");
-        read.track_peak = number("track_peak");
-        read.album_gain_db = number("album_gain_db");
-        read.album_peak = number("album_peak");
-        if (read != formats::ReplayGainInfo{}) {
-            item.replay_gain = read;
         }
     }
     return item;

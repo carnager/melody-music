@@ -2,6 +2,8 @@
 
 #include "trackknife/output/audition_wire.hpp"
 
+#include "trackknife/output/source_wire.hpp"
+
 #include <utility>
 
 namespace trackknife::output {
@@ -28,22 +30,6 @@ template <typename T>
     return found->get<T>();
 }
 
-[[nodiscard]] Json gain_json(const formats::ReplayGainInfo& gain) {
-    return Json{{"track_gain_db", optional_json(gain.track_gain_db)},
-                {"track_peak", optional_json(gain.track_peak)},
-                {"album_gain_db", optional_json(gain.album_gain_db)},
-                {"album_peak", optional_json(gain.album_peak)}};
-}
-
-[[nodiscard]] formats::ReplayGainInfo gain_from_json(const Json& value) {
-    return formats::ReplayGainInfo{
-        .track_gain_db = optional_value<double>(value, "track_gain_db"),
-        .track_peak = optional_value<double>(value, "track_peak"),
-        .album_gain_db = optional_value<double>(value, "album_gain_db"),
-        .album_peak = optional_value<double>(value, "album_peak"),
-    };
-}
-
 [[nodiscard]] Json buffer_json(const audio::PlaybackBufferDurationConfig& buffer) {
     return Json{{"capacity_ms", buffer.capacity.count()},
                 {"start_threshold_ms", buffer.start_threshold.count()}};
@@ -62,11 +48,9 @@ template <typename T>
 Json to_json(const Source& source) {
     Json rendered = Json::object();
     rendered["url"] = source.url;
-    rendered["selection"] = Json{{"stream_index", optional_json(source.selection.stream_index)},
-                                 {"subsong_index", optional_json(source.selection.subsong_index)}};
+    rendered["selection"] = selection_json(source.selection);
     if (source.segment) {
-        rendered["segment"] = Json{{"start_sample", source.segment->start_sample},
-                                   {"end_sample", optional_json(source.segment->end_sample)}};
+        rendered["segment"] = segment_json(*source.segment);
     }
     if (source.replay_gain) {
         rendered["replay_gain"] = gain_json(*source.replay_gain);
@@ -84,20 +68,13 @@ core::Result<Source> source_from_json(const Json& value) {
         return std::unexpected(malformed("url"));
     }
     source.url = url->get<std::string>();
-    if (const auto selection = value.find("selection");
-        selection != value.end() && selection->is_object()) {
-        source.selection.stream_index = optional_value<int>(*selection, "stream_index");
-        source.selection.subsong_index = optional_value<int>(*selection, "subsong_index");
+    auto fields = audio_fields(value);
+    if (!fields) {
+        return std::unexpected(std::move(fields.error()));
     }
-    if (const auto segment = value.find("segment");
-        segment != value.end() && segment->is_object()) {
-        source.segment = formats::SampleRange{
-            .start_sample = segment->value("start_sample", std::int64_t{0}),
-            .end_sample = optional_value<std::int64_t>(*segment, "end_sample")};
-    }
-    if (const auto gain = value.find("replay_gain"); gain != value.end() && gain->is_object()) {
-        source.replay_gain = gain_from_json(*gain);
-    }
+    source.selection = fields->selection.value_or(formats::AudioSourceSelection{});
+    source.segment = fields->segment;
+    source.replay_gain = fields->replay_gain;
     return source;
 }
 

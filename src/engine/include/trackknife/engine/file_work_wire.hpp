@@ -42,12 +42,6 @@ using protocol::Json;
 [[nodiscard]] Json encode(const core::Error& error);
 [[nodiscard]] core::Result<core::Error> decode_error(const Json& value);
 
-[[nodiscard]] Json encode(const formats::AudioSourceSelection& selection);
-[[nodiscard]] core::Result<formats::AudioSourceSelection> decode_selection(const Json& value);
-
-[[nodiscard]] Json encode(const formats::SampleRange& range);
-[[nodiscard]] core::Result<formats::SampleRange> decode_range(const Json& value);
-
 [[nodiscard]] Json encode(const loudness::LoudnessScanItem& item);
 [[nodiscard]] core::Result<loudness::LoudnessScanItem> decode_scan_item(const Json& value);
 

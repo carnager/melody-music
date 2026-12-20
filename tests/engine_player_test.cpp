@@ -9,6 +9,7 @@
 #include "test_checks.hpp"
 #include "trackknife/audio/audition.hpp"
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/engine/list_methods.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/playback_store.hpp"
 #include "trackknife/engine/player.hpp"
@@ -22,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -572,6 +574,36 @@ void a_selection_and_segment_survive_the_wire(engine::Player& player) {
     require(listed.result.has_value(), "the queue reads back");
     require(listed.result->at("entries")[0].at("segment").at("start_sample") == 441'000,
             "and reports the segment, so a second client sees the same track");
+
+    auto compact = one;
+    compact["selection"] = {{"stream_index", 0}};
+    compact["segment"] = {{"start_sample", 0}};
+    compact["replay_gain"] = {{"album_gain_db", 0.0}};
+    const auto item = engine::list_item_from_json(compact);
+    const auto queued = engine::queue_entry_from_json(compact);
+    require(item && queued && item->segment && item->segment == queued->source.segment &&
+                item->source_selection == queued->source.selection && item->replay_gain &&
+                item->replay_gain == queued->replay_gain,
+            "compact queue and list edits name the same audio");
+    const auto full = engine::to_json(*queued);
+    require(full.at("selection").at("stream_index") == 0 &&
+                full.at("selection").at("subsong_index").is_null() &&
+                full.at("segment").at("end_sample").is_null() &&
+                full.at("replay_gain").at("album_gain_db") == 0.0,
+            "an explicit zero survives beside absent fields");
+    for (const auto* key : {"stream_index", "subsong_index"}) {
+        auto wrong = one;
+        wrong["selection"][key] = std::uint64_t{1} << 32;
+        require(!engine::list_item_from_json(wrong) && !engine::queue_entry_from_json(wrong),
+                "an oversized stream or subsong cannot wrap to zero");
+    }
+    auto wrong = one;
+    wrong["segment"]["end_sample"] = std::numeric_limits<std::uint64_t>::max();
+    for (const auto* method : {"playback.enqueue", "playback.replace_queue"}) {
+        const auto refused = invoke(dispatcher, method, {{"entries", {one, wrong}}});
+        require(refused.error && player.queue() == held,
+                "a malformed batch leaves the queue unchanged");
+    }
 
     player.replace_queue({});
 }
