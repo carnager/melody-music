@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "../src/metadata/src/container_preservation_detail.hpp"
 #include "test_checks.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/stable_id.hpp"
@@ -7,6 +8,7 @@
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/metadata/artwork.hpp"
 #include "trackknife/metadata/artwork_write_plan.hpp"
+#include "trackknife/metadata/artwork_writers.hpp"
 #include "trackknife/metadata/flac_writer.hpp"
 #include "trackknife/metadata/local_reader.hpp"
 #include "trackknife/metadata/staged_patch.hpp"
@@ -587,7 +589,7 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
         return;
     }
     const auto replaced_path = directory.path() / "replaced.flac";
-    const auto replaced = trackknife::metadata::prepare_flac_artwork_write_copy(
+    const auto replaced = trackknife::metadata::prepare_qualified_artwork_write_copy(
         replace_plan->sources.front(), replaced_path.native());
     CHECK(replaced.has_value());
     if (!replaced) {
@@ -630,7 +632,7 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
         return;
     }
     const auto added_path = directory.path() / "added.flac";
-    const auto added = trackknife::metadata::prepare_flac_artwork_write_copy(
+    const auto added = trackknife::metadata::prepare_qualified_artwork_write_copy(
         add_plan->sources.front(), added_path.native());
     CHECK(added.has_value());
     if (!added) {
@@ -684,7 +686,7 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
         return;
     }
     const auto copied_path = directory.path() / "embedded-copied.flac";
-    const auto copied = trackknife::metadata::prepare_flac_artwork_write_copy(
+    const auto copied = trackknife::metadata::prepare_qualified_artwork_write_copy(
         copy_plan->sources.front(), copied_path.native());
     CHECK(copied && copied->inventory.items.size() == 1U &&
           copied->inventory.items.front().content_fingerprint ==
@@ -701,7 +703,7 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
         return;
     }
     const auto removed_path = directory.path() / "removed.flac";
-    const auto removed = trackknife::metadata::prepare_flac_artwork_write_copy(
+    const auto removed = trackknife::metadata::prepare_qualified_artwork_write_copy(
         remove_plan->sources.front(), removed_path.native());
     CHECK(removed.has_value());
     if (!removed) {
@@ -720,8 +722,33 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
     CHECK(removed->inventory.items.front().source_ordinal == 0U);
     CHECK(decode_all(removed_path) == source_pcm);
 
+    // The second picture moved to ordinal zero. Its color depth is outside
+    // the inventory fingerprint, so only the native block comparison catches it.
+    const auto merged = trackknife::metadata::merge_artwork_write_plan({}, *remove_plan);
+    CHECK(merged.has_value());
+    if (merged) {
+        const auto verify = [&](const auto& path) {
+            return trackknife::metadata::preservation_detail::verify_flac_binary_preservation(
+                merged->sources.front(), path.native(), {});
+        };
+        CHECK(verify(removed_path).has_value());
+        auto tampered = read_bytes(removed_path);
+        const auto description = std::ranges::search(tampered, std::string_view{"Secondary"});
+        // Big-endian width, height and color depth follow the description.
+        CHECK(!description.empty() && tampered.end() - description.end() >= 12);
+        if (!description.empty() && tampered.end() - description.end() >= 12) {
+            auto& depth = description.end()[11];
+            CHECK(depth == 24U);
+            depth = 16U;
+            const auto altered = directory.path() / "changed-depth.flac";
+            write_bytes(altered, tampered);
+            const auto result = verify(altered);
+            CHECK(!result && result.error().code == trackknife::core::ErrorCode::conflict);
+        }
+    }
+
     const auto replaced_bytes = read_bytes(replaced_path);
-    const auto existing = trackknife::metadata::prepare_flac_artwork_write_copy(
+    const auto existing = trackknife::metadata::prepare_qualified_artwork_write_copy(
         replace_plan->sources.front(), replaced_path.native());
     CHECK(!existing.has_value());
     CHECK(!existing && existing.error().code == trackknife::core::ErrorCode::conflict);
@@ -730,7 +757,7 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
     const auto replacement_time = std::filesystem::last_write_time(replacement);
     std::filesystem::last_write_time(replacement, replacement_time + std::chrono::seconds{1});
     const auto stale_path = directory.path() / "stale-artwork.flac";
-    const auto stale = trackknife::metadata::prepare_flac_artwork_write_copy(
+    const auto stale = trackknife::metadata::prepare_qualified_artwork_write_copy(
         replace_plan->sources.front(), stale_path.native());
     CHECK(!stale.has_value());
     CHECK(!stale && stale.error().code == trackknife::core::ErrorCode::conflict);
@@ -739,7 +766,7 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
     trackknife::core::CancellationSource cancellation;
     cancellation.request_cancellation();
     const auto cancelled_path = directory.path() / "cancelled-artwork.flac";
-    const auto cancelled = trackknife::metadata::prepare_flac_artwork_write_copy(
+    const auto cancelled = trackknife::metadata::prepare_qualified_artwork_write_copy(
         remove_plan->sources.front(), cancelled_path.native(), cancellation.token());
     CHECK(!cancelled.has_value());
     CHECK(!cancelled && cancelled.error().code == trackknife::core::ErrorCode::cancelled);

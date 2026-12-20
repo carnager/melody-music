@@ -39,6 +39,19 @@ core::Result<void> validate(const CopyWriter& writer, const MetadataWritePlanSou
         }
         return invalid(" write requires one ready " + adapters + " source plan");
     }
+    return validate_text_changes(writer.label, plan, prepared);
+}
+
+} // namespace
+
+core::Result<void> validate_text_changes(const std::string_view label,
+                                         const MetadataWritePlanSource& plan,
+                                         const std::string& prepared) {
+    const auto invalid = [&](const std::string& reason) {
+        return std::unexpected(writer_error(core::ErrorCode::invalid_argument,
+                                            "prepared " + std::string{label} + reason,
+                                            plan.raw_path, prepared));
+    };
     for (const auto& change : plan.changes) {
         if (change.intents.empty() || change.conflicting_intents ||
             change.unresolved_non_embedded_target) {
@@ -58,8 +71,6 @@ core::Result<void> validate(const CopyWriter& writer, const MetadataWritePlanSou
     }
     return {};
 }
-
-} // namespace
 
 core::Result<PreparedFlacMetadataWrite> prepare_copy(const CopyWriter& writer,
                                                      const MetadataWritePlanSource& plan,

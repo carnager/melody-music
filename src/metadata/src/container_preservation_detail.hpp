@@ -19,8 +19,9 @@ namespace trackknife::metadata::preservation_detail {
 [[nodiscard]] core::Result<void> rewrite_flac_composed(const MetadataWritePlanSource&,
                                                        const std::string&,
                                                        const core::CancellationToken&);
-[[nodiscard]] core::Result<void> verify_flac_composed(const std::string&, const std::string&, bool,
-                                                      const core::CancellationToken&);
+[[nodiscard]] core::Result<void> verify_flac_binary_preservation(const MetadataWritePlanSource&,
+                                                                 const std::string&,
+                                                                 const core::CancellationToken&);
 
 // MPEG audio region byte-identical between the leading ID3v2 tag
 // and any ID3v1/APEv2 trailers, with every APEv2 binary item preserved.

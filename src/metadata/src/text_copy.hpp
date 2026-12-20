@@ -26,6 +26,10 @@ struct CopyWriter {
     bool exact_revision{false};
 };
 
+[[nodiscard]] core::Result<void> validate_text_changes(std::string_view label,
+                                                       const MetadataWritePlanSource& plan,
+                                                       const std::string& prepared);
+
 [[nodiscard]] core::Result<PreparedFlacMetadataWrite>
 prepare_copy(const CopyWriter& writer, const MetadataWritePlanSource& plan,
              const std::string& prepared, const core::CancellationToken& cancellation);

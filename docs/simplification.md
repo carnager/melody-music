@@ -42,6 +42,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Saved tagging script rows | 197,159 | 5,799 |
 | Script previews | 197,033 | 5,925 |
 | Script editor updates | 196,962 | 5,996 |
+| One prepared copy for cover edits | 196,092 | 6,866 |
 
 ## Catalogue and file requests
 
@@ -351,6 +352,15 @@ export, import and staging the latest edit. The editor uses one timer for
 debounced edits, skips reparsing text already checked on export and drops
 cancelled results. Preview workers own their inputs so closing the editor
 does not require a blocking join.
+
+## One prepared copy for cover edits
+
+A single cover, a batch of covers and covers saved with tags now use the same
+writer and the same inventory projection as the journal. Native FLAC streams
+straight to the exclusive destination, skipping the initial whole-file copy.
+The preservation check compares untouched picture blocks even when removals
+shift their positions. A real-file test changes only the surviving picture's
+color depth and checks that verification refuses it.
 
 ## Build sample
 

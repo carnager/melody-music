@@ -472,7 +472,7 @@ void roundTripsCovrArtworkEdits(const std::filesystem::path& fixture_directory) 
     }
     CHECK(replace_plan->sources.front().adapter_name == "taglib-mp4-covr-v1");
     const auto replaced_path = directory.path() / "replaced.m4a";
-    const auto replaced = trackknife::metadata::prepare_mp4_artwork_write_copy(
+    const auto replaced = trackknife::metadata::prepare_qualified_artwork_write_copy(
         replace_plan->sources.front(), replaced_path.native());
     if (!replaced) {
         std::cerr << replaced.error().message << '\n';
@@ -505,7 +505,7 @@ void roundTripsCovrArtworkEdits(const std::filesystem::path& fixture_directory) 
     CHECK(remove_plan.has_value() && remove_plan->ready());
     if (remove_plan && remove_plan->ready()) {
         const auto removed_path = directory.path() / "removed.m4a";
-        const auto removed = trackknife::metadata::prepare_mp4_artwork_write_copy(
+        const auto removed = trackknife::metadata::prepare_qualified_artwork_write_copy(
             remove_plan->sources.front(), removed_path.native());
         CHECK(removed.has_value());
         if (removed) {
@@ -532,7 +532,7 @@ void roundTripsCovrArtworkEdits(const std::filesystem::path& fixture_directory) 
     CHECK(add_plan.has_value() && add_plan->ready());
     if (add_plan && add_plan->ready()) {
         const auto added_path = directory.path() / "added.m4a";
-        const auto added = trackknife::metadata::prepare_mp4_artwork_write_copy(
+        const auto added = trackknife::metadata::prepare_qualified_artwork_write_copy(
             add_plan->sources.front(), added_path.native());
         if (!added) {
             std::cerr << "add: " << added.error().message << '\n';
@@ -547,7 +547,7 @@ void roundTripsCovrArtworkEdits(const std::filesystem::path& fixture_directory) 
 
         auto described = add_plan->sources.front();
         described.change.added_description = "Not representable";
-        const auto rejected = trackknife::metadata::prepare_mp4_artwork_write_copy(
+        const auto rejected = trackknife::metadata::prepare_qualified_artwork_write_copy(
             described, (directory.path() / "rejected.m4a").native());
         CHECK(!rejected.has_value() &&
               rejected.error().code == trackknife::core::ErrorCode::unsupported);

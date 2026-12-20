@@ -6,6 +6,7 @@
 #include "trackknife/core/stable_id.hpp"
 #include "trackknife/formats/artwork.hpp"
 #include "trackknife/formats/cue_sheet.hpp"
+#include "trackknife/metadata/artwork_writers.hpp"
 #include "trackknife/metadata/flac_writer.hpp"
 #include "trackknife/metadata/in_place_writer.hpp"
 #include "trackknife/metadata/local_reader.hpp"
@@ -1664,7 +1665,7 @@ void commits_and_recovers_artwork_at_unchanged_paths(
     };
     CHECK(journal->create(record).has_value());
     const auto prepared =
-        metadata::prepare_flac_artwork_write_copy(*recovery_plan, record.prepared_raw_path);
+        metadata::prepare_qualified_artwork_write_copy(*recovery_plan, record.prepared_raw_path);
     CHECK(prepared.has_value());
     if (!prepared) {
         return;

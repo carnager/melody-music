@@ -10,29 +10,19 @@
 
 namespace trackknife::metadata {
 
-using PreparedArtworkWrite = PreparedFlacArtworkWrite;
+struct PreparedArtworkWrite {
+    std::string source_raw_path;
+    std::string prepared_raw_path;
+    core::LocalSourceRevision source_revision;
+    core::LocalSourceRevision prepared_revision;
+    MetadataDocument document;
+    LocalArtworkInventory inventory;
+    friend bool operator==(const PreparedArtworkWrite&, const PreparedArtworkWrite&) = default;
+};
 
-// Prepared-copy artwork writers for MP3 (ID3v2 APIC frames) and MP4 (covr
-// entries), mirroring the FLAC driver: revision brackets, fresh
-// inventory revalidation, exclusive copy, the change applied through
-// TagLib, then verification — text document unchanged, resulting inventory
-// exactly as planned with every unrelated picture byte-identical by
-// fingerprint, and the container preservation proof (MPEG audio region
-// plus APEv2 items; MP4 ftyp/mdat/other boxes). The APIC writer mutates
-// the targeted frame in place, keeping ordinals, types, and descriptions;
-// the covr writer produces untyped entries and rejects a non-empty added
-// description as unsupported. Synchronous I/O — bounded mutation workers
-// only; the user's file is never replaced here.
-[[nodiscard]] core::Result<PreparedArtworkWrite>
-prepare_mp3_artwork_write_copy(const ArtworkWritePlanSource& source_plan,
-                               const std::string& prepared_raw_path,
-                               const core::CancellationToken& cancellation = {});
-
-[[nodiscard]] core::Result<PreparedArtworkWrite>
-prepare_mp4_artwork_write_copy(const ArtworkWritePlanSource& source_plan,
-                               const std::string& prepared_raw_path,
-                               const core::CancellationToken& cancellation = {});
-
+// Synchronous prepared copies for bounded mutation workers. Both entry points
+// recheck the review, verify the resulting inventory and prove preservation
+// before handing the distinct file to the journaled committer.
 [[nodiscard]] core::Result<PreparedFlacMetadataWrite>
 prepare_composed_metadata_write_copy(const MetadataWritePlanSource&, const std::string&,
                                      const core::CancellationToken& = {});

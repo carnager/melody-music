@@ -45,8 +45,8 @@ project_artwork_inventory(const LocalArtworkInventory& inventory,
             }
             const auto covr = inventory.embedded_adapter_name == "taglib-mp4-covr-v1";
             if (covr && !change.added_description.empty()) {
-                return std::unexpected(
-                    conflict(source.raw_media_path, "MP4 covers cannot carry descriptions"));
+                return core::fail(core::ErrorCode::unsupported,
+                                  "MP4 covr entries cannot carry a picture description");
             }
             projected.push_back(ArtworkInventoryItem{
                 .role = covr ? ArtworkRole::front : change.added_role,
