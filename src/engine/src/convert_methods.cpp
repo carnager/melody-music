@@ -4,6 +4,7 @@
 #include "trackknife/convert/scan.hpp"
 #include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/engine/job_methods.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/metadata/local_reader.hpp"
 #include "trackknife/operations/output_path_plan.hpp"

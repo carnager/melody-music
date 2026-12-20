@@ -3,6 +3,7 @@
 #include "trackknife/engine/library_watch.hpp"
 
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/watch/watch.hpp"
 
 #include <sys/stat.h>

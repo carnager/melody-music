@@ -2,8 +2,8 @@
 
 #include "trackknife/engine/favorites.hpp"
 
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/list_methods.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/protocol/message.hpp"

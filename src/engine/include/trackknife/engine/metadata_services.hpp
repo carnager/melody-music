@@ -4,7 +4,6 @@
 
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
-#include "trackknife/engine/job_methods.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
 #include <chrono>
@@ -16,6 +15,7 @@
 namespace trackknife::engine {
 
 class ArtistImages;
+class JobCatalog;
 
 // The tagger's online lookups, made by the engine that holds the
 // files -- MusicBrainz and the Cover Art Archive, AcoustID with the key the

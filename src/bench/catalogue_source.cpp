@@ -24,230 +24,6 @@ namespace {
     return QString::fromStdString(core::display_raw_path(endpoint.describe()));
 }
 
-// What a caller gets with no engine to ask. There is no database
-// of this process's to fall back on, so every question is answered with the
-// reason rather than with an empty library that looks real.
-class UnavailableCatalogue final : public engine::Catalogue {
-  public:
-    explicit UnavailableCatalogue(std::string reason) : reason_(std::move(reason)) {}
-
-    [[nodiscard]] core::Result<std::vector<persistence::LibraryRoot>> roots() const override {
-        return refuse<std::vector<persistence::LibraryRoot>>();
-    }
-    [[nodiscard]] core::Result<void> add_root(const std::string&) override {
-        return refuse<void>();
-    }
-    [[nodiscard]] core::Result<void> remove_root(const std::string&) override {
-        return refuse<void>();
-    }
-    [[nodiscard]] core::Result<persistence::LibraryPage>
-    query(const persistence::LibraryQuery&, const core::CancellationToken&) const override {
-        return refuse<persistence::LibraryPage>();
-    }
-    [[nodiscard]] core::Result<std::vector<std::string>>
-    paths(const persistence::LibraryQuery&, const core::CancellationToken&) const override {
-        return refuse<std::vector<std::string>>();
-    }
-    [[nodiscard]] core::Result<persistence::LibraryPage>
-    filter(const query::CompiledTkq&, std::size_t, std::size_t,
-           const core::CancellationToken&) const override {
-        return refuse<persistence::LibraryPage>();
-    }
-    [[nodiscard]] core::Result<std::vector<unsigned>>
-    ratings(const std::vector<std::string>&, const core::CancellationToken&) const override {
-        return refuse<std::vector<unsigned>>();
-    }
-    [[nodiscard]] core::Result<void> set_rating(const std::string&, bool, unsigned) override {
-        return refuse<void>();
-    }
-    [[nodiscard]] core::Result<std::vector<std::string>>
-    filter_paths(const query::CompiledTkq&, const core::CancellationToken&) const override {
-        return refuse<std::vector<std::string>>();
-    }
-    [[nodiscard]] core::Result<std::optional<std::string>>
-    artwork_source(const std::string&, const core::CancellationToken&) const override {
-        return refuse<std::optional<std::string>>();
-    }
-    [[nodiscard]] core::Result<std::vector<unsigned char>>
-    artwork(const std::string&, const core::CancellationToken&) const override {
-        return refuse<std::vector<unsigned char>>();
-    }
-    [[nodiscard]] core::Result<std::optional<metadata::Lyrics>>
-    lyrics(const std::string&, const core::CancellationToken&) const override {
-        return refuse<std::optional<metadata::Lyrics>>();
-    }
-    [[nodiscard]] core::Result<std::size_t> refresh(const std::vector<std::string>&,
-                                                    const core::CancellationToken&, bool) override {
-        return refuse<std::size_t>();
-    }
-    [[nodiscard]] core::Result<std::vector<persistence::LibraryTrackSnapshot>>
-    cached_tracks(const std::vector<std::string>&, const core::CancellationToken&) const override {
-        return refuse<std::vector<persistence::LibraryTrackSnapshot>>();
-    }
-    [[nodiscard]] core::Result<std::vector<persistence::LibraryTrackSnapshot>>
-    read_tracks(const std::vector<std::string>&, const core::CancellationToken&) const override {
-        return refuse<std::vector<persistence::LibraryTrackSnapshot>>();
-    }
-    [[nodiscard]] core::Result<std::vector<std::array<std::int64_t, 6>>>
-    history_facts(const std::vector<persistence::LibraryHistorySource>&,
-                  const core::CancellationToken&) const override {
-        return refuse<std::vector<std::array<std::int64_t, 6>>>();
-    }
-    [[nodiscard]] core::Result<persistence::LibraryScanResult>
-    scan(const core::CancellationToken&, persistence::LibraryScanProgress&) override {
-        return refuse<persistence::LibraryScanResult>();
-    }
-    [[nodiscard]] core::Result<std::vector<unsigned char>>
-    artist_artwork(const std::string&, int, const core::CancellationToken&) const override {
-        return refuse<std::vector<unsigned char>>();
-    }
-    [[nodiscard]] core::Result<bool> fetch_artist_image(const std::string&, bool,
-                                                        const core::CancellationToken&) override {
-        return refuse<bool>();
-    }
-    [[nodiscard]] core::Result<engine::ArtistImageFetchResult>
-    fetch_missing_artist_images(const core::CancellationToken&,
-                                engine::ArtistImageFetchProgress&) override {
-        return refuse<engine::ArtistImageFetchResult>();
-    }
-
-  private:
-    template <typename T> [[nodiscard]] core::Result<T> refuse() const {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::backend, .message = reason_, .context = {}});
-    }
-    std::string reason_;
-};
-
-// A catalogue that connects on its first question rather than when it is
-// made, so the window's thread can hand one to a worker without waiting on
-// an engine that may be switched off.
-class DeferredCatalogue final : public engine::Catalogue {
-  public:
-    using Open = std::function<std::unique_ptr<engine::Catalogue>()>;
-    explicit DeferredCatalogue(Open open) : open_(std::move(open)) {}
-
-    [[nodiscard]] core::Result<std::vector<persistence::LibraryRoot>> roots() const override {
-        return get().roots();
-    }
-    [[nodiscard]] core::Result<void> add_root(const std::string& raw_path) override {
-        return get().add_root(raw_path);
-    }
-    [[nodiscard]] core::Result<void> remove_root(const std::string& raw_path) override {
-        return get().remove_root(raw_path);
-    }
-    [[nodiscard]] core::Result<persistence::LibraryPage>
-    query(const persistence::LibraryQuery& request,
-          const core::CancellationToken& cancellation) const override {
-        return get().query(request, cancellation);
-    }
-    [[nodiscard]] core::Result<std::vector<std::string>>
-    paths(const persistence::LibraryQuery& request,
-          const core::CancellationToken& cancellation) const override {
-        return get().paths(request, cancellation);
-    }
-    [[nodiscard]] core::Result<persistence::LibraryPage>
-    filter(const query::CompiledTkq& compiled, const std::size_t offset, const std::size_t limit,
-           const core::CancellationToken& cancellation) const override {
-        return get().filter(compiled, offset, limit, cancellation);
-    }
-    [[nodiscard]] core::Result<std::string> revision() const override { return get().revision(); }
-    [[nodiscard]] core::Result<std::vector<unsigned>>
-    ratings(const std::vector<std::string>& hashes,
-            const core::CancellationToken& cancellation) const override {
-        return get().ratings(hashes, cancellation);
-    }
-    [[nodiscard]] core::Result<void> set_rating(const std::string& hash, const bool album,
-                                                const unsigned rating) override {
-        return get().set_rating(hash, album, rating);
-    }
-    [[nodiscard]] core::Result<std::vector<std::string>>
-    filter_paths(const query::CompiledTkq& compiled,
-                 const core::CancellationToken& cancellation) const override {
-        return get().filter_paths(compiled, cancellation);
-    }
-    [[nodiscard]] core::Result<std::optional<std::string>>
-    artwork_source(const std::string& album_key,
-                   const core::CancellationToken& cancellation) const override {
-        return get().artwork_source(album_key, cancellation);
-    }
-    [[nodiscard]] core::Result<std::size_t> refresh(const std::vector<std::string>& raw_paths,
-                                                    const core::CancellationToken& cancellation,
-                                                    const bool changed_only) override {
-        return get().refresh(raw_paths, cancellation, changed_only);
-    }
-    [[nodiscard]] core::Result<std::vector<unsigned char>>
-    artwork(const std::string& raw_path,
-            const core::CancellationToken& cancellation) const override {
-        return get().artwork(raw_path, cancellation);
-    }
-    [[nodiscard]] core::Result<std::optional<metadata::Lyrics>>
-    lyrics(const std::string& raw_path,
-           const core::CancellationToken& cancellation) const override {
-        return get().lyrics(raw_path, cancellation);
-    }
-    [[nodiscard]] core::Result<std::vector<persistence::LibraryTrackSnapshot>>
-    cached_tracks(const std::vector<std::string>& raw_paths,
-                  const core::CancellationToken& cancellation) const override {
-        return get().cached_tracks(raw_paths, cancellation);
-    }
-    [[nodiscard]] core::Result<std::vector<persistence::LibraryTrackSnapshot>>
-    read_tracks(const std::vector<std::string>& raw_paths,
-                const core::CancellationToken& cancellation) const override {
-        return get().read_tracks(raw_paths, cancellation);
-    }
-    // Forwarded, so an engine elsewhere formats the lines where the tags are.
-    [[nodiscard]] core::Result<std::vector<FoundTrack>>
-    find(const query::CompiledTkq& compiled, const std::string& format, const std::size_t limit,
-         const core::CancellationToken& cancellation) const override {
-        return get().find(compiled, format, limit, cancellation);
-    }
-    // Forwarded, so an engine elsewhere chooses where its library is.
-    [[nodiscard]] core::Result<engine::DynamicSelected>
-    select(const engine::DynamicSelection& selection, const std::set<std::string>& exclude,
-           const core::CancellationToken& cancellation) const override {
-        return get().select(selection, exclude, cancellation);
-    }
-    [[nodiscard]] core::Result<std::vector<std::array<std::int64_t, 6>>>
-    history_facts(const std::vector<persistence::LibraryHistorySource>& sources,
-                  const core::CancellationToken& cancellation) const override {
-        return get().history_facts(sources, cancellation);
-    }
-    [[nodiscard]] core::Result<persistence::LibraryScanResult>
-    scan(const core::CancellationToken& cancellation,
-         persistence::LibraryScanProgress& progress) override {
-        return get().scan(cancellation, progress);
-    }
-    [[nodiscard]] core::Result<std::vector<unsigned char>>
-    artist_artwork(const std::string& artist, const int size,
-                   const core::CancellationToken& cancellation) const override {
-        return get().artist_artwork(artist, size, cancellation);
-    }
-    [[nodiscard]] core::Result<bool>
-    fetch_artist_image(const std::string& artist, const bool force,
-                       const core::CancellationToken& cancellation) override {
-        return get().fetch_artist_image(artist, force, cancellation);
-    }
-    [[nodiscard]] core::Result<engine::ArtistImageFetchResult>
-    fetch_missing_artist_images(const core::CancellationToken& cancellation,
-                                engine::ArtistImageFetchProgress& progress) override {
-        return get().fetch_missing_artist_images(cancellation, progress);
-    }
-
-  private:
-    [[nodiscard]] engine::Catalogue& get() const {
-        const std::lock_guard guard{mutex_};
-        if (!opened_) {
-            opened_ = open_();
-        }
-        return *opened_;
-    }
-
-    Open open_;
-    mutable std::mutex mutex_;
-    mutable std::unique_ptr<engine::Catalogue> opened_;
-};
-
 } // namespace
 
 struct CatalogueSource::Link {
@@ -273,7 +49,7 @@ struct CatalogueSource::Link {
     // With connect_mutex held.
     [[nodiscard]] std::shared_ptr<protocol::Client> connectLocked();
     // Blocks while it connects.
-    [[nodiscard]] std::unique_ptr<engine::Catalogue> open();
+    [[nodiscard]] engine::RemoteCatalogue::Connection open();
 };
 
 CatalogueSource::CatalogueSource(std::filesystem::path database, const Role role)
@@ -408,27 +184,26 @@ std::shared_ptr<protocol::Client> CatalogueSource::Link::connectLocked() {
     return made;
 }
 
-std::unique_ptr<engine::Catalogue> CatalogueSource::Link::open() {
+engine::RemoteCatalogue::Connection CatalogueSource::Link::open() {
     const std::lock_guard connecting{connect_mutex};
     if (auto connected = connectLocked()) {
-        return std::make_unique<engine::RemoteCatalogue>(std::move(connected));
+        return connected;
     }
     const std::lock_guard guard{mutex};
-    return std::make_unique<UnavailableCatalogue>(
-        (failure.isEmpty() ? QObject::tr("no engine is connected")
-                           : QObject::tr("no engine is connected: %1").arg(failure))
-            .toStdString());
+    return std::unexpected(core::Error{
+        .code = core::ErrorCode::backend,
+        .message = (failure.isEmpty() ? QObject::tr("no engine is connected")
+                                      : QObject::tr("no engine is connected: %1").arg(failure))
+                       .toStdString(),
+        .context = {}});
 }
 
-std::unique_ptr<engine::Catalogue> CatalogueSource::open() const { return link_->open(); }
+std::unique_ptr<engine::Catalogue> CatalogueSource::open() const {
+    return std::make_unique<engine::RemoteCatalogue>(link_->open());
+}
 
 std::unique_ptr<engine::Catalogue> CatalogueSource::openDeferred() const {
-    return std::make_unique<DeferredCatalogue>([link = link_] { return link->open(); });
-}
-
-bool CatalogueSource::usingEngine() const {
-    const std::lock_guard guard{link_->mutex};
-    return link_->client && link_->client->connected();
+    return std::make_unique<engine::RemoteCatalogue>([link = link_] { return link->open(); });
 }
 
 QString CatalogueSource::failure() const {

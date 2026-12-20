@@ -2,9 +2,9 @@
 
 #include "test_checks.hpp"
 #include "trackknife/engine/artist_images.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/job_methods.hpp"
 #include "trackknife/engine/job_registry.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/metadata_services.hpp"
 #include "trackknife/engine/remote_catalogue.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
@@ -476,7 +476,8 @@ void test_cached_lookup_indexed_mbid_and_fetch_missing(const std::filesystem::pa
 
     auto client = protocol::Client::connect(socket_path);
     require(client.has_value(), "connected test client");
-    engine::RemoteCatalogue remote{**client};
+    std::shared_ptr<protocol::Client> shared = std::move(*client);
+    engine::RemoteCatalogue remote{shared};
 
     // 1. Local/cached lookup returns local artist.jpg and empty for uncached
     //    artists, with zero HTTP calls.

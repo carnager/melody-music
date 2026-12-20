@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/file_work_methods.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 
 #include "cue_items.hpp"
 #include "trackknife/core/local_sources.hpp"

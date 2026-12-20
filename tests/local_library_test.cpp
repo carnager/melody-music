@@ -10,6 +10,7 @@
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/sha256.hpp"
 #include "trackknife/engine/dynamic_rules.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/formats/artwork.hpp"
 #include "trackknife/metadata/local_reader.hpp"

@@ -12,10 +12,10 @@
 
 #include "test_checks.hpp"
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/dynamic_rules.hpp"
 #include "trackknife/engine/job_methods.hpp"
 #include "trackknife/engine/job_registry.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/playback_store.hpp"
 #include "trackknife/engine/player.hpp"

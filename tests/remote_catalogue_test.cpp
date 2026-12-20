@@ -254,7 +254,26 @@ int main(int argc, char** argv) {
 
     auto client = protocol::Client::connect(socket);
     require(client.has_value(), "the client must connect");
-    engine::RemoteCatalogue remote{**client};
+    std::shared_ptr<protocol::Client> shared = std::move(*client);
+    int opens = 0;
+    engine::RemoteCatalogue remote{[&] {
+        ++opens;
+        return shared;
+    }};
+    require(opens == 0, "making a catalogue does not block the caller on a connection");
+    require(remote.roots().has_value() && remote.ratings({}).has_value() && opens == 1,
+            "calls and chunked reads share the first connection");
+    engine::RemoteCatalogue offline{[&]() -> engine::RemoteCatalogue::Connection {
+        ++opens;
+        return std::unexpected(
+            core::Error{.code = core::ErrorCode::backend, .message = "offline", .context = {}});
+    }};
+    const auto roots = offline.roots();
+    persistence::LibraryScanProgress counters;
+    const auto scanned = offline.scan({}, counters);
+    require(!roots && !scanned && roots.error().message == "offline" &&
+                scanned.error().message == "offline" && opens == 2,
+            "calls and jobs report the same failure without retrying mid-operation");
 
     a_catalogue_behaves_the_same_either_side(local, "local");
     a_catalogue_behaves_the_same_either_side(remote, "remote");
@@ -292,7 +311,7 @@ int main(int argc, char** argv) {
         const auto found = remote.query(albums);
         require(found.has_value() && !found->entries.empty(), "the library lists an album");
         const auto album =
-            trackknife::cli::picked_tracks(**client, true, found->entries.front().key);
+            trackknife::cli::picked_tracks(*shared, true, found->entries.front().key);
         require(album.has_value() && !album->empty(),
                 "a picked album's raw key finds its tracks: " +
                     (album ? std::string{} : album.error().message));
@@ -302,7 +321,7 @@ int main(int argc, char** argv) {
         const auto listed = remote.query(tracks);
         require(listed.has_value() && !listed->entries.empty(), "the library lists a track");
         const auto track =
-            trackknife::cli::picked_tracks(**client, false, listed->entries.front().key);
+            trackknife::cli::picked_tracks(*shared, false, listed->entries.front().key);
         require(track.has_value() && track->size() == 1U,
                 "a picked track's raw path finds it: " +
                     (track ? std::string{} : track.error().message));
@@ -312,7 +331,7 @@ int main(int argc, char** argv) {
     history_crosses_with_its_sources(local, "local");
     history_crosses_with_its_sources(remote, "remote");
 
-    (*client)->close();
+    shared->close();
     (*server)->stop();
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);

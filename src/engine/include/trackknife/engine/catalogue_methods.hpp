@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/job_registry.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
 #include <functional>

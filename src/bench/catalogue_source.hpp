@@ -64,7 +64,6 @@ class CatalogueSource final {
     // of the connection and may outlive this.
     [[nodiscard]] std::unique_ptr<engine::Catalogue> openDeferred() const;
 
-    [[nodiscard]] bool usingEngine() const;
     // Where the engine is -- a socket or a TCP address with its token.
     // Empty when no engine is configured.
     [[nodiscard]] const std::optional<protocol::Endpoint>& endpoint() const noexcept {

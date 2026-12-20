@@ -366,7 +366,7 @@ LibraryBrowser::LibraryBrowser(const CatalogueSource& catalogues, EngineKey engi
     // Said once in the status line too, where a user is actually looking when
     // a folder they added does not appear. The source label keeps saying it
     // afterwards.
-    if (catalogues_ != nullptr && !catalogues_->usingEngine()) {
+    if (catalogues_ != nullptr && !catalogues_->reachable()) {
         QTimer::singleShot(0, this, [this] {
             if (!catalogues_->reachable()) {
                 unreachable_said_ = true;
@@ -422,7 +422,7 @@ void LibraryBrowser::refreshSourceLabel() {
     const auto described = catalogues_->describe();
     const auto shown = !catalogues_->reachable();
     const auto tooltip =
-        catalogues_->usingEngine()
+        catalogues_->reachable()
             ? tr("Folders, scanning, search and covers come from that engine.")
             : tr("Choose the engine holding the library in Settings → Engines. It is tried "
                  "again when it answers, and on the next library action.");

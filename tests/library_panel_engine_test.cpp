@@ -92,9 +92,9 @@ void LibraryPanelEngineTest::aTcpEngineIsReachedWithItsToken() {
         // Not reached from the constructor, which runs on the window's thread
         // at startup: an engine over TCP may be switched off. The first open
         // -- from a worker, in the panel -- reaches it.
-        QVERIFY(!catalogues.usingEngine());
+        QVERIFY(!catalogues.reachable());
         auto opened = catalogues.open();
-        QVERIFY2(catalogues.usingEngine(), qPrintable(catalogues.failure()));
+        QVERIFY2(catalogues.reachable(), qPrintable(catalogues.failure()));
         QVERIFY(catalogues.describe().contains(address));
         QVERIFY(!catalogues.describe().contains(QStringLiteral("the-right-token")));
         QVERIFY(opened->roots().has_value());
@@ -104,7 +104,7 @@ void LibraryPanelEngineTest::aTcpEngineIsReachedWithItsToken() {
     {
         CatalogueSource catalogues{database, CatalogueSource::Role::remote};
         QVERIFY(!catalogues.open()->roots().has_value());
-        QVERIFY(!catalogues.usingEngine());
+        QVERIFY(!catalogues.reachable());
         QVERIFY2(catalogues.describe().contains(QStringLiteral("refused the password")),
                  qPrintable(catalogues.describe()));
     }
@@ -532,7 +532,7 @@ void LibraryPanelEngineTest::anEngineThatComesUpLaterIsReachedWithoutRefresh() {
     QVERIFY(server.has_value());
     (*server)->start();
 
-    QTRY_VERIFY_WITH_TIMEOUT(catalogues.usingEngine(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(catalogues.reachable(), 10000);
 
     playback.retire();
     (*server)->stop();
@@ -586,7 +586,7 @@ void LibraryPanelEngineTest::theSearchDialogAsksTheEngineToo() {
     testing::configureRemoteEngine(QString::fromStdString(socket.string()));
 
     CatalogueSource catalogues{workspace, CatalogueSource::Role::remote};
-    QVERIFY(catalogues.usingEngine());
+    QVERIFY(catalogues.reachable());
     SearchDialog dialog{catalogues, EngineKey::fromText(QStringLiteral("elsewhere")), {}};
     dialog.show();
 

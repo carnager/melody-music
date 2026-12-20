@@ -3,8 +3,8 @@
 #include "trackknife/engine/playlist_folder.hpp"
 
 #include "trackknife/core/atomic_rename.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/list_methods.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/protocol/message.hpp"
 

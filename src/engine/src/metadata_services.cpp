@@ -5,6 +5,7 @@
 #include "trackknife/core/posix.hpp"
 #include "trackknife/engine/artist_images.hpp"
 #include "trackknife/engine/file_work_wire.hpp"
+#include "trackknife/engine/job_methods.hpp"
 #include "trackknife/musicbrainz/acoustid.hpp"
 #include "trackknife/musicbrainz/bandcamp.hpp"
 #include "trackknife/musicbrainz/discogs.hpp"

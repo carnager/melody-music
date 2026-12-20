@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/album_arrivals.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 
 #include "trackknife/protocol/message.hpp"
 

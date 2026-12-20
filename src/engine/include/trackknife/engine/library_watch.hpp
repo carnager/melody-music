@@ -3,11 +3,12 @@
 #pragma once
 
 #include "trackknife/core/cancellation.hpp"
-#include "trackknife/engine/catalogue.hpp"
 
 #include <thread>
 
 namespace trackknife::engine {
+
+class LocalCatalogue;
 
 // The library's folders watched where the engine is, as MPD's
 // auto_update does. A file written, added, moved or deleted there is re-read

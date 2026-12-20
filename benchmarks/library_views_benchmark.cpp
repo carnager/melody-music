@@ -8,7 +8,7 @@
 //   trackknife_library_views_benchmark <fixtures> [--quick]
 
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/protocol/message.hpp"
 
 #include <sqlite3.h>

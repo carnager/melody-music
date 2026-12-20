@@ -7,7 +7,7 @@
 #include "test_checks.hpp"
 #include "trackknife/core/posix.hpp"
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/media_streams.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/engine/server.hpp"

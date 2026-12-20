@@ -4,7 +4,6 @@
 
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/metadata/ratings.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
@@ -19,6 +18,8 @@
 #include <thread>
 
 namespace trackknife::engine {
+
+class LocalCatalogue;
 
 class Workspace;
 

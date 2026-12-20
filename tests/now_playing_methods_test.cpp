@@ -7,7 +7,7 @@
 #include "recording_audition.hpp"
 #include "test_checks.hpp"
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/now_playing_methods.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/protocol/dispatch.hpp"

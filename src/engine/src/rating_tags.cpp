@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/rating_tags.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/metadata/document.hpp"

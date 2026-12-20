@@ -8,7 +8,7 @@
 
 #include "test_checks.hpp"
 #include "trackknife/core/posix.hpp"
-#include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/together.hpp"
 #include "trackknife/protocol/message.hpp"

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "trackknife/core/error.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/job_registry.hpp"
 #include "trackknife/metadata/document.hpp"
 #include "trackknife/operations/file_publication.hpp"
@@ -18,6 +17,8 @@
 #include <vector>
 
 namespace trackknife::engine {
+
+class LocalCatalogue;
 
 class Player;
 class Workspace;

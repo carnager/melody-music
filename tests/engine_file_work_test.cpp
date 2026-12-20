@@ -11,6 +11,7 @@
 #include "trackknife/engine/file_work_wire.hpp"
 #include "trackknife/engine/job_methods.hpp"
 #include "trackknife/engine/job_registry.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/metadata_services.hpp"
 #include "trackknife/engine/naming_methods.hpp"
 #include "trackknife/engine/player.hpp"

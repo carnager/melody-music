@@ -22,6 +22,8 @@
 
 namespace trackknife::engine {
 
+class LocalCatalogue;
+
 // Where fetched artist images are saved when library storage is enabled.
 enum class ArtistImageLocation : std::uint8_t {
     // `<Artist>/artist.<ext>` when the artist has one unambiguous folder inside

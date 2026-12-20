@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/job_registry.hpp"
 
 #include <chrono>
@@ -14,6 +13,8 @@
 #include <thread>
 
 namespace trackknife::engine {
+
+class LocalCatalogue;
 
 // Albums that came into the library, said once each to every client as
 // catalogue.albums_added {albums: [{key, artist, album, date, folder,

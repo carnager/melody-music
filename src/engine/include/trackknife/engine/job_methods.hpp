@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/file_work_methods.hpp"
 #include "trackknife/engine/job_registry.hpp"
 #include "trackknife/protocol/dispatch.hpp"
@@ -14,6 +13,8 @@
 #include <string_view>
 
 namespace trackknife::engine {
+
+class LocalCatalogue;
 
 // What a client may ask to be run as a job. A factory validates the submitted
 // parameters and returns the work, so a bad request fails at submit time with

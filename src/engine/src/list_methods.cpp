@@ -2,7 +2,7 @@
 
 #include "trackknife/engine/list_methods.hpp"
 
-#include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/track_description.hpp"
 #include "trackknife/engine/workspace.hpp"

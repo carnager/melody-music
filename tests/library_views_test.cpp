@@ -5,8 +5,8 @@
 
 #include "test_checks.hpp"
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/catalogue_methods.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/remote_catalogue.hpp"
 #include "trackknife/engine/server.hpp"
 #include "trackknife/protocol/client.hpp"
@@ -275,7 +275,8 @@ int main(const int argc, char** argv) {
     (*server)->start();
     auto client = protocol::Client::connect(directory / "engine.sock");
     require(client.has_value(), "the client connects");
-    engine::RemoteCatalogue remote{**client};
+    std::shared_ptr<protocol::Client> shared = std::move(*client);
+    engine::RemoteCatalogue remote{shared};
 
     a_view_groups(local, "local");
     a_view_groups(remote, "remote");
