@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/engine_playback.hpp"
+#include "bench/list_requests.hpp"
 
 #include "trackknife/protocol/message.hpp"
 #include "trackknife/protocol/version.hpp"
@@ -986,16 +987,10 @@ EnginePlayback::queueCalls(const std::vector<LocalTrackRow>& rows,
 }
 
 std::size_t EnginePlayback::queuePrint(const LocalTrackRow& row) {
-    std::string print = row.raw_path;
-    print += '\0';
-    if (row.segment) {
-        print += std::to_string(row.segment->start_sample) + ":" +
-                 (row.segment->end_sample ? std::to_string(*row.segment->end_sample) : "");
-    }
-    print += '\0';
-    print += std::to_string(row.selection.stream_index.value_or(-1)) + ":" +
-             std::to_string(row.selection.subsong_index.value_or(-1));
-    return std::hash<std::string>{}(print);
+    return entry_fingerprint(row.raw_path,
+                             row.segment ? std::optional{row.segment->start_sample} : std::nullopt,
+                             row.segment ? row.segment->end_sample : std::nullopt,
+                             row.selection.stream_index, row.selection.subsong_index);
 }
 
 std::vector<std::pair<QString, protocol::Json>>

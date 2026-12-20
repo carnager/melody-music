@@ -180,6 +180,8 @@ template <typename Element, typename Identity, typename Make>
 struct ListEntryPrint {
     core::StableId entry;
     std::size_t print{0};
+
+    friend bool operator==(const ListEntryPrint&, const ListEntryPrint&) = default;
 };
 
 // An edit as `plan_list_edits` works it out: what `ListEdit` says, with the

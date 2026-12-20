@@ -24,11 +24,12 @@ namespace trackknife::bench {
 
 class EnginePlayback;
 
-// Every list this window has open, on the engine that owns its
-// files -- a remote tab's on the remote engine, the rest on this computer's --
-// and kept in step with it, so the phone, the CLI and other windows share
-// them.
-//
+// Build a tab row from a saved playlist or a freshly opened file. CUE
+// ReplayGain belongs to the segment in both cases.
+[[nodiscard]] persistence::ListItem list_item_for_tab(persistence::EngineListItem item,
+                                                      metadata::FieldProvenance source);
+
+// Only saved lists are shared. Scratch tabs stay in the window.
 // A list is sent whole once, when it is made, and after that as
 // edits. For each list the sync keeps what the engine acknowledged -- its
 // revision and its entries, each with a fingerprint -- and sends the edits
@@ -36,17 +37,8 @@ class EnginePlayback;
 // engine's line limit. A reconnect sends nothing by itself: the engine's
 // revisions are compared with the acknowledged ones.
 //
-// Out: fed from the window's own save. A working list (a scratch tab) is
-// written as it changes and deleted with its tab. A saved list is written
-// when saved; a write the engine refuses because someone else saved
-// meanwhile is a conflict for the window to settle, and its unsaved edits
-// stay in the window.
-//
-// In: a list another client changed is taken up -- unless it is a saved one
-// with unsaved edits here, which then conflicts when saved. A list another
-// client deleted closes. And when an engine connects, the lists are compared
-// with it first, so a window's older copy never overwrites what changed
-// while it was closed; what the engine does not have is given to it.
+// Unsaved edits stay in the window. A change from another client is
+// adopted unless there are local edits, in which case Save asks which to keep.
 class EngineListSync final : public QObject {
     Q_OBJECT
 
@@ -71,7 +63,7 @@ class EngineListSync final : public QObject {
     // told once the engine holds it as the window shows it -- true -- or that
     // it will not -- false: no engine, unsaved
     // edits of a saved list, a conflict. What plays the list waits for this.
-    void sendNow(const persistence::ListDocumentWrite& document, const ItemsOf& items_of,
+    void sendNow(const persistence::ListDocument& document, const ItemsOf& items_of,
                  std::function<void(bool)> then);
     // An engine connected, or connected again: compared anew before anything
     // more is sent to it.
@@ -85,19 +77,10 @@ class EngineListSync final : public QObject {
     void keepMine(const QString& id);
     void takeTheirs(const QString& id);
 
-    // A list as list.get answers it, in the window's terms; empty for an
-    // answer that is not one.
-    [[nodiscard]] static std::optional<persistence::ListDocument>
-    documentFromAnswer(const protocol::Json& answer, const EngineKey& engine);
-    // A list the window has just opened from its engine, as list.get gave
-    // it: not sent back, since that is what it already is.
-    void opened(const protocol::Json& answer, const EngineKey& engine);
+    // Build the tab and remember the same entries as already on the engine.
+    [[nodiscard]] std::optional<persistence::ListDocument> opened(const protocol::Json& answer,
+                                                                  const EngineKey& engine);
 
-    // A list entry as the engine stores it, and back: the wire form of
-    // A list item as it travels.
-    [[nodiscard]] static protocol::Json itemJson(const persistence::EngineListItem& item);
-    [[nodiscard]] static std::optional<persistence::EngineListItem>
-    itemFromJson(const protocol::Json& value);
     // What a fingerprint of an entry covers: everything the engine stores.
     [[nodiscard]] static std::size_t fingerprint(const persistence::EngineListItem& item);
 
@@ -124,12 +107,10 @@ class EngineListSync final : public QObject {
     struct Acked {
         std::uint64_t revision{0};
         std::string name;
-        bool working{true};
         std::vector<persistence::ListEntryPrint> entries;
     };
     struct Known {
         EngineKey engine;
-        bool working{true};
         bool dirty{false};
         std::string name;
         // The window's entries at its last save; empty, not read yet.
@@ -171,7 +152,7 @@ class EngineListSync final : public QObject {
     [[nodiscard]] Engine& stateFor(const EngineKey& key);
     [[nodiscard]] EngineKey keyOf(const EnginePlayback* playback) const;
     // Takes in one written document's header and, when it changed, its items.
-    void take(const persistence::ListDocumentWrite& write, const ItemsOf& items_of);
+    void take(const persistence::ListDocument& document, bool changed, const ItemsOf& items_of);
     // Sends whatever the engine still lacks of one list.
     void sync(const std::string& id);
     // Tells those waiting on a list whether it is in step.
@@ -196,8 +177,7 @@ class EngineListSync final : public QObject {
     // Read from the tab when a list has to be sent, between saves.
     ItemsOf items_of_;
     int in_flight_{0};
-    // Working lists closed here, by engine and id, until
-    // their engine has deleted them; kept in Settings under this key.
+    // Deletions that raced a write are repeated until acknowledged.
     static constexpr auto removals_key = "lists/pending-removals";
     std::set<std::pair<EngineKey, std::string>> removals_;
     std::set<std::pair<EngineKey, std::string>> removing_;

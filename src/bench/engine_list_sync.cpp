@@ -3,10 +3,13 @@
 #include "bench/engine_list_sync.hpp"
 
 #include "bench/engine_playback.hpp"
+#include "bench/list_requests.hpp"
+#include "trackknife/engine/list_methods.hpp"
 #include "trackknife/protocol/message.hpp"
 
 #include <QSettings>
 
+#include <format>
 #include <functional>
 #include <unordered_set>
 #include <utility>
@@ -19,16 +22,6 @@ using persistence::ListEdit;
 using persistence::ListEntryPrint;
 using protocol::Json;
 
-[[nodiscard]] Json optional_number(const std::optional<double>& value) {
-    return value ? Json(*value) : Json(nullptr);
-}
-
-[[nodiscard]] std::optional<int> optional_int(const Json& object, const char* key) {
-    const auto found = object.find(key);
-    return found != object.end() && found->is_number_integer() ? std::optional{found->get<int>()}
-                                                               : std::nullopt;
-}
-
 [[nodiscard]] std::vector<ListEntryPrint> prints_of(const std::vector<EngineListItem>& items) {
     std::vector<ListEntryPrint> prints;
     prints.reserve(items.size());
@@ -38,19 +31,20 @@ using protocol::Json;
     return prints;
 }
 
-[[nodiscard]] bool same_entries(const std::vector<ListEntryPrint>& one,
-                                const std::vector<ListEntryPrint>& other) {
-    return std::ranges::equal(one, other, [](const ListEntryPrint& a, const ListEntryPrint& b) {
-        return a.entry == b.entry && a.print == b.print;
-    });
-}
-
-// The items a list.get answer holds, as the engine stores them; an entry it
-// could not describe is left out.
 [[nodiscard]] std::vector<EngineListItem> items_of_answer(const Json& answer) {
     std::vector<EngineListItem> items;
-    for (const auto& value : answer.value("items", Json::array())) {
-        if (auto item = EngineListSync::itemFromJson(value)) {
+    const auto values = answer.find("items");
+    if (values == answer.end() || !values->is_array()) {
+        return items;
+    }
+    items.reserve(values->size());
+    for (const auto& value : *values) {
+        // Only a new entry in a write may omit its identity.
+        const auto id = value.find("entry");
+        if (id == value.end() || !id->is_string()) {
+            continue;
+        }
+        if (auto item = engine::list_item_from_json(value)) {
             items.push_back(std::move(*item));
         }
     }
@@ -61,159 +55,74 @@ using protocol::Json;
 
 } // namespace
 
-Json EngineListSync::itemJson(const EngineListItem& item) {
-    Json rendered{{"entry", item.entry_id.to_string()},
-                  {"path", protocol::encode_raw_path(item.raw_path)},
-                  {"title", protocol::displayable_text(item.title)},
-                  {"artist", protocol::displayable_text(item.artist)},
-                  {"album", protocol::displayable_text(item.album)}};
-    if (!item.album_artist.empty()) {
-        rendered["album_artist"] = protocol::displayable_text(item.album_artist);
-    }
-    if (!item.date.empty()) {
-        rendered["date"] = protocol::displayable_text(item.date);
-    }
-    if (item.logical_reference) {
-        rendered["logical"] = protocol::encode_raw_path(*item.logical_reference);
-    }
-    if (item.segment) {
-        rendered["segment"] = Json{{"start_sample", item.segment->start_sample}};
-        if (item.segment->end_sample) {
-            rendered["segment"]["end_sample"] = *item.segment->end_sample;
+persistence::ListItem list_item_for_tab(EngineListItem item,
+                                        const metadata::FieldProvenance source) {
+    using metadata::FieldProvenance;
+    const bool saved = source == FieldProvenance::cached_snapshot;
+    persistence::ListItem listed{.entry_id = item.entry_id,
+                                 .profile_id = std::nullopt,
+                                 .source_reference = std::move(item.raw_path),
+                                 .logical_reference = std::move(item.logical_reference),
+                                 .segment = item.segment,
+                                 .source_selection = item.source_selection,
+                                 .duration_ms = item.duration_ms,
+                                 .source_revision = std::nullopt,
+                                 .fields = {}};
+    const auto add = [&listed](const char* name, std::string value, FieldProvenance provenance) {
+        if (value.empty()) {
+            return;
         }
-    }
-    if (item.source_selection) {
-        Json selection = Json::object();
-        if (item.source_selection->audio_stream_index) {
-            selection["stream_index"] = *item.source_selection->audio_stream_index;
+        if (provenance == FieldProvenance::cached_snapshot) {
+            listed.fields.push_back(
+                {.name = metadata::canonicalize_field_name(name), .value = std::move(value)});
+        } else {
+            listed.fields.push_back({.name = {},
+                                     .value = std::move(value),
+                                     .native_name = name,
+                                     .provenance = provenance});
         }
-        if (item.source_selection->subsong_index) {
-            selection["subsong_index"] = *item.source_selection->subsong_index;
-        }
-        rendered["selection"] = std::move(selection);
-    }
-    if (item.duration_ms && *item.duration_ms >= 0) {
-        rendered["duration_ms"] = *item.duration_ms;
-    }
-    if (item.replay_gain) {
-        rendered["replay_gain"] =
-            Json{{"track_gain_db", optional_number(item.replay_gain->track_gain_db)},
-                 {"track_peak", optional_number(item.replay_gain->track_peak)},
-                 {"album_gain_db", optional_number(item.replay_gain->album_gain_db)},
-                 {"album_peak", optional_number(item.replay_gain->album_peak)}};
-    }
-    return rendered;
-}
-
-std::optional<EngineListItem> EngineListSync::itemFromJson(const Json& value) {
-    if (!value.is_object()) {
-        return std::nullopt;
-    }
-    auto path = protocol::decode_raw_path(value.value("path", std::string{}));
-    auto entry = core::StableId::parse(value.value("entry", std::string{}));
-    if (!path || !entry) {
-        return std::nullopt;
-    }
-    EngineListItem item;
-    item.entry_id = *entry;
-    item.raw_path = std::move(*path);
-    if (const auto logical = value.find("logical");
-        logical != value.end() && logical->is_string()) {
-        if (auto decoded = protocol::decode_raw_path(logical->get<std::string>())) {
-            item.logical_reference = std::move(*decoded);
-        }
-    }
-    if (const auto segment = value.find("segment");
-        segment != value.end() && segment->is_object()) {
-        const auto end = segment->find("end_sample");
-        item.segment = persistence::ListItemSegment{
-            .start_sample = segment->value("start_sample", std::int64_t{0}),
-            .end_sample = end != segment->end() && end->is_number_integer()
-                              ? std::optional{end->get<std::int64_t>()}
-                              : std::nullopt};
-    }
-    if (const auto selection = value.find("selection");
-        selection != value.end() && selection->is_object()) {
-        persistence::ListItemSourceSelection chosen{
-            .audio_stream_index = optional_int(*selection, "stream_index"),
-            .subsong_index = optional_int(*selection, "subsong_index")};
-        if (chosen.audio_stream_index || chosen.subsong_index) {
-            item.source_selection = chosen;
-        }
-    }
-    if (const auto duration = value.find("duration_ms"); duration != value.end() &&
-                                                         duration->is_number_integer() &&
-                                                         duration->get<std::int64_t>() >= 0) {
-        item.duration_ms = duration->get<std::int64_t>();
-    }
-    const auto text = [&value](const char* key) {
-        const auto found = value.find(key);
-        return found != value.end() && found->is_string() ? found->get<std::string>()
-                                                          : std::string{};
     };
-    item.title = text("title");
-    item.artist = text("artist");
-    item.album = text("album");
-    item.album_artist = text("album_artist");
-    item.date = text("date");
-    if (const auto gain = value.find("replay_gain"); gain != value.end() && gain->is_object()) {
-        const auto number = [&gain](const char* key) -> std::optional<double> {
-            const auto found = gain->find(key);
-            return found != gain->end() && found->is_number() ? std::optional{found->get<double>()}
-                                                              : std::nullopt;
+    add("TITLE", std::move(item.title), source);
+    add("ARTIST", std::move(item.artist), source);
+    add("ALBUM", std::move(item.album), source);
+    add("ALBUMARTIST", std::move(item.album_artist), source);
+    add("DATE", std::move(item.date), source);
+    if (item.replay_gain &&
+        (!saved || (listed.logical_reference && listed.logical_reference->starts_with("cue-v1")))) {
+        const auto& gain = *item.replay_gain;
+        const auto db = [saved](const std::optional<double>& value) {
+            return value ? (saved ? std::format("{} dB", *value) : std::format("{:.2f} dB", *value))
+                         : std::string{};
         };
-        const persistence::ListItemReplayGain read{.track_gain_db = number("track_gain_db"),
-                                                   .track_peak = number("track_peak"),
-                                                   .album_gain_db = number("album_gain_db"),
-                                                   .album_peak = number("album_peak")};
-        if (read != persistence::ListItemReplayGain{}) {
-            item.replay_gain = read;
-        }
+        const auto peak = [saved](const std::optional<double>& value) {
+            return value ? (saved ? std::format("{}", *value) : std::format("{:.6f}", *value))
+                         : std::string{};
+        };
+        add("REPLAYGAIN_TRACK_GAIN", db(gain.track_gain_db), FieldProvenance::segment);
+        add("REPLAYGAIN_TRACK_PEAK", peak(gain.track_peak), FieldProvenance::segment);
+        add("REPLAYGAIN_ALBUM_GAIN", db(gain.album_gain_db), FieldProvenance::segment);
+        add("REPLAYGAIN_ALBUM_PEAK", peak(gain.album_peak), FieldProvenance::segment);
     }
-    return item;
+    return listed;
 }
 
 std::size_t EngineListSync::fingerprint(const EngineListItem& item) {
-    // Every field the engine stores, each ended so neighbours cannot run
-    // together. Text the wire cannot carry as it is reads back changed from
-    // the engine, and is then sent once more as an update -- once.
-    std::string text;
-    text.reserve(item.raw_path.size() + item.title.size() + item.artist.size() + item.album.size() +
-                 96U);
-    const auto add = [&text](const std::string_view part) {
-        text += part;
-        text += '\0';
-    };
-    const auto number = [&add](const auto& value) {
-        add(value ? std::to_string(*value) : std::string{"-"});
-    };
-    add(item.raw_path);
-    add(item.logical_reference.value_or(std::string{"\x01"}));
-    number(item.segment ? std::optional{item.segment->start_sample} : std::nullopt);
-    number(item.segment ? item.segment->end_sample : std::nullopt);
-    number(item.source_selection ? item.source_selection->audio_stream_index : std::nullopt);
-    number(item.source_selection ? item.source_selection->subsong_index : std::nullopt);
-    number(item.duration_ms && *item.duration_ms >= 0 ? item.duration_ms : std::nullopt);
-    add(item.title);
-    add(item.artist);
-    add(item.album);
-    add(item.album_artist);
-    add(item.date);
+    const auto selection = item.source_selection.value_or(persistence::ListItemSourceSelection{});
     const auto gain = item.replay_gain.value_or(persistence::ListItemReplayGain{});
-    number(gain.track_gain_db);
-    number(gain.track_peak);
-    number(gain.album_gain_db);
-    number(gain.album_peak);
-    return std::hash<std::string>{}(text);
+    return entry_fingerprint(
+        item.raw_path, item.logical_reference,
+        item.segment ? std::optional{item.segment->start_sample} : std::nullopt,
+        item.segment ? item.segment->end_sample : std::nullopt, selection.audio_stream_index,
+        selection.subsong_index,
+        item.duration_ms && *item.duration_ms >= 0 ? item.duration_ms : std::nullopt, item.title,
+        item.artist, item.album, item.album_artist, item.date, gain.track_gain_db, gain.track_peak,
+        gain.album_gain_db, gain.album_peak);
 }
 
-std::optional<persistence::ListDocument>
-EngineListSync::documentFromAnswer(const Json& answer, const EngineKey& engine) {
-    auto id = core::StableId::parse(id_text(answer));
-    if (!id) {
-        return std::nullopt;
-    }
-    persistence::ListDocument document{.id = *id,
+namespace {
+persistence::ListDocument document_of(const core::StableId& id, const Json& answer,
+                                      const EngineKey& engine, std::vector<EngineListItem> items) {
+    persistence::ListDocument document{.id = id,
                                        .kind = answer.value("kind", std::string{}) == "saved"
                                                    ? persistence::ListKind::saved
                                                    : persistence::ListKind::scratch,
@@ -222,32 +131,14 @@ EngineListSync::documentFromAnswer(const Json& answer, const EngineKey& engine) 
                                        .dirty = false,
                                        .items = {},
                                        .engine = engine.stored()};
-    for (const auto& value : answer.value("items", Json::array())) {
-        auto item = itemFromJson(value);
-        if (!item) {
-            continue;
-        }
-        persistence::ListItem row{.entry_id = item->entry_id,
-                                  .profile_id = std::nullopt,
-                                  .source_reference = item->raw_path,
-                                  .logical_reference = std::move(item->logical_reference),
-                                  .segment = item->segment,
-                                  .source_selection = item->source_selection,
-                                  .duration_ms = item->duration_ms,
-                                  .source_revision = std::nullopt,
-                                  .fields = {}};
-        for (auto [name, field] :
-             {std::pair{"title", &item->title}, std::pair{"artist", &item->artist},
-              std::pair{"album", &item->album}, std::pair{"albumartist", &item->album_artist},
-              std::pair{"date", &item->date}}) {
-            if (!field->empty()) {
-                row.fields.push_back({.name = name, .value = std::move(*field)});
-            }
-        }
-        document.items.push_back(std::move(row));
+    document.items.reserve(items.size());
+    for (auto& item : items) {
+        document.items.push_back(
+            list_item_for_tab(std::move(item), metadata::FieldProvenance::cached_snapshot));
     }
     return document;
 }
+} // namespace
 
 EngineListSync::EngineListSync(QObject* parent) : QObject(parent) {
     for (const auto& pending : QSettings{}.value(QLatin1String(removals_key)).toStringList()) {
@@ -259,27 +150,32 @@ EngineListSync::EngineListSync(QObject* parent) : QObject(parent) {
     }
 }
 
-void EngineListSync::opened(const Json& answer, const EngineKey& engine) {
+std::optional<persistence::ListDocument> EngineListSync::opened(const Json& answer,
+                                                                const EngineKey& engine) {
     const auto id = id_text(answer);
-    if (!core::StableId::parse(id)) {
-        return;
+    const auto parsed = core::StableId::parse(id);
+    if (!parsed) {
+        return std::nullopt;
+    }
+    auto items = items_of_answer(answer);
+    if (answer.value("kind", std::string{}) != "saved") {
+        return document_of(*parsed, answer, engine, std::move(items));
     }
     auto& known = known_[id];
     known.engine = engine;
-    known.working = answer.value("kind", std::string{}) != "saved";
     known.dirty = false;
     known.name = answer.value("name", std::string{});
-    auto prints = prints_of(items_of_answer(answer));
+    auto prints = prints_of(items);
     known.local = prints;
     known.acked = Acked{.revision = answer.value("revision", std::uint64_t{0}),
                         .name = known.name,
-                        .working = known.working,
                         .entries = std::move(prints)};
     known.missing = false;
     // Open again: not to be deleted after all.
     if (removals_.erase({engine, id}) > 0) {
         storeRemovals();
     }
+    return document_of(*parsed, answer, engine, std::move(items));
 }
 
 void EngineListSync::setEngine(const EngineKey& key, EnginePlayback* playback) {
@@ -343,16 +239,15 @@ EngineKey EngineListSync::keyOf(const EnginePlayback* playback) const {
     return {};
 }
 
-void EngineListSync::take(const persistence::ListDocumentWrite& write, const ItemsOf& items_of) {
-    const auto& document = write.document;
+void EngineListSync::take(const persistence::ListDocument& document, const bool changed,
+                          const ItemsOf& items_of) {
     auto& known = known_[document.id.to_string()];
-    known.working = document.kind != persistence::ListKind::saved;
     known.engine = EngineKey::of(document);
     known.dirty = document.dirty;
     known.name = document.name;
     // Unchanged since the last save, a list keeps the entries read then; one
     // this window has not read yet is read once.
-    if (write.items || !known.local) {
+    if (changed || !known.local) {
         if (auto items = items_of(document.id)) {
             known.local = prints_of(*items);
             known.items = std::make_shared<const std::vector<EngineListItem>>(std::move(*items));
@@ -362,8 +257,7 @@ void EngineListSync::take(const persistence::ListDocumentWrite& write, const Ite
 
 bool EngineListSync::inStep(const Known& known) {
     return known.acked && known.local && !known.overwrite && known.acked->name == known.name &&
-           known.acked->working == known.working &&
-           same_entries(known.acked->entries, *known.local);
+           known.acked->entries == *known.local;
 }
 
 void EngineListSync::settle(Known& known, const bool ready) {
@@ -378,8 +272,10 @@ void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& d
     items_of_ = items_of;
     std::unordered_set<std::string> present;
     for (const auto& write : documents) {
-        present.insert(write.document.id.to_string());
-        take(write, items_of);
+        if (write.document.kind == persistence::ListKind::saved) {
+            present.insert(write.document.id.to_string());
+            take(write.document, write.items, items_of);
+        }
     }
     for (const auto& id : present) {
         sync(id);
@@ -406,13 +302,15 @@ void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& d
     }
 }
 
-void EngineListSync::sendNow(const persistence::ListDocumentWrite& document,
-                             const ItemsOf& items_of, std::function<void(bool)> then) {
+void EngineListSync::sendNow(const persistence::ListDocument& document, const ItemsOf& items_of,
+                             std::function<void(bool)> then) {
+    if (document.kind != persistence::ListKind::saved) {
+        then(false);
+        return;
+    }
     items_of_ = items_of;
-    const auto id = document.document.id.to_string();
-    persistence::ListDocumentWrite current = document;
-    current.items = true;
-    take(current, items_of);
+    const auto id = document.id.to_string();
+    take(document, true, items_of);
     auto& known = known_[id];
     known.waiting.push_back(std::move(then));
     // Not compared yet -- the window has only just connected: compared now,
@@ -437,12 +335,6 @@ void EngineListSync::sync(const std::string& id) {
     // copy may be older than what changed while it was closed. The
     // comparison's end asks for a save, which comes back here.
     if (!stateFor(known.engine).compared) {
-        return;
-    }
-    // A tab that is no saved playlist is this window's alone; it
-    // never goes to an engine.
-    if (known.working) {
-        settle(known, false);
         return;
     }
     // A saved list's unsaved edits stay in this window until Save.
@@ -502,21 +394,21 @@ void EngineListSync::create(const std::string& id, Known& known,
                             const std::vector<EngineListItem>& items) {
     // Made with as many items as one batch holds; the rest follow as inserts.
     auto batch = Json::array();
-    std::vector<EngineListItem> sent;
     std::size_t bytes = 0;
     for (const auto& item : items) {
-        auto rendered = itemJson(item);
+        auto rendered = engine::list_item_json(item, engine::ListItemForm::edit);
         const auto size = rendered.dump().size() + 1U;
-        if (!sent.empty() && bytes + size > batch_bytes) {
+        if (!batch.empty() && bytes + size > batch_bytes) {
             break;
         }
         bytes += size;
         batch.push_back(std::move(rendered));
-        sent.push_back(item);
     }
+    std::vector<ListEntryPrint> sent(
+        known.local->begin(), known.local->begin() + static_cast<std::ptrdiff_t>(batch.size()));
     Json params{{"id", id},
                 {"name", protocol::displayable_text(known.name)},
-                {"kind", known.working ? "working" : "saved"},
+                {"kind", "saved"},
                 {"items", std::move(batch)},
                 {"revision", 0}};
     known.in_flight = true;
@@ -525,21 +417,18 @@ void EngineListSync::create(const std::string& id, Known& known,
     engineFor(known.engine)
         ->request(
             QStringLiteral("list.save"), std::move(params),
-            [self, id, sent = prints_of(sent), name = known.name,
-             working = known.working](core::Result<Json> answer) {
+            [self, id, sent = std::move(sent), name = known.name](core::Result<Json> answer) {
                 if (!self) {
                     return;
                 }
                 // As it was sent: a save while this was on its way
                 // changed the window's, not what the engine has.
-                self->written(
-                    id, answer, [&sent, &name, working](Known& list, const Json& summary) {
-                        list.acked = Acked{.revision = summary.value("revision", std::uint64_t{0}),
-                                           .name = name,
-                                           .working = working,
-                                           .entries = sent};
-                        list.missing = false;
-                    });
+                self->written(id, answer, [&sent, &name](Known& list, const Json& summary) {
+                    list.acked = Acked{.revision = summary.value("revision", std::uint64_t{0}),
+                                       .name = name,
+                                       .entries = sent};
+                    list.missing = false;
+                });
             },
             true);
 }
@@ -551,11 +440,7 @@ void EngineListSync::edit(const std::string& id, Known& known,
     const auto& held = known.acked->entries;
     const auto& wanted = *known.local;
     std::vector<persistence::PlannedListEdit> plan;
-    if (held.size() < wanted.size() &&
-        std::equal(held.begin(), held.end(), wanted.begin(),
-                   [](const ListEntryPrint& a, const ListEntryPrint& b) {
-                       return a.entry == b.entry && a.print == b.print;
-                   })) {
+    if (held.size() < wanted.size() && std::ranges::starts_with(wanted, held)) {
         persistence::PlannedListEdit rest{.kind = ListEdit::Kind::insert,
                                           .entries = {},
                                           .rows = {},
@@ -595,7 +480,7 @@ void EngineListSync::edit(const std::string& id, Known& known,
             piece.entries.push_back(entry);
         }
         for (const auto row : planned.rows) {
-            auto rendered = itemJson(items[row]);
+            auto rendered = engine::list_item_json(items[row], engine::ListItemForm::edit);
             if (!fits(rendered.dump().size() + 1U)) {
                 break;
             }
@@ -632,44 +517,38 @@ void EngineListSync::edit(const std::string& id, Known& known,
     if (known.acked->name != known.name) {
         params["name"] = protocol::displayable_text(known.name);
     }
-    if (known.acked->working != known.working) {
-        params["kind"] = known.working ? "working" : "saved";
-    }
     known.in_flight = true;
     ++in_flight_;
     const QPointer self{this};
     engineFor(known.engine)
         ->request(
             QStringLiteral("list.edit"), std::move(params),
-            [self, id, sent = std::move(sent), name = known.name,
-             working = known.working](core::Result<Json> answer) {
+            [self, id, sent = std::move(sent), name = known.name](core::Result<Json> answer) {
                 if (!self) {
                     return;
                 }
-                self->written(
-                    id, answer, [&sent, &name, working](Known& list, const Json& summary) {
-                        if (!list.acked) {
-                            return;
-                        }
-                        auto applied = persistence::apply_list_edits(
-                            list.acked->entries, sent,
-                            [](const ListEntryPrint& entry) { return entry.entry; },
-                            [](const EngineListItem& item) {
-                                return ListEntryPrint{.entry = item.entry_id,
-                                                      .print = fingerprint(item)};
-                            });
-                        if (!applied) {
-                            // The engine took what this window cannot
-                            // follow: what it holds is read again.
-                            list.acked.reset();
-                            return;
-                        }
-                        // The name and kind as sent with it: a save on the
-                        // way since is the next edit's.
-                        list.acked->revision = summary.value("revision", std::uint64_t{0});
-                        list.acked->name = name;
-                        list.acked->working = working;
-                    });
+                self->written(id, answer, [&sent, &name](Known& list, const Json& summary) {
+                    if (!list.acked) {
+                        return;
+                    }
+                    auto applied = persistence::apply_list_edits(
+                        list.acked->entries, sent,
+                        [](const ListEntryPrint& entry) { return entry.entry; },
+                        [](const EngineListItem& item) {
+                            return ListEntryPrint{.entry = item.entry_id,
+                                                  .print = fingerprint(item)};
+                        });
+                    if (!applied) {
+                        // The engine took what this window cannot
+                        // follow: what it holds is read again.
+                        list.acked.reset();
+                        return;
+                    }
+                    // The name and kind as sent with it: a save on the
+                    // way since is the next edit's.
+                    list.acked->revision = summary.value("revision", std::uint64_t{0});
+                    list.acked->name = name;
+                });
             },
             true);
 }
@@ -693,10 +572,7 @@ void EngineListSync::written(const std::string& id, const core::Result<Json>& an
     }
     switch (answer.error().code) {
     case core::ErrorCode::conflict:
-        // Moved on since: a working list is this window's scratch, and its
-        // version stands, worked out again against what the engine has; a
-        // saved one is the window's to settle.
-        if (known.working || known.overwrite) {
+        if (known.overwrite) {
             known.acked.reset();
             known.missing = false;
             sync(id);
@@ -850,13 +726,19 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
                             finish();
                             return;
                         }
-                        auto entries = prints_of(items_of_answer(*answer));
-                        const bool same = known.local && same_entries(*known.local, entries);
-                        known.acked =
-                            Acked{.revision = answer->value("revision", std::uint64_t{0}),
-                                  .name = answer->value("name", std::string{}),
-                                  .working = answer->value("kind", std::string{}) != "saved",
-                                  .entries = std::move(entries)};
+                        const auto parsed = core::StableId::parse(id);
+                        if (!parsed || id_text(*answer) != id ||
+                            answer->value("kind", std::string{}) != "saved") {
+                            self->settle(known, false);
+                            finish();
+                            return;
+                        }
+                        auto items = items_of_answer(*answer);
+                        auto entries = prints_of(items);
+                        const bool same = known.local == entries;
+                        known.acked = Acked{.revision = answer->value("revision", std::uint64_t{0}),
+                                            .name = answer->value("name", std::string{}),
+                                            .entries = std::move(entries)};
                         known.missing = false;
                         if (why == Fetch::rewrite || same) {
                             // This window's version goes on from what the
@@ -864,16 +746,16 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
                             if (why == Fetch::rewrite) {
                                 self->sync(id);
                             }
-                        } else if (!known.working && known.dirty) {
+                        } else if (known.dirty) {
                             // Changed there while edited here: settled when saved.
                             known.conflict = true;
-                        } else if (auto document = documentFromAnswer(*answer, key)) {
+                        } else {
                             known.local = known.acked->entries;
                             known.name = known.acked->name;
-                            known.working = known.acked->working;
                             known.conflict = false;
                             known.asked = false;
-                            emit self->adopted(*document);
+                            emit self->adopted(
+                                document_of(*parsed, *answer, key, std::move(items)));
                         }
                         finish();
                     });

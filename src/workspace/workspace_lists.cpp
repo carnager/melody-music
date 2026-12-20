@@ -332,21 +332,19 @@ void Workspace::openEngineList(const EngineKey& key, const QString& id,
     }
     engine->request(
         QStringLiteral("list.get"), protocol::Json{{"id", id.toStdString()}},
-        [this, key, then = std::move(then)](const core::Result<protocol::Json>& answer) {
+        [this, key, id, then = std::move(then)](const core::Result<protocol::Json>& answer) {
             if (!answer) {
                 view_->showMessage(QStringLiteral("Could not open the list: %1")
                                        .arg(QString::fromStdString(answer.error().message)),
                                    5'000);
                 return;
             }
-            auto document = EngineListSync::documentFromAnswer(*answer, key);
-            if (!document) {
+            if (answer->value("id", std::string{}) != id.toStdString()) {
                 return;
             }
-            if (auto* open = tabForDocument(document->id); open != nullptr) {
+            if (auto* open = tabForDocument(id); open != nullptr) {
                 view_->showList(*open);
-            } else {
-                list_sync_->opened(*answer, key);
+            } else if (auto document = list_sync_->opened(*answer, key)) {
                 if (auto* added = addList(std::move(*document), true)) {
                     describeEngineRows(*added);
                 }

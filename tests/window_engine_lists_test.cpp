@@ -462,11 +462,14 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     auto other = protocol::Client::connect(protocol::Endpoint{
         .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
     QVERIFY(other.has_value());
-    auto made = (*other)->call("list.save",
-                               protocol::Json{{"name", "From elsewhere"},
-                                              {"kind", "saved"},
-                                              {"items", listItems({"/music/elsewhere/1.flac",
-                                                                   "/music/elsewhere/2.flac"})}});
+    auto items = listItems({"/music/elsewhere/1.flac", "/music/elsewhere/2.flac"});
+    items[0]["logical"] = protocol::encode_raw_path("cue-v1:track-1");
+    items[0]["segment"] = {{"start_sample", 123}, {"end_sample", 456}};
+    items[0]["selection"] = {{"stream_index", 0}};
+    items[0]["replay_gain"] = {{"track_gain_db", -3.251}, {"album_peak", 0.9123456}};
+    auto made = (*other)->call(
+        "list.save",
+        protocol::Json{{"name", "From elsewhere"}, {"kind", "saved"}, {"items", std::move(items)}});
     QVERIFY(made.has_value());
     const auto id = made->value("id", std::string{});
 
@@ -477,6 +480,17 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     QCOMPARE(rowPaths(*tab->model),
              (std::vector<std::string>{"/music/elsewhere/1.flac", "/music/elsewhere/2.flac"}));
     QCOMPARE(tab->document.kind, persistence::ListKind::saved);
+    const auto opened = Workspace::engineItemsOf(*tab);
+    const auto& cue = opened.front();
+    QVERIFY(cue.segment && cue.source_selection && cue.replay_gain);
+    QCOMPARE(cue.segment->start_sample, 123);
+    QCOMPARE(*cue.segment->end_sample, 456);
+    QCOMPARE(*cue.source_selection->audio_stream_index, 0);
+    QCOMPARE(*cue.replay_gain->track_gain_db, -3.251);
+    QCOMPARE(*cue.replay_gain->album_peak, 0.9123456);
+    auto changed = cue;
+    changed.replay_gain->album_peak = 0.9123457;
+    QVERIFY(EngineListSync::fingerprint(changed) != EngineListSync::fingerprint(cue));
     window.workspace_->persistNow(false);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
     QCOMPARE((*other)->call("list.get", protocol::Json{{"id", id}})->value("revision", 0), 1);
@@ -641,6 +655,19 @@ void BenchMainWindowTest::EngineLists::aScratchTabNeverReachesItsEngine() {
                                                              .dirty = false,
                                                              .items = {}},
                                    true);
+    // Neither autosave nor starting playback needs a second copy for sync.
+    EngineListSync sync;
+    int reads = 0;
+    const EngineListSync::ItemsOf snapshot = [&reads](const core::StableId&) {
+        ++reads;
+        return std::vector<persistence::EngineListItem>{};
+    };
+    sync.update({{.document = scratch->document}}, snapshot);
+    std::optional<bool> ready;
+    sync.sendNow(scratch->document, snapshot, [&ready](bool sent) { ready = sent; });
+    QCOMPARE(ready, std::optional{false});
+    QCOMPARE(reads, 0);
+
     const auto id = scratch->document.id.to_string();
     LocalTrackRow row;
     row.raw_path = "/music/scratch.flac";

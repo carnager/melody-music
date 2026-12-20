@@ -13,7 +13,7 @@ class LocalCatalogue;
 class Player;
 class Workspace;
 
-// The engine's lists, working and saved, for every client.
+// Saved lists shared by every client.
 //
 //   list.all                                   -> {"lists": [summary]}
 //   list.get {id}                              -> summary + {"items": [item]}
@@ -21,9 +21,7 @@ class Workspace;
 //   list.edit {id, revision, edits, name?, kind?} -> summary
 //   list.rename {id, name, revision?}          -> summary
 //   list.delete {id, revision?}                -> {"deleted": bool}
-//   list.draft {of}                            -> summary
-//   list.commit {id, force?}                   -> summary of the saved list
-//   list.from_query {query, name, words?}      -> summary of a new working list
+//   list.from_query {query, name, words?}      -> summary of a new saved list
 //   list.describe {id, entries}                -> {revision, items: [{entry,
 //                                                 library|null, missing?}]}
 //   list.play {id, entry?}                     -> {"playing": entry}
@@ -31,9 +29,7 @@ class Workspace;
 //   event list.changed {id, revision?, deleted}
 //
 // A summary is {id, name, kind: "working"|"saved", revision, tracks,
-// modified_ms, draft_of, draft_base}: a draft is a working list holding the
-// unsaved edits of the saved list `draft_of`, begun at its revision
-// `draft_base`; one to a saved list, deleted with it. An item is a queue entry's fields -- entry,
+// modified_ms, draft_of, draft_base}. An item is a queue entry's fields -- entry,
 // path, segment, selection, duration_ms -- plus logical, title, artist and album. A write with
 // `revision` is refused as a conflict when the list has moved on since; for a new list, `revision`
 // 0 refuses if the id is taken.
@@ -58,7 +54,10 @@ void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& playe
 // A list item as the protocol says it, both ways, and one for an
 // indexed track, named from the library -- for the playlist folder
 // as for list.from_query.
-[[nodiscard]] protocol::Json list_item_json(const persistence::EngineListItem& item);
+// Edits omit absent fields to fit more entries in one request.
+enum class ListItemForm : std::uint8_t { reply, edit };
+[[nodiscard]] protocol::Json list_item_json(const persistence::EngineListItem& item,
+                                            ListItemForm form = ListItemForm::reply);
 [[nodiscard]] core::Result<persistence::EngineListItem>
 list_item_from_json(const protocol::Json& value);
 [[nodiscard]] persistence::EngineListItem

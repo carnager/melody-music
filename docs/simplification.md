@@ -46,6 +46,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Batch cover review | 196,042 | 6,916 |
 | Cover selection and folder review | 196,036 | 6,922 |
 | Reading artwork once | 195,880 | 7,078 |
+| Saved playlist sync | 195,727 | 7,231 |
 
 ## Catalogue and file requests
 
@@ -401,6 +402,17 @@ checked against its reviewed size before copying its bytes. Real-file tests
 check the returned bytes for MP3, MP4, Opus and Vorbis alongside the FLAC
 donor test. Picked images take one bounded read per preview or upload.
 Saving reviewed images still checks their revision and fingerprint.
+
+## Saved playlist sync
+
+Melody and melodyd share one playlist item reader and writer. Opening a list
+now decodes each item once, and the same conversion as file opening carries
+CUE ReplayGain into the tab. Change detection hashes typed fields so it
+preserves the precision of peaks. Scratch tabs skip the sync snapshot
+entirely, including when playback starts.
+
+The window tests check that scratch tabs need no sync reads and that an
+opened CUE range, stream selection and gain survive without a new revision.
 
 ## Build sample
 

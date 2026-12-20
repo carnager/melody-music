@@ -7,65 +7,17 @@
 #include "trackknife/engine/remote_file_work.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/engine_list_sync.hpp"
 #include "workspace/workspace.hpp"
 #include "workspace/workspace_view.hpp"
 
 #include <QtConcurrent/QtConcurrentRun>
 
-#include <format>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace trackknife::bench {
-namespace {
-
-// An item the engine opened as the list item a tab's rows are
-// made from -- a sheet's words at sidecar provenance and its ReplayGain at
-// segment provenance, as a sheet is read for both.
-persistence::ListItem list_item_of_opened(persistence::EngineListItem item) {
-    persistence::ListItem listed{.entry_id = item.entry_id,
-                                 .profile_id = std::nullopt,
-                                 .source_reference = std::move(item.raw_path),
-                                 .logical_reference = std::move(item.logical_reference),
-                                 .segment = item.segment,
-                                 .source_selection = item.source_selection,
-                                 .duration_ms = item.duration_ms,
-                                 .source_revision = std::nullopt,
-                                 .fields = {}};
-    const auto add = [&listed](const char* name, std::string value,
-                               const metadata::FieldProvenance provenance) {
-        if (!value.empty()) {
-            listed.fields.push_back(persistence::SnapshotField{.name = {},
-                                                               .value = std::move(value),
-                                                               .native_name = name,
-                                                               .provenance = provenance});
-        }
-    };
-    using metadata::FieldProvenance;
-    add("TITLE", std::move(item.title), FieldProvenance::sidecar);
-    add("ARTIST", std::move(item.artist), FieldProvenance::sidecar);
-    add("ALBUM", std::move(item.album), FieldProvenance::sidecar);
-    add("ALBUMARTIST", std::move(item.album_artist), FieldProvenance::sidecar);
-    add("DATE", std::move(item.date), FieldProvenance::sidecar);
-    if (item.replay_gain) {
-        const auto& gain = *item.replay_gain;
-        const auto db = [](const std::optional<double>& value) {
-            return value ? std::format("{:.2f} dB", *value) : std::string{};
-        };
-        const auto peak = [](const std::optional<double>& value) {
-            return value ? std::format("{:.6f}", *value) : std::string{};
-        };
-        add("REPLAYGAIN_TRACK_GAIN", db(gain.track_gain_db), FieldProvenance::segment);
-        add("REPLAYGAIN_TRACK_PEAK", peak(gain.track_peak), FieldProvenance::segment);
-        add("REPLAYGAIN_ALBUM_GAIN", db(gain.album_gain_db), FieldProvenance::segment);
-        add("REPLAYGAIN_ALBUM_PEAK", peak(gain.album_peak), FieldProvenance::segment);
-    }
-    return listed;
-}
-
-} // namespace
-
 FileOpening::FileOpening(Workspace& workspace) : QObject(&workspace), workspace_(workspace) {}
 
 void FileOpening::open(std::vector<std::string> raw_paths, QString target_document_id,
@@ -104,28 +56,28 @@ void FileOpening::openNext() {
             Qt::SingleShotConnection);
     // What was opened is this computer's, walked and read by its
     // engine; the rows then fill as every tab's do.
-    watcher_.setFuture(QtConcurrent::run(
-        [work = workspace_.fileWorkOf(EngineKey::local()), paths = std::move(raw_paths)] {
-            DiscoveryOutcome outcome;
-            if (!work) {
-                outcome.failure = tr("this computer's engine is not reached");
-                return outcome;
-            }
-            auto opened = work->open_paths(paths);
-            if (!opened) {
-                outcome.failure = QString::fromStdString(opened.error().message);
-                return outcome;
-            }
-            outcome.unopened = opened->unopened;
-            outcome.truncated = opened->truncated;
-            std::vector<persistence::ListItem> items;
-            items.reserve(opened->items.size());
-            for (auto& item : opened->items) {
-                items.push_back(list_item_of_opened(std::move(item)));
-            }
-            outcome.rows = rowsOfItems(items);
+    watcher_.setFuture(QtConcurrent::run([work = workspace_.fileWorkOf(EngineKey::local()),
+                                          paths = std::move(raw_paths)] {
+        DiscoveryOutcome outcome;
+        if (!work) {
+            outcome.failure = tr("this computer's engine is not reached");
             return outcome;
-        }));
+        }
+        auto opened = work->open_paths(paths);
+        if (!opened) {
+            outcome.failure = QString::fromStdString(opened.error().message);
+            return outcome;
+        }
+        outcome.unopened = opened->unopened;
+        outcome.truncated = opened->truncated;
+        std::vector<persistence::ListItem> items;
+        items.reserve(opened->items.size());
+        for (auto& item : opened->items) {
+            items.push_back(list_item_for_tab(std::move(item), metadata::FieldProvenance::sidecar));
+        }
+        outcome.rows = rowsOfItems(items);
+        return outcome;
+    }));
 }
 
 void FileOpening::finish() {

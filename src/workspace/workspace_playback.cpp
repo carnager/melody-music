@@ -72,10 +72,18 @@ std::vector<persistence::EngineListItem> Workspace::engineItemsOf(const ListTab&
     std::vector<persistence::EngineListItem> items;
     items.reserve(tab.model->rows().size());
     for (const auto& row : tab.model->rows()) {
-        persistence::EngineListItem item;
-        item.entry_id = row.entry_id;
-        item.raw_path = row.raw_path;
-        item.logical_reference = row.logical_reference;
+        persistence::EngineListItem item{.entry_id = row.entry_id,
+                                         .raw_path = row.raw_path,
+                                         .logical_reference = row.logical_reference,
+                                         .segment = {},
+                                         .source_selection = {},
+                                         .duration_ms = row.duration_ms,
+                                         .title = row.title,
+                                         .artist = row.artist,
+                                         .album = row.album,
+                                         .album_artist = row.album_artist,
+                                         .date = row.date,
+                                         .replay_gain = {}};
         if (row.segment) {
             item.segment = persistence::ListItemSegment{.start_sample = row.segment->start_sample,
                                                         .end_sample = row.segment->end_sample};
@@ -85,12 +93,6 @@ std::vector<persistence::EngineListItem> Workspace::engineItemsOf(const ListTab&
                 .audio_stream_index = row.selection.stream_index,
                 .subsong_index = row.selection.subsong_index};
         }
-        item.duration_ms = row.duration_ms;
-        item.title = row.title;
-        item.artist = row.artist;
-        item.album = row.album;
-        item.album_artist = row.album_artist;
-        item.date = row.date;
         if (const auto gain = local_replay_gain_override(row)) {
             item.replay_gain = persistence::ListItemReplayGain{.track_gain_db = gain->track_gain_db,
                                                                .track_peak = gain->track_peak,
@@ -262,13 +264,6 @@ queue_prints(const std::vector<LocalTrackRow>& rows) {
     return prints;
 }
 
-[[nodiscard]] bool same_queue(const std::optional<std::vector<persistence::ListEntryPrint>>& held,
-                              const std::vector<persistence::ListEntryPrint>& wanted) {
-    return held && std::ranges::equal(*held, wanted, [](const auto& a, const auto& b) {
-               return a.entry == b.entry && a.print == b.print;
-           });
-}
-
 } // namespace
 
 void Workspace::syncEngineQueue() {
@@ -281,7 +276,7 @@ void Workspace::syncEngineQueue() {
     }
     const auto& rows = tab->model->rows();
     auto stated = queue_prints(rows);
-    if (same_queue(engine_queue_, stated)) {
+    if (engine_queue_ == stated) {
         return;
     }
     // What the engine held before this, for the edits from it to what shows.
@@ -317,9 +312,7 @@ void Workspace::syncEngineQueue() {
         }
     };
     if (list_sync_ != nullptr) {
-        list_sync_->sendNow(
-            persistence::ListDocumentWrite{.document = headerOf(*tab), .items = true},
-            engineItems(), replace);
+        list_sync_->sendNow(tab->document, engineItems(), replace);
     } else {
         replace(false);
     }
@@ -367,7 +360,7 @@ void Workspace::adoptEngineQueue(std::vector<LocalTrackRow> held) {
         merged.push_back(std::move(fresh));
     }
     auto stated = queue_prints(merged);
-    if (same_queue(engine_queue_, stated)) {
+    if (engine_queue_ == stated) {
         return;
     }
     engine_queue_ = std::move(stated);
@@ -630,9 +623,7 @@ void Workspace::playRow(ListTab& tab, const int row) {
         playback->play(shown, overrides, entry, document_text(id));
     };
     if (list_sync_ != nullptr) {
-        list_sync_->sendNow(
-            persistence::ListDocumentWrite{.document = headerOf(tab), .items = true}, engineItems(),
-            play);
+        list_sync_->sendNow(tab.document, engineItems(), play);
     } else {
         play(false);
     }
