@@ -365,6 +365,45 @@ void plansNativeFlacReplaceAndRemove(const std::filesystem::path& fixture_direct
     const auto donor_bytes = trackknife::formats::load_embedded_artwork(media.native());
     CHECK(copied_bytes && donor_bytes && *copied_bytes == *donor_bytes);
 
+    // Two targets may refer to different reviews of the same donor ordinal.
+    auto second = copy_intent;
+    second.raw_media_path =
+        materialize(fixture_directory, "tagged-tone-flac.b64", directory.path() / "second.flac")
+            .native();
+    second.occurrence_index = 13U;
+    const auto revision = trackknife::core::observe_local_source_revision(second.raw_media_path);
+    CHECK(revision.has_value());
+    if (!revision) {
+        return;
+    }
+    second.expected_media_revision = *revision;
+    ++second.replacement_embedded_source->source_revision.size;
+    const auto stale_copy =
+        trackknife::metadata::revalidate_artwork_write_plan({copy_intent, second});
+    CHECK(stale_copy && !stale_copy->ready() && stale_copy->sources.size() == 2U &&
+          stale_copy->sources.front().ready() &&
+          has_plan_issue(stale_copy->sources.back(),
+                         ArtworkWritePlanIssueKind::replacement_unavailable));
+    second.replacement_embedded_source = copy_intent.replacement_embedded_source;
+    auto both = trackknife::metadata::revalidate_artwork_write_plan({second, copy_intent});
+    CHECK(both && both->ready());
+    if (both && both->ready()) {
+        auto tags = trackknife::metadata::merge_artwork_write_plan({}, *both);
+        CHECK(tags.has_value());
+        if (tags) {
+            std::ranges::reverse(tags->sources);
+            tags->sources.front().occurrence_indexes = {8U, 13U};
+            tags->sources.back().occurrence_indexes = {9U};
+            auto combined = trackknife::metadata::merge_artwork_write_plan(std::move(*tags), *both);
+            CHECK(combined && combined->sources.size() == 2U);
+            CHECK(combined && combined->sources.front().raw_path == second.raw_media_path &&
+                  combined->sources.front().occurrence_indexes ==
+                      (std::vector<std::size_t>{8U, 13U}) &&
+                  combined->sources.back().occurrence_indexes ==
+                      (std::vector<std::size_t>{9U, 12U}));
+        }
+    }
+
     auto remove_intent = first;
     remove_intent.kind = ArtworkWritePlanIntentKind::remove;
     remove_intent.replacement_raw_path.reset();

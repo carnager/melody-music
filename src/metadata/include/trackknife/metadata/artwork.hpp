@@ -74,9 +74,8 @@ struct ArtworkImageFile {
     std::optional<std::uint32_t> height;
     std::uint64_t byte_size{0U};
     core::ContentFingerprint content_fingerprint;
-    // Present when raw_path is a native FLAC donor rather than a standalone
-    // PNG/JPEG file. The encoded picture bytes are reread transiently from
-    // this revision-qualified ordinal.
+    // Present when raw_path names a track with an embedded picture. For a standalone
+    // PNG/JPEG file the ordinal is absent.
     std::optional<std::size_t> embedded_source_ordinal;
 
     friend bool operator==(const ArtworkImageFile&, const ArtworkImageFile&) = default;
@@ -117,6 +116,8 @@ struct ArtworkInventoryItem {
     // Earlier inventory item with identical encoded bytes, if any. Both
     // provenance records remain visible.
     std::optional<std::size_t> duplicate_of;
+
+    [[nodiscard]] ArtworkImageFile image_file() const;
 
     friend bool operator==(const ArtworkInventoryItem&, const ArtworkInventoryItem&) = default;
 };

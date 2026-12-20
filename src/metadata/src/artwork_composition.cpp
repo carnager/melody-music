@@ -4,7 +4,8 @@
 #include "trackknife/metadata/artwork_write_plan.hpp"
 
 #include <algorithm>
-#include <set>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace trackknife::metadata {
 namespace {
@@ -24,7 +25,6 @@ core::Result<std::vector<ArtworkInventoryItem>>
 project_artwork_inventory(const LocalArtworkInventory& inventory,
                           const ArtworkWritePlanSource& source) {
     auto projected = inventory.items;
-    std::set<std::size_t> targets;
     std::optional<std::size_t> previous_target;
     bool adding = false;
     for (const auto& change : artwork_changes(source)) {
@@ -73,8 +73,7 @@ project_artwork_inventory(const LocalArtworkInventory& inventory,
                          "picture edits must use descending original ordinals before additions"));
         }
         previous_target = ordinal;
-        if (!targets.insert(ordinal).second || ordinal >= inventory.items.size() ||
-            ordinal >= projected.size() || !change.original ||
+        if (ordinal >= inventory.items.size() || ordinal >= projected.size() || !change.original ||
             inventory.items[ordinal] != *change.original ||
             inventory.items[ordinal].content_fingerprint != change.expected_target_fingerprint) {
             return std::unexpected(
@@ -103,6 +102,13 @@ project_artwork_inventory(const LocalArtworkInventory& inventory,
 
 core::Result<MetadataWritePlan> merge_artwork_write_plan(MetadataWritePlan metadata,
                                                          ArtworkWritePlan artwork) {
+    // Reserve before borrowing paths so even short strings stay put.
+    metadata.sources.reserve(metadata.sources.size() + artwork.sources.size());
+    std::unordered_map<std::string_view, std::size_t> positions;
+    positions.reserve(metadata.sources.capacity());
+    for (std::size_t index = 0; index < metadata.sources.size(); ++index) {
+        positions.try_emplace(metadata.sources[index].raw_path, index);
+    }
     for (auto& source : artwork.sources) {
         if (!source.ready()) {
             for (const auto& issue : source.issues) {
@@ -112,9 +118,8 @@ core::Result<MetadataWritePlan> merge_artwork_write_plan(MetadataWritePlan metad
             }
             return std::unexpected(conflict(source.raw_media_path, "artwork plan is incomplete"));
         }
-        auto found = std::ranges::find(metadata.sources, source.raw_media_path,
-                                       &MetadataWritePlanSource::raw_path);
-        if (found == metadata.sources.end()) {
+        const auto found = positions.find(source.raw_media_path);
+        if (found == positions.end()) {
             metadata.sources.push_back(MetadataWritePlanSource{
                 .raw_path = source.raw_media_path,
                 .occurrence_indexes = source.occurrence_indexes,
@@ -123,19 +128,25 @@ core::Result<MetadataWritePlan> merge_artwork_write_plan(MetadataWritePlan metad
                 .adapter_name = std::string{text_adapter_for_artwork(source.adapter_name)},
                 .changes = {},
                 .issues = {}});
-            found = std::prev(metadata.sources.end());
+            auto& inserted = metadata.sources.back();
+            positions.emplace(inserted.raw_path, metadata.sources.size() - 1U);
+            inserted.artwork = std::make_shared<const ArtworkWritePlanSource>(std::move(source));
+            continue;
         }
-        if (found->expected_revision != source.expected_media_revision ||
-            found->observed_revision != source.observed_media_revision) {
+        auto& target = metadata.sources[found->second];
+        if (target.expected_revision != source.expected_media_revision ||
+            target.observed_revision != source.observed_media_revision) {
             return std::unexpected(conflict(source.raw_media_path,
                                             "tags and artwork have different source revisions"));
         }
+        auto& indexes = target.occurrence_indexes;
+        std::unordered_set<std::size_t> seen(indexes.begin(), indexes.end());
         for (const auto occurrence : source.occurrence_indexes) {
-            if (!std::ranges::contains(found->occurrence_indexes, occurrence)) {
-                found->occurrence_indexes.push_back(occurrence);
+            if (seen.insert(occurrence).second) {
+                indexes.push_back(occurrence);
             }
         }
-        found->artwork = std::make_shared<const ArtworkWritePlanSource>(std::move(source));
+        target.artwork = std::make_shared<const ArtworkWritePlanSource>(std::move(source));
     }
     return metadata;
 }

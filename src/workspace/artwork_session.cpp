@@ -176,22 +176,6 @@ constexpr int thumbnail_density = 3;
 }
 constexpr std::uint64_t maximum_thumbnail_source_bytes = 16U * 1024U * 1024U;
 
-[[nodiscard]] metadata::ArtworkImageFile
-thumbnail_evidence(const metadata::ArtworkInventoryItem& item) {
-    return metadata::ArtworkImageFile{
-        .raw_path = item.raw_source_path,
-        .source_revision = item.source_revision,
-        .mime_type = item.mime_type,
-        .width = item.width,
-        .height = item.height,
-        .byte_size = item.byte_size,
-        .content_fingerprint = item.content_fingerprint,
-        .embedded_source_ordinal = item.provenance == metadata::ArtworkProvenance::embedded
-                                       ? std::optional{item.source_ordinal}
-                                       : std::nullopt,
-    };
-}
-
 [[nodiscard]] QString artwork_state_text(const operations::MetadataApplySourceState state) {
     using State = operations::MetadataApplySourceState;
     switch (state) {
@@ -681,7 +665,7 @@ void ArtworkSession::startInventory() {
                     if (known == drawn.end()) {
                         QImage thumbnail;
                         if (auto bytes = artwork.image_bytes(
-                                thumbnail_evidence(item), maximum_thumbnail_source_bytes, token)) {
+                                item.image_file(), maximum_thumbnail_source_bytes, token)) {
                             thumbnail = decode_thumbnail(
                                 QByteArray{reinterpret_cast<const char*>(bytes->data()),
                                            static_cast<qsizetype>(bytes->size())});
@@ -1718,8 +1702,8 @@ void ArtworkSession::startPendingPreviews() {
             }
             auto evidence =
                 intent.replacement_embedded_source
-                    ? core::Result<metadata::ArtworkImageFile>{thumbnail_evidence(
-                          *intent.replacement_embedded_source)}
+                    ? core::Result<metadata::ArtworkImageFile>{intent.replacement_embedded_source
+                                                                   ->image_file()}
                     : metadata::read_artwork_image_file(intent.replacement_raw_path.value_or(""),
                                                         maximum_thumbnail_source_bytes, token);
             QImage thumbnail;

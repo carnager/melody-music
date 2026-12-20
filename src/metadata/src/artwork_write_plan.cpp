@@ -5,8 +5,11 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <map>
 #include <ranges>
+#include <set>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -54,29 +57,28 @@ void add_issue(ArtworkWritePlanSource& source, const ArtworkWritePlanIssueKind k
     });
 }
 
+[[nodiscard]] std::optional<ArtworkImageFile>
+replacement_input(const ArtworkWritePlanIntent& intent) {
+    if (!intent.replacement_raw_path) {
+        return std::nullopt;
+    }
+    if (intent.replacement_embedded_source) {
+        return intent.replacement_embedded_source->image_file();
+    }
+    ArtworkImageFile image{};
+    image.raw_path = *intent.replacement_raw_path;
+    return image;
+}
+
 [[nodiscard]] bool same_physical_intent(const ArtworkWritePlanSource& source,
                                         const ArtworkWritePlanIntent& intent) {
     const auto& change = source.change;
-    const auto source_replacement = change.replacement
-                                        ? std::optional<std::string>{change.replacement->raw_path}
-                                        : std::nullopt;
     return change.kind == intent.kind && change.target_ordinal == intent.target_ordinal &&
            change.expected_target_fingerprint == intent.expected_target_fingerprint &&
-           source_replacement == intent.replacement_raw_path &&
+           change.replacement == replacement_input(intent) &&
            (intent.kind != ArtworkWritePlanIntentKind::add ||
             (change.added_role == intent.added_role &&
-             change.added_description == intent.added_description)) &&
-           (static_cast<bool>(change.replacement && change.replacement->embedded_source_ordinal) ==
-            intent.replacement_embedded_source.has_value()) &&
-           (!intent.replacement_embedded_source ||
-            (change.replacement &&
-             change.replacement->raw_path == intent.replacement_embedded_source->raw_source_path &&
-             change.replacement->source_revision ==
-                 intent.replacement_embedded_source->source_revision &&
-             *change.replacement->embedded_source_ordinal ==
-                 intent.replacement_embedded_source->source_ordinal &&
-             change.replacement->content_fingerprint ==
-                 intent.replacement_embedded_source->content_fingerprint));
+             change.added_description == intent.added_description));
 }
 
 [[nodiscard]] bool valid_intent_shape(const ArtworkWritePlanIntent& intent) {
@@ -101,7 +103,7 @@ void add_issue(ArtworkWritePlanSource& source, const ArtworkWritePlanIssueKind k
 }
 
 [[nodiscard]] ArtworkWritePlanSource make_source(const ArtworkWritePlanIntent& intent) {
-    ArtworkWritePlanSource source{
+    return ArtworkWritePlanSource{
         .raw_media_path = intent.raw_media_path,
         .occurrence_indexes = {intent.occurrence_index},
         .expected_media_revision = intent.expected_media_revision,
@@ -113,40 +115,12 @@ void add_issue(ArtworkWritePlanSource& source, const ArtworkWritePlanIssueKind k
                 .target_ordinal = intent.target_ordinal,
                 .expected_target_fingerprint = intent.expected_target_fingerprint,
                 .original = std::nullopt,
-                .replacement = std::nullopt,
+                .replacement = replacement_input(intent),
                 .added_role = intent.added_role,
                 .added_description = intent.added_description,
             },
         .issues = {},
     };
-    if ((intent.kind == ArtworkWritePlanIntentKind::replace ||
-         intent.kind == ArtworkWritePlanIntentKind::add) &&
-        intent.replacement_raw_path) {
-        source.change.replacement = ArtworkImageFile{
-            .raw_path = *intent.replacement_raw_path,
-            .source_revision = {},
-            .mime_type = {},
-            .width = std::nullopt,
-            .height = std::nullopt,
-            .byte_size = 0U,
-            .content_fingerprint = {},
-            .embedded_source_ordinal = std::nullopt,
-        };
-        if (intent.replacement_embedded_source) {
-            const auto& embedded = *intent.replacement_embedded_source;
-            source.change.replacement = ArtworkImageFile{
-                .raw_path = embedded.raw_source_path,
-                .source_revision = embedded.source_revision,
-                .mime_type = embedded.mime_type,
-                .width = embedded.width,
-                .height = embedded.height,
-                .byte_size = embedded.byte_size,
-                .content_fingerprint = embedded.content_fingerprint,
-                .embedded_source_ordinal = embedded.source_ordinal,
-            };
-        }
-    }
-    return source;
 }
 
 } // namespace
@@ -255,26 +229,34 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
     }
 
     ArtworkWritePlan plan{.sources = {}, .logical_intent_count = intents.size()};
-    std::unordered_map<std::string, std::size_t> source_positions;
-    source_positions.reserve(intents.size());
+    // Keys borrow the immutable intents. A replacement and a removal compete
+    // for the same ordinal. Additions are identified by their input and label.
+    struct Targets {
+        std::map<std::size_t, std::size_t> edits;
+        std::map<std::tuple<std::string_view, ArtworkRole, std::string_view>, std::size_t>
+            additions;
+    };
+    std::unordered_map<std::string_view, Targets> targets;
+    targets.reserve(intents.size());
+    plan.sources.reserve(intents.size());
     for (const auto& intent : intents) {
         if (cancellation.is_cancellation_requested()) {
             return cancelled();
         }
-        const auto [position, inserted] = source_positions.emplace(
-            intent.raw_media_path + std::string(1, '\0') +
-                (intent.kind == ArtworkWritePlanIntentKind::add
-                     ? "add" + std::string(1, '\0') + *intent.replacement_raw_path +
-                           std::string(1, '\0') +
-                           std::to_string(static_cast<int>(intent.added_role)) +
-                           std::string(1, '\0') + intent.added_description
-                     : std::to_string(intent.target_ordinal)),
-            plan.sources.size());
-        if (inserted) {
+        auto& file = targets[intent.raw_media_path];
+        const auto next = plan.sources.size();
+        const auto index = intent.kind == ArtworkWritePlanIntentKind::add
+                               ? file.additions
+                                     .try_emplace({*intent.replacement_raw_path, intent.added_role,
+                                                   intent.added_description},
+                                                  next)
+                                     .first->second
+                               : file.edits.try_emplace(intent.target_ordinal, next).first->second;
+        if (index == next) {
             plan.sources.push_back(make_source(intent));
             continue;
         }
-        auto& source = plan.sources[position->second];
+        auto& source = plan.sources[index];
         source.occurrence_indexes.push_back(intent.occurrence_index);
         for (auto& issue : source.issues) {
             issue.occurrence_indexes = source.occurrence_indexes;
@@ -294,15 +276,12 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
     }
 
     std::unordered_map<std::string, core::Result<LocalArtworkInventory>> inventory_cache;
-    const auto cached_inventory = [&](const std::string& path,
-                                      const core::CancellationToken& token) {
-        const auto found = inventory_cache.find(path);
-        if (found != inventory_cache.end()) {
+    const auto cached_inventory =
+        [&](const std::string& path) -> const core::Result<LocalArtworkInventory>& {
+        if (const auto found = inventory_cache.find(path); found != inventory_cache.end()) {
             return found->second;
         }
-        auto read = inventory_reader(path, token);
-        inventory_cache.emplace(path, read);
-        return read;
+        return inventory_cache.emplace(path, inventory_reader(path, cancellation)).first->second;
     };
     std::unordered_map<std::string, ArtworkImageFile> replacement_cache;
     replacement_cache.reserve(plan.sources.size());
@@ -317,13 +296,13 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
                                  source.raw_media_path));
             continue;
         }
-        auto inventory = cached_inventory(source.raw_media_path, cancellation);
+        const auto& inventory = cached_inventory(source.raw_media_path);
         if (!inventory) {
             if (inventory.error().code == core::ErrorCode::cancelled) {
-                return std::unexpected(std::move(inventory.error()));
+                return std::unexpected(inventory.error());
             }
             add_issue(source, ArtworkWritePlanIssueKind::source_revalidation_failed,
-                      std::move(inventory.error()));
+                      inventory.error());
             continue;
         }
         source.observed_media_revision = inventory->media_revision;
@@ -380,19 +359,9 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
             continue;
         }
         const auto& replacement_path = source.change.replacement->raw_path;
-        auto replacement_key = replacement_path;
         if (source.change.replacement->embedded_source_ordinal) {
-            replacement_key.push_back('\0');
-            replacement_key += std::to_string(*source.change.replacement->embedded_source_ordinal);
-        }
-        const auto cached = replacement_cache.find(replacement_key);
-        if (cached != replacement_cache.end()) {
-            source.change.replacement = cached->second;
-        } else if (source.change.replacement->embedded_source_ordinal) {
-            const auto expected = *source.change.replacement;
-            if (std::ranges::any_of(plan.sources, [&](const auto& other) {
-                    return other.raw_media_path == expected.raw_path;
-                })) {
+            const auto& expected = *source.change.replacement;
+            if (targets.contains(expected.raw_path)) {
                 add_issue(source, ArtworkWritePlanIssueKind::replacement_unavailable,
                           plan_error(core::ErrorCode::conflict,
                                      "the copied image's donor also has pending changes; export it "
@@ -400,13 +369,13 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
                                      expected.raw_path));
                 continue;
             }
-            auto donor_inventory = cached_inventory(expected.raw_path, cancellation);
+            const auto& donor_inventory = cached_inventory(expected.raw_path);
             if (!donor_inventory) {
                 if (donor_inventory.error().code == core::ErrorCode::cancelled) {
-                    return std::unexpected(std::move(donor_inventory.error()));
+                    return std::unexpected(donor_inventory.error());
                 }
                 add_issue(source, ArtworkWritePlanIssueKind::replacement_unavailable,
-                          std::move(donor_inventory.error()));
+                          donor_inventory.error());
                 source.change.replacement.reset();
                 continue;
             }
@@ -415,11 +384,7 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
                        item.source_ordinal == *expected.embedded_source_ordinal;
             });
             if (donor_inventory->media_revision != expected.source_revision ||
-                donor == donor_inventory->items.end() ||
-                donor->raw_source_path != expected.raw_path ||
-                donor->content_fingerprint != expected.content_fingerprint ||
-                donor->mime_type != expected.mime_type || donor->width != expected.width ||
-                donor->height != expected.height || donor->byte_size != expected.byte_size) {
+                donor == donor_inventory->items.end() || donor->image_file() != expected) {
                 add_issue(source, ArtworkWritePlanIssueKind::replacement_unavailable,
                           plan_error(core::ErrorCode::conflict,
                                      "embedded artwork donor changed after inspection",
@@ -427,7 +392,9 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
                 source.change.replacement.reset();
                 continue;
             }
-            replacement_cache.emplace(replacement_key, expected);
+        } else if (const auto cached = replacement_cache.find(replacement_path);
+                   cached != replacement_cache.end()) {
+            source.change.replacement = cached->second;
         } else {
             auto replacement = image_reader(replacement_path, cancellation);
             if (!replacement) {
@@ -443,7 +410,7 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
                 source.change.replacement.reset();
                 continue;
             }
-            replacement_cache.emplace(replacement_key, *replacement);
+            replacement_cache.emplace(replacement_path, *replacement);
             source.change.replacement = std::move(*replacement);
         }
         const auto& replacement = *source.change.replacement;
@@ -455,19 +422,23 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
                                  "replacement dimensions cannot be represented in the container",
                                  replacement.raw_path));
         }
-        const auto duplicate = std::ranges::find_if(inventory->items, [&](const auto& item) {
-            return item.provenance == ArtworkProvenance::embedded &&
-                   item.content_fingerprint == replacement.content_fingerprint &&
-                   !std::ranges::any_of(plan.sources, [&](const auto& removal) {
-                       return removal.raw_media_path == source.raw_media_path &&
-                              removal.change.kind == ArtworkWritePlanIntentKind::remove &&
-                              removal.change.target_ordinal == item.source_ordinal;
-                   });
-        });
-        if ((source.change.kind == ArtworkWritePlanIntentKind::replace && source.change.original &&
-             replacement.content_fingerprint == source.change.original->content_fingerprint) ||
-            (source.change.kind == ArtworkWritePlanIntentKind::add &&
-             duplicate != inventory->items.end())) {
+        const auto duplicate = [&] {
+            if (source.change.kind == ArtworkWritePlanIntentKind::replace) {
+                return source.change.original->content_fingerprint ==
+                       replacement.content_fingerprint;
+            }
+            const auto& edits = targets.at(source.raw_media_path).edits;
+            return std::ranges::any_of(inventory->items, [&](const auto& item) {
+                if (item.provenance != ArtworkProvenance::embedded ||
+                    item.content_fingerprint != replacement.content_fingerprint) {
+                    return false;
+                }
+                const auto edit = edits.find(item.source_ordinal);
+                return edit == edits.end() ||
+                       plan.sources[edit->second].change.kind != ArtworkWritePlanIntentKind::remove;
+            });
+        };
+        if (duplicate()) {
             add_issue(source, ArtworkWritePlanIssueKind::replacement_unchanged,
                       plan_error(core::ErrorCode::conflict,
                                  source.change.kind == ArtworkWritePlanIntentKind::add
@@ -522,39 +493,36 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
         }
         return !left_add && left.change.target_ordinal > right.change.target_ordinal;
     });
-    std::unordered_map<std::string, std::size_t> added_counts;
-    std::unordered_map<std::string, std::vector<core::ContentFingerprint>> added_images;
-    for (auto& source : plan.sources) {
-        if (source.change.kind != ArtworkWritePlanIntentKind::add) {
-            continue;
-        }
-        source.change.target_ordinal += added_counts[source.raw_media_path]++;
-        if (!source.change.replacement) {
-            continue;
-        }
-        auto& images = added_images[source.raw_media_path];
-        const auto fingerprint = source.change.replacement->content_fingerprint;
-        if (std::ranges::find(images, fingerprint) != images.end()) {
-            add_issue(source, ArtworkWritePlanIssueKind::replacement_unchanged,
-                      plan_error(core::ErrorCode::conflict,
-                                 "the same image is being added more than once",
-                                 source.raw_media_path));
-        }
-        images.push_back(fingerprint);
-    }
     std::vector<ArtworkWritePlanSource> grouped;
+    grouped.reserve(targets.size());
     std::size_t removed = 0;
+    std::size_t added = 0;
+    std::set<decltype(core::ContentFingerprint::sha256)> added_images;
     for (auto& source : plan.sources) {
-        if (grouped.empty() || grouped.back().raw_media_path != source.raw_media_path) {
-            removed = source.change.kind == ArtworkWritePlanIntentKind::remove ? 1U : 0U;
+        const auto new_file =
+            grouped.empty() || grouped.back().raw_media_path != source.raw_media_path;
+        if (new_file) {
+            removed = 0;
+            added = 0;
+            added_images.clear();
+        }
+        auto& change = source.change;
+        if (change.kind == ArtworkWritePlanIntentKind::add) {
+            change.target_ordinal += added++;
+            change.target_ordinal -= std::min(change.target_ordinal, removed);
+            if (change.replacement &&
+                !added_images.insert(change.replacement->content_fingerprint.sha256).second) {
+                add_issue(source, ArtworkWritePlanIssueKind::replacement_unchanged,
+                          plan_error(core::ErrorCode::conflict,
+                                     "the same image is being added more than once",
+                                     source.raw_media_path));
+            }
+        } else if (change.kind == ArtworkWritePlanIntentKind::remove) {
+            ++removed;
+        }
+        if (new_file) {
             grouped.push_back(std::move(source));
             continue;
-        }
-        if (source.change.kind == ArtworkWritePlanIntentKind::add) {
-            source.change.target_ordinal -= removed;
-        }
-        if (source.change.kind == ArtworkWritePlanIntentKind::remove) {
-            ++removed;
         }
         auto& destination = grouped.back();
         destination.additional_changes.push_back(std::move(source.change));

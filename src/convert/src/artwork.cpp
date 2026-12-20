@@ -53,19 +53,8 @@ namespace {
 [[nodiscard]] std::optional<ConversionArtwork>
 artwork_from_inventory_item(const metadata::ArtworkInventoryItem& item,
                             const core::CancellationToken& cancellation) {
-    const metadata::ArtworkImageFile image{
-        .raw_path = item.raw_source_path,
-        .source_revision = item.source_revision,
-        .mime_type = item.mime_type,
-        .width = item.width,
-        .height = item.height,
-        .byte_size = item.byte_size,
-        .content_fingerprint = item.content_fingerprint,
-        .embedded_source_ordinal = item.provenance == metadata::ArtworkProvenance::embedded
-                                       ? std::optional<std::size_t>{item.source_ordinal}
-                                       : std::nullopt,
-    };
-    auto bytes = metadata::read_artwork_image_bytes(image, 16U * 1024U * 1024U, cancellation);
+    auto bytes =
+        metadata::read_artwork_image_bytes(item.image_file(), 16U * 1024U * 1024U, cancellation);
     if (!bytes) {
         return std::nullopt;
     }

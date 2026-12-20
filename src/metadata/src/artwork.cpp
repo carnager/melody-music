@@ -733,6 +733,19 @@ read_artwork_image_bytes(const ArtworkImageFile& image, const std::uint64_t maxi
     return bytes;
 }
 
+ArtworkImageFile ArtworkInventoryItem::image_file() const {
+    return {.raw_path = raw_source_path,
+            .source_revision = source_revision,
+            .mime_type = mime_type,
+            .width = width,
+            .height = height,
+            .byte_size = byte_size,
+            .content_fingerprint = content_fingerprint,
+            .embedded_source_ordinal = provenance == ArtworkProvenance::embedded
+                                           ? std::optional{source_ordinal}
+                                           : std::nullopt};
+}
+
 core::Result<LocalArtworkInventory>
 read_local_artwork_inventory(const std::string& raw_media_path,
                              const ArtworkInventoryPolicy& policy,

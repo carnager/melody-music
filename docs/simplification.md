@@ -43,6 +43,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Script previews | 197,033 | 5,925 |
 | Script editor updates | 196,962 | 5,996 |
 | One prepared copy for cover edits | 196,092 | 6,866 |
+| Batch cover review | 196,042 | 6,916 |
 
 ## Catalogue and file requests
 
@@ -361,6 +362,19 @@ straight to the exclusive destination, skipping the initial whole-file copy.
 The preservation check compares untouched picture blocks even when removals
 shift their positions. A real-file test changes only the surviving picture's
 color depth and checks that verification refuses it.
+
+## Batch cover review
+
+Index tag and picture plans by raw path and original picture number. The
+desktop, export, conversion and review now derive the same image reference
+from an inventory item. Cache the donor inventory once, then check every
+target's review against it. A regression test reproduces a stale second
+review that used to pass by reusing the first target's result.
+
+In a local development build, merging 5,000 synthetic cover additions into
+an empty tag plan took about 4 ms versus 216 ms before indexing (median of
+five runs). This measures the in-memory merge alone, excluding file reads,
+image conversion, saving and the UI.
 
 ## Build sample
 

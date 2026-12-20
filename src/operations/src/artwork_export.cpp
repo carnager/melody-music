@@ -58,22 +58,6 @@ class OwnedDestination final {
     bool owned_{true};
 };
 
-[[nodiscard]] metadata::ArtworkImageFile
-image_evidence(const metadata::ArtworkInventoryItem& item) {
-    return metadata::ArtworkImageFile{
-        .raw_path = item.raw_source_path,
-        .source_revision = item.source_revision,
-        .mime_type = item.mime_type,
-        .width = item.width,
-        .height = item.height,
-        .byte_size = item.byte_size,
-        .content_fingerprint = item.content_fingerprint,
-        .embedded_source_ordinal = item.provenance == metadata::ArtworkProvenance::embedded
-                                       ? std::optional{item.source_ordinal}
-                                       : std::nullopt,
-    };
-}
-
 [[nodiscard]] core::Result<void> export_one(const ArtworkExportRequest& request,
                                             const ArtworkExportOptions& options,
                                             const core::CancellationToken& cancellation) {
@@ -86,8 +70,8 @@ image_evidence(const metadata::ArtworkInventoryItem& item) {
     }
     auto bytes =
         options.image_bytes
-            ? options.image_bytes(image_evidence(request.source), maximum_item_bytes, cancellation)
-            : metadata::read_artwork_image_bytes(image_evidence(request.source), maximum_item_bytes,
+            ? options.image_bytes(request.source.image_file(), maximum_item_bytes, cancellation)
+            : metadata::read_artwork_image_bytes(request.source.image_file(), maximum_item_bytes,
                                                  cancellation);
     if (!bytes) {
         return std::unexpected(std::move(bytes.error()));
