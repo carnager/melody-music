@@ -3,6 +3,7 @@
 #pragma once
 
 #include "trackknife/audio/local_playback.hpp"
+#include "trackknife/audio/track_source.hpp"
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/result.hpp"
 #include "trackknife/formats/decoder.hpp"
@@ -36,27 +37,19 @@ class Audition {
     [[nodiscard]] virtual LocalAuditionSnapshot snapshot() const = 0;
 
     [[nodiscard]] virtual core::Result<void>
-    load_selected_and_play(std::string raw_path, formats::AudioSourceSelection selection,
-                           std::optional<formats::ReplayGainInfo> replay_gain_override) = 0;
+    load_and_play(TrackSource source,
+                  std::optional<formats::ReplayGainInfo> replay_gain_override) = 0;
+    // A restart or output switch restores the position without starting playback.
     [[nodiscard]] virtual core::Result<void>
-    load_selected_segment_and_play(std::string raw_path, formats::AudioSourceSelection selection,
-                                   formats::SampleRange segment,
-                                   std::optional<formats::ReplayGainInfo> replay_gain_override) = 0;
-    // Opens and seeks without making a sound: coming back from a restart, or
-    // moving to another output, is not a request to start playing.
-    [[nodiscard]] virtual core::Result<void>
-    restore_paused(std::string raw_path, core::LocalSourceRevision expected_revision,
-                   formats::AudioSourceSelection selection,
-                   std::optional<formats::SampleRange> segment, std::int64_t position_ms,
+    restore_paused(TrackSource source, core::LocalSourceRevision expected_revision,
+                   std::int64_t position_ms,
                    std::optional<formats::ReplayGainInfo> replay_gain_override) = 0;
+    // The continuation must match the active PCM format. A rejection
+    // leaves the player free to start it normally at end-of-track.
     [[nodiscard]] virtual core::Result<void>
-    queue_gapless_next_selected(std::string raw_path, formats::AudioSourceSelection selection,
-                                std::optional<formats::ReplayGainInfo> replay_gain_override,
-                                std::uint64_t occurrence_token) = 0;
-    [[nodiscard]] virtual core::Result<void> queue_gapless_next_selected_segment(
-        std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-        std::optional<formats::ReplayGainInfo> replay_gain_override,
-        std::uint64_t occurrence_token) = 0;
+    queue_gapless_next(TrackSource source,
+                       std::optional<formats::ReplayGainInfo> replay_gain_override,
+                       std::uint64_t occurrence_token) = 0;
     [[nodiscard]] virtual core::Result<void> clear_gapless_next() = 0;
     [[nodiscard]] virtual core::Result<void> play() = 0;
     [[nodiscard]] virtual core::Result<void> pause() = 0;

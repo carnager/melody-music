@@ -133,7 +133,7 @@ void transportIsBufferedAndSampleAccurate(const std::filesystem::path& path) {
         .capacity_frames = 256U,
         .start_threshold_frames = 128U,
     };
-    auto playback = trackknife::audio::LocalPlayback::open(path.native(), config);
+    auto playback = trackknife::audio::LocalPlayback::open({.raw_path = path.native()}, config);
     CHECK(playback.has_value());
     if (!playback) {
         return;
@@ -219,8 +219,9 @@ void boundedSegmentDrainsAndRestarts(const std::filesystem::path& path) {
         .start_sample = 100,
         .end_sample = 700,
     };
-    auto playback = trackknife::audio::LocalPlayback::open_segment(
-        path.native(), range, {.capacity_frames = 128U, .start_threshold_frames = 64U});
+    auto playback = trackknife::audio::LocalPlayback::open(
+        {.raw_path = path.native(), .segment = range},
+        {.capacity_frames = 128U, .start_threshold_frames = 64U});
     CHECK(playback.has_value());
     if (!playback) {
         return;
@@ -256,36 +257,36 @@ void boundedSegmentDrainsAndRestarts(const std::filesystem::path& path) {
 
 void validatesConfigurationAndPropagatesCancellation(const std::filesystem::path& path) {
     const auto zero_capacity = trackknife::audio::LocalPlayback::open(
-        path.native(), {.capacity_frames = 0U, .start_threshold_frames = 1U});
+        {.raw_path = path.native()}, {.capacity_frames = 0U, .start_threshold_frames = 1U});
     CHECK(!zero_capacity);
     CHECK(zero_capacity.error().code == trackknife::core::ErrorCode::invalid_argument);
     const auto excessive_threshold = trackknife::audio::LocalPlayback::open(
-        path.native(), {.capacity_frames = 16U, .start_threshold_frames = 17U});
+        {.raw_path = path.native()}, {.capacity_frames = 16U, .start_threshold_frames = 17U});
     CHECK(!excessive_threshold);
     CHECK(excessive_threshold.error().code == trackknife::core::ErrorCode::invalid_argument);
     const auto excessive_capacity = trackknife::audio::LocalPlayback::open(
-        path.native(),
+        {.raw_path = path.native()},
         {.capacity_frames = std::numeric_limits<std::size_t>::max(), .start_threshold_frames = 1U});
     CHECK(!excessive_capacity);
     CHECK(excessive_capacity.error().code == trackknife::core::ErrorCode::limit_exceeded);
 
     const auto zero_duration = trackknife::audio::LocalPlayback::open(
-        path.native(), trackknife::audio::PlaybackBufferDurationConfig{
-                           .capacity = std::chrono::milliseconds{0},
-                           .start_threshold = std::chrono::milliseconds{1}});
+        {.raw_path = path.native()}, trackknife::audio::PlaybackBufferDurationConfig{
+                                         .capacity = std::chrono::milliseconds{0},
+                                         .start_threshold = std::chrono::milliseconds{1}});
     CHECK(!zero_duration);
     CHECK(zero_duration.error().code == trackknife::core::ErrorCode::invalid_argument);
     const auto excessive_duration = trackknife::audio::LocalPlayback::open(
-        path.native(), trackknife::audio::PlaybackBufferDurationConfig{
-                           .capacity = std::chrono::milliseconds::max(),
-                           .start_threshold = std::chrono::milliseconds{1}});
+        {.raw_path = path.native()}, trackknife::audio::PlaybackBufferDurationConfig{
+                                         .capacity = std::chrono::milliseconds::max(),
+                                         .start_threshold = std::chrono::milliseconds{1}});
     CHECK(!excessive_duration);
     CHECK(excessive_duration.error().code == trackknife::core::ErrorCode::limit_exceeded);
 
     auto duration_buffer = trackknife::audio::LocalPlayback::open(
-        path.native(), trackknife::audio::PlaybackBufferDurationConfig{
-                           .capacity = std::chrono::milliseconds{100},
-                           .start_threshold = std::chrono::milliseconds{25}});
+        {.raw_path = path.native()}, trackknife::audio::PlaybackBufferDurationConfig{
+                                         .capacity = std::chrono::milliseconds{100},
+                                         .start_threshold = std::chrono::milliseconds{25}});
     CHECK(duration_buffer.has_value());
     if (duration_buffer) {
         CHECK(duration_buffer->play().has_value());
@@ -296,7 +297,7 @@ void validatesConfigurationAndPropagatesCancellation(const std::filesystem::path
 
     trackknife::core::CancellationSource cancellation;
     auto cancelled = trackknife::audio::LocalPlayback::open(
-        path.native(), {.capacity_frames = 128U, .start_threshold_frames = 64U},
+        {.raw_path = path.native()}, {.capacity_frames = 128U, .start_threshold_frames = 64U},
         cancellation.token());
     CHECK(cancelled.has_value());
     if (cancelled) {
@@ -317,7 +318,7 @@ void validatesConfigurationAndPropagatesCancellation(const std::filesystem::path
 
 void producerAndConsumerRunConcurrently(const std::filesystem::path& path) {
     auto playback = trackknife::audio::LocalPlayback::open(
-        path.native(), {.capacity_frames = 127U, .start_threshold_frames = 31U});
+        {.raw_path = path.native()}, {.capacity_frames = 127U, .start_threshold_frames = 31U});
     CHECK(playback.has_value());
     if (!playback) {
         return;
@@ -381,22 +382,22 @@ void chainsQueuedSourceGaplessly(const std::filesystem::path& first,
     constexpr std::int64_t second_frames = 2'048;
     constexpr std::int64_t second_pattern_offset = 100'000;
 
-    auto playback = trackknife::audio::LocalPlayback::open(first.native(), config);
+    auto playback = trackknife::audio::LocalPlayback::open({.raw_path = first.native()}, config);
     CHECK(playback.has_value());
     if (!playback) {
         return;
     }
 
     // A continuation with a different PCM format is rejected up front.
-    const auto mismatched = playback->queue_next(other_rate.native());
+    const auto mismatched = playback->queue_next({.raw_path = other_rate.native()});
     CHECK(!mismatched.has_value());
     CHECK(!mismatched && mismatched.error().code == trackknife::core::ErrorCode::unsupported);
     CHECK(!playback->snapshot().next_queued);
 
-    CHECK(playback->queue_next(second.native()).has_value());
+    CHECK(playback->queue_next({.raw_path = second.native()}).has_value());
     CHECK(playback->snapshot().next_queued);
     // Only one continuation may be queued at a time.
-    const auto duplicate = playback->queue_next(second.native());
+    const auto duplicate = playback->queue_next({.raw_path = second.native()});
     CHECK(!duplicate.has_value());
     CHECK(!duplicate && duplicate.error().code == trackknife::core::ErrorCode::conflict);
 
@@ -404,7 +405,7 @@ void chainsQueuedSourceGaplessly(const std::filesystem::path& first,
     CHECK(playback->seek_to_sample(64).has_value());
     CHECK(!playback->snapshot().next_queued);
     CHECK(playback->seek_to_sample(0).has_value());
-    CHECK(playback->queue_next(second.native()).has_value());
+    CHECK(playback->queue_next({.raw_path = second.native()}).has_value());
 
     CHECK(playback->play().has_value());
     std::vector<float> collected;
@@ -457,13 +458,13 @@ void chainsSegmentsOfOnePhysicalSource(const std::filesystem::path& path) {
         .start_sample = 700,
         .end_sample = 1'200,
     };
-    auto playback =
-        trackknife::audio::LocalPlayback::open_segment(path.native(), first_range, config);
+    auto playback = trackknife::audio::LocalPlayback::open(
+        {.raw_path = path.native(), .segment = first_range}, config);
     CHECK(playback.has_value());
     if (!playback) {
         return;
     }
-    CHECK(playback->queue_next_segment(path.native(), second_range).has_value());
+    CHECK(playback->queue_next({.raw_path = path.native(), .segment = second_range}).has_value());
     CHECK(playback->play().has_value());
 
     std::vector<float> collected;
@@ -508,15 +509,19 @@ void chainsSelectedCodecSubsongs(const std::filesystem::path& fixture_directory,
         .start_sample = 0,
         .end_sample = 28'800,
     };
-    auto playback = trackknife::audio::LocalPlayback::open_selected_segment(
-        path.native(), {.stream_index = 0, .subsong_index = 0}, range, config);
+    auto playback = trackknife::audio::LocalPlayback::open(
+        {.raw_path = path.native(),
+         .selection = {.stream_index = 0, .subsong_index = 0},
+         .segment = range},
+        config);
     CHECK(playback.has_value());
     if (!playback) {
         return;
     }
     CHECK(playback
-              ->queue_next_selected_segment(path.native(), {.stream_index = 0, .subsong_index = 1},
-                                            range)
+              ->queue_next({.raw_path = path.native(),
+                            .selection = {.stream_index = 0, .subsong_index = 1},
+                            .segment = range})
               .has_value());
     CHECK(playback->play().has_value());
 
@@ -738,14 +743,14 @@ void replayGainUsesRealTagsAndChangesAtGaplessBoundary(const std::filesystem::pa
     const auto channels = decoder->output_format().channels;
     for (const auto mode :
          {audio::ReplayGainMode::off, audio::ReplayGainMode::track, audio::ReplayGainMode::album}) {
-        auto playback =
-            audio::LocalPlayback::open(first.native(), audio::PlaybackBufferConfig{256U, 128U});
+        auto playback = audio::LocalPlayback::open({.raw_path = first.native()},
+                                                   audio::PlaybackBufferConfig{256U, 128U});
         CHECK(playback.has_value());
         if (!playback) {
             continue;
         }
         playback->set_replay_gain_mode(mode);
-        CHECK(playback->queue_next(second.native()).has_value());
+        CHECK(playback->queue_next({.raw_path = second.native()}).has_value());
         CHECK(playback->play().has_value());
         std::vector<float> actual;
         std::vector<float> block(128U * static_cast<std::size_t>(channels));
@@ -780,8 +785,8 @@ void replayGainUsesRealTagsAndChangesAtGaplessBoundary(const std::filesystem::pa
     }
     // Switching a running source's policy affects fresh PCM after seek,
     // and returning to Off restores exact bypass without a new source load.
-    auto changed =
-        audio::LocalPlayback::open(first.native(), audio::PlaybackBufferConfig{256U, 128U});
+    auto changed = audio::LocalPlayback::open({.raw_path = first.native()},
+                                              audio::PlaybackBufferConfig{256U, 128U});
     CHECK(changed.has_value());
     if (changed) {
         std::vector<float> block(128U * static_cast<std::size_t>(channels));
@@ -880,8 +885,8 @@ void replayGainOverrideOutranksTagsAcrossTakeover(const std::filesystem::path& f
     CHECK(!original.empty());
     const auto channels = decoder->output_format().channels;
 
-    auto playback = audio::LocalPlayback::open_selected(
-        first.native(), {}, audio::PlaybackBufferDurationConfig{}, {},
+    auto playback = audio::LocalPlayback::open(
+        {.raw_path = first.native()}, audio::PlaybackBufferDurationConfig{}, {},
         formats::ReplayGainInfo{.track_gain_db = -2.0,
                                 .track_peak = std::nullopt,
                                 .album_gain_db = std::nullopt,
@@ -892,11 +897,11 @@ void replayGainOverrideOutranksTagsAcrossTakeover(const std::filesystem::path& f
     }
     playback->set_replay_gain_mode(audio::ReplayGainMode::track);
     CHECK(playback
-              ->queue_next_selected(second.native(), {}, {},
-                                    formats::ReplayGainInfo{.track_gain_db = 1.0,
-                                                            .track_peak = std::nullopt,
-                                                            .album_gain_db = std::nullopt,
-                                                            .album_peak = std::nullopt})
+              ->queue_next({.raw_path = second.native()}, {},
+                           formats::ReplayGainInfo{.track_gain_db = 1.0,
+                                                   .track_peak = std::nullopt,
+                                                   .album_gain_db = std::nullopt,
+                                                   .album_peak = std::nullopt})
               .has_value());
     CHECK(playback->play().has_value());
     std::vector<float> actual;

@@ -273,115 +273,61 @@ LocalPlayback::LocalPlayback(LocalPlayback&&) noexcept = default;
 LocalPlayback& LocalPlayback::operator=(LocalPlayback&&) noexcept = default;
 LocalPlayback::~LocalPlayback() = default;
 
-core::Result<LocalPlayback> LocalPlayback::open(std::string raw_path,
-                                                const PlaybackBufferConfig buffer_config,
-                                                core::CancellationToken cancellation) {
-    if (buffer_config.capacity_frames == 0U || buffer_config.start_threshold_frames == 0U ||
-        buffer_config.start_threshold_frames > buffer_config.capacity_frames) {
-        return std::unexpected(invalid_buffer_config(buffer_config));
+namespace {
+core::Result<formats::AudioDecoder> open_decoder(const TrackSource& source,
+                                                 core::CancellationToken cancellation) {
+    if (source.segment) {
+        return formats::AudioDecoder::open_selected_segment(
+            source.raw_path, source.selection, *source.segment, std::move(cancellation));
     }
-    auto decoder = formats::AudioDecoder::open(std::move(raw_path), std::move(cancellation));
-    if (!decoder) {
-        return std::unexpected(std::move(decoder.error()));
-    }
-    const auto channels = static_cast<std::size_t>(decoder->output_format().channels);
-    if (channels == 0U ||
-        buffer_config.capacity_frames > std::vector<float>{}.max_size() / channels) {
+    return formats::AudioDecoder::open_selected(source.raw_path, source.selection,
+                                                std::move(cancellation));
+}
+} // namespace
+
+core::Result<LocalPlayback>
+LocalPlayback::from_decoder(formats::AudioDecoder decoder, PlaybackBufferConfig buffer,
+                            std::optional<formats::ReplayGainInfo> replay_gain_override) {
+    const auto channels = static_cast<std::size_t>(decoder.output_format().channels);
+    if (channels == 0U || buffer.capacity_frames > std::vector<float>{}.max_size() / channels) {
         return core::fail(core::ErrorCode::limit_exceeded,
                           "local playback buffer size exceeds addressable memory");
     }
-    return LocalPlayback{std::make_unique<Impl>(std::move(*decoder), buffer_config)};
+    return LocalPlayback{std::make_unique<Impl>(std::move(decoder), buffer, replay_gain_override)};
 }
 
-core::Result<LocalPlayback> LocalPlayback::open(std::string raw_path,
-                                                const PlaybackBufferDurationConfig buffer_config,
+core::Result<LocalPlayback> LocalPlayback::open(const TrackSource& source,
+                                                PlaybackBufferConfig buffer,
                                                 core::CancellationToken cancellation) {
-    return open_selected(std::move(raw_path), {}, buffer_config, std::move(cancellation));
+    if (buffer.capacity_frames == 0U || buffer.start_threshold_frames == 0U ||
+        buffer.start_threshold_frames > buffer.capacity_frames) {
+        return std::unexpected(invalid_buffer_config(buffer));
+    }
+    auto decoder = open_decoder(source, std::move(cancellation));
+    if (!decoder) {
+        return std::unexpected(std::move(decoder.error()));
+    }
+    return from_decoder(std::move(*decoder), buffer, std::nullopt);
 }
 
 core::Result<LocalPlayback>
-LocalPlayback::open_selected(std::string raw_path, formats::AudioSourceSelection selection,
-                             const PlaybackBufferDurationConfig buffer_config,
-                             core::CancellationToken cancellation,
-                             std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    if (buffer_config.capacity <= std::chrono::milliseconds::zero() ||
-        buffer_config.start_threshold <= std::chrono::milliseconds::zero() ||
-        buffer_config.start_threshold > buffer_config.capacity) {
-        return std::unexpected(invalid_buffer_duration_config(buffer_config));
+LocalPlayback::open(const TrackSource& source, PlaybackBufferDurationConfig buffer,
+                    core::CancellationToken cancellation,
+                    std::optional<formats::ReplayGainInfo> replay_gain_override) {
+    if (buffer.capacity <= std::chrono::milliseconds::zero() ||
+        buffer.start_threshold <= std::chrono::milliseconds::zero() ||
+        buffer.start_threshold > buffer.capacity) {
+        return std::unexpected(invalid_buffer_duration_config(buffer));
     }
-    auto decoder = formats::AudioDecoder::open_selected(std::move(raw_path), selection,
-                                                        std::move(cancellation));
+    auto decoder = open_decoder(source, std::move(cancellation));
     if (!decoder) {
         return std::unexpected(std::move(decoder.error()));
     }
-    auto frames = frame_buffer_config(buffer_config, decoder->output_format().sample_rate);
+    auto frames = frame_buffer_config(buffer, decoder->output_format().sample_rate);
     if (!frames) {
         return std::unexpected(std::move(frames.error()));
     }
-    const auto channels = static_cast<std::size_t>(decoder->output_format().channels);
-    if (channels == 0U || frames->capacity_frames > std::vector<float>{}.max_size() / channels) {
-        return core::fail(core::ErrorCode::limit_exceeded,
-                          "local playback buffer size exceeds addressable memory");
-    }
-    return LocalPlayback{
-        std::make_unique<Impl>(std::move(*decoder), *frames, replay_gain_override)};
-}
-
-core::Result<LocalPlayback> LocalPlayback::open_segment(std::string raw_path,
-                                                        const formats::SampleRange range,
-                                                        const PlaybackBufferConfig buffer_config,
-                                                        core::CancellationToken cancellation) {
-    if (buffer_config.capacity_frames == 0U || buffer_config.start_threshold_frames == 0U ||
-        buffer_config.start_threshold_frames > buffer_config.capacity_frames) {
-        return std::unexpected(invalid_buffer_config(buffer_config));
-    }
-    auto decoder =
-        formats::AudioDecoder::open_segment(std::move(raw_path), range, std::move(cancellation));
-    if (!decoder) {
-        return std::unexpected(std::move(decoder.error()));
-    }
-    const auto channels = static_cast<std::size_t>(decoder->output_format().channels);
-    if (channels == 0U ||
-        buffer_config.capacity_frames > std::vector<float>{}.max_size() / channels) {
-        return core::fail(core::ErrorCode::limit_exceeded,
-                          "local playback buffer size exceeds addressable memory");
-    }
-    return LocalPlayback{std::make_unique<Impl>(std::move(*decoder), buffer_config)};
-}
-
-core::Result<LocalPlayback>
-LocalPlayback::open_segment(std::string raw_path, const formats::SampleRange range,
-                            const PlaybackBufferDurationConfig buffer_config,
-                            core::CancellationToken cancellation) {
-    return open_selected_segment(std::move(raw_path), {}, range, buffer_config,
-                                 std::move(cancellation));
-}
-
-core::Result<LocalPlayback> LocalPlayback::open_selected_segment(
-    std::string raw_path, formats::AudioSourceSelection selection, const formats::SampleRange range,
-    const PlaybackBufferDurationConfig buffer_config, core::CancellationToken cancellation,
-    std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    if (buffer_config.capacity <= std::chrono::milliseconds::zero() ||
-        buffer_config.start_threshold <= std::chrono::milliseconds::zero() ||
-        buffer_config.start_threshold > buffer_config.capacity) {
-        return std::unexpected(invalid_buffer_duration_config(buffer_config));
-    }
-    auto decoder = formats::AudioDecoder::open_selected_segment(std::move(raw_path), selection,
-                                                                range, std::move(cancellation));
-    if (!decoder) {
-        return std::unexpected(std::move(decoder.error()));
-    }
-    auto frames = frame_buffer_config(buffer_config, decoder->output_format().sample_rate);
-    if (!frames) {
-        return std::unexpected(std::move(frames.error()));
-    }
-    const auto channels = static_cast<std::size_t>(decoder->output_format().channels);
-    if (channels == 0U || frames->capacity_frames > std::vector<float>{}.max_size() / channels) {
-        return core::fail(core::ErrorCode::limit_exceeded,
-                          "local playback buffer size exceeds addressable memory");
-    }
-    return LocalPlayback{
-        std::make_unique<Impl>(std::move(*decoder), *frames, replay_gain_override)};
+    return from_decoder(std::move(*decoder), *frames, replay_gain_override);
 }
 
 void LocalPlayback::set_replay_gain_mode(const ReplayGainMode mode) noexcept {
@@ -514,30 +460,9 @@ core::Result<void> LocalPlayback::seek_to_sample(const std::int64_t target_sampl
     return {};
 }
 
-core::Result<void> LocalPlayback::queue_next(std::string raw_path,
-                                             core::CancellationToken cancellation) {
-    return queue_next_selected_segment(std::move(raw_path), {}, formats::SampleRange{},
-                                       std::move(cancellation));
-}
-
 core::Result<void>
-LocalPlayback::queue_next_selected(std::string raw_path, formats::AudioSourceSelection selection,
-                                   core::CancellationToken cancellation,
-                                   std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    return queue_next_selected_segment(std::move(raw_path), selection, formats::SampleRange{},
-                                       std::move(cancellation), replay_gain_override);
-}
-
-core::Result<void> LocalPlayback::queue_next_segment(std::string raw_path,
-                                                     const formats::SampleRange range,
-                                                     core::CancellationToken cancellation) {
-    return queue_next_selected_segment(std::move(raw_path), {}, range, std::move(cancellation));
-}
-
-core::Result<void> LocalPlayback::queue_next_selected_segment(
-    std::string raw_path, formats::AudioSourceSelection selection, const formats::SampleRange range,
-    core::CancellationToken cancellation,
-    std::optional<formats::ReplayGainInfo> replay_gain_override) {
+LocalPlayback::queue_next(const TrackSource& source, core::CancellationToken cancellation,
+                          std::optional<formats::ReplayGainInfo> replay_gain_override) {
     auto& playback = *implementation_;
     if (playback.state.load(std::memory_order_acquire) == LocalPlaybackState::failed) {
         return core::fail(core::ErrorCode::conflict,
@@ -554,8 +479,7 @@ core::Result<void> LocalPlayback::queue_next_selected_segment(
             .context = {},
         });
     }
-    auto decoder = formats::AudioDecoder::open_selected_segment(std::move(raw_path), selection,
-                                                                range, std::move(cancellation));
+    auto decoder = open_decoder(source, std::move(cancellation));
     if (!decoder) {
         return std::unexpected(std::move(decoder.error()));
     }

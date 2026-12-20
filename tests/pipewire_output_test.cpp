@@ -80,7 +80,7 @@ int main() {
     write_silent_wave(path, 800U);
 
     auto source = trackknife::audio::LocalPlayback::open(
-        path.native(), {.capacity_frames = 800U, .start_threshold_frames = 400U});
+        {.raw_path = path.native()}, {.capacity_frames = 800U, .start_threshold_frames = 400U});
     CHECK(source.has_value());
     if (!source) {
         std::filesystem::remove(path);

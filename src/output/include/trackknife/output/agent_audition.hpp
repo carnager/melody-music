@@ -77,25 +77,18 @@ class AgentAudition final : public audio::Audition {
     void on_offline(std::function<void()> callback);
 
     [[nodiscard]] audio::LocalAuditionSnapshot snapshot() const override;
+
     [[nodiscard]] core::Result<void>
-    load_selected_and_play(std::string raw_path, formats::AudioSourceSelection selection,
-                           std::optional<formats::ReplayGainInfo> replay_gain_override) override;
-    [[nodiscard]] core::Result<void> load_selected_segment_and_play(
-        std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-        std::optional<formats::ReplayGainInfo> replay_gain_override) override;
+    load_and_play(audio::TrackSource source,
+                  std::optional<formats::ReplayGainInfo> replay_gain_override) override;
     [[nodiscard]] core::Result<void>
-    restore_paused(std::string raw_path, core::LocalSourceRevision expected_revision,
-                   formats::AudioSourceSelection selection,
-                   std::optional<formats::SampleRange> segment, std::int64_t position_ms,
+    restore_paused(audio::TrackSource source, core::LocalSourceRevision expected_revision,
+                   std::int64_t position_ms,
                    std::optional<formats::ReplayGainInfo> replay_gain_override) override;
     [[nodiscard]] core::Result<void>
-    queue_gapless_next_selected(std::string raw_path, formats::AudioSourceSelection selection,
-                                std::optional<formats::ReplayGainInfo> replay_gain_override,
-                                std::uint64_t occurrence_token) override;
-    [[nodiscard]] core::Result<void> queue_gapless_next_selected_segment(
-        std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-        std::optional<formats::ReplayGainInfo> replay_gain_override,
-        std::uint64_t occurrence_token) override;
+    queue_gapless_next(audio::TrackSource source,
+                       std::optional<formats::ReplayGainInfo> replay_gain_override,
+                       std::uint64_t occurrence_token) override;
     [[nodiscard]] core::Result<void> clear_gapless_next() override;
     [[nodiscard]] core::Result<void> play() override;
     [[nodiscard]] core::Result<void> pause() override;
@@ -119,18 +112,13 @@ class AgentAudition final : public audio::Audition {
         // Sent as a track of its own: no selection or segment goes with it.
         bool converted{false};
     };
-    [[nodiscard]] core::Result<StreamUrl>
-    stream_url(const std::string& raw_path, const formats::AudioSourceSelection& selection,
-               const std::optional<formats::SampleRange>& segment) const;
-    // The engine's path, as a stream this agent plays.
+    [[nodiscard]] core::Result<StreamUrl> stream_url(const audio::TrackSource& track) const;
     [[nodiscard]] core::Result<Source>
-    source_for(const std::string& raw_path, formats::AudioSourceSelection selection,
-               std::optional<formats::SampleRange> segment,
+    source_for(const audio::TrackSource& track,
                std::optional<formats::ReplayGainInfo> replay_gain) const;
-    [[nodiscard]] core::Result<void> load(std::string raw_path, Source source, bool play,
-                                          std::int64_t position_ms);
-    [[nodiscard]] core::Result<void> arm(std::string raw_path, Source source,
-                                         std::uint64_t occurrence_token);
+    [[nodiscard]] core::Result<void> load(audio::TrackSource track,
+                                          std::optional<formats::ReplayGainInfo> replay_gain,
+                                          bool play, std::int64_t position_ms);
     void adopt(const protocol::Json& report);
     // Tells a newly connected agent what it was asked before.
     void send_wanted_settings();

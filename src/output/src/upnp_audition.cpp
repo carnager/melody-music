@@ -13,6 +13,12 @@ namespace trackknife::output {
 namespace {
 using Values = discovery::UpnpValues;
 using State = audio::LocalAuditionState;
+StreamRequest stream_request(audio::TrackSource track) {
+    return {.raw_path = std::move(track.raw_path),
+            .format = {},
+            .selection = track.selection,
+            .segment = track.segment};
+}
 core::Error unsupported(std::string message) {
     return {.code = core::ErrorCode::unsupported, .message = std::move(message), .context = {}};
 }
@@ -744,30 +750,9 @@ void UpnpAudition::run() {
     }
 }
 core::Result<void>
-UpnpAudition::load_selected_and_play(std::string path, formats::AudioSourceSelection selection,
-                                     std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    StreamRequest request{
-        .raw_path = std::move(path), .format = {}, .selection = selection, .segment = {}};
-    std::uint64_t generation = 0;
-    {
-        const std::lock_guard lock{state_mutex_};
-        generation = ++generation_;
-        adopt_locked(request, std::nullopt, 0, false);
-        state_.state = State::buffering;
-        playing_requested_ = true;
-        refused_next_.reset();
-    }
-    return submit(
-        [this, request = std::move(request), replay_gain_override, generation]() mutable {
-            return load_now(std::move(request), replay_gain_override, true, 0, generation);
-        },
-        Topic::track, true);
-}
-core::Result<void> UpnpAudition::load_selected_segment_and_play(
-    std::string path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-    std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    StreamRequest request{
-        .raw_path = std::move(path), .format = {}, .selection = selection, .segment = segment};
+UpnpAudition::load_and_play(audio::TrackSource track,
+                            std::optional<formats::ReplayGainInfo> replay_gain_override) {
+    auto request = stream_request(std::move(track));
     std::uint64_t generation = 0;
     {
         const std::lock_guard lock{state_mutex_};
@@ -784,12 +769,10 @@ core::Result<void> UpnpAudition::load_selected_segment_and_play(
         Topic::track, true);
 }
 core::Result<void>
-UpnpAudition::restore_paused(std::string path, core::LocalSourceRevision,
-                             formats::AudioSourceSelection selection,
-                             std::optional<formats::SampleRange> segment, std::int64_t position_ms,
+UpnpAudition::restore_paused(audio::TrackSource track, core::LocalSourceRevision,
+                             std::int64_t position_ms,
                              std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    StreamRequest request{
-        .raw_path = std::move(path), .format = {}, .selection = selection, .segment = segment};
+    auto request = stream_request(std::move(track));
     {
         const std::lock_guard lock{state_mutex_};
         ++generation_;
@@ -813,24 +796,11 @@ UpnpAudition::restore_paused(std::string path, core::LocalSourceRevision,
         },
         Topic::track, true);
 }
-core::Result<void> UpnpAudition::queue_gapless_next_selected(
-    std::string path, formats::AudioSourceSelection selection,
-    std::optional<formats::ReplayGainInfo> replay_gain_override, std::uint64_t token) {
-    return queue_next(
-        {.raw_path = std::move(path), .format = {}, .selection = selection, .segment = {}},
-        replay_gain_override, token);
-}
-core::Result<void> UpnpAudition::queue_gapless_next_selected_segment(
-    std::string path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-    std::optional<formats::ReplayGainInfo> replay_gain_override, std::uint64_t token) {
-    return queue_next(
-        {.raw_path = std::move(path), .format = {}, .selection = selection, .segment = segment},
-        replay_gain_override, token);
-}
 core::Result<void>
-UpnpAudition::queue_next(StreamRequest request,
-                         std::optional<formats::ReplayGainInfo> replay_gain_override,
-                         const std::uint64_t token) {
+UpnpAudition::queue_gapless_next(audio::TrackSource track,
+                                 std::optional<formats::ReplayGainInfo> replay_gain_override,
+                                 std::uint64_t token) {
+    auto request = stream_request(std::move(track));
     {
         const std::lock_guard lock{state_mutex_};
         if (kef_renderer(renderer_)) {

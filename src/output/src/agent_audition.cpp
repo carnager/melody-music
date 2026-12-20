@@ -271,9 +271,8 @@ core::Result<Json> AgentAudition::call(const std::string& method, const Json& pa
 }
 
 core::Result<AgentAudition::StreamUrl>
-AgentAudition::stream_url(const std::string& raw_path,
-                          const formats::AudioSourceSelection& selection,
-                          const std::optional<formats::SampleRange>& segment) const {
+AgentAudition::stream_url(const audio::TrackSource& track) const {
+    const auto& [raw_path, selection, segment] = track;
     if (paths_.stream_port == 0U) {
         return core::fail(core::ErrorCode::unsupported,
                           "the engine serves no streams (start it with --http)",
@@ -316,42 +315,42 @@ AgentAudition::stream_url(const std::string& raw_path,
 }
 
 core::Result<Source>
-AgentAudition::source_for(const std::string& raw_path, formats::AudioSourceSelection selection,
-                          std::optional<formats::SampleRange> segment,
+AgentAudition::source_for(const audio::TrackSource& track,
                           std::optional<formats::ReplayGainInfo> replay_gain) const {
     // The gain as the engine reads it from its own copy, when the client
     // sent none: an agent streaming the file cannot count on finding the
     // tags in the stream -- not in one opened partway through, which is how
     // a restarted agent takes a track up -- and played it at full level.
     if (!replay_gain) {
-        replay_gain = file_replay_gain(raw_path, selection);
+        replay_gain = file_replay_gain(track.raw_path, track.selection);
     }
-    auto url = stream_url(raw_path, selection, segment);
+    auto url = stream_url(track);
     if (!url) {
         return std::unexpected(std::move(url.error()));
     }
-    Source source{.url = std::move(url->url),
-                  .selection = selection,
-                  .segment = segment,
+    // A converted part is already the whole stream sent to the agent.
+    return Source{.url = std::move(url->url),
+                  .selection = url->converted ? formats::AudioSourceSelection{} : track.selection,
+                  .segment = url->converted ? std::nullopt : track.segment,
                   .replay_gain = replay_gain};
-    if (url->converted) {
-        // Converted, the part is the whole of what is sent.
-        source.selection = {};
-        source.segment = std::nullopt;
-    }
-    return source;
 }
 
-core::Result<void> AgentAudition::load(std::string raw_path, Source source, const bool play,
-                                       const std::int64_t position_ms) {
-    Json params{{"source", to_json(source)}, {"play", play}, {"position_ms", position_ms}};
-    auto answered = call("audition.load", params);
+core::Result<void> AgentAudition::load(audio::TrackSource track,
+                                       std::optional<formats::ReplayGainInfo> replay_gain,
+                                       bool play, std::int64_t position_ms) {
+    auto source = source_for(track, replay_gain);
+    if (!source) {
+        return std::unexpected(std::move(source.error()));
+    }
+    auto answered =
+        call("audition.load",
+             Json{{"source", to_json(*source)}, {"play", play}, {"position_ms", position_ms}});
     if (!answered) {
         return std::unexpected(std::move(answered.error()));
     }
-    auto revision = core::observe_local_source_revision(raw_path);
+    auto revision = core::observe_local_source_revision(track.raw_path);
     const std::lock_guard guard{mutex_};
-    current_raw_ = std::move(raw_path);
+    current_raw_ = std::move(track.raw_path);
     current_revision_ = revision ? std::optional{*revision} : std::nullopt;
     next_raw_.clear();
     next_revision_.reset();
@@ -359,75 +358,37 @@ core::Result<void> AgentAudition::load(std::string raw_path, Source source, cons
     return {};
 }
 
-core::Result<void> AgentAudition::arm(std::string raw_path, Source source,
-                                      const std::uint64_t occurrence_token) {
-    auto answered =
-        call("audition.queue_next", Json{{"source", to_json(source)}, {"token", occurrence_token}});
+core::Result<void> AgentAudition::load_and_play(audio::TrackSource track,
+                                                std::optional<formats::ReplayGainInfo> gain) {
+    return load(std::move(track), gain, true, 0);
+}
+
+core::Result<void> AgentAudition::restore_paused(audio::TrackSource track,
+                                                 core::LocalSourceRevision,
+                                                 std::int64_t position_ms,
+                                                 std::optional<formats::ReplayGainInfo> gain) {
+    return load(std::move(track), gain, false, position_ms);
+}
+
+core::Result<void> AgentAudition::queue_gapless_next(audio::TrackSource track,
+                                                     std::optional<formats::ReplayGainInfo> gain,
+                                                     std::uint64_t occurrence_token) {
+    auto source = source_for(track, gain);
+    if (!source) {
+        return std::unexpected(std::move(source.error()));
+    }
+    auto answered = call("audition.queue_next",
+                         Json{{"source", to_json(*source)}, {"token", occurrence_token}});
     if (!answered) {
         return std::unexpected(std::move(answered.error()));
     }
-    auto revision = core::observe_local_source_revision(raw_path);
+    auto revision = core::observe_local_source_revision(track.raw_path);
     const std::lock_guard guard{mutex_};
-    next_raw_ = std::move(raw_path);
+    next_raw_ = std::move(track.raw_path);
     next_revision_ = revision ? std::optional{*revision} : std::nullopt;
     // Armed as far as the engine is concerned until the agent says otherwise.
     next_armed_ = true;
     return {};
-}
-
-core::Result<void>
-AgentAudition::load_selected_and_play(std::string raw_path, formats::AudioSourceSelection selection,
-                                      std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    auto source = source_for(raw_path, selection, std::nullopt, replay_gain_override);
-    if (!source) {
-        return std::unexpected(std::move(source.error()));
-    }
-    return load(std::move(raw_path), std::move(*source), true, 0);
-}
-
-core::Result<void> AgentAudition::load_selected_segment_and_play(
-    std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-    std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    auto source = source_for(raw_path, selection, segment, replay_gain_override);
-    if (!source) {
-        return std::unexpected(std::move(source.error()));
-    }
-    return load(std::move(raw_path), std::move(*source), true, 0);
-}
-
-core::Result<void> AgentAudition::restore_paused(
-    std::string raw_path, core::LocalSourceRevision, formats::AudioSourceSelection selection,
-    std::optional<formats::SampleRange> segment, const std::int64_t position_ms,
-    std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    // The revision is this machine's view of the file; the agent sees its own
-    // copy through its own mount, with its own inode numbers.
-    auto source = source_for(raw_path, selection, segment, replay_gain_override);
-    if (!source) {
-        return std::unexpected(std::move(source.error()));
-    }
-    return load(std::move(raw_path), std::move(*source), false, position_ms);
-}
-
-core::Result<void> AgentAudition::queue_gapless_next_selected(
-    std::string raw_path, formats::AudioSourceSelection selection,
-    std::optional<formats::ReplayGainInfo> replay_gain_override,
-    const std::uint64_t occurrence_token) {
-    auto source = source_for(raw_path, selection, std::nullopt, replay_gain_override);
-    if (!source) {
-        return std::unexpected(std::move(source.error()));
-    }
-    return arm(std::move(raw_path), std::move(*source), occurrence_token);
-}
-
-core::Result<void> AgentAudition::queue_gapless_next_selected_segment(
-    std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-    std::optional<formats::ReplayGainInfo> replay_gain_override,
-    const std::uint64_t occurrence_token) {
-    auto source = source_for(raw_path, selection, segment, replay_gain_override);
-    if (!source) {
-        return std::unexpected(std::move(source.error()));
-    }
-    return arm(std::move(raw_path), std::move(*source), occurrence_token);
 }
 
 core::Result<void> AgentAudition::clear_gapless_next() {

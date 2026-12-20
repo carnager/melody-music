@@ -128,49 +128,29 @@ class LocalAuditionService final : public Audition {
 
     [[nodiscard]] LocalAuditionSnapshot snapshot() const override;
 
-    [[nodiscard]] core::Result<void> load_and_play(std::string raw_path);
-    // Revision-checked restoration: open and seek on the worker, without
-    // connecting or activating an output. Play remains an explicit command.
     [[nodiscard]] core::Result<void>
-    restore_paused(std::string raw_path, core::LocalSourceRevision expected_revision,
-                   formats::AudioSourceSelection selection,
-                   std::optional<formats::SampleRange> segment, std::int64_t position_ms,
+    load_and_play(TrackSource source,
+                  std::optional<formats::ReplayGainInfo> replay_gain_override = {}) override;
+    [[nodiscard]] core::Result<void>
+    restore_paused(TrackSource source, core::LocalSourceRevision expected_revision,
+                   std::int64_t position_ms,
                    std::optional<formats::ReplayGainInfo> replay_gain_override = {}) override;
-    [[nodiscard]] core::Result<void> load_selected_and_play(
-        std::string raw_path, formats::AudioSourceSelection selection,
-        std::optional<formats::ReplayGainInfo> replay_gain_override = {}) override;
+    [[nodiscard]] core::Result<void>
+    queue_gapless_next(TrackSource source,
+                       std::optional<formats::ReplayGainInfo> replay_gain_override = {},
+                       std::uint64_t occurrence_token = 0U) override;
     // Network media is deliberately explicit: unlike local sources it has no
     // inode revision to observe/revalidate around decoder open.
     [[nodiscard]] core::Result<void> load_network_stream(
         std::string url, std::optional<formats::ReplayGainInfo> replay_gain_override,
         formats::AudioSourceSelection selection, std::optional<formats::SampleRange> segment,
         bool play, std::int64_t position_ms);
-    [[nodiscard]] core::Result<void> load_segment_and_play(std::string raw_path,
-                                                           formats::SampleRange segment);
-    [[nodiscard]] core::Result<void> load_selected_segment_and_play(
-        std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-        std::optional<formats::ReplayGainInfo> replay_gain_override = {}) override;
-    // Queues the file to continue seamlessly when the current one ends. The
-    // continuation must match the active PCM format exactly; on rejection the
-    // snapshot's next_raw_path simply stays empty and the caller falls back
-    // to an ordinary load at end-of-track. Seeks and loads drop the queue.
-    [[nodiscard]] core::Result<void> queue_gapless_next(std::string raw_path);
-    [[nodiscard]] core::Result<void>
-    queue_gapless_next_selected(std::string raw_path, formats::AudioSourceSelection selection,
-                                std::optional<formats::ReplayGainInfo> replay_gain_override = {},
-                                std::uint64_t occurrence_token = 0U) override;
     [[nodiscard]] core::Result<void>
     queue_gapless_network_stream(std::string url,
                                  std::optional<formats::ReplayGainInfo> replay_gain_override = {},
                                  formats::AudioSourceSelection selection = {},
                                  std::optional<formats::SampleRange> segment = std::nullopt,
                                  std::uint64_t occurrence_token = 0U);
-    [[nodiscard]] core::Result<void> queue_gapless_next_segment(std::string raw_path,
-                                                                formats::SampleRange segment);
-    [[nodiscard]] core::Result<void> queue_gapless_next_selected_segment(
-        std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-        std::optional<formats::ReplayGainInfo> replay_gain_override = {},
-        std::uint64_t occurrence_token = 0U) override;
     [[nodiscard]] core::Result<void> clear_gapless_next() override;
     [[nodiscard]] core::Result<void> play() override;
     [[nodiscard]] core::Result<void> pause() override;

@@ -28,6 +28,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | SQLite connections and recovery journals | 199,490 | 3,468 |
 | Playback commands and gapless transitions | 199,296 | 3,662 |
 | Settings pages and tag editor | 199,202 | 3,756 |
+| Track selection across outputs | 198,894 | 4,064 |
 
 ## Catalogue and file requests
 
@@ -190,6 +191,18 @@ longer needs a translation between enums.
 The engine password and three service keys share the Show control code.
 A test checks that each one edits its own draft value and reveals only its
 own text. It passed before and after the change.
+
+## Track selection across outputs
+
+The player passes the existing TrackSource through to local decoding,
+agents and UPnP. A file, a selected stream and a sample range share the
+same load and queue operations. Restoration still carries a position and
+revision separately. The agent still clears the selection and range when
+the engine has converted that part into a whole stream.
+
+The UPnP test checks the selected stream, range and token after a gain
+change re-arms a queued track. It also checks the stream request for a
+direct start. Both checks passed before and after the change.
 
 ## Build sample
 

@@ -37,9 +37,7 @@ enum class CommandKind {
 };
 
 struct Track {
-    std::string path{};
-    formats::AudioSourceSelection selection{};
-    std::optional<formats::SampleRange> segment{};
+    TrackSource source{};
     std::optional<formats::ReplayGainInfo> replay_gain_override{};
     std::uint64_t token{0U};
     std::optional<core::LocalSourceRevision> revision{};
@@ -170,7 +168,7 @@ struct LocalAuditionService::Impl {
     [[nodiscard]] core::Result<void> enqueue(Command command) {
         if ((command.kind == CommandKind::load_and_play ||
              command.kind == CommandKind::queue_next) &&
-            command.track.path.empty()) {
+            command.track.source.empty()) {
             return std::unexpected(invalid_config("local audition path must not be empty"));
         }
         std::lock_guard lock{command_mutex};
@@ -206,10 +204,10 @@ struct LocalAuditionService::Impl {
         if (command.kind == CommandKind::load_and_play) {
             std::lock_guard snapshot_lock{snapshot_mutex};
             published.state = LocalAuditionState::loading;
-            published.raw_path = command.track.path;
+            published.raw_path = command.track.source.raw_path;
             published.source_revision.reset();
-            published.selection = command.track.selection;
-            published.segment = command.track.segment;
+            published.selection = command.track.source.selection;
+            published.segment = command.track.source.segment;
             published.next_raw_path.clear();
             published.next_source_revision.reset();
             published.next_selection = {};
@@ -243,7 +241,7 @@ struct LocalAuditionService::Impl {
         }
         while (const auto boundary = source->take_chain_crossing()) {
             track_base = *boundary;
-            if (!pending_next.path.empty()) {
+            if (!pending_next.source.empty()) {
                 current = std::exchange(pending_next, {});
             }
             const auto playback = source->snapshot();
@@ -258,14 +256,14 @@ struct LocalAuditionService::Impl {
     void publish(std::optional<core::Error> error = std::nullopt) {
         acknowledge_transitions();
         LocalAuditionSnapshot next;
-        next.raw_path = current.path;
+        next.raw_path = current.source.raw_path;
         next.source_revision = current.revision;
-        next.selection = current.selection;
-        next.segment = current.segment;
-        next.next_raw_path = pending_next.path;
+        next.selection = current.source.selection;
+        next.segment = current.source.segment;
+        next.next_raw_path = pending_next.source.raw_path;
         next.next_source_revision = pending_next.revision;
-        next.next_selection = pending_next.selection;
-        next.next_segment = pending_next.segment;
+        next.next_selection = pending_next.source.selection;
+        next.next_segment = pending_next.source.segment;
         next.replay_gain_override = current.replay_gain_override;
         next.next_replay_gain_override = pending_next.replay_gain_override;
         next.chain_transitions = chain_transitions;
@@ -472,7 +470,7 @@ struct LocalAuditionService::Impl {
         const auto restore_revision = std::exchange(current.revision, std::nullopt);
         std::optional<core::LocalSourceRevision> observed_revision;
         if (local_source) {
-            auto observed = core::observe_local_source_revision(current.path);
+            auto observed = core::observe_local_source_revision(current.source.raw_path);
             if (!observed) {
                 fail(std::move(observed.error()));
                 return;
@@ -495,26 +493,22 @@ struct LocalAuditionService::Impl {
                 source_cancellation.reset();
             }
         };
-        auto opened =
-            current.segment
-                ? LocalPlayback::open_selected_segment(
-                      current.path, current.selection, *current.segment, config.buffer,
-                      cancellation->token(), current.replay_gain_override)
-                : LocalPlayback::open_selected(current.path, current.selection, config.buffer,
-                                               cancellation->token(), current.replay_gain_override);
+        auto opened = LocalPlayback::open(current.source, config.buffer, cancellation->token(),
+                                          current.replay_gain_override);
         if (!opened) {
             clear_open_cancellation();
             fail(std::move(opened.error()));
             return;
         }
         if (local_source) {
-            auto confirmed_revision = core::observe_local_source_revision(current.path);
+            auto confirmed_revision = core::observe_local_source_revision(current.source.raw_path);
             if (confirmed_revision && *confirmed_revision != *observed_revision) {
                 clear_open_cancellation();
                 fail(core::Error{
                     .code = core::ErrorCode::conflict,
                     .message = "local audition source changed while its decoder was opening",
-                    .context = {{.key = "path", .value = core::escape_raw_path(current.path)}},
+                    .context = {{.key = "path",
+                                 .value = core::escape_raw_path(current.source.raw_path)}},
                 });
                 return;
             }
@@ -722,7 +716,7 @@ struct LocalAuditionService::Impl {
         }
         auto& track = command.track;
         if (local_source) {
-            auto observed = core::observe_local_source_revision(track.path);
+            auto observed = core::observe_local_source_revision(track.source.raw_path);
             if (!observed) {
                 publish();
                 return;
@@ -732,16 +726,12 @@ struct LocalAuditionService::Impl {
         // A rejected continuation (format change, unreadable file) is not a
         // playback failure: next_raw_path simply stays empty and the caller
         // falls back to an ordinary load at end-of-track.
-        const auto queued =
-            track.segment
-                ? source->queue_next_selected_segment(track.path, track.selection, *track.segment,
-                                                      {}, track.replay_gain_override)
-                : source->queue_next_selected(track.path, track.selection, {},
-                                              track.replay_gain_override);
+        const auto queued = source->queue_next(track.source, {}, track.replay_gain_override);
         if (queued) {
             bool revision_matches = !local_source;
             if (local_source) {
-                auto confirmed_revision = core::observe_local_source_revision(track.path);
+                auto confirmed_revision =
+                    core::observe_local_source_revision(track.source.raw_path);
                 revision_matches = (confirmed_revision && *confirmed_revision == *track.revision) ||
                                    (!confirmed_revision &&
                                     confirmed_revision.error().code == core::ErrorCode::not_found);
@@ -1146,38 +1136,36 @@ LocalAuditionService::create(LocalAuditionConfig config) {
 
 LocalAuditionSnapshot LocalAuditionService::snapshot() const { return implementation_->snapshot(); }
 
-core::Result<void> LocalAuditionService::load_and_play(std::string raw_path) {
-    return load_selected_and_play(std::move(raw_path), {});
+core::Result<void>
+LocalAuditionService::load_and_play(TrackSource source,
+                                    std::optional<formats::ReplayGainInfo> gain) {
+    return implementation_->enqueue(
+        Command{.kind = CommandKind::load_and_play,
+                .track = {.source = std::move(source), .replay_gain_override = gain}});
 }
 
 core::Result<void> LocalAuditionService::restore_paused(
-    std::string raw_path, core::LocalSourceRevision expected_revision,
-    formats::AudioSourceSelection selection, std::optional<formats::SampleRange> segment,
-    std::int64_t position_ms, std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    if (raw_path.empty() || expected_revision.inode == 0 || position_ms < 0 ||
+    TrackSource source, core::LocalSourceRevision expected_revision, std::int64_t position_ms,
+    std::optional<formats::ReplayGainInfo> gain) {
+    if (source.empty() || expected_revision.inode == 0 || position_ms < 0 ||
         position_ms > 365LL * 24 * 60 * 60 * 1000) {
         return std::unexpected(invalid_config("invalid saved playback source or position"));
     }
     return implementation_->enqueue(Command{
         .kind = CommandKind::load_and_play,
-        .track = {.path = std::move(raw_path),
-                  .selection = selection,
-                  .segment = segment,
-                  .replay_gain_override = replay_gain_override,
+        .track = {.source = std::move(source),
+                  .replay_gain_override = gain,
                   .revision = expected_revision},
         .position_ms = position_ms,
         .start_paused = true,
     });
 }
 
-core::Result<void> LocalAuditionService::load_selected_and_play(
-    std::string raw_path, formats::AudioSourceSelection selection,
-    std::optional<formats::ReplayGainInfo> replay_gain_override) {
-    return implementation_->enqueue(
-        Command{.kind = CommandKind::load_and_play,
-                .track = {.path = std::move(raw_path),
-                          .selection = selection,
-                          .replay_gain_override = replay_gain_override}});
+core::Result<void> LocalAuditionService::queue_gapless_next(
+    TrackSource source, std::optional<formats::ReplayGainInfo> gain, std::uint64_t token) {
+    return implementation_->enqueue(Command{
+        .kind = CommandKind::queue_next,
+        .track = {.source = std::move(source), .replay_gain_override = gain, .token = token}});
 }
 
 core::Result<void> LocalAuditionService::load_network_stream(
@@ -1191,44 +1179,12 @@ core::Result<void> LocalAuditionService::load_network_stream(
     if (position_ms < 0 || position_ms > 365LL * 24 * 60 * 60 * 1000) {
         return std::unexpected(invalid_config("invalid stream position"));
     }
-    return implementation_->enqueue(Command{.kind = CommandKind::load_network_stream,
-                                            .track = {.path = std::move(url),
-                                                      .selection = selection,
-                                                      .segment = segment,
-                                                      .replay_gain_override = replay_gain_override},
-                                            .position_ms = position_ms,
-                                            .start_paused = !play});
-}
-
-core::Result<void> LocalAuditionService::load_segment_and_play(std::string raw_path,
-                                                               const formats::SampleRange segment) {
-    return load_selected_segment_and_play(std::move(raw_path), {}, segment);
-}
-
-core::Result<void> LocalAuditionService::load_selected_segment_and_play(
-    std::string raw_path, formats::AudioSourceSelection selection,
-    const formats::SampleRange segment,
-    std::optional<formats::ReplayGainInfo> replay_gain_override) {
     return implementation_->enqueue(
-        Command{.kind = CommandKind::load_and_play,
-                .track = {.path = std::move(raw_path),
-                          .selection = selection,
-                          .segment = segment,
-                          .replay_gain_override = replay_gain_override}});
-}
-
-core::Result<void> LocalAuditionService::queue_gapless_next(std::string raw_path) {
-    return queue_gapless_next_selected(std::move(raw_path), {});
-}
-
-core::Result<void> LocalAuditionService::queue_gapless_next_selected(
-    std::string raw_path, formats::AudioSourceSelection selection,
-    std::optional<formats::ReplayGainInfo> replay_gain_override, std::uint64_t occurrence_token) {
-    return implementation_->enqueue(Command{.kind = CommandKind::queue_next,
-                                            .track = {.path = std::move(raw_path),
-                                                      .selection = selection,
-                                                      .replay_gain_override = replay_gain_override,
-                                                      .token = occurrence_token}});
+        Command{.kind = CommandKind::load_network_stream,
+                .track = {.source = {std::move(url), selection, segment},
+                          .replay_gain_override = replay_gain_override},
+                .position_ms = position_ms,
+                .start_paused = !play});
 }
 
 core::Result<void> LocalAuditionService::queue_gapless_network_stream(
@@ -1238,30 +1194,11 @@ core::Result<void> LocalAuditionService::queue_gapless_network_stream(
     if (!url.starts_with("http://") && !url.starts_with("https://")) {
         return std::unexpected(invalid_config("network audition URL must use HTTP or HTTPS"));
     }
-    return implementation_->enqueue(Command{.kind = CommandKind::queue_network_stream,
-                                            .track = {.path = std::move(url),
-                                                      .selection = selection,
-                                                      .segment = segment,
-                                                      .replay_gain_override = replay_gain_override,
-                                                      .token = occurrence_token}});
-}
-
-core::Result<void>
-LocalAuditionService::queue_gapless_next_segment(std::string raw_path,
-                                                 const formats::SampleRange segment) {
-    return queue_gapless_next_selected_segment(std::move(raw_path), {}, segment);
-}
-
-core::Result<void> LocalAuditionService::queue_gapless_next_selected_segment(
-    std::string raw_path, formats::AudioSourceSelection selection,
-    const formats::SampleRange segment, std::optional<formats::ReplayGainInfo> replay_gain_override,
-    std::uint64_t occurrence_token) {
-    return implementation_->enqueue(Command{.kind = CommandKind::queue_next,
-                                            .track = {.path = std::move(raw_path),
-                                                      .selection = selection,
-                                                      .segment = segment,
-                                                      .replay_gain_override = replay_gain_override,
-                                                      .token = occurrence_token}});
+    return implementation_->enqueue(
+        Command{.kind = CommandKind::queue_network_stream,
+                .track = {.source = {std::move(url), selection, segment},
+                          .replay_gain_override = replay_gain_override,
+                          .token = occurrence_token}});
 }
 
 core::Result<void> LocalAuditionService::clear_gapless_next() {

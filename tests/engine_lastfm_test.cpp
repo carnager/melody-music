@@ -54,40 +54,27 @@ class RecordingAudition final : public audio::Audition {
         return current;
     }
     [[nodiscard]] core::Result<void>
-    load_selected_and_play(std::string raw_path, trackknife::formats::AudioSourceSelection,
-                           std::optional<trackknife::formats::ReplayGainInfo>) override {
+    load_and_play(audio::TrackSource track,
+                  std::optional<trackknife::formats::ReplayGainInfo>) override {
         const std::lock_guard guard{mutex_};
-        loaded_ = std::move(raw_path);
+        loaded_ = std::move(track.raw_path);
         position_ms_ = 0;
         state_ = audio::LocalAuditionState::playing;
         return {};
     }
     [[nodiscard]] core::Result<void>
-    load_selected_segment_and_play(std::string raw_path, trackknife::formats::AudioSourceSelection,
-                                   trackknife::formats::SampleRange,
-                                   std::optional<trackknife::formats::ReplayGainInfo>) override {
-        return load_selected_and_play(std::move(raw_path), {}, {});
-    }
-    [[nodiscard]] core::Result<void>
-    restore_paused(std::string raw_path, core::LocalSourceRevision,
-                   trackknife::formats::AudioSourceSelection,
-                   std::optional<trackknife::formats::SampleRange>, const std::int64_t position_ms,
+    restore_paused(audio::TrackSource track, core::LocalSourceRevision,
+                   const std::int64_t position_ms,
                    std::optional<trackknife::formats::ReplayGainInfo>) override {
         const std::lock_guard guard{mutex_};
-        loaded_ = std::move(raw_path);
+        loaded_ = std::move(track.raw_path);
         position_ms_ = position_ms;
         state_ = audio::LocalAuditionState::paused;
         return {};
     }
     [[nodiscard]] core::Result<void>
-    queue_gapless_next_selected(std::string, trackknife::formats::AudioSourceSelection,
-                                std::optional<trackknife::formats::ReplayGainInfo>,
-                                std::uint64_t) override {
-        return {};
-    }
-    [[nodiscard]] core::Result<void> queue_gapless_next_selected_segment(
-        std::string, trackknife::formats::AudioSourceSelection, trackknife::formats::SampleRange,
-        std::optional<trackknife::formats::ReplayGainInfo>, std::uint64_t) override {
+    queue_gapless_next(audio::TrackSource, std::optional<trackknife::formats::ReplayGainInfo>,
+                       std::uint64_t) override {
         return {};
     }
     [[nodiscard]] core::Result<void> clear_gapless_next() override { return {}; }

@@ -61,25 +61,18 @@ class UpnpAudition final : public audio::Audition {
     // Poll on the output worker; exposed for deterministic simulated-renderer tests.
     void poll();
     [[nodiscard]] audio::LocalAuditionSnapshot snapshot() const override;
+
     [[nodiscard]] core::Result<void>
-    load_selected_and_play(std::string raw_path, formats::AudioSourceSelection selection,
-                           std::optional<formats::ReplayGainInfo> replay_gain_override) override;
-    [[nodiscard]] core::Result<void> load_selected_segment_and_play(
-        std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-        std::optional<formats::ReplayGainInfo> replay_gain_override) override;
+    load_and_play(audio::TrackSource source,
+                  std::optional<formats::ReplayGainInfo> replay_gain_override) override;
     [[nodiscard]] core::Result<void>
-    restore_paused(std::string raw_path, core::LocalSourceRevision expected_revision,
-                   formats::AudioSourceSelection selection,
-                   std::optional<formats::SampleRange> segment, std::int64_t position_ms,
+    restore_paused(audio::TrackSource source, core::LocalSourceRevision expected_revision,
+                   std::int64_t position_ms,
                    std::optional<formats::ReplayGainInfo> replay_gain_override) override;
     [[nodiscard]] core::Result<void>
-    queue_gapless_next_selected(std::string raw_path, formats::AudioSourceSelection selection,
-                                std::optional<formats::ReplayGainInfo> replay_gain_override,
-                                std::uint64_t occurrence_token) override;
-    [[nodiscard]] core::Result<void> queue_gapless_next_selected_segment(
-        std::string raw_path, formats::AudioSourceSelection selection, formats::SampleRange segment,
-        std::optional<formats::ReplayGainInfo> replay_gain_override,
-        std::uint64_t occurrence_token) override;
+    queue_gapless_next(audio::TrackSource source,
+                       std::optional<formats::ReplayGainInfo> replay_gain_override,
+                       std::uint64_t occurrence_token) override;
     [[nodiscard]] core::Result<void> clear_gapless_next() override;
     [[nodiscard]] core::Result<void> play() override;
     [[nodiscard]] core::Result<void> pause() override;
@@ -114,9 +107,6 @@ class UpnpAudition final : public audio::Audition {
     core::Result<void> load_now(StreamRequest request,
                                 std::optional<formats::ReplayGainInfo> replay_gain_override,
                                 bool playing, std::int64_t position_ms, std::uint64_t generation);
-    core::Result<void> queue_next(StreamRequest request,
-                                  std::optional<formats::ReplayGainInfo> replay_gain_override,
-                                  std::uint64_t token);
     core::Result<void> arm_now(StreamRequest request,
                                std::optional<formats::ReplayGainInfo> replay_gain_override,
                                std::uint64_t token);

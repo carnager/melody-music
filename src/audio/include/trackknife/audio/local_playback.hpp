@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "trackknife/audio/track_source.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
 #include "trackknife/formats/decoder.hpp"
@@ -90,31 +91,13 @@ class LocalPlayback final {
     ~LocalPlayback();
 
     [[nodiscard]] static core::Result<LocalPlayback>
-    open(std::string raw_path, PlaybackBufferConfig buffer_config,
+    open(const TrackSource& source, PlaybackBufferConfig buffer_config,
          core::CancellationToken cancellation = {});
+    // A logical track's gain (such as CUE REM) overrides the file's tags.
     [[nodiscard]] static core::Result<LocalPlayback>
-    open(std::string raw_path, PlaybackBufferDurationConfig buffer_config,
-         core::CancellationToken cancellation = {});
-    // The optional ReplayGain override replaces the decoder's own tag
-    // values for this source (CUE REM values outrank the
-    // physical file's whole-file tags for a logical track).
-    [[nodiscard]] static core::Result<LocalPlayback>
-    open_selected(std::string raw_path, formats::AudioSourceSelection selection,
-                  PlaybackBufferDurationConfig buffer_config,
-                  core::CancellationToken cancellation = {},
-                  std::optional<formats::ReplayGainInfo> replay_gain_override = {});
-    [[nodiscard]] static core::Result<LocalPlayback>
-    open_segment(std::string raw_path, formats::SampleRange range,
-                 PlaybackBufferConfig buffer_config, core::CancellationToken cancellation = {});
-    [[nodiscard]] static core::Result<LocalPlayback>
-    open_segment(std::string raw_path, formats::SampleRange range,
-                 PlaybackBufferDurationConfig buffer_config,
-                 core::CancellationToken cancellation = {});
-    [[nodiscard]] static core::Result<LocalPlayback>
-    open_selected_segment(std::string raw_path, formats::AudioSourceSelection selection,
-                          formats::SampleRange range, PlaybackBufferDurationConfig buffer_config,
-                          core::CancellationToken cancellation = {},
-                          std::optional<formats::ReplayGainInfo> replay_gain_override = {});
+    open(const TrackSource& source, PlaybackBufferDurationConfig buffer_config,
+         core::CancellationToken cancellation = {},
+         std::optional<formats::ReplayGainInfo> replay_gain_override = {});
 
     [[nodiscard]] const formats::PcmFormat& output_format() const noexcept;
     [[nodiscard]] const formats::SampleRange& sample_range() const noexcept;
@@ -133,20 +116,9 @@ class LocalPlayback final {
     // monotonically in the produced domain past the recorded boundary. Only
     // one continuation may be queued at a time, and it must be queued before
     // the active decode ends.
-    [[nodiscard]] core::Result<void> queue_next(std::string raw_path,
-                                                core::CancellationToken cancellation = {});
     [[nodiscard]] core::Result<void>
-    queue_next_selected(std::string raw_path, formats::AudioSourceSelection selection,
-                        core::CancellationToken cancellation = {},
-                        std::optional<formats::ReplayGainInfo> replay_gain_override = {});
-    [[nodiscard]] core::Result<void> queue_next_segment(std::string raw_path,
-                                                        formats::SampleRange range,
-                                                        core::CancellationToken cancellation = {});
-    [[nodiscard]] core::Result<void>
-    queue_next_selected_segment(std::string raw_path, formats::AudioSourceSelection selection,
-                                formats::SampleRange range,
-                                core::CancellationToken cancellation = {},
-                                std::optional<formats::ReplayGainInfo> replay_gain_override = {});
+    queue_next(const TrackSource& source, core::CancellationToken cancellation = {},
+               std::optional<formats::ReplayGainInfo> replay_gain_override = {});
     // Drops a queued continuation that has not yet taken over. A continuation
     // whose frames already entered the ring can no longer be withdrawn.
     void clear_next() noexcept;
@@ -169,6 +141,9 @@ class LocalPlayback final {
     [[nodiscard]] std::size_t render(std::span<float> interleaved_output) noexcept;
 
   private:
+    [[nodiscard]] static core::Result<LocalPlayback>
+    from_decoder(formats::AudioDecoder decoder, PlaybackBufferConfig buffer,
+                 std::optional<formats::ReplayGainInfo> replay_gain_override);
     struct Impl;
     explicit LocalPlayback(std::unique_ptr<Impl> implementation);
 

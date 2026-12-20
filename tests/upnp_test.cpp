@@ -145,7 +145,7 @@ void kef_recovery_tests(discovery::UpnpRenderer device) {
         auto now = std::chrono::steady_clock::time_point{};
         unsigned tickets = 0;
         auto output = make(renderer, now, tickets);
-        require(output->load_selected_and_play("/track.flac", {}, {}).has_value(), "KEF load");
+        require(output->load_and_play({.raw_path = "/track.flac"}, {}).has_value(), "KEF load");
         require(count(*renderer, "SetAVTransportURI") == 0, "Stop is confirmed before URI load");
         output->poll();
         require(count(*renderer, "Play") == 0, "URI readiness is confirmed before Play");
@@ -154,11 +154,11 @@ void kef_recovery_tests(discovery::UpnpRenderer device) {
         output->poll();
         output->poll();
         require(output->snapshot().state == audio::LocalAuditionState::playing, "KEF starts");
-        require(!output->queue_gapless_next_selected("/next.flac", {}, {}, 42),
+        require(!output->queue_gapless_next({.raw_path = "/next.flac"}, {}, 42),
                 "KEF declines gapless so the engine uses its normal queue progression");
         require(output->clear_gapless_next().has_value(), "KEF clear is local");
         output->update(device); // SSDP refresh must not restore gapless.
-        require(!output->queue_gapless_next_selected("/next.flac", {}, {}, 42),
+        require(!output->queue_gapless_next({.raw_path = "/next.flac"}, {}, 42),
                 "KEF rediscovery keeps compatibility mode");
         require(count(*renderer, "SetNextAVTransportURI") == 0,
                 "KEF is never sent SetNext, including an empty URI");
@@ -187,7 +187,7 @@ void kef_recovery_tests(discovery::UpnpRenderer device) {
         auto now = std::chrono::steady_clock::time_point{};
         unsigned tickets = 0;
         auto output = make(renderer, now, tickets);
-        require(output->load_selected_and_play("/race.flac", {}, {}).has_value(),
+        require(output->load_and_play({.raw_path = "/race.flac"}, {}).has_value(),
                 "KEF readiness race");
         output->poll();
         output->poll(); // Reports STOPPED but Play races a transition (701).
@@ -207,7 +207,7 @@ void kef_recovery_tests(discovery::UpnpRenderer device) {
         auto now = std::chrono::steady_clock::time_point{};
         unsigned tickets = 0;
         auto output = make(renderer, now, tickets);
-        require(output->restore_paused("/track.flac", {}, {}, {}, 42000, {}).has_value(),
+        require(output->restore_paused({.raw_path = "/track.flac"}, {}, 42000, {}).has_value(),
                 "KEF restore keeps position without sending a URI");
         require(output->play().has_value(), "KEF resume starts a bounded attempt");
         const auto instance = output->snapshot().playback_instance;
@@ -250,7 +250,7 @@ void kef_recovery_tests(discovery::UpnpRenderer device) {
         auto now = std::chrono::steady_clock::time_point{};
         unsigned tickets = 0;
         auto output = make(renderer, now, tickets);
-        require(output->load_selected_and_play("/track.flac", {}, {}).has_value(),
+        require(output->load_and_play({.raw_path = "/track.flac"}, {}).has_value(),
                 "wedged KEF load");
         now += std::chrono::seconds{20};
         output->poll();
@@ -274,14 +274,14 @@ void kef_recovery_tests(discovery::UpnpRenderer device) {
         auto now = std::chrono::steady_clock::time_point{};
         unsigned tickets = 0;
         auto output = make(renderer, now, tickets);
-        require(output->load_selected_and_play("/old.flac", {}, {}).has_value(), "load to cancel");
+        require(output->load_and_play({.raw_path = "/old.flac"}, {}).has_value(), "load to cancel");
         require(output->pause().has_value(), "pause while waiting for Stop");
         now += std::chrono::seconds{50};
         output->poll();
         require(tickets == 1 && count(*renderer, "Play") == 0, "pause cancels pending recovery");
         require(output->play().has_value(), "resume the pending source");
         output->poll();
-        require(output->load_selected_and_play("/new.flac", {}, {}).has_value(),
+        require(output->load_and_play({.raw_path = "/new.flac"}, {}).has_value(),
                 "replace a stalled track");
         output->poll();
         output->poll();
@@ -295,7 +295,7 @@ void kef_recovery_tests(discovery::UpnpRenderer device) {
     const auto paused_kef = [&make](const std::shared_ptr<Renderer>& renderer,
                                     std::chrono::steady_clock::time_point& now, unsigned& tickets) {
         auto output = make(renderer, now, tickets);
-        require(output->load_selected_and_play("/long.flac", {}, {}).has_value(), "KEF load");
+        require(output->load_and_play({.raw_path = "/long.flac"}, {}).has_value(), "KEF load");
         output->poll(); // Stop confirmed: the URI is set.
         output->poll(); // URI confirmed: Play.
         output->poll(); // PLAYING.
@@ -501,7 +501,7 @@ int main() {
         false};
     require(!audition.online(), "restored output starts offline");
     audition.update(*parsed);
-    require(audition.load_selected_and_play("/track.flac", {}, {}).has_value(), "load renderer");
+    require(audition.load_and_play({.raw_path = "/track.flac"}, {}).has_value(), "load renderer");
     audition.poll();
     require(audition.snapshot().state == audio::LocalAuditionState::playing,
             "renderer reports playing");
@@ -512,7 +512,7 @@ int main() {
     audition.poll();
     require(audition.snapshot().state == audio::LocalAuditionState::playing,
             "polling resumes after the event is consumed");
-    require(audition.queue_gapless_next_selected("/track.flac", {}, {}, 42).has_value(),
+    require(audition.queue_gapless_next({.raw_path = "/track.flac"}, {}, 42).has_value(),
             "arm duplicate occurrence");
     const auto first = renderer->uri;
     renderer->uri = renderer->next;
@@ -544,7 +544,7 @@ int main() {
     audition.poll();
     require(audition.snapshot().state == audio::LocalAuditionState::playing, "polling recovers");
     renderer->reject_next = true;
-    require(!audition.queue_gapless_next_selected("/next.flac", {}, {}, 43),
+    require(!audition.queue_gapless_next({.raw_path = "/next.flac"}, {}, 43),
             "unsupported next returns ordinary progression to the player");
     renderer->state = "STOPPED";
     audition.poll();
@@ -556,7 +556,7 @@ int main() {
             "ReplayGain never changes device volume");
     require(audition.set_volume_percent(38).has_value() && renderer->volume == 38,
             "user volume works");
-    require(audition.restore_paused("/track.flac", {}, {}, {}, 20000, {}).has_value() &&
+    require(audition.restore_paused({.raw_path = "/track.flac"}, {}, 20000, {}).has_value() &&
                 renderer->state == "STOPPED",
             "restore seeks without playing audio");
     renderer->state = "STOPPED";
@@ -565,7 +565,7 @@ int main() {
             "restored stopped transport does not advance queue");
     renderer->position = "0:00:00";
     renderer->reject_seek_while_stopped = true;
-    require(audition.restore_paused("/track.flac", {}, {}, {}, 42000, {}).has_value(),
+    require(audition.restore_paused({.raw_path = "/track.flac"}, {}, 42000, {}).has_value(),
             "restore defers a seek rejected while stopped");
     require(audition.snapshot().state == audio::LocalAuditionState::paused &&
                 audition.snapshot().position_sample == 42000,
@@ -578,7 +578,7 @@ int main() {
             "output switching resumes at the saved position");
     renderer->ignore_play = true;
     renderer->state = "STOPPED";
-    require(audition.load_selected_and_play("/unsupported.flac", {}, {}).has_value(),
+    require(audition.load_and_play({.raw_path = "/unsupported.flac"}, {}).has_value(),
             "renderer may acknowledge a stream it cannot decode");
     for (int attempt = 0; attempt < 10; ++attempt) {
         audition.poll();
@@ -612,7 +612,7 @@ int main() {
             },
             false};
         restored.update(*parsed);
-        require(restored.restore_paused("/track.flac", {}, {}, {}, 5000, {}).has_value() &&
+        require(restored.restore_paused({.raw_path = "/track.flac"}, {}, 5000, {}).has_value() &&
                     busy->actions.empty() && busy->state == "PLAYING",
                 "restoring sends the speaker nothing");
         require(restored.snapshot().state == audio::LocalAuditionState::paused &&
@@ -651,7 +651,7 @@ int main() {
             true};
         background.update(*parsed);
         const auto started = std::chrono::steady_clock::now();
-        require(background.load_selected_and_play("/track.flac", {}, {}).has_value(),
+        require(background.load_and_play({.raw_path = "/track.flac"}, {}).has_value(),
                 "a load is accepted");
         require(std::chrono::steady_clock::now() - started < std::chrono::milliseconds{100},
                 "a load does not wait on the renderer");
@@ -726,7 +726,7 @@ int main() {
         rg_audition.update(*parsed);
 
         // Off: compatible FLAC streams directly with no format conversion.
-        require(rg_audition.load_selected_and_play("/a.flac", {}, tagged).has_value(),
+        require(rg_audition.load_and_play({.raw_path = "/a.flac"}, tagged).has_value(),
                 "Off load succeeds");
         require(prepared_requests.size() == 1U && !prepared_requests.back().format.has_value(),
                 "Off keeps direct streaming for compatible files");
@@ -741,7 +741,7 @@ int main() {
                         audio::ReplayGainPreamps{.with_gain_db = 1.5F, .without_gain_db = -3.0F})
                     .has_value(),
                 "preamps accepted");
-        require(rg_audition.load_selected_and_play("/a.flac", {}, tagged).has_value(),
+        require(rg_audition.load_and_play({.raw_path = "/a.flac"}, tagged).has_value(),
                 "Track load succeeds");
         require(prepared_requests.size() == 2U && prepared_requests.back().format.has_value() &&
                     prepared_requests.back().format->codec == output::StreamCodec::flac &&
@@ -756,7 +756,12 @@ int main() {
                 "snapshot reports effective ReplayGain multiplier");
 
         // Arm gapless next track, then switch to Album mode: next track re-arms with album gain.
-        require(rg_audition.queue_gapless_next_selected("/b.flac", {}, tagged, 77).has_value(),
+        const formats::AudioSourceSelection selected{.stream_index = 1, .subsong_index = 0};
+        const formats::SampleRange part{.start_sample = 48000, .end_sample = 96000};
+        require(rg_audition
+                    .queue_gapless_next(
+                        {.raw_path = "/b.flac", .selection = selected, .segment = part}, tagged, 77)
+                    .has_value(),
                 "gapless next armed");
         require(prepared_requests.size() == 3U &&
                     prepared_requests.back().format->gain_centidb == -500,
@@ -767,6 +772,21 @@ int main() {
                     prepared_requests.back().format->gain_centidb == -775 &&
                     rg_renderer->next == "http://engine/stream?rg=4",
                 "mode change re-arms queued next track with Album gain (-9.25 + 1.50 dB)");
+        const auto queued = rg_audition.snapshot();
+        require(queued.next_occurrence_token == 77 && queued.next_selection == selected &&
+                    queued.next_segment == part && prepared_requests.back().selection == selected &&
+                    prepared_requests.back().segment == part,
+                "changing gain must keep the queued stream, segment and occurrence");
+        require(rg_audition
+                    .load_and_play({.raw_path = "/b.flac", .selection = selected, .segment = part},
+                                   tagged)
+                    .has_value(),
+                "a selected segment can also start directly");
+        require(prepared_requests.back().raw_path == "/b.flac" &&
+                    prepared_requests.back().selection == selected &&
+                    prepared_requests.back().segment == part && prepared_requests.back().format &&
+                    prepared_requests.back().format->gain_centidb == -775,
+                "direct playback must prepare the same segment and gain");
     }
     std::cout << "UPnP tests passed\n";
 }

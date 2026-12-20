@@ -81,29 +81,17 @@ class SilentAudition final : public audio::Audition {
   public:
     [[nodiscard]] audio::LocalAuditionSnapshot snapshot() const override { return {}; }
     [[nodiscard]] core::Result<void>
-    load_selected_and_play(std::string, formats::AudioSourceSelection,
-                           std::optional<formats::ReplayGainInfo>) override {
+    load_and_play(audio::TrackSource, std::optional<formats::ReplayGainInfo>) override {
         return refuse();
     }
     [[nodiscard]] core::Result<void>
-    load_selected_segment_and_play(std::string, formats::AudioSourceSelection, formats::SampleRange,
-                                   std::optional<formats::ReplayGainInfo>) override {
-        return refuse();
-    }
-    [[nodiscard]] core::Result<void>
-    restore_paused(std::string, core::LocalSourceRevision, formats::AudioSourceSelection,
-                   std::optional<formats::SampleRange>, std::int64_t,
+    restore_paused(audio::TrackSource, core::LocalSourceRevision, std::int64_t,
                    std::optional<formats::ReplayGainInfo>) override {
         return refuse();
     }
-    [[nodiscard]] core::Result<void>
-    queue_gapless_next_selected(std::string, formats::AudioSourceSelection,
-                                std::optional<formats::ReplayGainInfo>, std::uint64_t) override {
-        return refuse();
-    }
-    [[nodiscard]] core::Result<void> queue_gapless_next_selected_segment(
-        std::string, formats::AudioSourceSelection, formats::SampleRange,
-        std::optional<formats::ReplayGainInfo>, std::uint64_t) override {
+    [[nodiscard]] core::Result<void> queue_gapless_next(audio::TrackSource,
+                                                        std::optional<formats::ReplayGainInfo>,
+                                                        std::uint64_t) override {
         return refuse();
     }
     // Stopping, pausing and settings on nothing are not failures: there is
@@ -242,9 +230,9 @@ core::Result<void> Player::take_up_locked(const std::int64_t position_ms, const 
     // old session, and its count of handovers is where it now stands.
     gapless_entry_.reset();
     advanced_from_.reset();
-    auto restored = audition_->restore_paused(
-        entry->source.raw_path, revision.value_or(core::LocalSourceRevision{}),
-        entry->source.selection, entry->source.segment, position_ms, gain_of(*entry));
+    auto restored =
+        audition_->restore_paused(entry->source, revision.value_or(core::LocalSourceRevision{}),
+                                  position_ms, gain_of(*entry));
     if (!restored) {
         // An output that cannot take it up yet -- an agent not connected --
         // keeps the place, so it resumes there when it can.
@@ -362,14 +350,7 @@ core::Result<void> Player::start_entry_locked(QueueEntry entry, const bool from_
     const auto before = audition_->snapshot();
     // Started afresh, from its beginning: where a restart left it is past.
     restored_position_.reset();
-    // A segment is optional, and the audition service spells the two cases as
-    // separate calls rather than an optional parameter.
-    auto started = entry.source.segment
-                       ? audition_->load_selected_segment_and_play(
-                             entry.source.raw_path, entry.source.selection, *entry.source.segment,
-                             gain_of(entry))
-                       : audition_->load_selected_and_play(entry.source.raw_path,
-                                                           entry.source.selection, gain_of(entry));
+    auto started = audition_->load_and_play(entry.source, gain_of(entry));
     if (!started) {
         return std::unexpected(std::move(started.error()));
     }
@@ -477,13 +458,7 @@ void Player::refresh_gapless_locked() {
     if (gapless_entry_ == entry.entry_id && holding) {
         return;
     }
-    const auto queued =
-        entry.source.segment
-            ? audition_->queue_gapless_next_selected_segment(
-                  entry.source.raw_path, entry.source.selection, *entry.source.segment,
-                  gain_of(entry), 0U)
-            : audition_->queue_gapless_next_selected(entry.source.raw_path, entry.source.selection,
-                                                     gain_of(entry), 0U);
+    const auto queued = audition_->queue_gapless_next(entry.source, gain_of(entry), 0U);
     // A rejected continuation is not an error: the formats may differ, and the
     // engine simply plays the next track the ordinary way.
     gapless_entry_ = queued ? std::optional{entry.entry_id} : std::nullopt;
@@ -1091,8 +1066,7 @@ bool Player::restore(Persisted state) {
     // Paused rather than playing: coming back from a restart and starting to
     // make noise unasked is not a restore, it is a surprise.
     auto restored =
-        audition_->restore_paused(entry.source.raw_path, *state.revision, entry.source.selection,
-                                  entry.source.segment, state.position_ms, gain_of(entry));
+        audition_->restore_paused(entry.source, *state.revision, state.position_ms, gain_of(entry));
     if (!restored) {
         // No output yet, or one that cannot take it: the place waits for the
         // output that can, as resume_output() and set_output() expect.

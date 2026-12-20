@@ -23,8 +23,8 @@ struct TrackSource final {
     // Raw OS path bytes. Not assumed to be valid UTF-8; presentation layers
     // apply the lossless escaped form.
     std::string raw_path;
-    formats::AudioSourceSelection selection;
-    std::optional<formats::SampleRange> segment;
+    formats::AudioSourceSelection selection{};
+    std::optional<formats::SampleRange> segment{};
 
     // An empty path is how "nothing is playing" is spelled throughout the
     // workspace. Naming it keeps that convention explicit rather than leaving

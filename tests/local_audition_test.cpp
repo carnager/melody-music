@@ -161,7 +161,7 @@ int main() {
     // before it: the source must observe the latest buffer policy.
     CHECK((*service)->set_replay_gain_mode(trackknife::audio::ReplayGainMode::album).has_value());
     CHECK((*service)->set_buffer_config(balanced_buffer).has_value());
-    CHECK((*service)->load_and_play(missing_path).has_value());
+    CHECK((*service)->load_and_play({.raw_path = missing_path}).has_value());
     const auto missing = wait_for(**service, [](const auto& snapshot) {
         return snapshot.state == LocalAuditionState::failed;
     });
@@ -198,8 +198,9 @@ int main() {
     const auto resume_revision = trackknife::core::observe_local_source_revision(path.native());
     CHECK(resume_revision.has_value());
     if (resume_revision) {
-        CHECK(
-            (*service)->restore_paused(path.native(), *resume_revision, {}, {}, 1250).has_value());
+        CHECK((*service)
+                  ->restore_paused({.raw_path = path.native()}, *resume_revision, 1250)
+                  .has_value());
         auto restored = wait_for(**service, [](const auto& snapshot) {
             return snapshot.state == LocalAuditionState::paused ||
                    snapshot.state == LocalAuditionState::failed;
@@ -210,8 +211,9 @@ int main() {
         std::this_thread::sleep_for(30ms);
         CHECK((*service)->snapshot().position_sample == 60'000);
         CHECK((*service)
-                  ->restore_paused(path.native(), *resume_revision, {},
-                                   trackknife::formats::SampleRange{48'000, 144'000}, 500)
+                  ->restore_paused({.raw_path = path.native(),
+                                    .segment = trackknife::formats::SampleRange{48'000, 144'000}},
+                                   *resume_revision, 500)
                   .has_value());
         restored = wait_for(**service, [](const auto& snapshot) {
             return snapshot.state == LocalAuditionState::paused ||
@@ -221,19 +223,19 @@ int main() {
         CHECK(restored.position_sample == 24'000); // relative to logical range
         auto stale = *resume_revision;
         ++stale.size;
-        CHECK((*service)->restore_paused(path.native(), stale, {}, {}, 1).has_value());
+        CHECK((*service)->restore_paused({.raw_path = path.native()}, stale, 1).has_value());
         CHECK(wait_for(**service, [](const auto& s) {
                   return s.state == LocalAuditionState::failed;
               }).state == LocalAuditionState::failed);
         CHECK((*service)
-                  ->restore_paused(path.native(), *resume_revision, {}, {}, 10'000)
+                  ->restore_paused({.raw_path = path.native()}, *resume_revision, 10'000)
                   .has_value());
         CHECK(wait_for(**service, [](const auto& s) {
                   return s.state == LocalAuditionState::failed;
               }).state == LocalAuditionState::failed);
-        CHECK(!(*service)->restore_paused(path.native(), *resume_revision, {}, {}, -1));
+        CHECK(!(*service)->restore_paused({.raw_path = path.native()}, *resume_revision, -1));
     }
-    CHECK((*service)->load_and_play(path.native()).has_value());
+    CHECK((*service)->load_and_play({.raw_path = path.native()}).has_value());
     auto active = wait_for(**service, [](const auto& snapshot) {
         return snapshot.state == LocalAuditionState::playing ||
                snapshot.state == LocalAuditionState::draining ||
@@ -246,7 +248,7 @@ int main() {
     const auto next_path = std::filesystem::path{
         path.native() + "-next-" + trackknife::core::StableId::random().to_string() + ".wav"};
     write_silent_wave(next_path, 48'000U);
-    CHECK((*service)->queue_gapless_next(next_path.native()).has_value());
+    CHECK((*service)->queue_gapless_next({.raw_path = next_path.native()}).has_value());
     const auto queued = wait_for(**service, [&next_path](const auto& snapshot) {
         return snapshot.next_raw_path == next_path.native();
     });
@@ -367,7 +369,9 @@ int main() {
         .start_sample = 12'000,
         .end_sample = 24'000,
     };
-    CHECK((*service)->load_segment_and_play(path.native(), second_segment).has_value());
+    CHECK((*service)
+              ->load_and_play({.raw_path = path.native(), .segment = second_segment})
+              .has_value());
     const auto segment_playback = wait_for(**service, [](const auto& snapshot) {
         return (snapshot.segment.has_value() && snapshot.state != LocalAuditionState::loading) ||
                snapshot.state == LocalAuditionState::failed;
@@ -392,7 +396,8 @@ int main() {
     constexpr trackknife::formats::SampleRange first_part{.start_sample = 0, .end_sample = 48'000};
     constexpr trackknife::formats::SampleRange next_part{.start_sample = 48'000,
                                                          .end_sample = 96'000};
-    CHECK((*service)->load_segment_and_play(path.native(), first_part).has_value());
+    CHECK(
+        (*service)->load_and_play({.raw_path = path.native(), .segment = first_part}).has_value());
     const auto playing_first = wait_for(**service, [](const auto& snapshot) {
         return snapshot.state == LocalAuditionState::playing ||
                snapshot.state == LocalAuditionState::failed;
@@ -402,7 +407,8 @@ int main() {
     next_gain.track_gain_db = -3.0;
     constexpr std::uint64_t token = 27;
     CHECK((*service)
-              ->queue_gapless_next_selected_segment(path.native(), {}, next_part, next_gain, token)
+              ->queue_gapless_next({.raw_path = path.native(), .segment = next_part}, next_gain,
+                                   token)
               .has_value());
     const auto approaching = wait_for(**service, [](const auto& snapshot) {
         return snapshot.position_sample >= 42'000 || snapshot.state == LocalAuditionState::failed;
@@ -411,7 +417,9 @@ int main() {
     CHECK(approaching.next_occurrence_token == token);
     CHECK(approaching.next_replay_gain_override == next_gain);
     CHECK((*service)->clear_gapless_next().has_value());
-    CHECK((*service)->queue_gapless_next_segment(path.native(), first_part).has_value());
+    CHECK((*service)
+              ->queue_gapless_next({.raw_path = path.native(), .segment = first_part})
+              .has_value());
     // A following setting gives an observable acknowledgement that both
     // queue commands above have run on the serialized worker.
     CHECK((*service)->set_replay_gain_mode(trackknife::audio::ReplayGainMode::track).has_value());
@@ -449,7 +457,7 @@ int main() {
         CHECK(offline.has_value());
         if (offline) {
             const auto started = std::chrono::steady_clock::now();
-            CHECK((*offline)->load_and_play(offline_path.native()).has_value());
+            CHECK((*offline)->load_and_play({.raw_path = offline_path.native()}).has_value());
             const auto ended = wait_for(**offline, [](const auto& snapshot) {
                 return snapshot.state == LocalAuditionState::ended ||
                        snapshot.state == LocalAuditionState::failed;
