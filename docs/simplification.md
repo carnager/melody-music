@@ -44,6 +44,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Script editor updates | 196,962 | 5,996 |
 | One prepared copy for cover edits | 196,092 | 6,866 |
 | Batch cover review | 196,042 | 6,916 |
+| Cover selection and folder review | 196,036 | 6,922 |
 
 ## Catalogue and file requests
 
@@ -375,6 +376,19 @@ In a local development build, merging 5,000 synthetic cover additions into
 an empty tag plan took about 4 ms versus 216 ms before indexing (median of
 five runs). This measures the in-memory merge alone, excluding file reads,
 image conversion, saving and the UI.
+
+## Cover selection and folder review
+
+The desktop keeps one picture and its writable targets together. Grouping a
+shared cover, finding the previous thumbnail and replacing fetched fronts no
+longer scan every selected track for each row. Copy to Selection keeps both
+embedded and folder pictures on their engine. Picked images still travel
+from the desktop.
+
+Folder copies follow the target track and picture. Two originals can shrink
+to identical embedded JPEGs and still need different folder images. Review
+refuses conflicting originals in one folder, shares equal-size conversions
+and inspects each destination once. Commits still check the files afresh.
 
 ## Build sample
 

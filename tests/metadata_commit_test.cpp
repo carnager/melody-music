@@ -235,7 +235,7 @@ replacement_artwork_plan(const std::filesystem::path& source,
             .replacement_raw_path = replacement.native(),
             .added_role = metadata::ArtworkRole::front,
             .added_description = {},
-            .replacement_embedded_source = std::nullopt,
+            .replacement_donor = std::nullopt,
         });
     }
     auto plan = metadata::revalidate_artwork_write_plan(intents);
@@ -1412,7 +1412,7 @@ void commits_and_undoes_artwork_in_other_containers(
             .replacement_raw_path = replacement.native(),
             .added_role = added_role,
             .added_description = {},
-            .replacement_embedded_source = std::nullopt,
+            .replacement_donor = std::nullopt,
         }});
         CHECK(plan && plan->ready() && plan->sources.size() == 1U);
         if (!plan || !plan->ready() || plan->sources.size() != 1U) {
@@ -1567,7 +1567,7 @@ void commits_and_recovers_artwork_at_unchanged_paths(
         .replacement_raw_path = replacement.native(),
         .added_role = metadata::ArtworkRole::front,
         .added_description = "Added cover",
-        .replacement_embedded_source = std::nullopt,
+        .replacement_donor = std::nullopt,
     };
     const auto add_plan = metadata::revalidate_artwork_write_plan({add_intent});
     CHECK(add_plan && add_plan->ready() && add_plan->sources.size() == 1U);
@@ -2404,7 +2404,7 @@ void artwork_multiple_changes_per_file(const std::filesystem::path& fixture_dire
                 .replacement_raw_path = image.native(),
                 .added_role = metadata::ArtworkRole::front,
                 .added_description = {},
-                .replacement_embedded_source = std::nullopt};
+                .replacement_donor = std::nullopt};
             const auto plan = metadata::revalidate_artwork_write_plan({add});
             CHECK(plan && plan->ready());
             if (plan && plan->ready()) {
@@ -2429,7 +2429,7 @@ void artwork_multiple_changes_per_file(const std::filesystem::path& fixture_dire
                                    .replacement_raw_path = std::nullopt,
                                    .added_role = metadata::ArtworkRole::front,
                                    .added_description = {},
-                                   .replacement_embedded_source = std::nullopt});
+                                   .replacement_donor = std::nullopt});
             }
         }
         // Re-adding an image being removed must be allowed.
@@ -2727,7 +2727,7 @@ void publishes_verified_native_flac_directly_at_changed_destination(
           .replacement_raw_path = {},
           .added_role = metadata::ArtworkRole::front,
           .added_description = {},
-          .replacement_embedded_source = std::nullopt}});
+          .replacement_donor = std::nullopt}});
     CHECK(art && art->ready());
     if (!art || !art->ready()) {
         return;
@@ -3633,7 +3633,7 @@ void damaged_unrelated_journal_does_not_block_cover_save(const std::filesystem::
         .replacement_raw_path = donor.native(),
         .added_role = metadata::ArtworkRole::front,
         .added_description = {},
-        .replacement_embedded_source = std::nullopt};
+        .replacement_donor = std::nullopt};
     metadata::ArtworkStoragePolicy policy;
     policy.write_folder_image = true;
     auto plan = operations::plan_artwork_storage({intent}, policy);
@@ -3691,7 +3691,7 @@ void folder_cover_policy_publication_and_recovery(const std::filesystem::path& f
                                             .replacement_raw_path = donor.native(),
                                             .added_role = metadata::ArtworkRole::front,
                                             .added_description = {},
-                                            .replacement_embedded_source = std::nullopt};
+                                            .replacement_donor = std::nullopt};
     metadata::ArtworkStoragePolicy policy{.embed = false,
                                           .write_folder_image = true,
                                           .folder_image_name = "cover.jpg",
@@ -4022,7 +4022,7 @@ void cover_size_limits_convert_each_destination(const std::filesystem::path& fix
             .replacement_raw_path = donor.native(),
             .added_role = metadata::ArtworkRole::front,
             .added_description = {},
-            .replacement_embedded_source = std::nullopt};
+            .replacement_donor = std::nullopt};
     };
     const auto intent = intent_for("track.flac");
     metadata::ArtworkStoragePolicy policy;
@@ -4069,6 +4069,44 @@ void cover_size_limits_convert_each_destination(const std::filesystem::path& fix
               }));
     }
 
+    // Two different originals can shrink to exactly the same embedded JPEG.
+    // The full-size folder copies must still agree within a directory.
+    const auto first_album = intent_for("first-album.flac");
+    auto other_album = intent_for("other-album.flac");
+    other_album.replacement_raw_path = (directory.path() / "fitted-2.jpg").native();
+    const auto same_thumbnail = [&](const metadata::ArtworkImageFile&, std::uint32_t,
+                                    const core::CancellationToken&) {
+        return metadata::read_artwork_image_file((directory.path() / "fitted-1.jpg").native());
+    };
+    policy.max_folder_edge = 0U;
+    auto conflict =
+        operations::plan_artwork_storage({first_album, other_album}, policy, {}, same_thumbnail);
+    CHECK(!conflict && conflict.error().code == core::ErrorCode::conflict);
+    CHECK(std::filesystem::create_directory(directory.path() / "other"));
+    other_album = intent_for("other/track.flac");
+    other_album.replacement_raw_path = (directory.path() / "fitted-2.jpg").native();
+    auto separate =
+        operations::plan_artwork_storage({first_album, other_album}, policy, {}, same_thumbnail);
+    CHECK(separate && separate->ready() && separate->sources.size() == 2U &&
+          separate->sources.front().folder_image && separate->sources.back().folder_image &&
+          separate->sources.front().folder_image->image.content_fingerprint ==
+              donor_image->content_fingerprint &&
+          separate->sources.back().folder_image->image.content_fingerprint == fitted(2U));
+
+    // Matching limits share one conversion and one destination inspection.
+    calls.clear();
+    policy.max_folder_edge = 1U;
+    auto access = operations::local_artwork_file_access();
+    int inspections = 0;
+    access.destination = [&, inspect = access.destination](const auto& path, const auto& token) {
+        ++inspections;
+        return inspect(path, token);
+    };
+    auto shared = operations::plan_artwork_storage({first_album, intent_for("shared.flac")}, policy,
+                                                   {}, fitter, access);
+    CHECK(shared && shared->ready() && calls == std::vector<std::uint32_t>{1U} && inspections == 1);
+    policy.max_folder_edge = 2U;
+
     // Folder only: the plan carries the folder's conversion itself.
     const auto third = intent_for("third.flac");
     calls.clear();
@@ -4079,6 +4117,19 @@ void cover_size_limits_convert_each_destination(const std::filesystem::path& fix
     if (plan && plan->ready())
         CHECK(plan->sources.front().folder_image &&
               plan->sources.front().folder_image->image.content_fingerprint == fitted(2U));
+
+    // A shared folder-only input is inspected once during this review.
+    int input_reads = 0;
+    inspections = 0;
+    access.image_file = [&, read = access.image_file](const auto& path, auto limit,
+                                                      const auto& token) {
+        ++input_reads;
+        return read(path, limit, token);
+    };
+    policy.max_folder_edge = 0U;
+    auto folder_only =
+        operations::plan_artwork_storage({first_album, third}, policy, {}, {}, access);
+    CHECK(folder_only && folder_only->ready() && input_reads == 1 && inspections == 1);
 
     // A cover within its limits is not touched.
     calls.clear();

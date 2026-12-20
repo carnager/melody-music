@@ -159,7 +159,11 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     struct BatchResult;
     struct ActionTarget {
         MetadataArtworkScopeSource scope;
+        std::size_t ordinal;
+    };
+    struct InventoryRow {
         metadata::ArtworkInventoryItem item;
+        std::vector<ActionTarget> targets;
     };
     struct LocalCover {
         std::string raw_path;
@@ -198,7 +202,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
                      std::optional<std::string> replacement_raw_path,
                      metadata::ArtworkRole added_role = metadata::ArtworkRole::front,
                      std::string added_description = {},
-                     std::optional<metadata::ArtworkInventoryItem> embedded_donor = std::nullopt);
+                     std::optional<metadata::ArtworkImageFile> donor = std::nullopt);
     void finishReview();
     void updatePendingPresentation();
     void startPendingPreviews();
@@ -245,11 +249,8 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     std::vector<metadata::ArtworkWritePlanIntent> pending_intents_;
     std::vector<metadata::ArtworkWritePlanIntent> pending_rows_;
     std::vector<MetadataArtworkScopeSource> scope_;
-    // Per inventory row: the embedded copies that row's image stands for,
-    // in the files whose covers can be changed (empty: view-only).
-    std::vector<std::vector<ActionTarget>> action_targets_;
-    // Per inventory row: one copy of its image, to copy or export.
-    std::vector<ActionTarget> copy_targets_;
+    // One representative picture to copy or export, plus its writable copies.
+    std::vector<InventoryRow> inventory_rows_;
     // The files covers can be added to; the rest are skipped.
     std::unordered_set<std::string> writable_sources_;
     ArtworkWritePlanApplierFactory applier_factory_;

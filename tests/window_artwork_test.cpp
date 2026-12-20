@@ -85,6 +85,21 @@ void BenchMainWindowTest::Artwork::coversAreResizedBeforeTheyTravel() {
     policy.write_folder_image = false;
     QVERIFY(send(policy));
     QCOMPARE(sent.back(), QSize(500, 400));
+
+    // Copy to Selection uses the engine's inventory, even when this computer
+    // has no file at either path.
+    metadata::ArtworkWritePlanIntent copy;
+    copy.kind = metadata::ArtworkWritePlanIntentKind::add;
+    for (const bool embedded : {true, false}) {
+        auto& donor = copy.replacement_donor.emplace();
+        donor.raw_path = embedded ? "/engine/song.flac" : "/engine/cover.jpg";
+        if (embedded)
+            donor.embedded_source_ordinal = 0U;
+        copy.replacement_raw_path = donor.raw_path;
+        auto staged = stageReplacements({copy}, tools, {}, policy);
+        QVERIFY(staged && staged->front() == copy);
+    }
+    QCOMPARE(sent.size(), 3U);
 }
 
 void BenchMainWindowTest::Artwork::metadataApplyCombinesTagsAndArtwork_data() {
@@ -125,7 +140,7 @@ void BenchMainWindowTest::Artwork::coverThumbnailAppliesPolicy() {
                                               QFile::encodeName(seed_image).toStdString(),
                                           .added_role = metadata::ArtworkRole::front,
                                           .added_description = {},
-                                          .replacement_embedded_source = std::nullopt};
+                                          .replacement_donor = std::nullopt};
     auto seed_plan = metadata::revalidate_artwork_write_plan({seed});
     auto seed_journal = persistence::SqliteMetadataOperationJournal::open(
         std::filesystem::path{media.filePath(QStringLiteral("seed.sqlite3")).toStdString()});
@@ -738,7 +753,7 @@ void BenchMainWindowTest::Artwork::removingEmbeddedCoversKeepsTheOneBesideTheFil
         .replacement_raw_path = QFile::encodeName(cover_path).toStdString(),
         .added_role = initial->items.front().role,
         .added_description = {},
-        .replacement_embedded_source = std::nullopt};
+        .replacement_donor = std::nullopt};
     const auto seed_plan = metadata::revalidate_artwork_write_plan({duplicate_role});
     QVERIFY(seed_plan && seed_plan->ready());
     auto seed_journal = persistence::SqliteMetadataOperationJournal::open(

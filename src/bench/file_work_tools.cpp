@@ -72,7 +72,7 @@ stageReplacements(std::vector<metadata::ArtworkWritePlanIntent> intents, const F
     // One handover per distinct image, however many files it goes into.
     std::map<std::string, std::string> staged;
     for (auto& intent : intents) {
-        if (!intent.replacement_raw_path) {
+        if (!intent.replacement_raw_path || intent.replacement_donor) {
             continue;
         }
         const auto here = *intent.replacement_raw_path;

@@ -62,8 +62,8 @@ replacement_input(const ArtworkWritePlanIntent& intent) {
     if (!intent.replacement_raw_path) {
         return std::nullopt;
     }
-    if (intent.replacement_embedded_source) {
-        return intent.replacement_embedded_source->image_file();
+    if (intent.replacement_donor) {
+        return intent.replacement_donor;
     }
     ArtworkImageFile image{};
     image.raw_path = *intent.replacement_raw_path;
@@ -91,15 +91,14 @@ replacement_input(const ArtworkWritePlanIntent& intent) {
             intent.replacement_raw_path->find('\0') != std::string::npos) {
             return false;
         }
-        const auto embedded_shape =
-            !intent.replacement_embedded_source ||
-            (intent.replacement_embedded_source->provenance == ArtworkProvenance::embedded &&
-             intent.replacement_embedded_source->raw_source_path == *intent.replacement_raw_path);
-        return embedded_shape &&
+        const auto& donor = intent.replacement_donor;
+        return (!donor ||
+                (donor->raw_path == *intent.replacement_raw_path && donor->byte_size > 0U)) &&
                (intent.kind != ArtworkWritePlanIntentKind::add ||
                 intent.added_description.size() <= maximum_added_description_bytes);
     }
-    return intent.kind == ArtworkWritePlanIntentKind::remove && !intent.replacement_raw_path;
+    return intent.kind == ArtworkWritePlanIntentKind::remove && !intent.replacement_raw_path &&
+           !intent.replacement_donor;
 }
 
 [[nodiscard]] ArtworkWritePlanSource make_source(const ArtworkWritePlanIntent& intent) {
@@ -283,7 +282,7 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
         }
         return inventory_cache.emplace(path, inventory_reader(path, cancellation)).first->second;
     };
-    std::unordered_map<std::string, ArtworkImageFile> replacement_cache;
+    std::unordered_map<std::string, core::Result<ArtworkImageFile>> replacement_cache;
     replacement_cache.reserve(plan.sources.size());
     for (auto& source : plan.sources) {
         if (cancellation.is_cancellation_requested()) {
@@ -392,26 +391,39 @@ build_artwork_write_plan(const std::vector<ArtworkWritePlanIntent>& intents,
                 source.change.replacement.reset();
                 continue;
             }
-        } else if (const auto cached = replacement_cache.find(replacement_path);
-                   cached != replacement_cache.end()) {
-            source.change.replacement = cached->second;
         } else {
-            auto replacement = image_reader(replacement_path, cancellation);
+            auto cached = replacement_cache.find(replacement_path);
+            if (cached == replacement_cache.end()) {
+                cached =
+                    replacement_cache
+                        .emplace(replacement_path, image_reader(replacement_path, cancellation))
+                        .first;
+            }
+            const auto& replacement = cached->second;
             if (!replacement) {
                 if (replacement.error().code == core::ErrorCode::cancelled) {
-                    return std::unexpected(std::move(replacement.error()));
+                    return std::unexpected(replacement.error());
                 }
                 const auto issue_kind =
                     replacement.error().code == core::ErrorCode::unsupported ||
                             replacement.error().code == core::ErrorCode::limit_exceeded
                         ? ArtworkWritePlanIssueKind::replacement_unsupported
                         : ArtworkWritePlanIssueKind::replacement_unavailable;
-                add_issue(source, issue_kind, std::move(replacement.error()));
+                add_issue(source, issue_kind, replacement.error());
                 source.change.replacement.reset();
                 continue;
             }
-            replacement_cache.emplace(replacement_path, *replacement);
-            source.change.replacement = std::move(*replacement);
+            // An uninspected path has no byte count. Copied folder images
+            // already have a review that must match the fresh read.
+            if (source.change.replacement->byte_size != 0U &&
+                *source.change.replacement != *replacement) {
+                add_issue(source, ArtworkWritePlanIssueKind::replacement_unavailable,
+                          plan_error(core::ErrorCode::conflict,
+                                     "Folder image changed after inspection", replacement_path));
+                source.change.replacement.reset();
+                continue;
+            }
+            source.change.replacement = *replacement;
         }
         const auto& replacement = *source.change.replacement;
         if (!replacement.width || !replacement.height ||

@@ -45,9 +45,9 @@ struct ArtworkWritePlanIntent {
     // description to construct the new native FLAC picture.
     ArtworkRole added_role{ArtworkRole::front};
     std::string added_description;
-    // Copy uses one already inventoried embedded donor. The plan revalidates
-    // this compact evidence; it never carries the encoded image bytes.
-    std::optional<ArtworkInventoryItem> replacement_embedded_source;
+    // Copy uses an engine inventory item, either an embedded picture or a
+    // folder image. The plan rechecks the reviewed revision and fingerprint.
+    std::optional<ArtworkImageFile> replacement_donor;
 
     friend bool operator==(const ArtworkWritePlanIntent&, const ArtworkWritePlanIntent&) = default;
 };

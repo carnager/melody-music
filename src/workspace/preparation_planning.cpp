@@ -43,13 +43,14 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
         if (!staged) {
             return std::unexpected(staged.error());
         }
-        auto art = operations::plan_artwork_storage(*staged, request.cover_policy, cancellation,
-                                                    artworkFitterFor(tools), tools.artwork);
+        auto art =
+            operations::plan_artwork_storage(std::move(*staged), request.cover_policy, cancellation,
+                                             artworkFitterFor(tools), tools.artwork);
         if (!art) {
             return std::unexpected(art.error());
         }
         auto merged = metadata::merge_artwork_write_plan(
-            metadata_plan.value_or(metadata::MetadataWritePlan{}), std::move(*art));
+            std::move(metadata_plan).value_or(metadata::MetadataWritePlan{}), std::move(*art));
         if (!merged) {
             return std::unexpected(merged.error());
         }

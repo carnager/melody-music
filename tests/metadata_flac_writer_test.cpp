@@ -580,7 +580,7 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
         .replacement_raw_path = replacement.native(),
         .added_role = trackknife::metadata::ArtworkRole::front,
         .added_description = {},
-        .replacement_embedded_source = std::nullopt,
+        .replacement_donor = std::nullopt,
     };
     const auto replace_plan = trackknife::metadata::revalidate_artwork_write_plan({replace_intent});
     CHECK(replace_plan.has_value());
@@ -678,7 +678,7 @@ void preparesVerifiedArtworkReplaceAndRemove(const std::filesystem::path& fixtur
         .replacement_raw_path = source.native(),
         .added_role = source_inventory->items[0].role,
         .added_description = source_inventory->items[0].description,
-        .replacement_embedded_source = source_inventory->items[0],
+        .replacement_donor = source_inventory->items[0].image_file(),
     };
     const auto copy_plan = trackknife::metadata::revalidate_artwork_write_plan({copy_intent});
     CHECK(copy_plan && copy_plan->ready());

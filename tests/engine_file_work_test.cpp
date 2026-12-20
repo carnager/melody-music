@@ -1928,7 +1928,7 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
                                              .replacement_raw_path = staged->raw_path,
                                              .added_role = metadata::ArtworkRole::front,
                                              .added_description = {},
-                                             .replacement_embedded_source = std::nullopt}};
+                                             .replacement_donor = std::nullopt}};
         const metadata::ArtworkStoragePolicy storage{};
         const auto plan_there =
             operations::plan_artwork_storage(intents, storage, {}, {}, remote_access);

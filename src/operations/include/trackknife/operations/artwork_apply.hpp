@@ -56,7 +56,7 @@ struct ArtworkFileAccess {
 // Captures policy destinations and detects conflicting images for a shared
 // folder. A policy with a size limit needs a fitter.
 [[nodiscard]] core::Result<metadata::ArtworkWritePlan>
-plan_artwork_storage(const std::vector<metadata::ArtworkWritePlanIntent>& intents,
+plan_artwork_storage(std::vector<metadata::ArtworkWritePlanIntent> intents,
                      const metadata::ArtworkStoragePolicy& policy,
                      const core::CancellationToken& cancellation = {},
                      const ArtworkImageFitter& fitter = {},

@@ -412,7 +412,7 @@ void roundTripsOggArtworkEdits(const std::filesystem::path& fixture_directory,
         .replacement_raw_path = replacement.native(),
         .added_role = ArtworkRole::front,
         .added_description = {},
-        .replacement_embedded_source = std::nullopt,
+        .replacement_donor = std::nullopt,
     };
     const auto write =
         [&](const std::vector<ArtworkWritePlanIntent>& intents,

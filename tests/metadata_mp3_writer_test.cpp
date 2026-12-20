@@ -892,7 +892,7 @@ void roundTripsApicArtworkEdits(const std::filesystem::path& fixture_directory) 
         .replacement_raw_path = replacement.native(),
         .added_role = trackknife::metadata::ArtworkRole::front,
         .added_description = {},
-        .replacement_embedded_source = std::nullopt,
+        .replacement_donor = std::nullopt,
     };
     const auto replace_plan = trackknife::metadata::revalidate_artwork_write_plan({replace_intent});
     CHECK(replace_plan.has_value() && replace_plan->ready());

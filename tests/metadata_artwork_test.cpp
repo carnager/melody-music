@@ -295,7 +295,7 @@ void plansNativeFlacReplaceAndRemove(const std::filesystem::path& fixture_direct
         .replacement_raw_path = replacement.native(),
         .added_role = trackknife::metadata::ArtworkRole::front,
         .added_description = {},
-        .replacement_embedded_source = std::nullopt,
+        .replacement_donor = std::nullopt,
     };
     auto duplicate = first;
     duplicate.occurrence_index = 7U;
@@ -347,7 +347,7 @@ void plansNativeFlacReplaceAndRemove(const std::filesystem::path& fixture_direct
         .replacement_raw_path = inventory->items.front().raw_source_path,
         .added_role = inventory->items.front().role,
         .added_description = inventory->items.front().description,
-        .replacement_embedded_source = inventory->items.front(),
+        .replacement_donor = inventory->items.front().image_file(),
     };
     const auto copy = trackknife::metadata::revalidate_artwork_write_plan({copy_intent});
     CHECK(copy && copy->ready());
@@ -377,14 +377,14 @@ void plansNativeFlacReplaceAndRemove(const std::filesystem::path& fixture_direct
         return;
     }
     second.expected_media_revision = *revision;
-    ++second.replacement_embedded_source->source_revision.size;
+    ++second.replacement_donor->source_revision.size;
     const auto stale_copy =
         trackknife::metadata::revalidate_artwork_write_plan({copy_intent, second});
     CHECK(stale_copy && !stale_copy->ready() && stale_copy->sources.size() == 2U &&
           stale_copy->sources.front().ready() &&
           has_plan_issue(stale_copy->sources.back(),
                          ArtworkWritePlanIssueKind::replacement_unavailable));
-    second.replacement_embedded_source = copy_intent.replacement_embedded_source;
+    second.replacement_donor = copy_intent.replacement_donor;
     auto both = trackknife::metadata::revalidate_artwork_write_plan({second, copy_intent});
     CHECK(both && both->ready());
     if (both && both->ready()) {
@@ -403,6 +403,16 @@ void plansNativeFlacReplaceAndRemove(const std::filesystem::path& fixture_direct
                       (std::vector<std::size_t>{9U, 12U}));
         }
     }
+
+    auto folder_copy = first;
+    folder_copy.replacement_donor = *replacement_evidence;
+    const auto fresh_folder = trackknife::metadata::revalidate_artwork_write_plan({folder_copy});
+    CHECK(fresh_folder && fresh_folder->ready());
+    ++folder_copy.replacement_donor->source_revision.size;
+    const auto stale_folder = trackknife::metadata::revalidate_artwork_write_plan({folder_copy});
+    CHECK(stale_folder && !stale_folder->ready() &&
+          has_plan_issue(stale_folder->sources.front(),
+                         ArtworkWritePlanIssueKind::replacement_unavailable));
 
     auto remove_intent = first;
     remove_intent.kind = ArtworkWritePlanIntentKind::remove;
