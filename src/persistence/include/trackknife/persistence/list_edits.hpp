@@ -10,9 +10,9 @@
 #include <iterator>
 #include <list>
 #include <optional>
-#include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace trackknife::persistence {
@@ -39,21 +39,6 @@ struct ListEdit {
     friend bool operator==(const ListEdit&, const ListEdit&) = default;
 };
 
-namespace detail {
-struct IdHash {
-    [[nodiscard]] std::size_t operator()(const core::StableId& id) const noexcept {
-        // FNV-1a over the bytes: identities are random, but nothing here
-        // depends on that.
-        std::uint64_t hash = 14695981039346656037ULL;
-        for (const auto byte : id.bytes()) {
-            hash = (hash ^ byte) * 1099511628211ULL;
-        }
-        return static_cast<std::size_t>(hash);
-    }
-};
-[[nodiscard]] core::Error edit_refused(core::ErrorCode code, std::string message);
-} // namespace detail
-
 // Applies `edits` in order to a list of anything with an identity:
 // `identity(element)` names one, and `make(item)` is what an inserted or
 // updated item becomes. An entry or anchor the list does not hold, an insert
@@ -63,111 +48,93 @@ template <typename Element, typename Identity, typename Make>
 [[nodiscard]] core::Result<void> apply_list_edits(std::vector<Element>& list,
                                                   const std::vector<ListEdit>& edits,
                                                   Identity identity, Make make) {
-    using Working = std::list<Element>;
-    Working working{list.begin(), list.end()};
-    std::unordered_map<core::StableId, typename Working::iterator, detail::IdHash> where;
-    where.reserve(working.size());
-    for (auto at = working.begin(); at != working.end(); ++at) {
-        where.emplace(identity(*at), at);
+    if (edits.empty()) {
+        return {};
     }
-    const auto position_after = [&](const std::optional<core::StableId>& after)
-        -> core::Result<typename Working::iterator> {
-        if (!after) {
-            return working.begin();
-        }
-        const auto found = where.find(*after);
-        if (found == where.end()) {
-            return std::unexpected(
-                detail::edit_refused(core::ErrorCode::not_found,
-                                     "an edit is placed after an entry the list does not hold"));
-        }
-        return std::next(found->second);
+    // Move references while validating. The original rows are untouched until
+    // every edit has succeeded, even when a new entry is itself moved or updated.
+    struct Slot {
+        Element* original;
+        const EngineListItem* replacement;
     };
+    using Working = std::list<Slot>;
+    Working working;
+    std::unordered_map<core::StableId, typename Working::iterator> where;
+    where.reserve(list.size());
+    for (auto& row : list) {
+        where.emplace(identity(row), working.insert(working.end(), Slot{&row, nullptr}));
+    }
     for (const auto& edit : edits) {
-        switch (edit.kind) {
-        case ListEdit::Kind::remove: {
-            std::unordered_set<core::StableId, detail::IdHash> named;
+        const bool moving = edit.kind == ListEdit::Kind::move;
+        Working taken;
+        if (moving || edit.kind == ListEdit::Kind::remove) {
+            std::unordered_set<core::StableId> named;
             for (const auto& entry : edit.entries) {
                 if (!named.insert(entry).second) {
-                    return std::unexpected(detail::edit_refused(core::ErrorCode::invalid_argument,
-                                                                "an edit names an entry twice"));
+                    return core::fail(core::ErrorCode::invalid_argument,
+                                      "an edit names an entry twice");
                 }
                 const auto found = where.find(entry);
                 if (found == where.end()) {
-                    return std::unexpected(
-                        detail::edit_refused(core::ErrorCode::not_found,
-                                             "an edit removes an entry the list does not hold"));
+                    return core::fail(core::ErrorCode::not_found,
+                                      moving ? "an edit moves an entry the list does not hold"
+                                             : "an edit removes an entry the list does not hold");
                 }
-                working.erase(found->second);
-                where.erase(found);
+                if (moving) {
+                    taken.splice(taken.end(), working, found->second);
+                } else {
+                    working.erase(found->second);
+                    where.erase(found);
+                }
             }
-            break;
-        }
-        case ListEdit::Kind::insert: {
-            auto at = position_after(edit.after);
-            if (!at) {
-                return std::unexpected(std::move(at.error()));
-            }
-            for (const auto& item : edit.items) {
-                if (item.entry_id.is_nil() || where.contains(item.entry_id)) {
-                    return std::unexpected(detail::edit_refused(
-                        core::ErrorCode::invalid_argument,
-                        "an inserted entry needs an identity the list does not hold"));
-                }
-                where.emplace(item.entry_id, working.insert(*at, make(item)));
-            }
-            break;
-        }
-        case ListEdit::Kind::move: {
-            std::unordered_set<core::StableId, detail::IdHash> named;
-            std::vector<typename Working::iterator> moving;
-            moving.reserve(edit.entries.size());
-            for (const auto& entry : edit.entries) {
-                if (!named.insert(entry).second) {
-                    return std::unexpected(detail::edit_refused(core::ErrorCode::invalid_argument,
-                                                                "an edit names an entry twice"));
-                }
-                const auto found = where.find(entry);
-                if (found == where.end()) {
-                    return std::unexpected(
-                        detail::edit_refused(core::ErrorCode::not_found,
-                                             "an edit moves an entry the list does not hold"));
-                }
-                moving.push_back(found->second);
+            if (!moving) {
+                continue;
             }
             if (edit.after && named.contains(*edit.after)) {
-                return std::unexpected(
-                    detail::edit_refused(core::ErrorCode::invalid_argument,
-                                         "entries cannot be moved after one of themselves"));
+                return core::fail(core::ErrorCode::invalid_argument,
+                                  "entries cannot be moved after one of themselves");
             }
-            // Taken out first, so the anchor is found where it is once they
-            // have gone.
-            Working taken;
-            for (const auto at : moving) {
-                taken.splice(taken.end(), working, at);
-            }
-            auto at = position_after(edit.after);
-            if (!at) {
-                return std::unexpected(std::move(at.error()));
-            }
-            working.splice(*at, taken);
-            break;
         }
-        case ListEdit::Kind::update: {
+        if (edit.kind == ListEdit::Kind::update) {
             for (const auto& item : edit.items) {
                 const auto found = where.find(item.entry_id);
                 if (found == where.end()) {
-                    return std::unexpected(
-                        detail::edit_refused(core::ErrorCode::not_found,
-                                             "an edit updates an entry the list does not hold"));
+                    return core::fail(core::ErrorCode::not_found,
+                                      "an edit updates an entry the list does not hold");
                 }
-                *found->second = make(item);
+                found->second->replacement = &item;
             }
-            break;
+            continue;
         }
+
+        // Resolve the anchor after the moving rows have been lifted out.
+        auto at = working.begin();
+        if (edit.after) {
+            const auto anchor = where.find(*edit.after);
+            if (anchor == where.end()) {
+                return core::fail(core::ErrorCode::not_found,
+                                  "an edit is placed after an entry the list does not hold");
+            }
+            at = std::next(anchor->second);
+        }
+        if (moving) {
+            working.splice(at, taken);
+        } else {
+            for (const auto& item : edit.items) {
+                if (item.entry_id.is_nil() || where.contains(item.entry_id)) {
+                    return core::fail(core::ErrorCode::invalid_argument,
+                                      "an inserted entry needs an identity the list does not hold");
+                }
+                where.emplace(item.entry_id, working.insert(at, Slot{nullptr, &item}));
+            }
         }
     }
-    list.assign(std::make_move_iterator(working.begin()), std::make_move_iterator(working.end()));
+    std::vector<Element> result;
+    result.reserve(working.size());
+    for (const auto& slot : working) {
+        result.push_back(slot.replacement ? make(*slot.replacement) : std::move(*slot.original));
+    }
+    list = std::move(result);
     return {};
 }
 

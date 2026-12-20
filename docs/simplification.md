@@ -47,6 +47,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Cover selection and folder review | 196,036 | 6,922 |
 | Reading artwork once | 195,880 | 7,078 |
 | Saved playlist sync | 195,727 | 7,231 |
+| Playlist entry lookup and edits | 195,681 | 7,277 |
 
 ## Catalogue and file requests
 
@@ -413,6 +414,17 @@ entirely, including when playback starts.
 
 The window tests check that scratch tabs need no sync reads and that an
 opened CUE range, stream selection and gain survive without a new revision.
+
+## Playlist entry lookup and edits
+
+A tab indexes its stable entry identities on demand. Playback and library
+replies share that index, including when a track appears twice. A reply
+for a file replaced in the meantime is discarded. The edit planner matches
+each wanted entry once. Applying an edit batch works on references until
+all operations have passed validation, avoiding a copy of every track.
+
+Tests cover reordering during a lookup, a late reply, undo, moving an
+updated insert, and rollback after an invalid move.
 
 ## Build sample
 

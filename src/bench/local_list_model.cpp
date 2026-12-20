@@ -18,8 +18,8 @@
 #include <iterator>
 #include <map>
 #include <numeric>
-#include <set>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 namespace trackknife::bench {
@@ -32,9 +32,12 @@ namespace {
 // collisions keeps the invariant at the insertion boundary, mirroring what
 // ListRepository::replace_all does when the list is written.
 void stamp_distinct_entry_ids(std::vector<LocalTrackRow>& rows,
-                              std::set<trackknife::core::StableId> seen) {
+                              const LocalListModel* existing = nullptr) {
+    std::unordered_set<core::StableId> seen;
+    seen.reserve(rows.size());
     for (auto& row : rows) {
-        while (row.entry_id.is_nil() || !seen.insert(row.entry_id).second) {
+        while (row.entry_id.is_nil() || (existing && existing->rowOfEntry(row.entry_id, -1) >= 0) ||
+               !seen.insert(row.entry_id).second) {
             row.entry_id = trackknife::core::StableId::random();
         }
     }
@@ -116,12 +119,13 @@ void LocalListModel::replaceRows(std::vector<LocalTrackRow> rows, const bool rem
     } else {
         clearHistory();
     }
-    stamp_distinct_entry_ids(rows, {});
+    stamp_distinct_entry_ids(rows);
     beginResetModel();
     if (remember) {
         edit.detached = std::move(rows_);
     }
     rows_ = std::move(rows);
+    entry_rows_.clear();
     endResetModel();
     refreshCurrentRow();
     if (remember) {
@@ -249,11 +253,7 @@ void LocalListModel::appendRows(std::vector<LocalTrackRow> rows, const int inser
     if (rows.empty()) {
         return;
     }
-    std::set<trackknife::core::StableId> existing;
-    for (const auto& row : rows_) {
-        existing.insert(row.entry_id);
-    }
-    stamp_distinct_entry_ids(rows, std::move(existing));
+    stamp_distinct_entry_ids(rows, this);
     const auto row_count = static_cast<int>(rows_.size());
     const auto target = insertion_row < 0 || insertion_row > row_count ? row_count : insertion_row;
     const auto count = static_cast<int>(rows.size());
@@ -263,6 +263,13 @@ void LocalListModel::appendRows(std::vector<LocalTrackRow> rows, const int inser
     beginInsertRows({}, target, target + static_cast<int>(rows.size()) - 1);
     rows_.insert(rows_.begin() + target, std::make_move_iterator(rows.begin()),
                  std::make_move_iterator(rows.end()));
+    if (target == row_count && entry_rows_.size() == static_cast<std::size_t>(target)) {
+        for (int row = target; row < target + count; ++row) {
+            entry_rows_.emplace(rows_[static_cast<std::size_t>(row)].entry_id, row);
+        }
+    } else {
+        entry_rows_.clear();
+    }
     endInsertRows();
     refreshCurrentRow();
     if (remember) {
@@ -349,6 +356,7 @@ void LocalListModel::reorderRows(std::vector<int> rows, const int insertion_row)
                      std::make_move_iterator(moved.end()));
         if (current_row_ >= 0)
             current_row_ = edit.order[static_cast<std::size_t>(current_row_)];
+        entry_rows_.clear();
         endMoveRows();
         refreshCurrentRow();
         rememberEdit(std::move(edit));
@@ -400,6 +408,7 @@ void LocalListModel::applyOrder(const std::vector<int>& order) {
     changePersistentIndexList(previous, next);
     if (current_row_ >= 0)
         current_row_ = destinations[static_cast<std::size_t>(current_row_)];
+    entry_rows_.clear();
     emit layoutChanged();
     refreshCurrentRow();
 }
@@ -508,6 +517,7 @@ void LocalListModel::removePositions(const std::vector<int>& positions,
             current_row_ = -1;
             current_source_ = {};
         }
+        entry_rows_.clear();
         endRemoveRows();
         end = begin;
     }
@@ -524,6 +534,7 @@ void LocalListModel::replayEdit(Edit& edit, const bool undoing) {
     } else if (edit.kind == Edit::Kind::replacement) {
         beginResetModel();
         rows_.swap(edit.detached);
+        entry_rows_.clear();
         endResetModel();
         refreshCurrentRow();
     } else if ((edit.kind == Edit::Kind::removal && undoing) ||
@@ -542,6 +553,7 @@ void LocalListModel::replayEdit(Edit& edit, const bool undoing) {
                 std::make_move_iterator(edit.detached.begin() + static_cast<std::ptrdiff_t>(end)));
             if (current_row_ >= first)
                 current_row_ += last - first + 1;
+            entry_rows_.clear();
             endInsertRows();
             begin = end;
         }
@@ -596,21 +608,19 @@ bool LocalListModel::applyMetadata(const std::string& raw_path, const int hint_r
     return true;
 }
 
-bool LocalListModel::describeRow(const int row, const core::StableId& entry,
-                                 LocalTrackRow described) {
-    if (row < 0 || row >= static_cast<int>(rows_.size())) {
+bool LocalListModel::describeRow(const core::StableId& entry, LocalTrackRow described) {
+    const auto row = rowOfEntry(entry, -1);
+    if (row < 0) {
         return false;
     }
     auto& current = rows_[static_cast<std::size_t>(row)];
-    if (current.entry_id != entry) {
+    if (current.raw_path != described.raw_path || current.segment) {
         return false;
     }
     touched();
     described.entry_id = current.entry_id;
-    described.raw_path = current.raw_path;
     described.logical_reference = current.logical_reference;
     described.selection = current.selection;
-    described.segment = current.segment;
     if (!described.duration_ms) {
         described.duration_ms = current.duration_ms;
     }
@@ -698,6 +708,7 @@ bool LocalListModel::applyProbeRows(const std::string& raw_path, const int hint_
         beginInsertRows({}, first_inserted, last_inserted);
         rows_.insert(rows_.begin() + first_inserted, std::make_move_iterator(rows.begin() + 1),
                      std::make_move_iterator(rows.end()));
+        entry_rows_.clear();
         endInsertRows();
     }
     refreshCurrentRow();
@@ -986,9 +997,14 @@ int LocalListModel::rowOfEntry(const core::StableId& entry, const int hint_row) 
         rows_[static_cast<std::size_t>(hint_row)].entry_id == entry) {
         return hint_row;
     }
-    const auto found = std::ranges::find_if(
-        rows_, [&entry](const LocalTrackRow& row) { return row.entry_id == entry; });
-    return found == rows_.end() ? -1 : static_cast<int>(std::distance(rows_.begin(), found));
+    if (entry_rows_.empty()) {
+        entry_rows_.reserve(rows_.size());
+        for (std::size_t row = 0; row < rows_.size(); ++row) {
+            entry_rows_.emplace(rows_[row].entry_id, static_cast<int>(row));
+        }
+    }
+    const auto found = entry_rows_.find(entry);
+    return found == entry_rows_.end() ? -1 : found->second;
 }
 
 int LocalListModel::rowOfSource(const LocalTrackSource& source, const int hint_row) const {

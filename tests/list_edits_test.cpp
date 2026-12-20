@@ -134,6 +134,31 @@ int main() {
         require(entries_moved(plan) == list.size() - 1U, "a reversal keeps one row in place");
     }
 
+    // A later operation can refer to an earlier insert or replacement.
+    {
+        auto applied = list;
+        const auto added = item("added");
+        auto updated = added;
+        updated.title = "updated";
+        std::vector<ListEdit> edits{
+            {.kind = ListEdit::Kind::insert, .entries = {}, .items = {added}, .after = {}},
+            {.kind = ListEdit::Kind::update, .entries = {}, .items = {updated}, .after = {}},
+            {.kind = ListEdit::Kind::move,
+             .entries = {added.entry_id, list[0].entry_id},
+             .items = {},
+             .after = list.back().entry_id}};
+        auto expected = list;
+        expected.erase(expected.begin());
+        expected.push_back(updated);
+        expected.push_back(list.front());
+        require(persistence::apply_list_edits(applied, edits) && applied == expected,
+                "move an updated insert and an existing entry together");
+        edits.back().entries.push_back(added.entry_id);
+        applied = list;
+        require(!persistence::apply_list_edits(applied, edits) && applied == list,
+                "a repeated move identity rolls back the insert and update too");
+    }
+
     // Refusals leave the list as it was.
     {
         auto applied = list;

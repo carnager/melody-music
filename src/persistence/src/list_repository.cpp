@@ -1832,11 +1832,11 @@ constexpr std::size_t maximum_engine_list_text_bytes = 4'096U;
     if (items.size() > maximum_items_per_document) {
         return invalid("A list holds at most 1000000 entries");
     }
-    std::unordered_set<std::string> entries;
+    std::unordered_set<core::StableId> entries;
     entries.reserve(items.size());
     for (const auto& item : items) {
         if (item.raw_path.empty() || item.entry_id.is_nil() ||
-            !entries.insert(item.entry_id.to_string()).second) {
+            !entries.insert(item.entry_id).second) {
             return invalid("Every list entry needs a path and an identity of its own");
         }
         if (item.title.size() > maximum_engine_list_text_bytes ||

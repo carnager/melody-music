@@ -56,6 +56,7 @@ class LocalListEditTest final : public QObject {
     void asynchronousCancellationAndStaleSnapshots();
     void limitsRejectIncompleteEdits();
     void entryIdentitiesStayDistinctAndSurviveReordering();
+    void descriptionsFollowEntriesButNeverReplaceAnotherFile();
     void probingPreservesEntryIdentity();
     void thePlayingEntryIsFoundByIdentity();
 };
@@ -89,6 +90,36 @@ void LocalListEditTest::thePlayingEntryIsFoundByIdentity() {
     // An entry that leaves the list is not guessed at.
     model.replaceRows({reversed[0], reversed[1]});
     QCOMPARE(playback.resolveRow(list), -1);
+}
+
+void LocalListEditTest::descriptionsFollowEntriesButNeverReplaceAnotherFile() {
+    LocalListModel model;
+    const auto first = row("A", "/first.flac");
+    model.replaceRows({first, row("B")});
+    QCOMPARE(model.rowOfEntry(first.entry_id, -1), 0);
+    model.appendRows({first});
+    const auto copy = model.rows().back().entry_id;
+    QCOMPARE(model.rowOfEntry(copy, -1), 2);
+    model.reorderRows({0}, 3);
+    QVERIFY(model.describeRow(first.entry_id, row("Described", first.raw_path)));
+    QCOMPARE(model.rows()[2].title, std::string{"Described"});
+    QCOMPARE(model.rows()[1].title, first.title);
+    model.removeRowIndexes({2});
+    QVERIFY(!model.describeRow(first.entry_id, first));
+    QVERIFY(model.undo());
+    QCOMPARE(model.rowOfEntry(first.entry_id, -1), 2);
+    QVERIFY(model.undo());
+    QCOMPARE(model.rowOfEntry(first.entry_id, -1), 0);
+
+    auto changed = first;
+    changed.raw_path = "/replacement.flac";
+    model.replaceRows({row("B"), changed});
+    const auto revision = model.contentRevision();
+    QVERIFY(!model.describeRow(first.entry_id, row("Stale", first.raw_path)));
+    QCOMPARE(model.contentRevision(), revision);
+    QCOMPARE(model.rows().back().title, first.title);
+    QVERIFY(model.describeRow(first.entry_id, row("Updated", changed.raw_path)));
+    QCOMPARE(model.rows().back().title, std::string{"Updated"});
 }
 
 // A probe refreshes what a row says about its track. It must not

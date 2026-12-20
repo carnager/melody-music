@@ -171,9 +171,8 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
                 // Nor is it in the engine's queue any more, as this window
                 // knows it.
                 if (engine_queue_) {
-                    std::erase_if(*engine_queue_, [&state](const auto& held) {
-                        return QString::fromStdString(held.entry.to_string()) == state.consumed;
-                    });
+                    std::erase_if(*engine_queue_,
+                                  [&dropped](const auto& held) { return held.entry == *dropped; });
                 }
                 schedulePersist();
                 break;
@@ -202,14 +201,10 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
                 view_->refreshUpNext();
             }
         }
-        if (auto* tab = tabForDocument(playback_.anchors.document); tab != nullptr) {
-            const auto& rows = tab->model->rows();
-            const auto match = std::find_if(rows.begin(), rows.end(), [&state](const auto& row) {
-                return QString::fromStdString(row.entry_id.to_string()) == state.entry;
-            });
-            if (match != rows.end()) {
-                const auto row = static_cast<int>(std::distance(rows.begin(), match));
-                playback_.anchors.current = match->entry_id;
+        if (auto* tab = tabForDocument(playback_.anchors.document); started && tab != nullptr) {
+            const auto row = tab->model->rowOfEntry(*started, playback_.row);
+            if (row >= 0) {
+                playback_.anchors.current = *started;
                 playback_.row = row;
                 tab->model->setCurrentSource(tab->model->source(row), row);
             }

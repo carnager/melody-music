@@ -227,8 +227,8 @@ class LocalListModel final : public QAbstractTableModel {
     bool applyProbeRows(const std::string& raw_path, int hint_row, std::vector<LocalTrackRow> rows);
     // The row at `row`, when it is still entry `entry`, takes what
     // its engine's library knows of its file; its place, identity and the
-    // part of the file it plays stay. False when it is not that entry.
-    bool describeRow(int row, const core::StableId& entry, LocalTrackRow described);
+    // part of the file it plays stay. Ignore a reply for a replaced file.
+    bool describeRow(const core::StableId& entry, LocalTrackRow described);
     // The rows at these paths -- or under them, a folder; or,
     // `everything`, every row -- whose files changed, to be described again.
     // A CUE track is described by its sheet, and is left out.
@@ -435,6 +435,9 @@ class LocalListModel final : public QAbstractTableModel {
     void emitCurrentRowChanged(int row);
 
     std::vector<LocalTrackRow> rows_;
+    // Built on the first lookup without a useful hint. Only changes of
+    // membership or order invalidate it, never tag or artwork updates.
+    mutable std::unordered_map<core::StableId, int> entry_rows_;
     QHash<QString, QImage> artwork_;
     LocalTrackSource current_source_;
     int current_row_{-1};

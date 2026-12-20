@@ -8,6 +8,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -45,3 +46,15 @@ class StableId final {
 };
 
 } // namespace trackknife::core
+
+template <> struct std::hash<trackknife::core::StableId> {
+    [[nodiscard]] std::size_t operator()(const trackknife::core::StableId& id) const noexcept {
+        // FNV-1a over the bytes: identities are random, but nothing here
+        // depends on that.
+        std::uint64_t result = 14695981039346656037ULL;
+        for (const auto byte : id.bytes()) {
+            result = (result ^ byte) * 1099511628211ULL;
+        }
+        return static_cast<std::size_t>(result);
+    }
+};

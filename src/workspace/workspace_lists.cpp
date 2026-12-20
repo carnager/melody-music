@@ -24,7 +24,6 @@
 #include <iterator>
 #include <ranges>
 #include <span>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -167,16 +166,15 @@ void Workspace::adoptEngineList(const persistence::ListDocument& document) {
     if (tab == nullptr) {
         return;
     }
-    std::unordered_map<std::string, const LocalTrackRow*> current;
-    for (const auto& row : tab->model->rows()) {
-        current.emplace(row.entry_id.to_string(), &row);
-    }
     auto rows = rowsOfDocument(document);
     for (auto& row : rows) {
-        const auto known = current.find(row.entry_id.to_string());
-        if (known != current.end() && known->second->raw_path == row.raw_path &&
-            known->second->segment == row.segment && known->second->selection == row.selection) {
-            row = *known->second;
+        const auto at = tab->model->rowOfEntry(row.entry_id, -1);
+        if (at >= 0) {
+            const auto& known = tab->model->rows()[static_cast<std::size_t>(at)];
+            if (known.raw_path == row.raw_path && known.segment == row.segment &&
+                known.selection == row.selection) {
+                row = known;
+            }
         }
     }
     tab->model->replaceRows(std::move(rows));
@@ -208,12 +206,10 @@ void Workspace::describeEngineRows(ListTab& tab) {
     // title is its own.
     // And the rows whose files changed since.
     std::vector<core::StableId> entries;
-    std::unordered_set<std::string> again;
-    for (const auto& entry : redescribe_.take(id)) {
-        again.insert(entry.to_string());
-    }
+    const auto pending = redescribe_.take(id);
+    const std::unordered_set<core::StableId> again(pending.begin(), pending.end());
     for (const auto& row : tab.model->rows()) {
-        if (!row.segment && (!row.source_revision || again.contains(row.entry_id.to_string()))) {
+        if (!row.segment && (!row.source_revision || again.contains(row.entry_id))) {
             entries.push_back(row.entry_id);
         }
     }
@@ -244,64 +240,48 @@ void Workspace::describeEngineRowsFrom(const QString& document_id,
     }
     // By path -- a tab is no list of the engine's.
     auto asked = protocol::Json::array();
-    std::vector<std::string> asked_entries;
-    {
-        std::unordered_map<std::string, std::string> path_of;
-        for (const auto& row : tab->model->rows()) {
-            path_of.emplace(row.entry_id.to_string(), row.raw_path);
-        }
-        for (auto index = from; index < std::min(entries.size(), from + part); ++index) {
-            const auto entry = entries[index].to_string();
-            if (const auto path = path_of.find(entry); path != path_of.end()) {
-                asked.push_back(protocol::encode_raw_path(path->second));
-                asked_entries.push_back(entry);
-            }
+    std::vector<std::pair<core::StableId, std::string>> requested;
+    const auto end = std::min(entries.size(), from + part);
+    requested.reserve(end - from);
+    for (auto index = from; index < end; ++index) {
+        const auto row = tab->model->rowOfEntry(entries[index], -1);
+        if (row >= 0) {
+            const auto& path = tab->model->rows()[static_cast<std::size_t>(row)].raw_path;
+            asked.push_back(protocol::encode_raw_path(path));
+            requested.emplace_back(entries[index], path);
         }
     }
     engine->request(
         QStringLiteral("catalogue.describe"), protocol::Json{{"paths", std::move(asked)}},
-        [this, document_id, entries = std::move(entries), from, done,
-         asked_entries =
-             std::move(asked_entries)](const core::Result<protocol::Json>& answer) mutable {
+        [this, document_id, entries = std::move(entries), end, done,
+         requested = std::move(requested)](const core::Result<protocol::Json>& answer) mutable {
             auto* target = tabForDocument(document_id);
-            if (target == nullptr || !answer) {
+            if (target == nullptr || !answer || !answer->contains("items") ||
+                !answer->at("items").is_array()) {
                 done();
                 return;
             }
-            std::unordered_map<std::string, int> row_of;
-            const auto& rows = target->model->rows();
-            for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
-                row_of.emplace(rows[static_cast<std::size_t>(row)].entry_id.to_string(), row);
-            }
             bool described = false;
-            const auto items = answer->value("items", protocol::Json::array());
-            for (std::size_t index = 0; index < items.size(); ++index) {
+            const auto& items = answer->at("items");
+            // Replies are positional. The model resolves each identity again
+            // and verifies that the file we asked about still occupies it.
+            for (std::size_t index = 0; index < std::min(items.size(), requested.size()); ++index) {
                 const auto& item = items[index];
                 const auto library = item.find("library");
-                // The answers come in the order asked.
-                if (index >= asked_entries.size()) {
-                    break;
-                }
-                const auto& entry = asked_entries[index];
-                const auto at = row_of.find(entry);
-                if (library == item.end() || library->is_null() || at == row_of.end()) {
+                if (library == item.end() || library->is_null()) {
                     continue;
                 }
-                const auto& current = rows[static_cast<std::size_t>(at->second)];
-                auto track = engine::described_track(*library, current.raw_path);
-                if (!track) {
-                    continue;
+                auto& [entry, path] = requested[index];
+                if (auto track = engine::described_track(*library, std::move(path))) {
+                    if (target->model->describeRow(entry, cached_library_row(std::move(*track)))) {
+                        described = true;
+                    }
                 }
-                auto row = cached_library_row(*track);
-                row.source_revision = track->revision;
-                described =
-                    target->model->describeRow(at->second, current.entry_id, std::move(row)) ||
-                    described;
             }
             if (described) {
                 syncArtwork(*target);
             }
-            describeEngineRowsFrom(document_id, std::move(entries), from + part);
+            describeEngineRowsFrom(document_id, std::move(entries), end);
         });
 }
 
