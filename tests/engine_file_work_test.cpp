@@ -2381,6 +2381,24 @@ void the_engine_converts_beside_the_originals(const std::filesystem::path& direc
     both["sample_rate"] = 48'000;
     require(!engine::decode_encoder_preset(both), "a rate and a cap together are refused");
 
+    for (const auto& builtin : trackknife::convert::builtin_encoder_presets()) {
+        const auto copy = engine::decode_encoder_preset(engine::encode_encoder_preset(builtin));
+        require(copy && *copy == builtin, "each built-in preset travels exactly");
+    }
+    auto malformed = encoder;
+    for (const auto& quality : protocol::Json::array({4294967297ULL, -4294967295LL, 1.5, "1"})) {
+        malformed["vbr_quality"] = quality;
+        const auto result = engine::decode_encoder_preset(malformed);
+        require(!result && result.error().code == core::ErrorCode::invalid_argument,
+                "a malformed VBR quality cannot be narrowed or ignored");
+    }
+    malformed = encoder;
+    malformed["bit_depth"] = 4294967312ULL;
+    require(!engine::decode_encoder_preset(malformed), "an oversized depth cannot wrap to 16");
+    malformed = encoder;
+    malformed["artwork"] = "false";
+    require(!engine::decode_encoder_preset(malformed), "an invalid artwork flag is refused");
+
     Jobs jobs{directory / "beside.sqlite3"};
     engine::register_convert_jobs(jobs.catalog, jobs.catalogue);
     const protocol::Json paths{protocol::encode_raw_path(hires.string()),

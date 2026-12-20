@@ -9,28 +9,21 @@ namespace {
 
 using protocol::Json;
 
-[[nodiscard]] core::Error invalid(std::string message) {
-    return core::Error{.code = core::ErrorCode::invalid_argument,
-                       .message = std::move(message),
-                       .context = {{.key = "param", .value = "encoder"}}};
-}
-
-[[nodiscard]] std::optional<int> optional_int(const Json& object, const char* key) {
-    const auto found = object.find(key);
-    if (found == object.end() || found->is_null() || !found->is_number_integer()) {
-        return std::nullopt;
+// JSON integers can be signed or unsigned. Check before narrowing so a
+// large value cannot wrap into the range of a valid encoder setting.
+template <class T>
+bool optional_integer(const Json& object, const char* key, std::optional<T>& into) {
+    const auto field = object.find(key);
+    if (field == object.end() || field->is_null())
+        return true;
+    if (field->is_number_unsigned()) {
+        if (!std::in_range<T>(field->get<std::uint64_t>()))
+            return false;
+    } else if (!field->is_number_integer() || !std::in_range<T>(field->get<std::int64_t>())) {
+        return false;
     }
-    return found->get<int>();
-}
-
-[[nodiscard]] bool text(const Json& object, const char* key, const std::size_t most,
-                        std::string& into, const bool may_be_empty = false) {
-    const auto found = object.find(key);
-    if (found == object.end() || !found->is_string()) {
-        return may_be_empty && found == object.end();
-    }
-    into = found->get<std::string>();
-    return (may_be_empty || !into.empty()) && into.size() <= most;
+    into = field->get<T>();
+    return true;
 }
 
 } // namespace
@@ -60,59 +53,38 @@ Json encode_encoder_preset(const convert::EncoderPreset& preset) {
 }
 
 core::Result<convert::EncoderPreset> decode_encoder_preset(const Json& value) {
-    if (!value.is_object()) {
-        return std::unexpected(invalid("encoder is an encoder preset, an object"));
-    }
+    const auto invalid = [](std::string message) {
+        return core::fail(core::ErrorCode::invalid_argument, std::move(message),
+                          {{"param", "encoder"}});
+    };
+    if (!value.is_object())
+        return invalid("encoder is an encoder preset, an object");
+
     convert::EncoderPreset preset;
-    if (!text(value, "id", 128U, preset.id) || !text(value, "name", 1'024U, preset.display_name) ||
-        !text(value, "codec", 128U, preset.codec_name) ||
-        !text(value, "container", 128U, preset.container_name) ||
-        !text(value, "extension", 32U, preset.file_extension) ||
-        !text(value, "sample_format", 32U, preset.sample_format_hint, true)) {
-        return std::unexpected(
-            invalid("an encoder preset has an id, name, codec, container and extension"));
+    try {
+        preset.id = value.value("id", std::string{});
+        preset.display_name = value.value("name", std::string{});
+        preset.codec_name = value.value("codec", std::string{});
+        preset.container_name = value.value("container", std::string{});
+        preset.file_extension = value.value("extension", std::string{});
+        preset.sample_format_hint = value.value("sample_format", std::string{});
+        preset.lossless = value.value("lossless", false);
+        preset.carries_artwork = value.value("artwork", true);
+        preset.keep_source_bit_depth = value.value("keep_source_bit_depth", false);
+    } catch (const Json::type_error&) {
+        return invalid("an encoder preset has a field of the wrong type");
     }
-    if (preset.file_extension.find_first_of("/.") != std::string::npos) {
-        return std::unexpected(invalid("an encoder preset's extension has no separators"));
-    }
-    preset.version = optional_int(value, "version").value_or(1);
-    preset.lossless = value.value("lossless", false);
-    preset.carries_artwork = value.value("artwork", true);
-    preset.keep_source_bit_depth = value.value("keep_source_bit_depth", false);
-    if (const auto bit_rate = value.find("bit_rate");
-        bit_rate != value.end() && bit_rate->is_number_integer()) {
-        preset.bit_rate = bit_rate->get<std::int64_t>();
-    }
-    preset.vbr_quality = optional_int(value, "vbr_quality");
-    preset.target_sample_rate = optional_int(value, "sample_rate");
-    preset.sample_rate_cap = optional_int(value, "sample_rate_cap");
-    preset.target_bit_depth = optional_int(value, "bit_depth");
-    if (preset.version < 1) {
-        return std::unexpected(invalid("an encoder preset's version starts at 1"));
-    }
-    if (preset.bit_rate && preset.vbr_quality) {
-        return std::unexpected(invalid("an encoder preset has a bit rate or a VBR quality"));
-    }
-    if (preset.bit_rate && (*preset.bit_rate < 8'000 || *preset.bit_rate > 2'000'000)) {
-        return std::unexpected(invalid("an encoder preset's bit rate is 8-2000 kbps"));
-    }
-    if (preset.vbr_quality && (*preset.vbr_quality < -2 || *preset.vbr_quality > 12)) {
-        return std::unexpected(invalid("an encoder preset's VBR quality is -2 to 12"));
-    }
-    if (preset.target_sample_rate && preset.sample_rate_cap) {
-        return std::unexpected(invalid("an encoder preset has a sample rate or a cap"));
-    }
-    for (const auto rate : {preset.target_sample_rate, preset.sample_rate_cap}) {
-        if (rate && (*rate < 8'000 || *rate > 768'000)) {
-            return std::unexpected(invalid("an encoder preset's sample rate is 8-768 kHz"));
-        }
-    }
-    if (preset.target_bit_depth &&
-        (preset.keep_source_bit_depth ||
-         (*preset.target_bit_depth != 16 && *preset.target_bit_depth != 24))) {
-        return std::unexpected(
-            invalid("an encoder preset's bit depth is 16 or 24, or the source's kept"));
-    }
+    std::optional<int> version;
+    if (!optional_integer(value, "version", version) ||
+        !optional_integer(value, "bit_rate", preset.bit_rate) ||
+        !optional_integer(value, "vbr_quality", preset.vbr_quality) ||
+        !optional_integer(value, "sample_rate", preset.target_sample_rate) ||
+        !optional_integer(value, "sample_rate_cap", preset.sample_rate_cap) ||
+        !optional_integer(value, "bit_depth", preset.target_bit_depth))
+        return invalid("an encoder preset has an invalid integer");
+    preset.version = version.value_or(1);
+    if (auto valid = convert::validate_encoder_preset(preset); !valid)
+        return std::unexpected(std::move(valid.error()).with_context("param", "encoder"));
     return preset;
 }
 

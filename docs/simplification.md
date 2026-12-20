@@ -64,6 +64,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Scrobbling queues and account changes | 194,754 | 8,204 |
 | Scrobbling settings requests | 194,708 | 8,250 |
 | Conversion preset storage | 194,577 | 8,381 |
+| Encoder preset validation | 194,558 | 8,400 |
 
 ## Catalogue and file requests
 
@@ -623,6 +624,14 @@ columns alongside the members they store. Reads, inserts and updates use
 the same list. Integers must fit before conversion. A stored VBR quality
 of 4294967297 used to reload as 1. The repository test checks that case,
 a fraction and malformed text, and round-trips a valid quality of -2.
+
+## Encoder preset validation
+
+Saved presets and presets passed to the engine use the same conversion
+rules. The decoder checks signed and unsigned integers before conversion.
+The file work test round-trips every built-in preset and rejects oversized
+depths, malformed quality settings and an invalid artwork flag. Valid
+requests use the same fields and defaults as before.
 
 ## Build sample
 

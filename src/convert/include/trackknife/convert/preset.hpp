@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "trackknife/core/result.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -44,6 +46,10 @@ struct EncoderPreset {
 
     friend bool operator==(const EncoderPreset&, const EncoderPreset&) = default;
 };
+
+// The same rules apply to saved presets and presets sent to an engine.
+// Checking these settings does not require the encoder to be installed.
+[[nodiscard]] core::Result<void> validate_encoder_preset(const EncoderPreset& preset);
 
 // Whether this build's FFmpeg can realize a preset, probed at runtime —
 // encoders like libopus and libmp3lame are compile-time options of the
