@@ -20,6 +20,8 @@
 
 namespace trackknife::persistence {
 
+struct StateDatabase;
+
 struct LocalSourceRelocation {
     core::StableId operation_id;
     std::string source_reference;
@@ -172,10 +174,9 @@ class ListRepository final {
                                std::int64_t now_ms);
 
   private:
-    struct Impl;
-    explicit ListRepository(std::unique_ptr<Impl> implementation);
+    explicit ListRepository(std::unique_ptr<StateDatabase> connection);
 
-    std::unique_ptr<Impl> implementation_;
+    std::unique_ptr<StateDatabase> connection_;
 };
 
 } // namespace trackknife::persistence

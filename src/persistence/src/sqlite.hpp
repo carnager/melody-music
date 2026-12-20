@@ -7,12 +7,28 @@
 
 #include <array>
 #include <bit>
+#include <filesystem>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <utility>
 
-namespace trackknife::persistence::sql {
+namespace trackknife::persistence {
+
+struct StateDatabase final {
+    enum class Use { state, library, journal };
+    static constexpr std::size_t journal_limit = 64U * 1024U * 1024U;
+
+    [[nodiscard]] static core::Result<std::unique_ptr<StateDatabase>>
+    open(const std::filesystem::path& path, Use use = Use::state);
+
+    sqlite3* db{nullptr};
+    std::mutex mutex; // Journals serialize whole operations on their connection.
+    ~StateDatabase() { sqlite3_close_v2(db); }
+};
+
+namespace sql {
 
 struct StatementDeleter {
     void operator()(sqlite3_stmt* statement) const noexcept {
@@ -45,8 +61,9 @@ using Statement = std::unique_ptr<sqlite3_stmt, StatementDeleter>;
     return std::unexpected(std::move(error));
 }
 
-[[nodiscard]] inline core::Result<Statement> prepare(sqlite3* database, const char* sql,
-                                                     const char* failure) {
+[[nodiscard]] inline core::Result<Statement>
+prepare(sqlite3* database, const char* sql,
+        const char* failure = "Could not prepare SQLite statement") {
     sqlite3_stmt* raw = nullptr;
     if (sqlite3_prepare_v2(database, sql, -1, &raw, nullptr) != SQLITE_OK) {
         return std::unexpected(database_error(database, failure));
@@ -206,4 +223,5 @@ class Transaction final {
     bool active_{false};
 };
 
-} // namespace trackknife::persistence::sql
+} // namespace sql
+} // namespace trackknife::persistence

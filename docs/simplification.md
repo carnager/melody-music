@@ -25,6 +25,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Prepared text writes | 200,196 | 2,762 |
 | Engine settings in the desktop | 199,990 | 2,968 |
 | Desktop presets and saved searches | 199,656 | 3,302 |
+| SQLite connections and recovery journals | 199,490 | 3,468 |
 
 ## Catalogue and file requests
 
@@ -152,6 +153,18 @@ Tests close a search dialog while a save is queued, try a stale deletion
 after a rename and check the result after reopening. Another test makes
 the database path unavailable, checks queued errors and restores the path
 so a new search session can recover.
+
+## SQLite connections and recovery journals
+
+Each journal, the library and the MusicBrainz cache now keep the connection
+that checked or upgraded the schema. Each used to open the file twice.
+The shared opening code keeps the pre-upgrade backup and foreign-key checks.
+The journals still use FULL synchronization and the index still uses NORMAL.
+
+The journals share the encoding of backup transitions and failure evidence.
+One metadata query defines the columns read by recovery, individual lookups
+and undo. A test uses an in-memory database to detect a second connection
+and checks recovery order for multiple attempts and raw paths.
 
 ## Build sample
 

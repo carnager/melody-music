@@ -10,6 +10,8 @@
 
 namespace trackknife::persistence {
 
+struct StateDatabase;
+
 class SqliteMetadataOperationJournal final : public operations::MetadataOperationJournal {
   public:
     SqliteMetadataOperationJournal(SqliteMetadataOperationJournal&&) noexcept;
@@ -44,10 +46,9 @@ class SqliteMetadataOperationJournal final : public operations::MetadataOperatio
                     const core::LocalSourceRevision& revision) override;
 
   private:
-    struct Impl;
-    explicit SqliteMetadataOperationJournal(std::unique_ptr<Impl> implementation);
+    explicit SqliteMetadataOperationJournal(std::unique_ptr<StateDatabase> connection);
 
-    std::unique_ptr<Impl> implementation_;
+    std::unique_ptr<StateDatabase> connection_;
 };
 
 } // namespace trackknife::persistence

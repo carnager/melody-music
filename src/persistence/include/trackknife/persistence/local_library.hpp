@@ -19,6 +19,8 @@ struct sqlite3;
 
 namespace trackknife::persistence {
 
+struct StateDatabase;
+
 // Synchronous, Qt-free service. Each worker owns its own connection; all
 // traversal, probing, SQL, and query formatting must run off the UI thread.
 class LocalLibrary final {
@@ -146,9 +148,8 @@ class LocalLibrary final {
                                                  const std::string& after, std::size_t limit) const;
 
   private:
-    struct Impl;
-    explicit LocalLibrary(std::unique_ptr<Impl> implementation);
-    std::unique_ptr<Impl> implementation_;
+    explicit LocalLibrary(std::unique_ptr<StateDatabase> connection);
+    std::unique_ptr<StateDatabase> connection_;
 };
 
 // Called inside ListRepository's existing metadata/relocation transaction.

@@ -108,6 +108,25 @@ class TemporaryDatabase final {
     };
 }
 
+void recovery_filters_by_raw_path_on_the_migrated_connection() {
+    // A second connection to :memory: would see a different, empty database.
+    auto journal = trackknife::persistence::SqliteMetadataOperationJournal::open(":memory:");
+    require(journal.has_value(), "the journal must open its own database");
+    const auto first = planned_record();
+    auto other = planned_record();
+    other.source_raw_path = "music/source-\xfe.flac";
+    const auto last = planned_record();
+    require(journal->create(first) && journal->create(other) && journal->create(last),
+            "all records must use the migrated database");
+    const auto all = journal->load_incomplete();
+    require(all && *all == std::vector{first, other, last}, "recovery must preserve journal order");
+    const auto matching = journal->load_incomplete_for_source(first.source_raw_path);
+    require(matching && *matching == std::vector{first, last},
+            "source recovery must match raw bytes and keep all attempts in order");
+    const auto empty = journal->load_incomplete_for_source("");
+    require(empty && empty->empty(), "an empty source must never select every journal");
+}
+
 void journal_round_trips_and_guards_state_transitions() {
     TemporaryDatabase database;
     auto opened = trackknife::persistence::SqliteMetadataOperationJournal::open(database.path());
@@ -377,6 +396,7 @@ void artwork_evidence_survives_reopen_without_image_payloads() {
 } // namespace
 
 int main() {
+    recovery_filters_by_raw_path_on_the_migrated_connection();
     journal_round_trips_and_guards_state_transitions();
     artwork_evidence_survives_reopen_without_image_payloads();
     only_files_with_a_backup_are_loaded();

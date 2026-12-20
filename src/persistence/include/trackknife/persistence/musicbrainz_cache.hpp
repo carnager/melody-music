@@ -15,6 +15,8 @@
 
 namespace trackknife::persistence {
 
+struct StateDatabase;
+
 // Bounded MusicBrainz response cache. Rows are exact response
 // bodies keyed by request URL; loads honour a caller-supplied TTL and stores
 // prune expired rows and enforce the entry bound oldest-first.
@@ -35,9 +37,8 @@ class SqliteMusicBrainzResponseCache final {
                                            std::size_t maximum_entries);
 
   private:
-    struct Impl;
-    explicit SqliteMusicBrainzResponseCache(std::unique_ptr<Impl> implementation);
-    std::unique_ptr<Impl> implementation_;
+    explicit SqliteMusicBrainzResponseCache(std::unique_ptr<StateDatabase> connection);
+    std::unique_ptr<StateDatabase> connection_;
 };
 
 } // namespace trackknife::persistence

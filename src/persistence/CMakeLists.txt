@@ -9,6 +9,7 @@ add_library(
     src/musicbrainz_cache.cpp
     src/operation_journal.cpp
     src/rating_identity.cpp
+    src/sqlite.cpp
     src/tkq_row.cpp
     src/workspace_backup.cpp
 )

@@ -10,6 +10,8 @@
 
 namespace trackknife::persistence {
 
+struct StateDatabase;
+
 class SqliteFilePublicationJournal final : public operations::FilePublicationJournal {
   public:
     SqliteFilePublicationJournal(SqliteFilePublicationJournal&&) noexcept;
@@ -49,10 +51,9 @@ class SqliteFilePublicationJournal final : public operations::FilePublicationJou
     load_recent() const;
 
   private:
-    struct Impl;
-    explicit SqliteFilePublicationJournal(std::unique_ptr<Impl> implementation);
+    explicit SqliteFilePublicationJournal(std::unique_ptr<StateDatabase> connection);
 
-    std::unique_ptr<Impl> implementation_;
+    std::unique_ptr<StateDatabase> connection_;
 };
 
 } // namespace trackknife::persistence

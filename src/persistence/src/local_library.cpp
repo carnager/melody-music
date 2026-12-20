@@ -12,11 +12,11 @@
 #include "trackknife/formats/probe.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
 #include "trackknife/metadata/local_reader.hpp"
-#include "trackknife/persistence/list_repository.hpp"
 #include "trackknife/persistence/rating_identity.hpp"
 #include "trackknife/persistence/tkq_row.hpp"
 
 #include "library_query_internal.hpp"
+#include "sqlite.hpp"
 #include "trackknife/titleformat/evaluator.hpp"
 
 #include <sqlite3.h>
@@ -1265,47 +1265,22 @@ std::optional<core::LocalSourceRevision> revision_from_key(const std::string& ke
 
 } // namespace
 
-struct LocalLibrary::Impl {
-    sqlite3* db{nullptr};
-    ~Impl() {
-        if (db != nullptr) {
-            sqlite3_close(db);
-        }
-    }
-};
-
-LocalLibrary::LocalLibrary(std::unique_ptr<Impl> implementation)
-    : implementation_(std::move(implementation)) {}
+LocalLibrary::LocalLibrary(std::unique_ptr<StateDatabase> connection)
+    : connection_(std::move(connection)) {}
 LocalLibrary::LocalLibrary(LocalLibrary&&) noexcept = default;
 LocalLibrary& LocalLibrary::operator=(LocalLibrary&&) noexcept = default;
 LocalLibrary::~LocalLibrary() = default;
 
 core::Result<LocalLibrary> LocalLibrary::open(const std::filesystem::path& path) {
-    return checked([&] {
-        auto migrated = ListRepository::open(path);
-        if (!migrated) {
-            throw migrated.error();
-        }
-        auto impl = std::make_unique<Impl>();
-        if (sqlite3_open_v2(path.c_str(), &impl->db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_NOMUTEX,
-                            nullptr) != SQLITE_OK) {
-            fail("Could not open local library");
-        }
-        sqlite3_busy_timeout(impl->db, 5000);
-        execute(impl->db, "PRAGMA foreign_keys=ON");
-        // The index is a WAL-mode cache; NORMAL risks only the
-        // final commit on power loss and removes the per-file fsync that
-        // dominated large scans. The journals keep synchronous=FULL.
-        execute(impl->db, "PRAGMA synchronous=NORMAL");
-        return LocalLibrary{std::move(impl)};
+    return StateDatabase::open(path, StateDatabase::Use::library).transform([](auto connection) {
+        return LocalLibrary{std::move(connection)};
     });
 }
 
 core::Result<std::vector<LibraryRoot>> LocalLibrary::roots() const {
     return checked([&] {
-        auto roots = read_roots(implementation_->db);
-        Statement count{implementation_->db,
-                        "SELECT count(*) FROM local_library_tracks WHERE root=?"};
+        auto roots = read_roots(connection_->db);
+        Statement count{connection_->db, "SELECT count(*) FROM local_library_tracks WHERE root=?"};
         for (auto& root : roots) {
             count.blob(1, root.raw_path);
             if (count.next()) {
@@ -1329,7 +1304,7 @@ core::Result<void> LocalLibrary::add_root(const std::string& raw_path) {
             fail("The library folder is unavailable", core::ErrorCode::io);
         }
         const auto& path = canonical.native();
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         Transaction transaction{db};
         const auto existing = read_roots(db);
         if (existing.size() >= 64U) {
@@ -1354,7 +1329,7 @@ core::Result<void> LocalLibrary::add_root(const std::string& raw_path) {
 
 core::Result<void> LocalLibrary::remove_root(const std::string& path) {
     const auto result = checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         Transaction transaction{db};
         // Its tracks go with it, but not when they came: the folder
         // added back -- removed by mistake, or to be scanned anew -- brings
@@ -1405,7 +1380,7 @@ namespace {
 core::Result<LibraryPage> LocalLibrary::query(const LibraryQuery& query,
                                               const core::CancellationToken& cancellation) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         if (query.folders) {
             Transaction snapshot{db, true};
@@ -1494,7 +1469,7 @@ core::Result<LibraryPage> LocalLibrary::query(const LibraryQuery& query,
 core::Result<std::vector<std::string>>
 LocalLibrary::paths(const LibraryQuery& query, const core::CancellationToken& cancellation) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         if (query.folders) {
             if (!query.folder) {
@@ -2115,7 +2090,7 @@ core::Result<std::vector<std::array<std::int64_t, 6>>>
 LocalLibrary::history_facts(const std::vector<LibraryHistorySource>& sources,
                             const core::CancellationToken& cancellation) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         Transaction snapshot{db, true};
         auto result = collect_source_history(db, cancellation, sources);
@@ -2128,7 +2103,7 @@ core::Result<LibraryPage> LocalLibrary::filter(const query::CompiledTkq& compile
                                                const std::size_t offset, const std::size_t limit,
                                                const core::CancellationToken& cancellation) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         require_complete_field_index(db);
         const auto plan = plan_filter(compiled);
@@ -2170,7 +2145,7 @@ core::Result<std::vector<std::string>>
 LocalLibrary::filter_paths(const query::CompiledTkq& compiled,
                            const core::CancellationToken& cancellation) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         require_complete_field_index(db);
         const auto plan = plan_filter(compiled);
@@ -2204,7 +2179,7 @@ core::Result<void> LocalLibrary::each_track(const std::function<void(LibraryView
                                             const bool history,
                                             const core::CancellationToken& cancellation) const {
     return checked([&] {
-               auto* db = implementation_->db;
+               auto* db = connection_->db;
                QueryCancellation guard{db, cancellation};
                require_complete_field_index(db);
                Transaction snapshot{db, true};
@@ -2245,7 +2220,7 @@ core::Result<void> LocalLibrary::each_track(const std::function<void(LibraryView
 
 core::Result<std::string> LocalLibrary::view_stamp(const bool ratings, const bool history) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         Transaction snapshot{db, true};
         std::string stamp;
         Statement tracks{db, "SELECT id, revision FROM local_library_revision LIMIT 1"};
@@ -2307,7 +2282,7 @@ LocalLibrary::described_tracks(const std::vector<std::string>& raw_paths,
         if (raw_paths.size() > filter_match_cap) {
             fail("Selection exceeds 100000 files", core::ErrorCode::limit_exceeded);
         }
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         Transaction snapshot{db, true};
         Statement select{db, std::string{"SELECT "} + filter_columns +
@@ -2349,7 +2324,7 @@ core::Result<void> LocalLibrary::set_rating(const std::string& hash, const bool 
             fail("Track and album ratings must be between 0 and 10",
                  core::ErrorCode::invalid_argument);
         }
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         if (rating == 0U) {
             Statement remove{db, "DELETE FROM local_ratings WHERE hash=?"};
             remove.text(1, hash);
@@ -2373,7 +2348,7 @@ core::Result<void> LocalLibrary::set_rating(const std::string& hash, const bool 
 
 core::Result<std::string> LocalLibrary::revision() const {
     return checked([&] {
-        Statement select{implementation_->db,
+        Statement select{connection_->db,
                          "SELECT id, revision FROM local_library_revision LIMIT 1"};
         if (!select.next()) {
             fail("The library has no revision");
@@ -2389,7 +2364,7 @@ LocalLibrary::ratings(const std::vector<std::string>& hashes,
         if (hashes.size() > filter_match_cap) {
             fail("Selection exceeds 100000 files", core::ErrorCode::limit_exceeded);
         }
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         Statement select{db, "SELECT rating FROM local_ratings WHERE hash=?"};
         std::vector<unsigned> result;
@@ -2409,7 +2384,7 @@ LocalLibrary::ratings(const std::vector<std::string>& hashes,
 core::Result<std::vector<std::string>>
 LocalLibrary::rated_paths(const std::string& track_hash) const {
     return checked([&] {
-        Statement select{implementation_->db,
+        Statement select{connection_->db,
                          "SELECT raw_path FROM local_library_tracks WHERE rating_hash=? "
                          "ORDER BY raw_path"};
         select.text(1, track_hash);
@@ -2423,7 +2398,7 @@ LocalLibrary::rated_paths(const std::string& track_hash) const {
 
 core::Result<std::size_t> LocalLibrary::import_indexed_tag_ratings() {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         Transaction transaction{db};
         const auto scale = plain_rating_scale(db);
         Statement select{db, "SELECT t.raw_path,t.rating_hash FROM local_library_tracks t "
@@ -2458,7 +2433,7 @@ core::Result<std::vector<LocalLibrary::RatedTrack>>
 LocalLibrary::rated_tracks(const std::string_view field,
                            const core::CancellationToken& cancellation) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         Statement select{db, "SELECT t.raw_path, t.rating_hash, r.rating, f.value "
                              "FROM local_library_tracks t "
@@ -2488,7 +2463,7 @@ core::Result<std::optional<std::string>>
 LocalLibrary::artwork_source(const std::string& album_key,
                              const core::CancellationToken& cancellation) const {
     return checked([&]() -> std::optional<std::string> {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         Statement source{db, "SELECT raw_path FROM local_library_tracks WHERE album_key=? "
                              "AND available=1 ORDER BY disc,track,raw_path LIMIT 1"};
@@ -2861,7 +2836,7 @@ LocalLibrary::read_tracks(const std::vector<std::string>& raw_paths,
 core::Result<std::vector<AlbumArrival>>
 LocalLibrary::albums_arrived_since(const std::int64_t since) const {
     return checked([&] {
-        Statement select{implementation_->db,
+        Statement select{connection_->db,
                          "SELECT album_key,min(added),max(added) FROM local_library_tracks "
                          "WHERE album_key<>'' GROUP BY album_key HAVING min(added)>=? "
                          "ORDER BY min(added)"};
@@ -2879,7 +2854,7 @@ LocalLibrary::albums_arrived_since(const std::int64_t since) const {
 core::Result<std::vector<std::string>>
 LocalLibrary::albums_touching(const std::vector<std::string>& raw_paths) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         std::set<std::string> albums;
         // How many albums it found under the folder.
         const auto under = [&](const std::string& folder) {
@@ -2919,7 +2894,7 @@ core::Result<std::size_t> LocalLibrary::refresh(const std::vector<std::string>& 
         if (raw_paths.size() > filter_match_cap) {
             fail("Refresh exceeds 100000 files", core::ErrorCode::limit_exceeded);
         }
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         struct Root {
             std::string raw_path;
             std::string scan_token;
@@ -3036,7 +3011,7 @@ core::Result<LibraryFolder>
 LocalLibrary::folder(const std::string& raw_path,
                      const core::CancellationToken& cancellation) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         QueryCancellation guard{db, cancellation};
         Transaction snapshot{db, true};
         const auto [from, to] = subtree_range(raw_path);
@@ -3077,7 +3052,7 @@ core::Result<LibraryInventoryPage> LocalLibrary::inventory(const std::string& fo
                                                            const std::string& after,
                                                            const std::size_t limit) const {
     return checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         const auto [from, to] = subtree_range(folder);
         Statement select{db, "SELECT raw_path,revision,available FROM local_library_tracks "
                              "WHERE raw_path>=? AND raw_path<? AND raw_path>? "
@@ -3108,7 +3083,7 @@ core::Result<LibraryScanResult> LocalLibrary::scan(const core::CancellationToken
                                                    const std::vector<std::string>& within) {
     std::vector<std::string> files;
     auto scanned = checked([&] {
-        auto* db = implementation_->db;
+        auto* db = connection_->db;
         const auto generation = core::StableId::random().to_string();
         LibraryScanResult result;
         // Every unreadable file counted, the first ones named.

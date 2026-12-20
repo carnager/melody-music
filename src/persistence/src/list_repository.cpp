@@ -2,8 +2,6 @@
 
 #include "trackknife/persistence/list_repository.hpp"
 
-#include "current_schema.hpp"
-
 #include "trackknife/core/sha256.hpp"
 #include "trackknife/core/unicode.hpp"
 #include "trackknife/persistence/list_edits.hpp"
@@ -37,19 +35,14 @@ using sql::bind_blob;
 using sql::bind_revision;
 using sql::column_blob;
 using sql::database_error;
-using sql::execute;
 using sql::optional_blob;
+using sql::prepare;
 using sql::Statement;
 using sql::step_done;
 
-using detail::current_schema_version;
 constexpr std::size_t maximum_items_per_document = 1'000'000U;
 constexpr std::size_t maximum_source_relocations = 1'000'000U;
 constexpr std::size_t maximum_presets = 256U;
-
-[[nodiscard]] core::Result<Statement> prepare(sqlite3* database, const char* sql) {
-    return sql::prepare(database, sql, "Could not prepare SQLite statement");
-}
 
 [[nodiscard]] bool bind_text(sqlite3_stmt* statement, const int index,
                              const std::string_view value) {
@@ -142,146 +135,6 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
 
 // The schema version as it stands, read without a lock, or nothing when there
 // is no schema yet.
-[[nodiscard]] std::optional<sqlite3_int64> current_version(sqlite3* database) {
-    auto query = prepare(database, "SELECT version FROM schema_version LIMIT 1");
-    if (!query || sqlite3_step(query->get()) != SQLITE_ROW) {
-        return std::nullopt;
-    }
-    return sqlite3_column_int64(query->get(), 0);
-}
-
-// Copies the database beside itself before an upgrade changes it, as
-// "<file>.v<version>-backup", with a number added when that name is taken.
-// VACUUM INTO writes one consistent copy from a snapshot and will not write
-// over a file, so two engines upgrading at once cannot share one copy. A
-// database in memory has no file to keep a copy beside.
-[[nodiscard]] core::Result<void> back_up_before_upgrade(sqlite3* database,
-                                                        const sqlite3_int64 version) {
-    const char* file = sqlite3_db_filename(database, "main");
-    if (file == nullptr || *file == '\0') {
-        return {};
-    }
-    const auto base = std::string{file} + ".v" + std::to_string(version) + "-backup";
-    constexpr int attempts = 100;
-    for (int attempt = 1; attempt <= attempts; ++attempt) {
-        const auto target = attempt == 1 ? base : base + "-" + std::to_string(attempt);
-        std::error_code ignored;
-        if (std::filesystem::exists(target, ignored)) {
-            continue;
-        }
-        auto copy = prepare(database, "VACUUM INTO ?1");
-        if (!copy) {
-            return std::unexpected(std::move(copy.error()));
-        }
-        sqlite3_bind_text(copy->get(), 1, target.data(), static_cast<int>(target.size()),
-                          SQLITE_TRANSIENT);
-        if (sqlite3_step(copy->get()) == SQLITE_DONE) {
-            return {};
-        }
-        if (std::string_view{sqlite3_errmsg(database)}.find("already exists") ==
-            std::string_view::npos) {
-            return std::unexpected(database_error(
-                database, "Could not copy the Melody state database before upgrading it"));
-        }
-    }
-    return core::fail(core::ErrorCode::io,
-                      "Could not find a free name for the copy of the Melody state database",
-                      {{"path", base}});
-}
-
-[[nodiscard]] core::Result<void> migrate(sqlite3* database) {
-    // The engine opens the database for every library request. A database
-    // already at this version needs no write lock to say so -- taking one
-    // made every read wait behind a scan or a tag write, and fail after the
-    // busy timeout.
-    const auto unlocked = current_version(database);
-    if (unlocked == sqlite3_int64{current_schema_version}) {
-        return {};
-    }
-    // The copy is made before the write lock: VACUUM INTO cannot run inside
-    // a transaction. Should another engine upgrade it meanwhile, the copy is
-    // still of the version before, and the step below finds nothing to do.
-    const auto oldest = sqlite3_int64{detail::upgrade_steps.front().from};
-    if (unlocked && *unlocked >= oldest && *unlocked < sqlite3_int64{current_schema_version}) {
-        if (auto copied = back_up_before_upgrade(database, *unlocked); !copied) {
-            return copied;
-        }
-    }
-    sql::Transaction transaction{database};
-    if (auto result = transaction.begin(); !result) {
-        return result;
-    }
-    if (auto result = execute(database, "CREATE TABLE IF NOT EXISTS schema_version ("
-                                        "version INTEGER NOT NULL CHECK(version >= 0))");
-        !result) {
-        return result;
-    }
-    if (auto result = execute(database, "INSERT INTO schema_version(version) "
-                                        "SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM schema_version)");
-        !result) {
-        return result;
-    }
-    auto query = prepare(database, "SELECT version FROM schema_version LIMIT 1");
-    if (!query) {
-        return std::unexpected(std::move(query.error()));
-    }
-    if (sqlite3_step(query->get()) != SQLITE_ROW) {
-        return std::unexpected(database_error(database, "Could not read SQLite schema version"));
-    }
-    const auto version = sqlite3_column_int64(query->get(), 0);
-    query->reset();
-    if (version > current_schema_version) {
-        return core::fail(core::ErrorCode::unsupported,
-                          "Melody state database was created by a newer application version",
-                          {{"schema_version", std::to_string(version)}});
-    }
-    if (version == current_schema_version) {
-        // Nothing to change, so nothing to check. The engine opens the
-        // database for every library request, and the foreign-key check below
-        // reads all of it: on a library of 66,000 tracks that was half a
-        // second per request, spent confirming that no migration had run.
-        return transaction.commit();
-    }
-    if (version != 0 && version < oldest) {
-        // Older than the first step kept: left exactly as it is.
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::unsupported,
-            .message = "Melody state database is at schema " + std::to_string(version) +
-                       ", and this Melody upgrades from schema " + std::to_string(oldest) +
-                       " on; it was left unchanged",
-            .context = {{"schema_version", std::to_string(version)}},
-        });
-    }
-    if (version == 0) {
-        if (auto result = execute(database, detail::current_schema_sql); !result) {
-            return result;
-        }
-    }
-    // Each step from the database's version on, in one transaction: a step
-    // that fails leaves it as it was.
-    for (const auto& step : detail::upgrade_steps) {
-        if (version == 0 || sqlite3_int64{step.from} < version) {
-            continue;
-        }
-        if (auto result = execute(database, step.sql); !result) {
-            return result;
-        }
-    }
-    // Foreign keys are off while the schema changes (see open()); a rebuild
-    // that left a reference dangling is refused here rather than committed.
-    auto dangling = prepare(database, "PRAGMA foreign_key_check");
-    if (!dangling) {
-        return std::unexpected(std::move(dangling.error()));
-    }
-    if (sqlite3_step(dangling->get()) == SQLITE_ROW) {
-        auto error = database_error(database, "A schema migration left a dangling reference");
-        dangling->reset();
-        return std::unexpected(std::move(error));
-    }
-    dangling->reset();
-    return transaction.commit();
-}
-
 class LocalSourceRelocationResolver final {
   public:
     LocalSourceRelocationResolver(sqlite3* database, Statement next,
@@ -611,62 +464,25 @@ validate_saved_encoder_preset(const SavedEncoderPreset& saved_preset) {
 
 } // namespace
 
-struct ListRepository::Impl {
-    sqlite3* database{nullptr};
-
-    ~Impl() {
-        if (database != nullptr) {
-            sqlite3_close(database);
-        }
-    }
-};
-
-ListRepository::ListRepository(std::unique_ptr<Impl> implementation)
-    : implementation_(std::move(implementation)) {}
+ListRepository::ListRepository(std::unique_ptr<StateDatabase> connection)
+    : connection_(std::move(connection)) {}
 
 ListRepository::ListRepository(ListRepository&&) noexcept = default;
 ListRepository& ListRepository::operator=(ListRepository&&) noexcept = default;
 ListRepository::~ListRepository() = default;
 
 core::Result<ListRepository> ListRepository::open(const std::filesystem::path& path) {
-    auto implementation = std::make_unique<Impl>();
-    const auto& encoded = path.native();
-    if (sqlite3_open_v2(encoded.c_str(), &implementation->database,
-                        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX,
-                        nullptr) != SQLITE_OK) {
-        return std::unexpected(
-            database_error(implementation->database, "Could not open Melody state database"));
-    }
-    sqlite3_busy_timeout(implementation->database, 2'000);
-    if (auto result = execute(implementation->database, "PRAGMA journal_mode = WAL"); !result) {
-        return std::unexpected(std::move(result.error()));
-    }
-    // Migrations run with foreign keys off. Rebuilding a table (create the
-    // new shape, copy, drop the old, rename) is how SQLite changes a CHECK,
-    // and with foreign keys on, the drop is a DELETE of every row that
-    // cascades into every child table. Schemas 29 and 38 did exactly that
-    // to the operation journal's evidence and its backup records. The pragma
-    // is a no-op inside a transaction, so it is set before migrate() begins.
-    if (auto result = execute(implementation->database, "PRAGMA foreign_keys = OFF"); !result) {
-        return std::unexpected(std::move(result.error()));
-    }
-    if (auto result = migrate(implementation->database); !result) {
-        return std::unexpected(std::move(result.error()));
-    }
-    if (auto result = execute(implementation->database, "PRAGMA foreign_keys = ON"); !result) {
-        return std::unexpected(std::move(result.error()));
-    }
-    return ListRepository{std::move(implementation)};
+    return StateDatabase::open(path).transform(
+        [](auto connection) { return ListRepository{std::move(connection)}; });
 }
 
 core::Result<unsigned> ListRepository::schema_version() const {
-    auto statement = prepare(implementation_->database, "SELECT version FROM schema_version");
+    auto statement = prepare(connection_->db, "SELECT version FROM schema_version");
     if (!statement) {
         return std::unexpected(std::move(statement.error()));
     }
     if (sqlite3_step(statement->get()) != SQLITE_ROW) {
-        return std::unexpected(
-            database_error(implementation_->database, "Could not read schema version"));
+        return std::unexpected(database_error(connection_->db, "Could not read schema version"));
     }
     const auto version = sqlite3_column_int64(statement->get(), 0);
     if (version < 0 || version > std::numeric_limits<unsigned>::max()) {
@@ -686,7 +502,7 @@ ListRepository::relocate_local_source(const LocalSourceRelocation& relocation) {
         return core::fail(core::ErrorCode::invalid_argument,
                           "Local-source relocation requires distinct raw paths and valid evidence");
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     sql::Transaction transaction{database};
     if (auto result = transaction.begin(); !result) {
         return std::unexpected(std::move(result.error()));
@@ -769,7 +585,7 @@ ListRepository::relocate_local_source(const LocalSourceRelocation& relocation) {
 
 core::Result<std::vector<SavedMetadataTransformationChain>>
 ListRepository::load_metadata_transformation_chains() const {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto chains_query = prepare(
         database, "SELECT id, schema_version, name, automatic FROM metadata_transformation_chains "
                   "ORDER BY name, id");
@@ -1277,7 +1093,7 @@ core::Result<void> ListRepository::upsert_metadata_transformation_chain(
     if (auto valid = validate_saved_transformation_chain(saved_chain); !valid) {
         return valid;
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     sql::Transaction transaction{database};
     if (auto result = transaction.begin(); !result) {
         return result;
@@ -1388,12 +1204,12 @@ core::Result<void> ListRepository::upsert_metadata_transformation_chain(
 }
 
 core::Result<void> ListRepository::remove_metadata_transformation_chain(const core::StableId& id) {
-    return remove_preset(implementation_->database, transformations, id);
+    return remove_preset(connection_->db, transformations, id);
 }
 
 core::Result<std::vector<SavedOutputLayoutProfile>>
 ListRepository::load_output_layout_profiles() const {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement = prepare(
         database, "SELECT id, schema_version, name, dialect, dialect_version, compiler_schema, "
                   "relative_directory_expression, basename_expression, sanitization_policy, "
@@ -1459,7 +1275,7 @@ ListRepository::upsert_output_layout_profile(const SavedOutputLayoutProfile& sav
     if (auto valid = validate_saved_output_layout_profile(saved_profile); !valid) {
         return valid;
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     sql::Transaction transaction{database};
     if (auto result = transaction.begin(); !result) {
         return result;
@@ -1504,12 +1320,12 @@ ListRepository::upsert_output_layout_profile(const SavedOutputLayoutProfile& sav
 }
 
 core::Result<void> ListRepository::remove_output_layout_profile(const core::StableId& id) {
-    return remove_preset(implementation_->database, layouts, id);
+    return remove_preset(connection_->db, layouts, id);
 }
 
 core::Result<std::vector<SavedDestinationProfile>>
 ListRepository::load_destination_profiles() const {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement =
         prepare(database, "SELECT id, schema_version, name, root_raw_path, containment_policy, "
                           "containment_version FROM destination_profiles ORDER BY name, id");
@@ -1562,7 +1378,7 @@ ListRepository::upsert_destination_profile(const SavedDestinationProfile& saved_
     if (auto valid = validate_saved_destination_profile(saved_profile); !valid) {
         return valid;
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     sql::Transaction transaction{database};
     if (auto result = transaction.begin(); !result) {
         return result;
@@ -1596,11 +1412,11 @@ ListRepository::upsert_destination_profile(const SavedDestinationProfile& saved_
 }
 
 core::Result<void> ListRepository::remove_destination_profile(const core::StableId& id) {
-    return remove_preset(implementation_->database, destinations, id);
+    return remove_preset(connection_->db, destinations, id);
 }
 
 core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_presets() const {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement =
         prepare(database, "SELECT id, preset_id, preset_version, display_name, codec_name, "
                           "container_name, file_extension, lossless, bit_rate, vbr_quality, "
@@ -1685,7 +1501,7 @@ core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPrese
     if (auto valid = validate_saved_encoder_preset(saved_preset); !valid) {
         return valid;
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     sql::Transaction transaction{database};
     if (auto result = transaction.begin(); !result) {
         return result;
@@ -1747,7 +1563,7 @@ core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPrese
 }
 
 core::Result<void> ListRepository::remove_encoder_preset(const core::StableId& id) {
-    return remove_preset(implementation_->database, encoders, id);
+    return remove_preset(connection_->db, encoders, id);
 }
 
 namespace {
@@ -1782,7 +1598,7 @@ core::Result<void> validate_search(const SavedSearch& search) {
 } // namespace
 
 core::Result<std::vector<SavedSearch>> ListRepository::load_saved_searches() const {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement = prepare(database, "SELECT id, name, expression, dialect, scope, revision FROM "
                                        "saved_searches ORDER BY name, id");
     if (!statement) {
@@ -1818,7 +1634,7 @@ core::Result<void> ListRepository::save_search(const SavedSearch& search) {
     if (auto valid = validate_search(search); !valid) {
         return valid;
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement = prepare(
         database, search.revision == 0
                       ? "INSERT INTO saved_searches(id,name,expression,dialect,scope,revision) "
@@ -1855,7 +1671,7 @@ core::Result<void> ListRepository::save_search(const SavedSearch& search) {
 }
 
 core::Result<void> ListRepository::remove_search(const SavedSearch& expected) {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement = prepare(database, "DELETE FROM saved_searches WHERE id=?1 AND revision=?2");
     if (!statement || !bind_text(statement->get(), 1, expected.id.to_string()) ||
         expected.revision == 0 ||
@@ -1881,9 +1697,8 @@ core::Result<std::string> ListRepository::local_listening_key(const ListItem& so
         return core::fail(core::ErrorCode::invalid_argument,
                           "Listening history requires a qualified local source");
     }
-    auto id =
-        listening_source(implementation_->database,
-                         listening_observation(source.source_reference, *source.source_revision));
+    auto id = listening_source(
+        connection_->db, listening_observation(source.source_reference, *source.source_revision));
     if (!id)
         return std::unexpected(std::move(id.error()));
     // Identity follows playable content, not a CUE filename or list occurrence.
@@ -1906,7 +1721,7 @@ ListRepository::lookup_local_listening_history(const ListItem& source) const {
     if (!valid_listening_source(source))
         return core::fail(core::ErrorCode::invalid_argument,
                           "Listening history requires a qualified local source");
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto query =
         prepare(database, "SELECT source_id FROM local_listening_sources WHERE observation_hash=?");
     if (!query ||
@@ -1927,7 +1742,7 @@ core::Result<void> ListRepository::record_local_listen(const ListItem& source,
     if (occurrence_id.is_nil() || played_at_ms <= 0)
         return core::fail(core::ErrorCode::invalid_argument,
                           "A listen requires an occurrence and timestamp");
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     sql::Transaction transaction{database};
     if (auto begun = transaction.begin(); !begun)
         return begun;
@@ -1978,7 +1793,7 @@ ListRepository::load_local_listening_history(const std::string_view track_hash) 
         return core::fail(core::ErrorCode::invalid_argument,
                           "Invalid listening-history track identity");
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement = prepare(database, "SELECT play_count,last_played_ms,resume_position_ms,"
                                        "resume_updated_at_ms FROM local_listening_history "
                                        "WHERE track_hash=?");
@@ -2016,7 +1831,7 @@ core::Result<void> ListRepository::record_local_play(const std::string_view trac
     }
     if (auto loaded = load_local_listening_history(track_hash); !loaded)
         return std::unexpected(std::move(loaded.error()));
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement =
         prepare(database,
                 "INSERT INTO local_listening_history(track_hash,play_count,last_played_ms,"
@@ -2041,7 +1856,7 @@ core::Result<void> ListRepository::save_engine_state(const std::string_view key,
     if (key.empty() || updated_at_ms <= 0) {
         return core::fail(core::ErrorCode::invalid_argument, "Invalid engine state write");
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement =
         prepare(database, "INSERT INTO engine_state(key,value,updated_at_ms) VALUES(?,?,?) "
                           "ON CONFLICT(key) DO UPDATE SET value=excluded.value,"
@@ -2057,7 +1872,7 @@ core::Result<void> ListRepository::save_engine_state(const std::string_view key,
 
 core::Result<std::optional<std::string>>
 ListRepository::load_engine_state(const std::string_view key) const {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement = prepare(database, "SELECT value FROM engine_state WHERE key = ?");
     if (!statement || !bind_text(statement->get(), 1, key)) {
         return std::unexpected(statement ? database_error(database, "Could not bind engine state")
@@ -2081,7 +1896,7 @@ core::Result<void> ListRepository::save_local_resume(const std::string_view trac
     }
     if (auto loaded = load_local_listening_history(track_hash); !loaded)
         return std::unexpected(std::move(loaded.error()));
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto statement = prepare(
         database, "INSERT INTO local_listening_history(track_hash,resume_position_ms,"
                   "resume_updated_at_ms) VALUES(?,?,?) ON CONFLICT(track_hash) DO UPDATE SET "
@@ -2391,12 +2206,12 @@ template <typename Work>
 } // namespace
 
 core::Result<std::vector<EngineListSummary>> ListRepository::load_engine_lists() const {
-    return select_engine_list_summaries(implementation_->database, std::nullopt);
+    return select_engine_list_summaries(connection_->db, std::nullopt);
 }
 
 core::Result<std::optional<EngineList>>
 ListRepository::load_engine_list(const core::StableId& id) const {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto summaries = select_engine_list_summaries(database, id);
     if (!summaries) {
         return std::unexpected(std::move(summaries.error()));
@@ -2416,7 +2231,7 @@ ListRepository::load_engine_list(const core::StableId& id) const {
 core::Result<std::vector<std::optional<std::pair<std::string, core::LocalSourceRevision>>>>
 ListRepository::resolve_local_source_moves(
     const std::vector<std::pair<std::string, core::LocalSourceRevision>>& sources) const {
-    auto resolver = local_source_relocation_resolver(implementation_->database);
+    auto resolver = local_source_relocation_resolver(connection_->db);
     if (!resolver) {
         return std::unexpected(std::move(resolver.error()));
     }
@@ -2447,7 +2262,7 @@ core::Result<EngineListSummary> ListRepository::save_engine_list(
     if (id.is_nil()) {
         return core::fail(core::ErrorCode::invalid_argument, "A list needs an identity");
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineListSummary> {
         auto stored = engine_list_revision(database, id);
         if (!stored) {
@@ -2512,7 +2327,7 @@ ListRepository::edit_engine_list(const core::StableId& id, const std::uint64_t e
                                  const std::vector<ListEdit>& edits, const std::int64_t now_ms,
                                  const std::optional<std::string_view> name,
                                  const std::optional<EngineListKind> kind, const bool with_items) {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineList> {
         auto stored = engine_list_revision(database, id);
         if (!stored) {
@@ -2695,7 +2510,7 @@ ListRepository::rename_engine_list(const core::StableId& id, const std::string_v
     if (auto valid = validate_engine_list(name, {}); !valid) {
         return std::unexpected(std::move(valid.error()));
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineListSummary> {
         auto stored = engine_list_revision(database, id);
         if (!stored) {
@@ -2728,7 +2543,7 @@ ListRepository::rename_engine_list(const core::StableId& id, const std::string_v
 core::Result<bool>
 ListRepository::delete_engine_list(const core::StableId& id,
                                    const std::optional<std::uint64_t> expected_revision) {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<bool> {
         auto stored = engine_list_revision(database, id);
         if (!stored) {
@@ -2780,7 +2595,7 @@ namespace {
 core::Result<std::pair<std::uint64_t, std::vector<std::optional<std::string>>>>
 ListRepository::engine_list_entry_paths(const core::StableId& id,
                                         const std::vector<core::StableId>& entries) const {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     auto revision = engine_list_revision(database, id);
     if (!revision) {
         return std::unexpected(std::move(revision.error()));
@@ -2815,7 +2630,7 @@ ListRepository::engine_list_entry_paths(const core::StableId& id,
 core::Result<EngineListSummary> ListRepository::draft_engine_list(const core::StableId& of,
                                                                   const core::StableId& id,
                                                                   const std::int64_t now_ms) {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineListSummary> {
         auto all = select_engine_list_summaries(database, std::nullopt);
         if (!all) {
@@ -2871,7 +2686,7 @@ core::Result<EngineListSummary> ListRepository::draft_engine_list(const core::St
 core::Result<EngineListSummary>
 ListRepository::commit_engine_list_draft(const core::StableId& id, const bool force,
                                          const std::int64_t now_ms) {
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineListSummary> {
         auto drafts = select_engine_list_summaries(database, id);
         if (!drafts) {
@@ -2934,7 +2749,7 @@ core::Result<std::vector<EngineListSummary>> ListRepository::relocate_engine_lis
     if (moves.size() > maximum_source_relocations) {
         return core::fail(core::ErrorCode::limit_exceeded, "Too many moves at once");
     }
-    auto* database = implementation_->database;
+    auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<std::vector<EngineListSummary>> {
         auto touched = prepare(database, "SELECT DISTINCT list_id FROM engine_list_items "
                                          "WHERE raw_path=?1");
