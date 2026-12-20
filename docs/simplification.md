@@ -39,6 +39,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Filesystem metadata on prepared copies | 197,810 | 5,148 |
 | Tag and artwork save workers | 197,620 | 5,338 |
 | Portable tagging scripts | 197,263 | 5,695 |
+| Saved tagging script rows | 197,159 | 5,799 |
 
 ## Catalogue and file requests
 
@@ -315,6 +316,14 @@ Import, export and the early text size check now walk the same fields.
 This includes the expression and dialect for grouped numbering. A sample
 covering every action exported byte for byte as before. The test also
 rejects extra keys, misspellings and nulls on each action.
+
+## Saved tagging script rows
+
+The SQLite reader checks dialects, number ranges and match modes once per
+row before constructing a typed action. Literal lists use the same mapping
+on save and load. A repository test reads every stored kind and injects
+seven invalid payloads, including absent versions and oversized integers.
+Each error identifies the affected script. The schema is unchanged.
 
 ## Build sample
 

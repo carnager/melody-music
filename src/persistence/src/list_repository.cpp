@@ -233,148 +233,319 @@ local_source_relocation_resolver(sqlite3* database) {
     return LocalSourceRelocationResolver{database, std::move(*next), std::move(source_references)};
 }
 
-struct SerializedTransformationAction {
-    int kind{0};
-    std::string_view target_field;
-    std::optional<std::string_view> argument;
-    std::optional<std::string_view> dialect;
-    std::optional<std::uint32_t> dialect_version;
-    std::optional<std::uint32_t> compiler_schema;
-    std::optional<std::uint32_t> integer_argument;
-    std::optional<std::uint32_t> integer_argument_2;
-    const std::vector<std::string>* values{nullptr};
+// These numbers are the on-disk kinds. A transform has a distinct kind
+// for each operation, independent of the order of the C++ variant.
+enum class ActionKind : int {
+    set = 0,
+    add = 1,
+    remove = 2,
+    trim = 3,
+    lower = 4,
+    upper = 5,
+    copy = 6,
+    split = 7,
+    join = 8,
+    format = 9,
+    capitalize = 10,
+    remove_match = 11,
+    replace_match = 12,
+    number = 13,
+    keep = 14,
+    remove_if = 15,
+    capture = 16,
+    number_group = 17,
+    blocklist = 18,
+    allowlist = 19,
+    convert_rating = 20,
 };
+
+using Transform = metadata::MetadataValueTransformKind;
+using Mode = metadata::MetadataFieldMatchMode;
+using Scale = metadata::PlainRatingScale;
+
+struct SerializedTransformationAction {
+    ActionKind kind;
+    std::string_view target_field;
+    std::optional<std::string_view> argument{};
+    std::optional<std::string_view> dialect{};
+    std::optional<std::uint32_t> dialect_version{};
+    std::optional<std::uint32_t> compiler_schema{};
+    std::optional<std::uint32_t> integer_argument{};
+    std::optional<std::uint32_t> integer_argument_2{};
+};
+
+template <typename Action> auto* literal_values(Action& action) {
+    using Values = std::conditional_t<std::is_const_v<Action>, const std::vector<std::string>,
+                                      std::vector<std::string>>;
+    return std::visit(
+        [](auto& step) -> Values* {
+            if constexpr (requires { step.values; }) {
+                return &step.values;
+            } else if constexpr (requires { step.replacement_values; }) {
+                return &step.replacement_values;
+            } else if constexpr (requires { step.fields; }) {
+                return &step.fields;
+            } else {
+                return nullptr;
+            }
+        },
+        action);
+}
 
 [[nodiscard]] SerializedTransformationAction
 serialize_transformation_action(const metadata::MetadataTransformationAction& action) {
+    using K = ActionKind;
+    using namespace metadata;
     return std::visit(
-        [](const auto& typed) -> SerializedTransformationAction {
-            using Action = std::decay_t<decltype(typed)>;
-            const std::string_view target = [&]() -> std::string_view {
-                if constexpr (std::is_same_v<Action, metadata::MetadataCaptureValuesAction>) {
-                    return typed.source;
-                } else if constexpr (std::is_same_v<Action,
-                                                    metadata::MetadataBlocklistFieldsAction> ||
-                                     std::is_same_v<Action,
-                                                    metadata::MetadataAllowlistFieldsAction>) {
-                    return "*";
-                } else {
-                    return typed.target_field;
-                }
-            }();
-            SerializedTransformationAction serialized{
-                .kind = 0,
-                .target_field = target,
-                .argument = std::nullopt,
-                .dialect = std::nullopt,
-                .dialect_version = std::nullopt,
-                .compiler_schema = std::nullopt,
-                .integer_argument = std::nullopt,
-                .integer_argument_2 = std::nullopt,
-                .values = nullptr,
-            };
-            if constexpr (std::is_same_v<Action, metadata::MetadataSetValuesAction>) {
-                serialized.kind = 0;
-                serialized.values = &typed.values;
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataAddValuesAction>) {
-                serialized.kind = 1;
-                serialized.values = &typed.values;
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataRemoveFieldAction>) {
-                serialized.kind = 2;
-                if (typed.match_mode == metadata::MetadataFieldMatchMode::exact_native) {
-                    serialized.integer_argument = 1U;
-                }
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataRemoveFieldIfAction>) {
-                serialized.kind = 15;
-                serialized.argument = typed.condition;
-                serialized.dialect = typed.dialect.dialect;
-                serialized.dialect_version = typed.dialect.dialect_version;
-                serialized.compiler_schema = typed.dialect.compiler_schema;
-                if (typed.match_mode == metadata::MetadataFieldMatchMode::exact_native) {
-                    serialized.integer_argument = 1U;
-                }
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataTransformValuesAction>) {
-                switch (typed.transform) {
-                case metadata::MetadataValueTransformKind::trim_ascii:
-                    serialized.kind = 3;
-                    break;
-                case metadata::MetadataValueTransformKind::lowercase:
-                    serialized.kind = 4;
-                    break;
-                case metadata::MetadataValueTransformKind::uppercase:
-                    serialized.kind = 5;
-                    break;
-                case metadata::MetadataValueTransformKind::capitalize_first:
-                    serialized.kind = 10;
-                    break;
-                }
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataCopyFieldAction>) {
-                serialized.kind = 6;
-                serialized.argument = typed.source_field;
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataSplitValuesAction>) {
-                serialized.kind = 7;
-                serialized.argument = typed.separator;
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataJoinValuesAction>) {
-                serialized.kind = 8;
-                serialized.argument = typed.separator;
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataFormatValueAction>) {
-                serialized.kind = 9;
-                serialized.argument = typed.source;
-                serialized.dialect = typed.dialect.dialect;
-                serialized.dialect_version = typed.dialect.dialect_version;
-                serialized.compiler_schema = typed.dialect.compiler_schema;
-            } else if constexpr (std::is_same_v<Action,
-                                                metadata::MetadataRemoveMatchingValuesAction>) {
-                serialized.kind = 11;
-                serialized.argument = typed.match;
-            } else if constexpr (std::is_same_v<Action,
-                                                metadata::MetadataReplaceMatchingValuesAction>) {
-                serialized.kind = 12;
-                serialized.argument = typed.match;
-                serialized.values = &typed.replacement_values;
-            } else if constexpr (std::is_same_v<Action,
-                                                metadata::MetadataNumberSelectedItemsAction>) {
-                serialized.kind = 13;
-                serialized.integer_argument = typed.start;
-                serialized.integer_argument_2 = typed.padding;
-            } else if constexpr (std::is_same_v<Action,
-                                                metadata::MetadataNumberGroupedItemsAction>) {
-                serialized.kind = 17;
-                serialized.argument = typed.group_expression;
-                serialized.dialect = typed.dialect.dialect;
-                serialized.dialect_version = typed.dialect.dialect_version;
-                serialized.compiler_schema = typed.dialect.compiler_schema;
-                serialized.integer_argument = typed.start;
-                serialized.integer_argument_2 = typed.padding;
-            } else if constexpr (std::is_same_v<Action,
-                                                metadata::MetadataKeepFirstCharactersAction>) {
-                serialized.kind = 14;
-                serialized.integer_argument = typed.character_count;
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataCaptureValuesAction>) {
-                serialized.kind = 16;
-                serialized.argument = typed.pattern;
-                serialized.dialect = typed.dialect.dialect;
-                serialized.dialect_version = typed.dialect.dialect_version;
-                serialized.compiler_schema = typed.dialect.compiler_schema;
-                serialized.integer_argument = static_cast<std::uint32_t>(typed.source_kind);
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataBlocklistFieldsAction>) {
-                serialized.kind = 18;
-                serialized.values = &typed.fields;
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataAllowlistFieldsAction>) {
-                serialized.kind = 19;
-                serialized.values = &typed.fields;
-            } else if constexpr (std::is_same_v<Action, metadata::MetadataConvertRatingAction>) {
-                // The source field, and the scale by its top.
-                serialized.kind = 20;
-                serialized.argument = typed.source_field;
-                serialized.integer_argument = typed.scale == metadata::PlainRatingScale::hundred
-                                                  ? 100U
-                                              : typed.scale == metadata::PlainRatingScale::ten ? 10U
-                                                                                               : 5U;
+        []<typename T>(const T& step) -> SerializedTransformationAction {
+            SerializedTransformationAction row{};
+            if constexpr (requires { step.target_field; }) {
+                row.target_field = step.target_field;
+            } else if constexpr (std::is_same_v<T, MetadataCaptureValuesAction>) {
+                row.target_field = step.source;
+            } else {
+                row.target_field = "*";
             }
-            return serialized;
+            if constexpr (requires { step.dialect; }) {
+                row.dialect = step.dialect.dialect;
+                row.dialect_version = step.dialect.dialect_version;
+                row.compiler_schema = step.dialect.compiler_schema;
+            }
+            if constexpr (requires { step.match_mode; }) {
+                if (step.match_mode == Mode::exact_native) {
+                    row.integer_argument = 1U;
+                }
+            }
+            if constexpr (requires { step.start; }) {
+                row.integer_argument = step.start;
+                row.integer_argument_2 = step.padding;
+            }
+
+            if constexpr (std::is_same_v<T, MetadataSetValuesAction>) {
+                row.kind = K::set;
+            } else if constexpr (std::is_same_v<T, MetadataAddValuesAction>) {
+                row.kind = K::add;
+            } else if constexpr (std::is_same_v<T, MetadataRemoveFieldAction>) {
+                row.kind = K::remove;
+            } else if constexpr (std::is_same_v<T, MetadataRemoveFieldIfAction>) {
+                row.kind = K::remove_if;
+                row.argument = step.condition;
+            } else if constexpr (std::is_same_v<T, MetadataTransformValuesAction>) {
+                switch (step.transform) {
+                case Transform::trim_ascii:
+                    row.kind = K::trim;
+                    break;
+                case Transform::lowercase:
+                    row.kind = K::lower;
+                    break;
+                case Transform::uppercase:
+                    row.kind = K::upper;
+                    break;
+                case Transform::capitalize_first:
+                    row.kind = K::capitalize;
+                    break;
+                }
+            } else if constexpr (std::is_same_v<T, MetadataCopyFieldAction>) {
+                row.kind = K::copy;
+                row.argument = step.source_field;
+            } else if constexpr (std::is_same_v<T, MetadataSplitValuesAction>) {
+                row.kind = K::split;
+                row.argument = step.separator;
+            } else if constexpr (std::is_same_v<T, MetadataJoinValuesAction>) {
+                row.kind = K::join;
+                row.argument = step.separator;
+            } else if constexpr (std::is_same_v<T, MetadataFormatValueAction>) {
+                row.kind = K::format;
+                row.argument = step.source;
+            } else if constexpr (std::is_same_v<T, MetadataRemoveMatchingValuesAction>) {
+                row.kind = K::remove_match;
+                row.argument = step.match;
+            } else if constexpr (std::is_same_v<T, MetadataReplaceMatchingValuesAction>) {
+                row.kind = K::replace_match;
+                row.argument = step.match;
+            } else if constexpr (std::is_same_v<T, MetadataNumberSelectedItemsAction>) {
+                row.kind = K::number;
+            } else if constexpr (std::is_same_v<T, MetadataNumberGroupedItemsAction>) {
+                row.kind = K::number_group;
+                row.argument = step.group_expression;
+            } else if constexpr (std::is_same_v<T, MetadataKeepFirstCharactersAction>) {
+                row.kind = K::keep;
+                row.integer_argument = step.character_count;
+            } else if constexpr (std::is_same_v<T, MetadataCaptureValuesAction>) {
+                row.kind = K::capture;
+                row.argument = step.pattern;
+                row.integer_argument = static_cast<std::uint32_t>(step.source_kind);
+            } else if constexpr (std::is_same_v<T, MetadataBlocklistFieldsAction>) {
+                row.kind = K::blocklist;
+            } else if constexpr (std::is_same_v<T, MetadataAllowlistFieldsAction>) {
+                row.kind = K::allowlist;
+            } else if constexpr (std::is_same_v<T, MetadataConvertRatingAction>) {
+                row.kind = K::convert_rating;
+                row.argument = step.source_field;
+                row.integer_argument = step.scale == Scale::hundred ? 100U
+                                       : step.scale == Scale::ten   ? 10U
+                                                                    : 5U;
+            } else {
+                static_assert(false, "Missing saved tagging script action");
+            }
+            return row;
         },
         action);
+}
+
+[[nodiscard]] core::Result<metadata::MetadataTransformationAction>
+read_action(sqlite3_stmt* row, const std::string& chain_id) {
+    using namespace metadata;
+    using K = ActionKind;
+    const auto invalid = [&](const char* message) {
+        return core::fail(core::ErrorCode::database, message, {{"chain_id", chain_id}});
+    };
+    const auto number = [row](int column) -> std::optional<sqlite3_int64> {
+        if (sqlite3_column_type(row, column) == SQLITE_NULL) {
+            return std::nullopt;
+        }
+        return sqlite3_column_int64(row, column);
+    };
+
+    const auto stored = sqlite3_column_int64(row, 2);
+    if (stored < 0 || stored > std::to_underlying(K::convert_rating)) {
+        return invalid("Invalid persisted metadata transformation action order");
+    }
+    const auto kind = static_cast<K>(stored);
+    auto target = column_blob(row, 3);
+    auto argument = optional_blob(row, 4);
+    auto dialect = optional_blob(row, 5);
+    const auto version = number(6);
+    const auto compiler = number(7);
+    const auto first = number(8);
+    const auto second = number(9);
+    const auto valid_number = [](const auto& value) {
+        return value && std::in_range<std::uint32_t>(*value);
+    };
+    const bool any_dialect = dialect || version || compiler;
+    const bool valid_dialect = dialect && valid_number(version) && valid_number(compiler);
+    const bool any_number = first || second;
+    const bool valid_pair = valid_number(first) && valid_number(second);
+    const bool valid_mode = !second && (!first || *first == 1);
+    const auto mode = first ? Mode::exact_native : Mode::logical;
+    const auto format = [&] {
+        return titleformat::DialectVersion{std::move(*dialect),
+                                           static_cast<std::uint32_t>(*version),
+                                           static_cast<std::uint32_t>(*compiler)};
+    };
+
+    switch (kind) {
+    case K::set:
+    case K::add:
+        if (argument || any_dialect || any_number) {
+            return invalid(kind == K::set ? "Persisted set-values action contains unexpected data"
+                                          : "Persisted add-values action contains unexpected data");
+        }
+        if (kind == K::set) {
+            return MetadataSetValuesAction{std::move(target), {}};
+        }
+        return MetadataAddValuesAction{std::move(target), {}};
+    case K::trim:
+    case K::lower:
+    case K::upper:
+    case K::capitalize: {
+        if (argument || any_dialect || any_number) {
+            return invalid("Persisted metadata transformation action contains unexpected data");
+        }
+        const auto transform = kind == K::trim    ? Transform::trim_ascii
+                               : kind == K::lower ? Transform::lowercase
+                               : kind == K::upper ? Transform::uppercase
+                                                  : Transform::capitalize_first;
+        return MetadataTransformValuesAction{std::move(target), transform};
+    }
+    case K::remove:
+        if (argument || any_dialect || !valid_mode) {
+            return invalid("Persisted remove-field action has an invalid match mode");
+        }
+        return MetadataRemoveFieldAction{std::move(target), mode};
+    case K::copy:
+    case K::split:
+    case K::join:
+        if (!argument || any_dialect || any_number) {
+            return invalid("Persisted exact-value action is missing its argument");
+        }
+        if (kind == K::copy) {
+            return MetadataCopyFieldAction{std::move(target), std::move(*argument)};
+        }
+        if (kind == K::split) {
+            return MetadataSplitValuesAction{std::move(target), std::move(*argument)};
+        }
+        return MetadataJoinValuesAction{std::move(target), std::move(*argument)};
+    case K::format:
+        if (!argument || !valid_dialect || any_number) {
+            return invalid("Persisted formatting action is missing its dialect");
+        }
+        return MetadataFormatValueAction{std::move(target), format(), std::move(*argument)};
+    case K::remove_match:
+    case K::replace_match:
+        if (!argument || any_dialect || any_number) {
+            return invalid("Persisted matching action is missing its exact value");
+        }
+        if (kind == K::remove_match) {
+            return MetadataRemoveMatchingValuesAction{std::move(target), std::move(*argument)};
+        }
+        return MetadataReplaceMatchingValuesAction{std::move(target), std::move(*argument), {}};
+    case K::number:
+        if (argument || any_dialect || !valid_pair) {
+            return invalid("Persisted numbering action has invalid numeric arguments");
+        }
+        return MetadataNumberSelectedItemsAction{std::move(target),
+                                                 static_cast<std::uint32_t>(*first),
+                                                 static_cast<std::uint32_t>(*second)};
+    case K::number_group:
+        if (!argument || !valid_dialect || !valid_pair) {
+            return invalid("Persisted grouped numbering action has invalid arguments");
+        }
+        return MetadataNumberGroupedItemsAction{std::move(target), format(), std::move(*argument),
+                                                static_cast<std::uint32_t>(*first),
+                                                static_cast<std::uint32_t>(*second)};
+    case K::keep:
+        if (argument || any_dialect || !valid_number(first) || *first == 0 || second) {
+            return invalid("Persisted keep-first action has an invalid character count");
+        }
+        return MetadataKeepFirstCharactersAction{std::move(target),
+                                                 static_cast<std::uint32_t>(*first)};
+    case K::remove_if:
+        if (!argument || !valid_dialect || !valid_mode) {
+            return invalid("Persisted conditional-remove action is missing its dialect");
+        }
+        return MetadataRemoveFieldIfAction{std::move(target), format(), std::move(*argument), mode};
+    case K::capture:
+        if (!argument || !valid_dialect || !first || second || *first < 0 || *first > 3) {
+            return invalid("Persisted capture action has invalid dialect or source data");
+        }
+        return MetadataCaptureValuesAction{
+            .dialect = {std::move(*dialect), static_cast<std::uint32_t>(*version),
+                        static_cast<std::uint32_t>(*compiler)},
+            .source_kind = static_cast<MetadataCaptureSourceKind>(*first),
+            .source = std::move(target),
+            .pattern = std::move(*argument)};
+    case K::blocklist:
+    case K::allowlist:
+        if (target != "*" || argument || any_dialect || any_number) {
+            return invalid("Persisted field-filter action contains unexpected data");
+        }
+        if (kind == K::blocklist) {
+            return MetadataBlocklistFieldsAction{};
+        }
+        return MetadataAllowlistFieldsAction{};
+    case K::convert_rating: {
+        const auto scale = first == 5     ? Scale::five
+                           : first == 10  ? Scale::ten
+                           : first == 100 ? Scale::hundred
+                                          : Scale::off;
+        if (!argument || any_dialect || second || scale == Scale::off) {
+            return invalid("Persisted rating conversion is missing its field or scale");
+        }
+        return MetadataConvertRatingAction{std::move(target), std::move(*argument), scale};
+    }
+    }
+    return invalid("Unknown persisted metadata transformation action");
 }
 
 [[nodiscard]] core::Result<void>
@@ -636,274 +807,17 @@ ListRepository::load_metadata_transformation_chains() const {
         const auto chain_id = column_text(actions_query->get(), 0);
         const auto found = chain_indices.find(chain_id);
         const auto position = sqlite3_column_int64(actions_query->get(), 1);
-        const auto kind = sqlite3_column_int(actions_query->get(), 2);
         if (found == chain_indices.end() || position < 0 ||
-            static_cast<std::size_t>(position) != chains[found->second].chain.actions.size() ||
-            kind < 0 || kind > 20) {
+            static_cast<std::size_t>(position) != chains[found->second].chain.actions.size()) {
             return core::fail(core::ErrorCode::database,
                               "Invalid persisted metadata transformation action order",
                               {{"chain_id", chain_id}});
         }
-        const auto target = column_blob(actions_query->get(), 3);
-        const auto argument = optional_blob(actions_query->get(), 4);
-        const auto dialect = optional_blob(actions_query->get(), 5);
-        const bool has_dialect_version =
-            sqlite3_column_type(actions_query->get(), 6) != SQLITE_NULL;
-        const bool has_compiler_schema =
-            sqlite3_column_type(actions_query->get(), 7) != SQLITE_NULL;
-        const auto dialect_version = sqlite3_column_int64(actions_query->get(), 6);
-        const auto compiler_schema = sqlite3_column_int64(actions_query->get(), 7);
-        const bool has_integer_argument =
-            sqlite3_column_type(actions_query->get(), 8) != SQLITE_NULL;
-        const bool has_integer_argument_2 =
-            sqlite3_column_type(actions_query->get(), 9) != SQLITE_NULL;
-        const auto integer_argument = sqlite3_column_int64(actions_query->get(), 8);
-        const auto integer_argument_2 = sqlite3_column_int64(actions_query->get(), 9);
-        const bool has_any_dialect = dialect || has_dialect_version || has_compiler_schema;
-        const bool has_complete_dialect = dialect && has_dialect_version && has_compiler_schema;
-        const bool has_any_integer = has_integer_argument || has_integer_argument_2;
-        metadata::MetadataTransformationAction action;
-        switch (kind) {
-        case 0:
-            if (argument || has_any_dialect || has_any_integer) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted set-values action contains unexpected data",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataSetValuesAction{.target_field = target, .values = {}};
-            break;
-        case 1:
-            if (argument || has_any_dialect || has_any_integer) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted add-values action contains unexpected data",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataAddValuesAction{.target_field = target, .values = {}};
-            break;
-        case 3:
-        case 4:
-        case 5:
-        case 10: {
-            if (argument || has_any_dialect || has_any_integer) {
-                return core::fail(
-                    core::ErrorCode::database,
-                    "Persisted metadata transformation action contains unexpected data",
-                    {{"chain_id", chain_id}});
-            }
-            const auto transform = kind == 3   ? metadata::MetadataValueTransformKind::trim_ascii
-                                   : kind == 4 ? metadata::MetadataValueTransformKind::lowercase
-                                   : kind == 5
-                                       ? metadata::MetadataValueTransformKind::uppercase
-                                       : metadata::MetadataValueTransformKind::capitalize_first;
-            action = metadata::MetadataTransformValuesAction{
-                .target_field = target,
-                .transform = transform,
-            };
-            break;
+        auto action = read_action(actions_query->get(), chain_id);
+        if (!action) {
+            return std::unexpected(std::move(action.error()));
         }
-        case 2:
-            if (argument || has_any_dialect || has_integer_argument_2 ||
-                (has_integer_argument && integer_argument != 1)) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted remove-field action has an invalid match mode",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataRemoveFieldAction{
-                .target_field = target,
-                .match_mode = has_integer_argument ? metadata::MetadataFieldMatchMode::exact_native
-                                                   : metadata::MetadataFieldMatchMode::logical,
-            };
-            break;
-        case 6:
-        case 7:
-        case 8:
-            if (!argument || has_any_dialect || has_any_integer) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted exact-value action is missing its argument",
-                                  {{"chain_id", chain_id}});
-            }
-            if (kind == 6) {
-                action = metadata::MetadataCopyFieldAction{.target_field = target,
-                                                           .source_field = *argument};
-            } else if (kind == 7) {
-                action = metadata::MetadataSplitValuesAction{.target_field = target,
-                                                             .separator = *argument};
-            } else {
-                action = metadata::MetadataJoinValuesAction{.target_field = target,
-                                                            .separator = *argument};
-            }
-            break;
-        case 9:
-            if (!argument || !has_complete_dialect || dialect_version < 0 || compiler_schema < 0 ||
-                dialect_version > std::numeric_limits<std::uint32_t>::max() ||
-                compiler_schema > std::numeric_limits<std::uint32_t>::max() || has_any_integer) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted formatting action is missing its dialect",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataFormatValueAction{
-                .target_field = target,
-                .dialect =
-                    titleformat::DialectVersion{
-                        .dialect = *dialect,
-                        .dialect_version = static_cast<std::uint32_t>(dialect_version),
-                        .compiler_schema = static_cast<std::uint32_t>(compiler_schema),
-                    },
-                .source = *argument,
-            };
-            break;
-        case 11:
-        case 12:
-            if (!argument || has_any_dialect || has_any_integer) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted matching action is missing its exact value",
-                                  {{"chain_id", chain_id}});
-            }
-            if (kind == 11) {
-                action = metadata::MetadataRemoveMatchingValuesAction{
-                    .target_field = target,
-                    .match = *argument,
-                };
-            } else {
-                action = metadata::MetadataReplaceMatchingValuesAction{
-                    .target_field = target,
-                    .match = *argument,
-                    .replacement_values = {},
-                };
-            }
-            break;
-        case 13:
-            if (argument || has_any_dialect || !has_integer_argument || !has_integer_argument_2 ||
-                integer_argument < 0 || integer_argument_2 < 0 ||
-                integer_argument > std::numeric_limits<std::uint32_t>::max() ||
-                integer_argument_2 > std::numeric_limits<std::uint32_t>::max()) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted numbering action has invalid numeric arguments",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataNumberSelectedItemsAction{
-                .target_field = target,
-                .start = static_cast<std::uint32_t>(integer_argument),
-                .padding = static_cast<std::uint32_t>(integer_argument_2),
-            };
-            break;
-        case 17:
-            if (!argument || !has_complete_dialect || dialect_version < 0 || compiler_schema < 0 ||
-                dialect_version > std::numeric_limits<std::uint32_t>::max() ||
-                compiler_schema > std::numeric_limits<std::uint32_t>::max() ||
-                !has_integer_argument || !has_integer_argument_2 || integer_argument < 0 ||
-                integer_argument_2 < 0 ||
-                integer_argument > std::numeric_limits<std::uint32_t>::max() ||
-                integer_argument_2 > std::numeric_limits<std::uint32_t>::max()) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted grouped numbering action has invalid arguments",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataNumberGroupedItemsAction{
-                .target_field = target,
-                .dialect =
-                    titleformat::DialectVersion{
-                        .dialect = *dialect,
-                        .dialect_version = static_cast<std::uint32_t>(dialect_version),
-                        .compiler_schema = static_cast<std::uint32_t>(compiler_schema),
-                    },
-                .group_expression = *argument,
-                .start = static_cast<std::uint32_t>(integer_argument),
-                .padding = static_cast<std::uint32_t>(integer_argument_2),
-            };
-            break;
-        case 14:
-            if (argument || has_any_dialect || !has_integer_argument || has_integer_argument_2 ||
-                integer_argument <= 0 ||
-                integer_argument > std::numeric_limits<std::uint32_t>::max()) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted keep-first action has an invalid character count",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataKeepFirstCharactersAction{
-                .target_field = target,
-                .character_count = static_cast<std::uint32_t>(integer_argument),
-            };
-            break;
-        case 15:
-            if (!argument || !has_complete_dialect || dialect_version < 0 || compiler_schema < 0 ||
-                dialect_version > std::numeric_limits<std::uint32_t>::max() ||
-                compiler_schema > std::numeric_limits<std::uint32_t>::max() ||
-                has_integer_argument_2 || (has_integer_argument && integer_argument != 1)) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted conditional-remove action is missing its dialect",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataRemoveFieldIfAction{
-                .target_field = target,
-                .dialect =
-                    titleformat::DialectVersion{
-                        .dialect = *dialect,
-                        .dialect_version = static_cast<std::uint32_t>(dialect_version),
-                        .compiler_schema = static_cast<std::uint32_t>(compiler_schema),
-                    },
-                .condition = *argument,
-                .match_mode = has_integer_argument ? metadata::MetadataFieldMatchMode::exact_native
-                                                   : metadata::MetadataFieldMatchMode::logical,
-            };
-            break;
-        case 16:
-            if (!argument || !has_complete_dialect || dialect_version < 0 || compiler_schema < 0 ||
-                dialect_version > std::numeric_limits<std::uint32_t>::max() ||
-                compiler_schema > std::numeric_limits<std::uint32_t>::max() ||
-                !has_integer_argument || has_integer_argument_2 || integer_argument < 0 ||
-                integer_argument > 3) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted capture action has invalid dialect or source data",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataCaptureValuesAction{
-                .dialect =
-                    metadata::CapturePatternDialectVersion{
-                        .dialect = *dialect,
-                        .dialect_version = static_cast<std::uint32_t>(dialect_version),
-                        .compiler_schema = static_cast<std::uint32_t>(compiler_schema),
-                    },
-                .source_kind = static_cast<metadata::MetadataCaptureSourceKind>(integer_argument),
-                .source = target,
-                .pattern = *argument,
-            };
-            break;
-        case 18:
-        case 19:
-            if (target != "*" || argument || has_any_dialect || has_any_integer) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted field-filter action contains unexpected data",
-                                  {{"chain_id", chain_id}});
-            }
-            action =
-                kind == 18
-                    ? metadata::
-                          MetadataTransformationAction{metadata::MetadataBlocklistFieldsAction{}}
-                    : metadata::MetadataTransformationAction{
-                          metadata::MetadataAllowlistFieldsAction{}};
-            break;
-        case 20: {
-            const auto scale = integer_argument == 5     ? metadata::PlainRatingScale::five
-                               : integer_argument == 10  ? metadata::PlainRatingScale::ten
-                               : integer_argument == 100 ? metadata::PlainRatingScale::hundred
-                                                         : metadata::PlainRatingScale::off;
-            if (!argument || has_any_dialect || !has_integer_argument || has_integer_argument_2 ||
-                scale == metadata::PlainRatingScale::off) {
-                return core::fail(core::ErrorCode::database,
-                                  "Persisted rating conversion is missing its field or scale",
-                                  {{"chain_id", chain_id}});
-            }
-            action = metadata::MetadataConvertRatingAction{
-                .target_field = target, .source_field = *argument, .scale = scale};
-            break;
-        }
-        default:
-            return core::fail(core::ErrorCode::database,
-                              "Unknown persisted metadata transformation action",
-                              {{"chain_id", chain_id}});
-        }
-        chains[found->second].chain.actions.push_back(std::move(action));
+        chains[found->second].chain.actions.push_back(std::move(*action));
     }
     if (result != SQLITE_DONE) {
         return std::unexpected(
@@ -931,25 +845,7 @@ ListRepository::load_metadata_transformation_chains() const {
         }
         auto& action =
             chains[found->second].chain.actions[static_cast<std::size_t>(action_position)];
-        auto* values = [&]() -> std::vector<std::string>* {
-            if (auto* set = std::get_if<metadata::MetadataSetValuesAction>(&action)) {
-                return &set->values;
-            }
-            if (auto* add = std::get_if<metadata::MetadataAddValuesAction>(&action)) {
-                return &add->values;
-            }
-            if (auto* replace =
-                    std::get_if<metadata::MetadataReplaceMatchingValuesAction>(&action)) {
-                return &replace->replacement_values;
-            }
-            if (auto* blocklist = std::get_if<metadata::MetadataBlocklistFieldsAction>(&action)) {
-                return &blocklist->fields;
-            }
-            if (auto* allowlist = std::get_if<metadata::MetadataAllowlistFieldsAction>(&action)) {
-                return &allowlist->fields;
-            }
-            return nullptr;
-        }();
+        auto* values = literal_values(action);
         if (values == nullptr || static_cast<std::size_t>(value_position) != values->size()) {
             return core::fail(core::ErrorCode::database,
                               "Invalid persisted metadata transformation literal value",
@@ -1162,7 +1058,7 @@ core::Result<void> ListRepository::upsert_metadata_transformation_chain(
         auto* statement = action_statement->get();
         if (!bind_text(statement, 1, id) ||
             sqlite3_bind_int64(statement, 2, static_cast<sqlite3_int64>(position)) != SQLITE_OK ||
-            sqlite3_bind_int(statement, 3, serialized.kind) != SQLITE_OK ||
+            sqlite3_bind_int(statement, 3, std::to_underlying(serialized.kind)) != SQLITE_OK ||
             !bind_blob(statement, 4, serialized.target_field) ||
             !bind_optional_view(statement, 5, serialized.argument) ||
             !bind_optional_view(statement, 6, serialized.dialect) ||
@@ -1178,17 +1074,17 @@ core::Result<void> ListRepository::upsert_metadata_transformation_chain(
             !result) {
             return result;
         }
-        if (serialized.values == nullptr) {
+        const auto* values = literal_values(saved_chain.chain.actions[position]);
+        if (values == nullptr) {
             continue;
         }
-        for (std::size_t value_position = 0U; value_position < serialized.values->size();
-             ++value_position) {
+        for (std::size_t value_position = 0U; value_position < values->size(); ++value_position) {
             auto* value = value_statement->get();
             if (!bind_text(value, 1, id) ||
                 sqlite3_bind_int64(value, 2, static_cast<sqlite3_int64>(position)) != SQLITE_OK ||
                 sqlite3_bind_int64(value, 3, static_cast<sqlite3_int64>(value_position)) !=
                     SQLITE_OK ||
-                !bind_blob(value, 4, (*serialized.values)[value_position])) {
+                !bind_blob(value, 4, (*values)[value_position])) {
                 auto error =
                     database_error(database, "Could not bind transformation literal value");
                 return std::unexpected(std::move(error));

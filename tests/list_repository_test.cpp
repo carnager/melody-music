@@ -371,6 +371,40 @@ void metadata_transformation_chains_round_trip_transactionally() {
         require(loaded && *loaded == std::vector{expected},
                 "every action kind, its payload and their order must round trip");
 
+        sqlite3* raw = nullptr;
+        require(sqlite3_open(database_path.c_str(), &raw) == SQLITE_OK, "inspect stored actions");
+        {
+            auto kinds = persistence::sql::prepare(
+                raw, "SELECT group_concat(kind) FROM (SELECT kind FROM "
+                     "metadata_transformation_actions ORDER BY position)");
+            require(kinds && sqlite3_step(kinds->get()) == SQLITE_ROW &&
+                        persistence::sql::column_blob(kinds->get(), 0) ==
+                            "0,1,2,3,4,5,10,6,7,8,9,11,12,13,14,15,16,16,16,16,17,18,19,20",
+                    "the numbers in existing saved scripts are stable");
+        }
+        for (const auto* damage : {
+                 "integer_argument = 0 WHERE kind = 2",
+                 "dialect_version = NULL WHERE kind = 9",
+                 "compiler_schema = 4294967297 WHERE kind = 15",
+                 "integer_argument = -1 WHERE kind = 16",
+                 "integer_argument_2 = 4294967296 WHERE kind = 17",
+                 "argument = X'' WHERE kind = 18",
+                 "integer_argument = 7 WHERE kind = 20",
+             }) {
+            const auto update = std::string{"UPDATE metadata_transformation_actions SET "} + damage;
+            require(sqlite3_exec(raw, update.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK &&
+                        sqlite3_changes(raw) > 0,
+                    "damage one kind of action");
+            const auto invalid = repository.load_metadata_transformation_chains();
+            require(!invalid && invalid.error().code == core::ErrorCode::database &&
+                        !invalid.error().context.empty() &&
+                        invalid.error().context.front().value == chain_id.to_string(),
+                    "a malformed action must identify the damaged script");
+            require(repository.upsert_metadata_transformation_chain(expected).has_value(),
+                    "replace all the damaged action rows");
+        }
+        sqlite3_close(raw);
+
         auto conflicting = expected;
         conflicting.id = core::StableId::random();
         const auto conflict = repository.upsert_metadata_transformation_chain(conflicting);
