@@ -18,14 +18,8 @@ persistence::ListItem listened_item(const audio::TrackSource& source) {
     if (auto revision = core::observe_local_source_revision(source.raw_path)) {
         item.source_revision = *revision;
     }
-    if (source.selection.stream_index || source.selection.subsong_index) {
-        item.source_selection = persistence::ListItemSourceSelection{
-            source.selection.stream_index, source.selection.subsong_index};
-    }
-    if (source.segment) {
-        item.segment =
-            persistence::ListItemSegment{source.segment->start_sample, source.segment->end_sample};
-    }
+    item.source_selection = persistence::explicit_selection(source.selection);
+    item.segment = source.segment;
     return item;
 }
 

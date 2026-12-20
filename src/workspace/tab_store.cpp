@@ -93,7 +93,7 @@ void writeItem(QDataStream& out, const persistence::ListItem& item) {
     }
     out << item.source_selection.has_value();
     if (item.source_selection) {
-        write(out, item.source_selection->audio_stream_index);
+        write(out, item.source_selection->stream_index);
         write(out, item.source_selection->subsong_index);
     }
     write(out, item.duration_ms);
@@ -133,12 +133,12 @@ void writeItem(QDataStream& out, const persistence::ListItem& item) {
         std::optional<std::int64_t> end;
         in >> start;
         read(in, end);
-        item.segment = persistence::ListItemSegment{.start_sample = start, .end_sample = end};
+        item.segment = formats::SampleRange{.start_sample = start, .end_sample = end};
     }
     in >> present;
     if (present) {
-        persistence::ListItemSourceSelection selection;
-        read(in, selection.audio_stream_index);
+        formats::AudioSourceSelection selection;
+        read(in, selection.stream_index);
         read(in, selection.subsong_index);
         item.source_selection = selection;
     }

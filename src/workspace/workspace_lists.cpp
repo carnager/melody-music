@@ -74,16 +74,8 @@ std::vector<LocalTrackRow> rowsOfItems(const std::span<const persistence::ListIt
         row.entry_id = item.entry_id;
         row.raw_path = item.source_reference;
         row.logical_reference = item.logical_reference;
-        if (item.source_selection) {
-            row.selection = formats::AudioSourceSelection{
-                .stream_index = item.source_selection->audio_stream_index,
-                .subsong_index = item.source_selection->subsong_index,
-            };
-        }
-        if (item.segment) {
-            row.segment = formats::SampleRange{.start_sample = item.segment->start_sample,
-                                               .end_sample = item.segment->end_sample};
-        }
+        row.selection = item.source_selection.value_or(formats::AudioSourceSelection{});
+        row.segment = item.segment;
         row.duration_ms = item.duration_ms;
         row.source_revision = item.source_revision;
         for (const auto& field : item.fields) {
@@ -368,17 +360,8 @@ persistence::ListDocument Workspace::documentOf(const ListTab& tab) const {
             .profile_id = std::nullopt,
             .source_reference = row.raw_path,
             .logical_reference = row.logical_reference,
-            .segment = row.segment ? std::optional{persistence::ListItemSegment{
-                                         .start_sample = row.segment->start_sample,
-                                         .end_sample = row.segment->end_sample,
-                                     }}
-                                   : std::nullopt,
-            .source_selection = row.selection.stream_index || row.selection.subsong_index
-                                    ? std::optional{persistence::ListItemSourceSelection{
-                                          .audio_stream_index = row.selection.stream_index,
-                                          .subsong_index = row.selection.subsong_index,
-                                      }}
-                                    : std::nullopt,
+            .segment = row.segment,
+            .source_selection = persistence::explicit_selection(row.selection),
             .duration_ms = row.duration_ms,
             .source_revision = row.source_revision,
             .fields = {},

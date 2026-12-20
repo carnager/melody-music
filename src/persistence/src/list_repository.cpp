@@ -73,21 +73,20 @@ bool valid_listening_source(const ListItem& source) {
            (!source.segment || (source.segment->start_sample >= 0 &&
                                 (!source.segment->end_sample ||
                                  *source.segment->end_sample > source.segment->start_sample))) &&
-           (!source.source_selection ||
-            (source.source_selection->audio_stream_index.value_or(0) >= 0 &&
-             source.source_selection->subsong_index.value_or(0) >= 0));
+           (!source.source_selection || (source.source_selection->stream_index.value_or(0) >= 0 &&
+                                         source.source_selection->subsong_index.value_or(0) >= 0));
 }
 
 std::string listening_track_key(const std::string& id, const ListItem& source) {
     const auto number = [](const auto& value) {
         return value ? std::to_string(*value) : std::string{"default"};
     };
-    const auto selection = source.source_selection.value_or(ListItemSourceSelection{});
+    const auto selection = source.source_selection.value_or(formats::AudioSourceSelection{});
     const auto range = source.segment ? std::to_string(source.segment->start_sample) + ":" +
                                             number(source.segment->end_sample)
                                       : std::string{"whole"};
-    return core::sha256_hex("local-listen-1:" + id + ":" + number(selection.audio_stream_index) +
-                            ":" + number(selection.subsong_index) + ":" + range);
+    return core::sha256_hex("local-listen-1:" + id + ":" + number(selection.stream_index) + ":" +
+                            number(selection.subsong_index) + ":" + range);
 }
 
 core::Result<std::string> listening_source(sqlite3* database, const std::string& observation,
@@ -1962,8 +1961,8 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
     for (std::size_t position = 0; position < items.size(); ++position) {
         const auto& item = items[position];
         auto* raw = statement->get();
-        const auto selection = item.source_selection.value_or(ListItemSourceSelection{});
-        const auto gain = item.replay_gain.value_or(ListItemReplayGain{});
+        const auto selection = item.source_selection.value_or(formats::AudioSourceSelection{});
+        const auto gain = item.replay_gain.value_or(formats::ReplayGainInfo{});
         const bool bound =
             bind_text(raw, 1, list) &&
             sqlite3_bind_int64(raw, 2,
@@ -1975,7 +1974,7 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
             bind_optional_int(
                 raw, 6, item.segment ? std::optional{item.segment->start_sample} : std::nullopt) &&
             bind_optional_int(raw, 7, item.segment ? item.segment->end_sample : std::nullopt) &&
-            bind_optional_int(raw, 8, selection.audio_stream_index) &&
+            bind_optional_int(raw, 8, selection.stream_index) &&
             bind_optional_int(raw, 9, selection.subsong_index) &&
             bind_optional_int(raw, 10, item.duration_ms) && bind_blob(raw, 11, item.title) &&
             bind_blob(raw, 12, item.artist) && bind_blob(raw, 13, item.album) &&
@@ -2034,11 +2033,11 @@ select_engine_list_items(sqlite3* database, const core::StableId& id,
                             .album_artist = column_blob(row, 11),
                             .date = column_blob(row, 12),
                             .replay_gain = std::nullopt};
-        const ListItemReplayGain gain{.track_gain_db = column_optional_real(row, 13),
-                                      .track_peak = column_optional_real(row, 14),
-                                      .album_gain_db = column_optional_real(row, 15),
-                                      .album_peak = column_optional_real(row, 16)};
-        if (gain != ListItemReplayGain{}) {
+        const formats::ReplayGainInfo gain{.track_gain_db = column_optional_real(row, 13),
+                                           .track_peak = column_optional_real(row, 14),
+                                           .album_gain_db = column_optional_real(row, 15),
+                                           .album_peak = column_optional_real(row, 16)};
+        if (gain != formats::ReplayGainInfo{}) {
             item.replay_gain = gain;
         }
         if (positions != nullptr) {
@@ -2048,14 +2047,14 @@ select_engine_list_items(sqlite3* database, const core::StableId& id,
             item.logical_reference = column_blob(row, 2);
         }
         if (const auto start = column_optional_int(row, 3)) {
-            item.segment =
-                ListItemSegment{.start_sample = *start, .end_sample = column_optional_int(row, 4)};
+            item.segment = formats::SampleRange{.start_sample = *start,
+                                                .end_sample = column_optional_int(row, 4)};
         }
         const auto stream = column_optional_int(row, 5);
         const auto subsong = column_optional_int(row, 6);
         if (stream || subsong) {
-            item.source_selection = ListItemSourceSelection{
-                .audio_stream_index =
+            item.source_selection = formats::AudioSourceSelection{
+                .stream_index =
                     stream ? std::optional<int>{static_cast<int>(*stream)} : std::nullopt,
                 .subsong_index =
                     subsong ? std::optional<int>{static_cast<int>(*subsong)} : std::nullopt};

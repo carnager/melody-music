@@ -516,7 +516,7 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     QVERIFY(cue.segment && cue.source_selection && cue.replay_gain);
     QCOMPARE(cue.segment->start_sample, 123);
     QCOMPARE(*cue.segment->end_sample, 456);
-    QCOMPARE(*cue.source_selection->audio_stream_index, 0);
+    QCOMPARE(*cue.source_selection->stream_index, 0);
     QCOMPARE(*cue.replay_gain->track_gain_db, -3.251);
     QCOMPARE(*cue.replay_gain->album_peak, 0.9123456);
     auto changed = cue;

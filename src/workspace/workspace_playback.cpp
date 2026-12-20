@@ -72,34 +72,18 @@ std::vector<persistence::EngineListItem> Workspace::engineItemsOf(const ListTab&
     std::vector<persistence::EngineListItem> items;
     items.reserve(tab.model->rows().size());
     for (const auto& row : tab.model->rows()) {
-        persistence::EngineListItem item{.entry_id = row.entry_id,
-                                         .raw_path = row.raw_path,
-                                         .logical_reference = row.logical_reference,
-                                         .segment = {},
-                                         .source_selection = {},
-                                         .duration_ms = row.duration_ms,
-                                         .title = row.title,
-                                         .artist = row.artist,
-                                         .album = row.album,
-                                         .album_artist = row.album_artist,
-                                         .date = row.date,
-                                         .replay_gain = {}};
-        if (row.segment) {
-            item.segment = persistence::ListItemSegment{.start_sample = row.segment->start_sample,
-                                                        .end_sample = row.segment->end_sample};
-        }
-        if (row.selection.stream_index || row.selection.subsong_index) {
-            item.source_selection = persistence::ListItemSourceSelection{
-                .audio_stream_index = row.selection.stream_index,
-                .subsong_index = row.selection.subsong_index};
-        }
-        if (const auto gain = local_replay_gain_override(row)) {
-            item.replay_gain = persistence::ListItemReplayGain{.track_gain_db = gain->track_gain_db,
-                                                               .track_peak = gain->track_peak,
-                                                               .album_gain_db = gain->album_gain_db,
-                                                               .album_peak = gain->album_peak};
-        }
-        items.push_back(std::move(item));
+        items.push_back({.entry_id = row.entry_id,
+                         .raw_path = row.raw_path,
+                         .logical_reference = row.logical_reference,
+                         .segment = row.segment,
+                         .source_selection = persistence::explicit_selection(row.selection),
+                         .duration_ms = row.duration_ms,
+                         .title = row.title,
+                         .artist = row.artist,
+                         .album = row.album,
+                         .album_artist = row.album_artist,
+                         .date = row.date,
+                         .replay_gain = local_replay_gain_override(row)});
     }
     return items;
 }

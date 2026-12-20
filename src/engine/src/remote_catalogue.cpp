@@ -548,8 +548,8 @@ Json history_source(const persistence::LibraryHistorySource& source) {
     }
     if (source.source.source_selection) {
         Json selection = Json::object();
-        if (source.source.source_selection->audio_stream_index) {
-            selection["stream"] = *source.source.source_selection->audio_stream_index;
+        if (source.source.source_selection->stream_index) {
+            selection["stream"] = *source.source.source_selection->stream_index;
         }
         if (source.source.source_selection->subsong_index) {
             selection["subsong"] = *source.source.source_selection->subsong_index;

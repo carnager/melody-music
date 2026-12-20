@@ -463,8 +463,7 @@ constexpr std::size_t opened_item_limit = 100'000U;
         .raw_path = resolved.raw_source_path,
         .logical_reference = formats::cue_track_logical_reference(sheet.raw_cue_path,
                                                                   cue.file_index, cue.track_index),
-        .segment = persistence::ListItemSegment{.start_sample = resolved.sample_range.start_sample,
-                                                .end_sample = resolved.sample_range.end_sample},
+        .segment = resolved.sample_range,
         .source_selection = std::nullopt,
         .duration_ms = resolved.duration_ms,
         .title = pick(cue.title, "title"),
@@ -475,14 +474,13 @@ constexpr std::size_t opened_item_limit = 100'000U;
         // A sheet's ReplayGain is not in the file; the engine plays
         // it from the item.
         .replay_gain = [&cue] {
-            persistence::ListItemReplayGain gain{
-                .track_gain_db = cue_gain(cue, "REPLAYGAIN_TRACK_GAIN"),
-                .track_peak = cue_gain(cue, "REPLAYGAIN_TRACK_PEAK"),
-                .album_gain_db = cue_gain(cue, "REPLAYGAIN_ALBUM_GAIN"),
-                .album_peak = cue_gain(cue, "REPLAYGAIN_ALBUM_PEAK")};
+            formats::ReplayGainInfo gain{.track_gain_db = cue_gain(cue, "REPLAYGAIN_TRACK_GAIN"),
+                                         .track_peak = cue_gain(cue, "REPLAYGAIN_TRACK_PEAK"),
+                                         .album_gain_db = cue_gain(cue, "REPLAYGAIN_ALBUM_GAIN"),
+                                         .album_peak = cue_gain(cue, "REPLAYGAIN_ALBUM_PEAK")};
             return gain.track_gain_db || gain.album_gain_db
                        ? std::optional{gain}
-                       : std::optional<persistence::ListItemReplayGain>{};
+                       : std::optional<formats::ReplayGainInfo>{};
         }()};
 }
 

@@ -165,6 +165,17 @@ std::vector<lists::OwnedViewRow> LocalListModel::viewRows() const {
     return copies;
 }
 
+persistence::LibraryHistorySource LocalTrackRow::historySource() const {
+    persistence::ListItem source;
+    source.entry_id = entry_id;
+    source.source_reference = raw_path;
+    source.source_revision = source_revision;
+    source.source_selection = selection;
+    source.segment = segment;
+    // Unnamed albums do not share listening history.
+    return {std::move(source), album.empty() ? std::string{} : album_rating_hash};
+}
+
 std::vector<LocalListModel::HistoryRequest> LocalListModel::takeHistoryRequests() {
     std::vector<HistoryRequest> requests;
     if (!list_view_ || !list_view_->reads_history()) {
@@ -175,20 +186,7 @@ std::vector<LocalListModel::HistoryRequest> LocalListModel::takeHistoryRequests(
             continue;
         }
         row.history_requested = true;
-        persistence::ListItem source;
-        source.source_reference = row.raw_path;
-        source.source_revision = row.source_revision;
-        source.source_selection = persistence::ListItemSourceSelection{row.selection.stream_index,
-                                                                       row.selection.subsong_index};
-        if (row.segment) {
-            source.segment =
-                persistence::ListItemSegment{row.segment->start_sample, row.segment->end_sample};
-        }
-        // As the tab search asks: an unnamed album is no album.
-        requests.push_back(
-            {.entry = row.entry_id,
-             .source = {.source = std::move(source),
-                        .album_hash = row.album.empty() ? std::string{} : row.album_rating_hash}});
+        requests.push_back({.entry = row.entry_id, .source = row.historySource()});
     }
     return requests;
 }

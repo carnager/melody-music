@@ -5,6 +5,7 @@
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/result.hpp"
 #include "trackknife/core/stable_id.hpp"
+#include "trackknife/formats/decoder.hpp"
 #include "trackknife/metadata/document.hpp"
 
 #include <cstdint>
@@ -28,20 +29,13 @@ struct SnapshotField {
     friend bool operator==(const SnapshotField&, const SnapshotField&) = default;
 };
 
-struct ListItemSegment {
-    std::int64_t start_sample{0};
-    std::optional<std::int64_t> end_sample;
-
-    friend bool operator==(const ListItemSegment&, const ListItemSegment&) = default;
-};
-
-struct ListItemSourceSelection {
-    std::optional<int> audio_stream_index;
-    std::optional<int> subsong_index;
-
-    friend bool operator==(const ListItemSourceSelection&,
-                           const ListItemSourceSelection&) = default;
-};
+// An ordinary file has no selection stored. Stream and subsong zero
+// are both explicit choices.
+[[nodiscard]] inline std::optional<formats::AudioSourceSelection>
+explicit_selection(formats::AudioSourceSelection selection) {
+    return selection.stream_index || selection.subsong_index ? std::optional{selection}
+                                                             : std::nullopt;
+}
 
 struct ListItem {
     // Identity of this entry within its list, distinct from the
@@ -62,10 +56,10 @@ struct ListItem {
     // Opaque logical identity (for example, cue sheet + file/track indexes)
     // remains distinct from the physical source and survives duplicate paths.
     std::optional<std::string> logical_reference;
-    std::optional<ListItemSegment> segment;
+    std::optional<formats::SampleRange> segment;
     // Explicit decoder selection for independently playable content inside a
     // physical source. Ordinary rows leave this absent.
-    std::optional<ListItemSourceSelection> source_selection;
+    std::optional<formats::AudioSourceSelection> source_selection;
     std::optional<std::int64_t> duration_ms;
     std::optional<core::LocalSourceRevision> source_revision{};
     std::vector<SnapshotField> fields;
@@ -105,16 +99,6 @@ struct ListDocumentWrite {
     bool items{true};
 };
 
-// A ReplayGain given with a list entry rather than read from its file.
-struct ListItemReplayGain {
-    std::optional<double> track_gain_db;
-    std::optional<double> track_peak;
-    std::optional<double> album_gain_db;
-    std::optional<double> album_peak;
-
-    friend bool operator==(const ListItemReplayGain&, const ListItemReplayGain&) = default;
-};
-
 // One entry of a list, as its engine stores it. The track
 // is named by its path on the engine's machine; the entry keeps its identity.
 // Title, artist and album are what the client that saved it
@@ -123,8 +107,8 @@ struct EngineListItem {
     core::StableId entry_id{core::StableId::random()};
     std::string raw_path;
     std::optional<std::string> logical_reference;
-    std::optional<ListItemSegment> segment;
-    std::optional<ListItemSourceSelection> source_selection;
+    std::optional<formats::SampleRange> segment;
+    std::optional<formats::AudioSourceSelection> source_selection;
     std::optional<std::int64_t> duration_ms;
     std::string title;
     std::string artist;
@@ -134,7 +118,7 @@ struct EngineListItem {
     // sidecar's or CUE sheet's ReplayGain is not in the file.
     std::string album_artist;
     std::string date;
-    std::optional<ListItemReplayGain> replay_gain;
+    std::optional<formats::ReplayGainInfo> replay_gain;
 
     friend bool operator==(const EngineListItem&, const EngineListItem&) = default;
 };

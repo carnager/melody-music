@@ -55,6 +55,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Library page columns | 195,496 | 7,462 |
 | Reviewed writes across jobs | 195,429 | 7,529 |
 | Job delivery and client buffers | 195,391 | 7,567 |
+| Audio values in lists and history | 195,308 | 7,650 |
 
 ## Catalogue and file requests
 
@@ -516,6 +517,14 @@ The client parses each line in place and moves job parameters and outcomes
 through the request. Cover and artist lookups share reply handling. A local
 socket test raced 5,000 registrations against progress and completion and
 checked each result against its job.
+
+## Audio values in lists and history
+
+Saved lists, tabs, playback and listening history use the same sample
+ranges, stream selections and ReplayGain values. The stored fields and
+SQLite column names stay the same. Queue construction moves the playlist's
+strings and keeps the entry identities. Tab searches and list views build
+listening history requests from the same row information.
 
 ## Build sample
 

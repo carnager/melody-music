@@ -329,7 +329,7 @@ int main(const int argc, char** argv) {
     CHECK(indexed_tracks && indexed_tracks->size() == 2U);
     CHECK(indexed_tracks && (*indexed_tracks)[0][0] == 1 && (*indexed_tracks)[1][3] == 1);
     auto logical = listened;
-    logical.source_selection = persistence::ListItemSourceSelection{std::nullopt, 1};
+    logical.source_selection = trackknife::formats::AudioSourceSelection{std::nullopt, 1};
     CHECK(repository->record_local_listen(logical, core::StableId::random(), 2000).has_value());
     const auto logical_history = library->history_facts({{logical, ""}, {listened, ""}});
     CHECK(logical_history && (*logical_history)[0][1] == 2000 && (*logical_history)[1][1] == 1000);

@@ -108,12 +108,12 @@ persistence::ListItem list_item_for_tab(EngineListItem item,
 }
 
 std::size_t EngineListSync::fingerprint(const EngineListItem& item) {
-    const auto selection = item.source_selection.value_or(persistence::ListItemSourceSelection{});
-    const auto gain = item.replay_gain.value_or(persistence::ListItemReplayGain{});
+    const auto selection = item.source_selection.value_or(formats::AudioSourceSelection{});
+    const auto gain = item.replay_gain.value_or(formats::ReplayGainInfo{});
     return entry_fingerprint(
         item.raw_path, item.logical_reference,
         item.segment ? std::optional{item.segment->start_sample} : std::nullopt,
-        item.segment ? item.segment->end_sample : std::nullopt, selection.audio_stream_index,
+        item.segment ? item.segment->end_sample : std::nullopt, selection.stream_index,
         selection.subsong_index,
         item.duration_ms && *item.duration_ms >= 0 ? item.duration_ms : std::nullopt, item.title,
         item.artist, item.album, item.album_artist, item.date, gain.track_gain_db, gain.track_peak,

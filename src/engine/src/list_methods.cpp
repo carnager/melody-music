@@ -171,7 +171,7 @@ Json list_item_json(const persistence::EngineListItem& item, const ListItemForm 
     if (item.source_selection) {
         auto& selection = rendered["selection"];
         selection = Json::object();
-        put(selection, "stream_index", item.source_selection->audio_stream_index);
+        put(selection, "stream_index", item.source_selection->stream_index);
         put(selection, "subsong_index", item.source_selection->subsong_index);
     } else if (full) {
         rendered["selection"] = nullptr;
@@ -241,8 +241,8 @@ core::Result<persistence::EngineListItem> list_item_from_json(const Json& value)
         if (start == segment->end() || !start->is_number_integer()) {
             return std::unexpected(bad_params("a segment needs start_sample", "items"));
         }
-        item.segment = persistence::ListItemSegment{.start_sample = start->get<std::int64_t>(),
-                                                    .end_sample = std::nullopt};
+        item.segment = formats::SampleRange{.start_sample = start->get<std::int64_t>(),
+                                            .end_sample = std::nullopt};
         if (const auto end = segment->find("end_sample");
             end != segment->end() && end->is_number_integer()) {
             item.segment->end_sample = end->get<std::int64_t>();
@@ -250,8 +250,8 @@ core::Result<persistence::EngineListItem> list_item_from_json(const Json& value)
     }
     if (const auto selection = value.find("selection");
         selection != value.end() && selection->is_object()) {
-        item.source_selection = persistence::ListItemSourceSelection{
-            .audio_stream_index = optional_int(*selection, "stream_index"),
+        item.source_selection = formats::AudioSourceSelection{
+            .stream_index = optional_int(*selection, "stream_index"),
             .subsong_index = optional_int(*selection, "subsong_index")};
     }
     if (const auto duration = value.find("duration_ms"); duration != value.end() &&
@@ -271,7 +271,7 @@ core::Result<persistence::EngineListItem> list_item_from_json(const Json& value)
         }
     }
     if (const auto gain = value.find("replay_gain"); gain != value.end() && gain->is_object()) {
-        persistence::ListItemReplayGain read;
+        formats::ReplayGainInfo read;
         const auto number = [&gain](const char* member) -> std::optional<double> {
             const auto found = gain->find(member);
             return found != gain->end() && found->is_number() ? std::optional{found->get<double>()}
@@ -281,7 +281,7 @@ core::Result<persistence::EngineListItem> list_item_from_json(const Json& value)
         read.track_peak = number("track_peak");
         read.album_gain_db = number("album_gain_db");
         read.album_peak = number("album_peak");
-        if (read != persistence::ListItemReplayGain{}) {
+        if (read != formats::ReplayGainInfo{}) {
             item.replay_gain = read;
         }
     }
@@ -299,33 +299,27 @@ namespace {
 
 // What the player plays for a list entry: the same identity, so a client
 // that shows the list can find the entry playing in it.
-[[nodiscard]] QueueEntry queue_entry(const persistence::EngineListItem& item) {
-    QueueEntry entry;
-    entry.entry_id = item.entry_id;
-    entry.source.raw_path = item.raw_path;
-    if (item.segment) {
-        entry.source.segment = formats::SampleRange{.start_sample = item.segment->start_sample,
-                                                    .end_sample = item.segment->end_sample};
+[[nodiscard]] QueueEntry queue_entry(persistence::EngineListItem item) {
+    return {.entry_id = item.entry_id,
+            .source = {.raw_path = std::move(item.raw_path),
+                       .selection = item.source_selection.value_or(formats::AudioSourceSelection{}),
+                       .segment = item.segment},
+            .duration_ms = item.duration_ms,
+            .group = {.album_artist = std::move(item.album_artist),
+                      .artist = std::move(item.artist),
+                      .album = std::move(item.album),
+                      .date = std::move(item.date)},
+            .title = std::move(item.title),
+            .replay_gain = item.replay_gain};
+}
+
+[[nodiscard]] std::vector<QueueEntry> queue_of(std::vector<persistence::EngineListItem> items) {
+    std::vector<QueueEntry> queue;
+    queue.reserve(items.size());
+    for (auto& item : items) {
+        queue.push_back(queue_entry(std::move(item)));
     }
-    if (item.source_selection) {
-        entry.source.selection =
-            formats::AudioSourceSelection{.stream_index = item.source_selection->audio_stream_index,
-                                          .subsong_index = item.source_selection->subsong_index};
-    }
-    entry.duration_ms = item.duration_ms;
-    entry.title = item.title;
-    entry.group.album_artist = item.album_artist;
-    entry.group.artist = item.artist;
-    entry.group.album = item.album;
-    entry.group.date = item.date;
-    if (item.replay_gain) {
-        entry.replay_gain =
-            formats::ReplayGainInfo{.track_gain_db = item.replay_gain->track_gain_db,
-                                    .track_peak = item.replay_gain->track_peak,
-                                    .album_gain_db = item.replay_gain->album_gain_db,
-                                    .album_peak = item.replay_gain->album_peak};
-    }
-    return entry;
+    return queue;
 }
 
 [[nodiscard]] core::Result<core::StableId> entry_of(const Json& value) {
@@ -474,7 +468,7 @@ void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& playe
                 }
                 return persistence::apply_list_edits(
                     queue, edits, [](const QueueEntry& entry) { return entry.entry_id; },
-                    [](const persistence::EngineListItem& item) { return queue_entry(item); });
+                    queue_entry);
             });
         if (!edited) {
             return std::unexpected(std::move(edited.error()));
@@ -670,12 +664,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                 return std::unexpected(std::move(edited.error()));
             }
             if (played) {
-                std::vector<QueueEntry> entries;
-                entries.reserve(edited->items.size());
-                for (const auto& item : edited->items) {
-                    entries.push_back(queue_entry(item));
-                }
-                player.follow_list(id->to_string(), std::move(entries), fresh);
+                player.follow_list(id->to_string(), queue_of(std::move(edited->items)), fresh);
             }
             changed(&edited->summary, *id);
             return summary_json(edited->summary);
@@ -972,13 +961,8 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             }
             start = *parsed;
         }
-        std::vector<QueueEntry> queue;
-        queue.reserve((*list)->items.size());
-        for (const auto& item : (*list)->items) {
-            queue.push_back(queue_entry(item));
-        }
         // The queue knows its list, for the list's continuation.
-        player.replace_queue(std::move(queue), id->to_string());
+        player.replace_queue(queue_of(std::move((*list)->items)), id->to_string());
         if (auto played = player.play_entry(start); !played) {
             return std::unexpected(std::move(played.error()));
         }

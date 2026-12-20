@@ -222,14 +222,14 @@ void local_listening_occurrences_are_idempotent_and_source_qualified() {
                     (*history)->last_played_ms == 2000,
                 "independent connections see durable counts");
         auto logical = source;
-        logical.segment = persistence::ListItemSegment{0, 44100};
+        logical.segment = trackknife::formats::SampleRange{0, 44100};
         const auto logical_key = repository->local_listening_key(logical);
         require(logical_key && logical_key != key, "logical range differs from whole file");
-        logical.segment = persistence::ListItemSegment{44100, 88200};
+        logical.segment = trackknife::formats::SampleRange{44100, 88200};
         require(repository->local_listening_key(logical) != logical_key,
                 "CUE ranges stay separate");
         logical = source;
-        logical.source_selection = persistence::ListItemSourceSelection{1, 2};
+        logical.source_selection = trackknife::formats::AudioSourceSelection{1, 2};
         require(repository->local_listening_key(logical) != key,
                 "decoder selections stay separate");
         auto replacement = source;
@@ -810,19 +810,20 @@ void engine_lists_round_trip_and_refuse_stale_writes() {
         .entry_id = StableId::random(),
         .raw_path = std::string{"/music/Album/album.flac\xff", 24},
         .logical_reference = std::string{"cue:1"},
-        .segment = persistence::ListItemSegment{.start_sample = 44'100, .end_sample = 88'200},
-        .source_selection = persistence::ListItemSourceSelection{.audio_stream_index = 1,
-                                                                 .subsong_index = std::nullopt},
+        .segment = trackknife::formats::SampleRange{.start_sample = 44'100, .end_sample = 88'200},
+        .source_selection =
+            trackknife::formats::AudioSourceSelection{.stream_index = 1,
+                                                      .subsong_index = std::nullopt},
         .duration_ms = 1'000,
         .title = "One",
         .artist = "Someone",
         .album = "Album",
         .album_artist = "Various",
         .date = "1999",
-        .replay_gain = persistence::ListItemReplayGain{.track_gain_db = -7.25,
-                                                       .track_peak = 0.98,
-                                                       .album_gain_db = std::nullopt,
-                                                       .album_peak = std::nullopt}};
+        .replay_gain = trackknife::formats::ReplayGainInfo{.track_gain_db = -7.25,
+                                                           .track_peak = 0.98,
+                                                           .album_gain_db = std::nullopt,
+                                                           .album_peak = std::nullopt}};
     persistence::EngineListItem plain{.entry_id = StableId::random(),
                                       .raw_path = "/music/Album/02.flac",
                                       .logical_reference = std::nullopt,

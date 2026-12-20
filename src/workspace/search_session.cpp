@@ -548,21 +548,13 @@ void SearchSession::startSearch() {
             }
             auto& catalogue = *handle;
             std::vector<persistence::LibraryHistorySource> sources;
+            sources.reserve(rows.size());
             for (const auto& row : rows) {
                 if (token.is_cancellation_requested()) {
                     outcome.error = QStringLiteral("Search cancelled");
                     return outcome;
                 }
-                persistence::ListItem source;
-                source.source_reference = row.raw_path;
-                source.source_revision = row.source_revision;
-                source.source_selection = persistence::ListItemSourceSelection{
-                    row.selection.stream_index, row.selection.subsong_index};
-                if (row.segment)
-                    source.segment = persistence::ListItemSegment{row.segment->start_sample,
-                                                                  row.segment->end_sample};
-                sources.push_back(
-                    {std::move(source), row.album.empty() ? std::string{} : row.album_rating_hash});
+                sources.push_back(row.historySource());
             }
             auto loaded = catalogue.history_facts(sources, token);
             if (!loaded) {

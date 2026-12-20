@@ -495,10 +495,10 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
                 }
                 if (const auto selection = value.find("selection");
                     selection != value.end() && selection->is_object()) {
-                    persistence::ListItemSourceSelection chosen;
+                    formats::AudioSourceSelection chosen;
                     if (const auto stream = selection->find("stream");
                         stream != selection->end() && stream->is_number_integer()) {
-                        chosen.audio_stream_index = stream->get<int>();
+                        chosen.stream_index = stream->get<int>();
                     }
                     if (const auto subsong = selection->find("subsong");
                         subsong != selection->end() && subsong->is_number_integer()) {
@@ -508,7 +508,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
                 }
                 if (const auto segment = value.find("segment");
                     segment != value.end() && segment->is_object()) {
-                    persistence::ListItemSegment span;
+                    formats::SampleRange span;
                     span.start_sample = segment->value("start", std::int64_t{0});
                     if (const auto end = segment->find("end");
                         end != segment->end() && end->is_number_integer()) {

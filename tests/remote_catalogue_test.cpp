@@ -223,7 +223,7 @@ void history_crosses_with_its_sources(engine::Catalogue& catalogue, const std::s
     persistence::LibraryHistorySource second;
     second.source.source_reference = "/music/b.flac";
     second.source.source_revision = revision;
-    second.source.source_selection = persistence::ListItemSourceSelection{std::nullopt, 2};
+    second.source.source_selection = trackknife::formats::AudioSourceSelection{std::nullopt, 2};
     second.album_hash = std::string(64U, 'c');
 
     const auto facts = catalogue.history_facts({first, second});

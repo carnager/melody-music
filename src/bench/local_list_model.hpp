@@ -129,6 +129,7 @@ struct LocalTrackRow {
     bool history_loaded{false};
 
     [[nodiscard]] metadata::StagedLogicalIdentity logicalIdentity() const;
+    [[nodiscard]] persistence::LibraryHistorySource historySource() const;
 
     friend bool operator==(const LocalTrackRow& left, const LocalTrackRow& right) {
         const auto salient = [](const LocalTrackRow& row) {
