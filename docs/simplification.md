@@ -22,6 +22,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Opening a catalogue once | 200,899 | 2,059 |
 | Playback workers and scrobbling | 200,767 | 2,191 |
 | Desktop scrobbling settings | 200,685 | 2,273 |
+| Prepared text writes | 200,196 | 2,762 |
 
 ## Catalogue and file requests
 
@@ -111,6 +112,19 @@ asynchronous status updates. Rows only append, so a reply can use the same
 index even when the list grows. The window tests add an engine during a
 Last.fm handover and check that a refused replacement token still leaves the
 previous ListenBrainz account available to disconnect.
+
+## Prepared text writes
+
+FLAC, MP3, MP4, Ogg Vorbis and Opus, and WavPack share validation,
+exclusive copying, permission restoration, syncing, rereading and the final
+source check. Each writer supplies the edit and the proof that its container
+survived. WavPack retains its exact revision comparison.
+
+The text check sorts views of native identities. It no longer needs copies
+of both documents to exclude pictures or rating frames verified separately.
+MP3 checks the same rating byte on the in-place and prepared paths. The
+new test ran before and after the change on real Opus and Vorbis fixtures.
+It checks that a mismatched codec or an unrelated adapter leaves no copy.
 
 ## Build sample
 

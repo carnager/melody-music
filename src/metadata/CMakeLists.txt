@@ -17,6 +17,9 @@ add_library(
     src/container_artwork_writer.cpp
     src/mp4_writer.cpp
     src/ogg_writer.cpp
+    src/text_copy.cpp
+    src/text_copy.hpp
+    src/text_verification.cpp
     src/text_writer_detail.hpp
     src/wavpack_writer.cpp
     src/local_reader.cpp

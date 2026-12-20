@@ -785,19 +785,9 @@ prepare_composed_metadata_write_copy(const MetadataWritePlanSource& plan,
     if (!after || !resulting) {
         return std::unexpected(!after ? after.error() : resulting.error());
     }
-    auto original_document = before->document;
-    auto resulting_document = after->document;
-    const auto remove_picture_identities = [](auto& document) {
-        std::erase_if(document.unsupported_native_objects, [](const auto& object) {
-            return object.identity == "covr" || object.identity == "APIC" ||
-                   object.identity.starts_with("APIC:");
-        });
-    };
-    remove_picture_identities(original_document);
-    remove_picture_identities(resulting_document);
-    auto text =
-        text_writer_detail::verify_text_result("metadata", original_document, resulting_document,
-                                               plan, prepared, flac || format->paired_totals);
+    auto text = text_writer_detail::verify_text_result(
+        "metadata", before->document, after->document, plan, prepared,
+        flac || format->paired_totals, text_writer_detail::CheckedSeparately::pictures);
     if (!text) {
         return std::unexpected(text.error());
     }

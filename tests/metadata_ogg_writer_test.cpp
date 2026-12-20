@@ -181,6 +181,21 @@ void roundTripsCommentEditsPreservingPackets(const std::filesystem::path& fixtur
         return;
     }
     const auto prepared_path = directory.path() / "prepared.ogg";
+    // Both codecs are writable, but the reread must match the one previewed.
+    auto wrong = plan->sources.front();
+    wrong.adapter_name =
+        expected_adapter == "taglib-opus-v1" ? "taglib-vorbis-v1" : "taglib-opus-v1";
+    const auto mismatch =
+        trackknife::metadata::prepare_ogg_metadata_write_copy(wrong, prepared_path.native());
+    CHECK(!mismatch && mismatch.error().code == trackknife::core::ErrorCode::conflict);
+    CHECK(!std::filesystem::exists(prepared_path));
+
+    wrong.adapter_name = "taglib-mpeg-v1";
+    const auto unsupported =
+        trackknife::metadata::prepare_ogg_metadata_write_copy(wrong, prepared_path.native());
+    CHECK(!unsupported &&
+          unsupported.error().code == trackknife::core::ErrorCode::invalid_argument);
+    CHECK(!std::filesystem::exists(prepared_path));
     const auto prepared = trackknife::metadata::prepare_ogg_metadata_write_copy(
         plan->sources.front(), prepared_path.native());
     if (!prepared) {

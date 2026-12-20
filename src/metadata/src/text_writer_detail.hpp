@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/core/posix.hpp"
 
-// Format-agnostic core of the prepared-copy text writers (FLAC,
-// WavPack). Everything here operates on plans, documents, and
+// Format-agnostic core of the prepared-copy text writers.
+// Everything here operates on plans, documents, and
 // TagLib's generic PropertyMap surface; per-format container knowledge —
 // layout parsing, binary preservation, file construction — stays with the
 // owning writer. The paired-totals rules live here exactly once so
@@ -32,7 +32,6 @@
 #include <cstdint>
 #include <ctime>
 #include <fcntl.h>
-#include <map>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -244,41 +243,11 @@ class PreparedPathGuard final {
     return source_status.st_mode & 07777;
 }
 
-using EffectiveText = std::map<std::string, std::vector<std::string>>;
-
-struct EffectiveNativeTextField {
-    std::string canonical_name;
-    std::vector<std::string> values;
-
-    friend bool operator==(const EffectiveNativeTextField&,
-                           const EffectiveNativeTextField&) = default;
-};
-
-using EffectiveNativeText = std::map<std::string, EffectiveNativeTextField>;
-
 [[nodiscard]] inline std::string_view
 mapping_native_name(const MetadataWritePlanChange& change) noexcept {
     return change.exact_native_name && change.native_name.empty()
                ? std::string_view{change.display_name}
                : std::string_view{change.native_name};
-}
-
-[[nodiscard]] inline EffectiveText effective_text(const MetadataDocument& document) {
-    EffectiveText result;
-    for (const auto& field : document.effective_fields()) {
-        result.emplace(field.canonical_name, field.values);
-    }
-    return result;
-}
-
-[[nodiscard]] inline EffectiveNativeText effective_native_text(const MetadataDocument& document) {
-    EffectiveNativeText result;
-    for (const auto& field : document.effective_native_fields()) {
-        result.emplace(canonicalize_native_field_name(field.native_name),
-                       EffectiveNativeTextField{.canonical_name = field.canonical_name,
-                                                .values = field.values});
-    }
-    return result;
 }
 
 // The case-folded native names one change addresses. An exact-native target
@@ -305,140 +274,19 @@ exact_native_targets(const MetadataWritePlanChange& change, const bool paired_to
     return targets;
 }
 
-[[nodiscard]] inline core::Result<void>
-verify_text_result(const std::string_view format_label, const MetadataDocument& before,
-                   const MetadataDocument& after, const MetadataWritePlanSource& source_plan,
-                   const std::string& prepared_raw_path, const bool paired_totals = true) {
-    auto expected = effective_native_text(before);
-    for (const auto& change : source_plan.changes) {
-        const auto& intent = change.intents.front();
-        if (change.exact_native_name) {
-            const auto targets = exact_native_targets(change, paired_totals);
-            for (const auto& target : targets) {
-                expected.erase(target);
-            }
-            if (intent.kind == StagedMetadataPatchKind::replace_values) {
-                auto mapping =
-                    map_flac_text_field(change.canonical_name, change.display_name,
-                                        mapping_native_name(change), intent.kind, intent.values);
-                if (!mapping) {
-                    return std::unexpected(std::move(mapping.error()));
-                }
-                // A pair-member target writes both spellings and the reread
-                // load rule surfaces only the pair primary.
-                const auto paired = paired_totals
-                                        ? paired_flac_property_names(change.canonical_name)
-                                        : std::vector<std::string>{};
-                const auto& property_name =
-                    targets.size() > 1U ? paired.front() : mapping->property_name;
-                const auto identity = resolve_text_property_identity(property_name);
-                expected[canonicalize_native_field_name(property_name)] = EffectiveNativeTextField{
-                    .canonical_name = identity.canonical_name, .values = intent.values};
-            }
-            continue;
-        }
-        std::erase_if(expected, [&change](const auto& entry) {
-            const auto identity = resolve_text_property_identity(entry.first);
-            return identity.conventional && identity.canonical_name == change.canonical_name;
-        });
-        if (intent.kind == StagedMetadataPatchKind::replace_values) {
-            auto mapping =
-                map_flac_text_field(change.canonical_name, change.display_name,
-                                    mapping_native_name(change), intent.kind, intent.values);
-            if (!mapping) {
-                return std::unexpected(std::move(mapping.error()));
-            }
-            // Paired identities are written under every paired spelling, but
-            // the reread applies the Picard load rule and surfaces only the
-            // primary; expect exactly that primary.
-            const auto paired = paired_totals ? paired_flac_property_names(change.canonical_name)
-                                              : std::vector<std::string>{};
-            const auto& property_name = paired.empty() ? mapping->property_name : paired.front();
-            const auto identity = resolve_text_property_identity(property_name);
-            expected[canonicalize_native_field_name(property_name)] = EffectiveNativeTextField{
-                .canonical_name = identity.canonical_name, .values = intent.values};
-        }
-    }
-    // The same objects, in any order: none lost, none gained. Order is not
-    // metadata, and an ID3 frame TagLib cannot rebuild is put back last.
-    const auto objects = [](const MetadataDocument& document) {
-        auto identities = document.unsupported_native_objects;
-        std::ranges::sort(identities, {}, &NativeObjectIdentity::identity);
-        return identities;
-    };
-    if (objects(before) != objects(after)) {
-        return std::unexpected(writer_error(core::ErrorCode::conflict,
-                                            "prepared " + std::string{format_label} +
-                                                " changed unsupported native metadata identities",
-                                            source_plan.raw_path, prepared_raw_path));
-    }
-    if (const auto reread = effective_native_text(after); expected != reread) {
-        // Which fields: a refusal that says only "differs" cannot be acted on.
-        std::string fields;
-        std::size_t named = 0U;
-        const auto name = [&fields, &named](const std::string& field, const char* how) {
-            if (named++ < 8U) {
-                fields += (fields.empty() ? "" : ", ") + field + " " + how;
-            }
-        };
-        for (const auto& [field, value] : expected) {
-            const auto found = reread.find(field);
-            if (found == reread.end()) {
-                name(field, "lost");
-            } else if (found->second != value) {
-                name(field, "changed");
-            }
-        }
-        for (const auto& [field, value] : reread) {
-            if (!expected.contains(field)) {
-                name(field, "appeared");
-            }
-        }
-        if (named > 8U) {
-            fields += ", and " + std::to_string(named - 8U) + " more";
-        }
-        auto refused = writer_error(core::ErrorCode::conflict,
-                                    "prepared " + std::string{format_label} +
-                                        " metadata reread differs from the plan",
-                                    source_plan.raw_path, prepared_raw_path);
-        refused.context.push_back({.key = "fields", .value = std::move(fields)});
-        return std::unexpected(std::move(refused));
-    }
-    return {};
-}
+// These objects are checked separately only when the plan changes them.
+enum class CheckedSeparately : std::uint8_t { none, pictures, popularimeter };
 
-[[nodiscard]] inline core::Result<void>
-verify_plan_originals(const std::string_view format_label, const MetadataDocument& before,
-                      const MetadataWritePlanSource& source_plan,
-                      const std::string& prepared_raw_path) {
-    const auto current = effective_text(before);
-    const auto current_native = effective_native_text(before);
-    for (const auto& change : source_plan.changes) {
-        bool present = false;
-        std::vector<std::string> values;
-        if (change.exact_native_name) {
-            const auto found = current_native.find(*change.exact_native_name);
-            present = found != current_native.end();
-            if (present) {
-                values = found->second.values;
-            }
-        } else {
-            const auto found = current.find(change.canonical_name);
-            present = found != current.end();
-            if (present) {
-                values = found->second;
-            }
-        }
-        if (present != change.original_present || (present && values != change.original_values)) {
-            return std::unexpected(
-                writer_error(core::ErrorCode::conflict,
-                             "fresh " + std::string{format_label} +
-                                 " metadata differs from the previewed original values",
-                             source_plan.raw_path, prepared_raw_path));
-        }
-    }
-    return {};
-}
+[[nodiscard]] core::Result<void>
+verify_text_result(std::string_view format_label, const MetadataDocument& before,
+                   const MetadataDocument& after, const MetadataWritePlanSource& source_plan,
+                   const std::string& prepared_raw_path, bool paired_totals = true,
+                   CheckedSeparately checked = CheckedSeparately::none);
+
+[[nodiscard]] core::Result<void> verify_plan_originals(std::string_view format_label,
+                                                       const MetadataDocument& before,
+                                                       const MetadataWritePlanSource& source_plan,
+                                                       const std::string& prepared_raw_path);
 
 // Applies every planned change through TagLib's generic property surface on
 // an already-validated file. The caller owns construction and save().

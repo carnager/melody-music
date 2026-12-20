@@ -8,7 +8,6 @@
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/posix.hpp"
 #include "trackknife/metadata/local_reader.hpp"
-#include "trackknife/metadata/ratings.hpp"
 #include "writer_steps_detail.hpp"
 
 #include <flacfile.h>
@@ -524,28 +523,11 @@ prepare_in_place_metadata_write(const MetadataWritePlanSource& source_plan,
     if (!after) {
         return std::unexpected(std::move(after.error()));
     }
-    auto before_document = before->document;
-    auto after_document = after->document;
-    if (adapter == "taglib-mpeg-v1") {
-        if (const auto planned = mp3_detail::planned_rating_of(source_plan)) {
-            const auto popularimeter = [](const NativeObjectIdentity& object) {
-                return object.identity.starts_with("POPM");
-            };
-            std::erase_if(before_document.unsupported_native_objects, popularimeter);
-            std::erase_if(after_document.unsupported_native_objects, popularimeter);
-            const auto expected = *planned && **planned > 0U
-                                      ? std::optional{popularimeter_byte(**planned)}
-                                      : std::nullopt;
-            if (expected && after->popularimeter != expected) {
-                return std::unexpected(
-                    in_place_error(core::ErrorCode::conflict,
-                                   "an in-place MP3 rating frame differs from the plan", path));
-            }
-        }
-    }
-    auto verified =
-        text_writer_detail::verify_text_result(label_of(adapter), before_document, after_document,
-                                               source_plan, path, adapter == "taglib-flac-v1");
+    auto verified = adapter == "taglib-mpeg-v1"
+                        ? mp3_detail::verify_tags(source_plan, *before, *after)
+                        : text_writer_detail::verify_text_result(
+                              label_of(adapter), before->document, after->document, source_plan,
+                              path, adapter == "taglib-flac-v1");
     if (!verified) {
         return std::unexpected(std::move(verified.error()));
     }

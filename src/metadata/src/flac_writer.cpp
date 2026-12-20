@@ -4,6 +4,7 @@
 #include "trackknife/core/posix.hpp"
 
 #include "container_preservation_detail.hpp"
+#include "text_copy.hpp"
 #include "text_writer_detail.hpp"
 
 #include "trackknife/metadata/flac_mapping.hpp"
@@ -47,7 +48,6 @@ constexpr std::uint8_t vorbis_comment_block_type = 4U;
 constexpr std::uint8_t picture_block_type = 6U;
 
 using text_writer_detail::Descriptor;
-using text_writer_detail::mapping_native_name;
 using text_writer_detail::PreparedPathGuard;
 using text_writer_detail::system_error;
 using text_writer_detail::writer_error;
@@ -255,21 +255,6 @@ compare_region(std::ifstream& source, const std::uint64_t source_offset, std::if
     return compare_region(source, source_layout->audio_offset, prepared,
                           prepared_layout->audio_offset, source_audio_size, "compressed audio",
                           source_raw_path, prepared_raw_path, cancellation);
-}
-
-[[nodiscard]] core::Result<void> verify_text_result(const MetadataDocument& before,
-                                                    const MetadataDocument& after,
-                                                    const MetadataWritePlanSource& source_plan,
-                                                    const std::string& prepared_raw_path) {
-    return text_writer_detail::verify_text_result("FLAC", before, after, source_plan,
-                                                  prepared_raw_path);
-}
-
-[[nodiscard]] core::Result<void> verify_plan_originals(const MetadataDocument& before,
-                                                       const MetadataWritePlanSource& source_plan,
-                                                       const std::string& prepared_raw_path) {
-    return text_writer_detail::verify_plan_originals("FLAC", before, source_plan,
-                                                     prepared_raw_path);
 }
 
 [[nodiscard]] core::Result<void> apply_text_changes(const MetadataWritePlanSource& source_plan,
@@ -640,143 +625,30 @@ verify_picture_payload_result(const PicturePayloads& before, const PicturePayloa
     return {};
 }
 
+core::Result<void> verify_copy(const MetadataWritePlanSource& source_plan,
+                               const std::string& prepared_raw_path,
+                               const LocalMetadataRead& before, const LocalMetadataRead& after,
+                               const core::CancellationToken& cancellation) {
+    auto text = text_writer_detail::verify_text_result("FLAC", before.document, after.document,
+                                                       source_plan, prepared_raw_path);
+    if (!text) {
+        return text;
+    }
+    return verify_flac_binary_preservation(source_plan.raw_path, prepared_raw_path,
+                                           vorbis_comment_block_type, cancellation);
+}
+
 } // namespace
 
 core::Result<PreparedFlacMetadataWrite>
 prepare_flac_metadata_write_copy(const MetadataWritePlanSource& source_plan,
                                  const std::string& prepared_raw_path,
                                  const core::CancellationToken& cancellation) {
-    if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(cancelled(source_plan.raw_path, prepared_raw_path));
-    }
-    if (source_plan.raw_path.empty() || prepared_raw_path.empty() ||
-        source_plan.raw_path.find('\0') != std::string::npos ||
-        prepared_raw_path.find('\0') != std::string::npos) {
-        return std::unexpected(writer_error(core::ErrorCode::invalid_argument,
-                                            "prepared FLAC write paths must be nonempty raw paths",
-                                            source_plan.raw_path, prepared_raw_path));
-    }
-    if (source_plan.raw_path == prepared_raw_path) {
-        return std::unexpected(writer_error(core::ErrorCode::invalid_argument,
-                                            "prepared FLAC path must differ from the source",
-                                            source_plan.raw_path, prepared_raw_path));
-    }
-    if (!source_plan.ready() || source_plan.adapter_name != "taglib-flac-v1" ||
-        !source_plan.expected_revision || !source_plan.observed_revision ||
-        *source_plan.expected_revision != *source_plan.observed_revision ||
-        source_plan.changes.empty()) {
-        return std::unexpected(
-            writer_error(core::ErrorCode::invalid_argument,
-                         "prepared FLAC write requires one ready taglib-flac-v1 source plan",
-                         source_plan.raw_path, prepared_raw_path));
-    }
-    for (const auto& change : source_plan.changes) {
-        if (change.intents.empty() || change.conflicting_intents ||
-            change.unresolved_non_embedded_target) {
-            return std::unexpected(writer_error(core::ErrorCode::invalid_argument,
-                                                "prepared FLAC plan contains an unresolved change",
-                                                source_plan.raw_path, prepared_raw_path));
-        }
-        const auto& first = change.intents.front();
-        if (!std::ranges::all_of(change.intents, [&first](const auto& intent) {
-                return intent.kind == first.kind && intent.values == first.values;
-            })) {
-            return std::unexpected(writer_error(core::ErrorCode::invalid_argument,
-                                                "prepared FLAC plan contains conflicting intents",
-                                                source_plan.raw_path, prepared_raw_path));
-        }
-        auto mapping = map_flac_text_field(change.canonical_name, change.display_name,
-                                           mapping_native_name(change), first.kind, first.values);
-        if (!mapping) {
-            return std::unexpected(std::move(mapping.error()));
-        }
-    }
-
-    auto observed = core::observe_local_source_revision(source_plan.raw_path);
-    if (!observed) {
-        return std::unexpected(std::move(observed.error()));
-    }
-    if (*observed != *source_plan.observed_revision) {
-        return std::unexpected(writer_error(
-            core::ErrorCode::conflict, "FLAC source changed after the write plan was previewed",
-            source_plan.raw_path, prepared_raw_path));
-    }
-    auto before = read_local_metadata(source_plan.raw_path, cancellation);
-    if (!before) {
-        return std::unexpected(std::move(before.error()));
-    }
-    if (!core::same_file(source_plan.raw_path, *source_plan.observed_revision,
-                         before->source_revision) ||
-        before->adapter_name != "taglib-flac-v1") {
-        return std::unexpected(
-            writer_error(core::ErrorCode::conflict,
-                         "FLAC source no longer matches the previewed adapter and revision",
-                         source_plan.raw_path, prepared_raw_path));
-    }
-    auto originals_verified =
-        verify_plan_originals(before->document, source_plan, prepared_raw_path);
-    if (!originals_verified) {
-        return std::unexpected(std::move(originals_verified.error()));
-    }
-
-    PreparedPathGuard prepared_guard{prepared_raw_path};
-    auto source_mode = copy_source_exclusively(source_plan.raw_path, *source_plan.observed_revision,
-                                               prepared_raw_path, cancellation, prepared_guard);
-    if (!source_mode) {
-        return std::unexpected(std::move(source_mode.error()));
-    }
-    auto applied = apply_text_changes(source_plan, prepared_raw_path, cancellation);
-    if (!applied) {
-        return std::unexpected(std::move(applied.error()));
-    }
-    if (core::keep_mode(prepared_raw_path.c_str(), *source_mode) != 0) {
-        return std::unexpected(system_error("restoring prepared FLAC permissions failed", errno,
-                                            source_plan.raw_path, prepared_raw_path));
-    }
-    if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(cancelled(source_plan.raw_path, prepared_raw_path));
-    }
-    if (auto settled = text_writer_detail::settle_prepared(prepared_raw_path, source_plan.raw_path);
-        !settled) {
-        return std::unexpected(std::move(settled.error()));
-    }
-    auto after = read_local_metadata(prepared_raw_path, cancellation);
-    if (!after) {
-        return std::unexpected(std::move(after.error()));
-    }
-    auto text_verified =
-        verify_text_result(before->document, after->document, source_plan, prepared_raw_path);
-    if (!text_verified) {
-        return std::unexpected(std::move(text_verified.error()));
-    }
-    auto binary_verified = verify_flac_binary_preservation(source_plan.raw_path, prepared_raw_path,
-                                                           vorbis_comment_block_type, cancellation);
-    if (!binary_verified) {
-        return std::unexpected(std::move(binary_verified.error()));
-    }
-    auto source_after = core::observe_local_source_revision(source_plan.raw_path);
-    if (!source_after) {
-        return std::unexpected(std::move(source_after.error()));
-    }
-    if (*source_after != *source_plan.observed_revision) {
-        return std::unexpected(
-            writer_error(core::ErrorCode::conflict,
-                         "FLAC source changed while the prepared copy was being verified",
-                         source_plan.raw_path, prepared_raw_path));
-    }
-    if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(cancelled(source_plan.raw_path, prepared_raw_path));
-    }
-
-    prepared_guard.release();
-    return PreparedFlacMetadataWrite{
-        .source_raw_path = source_plan.raw_path,
-        .prepared_raw_path = prepared_raw_path,
-        .source_revision = *source_after,
-        .prepared_revision = after->source_revision,
-        .document = std::move(after->document),
-        .field_change_count = source_plan.changes.size(),
-    };
+    return text_writer_detail::prepare_copy({.label = "FLAC",
+                                             .adapter = "taglib-flac-v1",
+                                             .apply = apply_text_changes,
+                                             .verify = verify_copy},
+                                            source_plan, prepared_raw_path, cancellation);
 }
 
 core::Result<PreparedFlacArtworkWrite>

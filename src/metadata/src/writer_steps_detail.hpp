@@ -8,10 +8,11 @@
 #include <mp4file.h>
 #include <mpegfile.h>
 
-#include <optional>
 #include <string>
 
 namespace trackknife::metadata {
+
+struct LocalMetadataRead;
 
 // The steps a format's writer takes after the generic property write, on a
 // file already open -- a prepared copy, or the overlay of an in-place write
@@ -22,9 +23,11 @@ namespace mp3_detail {
 [[nodiscard]] core::Result<void> apply_rating_frames_to(const MetadataWritePlanSource& source_plan,
                                                         TagLib::MPEG::File& file,
                                                         const std::string& prepared_raw_path);
-// The rating a plan sets: none planned, cleared, or a 0-10 value.
-[[nodiscard]] std::optional<std::optional<unsigned>>
-planned_rating_of(const MetadataWritePlanSource& plan);
+// In-place verification reads the overlay at the source path.
+[[nodiscard]] core::Result<void> verify_tags(const MetadataWritePlanSource& plan,
+                                             const LocalMetadataRead& before,
+                                             const LocalMetadataRead& after,
+                                             const std::string& prepared = {});
 } // namespace mp3_detail
 
 namespace mp4_detail {
