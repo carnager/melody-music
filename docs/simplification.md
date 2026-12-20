@@ -61,6 +61,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Playback checkpoints | 194,996 | 7,962 |
 | Playback order and track lookup | 194,858 | 8,100 |
 | Private engine state | 194,848 | 8,110 |
+| Scrobbling queues and account changes | 194,754 | 8,204 |
 
 ## Catalogue and file requests
 
@@ -591,6 +592,19 @@ Last.fm, ListenBrainz and listening rooms now use the same prepared-file
 writer as configuration. Engine state always replaces its own directory
 entry with an owner-only file. Configuration keeps its existing permissions
 and follows links as before. Each write gets a fresh temporary file.
+
+## Scrobbling queues and account changes
+
+Last.fm and ListenBrainz share one outbox implementation. Each still owns
+its own worker, credentials, retry clock, queue limits and saved fields.
+A sign-out or account switch invalidates outstanding replies. A refresh
+for the same account can still acknowledge a listen already accepted.
+A delayed token check cannot undo a sign-out.
+
+Changes to an account and its options take effect after the save succeeds.
+An unreadable queue is left alone. Local test servers exercise delayed
+responses, a malformed acknowledgement, retry after restart and fallback
+to sending one listen at a time when a batch is refused.
 
 ## Build sample
 

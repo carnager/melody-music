@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/lastfm.hpp"
-#include "trackknife/core/config_file.hpp"
 
 #include "scrobbling_http.hpp"
 
@@ -9,7 +8,6 @@
 #include <openssl/evp.h>
 
 #include <array>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,8 +17,6 @@ namespace trackknife::engine {
 namespace {
 
 using protocol::Json;
-
-constexpr std::size_t pending_limit = 1'000U;
 
 [[nodiscard]] core::Error lastfm_error(std::string message) {
     return core::Error{
@@ -84,80 +80,11 @@ constexpr std::size_t pending_limit = 1'000U;
 
 LastFm::LastFm(Player& player, Catalogue& catalogue, std::filesystem::path state_file,
                std::string endpoint)
-    : state_file_(std::move(state_file)), endpoint_(std::move(endpoint)),
-      sampler_(player, catalogue) {
-    static const auto initialised = curl_global_init(CURL_GLOBAL_DEFAULT);
-    static_cast<void>(initialised);
-    load();
-}
-
-void LastFm::start() {
-    worker_.start(std::chrono::seconds{1}, [this] {
-        const auto [now_ms, wall_s] = listen_time();
-        tick(now_ms, wall_s);
-    });
-}
-
-void LastFm::load() {
-    std::error_code missing;
-    if (!std::filesystem::exists(state_file_, missing)) {
-        return;
-    }
-    std::ifstream input{state_file_};
-    const auto document = Json::parse(input, nullptr, false);
-    if (document.is_discarded() || !document.is_object() || document.value("version", 0) != 1) {
-        // Kept as it is rather than overwritten: it may hold scrobbles.
-        blocked_ = true;
-        message_ = "Unreadable Last.fm state file";
-        return;
-    }
-    if (!document.value("session", std::string{}).empty()) {
-        session_ = Session{.api_key = document.value("key", std::string{}),
-                           .secret = document.value("secret", std::string{}),
-                           .session_key = document.value("session", std::string{}),
-                           .user = document.value("user", std::string{})};
-    }
-    enabled_ = document.value("enabled", false);
-    library_only_ = document.value("library_only", false);
-    if (const auto pending = document.find("pending");
-        pending != document.end() && pending->is_array()) {
-        for (const auto& item : *pending) {
-            HeardTrack track;
-            track.artist = item.value("artist", std::string{});
-            track.title = item.value("title", std::string{});
-            track.album = item.value("album", std::string{});
-            track.duration = item.value("duration", 0.0);
-            pending_.push_back(HeardListen{.track = std::move(track),
-                                           .started = item.value("timestamp", std::int64_t{0})});
-        }
-    }
-}
-
-bool LastFm::save_locked() {
-    if (blocked_) {
-        return false;
-    }
-    Json document = Json::object();
-    document["version"] = 1;
-    document["enabled"] = enabled_;
-    document["library_only"] = library_only_;
-    if (session_) {
-        document["key"] = session_->api_key;
-        document["secret"] = session_->secret;
-        document["session"] = session_->session_key;
-        document["user"] = session_->user;
-    }
-    auto pending = Json::array();
-    for (const auto& item : pending_) {
-        pending.push_back({{"artist", item.track.artist},
-                           {"title", item.track.title},
-                           {"album", item.track.album},
-                           {"duration", item.track.duration},
-                           {"timestamp", item.started}});
-    }
-    document["pending"] = std::move(pending);
-    return core::write_private_state(state_file_, document.dump()).has_value();
-}
+    : endpoint_(std::move(endpoint)),
+      outbox_(player, catalogue, std::move(state_file),
+              [this](const Session& session, std::span<const HeardListen> batch, bool playing) {
+                  return submit(session, batch, playing);
+              }) {}
 
 core::Result<void> LastFm::set_session(Session session, const std::optional<bool> library_only) {
     if (session.api_key.size() != 32U || session.secret.size() != 32U ||
@@ -167,173 +94,63 @@ core::Result<void> LastFm::set_session(Session session, const std::optional<bool
                           "API key and secret, the session key and "
                           "the user");
     }
-    const std::lock_guard guard{mutex_};
-    if (blocked_) {
-        return std::unexpected(lastfm_error(message_));
-    }
-    // Another account's unsent scrobbles are not this one's to send.
-    if (!session_ || session_->user != session.user) {
-        pending_.clear();
-    }
-    session_ = std::move(session);
-    enabled_ = true;
-    if (library_only) {
-        library_only_ = *library_only;
-    }
-    auth_failed_ = false;
-    failures_ = 0;
-    retry_at_ms_ = 0;
-    sampler_.reset();
-    message_ = "Connected";
-    if (!save_locked()) {
-        return std::unexpected(lastfm_error("could not save the Last.fm session"));
-    }
-    return {};
+    return outbox_.configure(std::move(session), library_only);
 }
 
-core::Result<void> LastFm::set_library_only(const bool on) {
-    const std::lock_guard guard{mutex_};
-    if (blocked_) {
-        return std::unexpected(lastfm_error(message_));
-    }
-    library_only_ = on;
-    if (!save_locked()) {
-        return std::unexpected(lastfm_error("could not save the Last.fm state"));
-    }
-    return {};
-}
-
-core::Result<void> LastFm::clear() {
-    const std::lock_guard guard{mutex_};
-    if (blocked_) {
-        return std::unexpected(lastfm_error(message_));
-    }
-    session_.reset();
-    enabled_ = false;
-    pending_.clear();
-    sampler_.reset();
-    message_ = "Signed out; unsent scrobbles dropped";
-    if (!save_locked()) {
-        return std::unexpected(lastfm_error("could not save the Last.fm state"));
-    }
-    return {};
-}
-
-LastFm::Status LastFm::status() const {
-    const std::lock_guard guard{mutex_};
-    return Status{.user = session_ ? session_->user : std::string{},
-                  .enabled = enabled_ && session_.has_value(),
-                  .pending = pending_.size(),
-                  .message = message_,
-                  .library_only = library_only_};
-}
-
-void LastFm::tick(const std::int64_t now_ms, const std::int64_t wall_s) {
-    {
-        const std::lock_guard guard{mutex_};
-        if (blocked_ || !session_ || !enabled_) {
-            sampler_.reset();
-            return;
-        }
-        if (auto listen = sampler_.sample(now_ms, wall_s, library_only_)) {
-            if (pending_.size() >= pending_limit) {
-                message_ = "Scrobble outbox is full";
-            } else {
-                pending_.push_back(std::move(*listen));
-                if (!save_locked()) {
-                    message_ = "Could not save a pending scrobble";
-                }
-            }
-        }
-    }
-    flush(now_ms);
-}
-
-void LastFm::flush(const std::int64_t now_ms) {
-    Session session;
-    HeardTrack track;
-    std::int64_t timestamp = 0;
-    bool now_playing = false;
-    {
-        const std::lock_guard guard{mutex_};
-        if (blocked_ || auth_failed_ || !session_ || !enabled_ || now_ms < retry_at_ms_) {
-            return;
-        }
-        if (auto playing = sampler_.take_now_playing()) {
-            track = std::move(*playing);
-            now_playing = true;
-        } else if (!pending_.empty()) {
-            track = pending_.front().track;
-            timestamp = pending_.front().started;
-        } else {
-            return;
-        }
-        session = *session_;
-    }
+ListenReply LastFm::submit(const Session& session, std::span<const HeardListen> batch,
+                           bool now_playing) {
+    const auto& track = batch.front().track;
     std::vector<std::pair<std::string, std::string>> params{
         {"artist", track.artist},
         {"track", track.title},
         {"album", track.album},
         {"duration", std::to_string(static_cast<int>(track.duration))}};
     if (!now_playing) {
-        params.emplace_back("timestamp", std::to_string(timestamp));
+        params.emplace_back("timestamp", std::to_string(batch.front().started));
     }
     auto answer =
         call(now_playing ? "track.updateNowPlaying" : "track.scrobble", std::move(params), session);
     if (now_playing) {
-        return; // Best effort: a missed "now playing" is not worth a retry.
+        return {};
     }
-    const std::lock_guard guard{mutex_};
     if (!answer) {
-        const auto& context = answer.error().context;
         long reported = -1;
-        for (const auto& [key, value] : context) {
+        for (const auto& [key, value] : answer.error().context) {
             if (key == "code") {
                 reported = std::stol(value);
             }
         }
         if (reported == 9) {
-            auth_failed_ = true;
-            message_ = "Last.fm session expired; sign in again";
-            return;
+            return {ListenReply::expired, "Last.fm session expired; sign in again"};
         }
         if (retryable(reported)) {
-            failures_ = std::min(failures_ + 1, 8);
-            retry_at_ms_ = now_ms + (std::int64_t{1} << failures_) * 1'000;
-            message_ = "Last.fm unavailable; scrobble queued";
-            return;
+            return {ListenReply::unavailable, "Last.fm unavailable; scrobble queued"};
         }
-        // Refused for good: dropped, so it does not hold up the rest.
-        if (!pending_.empty()) {
-            pending_.pop_front();
+        return {ListenReply::refused, "Scrobble rejected (code " + std::to_string(reported) + ")"};
+    }
+    // A single scrobble can only be accepted once or ignored once. Last.fm
+    // returns both JSON numbers and strings. Anything else stays queued.
+    const auto counts = answer->find("scrobbles");
+    if (counts != answer->end() && counts->is_object()) {
+        const auto attr = counts->find("@attr");
+        if (attr != counts->end() && attr->is_object()) {
+            const auto count = [&](const char* key) {
+                const auto n = attr->find(key);
+                if (n == attr->end() || *n == "0" || *n == 0) {
+                    return 0;
+                }
+                return *n == "1" || *n == 1 ? 1 : -1;
+            };
+            const auto accepted = count("accepted");
+            const auto ignored = count("ignored");
+            if (accepted + ignored == 1) {
+                return {ListenReply::accepted,
+                        ignored ? "Last.fm ignored the scrobble (metadata or timestamp)"
+                                : "Scrobble submitted"};
+            }
         }
-        message_ = "Scrobble rejected (code " + std::to_string(reported) + ")";
-        static_cast<void>(save_locked());
-        return;
     }
-    const auto attributes =
-        answer->value("scrobbles", Json::object()).value("@attr", Json::object());
-    const auto count = [&attributes](const char* key) {
-        const auto value = attributes.find(key);
-        if (value == attributes.end()) {
-            return 0;
-        }
-        return value->is_string() ? std::stoi(value->get<std::string>()) : value->get<int>();
-    };
-    if (count("accepted") + count("ignored") != 1) {
-        retry_at_ms_ = now_ms + 60'000;
-        message_ = "Invalid scrobble acknowledgement";
-        return;
-    }
-    if (!pending_.empty()) {
-        pending_.pop_front();
-    }
-    failures_ = 0;
-    message_ = count("ignored") > 0 ? "Last.fm ignored the scrobble (metadata or timestamp)"
-                                    : "Scrobble submitted";
-    if (!save_locked()) {
-        message_ = "Could not save a scrobble acknowledgement";
-    }
+    return {ListenReply::invalid, "Invalid scrobble acknowledgement"};
 }
 
 core::Result<Json> LastFm::call(const std::string& method,
@@ -365,7 +182,7 @@ core::Result<Json> LastFm::call(const std::string& method,
     if (performed != CURLE_OK) {
         code = -1;
     } else if (!parsed.is_discarded() && parsed.is_object() && parsed.contains("error")) {
-        code = parsed.value("error", 0L);
+        code = parsed["error"].is_number_integer() ? parsed["error"].get<long>() : -1;
     } else if (http_status >= 400) {
         code = http_status;
     } else if (parsed.is_discarded() || !parsed.is_object()) {
@@ -382,25 +199,13 @@ core::Result<Json> LastFm::call(const std::string& method,
 
 core::Result<void> LastFm::love(std::optional<std::string> artist, std::optional<std::string> title,
                                 const bool loved) {
-    Session session;
-    {
-        const std::lock_guard guard{mutex_};
-        if (!session_) {
-            return core::fail(core::ErrorCode::unsupported, "no Last.fm account on this engine");
-        }
-        session = *session_;
-        if (!artist || !title) {
-            // The one playing.
-            const auto track = sampler_.playing();
-            if (!track || track->artist.empty() || track->title.empty()) {
-                return core::fail(core::ErrorCode::not_found, "nothing is playing to love");
-            }
-            artist = track->artist;
-            title = track->title;
-        }
+    auto target = outbox_.feedback(std::move(artist), std::move(title));
+    if (!target) {
+        return std::unexpected(std::move(target.error()));
     }
+    const auto& [session, track] = *target;
     auto answer = call(loved ? "track.love" : "track.unlove",
-                       {{"artist", *artist}, {"track", *title}}, session);
+                       {{"artist", track.artist}, {"track", track.title}}, session);
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -473,13 +278,7 @@ core::Result<std::vector<LastFmSuggestion>>
 LastFm::suggestions(const std::string& method,
                     const std::vector<std::pair<std::string, std::string>>& params,
                     const std::size_t limit) const {
-    std::string api_key;
-    {
-        const std::lock_guard guard{mutex_};
-        if (session_) {
-            api_key = session_->api_key;
-        }
-    }
+    const auto api_key = outbox_.api_key();
     if (api_key.empty()) {
         return core::fail(core::ErrorCode::unsupported,
                           "Sign in to Last.fm in Melody (Last.fm settings) to use "

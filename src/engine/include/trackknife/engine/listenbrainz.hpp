@@ -4,15 +4,12 @@
 
 #include "trackknife/core/result.hpp"
 #include "trackknife/engine/catalogue.hpp"
-#include "trackknife/engine/periodic_worker.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/scrobbling.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
 #include <cstdint>
-#include <deque>
 #include <filesystem>
-#include <mutex>
 #include <optional>
 #include <string>
 
@@ -30,21 +27,13 @@ namespace trackknife::engine {
 // server takes them.
 class ListenBrainz final {
   public:
-    struct Status final {
-        std::string user; // empty: no account
-        std::string server;
-        bool enabled{false};
-        std::size_t pending{0};
-        std::string message;
-        // Only what this engine's library indexes is submitted.
-        bool library_only{false};
-    };
+    using Status = ListenStatus;
 
     ListenBrainz(Player& player, Catalogue& catalogue, std::filesystem::path state_file);
 
     // Samples the player and sends what is due, about once a second.
-    void start();
-    void stop() { worker_.stop(); }
+    void start() { outbox_.start(); }
+    void stop() { outbox_.stop(); }
 
     // The server's address -- its root, as https://api.listenbrainz.org --
     // and a user token, checked with the server first; blocks while it
@@ -53,10 +42,14 @@ class ListenBrainz final {
                                                  std::optional<bool> library_only = {});
     // Whether only tracks in this engine's library are submitted -- not a
     // file played from elsewhere, nor a stream. Love is not affected.
-    [[nodiscard]] core::Result<void> set_library_only(bool on);
+    [[nodiscard]] core::Result<void> set_library_only(bool on) {
+        return outbox_.set_library_only(on);
+    }
     // Forgets the account: it and anything not yet sent are dropped.
-    [[nodiscard]] core::Result<void> clear();
-    [[nodiscard]] Status status() const;
+    [[nodiscard]] core::Result<void> clear() {
+        return outbox_.configure(std::nullopt, std::nullopt);
+    }
+    [[nodiscard]] Status status() const { return outbox_.status(); }
     // Loves or takes back the love for a recording; with no artist and
     // title, the one playing. A recording is named to ListenBrainz by its
     // MusicBrainz id; without one, by artist and title, which a server
@@ -67,36 +60,10 @@ class ListenBrainz final {
 
     // One round of what the worker does, at `now_ms` on a monotonic clock
     // and `wall_s` in Unix seconds: for tests, which cannot wait out a track.
-    void tick(std::int64_t now_ms, std::int64_t wall_s);
+    void tick(std::int64_t now_ms, std::int64_t wall_s) { outbox_.tick(now_ms, wall_s); }
 
   private:
-    struct Account final {
-        std::string server;
-        std::string token;
-        std::string user;
-    };
-
-    void load();
-    [[nodiscard]] bool save_locked();
-    void flush(std::int64_t now_ms);
-
-    std::filesystem::path state_file_;
-
-    mutable std::mutex mutex_;
-    std::optional<Account> account_;
-    bool library_only_{false};
-    std::deque<HeardListen> pending_;
-    std::string message_;
-    bool blocked_{false};     // the state file could not be read; never overwrite it
-    bool auth_failed_{false}; // the token was refused; wait for a new one
-    // The server refused a batch: listens go one by one until the outbox
-    // is empty, so only the one it will not take is dropped.
-    bool one_by_one_{false};
-    ListenSampler sampler_;
-    std::int64_t retry_at_ms_{0};
-    int failures_{0};
-
-    PeriodicWorker worker_;
+    ListenOutbox<ListenBrainzAccount> outbox_;
 };
 
 void register_listenbrainz_methods(protocol::Dispatcher& dispatcher, ListenBrainz& listenbrainz);
