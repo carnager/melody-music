@@ -4,7 +4,7 @@
 
 #include "trackknife/persistence/list_repository.hpp"
 
-#include <sqlite3.h>
+#include "sqlite.hpp"
 
 #include <array>
 #include <bit>
@@ -23,6 +23,16 @@
 namespace trackknife::persistence {
 namespace {
 
+using sql::bind_blob;
+using sql::bind_index;
+using sql::bind_optional_revision;
+using sql::bind_revision;
+using sql::column_blob;
+using sql::database_error;
+using sql::execute;
+using sql::Statement;
+using sql::step_done;
+
 constexpr std::size_t maximum_occurrences = 100'000U;
 constexpr std::size_t maximum_directories = 4'096U;
 constexpr std::size_t maximum_incomplete_records = 10'000U;
@@ -36,152 +46,35 @@ using State = operations::FilePublicationJournalState;
 using Record = operations::FilePublicationJournalRecord;
 using Transition = operations::FilePublicationJournalTransition;
 
-struct StatementDeleter {
-    void operator()(sqlite3_stmt* statement) const noexcept {
-        if (statement != nullptr) {
-            sqlite3_finalize(statement);
-        }
-    }
-};
-
-using Statement = std::unique_ptr<sqlite3_stmt, StatementDeleter>;
-
-[[nodiscard]] core::Error database_error(sqlite3* database, std::string message) {
-    if (database != nullptr) {
-        message += ": ";
-        message += sqlite3_errmsg(database);
-    }
-    return {.code = core::ErrorCode::database, .message = std::move(message), .context = {}};
-}
-
 [[nodiscard]] core::Error invalid_record(std::string message) {
     return {
         .code = core::ErrorCode::invalid_argument, .message = std::move(message), .context = {}};
 }
 
-[[nodiscard]] core::Result<void> execute(sqlite3* database, const char* sql) {
-    char* message = nullptr;
-    const auto result = sqlite3_exec(database, sql, nullptr, nullptr, &message);
-    if (result == SQLITE_OK) {
-        return {};
-    }
-    auto error = database_error(database, message == nullptr ? "SQLite statement failed"
-                                                             : std::string{message});
-    sqlite3_free(message);
-    return std::unexpected(std::move(error));
-}
-
 [[nodiscard]] core::Result<Statement> prepare(sqlite3* database, const char* sql) {
-    sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(database, sql, -1, &raw, nullptr) != SQLITE_OK) {
-        return std::unexpected(
-            database_error(database, "Could not prepare file-publication statement"));
-    }
-    return Statement{raw};
-}
-
-[[nodiscard]] bool bind_blob(sqlite3_stmt* statement, const int index,
-                             const std::string_view value) {
-    return sqlite3_bind_blob64(statement, index, value.data(), value.size(), SQLITE_TRANSIENT) ==
-           SQLITE_OK;
-}
-
-[[nodiscard]] std::string column_blob(sqlite3_stmt* statement, const int column) {
-    const auto size = sqlite3_column_bytes(statement, column);
-    const auto* data = static_cast<const char*>(sqlite3_column_blob(statement, column));
-    return data == nullptr || size <= 0 ? std::string{} : std::string{data, data + size};
-}
-
-[[nodiscard]] std::string encode_unsigned(const std::uint64_t value) {
-    std::string bytes(8U, '\0');
-    for (std::size_t index = 0U; index < bytes.size(); ++index) {
-        const auto shift = static_cast<unsigned>((bytes.size() - index - 1U) * 8U);
-        bytes[index] = static_cast<char>((value >> shift) & 0xFFU);
-    }
-    return bytes;
-}
-
-[[nodiscard]] std::optional<std::uint64_t> decode_unsigned(const std::string_view bytes) {
-    if (bytes.size() != 8U) {
-        return std::nullopt;
-    }
-    std::uint64_t value = 0U;
-    for (const auto character : bytes) {
-        value = (value << 8U) | static_cast<unsigned char>(character);
-    }
-    return value;
-}
-
-[[nodiscard]] std::string encode_signed(const std::int64_t value) {
-    return encode_unsigned(std::bit_cast<std::uint64_t>(value));
-}
-
-[[nodiscard]] std::optional<std::int64_t> decode_signed(const std::string_view bytes) {
-    const auto value = decode_unsigned(bytes);
-    return value ? std::optional{std::bit_cast<std::int64_t>(*value)} : std::nullopt;
-}
-
-[[nodiscard]] bool bind_revision(sqlite3_stmt* statement, const int first,
-                                 const core::LocalSourceRevision& revision) {
-    const std::array values{encode_unsigned(revision.device), encode_unsigned(revision.inode),
-                            encode_unsigned(revision.size),
-                            encode_signed(revision.modification_time_seconds),
-                            encode_signed(revision.modification_time_nanoseconds)};
-    for (std::size_t index = 0U; index < values.size(); ++index) {
-        if (!bind_blob(statement, first + static_cast<int>(index), values[index])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-[[nodiscard]] bool
-bind_optional_revision(sqlite3_stmt* statement, const int first,
-                       const std::optional<core::LocalSourceRevision>& revision) {
-    if (revision) {
-        return bind_revision(statement, first, *revision);
-    }
-    for (int index = 0; index < 5; ++index) {
-        if (sqlite3_bind_null(statement, first + index) != SQLITE_OK) {
-            return false;
-        }
-    }
-    return true;
+    return sql::prepare(database, sql, "Could not prepare file-publication statement");
 }
 
 [[nodiscard]] core::Result<core::LocalSourceRevision> read_revision(sqlite3_stmt* statement,
                                                                     const int first) {
-    const auto device = decode_unsigned(column_blob(statement, first));
-    const auto inode = decode_unsigned(column_blob(statement, first + 1));
-    const auto size = decode_unsigned(column_blob(statement, first + 2));
-    const auto seconds = decode_signed(column_blob(statement, first + 3));
-    const auto nanoseconds = decode_signed(column_blob(statement, first + 4));
-    if (!device || !inode || !size || !seconds || !nanoseconds || *inode == 0U) {
+    auto revision = sql::decode_revision(statement, first);
+    if (!revision || revision->inode == 0U) {
         return std::unexpected(
             database_error(nullptr, "File-publication journal has an invalid revision"));
     }
-    return core::LocalSourceRevision{.device = *device,
-                                     .inode = *inode,
-                                     .size = *size,
-                                     .modification_time_seconds = *seconds,
-                                     .modification_time_nanoseconds = *nanoseconds};
+    return *revision;
 }
 
 [[nodiscard]] core::Result<std::optional<core::LocalSourceRevision>>
 read_optional_revision(sqlite3_stmt* statement, const int first) {
-    bool any_null = false;
-    bool any_value = false;
-    for (int index = 0; index < 5; ++index) {
-        if (sqlite3_column_type(statement, first + index) == SQLITE_NULL) {
-            any_null = true;
-        } else {
-            any_value = true;
-        }
+    int missing = 0;
+    for (int i = 0; i < 5; ++i) {
+        if (sqlite3_column_type(statement, first + i) == SQLITE_NULL)
+            ++missing;
     }
-    if (!any_value) {
+    if (missing == 5)
         return std::optional<core::LocalSourceRevision>{};
-    }
-    if (any_null) {
+    if (missing != 0) {
         return std::unexpected(
             database_error(nullptr, "File-publication journal has a partial revision"));
     }
@@ -190,13 +83,6 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
         return std::unexpected(std::move(revision.error()));
     }
     return std::optional{*revision};
-}
-
-[[nodiscard]] bool bind_index(sqlite3_stmt* statement, const int column, const std::size_t value) {
-    if (value > static_cast<std::size_t>(std::numeric_limits<sqlite3_int64>::max())) {
-        return false;
-    }
-    return sqlite3_bind_int64(statement, column, static_cast<sqlite3_int64>(value)) == SQLITE_OK;
 }
 
 [[nodiscard]] bool bind_optional_id(sqlite3_stmt* statement, const int column,
@@ -508,16 +394,6 @@ valid_failure_evidence(const Kind kind, const Content content,
                                       record.prepared_revision, record.target_revision);
 }
 
-[[nodiscard]] core::Result<void> step_done(sqlite3* database, sqlite3_stmt* statement,
-                                           const std::string_view operation) {
-    if (sqlite3_step(statement) != SQLITE_DONE) {
-        return std::unexpected(database_error(database, std::string{operation}));
-    }
-    sqlite3_reset(statement);
-    sqlite3_clear_bindings(statement);
-    return {};
-}
-
 [[nodiscard]] core::Result<void> load_children(sqlite3* database, Record& record) {
     const auto id = record.id.to_string();
     auto occurrences =
@@ -716,14 +592,12 @@ SqliteFilePublicationJournal::create(const operations::FilePublicationJournalRec
     }
     std::scoped_lock lock{implementation_->mutex};
     auto* database = implementation_->database;
-    if (auto begun = execute(database, "BEGIN IMMEDIATE"); !begun) {
+    sql::Transaction transaction{database};
+    if (auto begun = transaction.begin(); !begun) {
         return begun;
     }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
     if (auto parent = validate_reversal_parent(database, record); !parent) {
-        auto error = std::move(parent.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(std::move(parent.error()));
     }
     const auto insert_sql = "INSERT INTO file_publication_journal(" + std::string{record_columns} +
                             ") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
@@ -742,14 +616,12 @@ SqliteFilePublicationJournal::create(const operations::FilePublicationJournalRec
         sqlite3_bind_null(insert->get(), 23) != SQLITE_OK ||
         !bind_optional_id(insert->get(), 24, record.reverses_journal_id) ||
         sqlite3_bind_int(insert->get(), 25, static_cast<int>(record.content)) != SQLITE_OK) {
-        auto error = insert ? database_error(database, "Could not bind file-publication journal")
-                            : std::move(insert.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(
+            insert ? database_error(database, "Could not bind file-publication journal")
+                   : std::move(insert.error()));
     }
     if (auto stored = step_done(database, insert->get(), "Could not create file publication");
         !stored) {
-        rollback();
         return stored;
     }
 
@@ -758,21 +630,18 @@ SqliteFilePublicationJournal::create(const operations::FilePublicationJournalRec
     auto directory = prepare(database, "INSERT INTO file_publication_journal_directories"
                                        "(journal_id, position, raw_path) VALUES(?,?,?)");
     if (!occurrence || !directory) {
-        auto error = !occurrence ? std::move(occurrence.error()) : std::move(directory.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(!occurrence ? std::move(occurrence.error())
+                                           : std::move(directory.error()));
     }
     for (std::size_t index = 0U; index < record.occurrence_indexes.size(); ++index) {
         if (!bind_blob(occurrence->get(), 1, id) || !bind_index(occurrence->get(), 2, index) ||
             !bind_index(occurrence->get(), 3, record.occurrence_indexes[index])) {
-            auto error = database_error(database, "Could not bind file-publication occurrence");
-            rollback();
-            return std::unexpected(std::move(error));
+            return std::unexpected(
+                database_error(database, "Could not bind file-publication occurrence"));
         }
         if (auto stored = step_done(database, occurrence->get(),
                                     "Could not store file-publication occurrence");
             !stored) {
-            rollback();
             return stored;
         }
     }
@@ -780,22 +649,16 @@ SqliteFilePublicationJournal::create(const operations::FilePublicationJournalRec
          ++index) {
         if (!bind_blob(directory->get(), 1, id) || !bind_index(directory->get(), 2, index) ||
             !bind_blob(directory->get(), 3, record.planned_missing_directory_raw_paths[index])) {
-            auto error = database_error(database, "Could not bind file-publication directory");
-            rollback();
-            return std::unexpected(std::move(error));
+            return std::unexpected(
+                database_error(database, "Could not bind file-publication directory"));
         }
         if (auto stored =
                 step_done(database, directory->get(), "Could not store file-publication directory");
             !stored) {
-            rollback();
             return stored;
         }
     }
-    if (auto committed = execute(database, "COMMIT"); !committed) {
-        rollback();
-        return committed;
-    }
-    return {};
+    return transaction.commit();
 }
 
 core::Result<void> SqliteFilePublicationJournal::transition(
@@ -837,10 +700,10 @@ core::Result<void> SqliteFilePublicationJournal::transition(
         !valid) {
         return valid;
     }
-    if (auto begun = execute(database, "BEGIN IMMEDIATE"); !begun) {
+    sql::Transaction transaction{database};
+    if (auto begun = transaction.begin(); !begun) {
         return begun;
     }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
     auto statement =
         prepare(database,
                 "UPDATE file_publication_journal SET state=?, prepared_device=?, prepared_inode=?, "
@@ -860,19 +723,16 @@ core::Result<void> SqliteFilePublicationJournal::transition(
         !bind_blob(statement->get(), 14, id.to_string()) ||
         sqlite3_bind_int(statement->get(), 15, static_cast<int>(transition.expected_state)) !=
             SQLITE_OK) {
-        auto error = statement ? database_error(database, "Could not bind publication transition")
-                               : std::move(statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(
+            statement ? database_error(database, "Could not bind publication transition")
+                      : std::move(statement.error()));
     }
     if (auto updated =
             step_done(database, statement->get(), "Could not update file-publication journal");
         !updated) {
-        rollback();
         return updated;
     }
     if (sqlite3_changes(database) != 1) {
-        rollback();
         return std::unexpected(core::Error{
             .code = core::ErrorCode::conflict,
             .message = "File-publication journal changed before the requested transition",
@@ -891,22 +751,16 @@ core::Result<void> SqliteFilePublicationJournal::transition(
                               "CAST(strftime('%s', 'now') AS INTEGER), "
                               "CAST(strftime('%s', 'now') AS INTEGER), NULL, NULL)");
         if (!backup || !bind_blob(backup->get(), 1, id.to_string())) {
-            auto error = backup ? database_error(database, "Could not bind retained source")
-                                : std::move(backup.error());
-            rollback();
-            return std::unexpected(std::move(error));
+            return std::unexpected(backup
+                                       ? database_error(database, "Could not bind retained source")
+                                       : std::move(backup.error()));
         }
         if (auto stored = step_done(database, backup->get(), "Could not retain the source");
             !stored) {
-            rollback();
             return stored;
         }
     }
-    if (auto committed = execute(database, "COMMIT"); !committed) {
-        rollback();
-        return committed;
-    }
-    return {};
+    return transaction.commit();
 }
 
 core::Result<std::optional<operations::FilePublicationJournalRecord>>

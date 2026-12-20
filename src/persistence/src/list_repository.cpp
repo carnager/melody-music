@@ -10,7 +10,7 @@
 #include "trackknife/persistence/local_library.hpp"
 #include "trackknife/query/tkq.hpp"
 
-#include <sqlite3.h>
+#include "sqlite.hpp"
 
 #include <algorithm>
 #include <array>
@@ -33,69 +33,28 @@
 namespace trackknife::persistence {
 namespace {
 
+using sql::bind_blob;
+using sql::bind_revision;
+using sql::column_blob;
+using sql::database_error;
+using sql::execute;
+using sql::optional_blob;
+using sql::Statement;
+using sql::step_done;
+
 using detail::current_schema_version;
 constexpr std::size_t maximum_items_per_document = 1'000'000U;
 constexpr std::size_t maximum_source_relocations = 1'000'000U;
-constexpr std::size_t maximum_metadata_transformation_chains = 256U;
-constexpr std::size_t maximum_output_layout_profiles = 256U;
-constexpr std::size_t maximum_encoder_presets = 256U;
-constexpr std::size_t maximum_destination_profiles = 256U;
-
-struct StatementDeleter {
-    void operator()(sqlite3_stmt* statement) const noexcept {
-        if (statement != nullptr) {
-            sqlite3_finalize(statement);
-        }
-    }
-};
-
-using Statement = std::unique_ptr<sqlite3_stmt, StatementDeleter>;
-
-[[nodiscard]] core::Error database_error(sqlite3* database, std::string message) {
-    if (database != nullptr) {
-        message += ": ";
-        message += sqlite3_errmsg(database);
-    }
-    return core::Error{
-        .code = core::ErrorCode::database, .message = std::move(message), .context = {}};
-}
-
-[[nodiscard]] core::Result<void> execute(sqlite3* database, const char* sql) {
-    char* message = nullptr;
-    const auto result = sqlite3_exec(database, sql, nullptr, nullptr, &message);
-    if (result == SQLITE_OK) {
-        return {};
-    }
-    auto error = database_error(database, message == nullptr ? "SQLite statement failed"
-                                                             : std::string{message});
-    sqlite3_free(message);
-    return std::unexpected(std::move(error));
-}
+constexpr std::size_t maximum_presets = 256U;
 
 [[nodiscard]] core::Result<Statement> prepare(sqlite3* database, const char* sql) {
-    sqlite3_stmt* raw = nullptr;
-    if (sqlite3_prepare_v2(database, sql, -1, &raw, nullptr) != SQLITE_OK) {
-        return std::unexpected(database_error(database, "Could not prepare SQLite statement"));
-    }
-    return Statement{raw};
-}
-
-[[nodiscard]] bool bind_blob(sqlite3_stmt* statement, const int index,
-                             const std::string_view value) {
-    return sqlite3_bind_blob64(statement, index, value.data(), value.size(), SQLITE_TRANSIENT) ==
-           SQLITE_OK;
+    return sql::prepare(database, sql, "Could not prepare SQLite statement");
 }
 
 [[nodiscard]] bool bind_text(sqlite3_stmt* statement, const int index,
                              const std::string_view value) {
     return sqlite3_bind_text64(statement, index, value.data(), value.size(), SQLITE_TRANSIENT,
                                SQLITE_UTF8) == SQLITE_OK;
-}
-
-[[nodiscard]] std::string column_blob(sqlite3_stmt* statement, const int column) {
-    const auto size = sqlite3_column_bytes(statement, column);
-    const auto* data = static_cast<const char*>(sqlite3_column_blob(statement, column));
-    return data == nullptr || size <= 0 ? std::string{} : std::string{data, data + size};
 }
 
 [[nodiscard]] std::string column_text(sqlite3_stmt* statement, const int column) {
@@ -173,89 +132,17 @@ core::Result<void> link_listening_source(sqlite3* database, const std::string_vi
     return {};
 }
 
-[[nodiscard]] std::string encode_unsigned(const std::uint64_t value) {
-    std::string bytes(8U, '\0');
-    for (std::size_t index = 0U; index < bytes.size(); ++index) {
-        const auto shift = static_cast<unsigned>((bytes.size() - index - 1U) * 8U);
-        bytes[index] = static_cast<char>((value >> shift) & 0xFFU);
-    }
-    return bytes;
-}
-
-[[nodiscard]] std::optional<std::uint64_t> decode_unsigned(const std::string_view bytes) {
-    if (bytes.size() != 8U) {
-        return std::nullopt;
-    }
-    std::uint64_t value = 0U;
-    for (const auto character : bytes) {
-        value = (value << 8U) | static_cast<unsigned char>(character);
-    }
-    return value;
-}
-
-[[nodiscard]] std::string encode_signed(const std::int64_t value) {
-    return encode_unsigned(std::bit_cast<std::uint64_t>(value));
-}
-
-[[nodiscard]] std::optional<std::int64_t> decode_signed(const std::string_view bytes) {
-    const auto value = decode_unsigned(bytes);
-    return value ? std::optional{std::bit_cast<std::int64_t>(*value)} : std::nullopt;
-}
-
-[[nodiscard]] bool bind_revision(sqlite3_stmt* statement, const int first,
-                                 const core::LocalSourceRevision& revision) {
-    const std::array values{
-        encode_unsigned(revision.device),
-        encode_unsigned(revision.inode),
-        encode_unsigned(revision.size),
-        encode_signed(revision.modification_time_seconds),
-        encode_signed(revision.modification_time_nanoseconds),
-    };
-    for (std::size_t index = 0U; index < values.size(); ++index) {
-        if (!bind_blob(statement, first + static_cast<int>(index), values[index])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 [[nodiscard]] core::Result<core::LocalSourceRevision>
 read_revision(sqlite3_stmt* statement, const int first, const std::string_view description) {
-    const auto device = decode_unsigned(column_blob(statement, first));
-    const auto inode = decode_unsigned(column_blob(statement, first + 1));
-    const auto size = decode_unsigned(column_blob(statement, first + 2));
-    const auto seconds = decode_signed(column_blob(statement, first + 3));
-    const auto nanoseconds = decode_signed(column_blob(statement, first + 4));
-    if (!device || !inode || !size || !seconds || !nanoseconds) {
+    auto revision = sql::decode_revision(statement, first);
+    if (!revision) {
         return std::unexpected(core::Error{
             .code = core::ErrorCode::database,
             .message = std::string{description} + " contains an invalid source revision",
             .context = {},
         });
     }
-    return core::LocalSourceRevision{
-        .device = *device,
-        .inode = *inode,
-        .size = *size,
-        .modification_time_seconds = *seconds,
-        .modification_time_nanoseconds = *nanoseconds,
-    };
-}
-
-[[nodiscard]] std::optional<std::string> optional_blob(sqlite3_stmt* statement, const int column) {
-    return sqlite3_column_type(statement, column) == SQLITE_NULL
-               ? std::nullopt
-               : std::optional{column_blob(statement, column)};
-}
-
-[[nodiscard]] core::Result<void> step_done(sqlite3* database, sqlite3_stmt* statement,
-                                           std::string_view operation) {
-    if (sqlite3_step(statement) != SQLITE_DONE) {
-        return std::unexpected(database_error(database, std::string{operation}));
-    }
-    sqlite3_reset(statement);
-    sqlite3_clear_bindings(statement);
-    return {};
+    return *revision;
 }
 
 // The schema version as it stands, read without a lock, or nothing when there
@@ -327,36 +214,30 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
             return copied;
         }
     }
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
+    sql::Transaction transaction{database};
+    if (auto result = transaction.begin(); !result) {
         return result;
     }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
     if (auto result = execute(database, "CREATE TABLE IF NOT EXISTS schema_version ("
                                         "version INTEGER NOT NULL CHECK(version >= 0))");
         !result) {
-        rollback();
         return result;
     }
     if (auto result = execute(database, "INSERT INTO schema_version(version) "
                                         "SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM schema_version)");
         !result) {
-        rollback();
         return result;
     }
     auto query = prepare(database, "SELECT version FROM schema_version LIMIT 1");
     if (!query) {
-        rollback();
         return std::unexpected(std::move(query.error()));
     }
     if (sqlite3_step(query->get()) != SQLITE_ROW) {
-        auto error = database_error(database, "Could not read SQLite schema version");
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(database_error(database, "Could not read SQLite schema version"));
     }
     const auto version = sqlite3_column_int64(query->get(), 0);
     query->reset();
     if (version > current_schema_version) {
-        rollback();
         return std::unexpected(core::Error{
             .code = core::ErrorCode::unsupported,
             .message = "Melody state database was created by a newer application version",
@@ -368,11 +249,10 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
         // database for every library request, and the foreign-key check below
         // reads all of it: on a library of 66,000 tracks that was half a
         // second per request, spent confirming that no migration had run.
-        return execute(database, "COMMIT");
+        return transaction.commit();
     }
     if (version != 0 && version < oldest) {
         // Older than the first step kept: left exactly as it is.
-        rollback();
         return std::unexpected(core::Error{
             .code = core::ErrorCode::unsupported,
             .message = "Melody state database is at schema " + std::to_string(version) +
@@ -383,7 +263,6 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
     }
     if (version == 0) {
         if (auto result = execute(database, detail::current_schema_sql); !result) {
-            rollback();
             return result;
         }
     }
@@ -394,7 +273,6 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
             continue;
         }
         if (auto result = execute(database, step.sql); !result) {
-            rollback();
             return result;
         }
     }
@@ -402,22 +280,15 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
     // that left a reference dangling is refused here rather than committed.
     auto dangling = prepare(database, "PRAGMA foreign_key_check");
     if (!dangling) {
-        rollback();
         return std::unexpected(std::move(dangling.error()));
     }
     if (sqlite3_step(dangling->get()) == SQLITE_ROW) {
         auto error = database_error(database, "A schema migration left a dangling reference");
         dangling->reset();
-        rollback();
         return std::unexpected(std::move(error));
     }
     dangling->reset();
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-
-    return {};
+    return transaction.commit();
 }
 
 class LocalSourceRelocationResolver final {
@@ -850,10 +721,10 @@ ListRepository::relocate_local_source(const LocalSourceRelocation& relocation) {
         });
     }
     auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
+    sql::Transaction transaction{database};
+    if (auto result = transaction.begin(); !result) {
         return std::unexpected(std::move(result.error()));
     }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
     const auto operation_id = relocation.operation_id.to_string();
 
     auto replay =
@@ -863,39 +734,31 @@ ListRepository::relocate_local_source(const LocalSourceRelocation& relocation) {
                           "published_size, published_mtime_seconds, published_mtime_nanoseconds "
                           "FROM local_source_relocations WHERE operation_id = ?");
     if (!replay || !bind_text(replay->get(), 1, operation_id)) {
-        auto error = replay ? database_error(database, "Could not bind relocation replay")
-                            : std::move(replay.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(replay ? database_error(database, "Could not bind relocation replay")
+                                      : std::move(replay.error()));
     }
     const auto replay_step = sqlite3_step(replay->get());
     if (replay_step == SQLITE_ROW) {
         auto previous_revision = read_revision(replay->get(), 2, "Local-source relocation");
         auto published_revision = read_revision(replay->get(), 7, "Local-source relocation");
         if (!previous_revision || !published_revision) {
-            auto error = !previous_revision ? std::move(previous_revision.error())
-                                            : std::move(published_revision.error());
-            rollback();
-            return std::unexpected(std::move(error));
+            return std::unexpected(!previous_revision ? std::move(previous_revision.error())
+                                                      : std::move(published_revision.error()));
         }
         if (column_blob(replay->get(), 0) != relocation.source_reference ||
             column_blob(replay->get(), 1) != relocation.target_reference ||
             *previous_revision != relocation.previous_revision ||
             *published_revision != relocation.published_revision) {
-            rollback();
             return std::unexpected(core::Error{
                 .code = core::ErrorCode::conflict,
                 .message = "Local-source relocation identity was replayed with different content",
                 .context = {{"operation_id", operation_id}},
             });
         }
-        rollback();
         return LocalSourceRelocationResult{.already_applied = true};
     }
     if (replay_step != SQLITE_DONE) {
-        auto error = database_error(database, "Could not inspect relocation replay");
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(database_error(database, "Could not inspect relocation replay"));
     }
 
     // Every move is recorded, so that a client which saw the file at
@@ -912,34 +775,28 @@ ListRepository::relocate_local_source(const LocalSourceRelocation& relocation) {
         !bind_blob(insert_relocation->get(), 3, relocation.target_reference) ||
         !bind_revision(insert_relocation->get(), 4, relocation.previous_revision) ||
         !bind_revision(insert_relocation->get(), 9, relocation.published_revision)) {
-        auto error = insert_relocation
-                         ? database_error(database, "Could not bind local-source relocation")
-                         : std::move(insert_relocation.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(
+            insert_relocation ? database_error(database, "Could not bind local-source relocation")
+                              : std::move(insert_relocation.error()));
     }
     if (auto stored = step_done(database, insert_relocation->get(),
                                 "Could not store local-source relocation");
         !stored) {
-        rollback();
         return std::unexpected(std::move(stored.error()));
     }
     if (auto result = refresh_library_source(
             database, relocation.source_reference, relocation.target_reference,
             relocation.published_document ? &*relocation.published_document : nullptr);
         !result) {
-        rollback();
         return std::unexpected(std::move(result.error()));
     }
     if (auto linked = link_listening_source(
             database, relocation.source_reference, relocation.previous_revision,
             relocation.target_reference, relocation.published_revision);
         !linked) {
-        rollback();
         return std::unexpected(std::move(linked.error()));
     }
-    if (auto committed = execute(database, "COMMIT"); !committed) {
-        rollback();
+    if (auto committed = transaction.commit(); !committed) {
         return std::unexpected(std::move(committed.error()));
     }
     return LocalSourceRelocationResult{.already_applied = false};
@@ -964,8 +821,7 @@ ListRepository::load_metadata_transformation_chains() const {
         auto name = column_blob(chains_query->get(), 2);
         const auto automatic = sqlite3_column_int(chains_query->get(), 3);
         if (!id || id->is_nil() || schema_version != 1 || name.empty() ||
-            (automatic != 0 && automatic != 1) ||
-            chains.size() >= maximum_metadata_transformation_chains ||
+            (automatic != 0 && automatic != 1) || chains.size() >= maximum_presets ||
             !chain_indices.emplace(id_text, chains.size()).second) {
             return std::unexpected(core::Error{
                 .code = core::ErrorCode::database,
@@ -1374,66 +1230,140 @@ ListRepository::load_metadata_transformation_chains() const {
     return chains;
 }
 
+namespace {
+
+// Only these fixed identifiers go into SQL. Preset ids and names are
+// always bound, respectively as text and as exact bytes.
+struct PresetTable {
+    const char* table;
+    const char* label;
+    const char* plural;
+    const char* id_key;
+    const char* count_label;
+    const char* name_column = "name";
+    const char* bind_label = label;
+    const char* remove_label = label;
+};
+
+constexpr PresetTable transformations{
+    .table = "metadata_transformation_chains",
+    .label = "metadata transformation",
+    .plural = "metadata transformation chains",
+    .id_key = "chain_id",
+    .count_label = "saved transformations",
+    .bind_label = "transformation",
+    .remove_label = "metadata transformation chain",
+};
+constexpr PresetTable layouts{
+    .table = "output_layout_profiles",
+    .label = "output layout",
+    .plural = "output layout profiles",
+    .id_key = "profile_id",
+    .count_label = "output layouts",
+};
+constexpr PresetTable destinations{
+    .table = "destination_profiles",
+    .label = "destination",
+    .plural = "destination profiles",
+    .id_key = "profile_id",
+    .count_label = "destinations",
+};
+constexpr PresetTable encoders{
+    .table = "encoder_presets",
+    .label = "encoder preset",
+    .plural = "encoder presets",
+    .id_key = "preset_id",
+    .count_label = "encoder presets",
+    .name_column = "display_name",
+};
+
+// Run inside the upsert's write transaction. At the limit an existing
+// preset can still be edited, including keeping its own name.
+core::Result<void> check_preset(sqlite3* database, const PresetTable& kind, const std::string& id,
+                                const std::string& name) {
+    const std::string table = kind.table;
+    const auto count_sql =
+        "SELECT COUNT(*), EXISTS(SELECT 1 FROM " + table + " WHERE id = ?) FROM " + table;
+    auto count = prepare(database, count_sql.c_str());
+    if (!count)
+        return std::unexpected(std::move(count.error()));
+    if (!bind_text(count->get(), 1, id) || sqlite3_step(count->get()) != SQLITE_ROW) {
+        return std::unexpected(
+            database_error(database, std::string{"Could not count "} + kind.count_label));
+    }
+    if (!sqlite3_column_int(count->get(), 1) &&
+        sqlite3_column_int64(count->get(), 0) >= static_cast<sqlite3_int64>(maximum_presets)) {
+        return std::unexpected(core::Error{.code = core::ErrorCode::limit_exceeded,
+                                           .message = "At most " + std::to_string(maximum_presets) +
+                                                      " " + kind.plural + " can be saved",
+                                           .context = {}});
+    }
+    count->reset();
+    const auto name_sql = "SELECT id FROM " + table + " WHERE " + kind.name_column + " = ?";
+    auto owner = prepare(database, name_sql.c_str());
+    if (!owner)
+        return std::unexpected(std::move(owner.error()));
+    if (!bind_blob(owner->get(), 1, name))
+        return std::unexpected(
+            database_error(database, std::string{"Could not bind "} + kind.bind_label + " name"));
+    const int step = sqlite3_step(owner->get());
+    if (step == SQLITE_ROW && column_text(owner->get(), 0) != id) {
+        return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
+                                           .message = std::string{"A saved "} + kind.label +
+                                                      " already uses that exact name",
+                                           .context = {{"name", name}}});
+    }
+    if (step != SQLITE_ROW && step != SQLITE_DONE)
+        return std::unexpected(
+            database_error(database, std::string{"Could not check "} + kind.bind_label + " name"));
+    return {};
+}
+
+core::Result<void> remove_preset(sqlite3* database, const PresetTable& kind,
+                                 const core::StableId& id) {
+    if (id.is_nil())
+        return std::unexpected(
+            core::Error{.code = core::ErrorCode::invalid_argument,
+                        .message = std::string{"A saved "} + kind.label + " ID cannot be nil",
+                        .context = {}});
+    sql::Transaction transaction{database};
+    if (auto begun = transaction.begin(); !begun)
+        return begun;
+    const auto deletion = std::string{"DELETE FROM "} + kind.table + " WHERE id = ?";
+    auto statement = prepare(database, deletion.c_str());
+    if (!statement)
+        return std::unexpected(std::move(statement.error()));
+    const auto encoded = id.to_string();
+    if (!bind_text(statement->get(), 1, encoded))
+        return std::unexpected(database_error(database, std::string{"Could not bind "} +
+                                                            kind.bind_label + " deletion"));
+    if (auto result = step_done(database, statement->get(),
+                                std::string{"Could not remove "} + kind.remove_label);
+        !result)
+        return result;
+    if (sqlite3_changes(database) != 1)
+        return std::unexpected(
+            core::Error{.code = core::ErrorCode::not_found,
+                        .message = std::string{"Saved "} + kind.label + " was not found",
+                        .context = {{kind.id_key, encoded}}});
+    return transaction.commit();
+}
+
+} // namespace
+
 core::Result<void> ListRepository::upsert_metadata_transformation_chain(
     const SavedMetadataTransformationChain& saved_chain) {
     if (auto valid = validate_saved_transformation_chain(saved_chain); !valid) {
         return valid;
     }
     auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
+    sql::Transaction transaction{database};
+    if (auto result = transaction.begin(); !result) {
         return result;
     }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
     const auto id = saved_chain.id.to_string();
-    auto count_query = prepare(
-        database,
-        "SELECT COUNT(*), EXISTS(SELECT 1 FROM metadata_transformation_chains WHERE id = ?) "
-        "FROM metadata_transformation_chains");
-    if (!count_query || !bind_text(count_query->get(), 1, id) ||
-        sqlite3_step(count_query->get()) != SQLITE_ROW) {
-        auto error = count_query ? database_error(database, "Could not count saved transformations")
-                                 : std::move(count_query.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    const auto count = sqlite3_column_int64(count_query->get(), 0);
-    const bool already_exists = sqlite3_column_int(count_query->get(), 1) != 0;
-    sqlite3_reset(count_query->get());
-    if (!already_exists &&
-        count >= static_cast<sqlite3_int64>(maximum_metadata_transformation_chains)) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "At most 256 metadata transformation chains can be saved",
-            .context = {},
-        });
-    }
-    auto name_query =
-        prepare(database, "SELECT id FROM metadata_transformation_chains WHERE name = ?");
-    if (!name_query || !bind_blob(name_query->get(), 1, saved_chain.chain.name)) {
-        auto error = name_query ? database_error(database, "Could not bind transformation name")
-                                : std::move(name_query.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    const auto name_result = sqlite3_step(name_query->get());
-    const auto name_owner =
-        name_result == SQLITE_ROW ? std::optional{column_text(name_query->get(), 0)} : std::nullopt;
-    sqlite3_reset(name_query->get());
-    if (name_owner && *name_owner != id) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "A saved metadata transformation already uses that exact name",
-            .context = {{"name", saved_chain.chain.name}},
-        });
-    }
-    if (name_result != SQLITE_ROW && name_result != SQLITE_DONE) {
-        auto error = database_error(database, "Could not check transformation name");
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-
+    if (auto valid = check_preset(database, transformations, id, saved_chain.chain.name); !valid)
+        return valid;
     auto chain_statement = prepare(
         database, "INSERT INTO metadata_transformation_chains(id, schema_version, name, automatic) "
                   "VALUES(?,?,?,?) "
@@ -1444,31 +1374,26 @@ core::Result<void> ListRepository::upsert_metadata_transformation_chain(
             SQLITE_OK ||
         !bind_blob(chain_statement->get(), 3, saved_chain.chain.name) ||
         sqlite3_bind_int(chain_statement->get(), 4, saved_chain.automatic ? 1 : 0) != SQLITE_OK) {
-        auto error = chain_statement
-                         ? database_error(database, "Could not bind metadata transformation chain")
-                         : std::move(chain_statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(
+            chain_statement
+                ? database_error(database, "Could not bind metadata transformation chain")
+                : std::move(chain_statement.error()));
     }
     if (auto result = step_done(database, chain_statement->get(),
                                 "Could not store metadata transformation chain");
         !result) {
-        rollback();
         return result;
     }
     auto delete_actions =
         prepare(database, "DELETE FROM metadata_transformation_actions WHERE chain_id = ?");
     if (!delete_actions || !bind_text(delete_actions->get(), 1, id)) {
-        auto error = delete_actions
-                         ? database_error(database, "Could not bind transformation replacement")
-                         : std::move(delete_actions.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(
+            delete_actions ? database_error(database, "Could not bind transformation replacement")
+                           : std::move(delete_actions.error()));
     }
     if (auto result = step_done(database, delete_actions->get(),
                                 "Could not replace metadata transformation actions");
         !result) {
-        rollback();
         return result;
     }
     auto action_statement = prepare(
@@ -1481,10 +1406,8 @@ core::Result<void> ListRepository::upsert_metadata_transformation_chain(
         "INSERT INTO metadata_transformation_action_values(chain_id, action_position, position, "
         "value) VALUES(?,?,?,?)");
     if (!action_statement || !value_statement) {
-        auto error = !action_statement ? std::move(action_statement.error())
-                                       : std::move(value_statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(!action_statement ? std::move(action_statement.error())
+                                                 : std::move(value_statement.error()));
     }
     const auto bind_optional_view = [](sqlite3_stmt* statement, const int index,
                                        const std::optional<std::string_view>& value) {
@@ -1510,14 +1433,12 @@ core::Result<void> ListRepository::upsert_metadata_transformation_chain(
             !bind_optional_number(statement, 8, serialized.compiler_schema) ||
             !bind_optional_number(statement, 9, serialized.integer_argument) ||
             !bind_optional_number(statement, 10, serialized.integer_argument_2)) {
-            auto error = database_error(database, "Could not bind metadata transformation action");
-            rollback();
-            return std::unexpected(std::move(error));
+            return std::unexpected(
+                database_error(database, "Could not bind metadata transformation action"));
         }
         if (auto result =
                 step_done(database, statement, "Could not store metadata transformation action");
             !result) {
-            rollback();
             return result;
         }
         if (serialized.values == nullptr) {
@@ -1533,64 +1454,20 @@ core::Result<void> ListRepository::upsert_metadata_transformation_chain(
                 !bind_blob(value, 4, (*serialized.values)[value_position])) {
                 auto error =
                     database_error(database, "Could not bind transformation literal value");
-                rollback();
                 return std::unexpected(std::move(error));
             }
             if (auto result =
                     step_done(database, value, "Could not store transformation literal value");
                 !result) {
-                rollback();
                 return result;
             }
         }
     }
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-    return {};
+    return transaction.commit();
 }
 
 core::Result<void> ListRepository::remove_metadata_transformation_chain(const core::StableId& id) {
-    if (id.is_nil()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "A saved metadata transformation ID cannot be nil",
-            .context = {},
-        });
-    }
-    auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
-        return result;
-    }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
-    auto statement = prepare(database, "DELETE FROM metadata_transformation_chains WHERE id = ?");
-    const auto encoded = id.to_string();
-    if (!statement || !bind_text(statement->get(), 1, encoded)) {
-        auto error = statement ? database_error(database, "Could not bind transformation deletion")
-                               : std::move(statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    if (auto result =
-            step_done(database, statement->get(), "Could not remove metadata transformation chain");
-        !result) {
-        rollback();
-        return result;
-    }
-    if (sqlite3_changes(database) != 1) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::not_found,
-            .message = "Saved metadata transformation was not found",
-            .context = {{"chain_id", encoded}},
-        });
-    }
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-    return {};
+    return remove_preset(implementation_->database, transformations, id);
 }
 
 core::Result<std::vector<SavedOutputLayoutProfile>>
@@ -1618,7 +1495,7 @@ ListRepository::load_output_layout_profiles() const {
             dialect_version > std::numeric_limits<std::uint32_t>::max() ||
             compiler_schema > std::numeric_limits<std::uint32_t>::max() ||
             sanitization_version > std::numeric_limits<std::uint32_t>::max() ||
-            profiles.size() >= maximum_output_layout_profiles) {
+            profiles.size() >= maximum_presets) {
             return std::unexpected(core::Error{
                 .code = core::ErrorCode::database,
                 .message = "Invalid persisted output layout profile",
@@ -1667,56 +1544,13 @@ ListRepository::upsert_output_layout_profile(const SavedOutputLayoutProfile& sav
         return valid;
     }
     auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
+    sql::Transaction transaction{database};
+    if (auto result = transaction.begin(); !result) {
         return result;
     }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
     const auto id = saved_profile.id.to_string();
-    auto count = prepare(
-        database, "SELECT COUNT(*), EXISTS(SELECT 1 FROM output_layout_profiles WHERE id = ?) "
-                  "FROM output_layout_profiles");
-    if (!count || !bind_text(count->get(), 1, id) || sqlite3_step(count->get()) != SQLITE_ROW) {
-        auto error = count ? database_error(database, "Could not count output layouts")
-                           : std::move(count.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    const auto profile_count = sqlite3_column_int64(count->get(), 0);
-    const auto already_exists = sqlite3_column_int(count->get(), 1) != 0;
-    count->reset();
-    if (!already_exists &&
-        profile_count >= static_cast<sqlite3_int64>(maximum_output_layout_profiles)) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "At most 256 output layout profiles can be saved",
-            .context = {},
-        });
-    }
-    auto name = prepare(database, "SELECT id FROM output_layout_profiles WHERE name = ?");
-    if (!name || !bind_blob(name->get(), 1, saved_profile.profile.name)) {
-        auto error = name ? database_error(database, "Could not bind output layout name")
-                          : std::move(name.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    const auto name_result = sqlite3_step(name->get());
-    const auto name_owner =
-        name_result == SQLITE_ROW ? std::optional{column_text(name->get(), 0)} : std::nullopt;
-    name->reset();
-    if (name_owner && *name_owner != id) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "A saved output layout already uses that exact name",
-            .context = {{"name", saved_profile.profile.name}},
-        });
-    }
-    if (name_result != SQLITE_ROW && name_result != SQLITE_DONE) {
-        auto error = database_error(database, "Could not check output layout name");
-        rollback();
-        return std::unexpected(std::move(error));
-    }
+    if (auto valid = check_preset(database, layouts, id, saved_profile.profile.name); !valid)
+        return valid;
     const auto& profile = saved_profile.profile;
     auto statement = prepare(
         database,
@@ -1741,61 +1575,20 @@ ListRepository::upsert_output_layout_profile(const SavedOutputLayoutProfile& sav
         !bind_blob(statement->get(), 9, profile.sanitization_policy.name) ||
         sqlite3_bind_int64(statement->get(), 10, profile.sanitization_policy.version) !=
             SQLITE_OK) {
-        auto error = statement ? database_error(database, "Could not bind output layout profile")
-                               : std::move(statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(
+            statement ? database_error(database, "Could not bind output layout profile")
+                      : std::move(statement.error()));
     }
     if (auto result =
             step_done(database, statement->get(), "Could not store output layout profile");
         !result) {
-        rollback();
         return result;
     }
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-    return {};
+    return transaction.commit();
 }
 
 core::Result<void> ListRepository::remove_output_layout_profile(const core::StableId& id) {
-    if (id.is_nil()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "A saved output layout ID cannot be nil",
-                                           .context = {}});
-    }
-    auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
-        return result;
-    }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
-    auto statement = prepare(database, "DELETE FROM output_layout_profiles WHERE id = ?");
-    const auto encoded = id.to_string();
-    if (!statement || !bind_text(statement->get(), 1, encoded)) {
-        auto error = statement ? database_error(database, "Could not bind output layout deletion")
-                               : std::move(statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    if (auto result = step_done(database, statement->get(), "Could not remove output layout");
-        !result) {
-        rollback();
-        return result;
-    }
-    if (sqlite3_changes(database) != 1) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::not_found,
-            .message = "Saved output layout was not found",
-            .context = {{"profile_id", encoded}},
-        });
-    }
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-    return {};
+    return remove_preset(implementation_->database, layouts, id);
 }
 
 core::Result<std::vector<SavedDestinationProfile>>
@@ -1817,7 +1610,7 @@ ListRepository::load_destination_profiles() const {
         if (!id || id->is_nil() || schema_version < 0 || containment_version < 0 ||
             schema_version > std::numeric_limits<std::uint32_t>::max() ||
             containment_version > std::numeric_limits<std::uint32_t>::max() ||
-            profiles.size() >= maximum_destination_profiles) {
+            profiles.size() >= maximum_presets) {
             return std::unexpected(core::Error{
                 .code = core::ErrorCode::database,
                 .message = "Invalid persisted destination profile",
@@ -1859,56 +1652,13 @@ ListRepository::upsert_destination_profile(const SavedDestinationProfile& saved_
         return valid;
     }
     auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
+    sql::Transaction transaction{database};
+    if (auto result = transaction.begin(); !result) {
         return result;
     }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
     const auto id = saved_profile.id.to_string();
-    auto count = prepare(database,
-                         "SELECT COUNT(*), EXISTS(SELECT 1 FROM destination_profiles WHERE id = ?) "
-                         "FROM destination_profiles");
-    if (!count || !bind_text(count->get(), 1, id) || sqlite3_step(count->get()) != SQLITE_ROW) {
-        auto error = count ? database_error(database, "Could not count destinations")
-                           : std::move(count.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    const auto profile_count = sqlite3_column_int64(count->get(), 0);
-    const auto already_exists = sqlite3_column_int(count->get(), 1) != 0;
-    count->reset();
-    if (!already_exists &&
-        profile_count >= static_cast<sqlite3_int64>(maximum_destination_profiles)) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "At most 256 destination profiles can be saved",
-            .context = {},
-        });
-    }
-    auto name = prepare(database, "SELECT id FROM destination_profiles WHERE name = ?");
-    if (!name || !bind_blob(name->get(), 1, saved_profile.profile.name)) {
-        auto error = name ? database_error(database, "Could not bind destination name")
-                          : std::move(name.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    const auto name_result = sqlite3_step(name->get());
-    const auto name_owner =
-        name_result == SQLITE_ROW ? std::optional{column_text(name->get(), 0)} : std::nullopt;
-    name->reset();
-    if (name_owner && *name_owner != id) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "A saved destination already uses that exact name",
-            .context = {{"name", saved_profile.profile.name}},
-        });
-    }
-    if (name_result != SQLITE_ROW && name_result != SQLITE_DONE) {
-        auto error = database_error(database, "Could not check destination name");
-        rollback();
-        return std::unexpected(std::move(error));
-    }
+    if (auto valid = check_preset(database, destinations, id, saved_profile.profile.name); !valid)
+        return valid;
     const auto& profile = saved_profile.profile;
     auto statement = prepare(
         database, "INSERT INTO destination_profiles(id, schema_version, name, root_raw_path, "
@@ -1923,60 +1673,19 @@ ListRepository::upsert_destination_profile(const SavedDestinationProfile& saved_
         !bind_blob(statement->get(), 4, profile.root_raw_path) ||
         !bind_blob(statement->get(), 5, profile.containment_policy.name) ||
         sqlite3_bind_int64(statement->get(), 6, profile.containment_policy.version) != SQLITE_OK) {
-        auto error = statement ? database_error(database, "Could not bind destination profile")
-                               : std::move(statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(statement
+                                   ? database_error(database, "Could not bind destination profile")
+                                   : std::move(statement.error()));
     }
     if (auto result = step_done(database, statement->get(), "Could not store destination profile");
         !result) {
-        rollback();
         return result;
     }
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-    return {};
+    return transaction.commit();
 }
 
 core::Result<void> ListRepository::remove_destination_profile(const core::StableId& id) {
-    if (id.is_nil()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "A saved destination ID cannot be nil",
-                                           .context = {}});
-    }
-    auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
-        return result;
-    }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
-    auto statement = prepare(database, "DELETE FROM destination_profiles WHERE id = ?");
-    const auto encoded = id.to_string();
-    if (!statement || !bind_text(statement->get(), 1, encoded)) {
-        auto error = statement ? database_error(database, "Could not bind destination deletion")
-                               : std::move(statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    if (auto result = step_done(database, statement->get(), "Could not remove destination");
-        !result) {
-        rollback();
-        return result;
-    }
-    if (sqlite3_changes(database) != 1) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::not_found,
-            .message = "Saved destination was not found",
-            .context = {{"profile_id", encoded}},
-        });
-    }
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-    return {};
+    return remove_preset(implementation_->database, destinations, id);
 }
 
 core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_presets() const {
@@ -2014,7 +1723,7 @@ core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_prese
         if (!id || id->is_nil() || preset_version < 1 ||
             preset_version > std::numeric_limits<int>::max() || (lossless != 0 && lossless != 1) ||
             !in_range(rate, 768'000) || !in_range(cap, 768'000) || !in_range(depth, 32) ||
-            (keep_depth != 0 && keep_depth != 1) || presets.size() >= maximum_encoder_presets) {
+            (keep_depth != 0 && keep_depth != 1) || presets.size() >= maximum_presets) {
             return std::unexpected(core::Error{
                 .code = core::ErrorCode::database,
                 .message = "Invalid persisted encoder preset",
@@ -2070,55 +1779,13 @@ core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPrese
         return valid;
     }
     auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
+    sql::Transaction transaction{database};
+    if (auto result = transaction.begin(); !result) {
         return result;
     }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
     const auto id = saved_preset.id.to_string();
-    auto count =
-        prepare(database, "SELECT COUNT(*), EXISTS(SELECT 1 FROM encoder_presets WHERE id = ?) "
-                          "FROM encoder_presets");
-    if (!count || !bind_text(count->get(), 1, id) || sqlite3_step(count->get()) != SQLITE_ROW) {
-        auto error = count ? database_error(database, "Could not count encoder presets")
-                           : std::move(count.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    const auto preset_count = sqlite3_column_int64(count->get(), 0);
-    const auto already_exists = sqlite3_column_int(count->get(), 1) != 0;
-    count->reset();
-    if (!already_exists && preset_count >= static_cast<sqlite3_int64>(maximum_encoder_presets)) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "At most 256 encoder presets can be saved",
-            .context = {},
-        });
-    }
-    auto name = prepare(database, "SELECT id FROM encoder_presets WHERE display_name = ?");
-    if (!name || !bind_blob(name->get(), 1, saved_preset.preset.display_name)) {
-        auto error = name ? database_error(database, "Could not bind encoder preset name")
-                          : std::move(name.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    const auto name_result = sqlite3_step(name->get());
-    const auto name_owner =
-        name_result == SQLITE_ROW ? std::optional{column_text(name->get(), 0)} : std::nullopt;
-    name->reset();
-    if (name_owner && *name_owner != id) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "A saved encoder preset already uses that exact name",
-            .context = {{"name", saved_preset.preset.display_name}},
-        });
-    }
-    if (name_result != SQLITE_ROW && name_result != SQLITE_DONE) {
-        auto error = database_error(database, "Could not check encoder preset name");
-        rollback();
-        return std::unexpected(std::move(error));
-    }
+    if (auto valid = check_preset(database, encoders, id, saved_preset.preset.display_name); !valid)
+        return valid;
     const auto& preset = saved_preset.preset;
     auto statement = prepare(
         database,
@@ -2162,60 +1829,18 @@ core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPrese
         !bind_optional_int(statement->get(), 14, widened(preset.target_bit_depth)) ||
         sqlite3_bind_int64(statement->get(), 15, preset.keep_source_bit_depth ? 1 : 0) !=
             SQLITE_OK) {
-        auto error = statement ? database_error(database, "Could not bind encoder preset")
-                               : std::move(statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
+        return std::unexpected(statement ? database_error(database, "Could not bind encoder preset")
+                                         : std::move(statement.error()));
     }
     if (auto result = step_done(database, statement->get(), "Could not store encoder preset");
         !result) {
-        rollback();
         return result;
     }
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-    return {};
+    return transaction.commit();
 }
 
 core::Result<void> ListRepository::remove_encoder_preset(const core::StableId& id) {
-    if (id.is_nil()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "A saved encoder preset ID cannot be nil",
-                                           .context = {}});
-    }
-    auto* database = implementation_->database;
-    if (auto result = execute(database, "BEGIN IMMEDIATE"); !result) {
-        return result;
-    }
-    const auto rollback = [database] { static_cast<void>(execute(database, "ROLLBACK")); };
-    auto statement = prepare(database, "DELETE FROM encoder_presets WHERE id = ?");
-    const auto encoded = id.to_string();
-    if (!statement || !bind_text(statement->get(), 1, encoded)) {
-        auto error = statement ? database_error(database, "Could not bind encoder preset deletion")
-                               : std::move(statement.error());
-        rollback();
-        return std::unexpected(std::move(error));
-    }
-    if (auto result = step_done(database, statement->get(), "Could not remove encoder preset");
-        !result) {
-        rollback();
-        return result;
-    }
-    if (sqlite3_changes(database) != 1) {
-        rollback();
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::not_found,
-            .message = "Saved encoder preset was not found",
-            .context = {{"preset_id", encoded}},
-        });
-    }
-    if (auto result = execute(database, "COMMIT"); !result) {
-        rollback();
-        return result;
-    }
-    return {};
+    return remove_preset(implementation_->database, encoders, id);
 }
 
 namespace {
@@ -2408,18 +2033,12 @@ core::Result<void> ListRepository::record_local_listen(const ListItem& source,
                         .message = "A listen requires an occurrence and timestamp",
                         .context = {}});
     auto* database = implementation_->database;
-    if (auto begun = execute(database, "BEGIN IMMEDIATE"); !begun)
+    sql::Transaction transaction{database};
+    if (auto begun = transaction.begin(); !begun)
         return begun;
-    const auto finish = [database](core::Result<void> result) {
-        if (result)
-            result = execute(database, "COMMIT");
-        if (!result)
-            static_cast<void>(execute(database, "ROLLBACK"));
-        return result;
-    };
     auto key = local_listening_key(source);
     if (!key)
-        return finish(std::unexpected(std::move(key.error())));
+        return std::unexpected(std::move(key.error()));
     auto event = prepare(
         database, "INSERT INTO local_listening_occurrences(occurrence_id,track_hash,played_at_ms) "
                   "VALUES(?,?,?) ON CONFLICT(occurrence_id) DO NOTHING");
@@ -2427,8 +2046,7 @@ core::Result<void> ListRepository::record_local_listen(const ListItem& source,
         !bind_text(event->get(), 2, *key) ||
         sqlite3_bind_int64(event->get(), 3, played_at_ms) != SQLITE_OK ||
         sqlite3_step(event->get()) != SQLITE_DONE)
-        return finish(
-            std::unexpected(database_error(database, "Could not store listening occurrence")));
+        return std::unexpected(database_error(database, "Could not store listening occurrence"));
     if (sqlite3_changes(database) != 0) {
         // Qualification can occur halfway through a track. It is not completion
         // and must not clear a saved resume position.
@@ -2439,23 +2057,25 @@ core::Result<void> ListRepository::record_local_listen(const ListItem& source,
             "play_count=play_count+1,last_played_ms=max(last_played_ms,excluded.last_played_ms)");
         if (!increment || !bind_text(increment->get(), 1, *key) ||
             sqlite3_bind_int64(increment->get(), 2, played_at_ms) != SQLITE_OK)
-            return finish(
-                std::unexpected(database_error(database, "Could not bind qualified listen")));
-        return finish(step_done(database, increment->get(), "Could not count qualified listen"));
+            return std::unexpected(database_error(database, "Could not bind qualified listen"));
+        if (auto counted =
+                step_done(database, increment->get(), "Could not count qualified listen");
+            !counted)
+            return counted;
+        return transaction.commit();
     }
     auto existing =
         prepare(database, "SELECT track_hash,played_at_ms FROM local_listening_occurrences "
                           "WHERE occurrence_id=?");
     if (!existing || !bind_text(existing->get(), 1, occurrence_id.to_string()) ||
         sqlite3_step(existing->get()) != SQLITE_ROW)
-        return finish(
-            std::unexpected(database_error(database, "Could not read listening occurrence")));
+        return std::unexpected(database_error(database, "Could not read listening occurrence"));
     if (column_text(existing->get(), 0) != *key ||
         sqlite3_column_int64(existing->get(), 1) != played_at_ms)
-        return finish(std::unexpected(core::Error{.code = core::ErrorCode::conflict,
-                                                  .message = "Listening occurrence replay differs",
-                                                  .context = {}}));
-    return finish({});
+        return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
+                                           .message = "Listening occurrence replay differs",
+                                           .context = {}});
+    return transaction.commit();
 }
 
 core::Result<std::optional<LocalListeningHistory>>
@@ -2869,16 +2489,15 @@ select_engine_list_items(sqlite3* database, const core::StableId& id,
 // Runs `work` inside BEGIN IMMEDIATE, committing when it succeeds.
 template <typename Work>
 [[nodiscard]] auto in_transaction(sqlite3* database, Work work) -> decltype(work()) {
-    if (auto begun = execute(database, "BEGIN IMMEDIATE"); !begun) {
+    sql::Transaction transaction{database};
+    if (auto begun = transaction.begin(); !begun) {
         return std::unexpected(std::move(begun.error()));
     }
     auto result = work();
     if (!result) {
-        static_cast<void>(execute(database, "ROLLBACK"));
         return result;
     }
-    if (auto committed = execute(database, "COMMIT"); !committed) {
-        static_cast<void>(execute(database, "ROLLBACK"));
+    if (auto committed = transaction.commit(); !committed) {
         return std::unexpected(std::move(committed.error()));
     }
     return result;

@@ -5,6 +5,7 @@
 
 #include "current_schema.hpp"
 #include "presets.hpp"
+#include "sqlite.hpp"
 #include "test_checks.hpp"
 #include <sqlite3.h>
 
@@ -25,6 +26,34 @@
 namespace {
 
 using checks::require;
+
+void failed_transactions_release_only_their_own_writes() {
+    using trackknife::persistence::sql::Transaction;
+    sqlite3* database = nullptr;
+    require(sqlite3_open(":memory:", &database) == SQLITE_OK, "open a scratch database");
+    const auto run = [database](const char* sql) {
+        return sqlite3_exec(database, sql, nullptr, nullptr, nullptr) == SQLITE_OK;
+    };
+    require(run("PRAGMA foreign_keys=ON; CREATE TABLE parent(id INTEGER PRIMARY KEY);"
+                "CREATE TABLE child(id INTEGER PRIMARY KEY REFERENCES parent(id) "
+                "DEFERRABLE INITIALLY DEFERRED)"),
+            "check references at commit");
+    {
+        Transaction outer{database};
+        require(outer.begin().has_value() && run("INSERT INTO child VALUES(1)"),
+                "stage an orphan row");
+        {
+            Transaction inner{database};
+            require(!inner.begin(), "a nested begin fails");
+        }
+        require(!sqlite3_get_autocommit(database), "the outer transaction is still open");
+        require(!outer.commit(), "an unresolved reference must prevent commit");
+    }
+    require(sqlite3_get_autocommit(database) &&
+                run("INSERT INTO parent VALUES(1); INSERT INTO child VALUES(1)"),
+            "the failed commit left no open transaction or orphan row");
+    sqlite3_close(database);
+}
 
 void saved_searches_are_persistent_and_conflict_checked() {
     namespace persistence = trackknife::persistence;
@@ -596,6 +625,23 @@ void encoder_presets_round_trip_transactionally() {
         require(remaining.has_value() && remaining->size() == 1U &&
                     remaining->front() == custom_flac,
                 "the remaining encoder preset is intact");
+
+        auto extra = custom_opus;
+        for (int i = 1; i < 256; ++i) {
+            extra.id = core::StableId::random();
+            extra.preset.id = extra.id.to_string();
+            extra.preset.display_name = "Preset " + std::to_string(i);
+            require(reopened->upsert_encoder_preset(extra).has_value(), "fill the preset table");
+        }
+        const auto full = reopened->upsert_encoder_preset(custom_opus);
+        require(!full && full.error().code == core::ErrorCode::limit_exceeded,
+                "reject a 257th preset");
+        extra.preset.bit_rate = 128'000;
+        require(reopened->upsert_encoder_preset(extra).has_value(),
+                "an existing preset can still be edited at capacity");
+        require(reopened->remove_encoder_preset(extra.id).has_value() &&
+                    reopened->upsert_encoder_preset(custom_opus).has_value(),
+                "removal frees one slot");
     }
     cleanup();
 }
@@ -1267,6 +1313,7 @@ void a_database_from_an_older_version_is_upgraded_after_a_copy() {
 } // namespace
 
 int main() {
+    failed_transactions_release_only_their_own_writes();
     saved_searches_are_persistent_and_conflict_checked();
     local_listening_history_is_monotonic_and_persistent();
     local_listening_occurrences_are_idempotent_and_source_qualified();

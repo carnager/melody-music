@@ -15,6 +15,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | --- | ---: | ---: |
 | Baseline | 202,958 | 0 |
 | Catalogue and file requests | 202,504 | 454 |
+| Transactions and presets | 202,007 | 951 |
 
 ## Catalogue and file requests
 
@@ -31,3 +32,14 @@ dependencies. Counts come from intersecting `ninja -C build/dev -t deps` with
 the object outputs in `-t commands melody` minus `-t commands melodyd`.
 
 The remote catalogue test covers deferred opening and failure propagation.
+
+## Transactions and presets
+
+The two operation journals and the list repository now share SQLite statement
+ownership, revision encoding and transaction cleanup. A failed begin leaves the
+caller's transaction alone. An early return or failed commit rolls back the
+transaction that began here. Each journal retains its own validation rules.
+
+Four kinds of saved presets now share the checks for capacity and exact name
+ownership, and deletion. The list repository test exercises the 256-item
+boundary and transaction ownership, including a deferred constraint failure.
