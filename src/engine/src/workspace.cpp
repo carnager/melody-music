@@ -12,50 +12,10 @@ core::Result<Workspace> Workspace::open(const std::filesystem::path& database) {
     return Workspace{std::move(*repository)};
 }
 
-unsigned Workspace::schema_version() const {
-    const std::lock_guard guard{*mutex_};
-    const auto version = repository_.schema_version();
-    return version ? *version : 0U;
-}
-
 core::Result<persistence::LocalSourceRelocationResult>
 Workspace::relocate_local_source(const persistence::LocalSourceRelocation& relocation) {
     const std::lock_guard guard{*mutex_};
     return repository_.relocate_local_source(relocation);
-}
-
-core::Result<std::vector<persistence::SavedMetadataTransformationChain>>
-Workspace::load_metadata_transformation_chains() const {
-    const std::lock_guard guard{*mutex_};
-    return repository_.load_metadata_transformation_chains();
-}
-
-core::Result<void> Workspace::upsert_metadata_transformation_chain(
-    const persistence::SavedMetadataTransformationChain& saved_chain) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.upsert_metadata_transformation_chain(saved_chain);
-}
-
-core::Result<void> Workspace::remove_metadata_transformation_chain(const core::StableId& id) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.remove_metadata_transformation_chain(id);
-}
-
-core::Result<std::vector<persistence::SavedOutputLayoutProfile>>
-Workspace::load_output_layout_profiles() const {
-    const std::lock_guard guard{*mutex_};
-    return repository_.load_output_layout_profiles();
-}
-
-core::Result<void> Workspace::upsert_output_layout_profile(
-    const persistence::SavedOutputLayoutProfile& saved_profile) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.upsert_output_layout_profile(saved_profile);
-}
-
-core::Result<void> Workspace::remove_output_layout_profile(const core::StableId& id) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.remove_output_layout_profile(id);
 }
 
 core::Result<std::vector<persistence::SavedDestinationProfile>>
@@ -73,22 +33,6 @@ Workspace::upsert_destination_profile(const persistence::SavedDestinationProfile
 core::Result<void> Workspace::remove_destination_profile(const core::StableId& id) {
     const std::lock_guard guard{*mutex_};
     return repository_.remove_destination_profile(id);
-}
-
-core::Result<std::vector<persistence::SavedEncoderPreset>> Workspace::load_encoder_presets() const {
-    const std::lock_guard guard{*mutex_};
-    return repository_.load_encoder_presets();
-}
-
-core::Result<void>
-Workspace::upsert_encoder_preset(const persistence::SavedEncoderPreset& saved_preset) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.upsert_encoder_preset(saved_preset);
-}
-
-core::Result<void> Workspace::remove_encoder_preset(const core::StableId& id) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.remove_encoder_preset(id);
 }
 
 core::Result<std::optional<persistence::LocalListeningHistory>>
@@ -207,21 +151,6 @@ Workspace::relocate_engine_list_paths(const std::vector<std::pair<std::string, s
                                       const std::int64_t now_ms) {
     const std::lock_guard guard{*mutex_};
     return repository_.relocate_engine_list_paths(moves, now_ms);
-}
-
-core::Result<std::vector<persistence::SavedSearch>> Workspace::load_saved_searches() const {
-    const std::lock_guard guard{*mutex_};
-    return repository_.load_saved_searches();
-}
-
-core::Result<void> Workspace::save_search(const persistence::SavedSearch& search) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.save_search(search);
-}
-
-core::Result<void> Workspace::remove_search(const persistence::SavedSearch& expected) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.remove_search(expected);
 }
 
 } // namespace trackknife::engine

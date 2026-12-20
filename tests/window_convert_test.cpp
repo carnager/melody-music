@@ -232,7 +232,7 @@ void BenchMainWindowTest::Convert::theTaggerConvertsBesideBeforeTheRest() {
     flac.sample_rate_cap = 44'100;
     flac.target_bit_depth = 16;
     bool saved = false;
-    window.workspace_->persistence_->saveEncoderPreset(
+    window.workspace_->preset_service_->saveEncoderPreset(
         persistence::SavedEncoderPreset{.id = *core::StableId::parse(flac.id), .preset = flac},
         [&saved](const QString& error) { saved = error.isEmpty(); });
     QTRY_VERIFY(saved);

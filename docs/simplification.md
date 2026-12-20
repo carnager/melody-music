@@ -24,6 +24,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Desktop scrobbling settings | 200,685 | 2,273 |
 | Prepared text writes | 200,196 | 2,762 |
 | Engine settings in the desktop | 199,990 | 2,968 |
+| Desktop presets and saved searches | 199,656 | 3,302 |
 
 ## Catalogue and file requests
 
@@ -139,6 +140,18 @@ The folder, watch and output sessions deliver worker results through Qt
 continuations bound to the session. Tests cover queued output edits, invalid
 icons and playlist styles, and losing the engine before changing watch and
 undo settings.
+
+## Desktop presets and saved searches
+
+One desktop worker owns the connection to presets.sqlite. It opens the
+database, creates the directory and runs saved searches' storage requests
+in order alongside preset edits. The engine workspace no longer forwards
+these calls. A catalogue connection no longer carries a desktop file path.
+
+Tests close a search dialog while a save is queued, try a stale deletion
+after a rename and check the result after reopening. Another test makes
+the database path unavailable, checks queued errors and restores the path
+so a new search session can recover.
 
 ## Build sample
 

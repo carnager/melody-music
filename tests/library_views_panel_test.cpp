@@ -147,9 +147,7 @@ void LibraryViewsPanelTest::thePanelShowsAView() {
     (*server)->start();
     testing::configureRemoteEngine(QString::fromStdString(socket.string()));
 
-    const std::filesystem::path unused{
-        (directory.path() + QStringLiteral("/unused.sqlite3")).toStdString()};
-    CatalogueSource catalogues{unused, CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LocalLibraryPanel panel{catalogues};
     panel.show();
     auto* tree = panel.findChild<QTreeView*>(QStringLiteral("local-library-tree"));
@@ -354,9 +352,7 @@ void LibraryViewsPanelTest::theFooterFollowsALaterPalette() {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     testing::configureRemoteEngine(directory.path() + QStringLiteral("/no-engine.sock"));
-    const std::filesystem::path unused{
-        (directory.path() + QStringLiteral("/unused.sqlite3")).toStdString()};
-    CatalogueSource catalogues{unused, CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LocalLibraryPanel panel{catalogues};
     panel.show();
     QVERIFY(QTest::qWaitForWindowExposed(&panel));

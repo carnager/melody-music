@@ -27,6 +27,8 @@ class QAbstractItemModel;
 
 namespace trackknife::bench {
 
+class PresetService;
+
 // The standalone search. One tkq/word query, several scopes:
 // this computer's library, another engine's, or a snapshot of the current
 // local tab through the shared row evaluation (probing missing technicals
@@ -81,8 +83,8 @@ class SearchSession final : public QObject {
 
     // The one library, on the engine holding it, and the current
     // tab.
-    SearchSession(const CatalogueSource& library, EngineKey library_engine, TabAccess tab_access,
-                  QObject* parent = nullptr);
+    SearchSession(const CatalogueSource& library, PresetService& presets, EngineKey library_engine,
+                  TabAccess tab_access, QObject* parent = nullptr);
     ~SearchSession() override;
 
     // The draft.
@@ -161,7 +163,7 @@ class SearchSession final : public QObject {
 
     void loadSavedSearches(std::optional<persistence::SavedSearch> write = std::nullopt,
                            bool remove = false);
-    void finishSavedSearches();
+    void finishSavedSearches(std::vector<persistence::SavedSearch> searches, const QString& error);
     [[nodiscard]] std::optional<persistence::SavedSearch> selectedSearch() const;
     void scheduleSearch();
     void startSearch();
@@ -179,6 +181,7 @@ class SearchSession final : public QObject {
                        std::vector<LocalTrackRow> picked, LocalLibraryAction action);
 
     const CatalogueSource* catalogues_{nullptr};
+    PresetService& presets_;
     EngineKey library_engine_;
     TabAccess tab_access_;
     std::vector<Scope> scopes_;
@@ -192,7 +195,6 @@ class SearchSession final : public QObject {
     std::vector<persistence::SavedSearch> catalog_;
     int saved_index_{0};
     QString saved_status_;
-    QFutureWatcher<core::Result<std::vector<persistence::SavedSearch>>> catalog_watcher_;
     std::optional<core::StableId> catalog_selection_;
     bool catalog_busy_{false};
     bool catalog_ready_{false};

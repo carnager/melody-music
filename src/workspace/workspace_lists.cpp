@@ -8,9 +8,9 @@
 #include "trackknife/engine/track_description.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
 #include "uicommon/debug_log.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "uicommon/track_view_layout.hpp"
 #include "workspace/list_view_definitions.hpp"
+#include "workspace/preset_service.hpp"
 #include "workspace/tab_store.hpp"
 #include "workspace/workspace_view.hpp"
 
@@ -1055,7 +1055,7 @@ void Workspace::addImportedList(std::vector<LocalTrackRow> rows, const QString& 
 }
 
 void Workspace::backupWorkspace(const QString& path) {
-    if (persistence_ == nullptr) {
+    if (preset_service_ == nullptr) {
         return;
     }
     const auto settings_path = path + QStringLiteral(".settings.ini");
@@ -1099,7 +1099,7 @@ void Workspace::backupWorkspace(const QString& path) {
         return;
     }
     view_->showMessage(QStringLiteral("Backing up workspace database…"), 0);
-    persistence_->backupDatabase(
+    preset_service_->backupDatabase(
         destination, [this, path, settings_path, temporary_settings](QString error) {
             if (error.isEmpty() && !QFile::rename(temporary_settings, settings_path)) {
                 error = QStringLiteral("database saved, but settings could not be published");

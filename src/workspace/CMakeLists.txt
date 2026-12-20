@@ -32,6 +32,8 @@ qt_add_library(
     workspace_ingest.cpp
     workspace_library.cpp
     workspace_lists.cpp
+    preset_service.cpp
+    preset_service.hpp
     tab_store.cpp
     workspace_playback.cpp
     workspace_ratings.cpp
@@ -176,8 +178,6 @@ qt_add_library(
     ../uicommon/debug_log.cpp
     ../uicommon/debug_log.hpp
     ../uicommon/engine_key.hpp
-    ../uicommon/list_persistence_service.cpp
-    ../uicommon/list_persistence_service.hpp
     ../uicommon/local_artwork.cpp
     ../uicommon/local_artwork.hpp
     ../uicommon/local_files_mime_data.hpp

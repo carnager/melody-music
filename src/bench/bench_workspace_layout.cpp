@@ -33,7 +33,6 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "uicommon/command_palette.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "uicommon/queue_item_delegate.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "uicommon/track_view_layout.hpp"

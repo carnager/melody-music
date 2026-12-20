@@ -4,7 +4,6 @@
 #include "bench/dynamic_playlist_dialog.hpp"
 #include "bench/local_library_panel.hpp"
 #include "trackknife/persistence/library_types.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "workspace/workspace.hpp"
 #include <QAction>

@@ -43,8 +43,7 @@ void Workspace::sayVersion(EnginePlayback& playback) {
 void Workspace::connectLocalEngine() {
     // Built once, before anything that needs a catalogue: the panel, the
     // search dialog and dynamic playlists all take this rather than a path.
-    localEngine().catalogue =
-        std::make_unique<CatalogueSource>(database_path_, CatalogueSource::Role::local);
+    localEngine().catalogue = std::make_unique<CatalogueSource>(CatalogueSource::Role::local);
     // Its own connection: the engine serves one connection in order, so a
     // transport command behind a library query would wait for it.
     localEngine().playback = new EnginePlayback(*localEngine().catalogue, this);
@@ -252,8 +251,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
                      : EngineKey::fromText(QStringLiteral("address:") + setting.address);
     added->setting = setting;
     added->password = sharedEnginePassword();
-    added->catalogue =
-        std::make_unique<CatalogueSource>(database_path_, setting.address, added->password);
+    added->catalogue = std::make_unique<CatalogueSource>(setting.address, added->password);
     if (!added->catalogue->configured()) {
         return;
     }

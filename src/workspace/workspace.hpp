@@ -22,7 +22,6 @@
 #include "trackknife/persistence/list_edits.hpp"
 #include "trackknife/persistence/list_types.hpp"
 #include "trackknife/persistence/saved_presets.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "uicommon/track_view_layout.hpp"
 #include "workspace/convert_job.hpp"
 #include "workspace/cover_loader.hpp"
@@ -70,6 +69,7 @@ struct LoudnessSidecarCommitResult;
 
 namespace trackknife::bench {
 
+class PresetService;
 struct TaggerOpening;
 
 class LocalLibraryPanel;
@@ -125,8 +125,7 @@ class Workspace final : public QObject {
     DesktopNotifier* notifier_{nullptr};
     // What the desktop and Last.fm are told of what plays.
     DesktopPresence* desktop_{nullptr};
-    ui::ListPersistenceService* persistence_{nullptr};
-    std::filesystem::path database_path_;
+    PresetService* preset_service_{nullptr};
     // This computer's first.
     std::vector<std::unique_ptr<EngineLink>> engines_;
     // This window's lists, on the engines that own their files.

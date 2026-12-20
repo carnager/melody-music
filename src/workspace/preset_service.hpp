@@ -10,17 +10,17 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QThread;
 
-namespace trackknife::engine {
-class Workspace;
-}
+namespace trackknife::bench {
 
-namespace trackknife::ui {
-
-class ListPersistenceService final : public QObject {
+// Melody keeps its presets and saved searches in presets.sqlite, shared
+// with melody-cli. All requests run in order on one worker and deliver
+// their results on the owner's thread.
+class PresetService final : public QObject {
     Q_OBJECT
 
   public:
@@ -33,14 +33,18 @@ class ListPersistenceService final : public QObject {
     using EncoderPresetsCallback =
         std::function<void(std::vector<persistence::SavedEncoderPreset>, QString)>;
 
-    explicit ListPersistenceService(std::filesystem::path database_path, QObject* parent = nullptr);
-    ~ListPersistenceService() override;
+    using SearchesCallback = std::function<void(std::vector<persistence::SavedSearch>, QString)>;
 
-    ListPersistenceService(const ListPersistenceService&) = delete;
-    ListPersistenceService& operator=(const ListPersistenceService&) = delete;
+    explicit PresetService(std::filesystem::path path, QObject* parent = nullptr,
+                           CompletionCallback opened = {});
+    ~PresetService() override;
 
-    // Opens the database; the callback is told what failed, if anything.
-    void initialize(CompletionCallback callback);
+    PresetService(const PresetService&) = delete;
+    PresetService& operator=(const PresetService&) = delete;
+
+    // Apply an optional edit, then read the current definitions.
+    void savedSearches(std::optional<persistence::SavedSearch> edit, bool remove,
+                       SearchesCallback callback);
     void loadMetadataTransformationChains(TransformationChainsCallback callback);
     void saveMetadataTransformationChain(persistence::SavedMetadataTransformationChain chain,
                                          CompletionCallback callback = {});
@@ -58,10 +62,12 @@ class ListPersistenceService final : public QObject {
     void backupDatabase(std::filesystem::path destination, CompletionCallback callback);
 
   private:
+    template <class Work, class Callback> void submit(Work work, Callback callback);
+
     struct State;
     QThread* thread_{nullptr};
     QObject* worker_{nullptr};
-    std::shared_ptr<State> state_;
+    std::unique_ptr<State> state_;
 };
 
-} // namespace trackknife::ui
+} // namespace trackknife::bench

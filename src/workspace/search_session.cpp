@@ -4,12 +4,12 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "trackknife/engine/catalogue.hpp"
-#include "trackknife/engine/workspace.hpp"
 #include "trackknife/formats/probe.hpp"
 #include "trackknife/metadata/document.hpp"
 #include "trackknife/persistence/library_types.hpp"
 #include "trackknife/persistence/tkq_row.hpp"
 #include "uicommon/track_row_roles.hpp"
+#include "workspace/preset_service.hpp"
 
 #include <QAbstractItemModel>
 #include <QPointer>
@@ -53,10 +53,10 @@ constexpr auto result_format = "$if2($getmulti(artist,0),Unknown artist) — "
 
 } // namespace
 
-SearchSession::SearchSession(const CatalogueSource& library, EngineKey library_engine,
-                             TabAccess tab_access, QObject* parent)
-    : QObject(parent), catalogues_(&library), library_engine_(std::move(library_engine)),
-      tab_access_(std::move(tab_access)),
+SearchSession::SearchSession(const CatalogueSource& library, PresetService& presets,
+                             EngineKey library_engine, TabAccess tab_access, QObject* parent)
+    : QObject(parent), catalogues_(&library), presets_(presets),
+      library_engine_(std::move(library_engine)), tab_access_(std::move(tab_access)),
       query_mode_(QSettings{}.value(QStringLiteral("search/query-mode"), false).toBool()),
       saved_status_(QStringLiteral("Loading saved searches…")) {
     // One library, searched on the engine holding it -- whichever
@@ -67,8 +67,6 @@ SearchSession::SearchSession(const CatalogueSource& library, EngineKey library_e
     debounce_.setInterval(200);
     connect(&debounce_, &QTimer::timeout, this, &SearchSession::startSearch);
     connect(&watcher_, &QFutureWatcherBase::finished, this, &SearchSession::finishSearch);
-    connect(&catalog_watcher_, &QFutureWatcherBase::finished, this,
-            &SearchSession::finishSavedSearches);
     loadSavedSearches();
 }
 
@@ -217,35 +215,25 @@ void SearchSession::loadSavedSearches(std::optional<persistence::SavedSearch> wr
     saved_status_ = write ? QStringLiteral("Saving search definitions…")
                           : QStringLiteral("Loading saved searches…");
     emit savedChanged();
-    catalog_watcher_.setFuture(
-        QtConcurrent::run([database = catalogues_->database(), write = std::move(write),
-                           remove]() -> core::Result<std::vector<persistence::SavedSearch>> {
-            // Ask the core, do not open its database.
-            auto workspace = engine::Workspace::open(database);
-            if (!workspace) {
-                return std::unexpected(workspace.error());
-            }
-            if (write) {
-                auto result =
-                    remove ? workspace->remove_search(*write) : workspace->save_search(*write);
-                if (!result) {
-                    return std::unexpected(result.error());
-                }
-            }
-            return workspace->load_saved_searches();
-        }));
+    presets_.savedSearches(std::move(write), remove,
+                           [self = QPointer{this}](std::vector<persistence::SavedSearch> searches,
+                                                   const QString& error) {
+                               if (self) {
+                                   self->finishSavedSearches(std::move(searches), error);
+                               }
+                           });
 }
 
-void SearchSession::finishSavedSearches() {
+void SearchSession::finishSavedSearches(std::vector<persistence::SavedSearch> searches,
+                                        const QString& error) {
     catalog_busy_ = false;
-    auto result = catalog_watcher_.result();
-    if (!result) {
-        saved_status_ = displayText(result.error().message);
+    if (!error.isEmpty()) {
+        saved_status_ = error;
         emit savedChanged();
         return;
     }
     catalog_ready_ = true;
-    catalog_ = std::move(*result);
+    catalog_ = std::move(searches);
     saved_index_ = 0;
     for (std::size_t index = 0; index < catalog_.size(); ++index) {
         if (catalog_selection_ == catalog_[index].id) {

@@ -7,7 +7,6 @@
 #include "bench/trackknife_style.hpp"
 #include "bench/up_next_delegate.hpp"
 #include "trackknife/audio/local_audition.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "uicommon/local_files_mime_data.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "workspace/workspace.hpp"

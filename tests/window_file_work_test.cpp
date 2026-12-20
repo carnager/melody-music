@@ -65,7 +65,7 @@ void BenchMainWindowTest::FileWork::aMovedAlbumGetsItsFolderCoverWhereItMoved() 
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.workspace_->persistence_->saveOutputLayoutProfile(
+    window.workspace_->preset_service_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =
@@ -159,7 +159,7 @@ void BenchMainWindowTest::FileWork::metadataRenameMovesTheFileAndItsRow() {
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
     bool layout_saved = false;
-    window.workspace_->persistence_->saveOutputLayoutProfile(
+    window.workspace_->preset_service_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =

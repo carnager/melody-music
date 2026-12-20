@@ -505,7 +505,7 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() 
     library->browser->reload();
     QTRY_VERIFY(!library->browser->rootPaths().empty());
     bool layout_saved = false;
-    window.workspace_->persistence_->saveOutputLayoutProfile(
+    window.workspace_->preset_service_->saveOutputLayoutProfile(
         persistence::SavedOutputLayoutProfile{
             .id = core::StableId::random(),
             .profile =

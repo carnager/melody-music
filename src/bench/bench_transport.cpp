@@ -19,7 +19,6 @@
 #include "trackknife/audio/local_audition.hpp"
 #include "uicommon/eliding_label.hpp"
 #include "uicommon/line_slider.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "uicommon/rating_stars.hpp"
 #include "workspace/color_scheme.hpp"
 

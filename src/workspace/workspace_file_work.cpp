@@ -16,8 +16,8 @@
 #include "trackknife/metadata/local_reader.hpp"
 #include "trackknife/operations/file_publication_apply.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "workspace/library_browser.hpp"
+#include "workspace/preset_service.hpp"
 #include "workspace/workspace_view.hpp"
 
 #include <QDebug>
@@ -36,6 +36,8 @@
 #include <ranges>
 #include <set>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -112,73 +114,68 @@ template <typename Work, typename Done> void offThread(QObject* context, Work wo
     return result ? QString{} : QString::fromStdString(result.error().message);
 }
 
+// A store may outlive the window that supplied it. Each preset method
+// takes its completion last, with an empty value on a failed load.
+template <class... Args>
+auto presetAction(PresetService* service, void (PresetService::*method)(Args...)) {
+    return [service = QPointer{service}, method](Args... args) {
+        if (service) {
+            std::invoke(method, *service, std::move(args)...);
+            return;
+        }
+        auto& done = std::get<sizeof...(Args) - 1>(std::tie(args...));
+        if (done) {
+            const auto unavailable = QStringLiteral("Melody persistence is unavailable");
+            if constexpr (std::is_invocable_v<decltype(done), QString>) {
+                done(unavailable);
+            } else {
+                done({}, unavailable);
+            }
+        }
+    };
+}
+
 } // namespace
 
 ConvertProfilesLoader Workspace::convertProfiles() {
-    auto* const persistence_service = persistence_;
+    const QPointer presets{preset_service_};
     const QPointer<Workspace> self{this};
-    return [persistence_service,
+    return [presets,
             self](std::function<void(std::vector<persistence::SavedOutputLayoutProfile>,
                                      std::vector<persistence::SavedDestinationProfile>, QString)>
                       completion) {
-        if (persistence_service == nullptr) {
+        if (presets == nullptr) {
             completion({}, {}, QStringLiteral("Melody persistence is unavailable"));
             return;
         }
         // The naming layouts are Melody's; the destinations, this computer's
         // engine's, where the converted files land.
-        persistence_service->loadOutputProfiles(
-            [self, completion = std::move(completion)](
-                std::vector<persistence::SavedOutputLayoutProfile> layouts,
-                const QString& error) mutable {
-                auto work = self ? self->fileWorkOf(EngineKey::local()) : nullptr;
-                if (!error.isEmpty() || !work) {
-                    completion(std::move(layouts), {}, error);
-                    return;
-                }
-                offThread(
-                    self.data(), [work] { return work->destinations(); },
-                    [layouts = std::move(layouts),
-                     completion = std::move(completion)](auto listed) mutable {
-                        completion(std::move(layouts),
-                                   listed ? std::move(*listed)
-                                          : std::vector<persistence::SavedDestinationProfile>{},
-                                   {});
-                    });
-            });
+        presets->loadOutputProfiles([self, completion = std::move(completion)](
+                                        std::vector<persistence::SavedOutputLayoutProfile> layouts,
+                                        const QString& error) mutable {
+            auto work = self ? self->fileWorkOf(EngineKey::local()) : nullptr;
+            if (!error.isEmpty() || !work) {
+                completion(std::move(layouts), {}, error);
+                return;
+            }
+            offThread(
+                self.data(), [work] { return work->destinations(); },
+                [layouts = std::move(layouts),
+                 completion = std::move(completion)](auto listed) mutable {
+                    completion(std::move(layouts),
+                               listed ? std::move(*listed)
+                                      : std::vector<persistence::SavedDestinationProfile>{},
+                               {});
+                });
+        });
     };
 }
 
 ConvertPresetStore Workspace::convertPresets() {
-    auto* const persistence_service = persistence_;
-    const auto unavailable = QStringLiteral("Melody persistence is unavailable");
     return ConvertPresetStore{
-        .load =
-            [persistence_service, unavailable](ConvertPresetStore::LoadCompletion completion) {
-                if (persistence_service == nullptr) {
-                    completion({}, unavailable);
-                    return;
-                }
-                persistence_service->loadEncoderPresets(std::move(completion));
-            },
-        .save =
-            [persistence_service, unavailable](persistence::SavedEncoderPreset preset,
-                                               ConvertPresetStore::Completion completion) {
-                if (persistence_service == nullptr) {
-                    completion(unavailable);
-                    return;
-                }
-                persistence_service->saveEncoderPreset(std::move(preset), std::move(completion));
-            },
-        .remove =
-            [persistence_service, unavailable](core::StableId id,
-                                               ConvertPresetStore::Completion completion) {
-                if (persistence_service == nullptr) {
-                    completion(unavailable);
-                    return;
-                }
-                persistence_service->removeEncoderPreset(id, std::move(completion));
-            },
+        .load = presetAction(preset_service_, &PresetService::loadEncoderPresets),
+        .save = presetAction(preset_service_, &PresetService::saveEncoderPreset),
+        .remove = presetAction(preset_service_, &PresetService::removeEncoderPreset),
     };
 }
 
@@ -239,7 +236,6 @@ auto taggerApplier(std::shared_ptr<engine::RemoteFileWork> work, auto method) {
 } // namespace
 
 TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> work) {
-    auto* const persistence_service = persistence_;
     // The engine holding the files does all the work on them. One
     // elsewhere moves files to its own destinations; this computer's go to
     // the library elsewhere through its outbox, and are sent from there.
@@ -247,47 +243,17 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
     const bool elsewhere = work_link == nullptr || !work_link->key.isLocal();
     const auto work_engine = work_link != nullptr ? work_link->key : EngineKey::local();
     auto ledger = std::make_shared<SentLedger>();
-    const auto unavailable = QStringLiteral("Melody persistence is unavailable");
     TaggerOpening opening{
         .services = TaggerServices{
             // The tagger keeps what its writes replace, to undo
             // them while it is open.
             .plan_applier_factory = taggerApplier(work, &engine::RemoteFileWork::apply),
             .apply_observer = metadataApplyObserver(),
-            .transformation_store =
-                MetadataTransformationStore{
-                    .load =
-                        [persistence_service,
-                         unavailable](MetadataTransformationStore::LoadCompletion completion) {
-                            if (!persistence_service) {
-                                completion({}, unavailable);
-                                return;
-                            }
-                            persistence_service->loadMetadataTransformationChains(
-                                std::move(completion));
-                        },
-                    .save =
-                        [persistence_service,
-                         unavailable](persistence::SavedMetadataTransformationChain chain,
-                                      MetadataTransformationStore::Completion completion) {
-                            if (!persistence_service) {
-                                completion(unavailable);
-                                return;
-                            }
-                            persistence_service->saveMetadataTransformationChain(
-                                std::move(chain), std::move(completion));
-                        },
-                    .remove =
-                        [persistence_service, unavailable](
-                            core::StableId id, MetadataTransformationStore::Completion completion) {
-                            if (!persistence_service) {
-                                completion(unavailable);
-                                return;
-                            }
-                            persistence_service->removeMetadataTransformationChain(
-                                id, std::move(completion));
-                        },
-                },
+            .transformation_store = MetadataTransformationStore{
+                .load = presetAction(preset_service_, &PresetService::loadMetadataTransformationChains),
+                .save = presetAction(preset_service_, &PresetService::saveMetadataTransformationChain),
+                .remove = presetAction(preset_service_, &PresetService::removeMetadataTransformationChain),
+            },
             .output_profile_store = buildOutputProfileStore(work_engine),
             .file_plan_applier_factory =
                 taggerApplier(work, &engine::RemoteFileWork::publish),
@@ -329,31 +295,10 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
                         schedulePersist();
                     }
                 },
-            .layout_store =
-                MetadataDialogLayoutStore{
-                    .load =
-                        [persistence_service, unavailable](
-                            QString key, MetadataDialogLayoutStore::LoadCompletion completion) {
-                            if (!persistence_service) {
-                                completion({}, unavailable);
-                                return;
-                            }
-                            persistence_service->loadUiState(std::move(key), std::move(completion));
-                        },
-                    .save =
-                        [persistence_service,
-                         unavailable](QString key, QByteArray value,
-                                      MetadataDialogLayoutStore::Completion completion) {
-                            if (!persistence_service) {
-                                if (completion) {
-                                    completion(unavailable);
-                                }
-                                return;
-                            }
-                            persistence_service->saveUiState(std::move(key), std::move(value),
-                                                             std::move(completion));
-                        },
-                },
+            .layout_store = MetadataDialogLayoutStore{
+                .load = presetAction(preset_service_, &PresetService::loadUiState),
+                .save = presetAction(preset_service_, &PresetService::saveUiState),
+            },
             .musicbrainz = engineLookupService(work, this),
             .tools = engineFileWorkTools(work),
             .library_elsewhere =
@@ -862,7 +807,7 @@ void Workspace::applyEngineRelocation(const EngineKey& engine,
 }
 
 OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinations_of) {
-    auto* const persistence_service = persistence_;
+    const QPointer presets{preset_service_};
     const auto unavailable = QStringLiteral("Melody persistence is unavailable");
     // Every engine keeps its own move destinations, this computer's too.
     const auto place_of = [this](const EngineLink& engine) -> DestinationPlace {
@@ -944,15 +889,15 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
     }
     return OutputProfileStore{
         .load =
-            [persistence_service, unavailable,
+            [presets, unavailable,
              load_destinations = destinations.load](OutputProfileStore::LoadCompletion completion) {
-                if (!persistence_service) {
+                if (!presets) {
                     completion({}, {}, unavailable);
                     return;
                 }
                 // The naming layouts are Melody's; the
                 // destinations, the engine's.
-                persistence_service->loadOutputProfiles(
+                presets->loadOutputProfiles(
                     [load_destinations, completion = std::move(completion)](
                         std::vector<persistence::SavedOutputLayoutProfile> layouts,
                         QString error) mutable {
@@ -968,27 +913,8 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
                             });
                     });
             },
-        .save_layout =
-            [persistence_service, unavailable](persistence::SavedOutputLayoutProfile profile,
-                                               OutputProfileStore::Completion completion) {
-                if (!persistence_service) {
-                    completion(unavailable);
-                    return;
-                }
-                persistence_service->saveOutputLayoutProfile(
-                    std::move(profile),
-                    [completion = std::move(completion)](QString error) { completion(error); });
-            },
-        .remove_layout =
-            [persistence_service, unavailable](core::StableId id,
-                                               OutputProfileStore::Completion completion) {
-                if (!persistence_service) {
-                    completion(unavailable);
-                    return;
-                }
-                persistence_service->removeOutputLayoutProfile(
-                    id, [completion = std::move(completion)](QString error) { completion(error); });
-            },
+        .save_layout = presetAction(preset_service_, &PresetService::saveOutputLayoutProfile),
+        .remove_layout = presetAction(preset_service_, &PresetService::removeOutputLayoutProfile),
         .save_destination = destinations.save,
         .remove_destination = destinations.remove,
         .destinations_on = elsewhere ? destinations.name : QString{},

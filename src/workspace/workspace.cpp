@@ -13,6 +13,7 @@
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dynamic_playlist_service.hpp"
 #include "bench/remote_engines.hpp"
+#include "workspace/preset_service.hpp"
 #include "workspace/startup.hpp"
 #include "workspace/tab_store.hpp"
 #include "workspace/workspace_view.hpp"
@@ -57,13 +58,7 @@ Workspace::~Workspace() {
 
 void Workspace::start() {
     isolateTestEngineState();
-    // Melody's presets are its own -- not the engine's database,
-    // which this window no longer opens -- shared with melody-cli.
-    database_path_ = core::presets_database_path();
-    std::error_code ignored;
-    std::filesystem::create_directories(database_path_.parent_path(), ignored);
     connectLocalEngine();
-    persistence_ = new ui::ListPersistenceService(database_path_, this);
     persistence_timer_ = new QTimer(this);
     persistence_timer_->setSingleShot(true);
     persistence_timer_->setInterval(persist_debounce_ms);
@@ -73,12 +68,13 @@ void Workspace::start() {
     });
     tab_store_ = std::make_unique<TabStore>();
     // The window keeps its tabs itself (TabStore).
-    persistence_->initialize([this](const QString& error) {
-        if (!error.isEmpty()) {
-            view_->showMessage(QStringLiteral("List restore failed: %1").arg(error), 5'000);
-        }
-        restoreFromTabStore();
-    });
+    preset_service_ =
+        new PresetService(core::presets_database_path(), this, [this](const QString& error) {
+            if (!error.isEmpty()) {
+                view_->showMessage(QStringLiteral("List restore failed: %1").arg(error), 5'000);
+            }
+            restoreFromTabStore();
+        });
 }
 
 void Workspace::restoreFromTabStore() {

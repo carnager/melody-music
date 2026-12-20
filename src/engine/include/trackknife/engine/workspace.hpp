@@ -19,48 +19,20 @@
 
 namespace trackknife::engine {
 
-// The core's front door for the workspace: lists, connection profiles, view
-// presets, saved transformation/output/encoder settings, and local listening
-// history.
-//
-// The UI asks the core to do something; the core owns the data.
-// Unlike engine::Catalogue, which opens a connection per call, the workspace
-// database is held open -- it is written on nearly every user action and
-// reopening per save would be wasteful. That difference is an implementation
-// choice behind the door, not something a caller sees.
-//
-// Every call is synchronous and mentions no Qt. Callers that need asynchrony
-// supply it: in-process ui::ListPersistenceService serialises these on its own
-// thread, and in Phase 2 the same operations become protocol requests.
+// One connection to melodyd's database, shared by its services and
+// clients. A call holds the lock for the whole repository operation.
 class Workspace final {
   public:
     // Opens the workspace database, applying migrations.
     [[nodiscard]] static core::Result<Workspace> open(const std::filesystem::path& database);
 
-    [[nodiscard]] unsigned schema_version() const;
-
     [[nodiscard]] core::Result<persistence::LocalSourceRelocationResult>
     relocate_local_source(const persistence::LocalSourceRelocation& relocation);
-    [[nodiscard]] core::Result<std::vector<persistence::SavedMetadataTransformationChain>>
-    load_metadata_transformation_chains() const;
-    [[nodiscard]] core::Result<void> upsert_metadata_transformation_chain(
-        const persistence::SavedMetadataTransformationChain& saved_chain);
-    [[nodiscard]] core::Result<void> remove_metadata_transformation_chain(const core::StableId& id);
-    [[nodiscard]] core::Result<std::vector<persistence::SavedOutputLayoutProfile>>
-    load_output_layout_profiles() const;
-    [[nodiscard]] core::Result<void>
-    upsert_output_layout_profile(const persistence::SavedOutputLayoutProfile& saved_profile);
-    [[nodiscard]] core::Result<void> remove_output_layout_profile(const core::StableId& id);
     [[nodiscard]] core::Result<std::vector<persistence::SavedDestinationProfile>>
     load_destination_profiles() const;
     [[nodiscard]] core::Result<void>
     upsert_destination_profile(const persistence::SavedDestinationProfile& saved_profile);
     [[nodiscard]] core::Result<void> remove_destination_profile(const core::StableId& id);
-    [[nodiscard]] core::Result<std::vector<persistence::SavedEncoderPreset>>
-    load_encoder_presets() const;
-    [[nodiscard]] core::Result<void>
-    upsert_encoder_preset(const persistence::SavedEncoderPreset& saved_preset);
-    [[nodiscard]] core::Result<void> remove_encoder_preset(const core::StableId& id);
     [[nodiscard]] core::Result<std::optional<persistence::LocalListeningHistory>>
     lookup_local_listening_history(const persistence::ListItem& source) const;
     [[nodiscard]] core::Result<std::string>
@@ -75,8 +47,6 @@ class Workspace final {
                                                        std::int64_t position_ms,
                                                        std::int64_t updated_at_ms);
 
-    // Saved searches. A saved search is user-authored, so removal is checked
-    // against the expected definition rather than a bare name.
     // What the engine remembers between runs -- its queue, what was
     // playing, where it had got to. Opaque to the workspace: the queue is the
     // player's business and this is only where it is kept.
@@ -124,10 +94,6 @@ class Workspace final {
     [[nodiscard]] core::Result<std::vector<persistence::EngineListSummary>>
     relocate_engine_list_paths(const std::vector<std::pair<std::string, std::string>>& moves,
                                std::int64_t now_ms);
-
-    [[nodiscard]] core::Result<std::vector<persistence::SavedSearch>> load_saved_searches() const;
-    [[nodiscard]] core::Result<void> save_search(const persistence::SavedSearch& search);
-    [[nodiscard]] core::Result<void> remove_search(const persistence::SavedSearch& expected);
 
   private:
     explicit Workspace(persistence::ListRepository repository)

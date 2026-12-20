@@ -16,7 +16,6 @@
 #include "trackknife/metadata/local_reader.hpp"
 #include "trackknife/operations/file_publication_apply.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
-#include "uicommon/list_persistence_service.hpp"
 
 #include <QAbstractItemView>
 #include <QAbstractTableModel>

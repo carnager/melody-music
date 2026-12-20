@@ -20,9 +20,6 @@
 #include <QSet>
 
 class QTimer;
-namespace trackknife::ui {
-class ListPersistenceService;
-}
 
 #include <array>
 #include <cstdint>

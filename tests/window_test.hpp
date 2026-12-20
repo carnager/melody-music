@@ -77,10 +77,10 @@
 #include "trackknife/persistence/operation_journal.hpp"
 #include "uicommon/command_palette.hpp"
 #include "uicommon/line_slider.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "uicommon/queue_item_delegate.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "uicommon/track_row_roles.hpp"
+#include "workspace/preset_service.hpp"
 #include <QClipboard>
 #include <QDateTime>
 #include <QDragEnterEvent>

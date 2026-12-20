@@ -52,8 +52,7 @@ struct CatalogueSource::Link {
     [[nodiscard]] engine::RemoteCatalogue::Connection open();
 };
 
-CatalogueSource::CatalogueSource(std::filesystem::path database, const Role role)
-    : database_(std::move(database)), role_(role), link_(std::make_shared<Link>()) {
+CatalogueSource::CatalogueSource(const Role role) : role_(role), link_(std::make_shared<Link>()) {
     const QSettings settings;
     if (role == Role::local) {
         // This computer's engine is always there -- the one the
@@ -87,9 +86,8 @@ CatalogueSource::CatalogueSource(std::filesystem::path database, const Role role
     finishConstruction();
 }
 
-CatalogueSource::CatalogueSource(std::filesystem::path database, const QString& address,
-                                 const QString& password)
-    : database_(std::move(database)), role_(Role::remote), link_(std::make_shared<Link>()) {
+CatalogueSource::CatalogueSource(const QString& address, const QString& password)
+    : role_(Role::remote), link_(std::make_shared<Link>()) {
     if (configureRemote(address, password)) {
         finishConstruction();
     }

@@ -90,10 +90,11 @@ class SearchResultDelegate final : public QStyledItemDelegate {
 
 } // namespace
 
-SearchDialog::SearchDialog(const CatalogueSource& library, EngineKey library_engine,
-                           TabAccess tab_access, QWidget* parent)
+SearchDialog::SearchDialog(const CatalogueSource& library, PresetService& preset_service,
+                           EngineKey library_engine, TabAccess tab_access, QWidget* parent)
     : QDialog(parent), library_engine_(library_engine),
-      session_(new SearchSession(library, std::move(library_engine), std::move(tab_access), this)) {
+      session_(new SearchSession(library, preset_service, std::move(library_engine),
+                                 std::move(tab_access), this)) {
     setWindowTitle(QStringLiteral("Search"));
     setObjectName(QStringLiteral("bench-search-dialog"));
     setModal(false);

@@ -18,6 +18,7 @@
 #include "trackknife/protocol/client.hpp"
 #include "uicommon/local_artwork.hpp"
 #include "workspace/library_browser.hpp"
+#include "workspace/preset_service.hpp"
 
 #include <sqlite3.h>
 
@@ -88,7 +89,7 @@ void LibraryPanelEngineTest::aTcpEngineIsReachedWithItsToken() {
 
     testing::configureRemoteEngine(address, QStringLiteral("the-right-token"));
     {
-        CatalogueSource catalogues{database, CatalogueSource::Role::remote};
+        CatalogueSource catalogues{CatalogueSource::Role::remote};
         // Not reached from the constructor, which runs on the window's thread
         // at startup: an engine over TCP may be switched off. The first open
         // -- from a worker, in the panel -- reaches it.
@@ -102,7 +103,7 @@ void LibraryPanelEngineTest::aTcpEngineIsReachedWithItsToken() {
 
     testing::configureRemoteEngine(address, QStringLiteral("a-wrong-token"));
     {
-        CatalogueSource catalogues{database, CatalogueSource::Role::remote};
+        CatalogueSource catalogues{CatalogueSource::Role::remote};
         QVERIFY(!catalogues.open()->roots().has_value());
         QVERIFY(!catalogues.reachable());
         QVERIFY2(catalogues.describe().contains(QStringLiteral("refused the password")),
@@ -147,8 +148,7 @@ void LibraryPanelEngineTest::theEngineReadsCoversWhereTheFilesAre() {
     QVERIFY(server.has_value());
     (*server)->start();
     testing::configureRemoteEngine(QString::fromStdString(socket.string()));
-    CatalogueSource catalogues{directory.path().toStdString() + "/unused.sqlite3",
-                               CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     const auto remote = catalogues.open();
 
     const auto cover = remote->artwork(indexed);
@@ -210,8 +210,7 @@ void LibraryPanelEngineTest::aLargeSelectionTravelsInParts() {
     QVERIFY(server.has_value());
     (*server)->start();
     testing::configureRemoteEngine(QString::fromStdString(socket.string()));
-    CatalogueSource catalogues{directory.path().toStdString() + "/unused.sqlite3",
-                               CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     const auto remote = catalogues.open();
     persistence::LibraryQuery everything;
     everything.kind = persistence::LibraryEntryKind::track;
@@ -372,8 +371,7 @@ void LibraryPanelEngineTest::theTreeFollowsAChangeInPlace() {
     QVERIFY(server.has_value());
     (*server)->start();
     testing::configureRemoteEngine(QString::fromStdString(socket.string()));
-    CatalogueSource catalogues{directory.path().toStdString() + "/unused.sqlite3",
-                               CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LocalLibraryPanel panel{catalogues};
     panel.show();
     auto& browser = panel.browser();
@@ -411,11 +409,6 @@ void LibraryPanelEngineTest::everyPathReachesTheEngineNotTheDatabase() {
         (directory.path() + QStringLiteral("/engine.sqlite3")).toStdString()};
     const std::filesystem::path socket{
         (directory.path() + QStringLiteral("/engine.sock")).toStdString()};
-    // The panel is given a path it must never open. If any path falls through
-    // to the local implementation, this file appears.
-    const std::filesystem::path forbidden{
-        (directory.path() + QStringLiteral("/must-not-exist.sqlite3")).toStdString()};
-
     engine::LocalCatalogue catalogue{engine_database};
     QVERIFY(catalogue.prepare().has_value());
     protocol::Dispatcher dispatcher;
@@ -424,13 +417,19 @@ void LibraryPanelEngineTest::everyPathReachesTheEngineNotTheDatabase() {
     QVERIFY(server.has_value());
     engine::JobRegistry jobs{(*server)->sink()};
     engine::JobCatalog job_catalogue;
-    engine::register_catalogue_jobs(job_catalogue, catalogue);
+    engine::JobCatalog actual;
+    engine::register_catalogue_jobs(actual, catalogue);
+    std::atomic_int scans{0};
+    job_catalogue.on("catalogue.scan", [&](const protocol::Json& params) {
+        ++scans;
+        return actual.build("catalogue.scan", params);
+    });
     engine::register_job_methods(dispatcher, jobs, job_catalogue);
     (*server)->start();
 
     testing::configureRemoteEngine(QString::fromStdString(socket.string()));
 
-    CatalogueSource catalogues{forbidden, CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LocalLibraryPanel panel{catalogues};
     panel.show();
     QTRY_COMPARE((*server)->connections(), std::size_t{1});
@@ -446,8 +445,7 @@ void LibraryPanelEngineTest::everyPathReachesTheEngineNotTheDatabase() {
     panel.repaint();
     QTest::qWait(50);
 
-    QVERIFY2(!std::filesystem::exists(forbidden),
-             "a path fell through to the local database instead of asking the engine");
+    QCOMPARE(scans.load(), 1);
 
     (*server)->stop();
 }
@@ -481,8 +479,7 @@ void LibraryPanelEngineTest::theFilesAScanCouldNotReadAreShown() {
     (*server)->start();
     testing::configureRemoteEngine(QString::fromStdString(socket.string()));
 
-    CatalogueSource catalogues{directory.path().toStdString() + "/unused.sqlite3",
-                               CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LocalLibraryPanel panel{catalogues};
     panel.show();
     auto* link = panel.findChild<QLabel*>(QStringLiteral("local-library-unreadable"));
@@ -513,7 +510,7 @@ void LibraryPanelEngineTest::anEngineThatComesUpLaterIsReachedWithoutRefresh() {
 
     testing::configureRemoteEngine(socket_text);
 
-    CatalogueSource catalogues{database, CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LocalLibraryPanel panel{catalogues};
     // The window's connection to the same engine, which reconnects by itself.
     EnginePlayback playback{catalogues};
@@ -543,9 +540,7 @@ void LibraryPanelEngineTest::anEngineThatComesUpLaterIsReachedWithoutRefresh() {
 // engine-backed library returned zero matches while browsing it worked. One
 // CatalogueSource is what stops a fourth surface repeating it.
 //
-// Asserted by watching the engine receive the search rather than by watching
-// a file not appear: the workspace and the catalogue share one database file,
-// so loading saved searches touches it legitimately.
+// The engine receives the query. Saved definitions live in Melody.
 void LibraryPanelEngineTest::theSearchDialogAsksTheEngineToo() {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
@@ -585,9 +580,10 @@ void LibraryPanelEngineTest::theSearchDialogAsksTheEngineToo() {
 
     testing::configureRemoteEngine(QString::fromStdString(socket.string()));
 
-    CatalogueSource catalogues{workspace, CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     QVERIFY(catalogues.reachable());
-    SearchDialog dialog{catalogues, EngineKey::fromText(QStringLiteral("elsewhere")), {}};
+    PresetService presets{workspace};
+    SearchDialog dialog{catalogues, presets, EngineKey::fromText(QStringLiteral("elsewhere")), {}};
     dialog.show();
 
     auto* input = dialog.findChild<QLineEdit*>(QStringLiteral("bench-search-input"));

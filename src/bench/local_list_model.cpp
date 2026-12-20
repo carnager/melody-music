@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/local_list_model.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include <QTimer>
 
 #include "trackknife/core/local_sources.hpp"

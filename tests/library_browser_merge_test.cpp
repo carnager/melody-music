@@ -10,7 +10,6 @@
 
 #include <QAbstractItemModelTester>
 #include <QElapsedTimer>
-#include <QTemporaryDir>
 #include <QTreeView>
 #include <QtTest>
 
@@ -63,7 +62,6 @@ class LibraryBrowserTest final : public QObject {
     void merge(LibraryBrowser& browser, const persistence::LibraryPage& listed) {
         browser.mergeLevel(browser.model()->root(), listed, {}, true);
     }
-    QTemporaryDir directory_;
 };
 
 void LibraryBrowserTest::init() {
@@ -74,8 +72,7 @@ void LibraryBrowserTest::init() {
 }
 
 void LibraryBrowserTest::aLevelIsMergedInPlace() {
-    CatalogueSource catalogues{directory_.path().toStdString() + "/unused.sqlite3",
-                               CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LibraryBrowser browser{catalogues, EngineKey::local()};
     // Qt's own checks of the model, at every change it makes.
     QAbstractItemModelTester tester{browser.model(),
@@ -115,8 +112,7 @@ void LibraryBrowserTest::aLevelIsMergedInPlace() {
 }
 
 void LibraryBrowserTest::anUnchangedRowIsNotSaidAgain() {
-    CatalogueSource catalogues{directory_.path().toStdString() + "/unused.sqlite3",
-                               CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LibraryBrowser browser{catalogues, EngineKey::local()};
     // Qt's own checks of the model, at every change it makes.
     QAbstractItemModelTester tester{browser.model(),
@@ -138,8 +134,7 @@ void LibraryBrowserTest::anUnchangedRowIsNotSaidAgain() {
 
 // Measured, not judged: a level of many thousands merged as it was.
 void LibraryBrowserTest::aLargeLevelMergesQuickly() {
-    CatalogueSource catalogues{directory_.path().toStdString() + "/unused.sqlite3",
-                               CatalogueSource::Role::remote};
+    CatalogueSource catalogues{CatalogueSource::Role::remote};
     LibraryBrowser browser{catalogues, EngineKey::local()};
     auto& root = browser.model()->root();
     browser.model()->remove(root, 0, root.count());

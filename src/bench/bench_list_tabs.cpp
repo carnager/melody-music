@@ -20,7 +20,6 @@
 #include "bench/lists_panel.hpp"
 #include "bench/metadata_properties_dialog.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "uicommon/queue_item_delegate.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "uicommon/rating_stars.hpp"
@@ -119,7 +118,7 @@ void BenchMainWindow::workspaceRestored(const bool restored) {
 }
 
 void BenchMainWindow::backupWorkspace() {
-    if (workspace_->persistence_ == nullptr) {
+    if (workspace_->preset_service_ == nullptr) {
         return;
     }
     auto* dialog = new QFileDialog(this, tr("Back up Melody workspace"));
@@ -596,7 +595,7 @@ void BenchMainWindow::openSearchDialog() {
     // Database scope reads the library; tab scope snapshots the
     // current tab's rows, which their engine filled.
     search_dialog_ = new SearchDialog(
-        *catalogues, library,
+        *catalogues, *workspace_->preset_service_, library,
         [this]() -> std::optional<SearchDialog::TabSnapshot> {
             auto* tab = currentListTab();
             if (tab == nullptr) {

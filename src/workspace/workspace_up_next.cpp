@@ -3,7 +3,6 @@
 #include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
-#include "uicommon/list_persistence_service.hpp"
 #include "workspace/workspace_view.hpp"
 
 #include <algorithm>
