@@ -3,6 +3,7 @@
 #include "bench/engine_playback.hpp"
 #include "bench/list_requests.hpp"
 
+#include "trackknife/formats/cue_sheet.hpp"
 #include "trackknife/protocol/message.hpp"
 #include "trackknife/protocol/version.hpp"
 
@@ -830,11 +831,27 @@ std::optional<LocalTrackRow> EnginePlayback::rowOfEntry(const protocol::Json& en
     return row;
 }
 
+std::optional<formats::ReplayGainInfo> cueReplayGain(const LocalTrackRow& row) {
+    if (!row.logical_reference || !row.logical_reference->starts_with("cue-v1")) {
+        return std::nullopt;
+    }
+    return formats::cue_replay_gain([&row](std::string_view name) -> std::string_view {
+        const auto canonical = metadata::canonicalize_field_name(name);
+        for (auto field = row.metadata.fields.rbegin(); field != row.metadata.fields.rend();
+             ++field) {
+            if (field->provenance == metadata::FieldProvenance::segment &&
+                field->canonical_name == canonical && !field->values.empty()) {
+                return field->values.back();
+            }
+        }
+        return "";
+    });
+}
+
 namespace {
 enum class QueueForm : std::uint8_t { entry, edit };
 
-protocol::Json queue_item(const LocalTrackRow& row,
-                          const std::optional<formats::ReplayGainInfo>& gain, QueueForm form) {
+protocol::Json queue_item(const LocalTrackRow& row, QueueForm form) {
     protocol::Json item = protocol::Json::object();
     item["path"] = protocol::encode_raw_path(row.raw_path);
     // The row's own identity, so the engine's queue and this
@@ -879,7 +896,7 @@ protocol::Json queue_item(const LocalTrackRow& row,
         }
         item["segment"] = std::move(segment);
     }
-    if (gain) {
+    if (const auto gain = cueReplayGain(row)) {
         protocol::Json rendered = protocol::Json::object();
         const auto number = [&rendered](const char* member, const std::optional<double>& value) {
             if (value) {
@@ -905,14 +922,12 @@ void add_queue_call(std::vector<std::pair<QString, protocol::Json>>& calls, cons
 
 } // namespace
 
-void EnginePlayback::setRequests(const std::vector<LocalTrackRow>& rows,
-                                 const std::vector<std::optional<formats::ReplayGainInfo>>& gains) {
+void EnginePlayback::setRequests(const audio::RequestQueue<LocalTrackRow>& requests) {
     auto entries = protocol::Json::array();
     auto identities = protocol::Json::array();
-    for (std::size_t index = 0; index < rows.size(); ++index) {
-        entries.push_back(queue_item(
-            rows[index], index < gains.size() ? gains[index] : std::nullopt, QueueForm::entry));
-        identities.push_back(rows[index].entry_id.to_string());
+    for (const auto& entry : requests.pending()) {
+        entries.push_back(queue_item(entry.source, QueueForm::entry));
+        identities.push_back(entry.source.entry_id.to_string());
     }
     // Enqueue first: a request names an entry the engine holds, and up-next
     // can carry a track that was never in the playing list. The two travel as
@@ -926,17 +941,13 @@ void EnginePlayback::setRequests(const std::vector<LocalTrackRow>& rows,
 }
 
 std::vector<std::pair<QString, protocol::Json>>
-EnginePlayback::queueCalls(const std::vector<LocalTrackRow>& rows,
-                           const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-                           const QString& list) const {
+EnginePlayback::queueCalls(const std::vector<LocalTrackRow>& rows, const QString& list) const {
     std::vector<std::pair<QString, protocol::Json>> calls;
     // The first request replaces the queue, even when the new queue is empty.
     std::size_t first = 0;
     do {
         auto items = list_batch(first, rows.size(), [&](std::size_t index) {
-            return queue_item(rows[index],
-                              index < overrides.size() ? overrides[index] : std::nullopt,
-                              first == 0 ? QueueForm::entry : QueueForm::edit);
+            return queue_item(rows[index], first == 0 ? QueueForm::entry : QueueForm::edit);
         });
         const auto count = items.size();
         protocol::Json params;
@@ -956,10 +967,15 @@ EnginePlayback::queueCalls(const std::vector<LocalTrackRow>& rows,
 }
 
 std::size_t EnginePlayback::queuePrint(const LocalTrackRow& row) {
-    return entry_fingerprint(row.raw_path,
-                             row.segment ? std::optional{row.segment->start_sample} : std::nullopt,
-                             row.segment ? row.segment->end_sample : std::nullopt,
-                             row.selection.stream_index, row.selection.subsong_index);
+    const auto source = entry_fingerprint(
+        row.raw_path, row.segment ? std::optional{row.segment->start_sample} : std::nullopt,
+        row.segment ? row.segment->end_sample : std::nullopt, row.selection.stream_index,
+        row.selection.subsong_index);
+    if (const auto gain = cueReplayGain(row)) {
+        return entry_fingerprint(source, gain->track_gain_db, gain->track_peak, gain->album_gain_db,
+                                 gain->album_peak);
+    }
+    return source;
 }
 
 std::vector<persistence::ListEntryPrint>
@@ -974,9 +990,7 @@ EnginePlayback::queuePrints(const std::vector<LocalTrackRow>& rows) {
 
 std::vector<std::pair<QString, protocol::Json>>
 EnginePlayback::editQueueCalls(const std::vector<persistence::ListEntryPrint>& before,
-                               const std::vector<LocalTrackRow>& rows,
-                               const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-                               const QString& list) const {
+                               const std::vector<LocalTrackRow>& rows, const QString& list) const {
     const auto wanted = queuePrints(rows);
     const auto plan = persistence::plan_list_edits(before, wanted);
     std::vector<std::pair<QString, protocol::Json>> calls;
@@ -984,9 +998,7 @@ EnginePlayback::editQueueCalls(const std::vector<persistence::ListEntryPrint>& b
     while (cursor.operation < plan.size()) {
         protocol::Json params;
         params["edits"] = cursor.take(plan, wanted, [&](std::size_t index) {
-            return queue_item(rows[index],
-                              index < overrides.size() ? overrides[index] : std::nullopt,
-                              QueueForm::edit);
+            return queue_item(rows[index], QueueForm::edit);
         });
         add_queue_call(calls, QStringLiteral("playback.edit_queue"), std::move(params), list);
     }
@@ -994,18 +1006,14 @@ EnginePlayback::editQueueCalls(const std::vector<persistence::ListEntryPrint>& b
 }
 
 void EnginePlayback::editQueue(const std::vector<persistence::ListEntryPrint>& before,
-                               const std::vector<LocalTrackRow>& rows,
-                               const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-                               const QString& list) {
-    if (auto calls = editQueueCalls(before, rows, overrides, list); !calls.empty()) {
+                               const std::vector<LocalTrackRow>& rows, const QString& list) {
+    if (auto calls = editQueueCalls(before, rows, list); !calls.empty()) {
         send(std::move(calls));
     }
 }
 
-void EnginePlayback::replaceQueue(
-    const std::vector<LocalTrackRow>& rows,
-    const std::vector<std::optional<formats::ReplayGainInfo>>& overrides, const QString& list) {
-    send(queueCalls(rows, overrides, list));
+void EnginePlayback::replaceQueue(const std::vector<LocalTrackRow>& rows, const QString& list) {
+    send(queueCalls(rows, list));
 }
 
 QHash<QString, EnginePlayback::Continuation>
@@ -1206,10 +1214,9 @@ void EnginePlayback::pickDynamic(const DynamicPlaylistDefinition& rule,
         }));
 }
 
-void EnginePlayback::play(const std::vector<LocalTrackRow>& rows,
-                          const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-                          const core::StableId& entry, const QString& list) {
-    auto calls = queueCalls(rows, overrides, list);
+void EnginePlayback::play(const std::vector<LocalTrackRow>& rows, const core::StableId& entry,
+                          const QString& list) {
+    auto calls = queueCalls(rows, list);
     calls.emplace_back(QStringLiteral("playback.play"),
                        protocol::Json{{"entry", entry.to_string()}});
     send(std::move(calls));

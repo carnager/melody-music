@@ -7,6 +7,7 @@
 #include "bench/local_list_model.hpp"
 #include "trackknife/audio/local_playback.hpp"
 #include "trackknife/audio/playback_modes.hpp"
+#include "trackknife/audio/request_queue.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/protocol/client.hpp"
@@ -31,6 +32,9 @@
 #include <vector>
 
 namespace trackknife::bench {
+
+// Only a CUE sheet's REM values override what the engine reads for itself.
+[[nodiscard]] std::optional<formats::ReplayGainInfo> cueReplayGain(const LocalTrackRow& row);
 
 // The workspace driving an engine's playback.
 //
@@ -159,9 +163,7 @@ class EnginePlayback final : public QObject {
     // from `list` -- in parts within a line for an engine of level 15, each
     // after the first inserted after the last (playback.edit_queue).
     [[nodiscard]] std::vector<std::pair<QString, protocol::Json>>
-    queueCalls(const std::vector<LocalTrackRow>& rows,
-               const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-               const QString& list) const;
+    queueCalls(const std::vector<LocalTrackRow>& rows, const QString& list) const;
     // What of an entry the engine plays by -- its file and the part
     // of it -- for the queue it holds and a tab's rows to be compared alike.
     [[nodiscard]] static std::size_t queuePrint(const LocalTrackRow& row);
@@ -173,18 +175,12 @@ class EnginePlayback final : public QObject {
     // when nothing changed.
     [[nodiscard]] std::vector<std::pair<QString, protocol::Json>>
     editQueueCalls(const std::vector<persistence::ListEntryPrint>& before,
-                   const std::vector<LocalTrackRow>& rows,
-                   const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-                   const QString& list) const;
+                   const std::vector<LocalTrackRow>& rows, const QString& list) const;
     void editQueue(const std::vector<persistence::ListEntryPrint>& before,
-                   const std::vector<LocalTrackRow>& rows,
-                   const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-                   const QString& list);
+                   const std::vector<LocalTrackRow>& rows, const QString& list);
     // The protocol level the engine said it speaks (0 until it has).
     [[nodiscard]] int engineLevel() const { return engine_level_.load(); }
-    void replaceQueue(const std::vector<LocalTrackRow>& rows,
-                      const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-                      const QString& list = {});
+    void replaceQueue(const std::vector<LocalTrackRow>& rows, const QString& list = {});
 
     // The lists that continue on this engine, and with what rule,
     // as it tells it. Asked for on connecting and told again whenever any
@@ -240,13 +236,8 @@ class EnginePlayback final : public QObject {
     // Hands the engine a queue and starts one of its entries. The rows carry
     // their own identities, so the engine's queue and the model
     // agree about which entry is which without a second mapping.
-    // `overrides` is one entry per row, in the same order: the explicit
-    // ReplayGain override where the client has one -- a CUE sheet's REM
-    // lines -- and nothing otherwise. The engine reads the file's tags and its
-    // sidecar for itself.
-    void play(const std::vector<LocalTrackRow>& rows,
-              const std::vector<std::optional<formats::ReplayGainInfo>>& overrides,
-              const core::StableId& entry, const QString& list = {});
+    void play(const std::vector<LocalTrackRow>& rows, const core::StableId& entry,
+              const QString& list = {});
 
     // Plays `entry` of the engine's own copy of `list`, which
     // becomes the queue -- nothing of the list is sent. The list's edits must
@@ -257,8 +248,7 @@ class EnginePlayback final : public QObject {
     // Entries not already in the engine's queue are added to it: an engine
     // only plays what it holds, and up-next can carry a track that was never
     // in the playing list.
-    void setRequests(const std::vector<LocalTrackRow>& rows,
-                     const std::vector<std::optional<formats::ReplayGainInfo>>& gains);
+    void setRequests(const audio::RequestQueue<LocalTrackRow>& requests);
 
     void resume();
     void pause();

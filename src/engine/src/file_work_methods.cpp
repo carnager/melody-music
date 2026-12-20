@@ -29,7 +29,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <charconv>
 #include <chrono>
 #include <ctime>
 #include <fstream>
@@ -421,25 +420,6 @@ constexpr std::size_t opened_item_limit = 100'000U;
     return found == track.remarks.rend() ? std::string{} : found->value;
 }
 
-// A sheet's REM REPLAYGAIN_* value ("-6.02 dB", "0.98"), as a number.
-[[nodiscard]] std::optional<double> cue_gain(const formats::CueLogicalTrack& track,
-                                             const std::string_view name) {
-    auto text = cue_remark(track, name);
-    if (const auto unit = text.find("dB"); unit != std::string::npos) {
-        text.resize(unit);
-    }
-    while (!text.empty() && text.back() == ' ') {
-        text.pop_back();
-    }
-    double value = 0.0;
-    const auto* end = text.data() + text.size();
-    const auto [stop, error] = std::from_chars(text.data(), end, value);
-    if (text.empty() || error != std::errc{} || stop != end) {
-        return std::nullopt;
-    }
-    return value;
-}
-
 // A sheet's track as a list item: the sheet's words where it has them, the
 // audio file's own tags where it has not.
 [[nodiscard]] persistence::EngineListItem cue_item(const formats::ResolvedCueSheet& sheet,
@@ -473,15 +453,8 @@ constexpr std::size_t opened_item_limit = 100'000U;
         .date = std::move(date),
         // A sheet's ReplayGain is not in the file; the engine plays
         // it from the item.
-        .replay_gain = [&cue] {
-            formats::ReplayGainInfo gain{.track_gain_db = cue_gain(cue, "REPLAYGAIN_TRACK_GAIN"),
-                                         .track_peak = cue_gain(cue, "REPLAYGAIN_TRACK_PEAK"),
-                                         .album_gain_db = cue_gain(cue, "REPLAYGAIN_ALBUM_GAIN"),
-                                         .album_peak = cue_gain(cue, "REPLAYGAIN_ALBUM_PEAK")};
-            return gain.track_gain_db || gain.album_gain_db
-                       ? std::optional{gain}
-                       : std::optional<formats::ReplayGainInfo>{};
-        }()};
+        .replay_gain = formats::cue_replay_gain(
+            [&cue](std::string_view name) { return cue_remark(cue, name); })};
 }
 
 struct OpenedPaths {

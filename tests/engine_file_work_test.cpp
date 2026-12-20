@@ -999,8 +999,10 @@ void a_sheet_of_whole_files_opens_the_files(const std::filesystem::path& directo
     std::filesystem::create_directories(imaged);
     const auto image = materialize(fixtures, "rich-metadata-long-flac", imaged / "image.flac");
     std::ofstream{imaged / "image.cue"} << "FILE \"image.flac\" WAVE\n"
-                                           "TRACK 01 AUDIO\nINDEX 01 00:00:00\n"
-                                           "TRACK 02 AUDIO\nINDEX 01 00:00:38\n";
+                                           "TRACK 01 AUDIO\nREM REPLAYGAIN_TRACK_GAIN +3.00 dB\n"
+                                           "REM REPLAYGAIN_TRACK_PEAK 0.9\nINDEX 01 00:00:00\n"
+                                           "TRACK 02 AUDIO\nREM REPLAYGAIN_TRACK_GAIN 61 dB\n"
+                                           "REM REPLAYGAIN_TRACK_PEAK 0.9\nINDEX 01 00:00:38\n";
 
     protocol::Dispatcher methods;
     engine::register_file_work_methods(methods, directory / "opened.sqlite3", {});
@@ -1019,6 +1021,14 @@ void a_sheet_of_whole_files_opens_the_files(const std::filesystem::path& directo
         if (!item.at("logical").is_null()) {
             require(*path == std::filesystem::canonical(image).native(),
                     "only the image's tracks are parts of a file");
+            if (item.at("segment").at("start_sample") == 0) {
+                require(item.at("replay_gain").at("track_gain_db") == 3.0 &&
+                            item.at("replay_gain").at("track_peak") == 0.9,
+                        "a positive gain with a leading plus reaches the queue");
+            } else {
+                require(!item.contains("replay_gain"),
+                        "an out-of-range gain and a peak alone cannot override the file");
+            }
             ++parts;
         } else {
             plain.push_back(*path);

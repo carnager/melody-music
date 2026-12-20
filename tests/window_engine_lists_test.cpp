@@ -265,7 +265,7 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     // A move split across calls resumes after the last identity actually sent.
     auto before = EnginePlayback::queuePrints(tab->model->rows());
     std::ranges::reverse(before);
-    const auto calls = window.localPlayback()->editQueueCalls(before, tab->model->rows(), {},
+    const auto calls = window.localPlayback()->editQueueCalls(before, tab->model->rows(),
                                                               QString::fromStdString(id));
     QVERIFY(calls.size() > 1);
     protocol::Json after = nullptr;
@@ -519,6 +519,18 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     QCOMPARE(*cue.source_selection->stream_index, 0);
     QCOMPARE(*cue.replay_gain->track_gain_db, -3.251);
     QCOMPARE(*cue.replay_gain->album_peak, 0.9123456);
+    const auto& rows = tab->model->rows();
+    const auto sent = window.localPlayback()->queueCalls(rows, {});
+    QVERIFY(sent.front().second.at("entries")[0].at("replay_gain").at("track_gain_db") == -3.251);
+    auto before = EnginePlayback::queuePrints(rows);
+    auto without_gain = rows.front();
+    without_gain.metadata.fields.clear();
+    before.front().print = EnginePlayback::queuePrint(without_gain);
+    const auto edits = window.localPlayback()->editQueueCalls(before, rows, {});
+    QCOMPARE(edits.size(), std::size_t{1});
+    const auto& update = edits.front().second.at("edits")[0].at("update");
+    QCOMPARE(update.size(), std::size_t{1});
+    QVERIFY(update[0].at("replay_gain").at("album_peak") == 0.9123456);
     auto changed = cue;
     changed.replay_gain->album_peak = 0.9123457;
     QVERIFY(EngineListSync::fingerprint(changed) != EngineListSync::fingerprint(cue));

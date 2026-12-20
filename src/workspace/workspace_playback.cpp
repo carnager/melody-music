@@ -18,56 +18,6 @@
 #include <vector>
 
 namespace trackknife::bench {
-namespace {
-
-// Reads the row's projected ReplayGain values at one provenance layer:
-// the last value wins, mirroring the CUE remark policy.
-[[nodiscard]] std::optional<formats::ReplayGainInfo>
-projected_replay_gain(const LocalTrackRow& row, const metadata::FieldProvenance provenance) {
-    const auto last_value =
-        [&row, provenance](const std::string_view name) -> std::optional<std::string> {
-        const auto canonical = metadata::canonicalize_field_name(name);
-        std::optional<std::string> value;
-        for (const auto& field : row.metadata.fields) {
-            if (field.provenance == provenance && field.canonical_name == canonical &&
-                !field.values.empty()) {
-                value = field.values.back();
-            }
-        }
-        return value;
-    };
-    formats::ReplayGainInfo info;
-    if (const auto text = last_value("REPLAYGAIN_TRACK_GAIN")) {
-        info.track_gain_db = formats::parse_replay_gain_decibels(*text);
-    }
-    if (const auto text = last_value("REPLAYGAIN_TRACK_PEAK")) {
-        info.track_peak = formats::parse_replay_gain_peak(*text);
-    }
-    if (const auto text = last_value("REPLAYGAIN_ALBUM_GAIN")) {
-        info.album_gain_db = formats::parse_replay_gain_decibels(*text);
-    }
-    if (const auto text = last_value("REPLAYGAIN_ALBUM_PEAK")) {
-        info.album_peak = formats::parse_replay_gain_peak(*text);
-    }
-    if (!info.track_gain_db && !info.album_gain_db) {
-        return std::nullopt;
-    }
-    return info;
-}
-
-// The playback override only the window knows: a CUE track's sheet-carried
-// REM values. The engine reads the file's own tags and its `.tkmeta` sidecar
-// for itself.
-[[nodiscard]] std::optional<formats::ReplayGainInfo>
-local_replay_gain_override(const LocalTrackRow& row) {
-    if (row.logical_reference && row.logical_reference->starts_with("cue-v1")) {
-        return projected_replay_gain(row, metadata::FieldProvenance::segment);
-    }
-    return std::nullopt;
-}
-
-} // namespace
-
 std::vector<persistence::EngineListItem> Workspace::engineItemsOf(const ListTab& tab) {
     std::vector<persistence::EngineListItem> items;
     items.reserve(tab.model->rows().size());
@@ -83,7 +33,7 @@ std::vector<persistence::EngineListItem> Workspace::engineItemsOf(const ListTab&
                          .album = row.album,
                          .album_artist = row.album_artist,
                          .date = row.date,
-                         .replay_gain = local_replay_gain_override(row)});
+                         .replay_gain = cueReplayGain(row)});
     }
     return items;
 }
@@ -220,19 +170,15 @@ void Workspace::syncEngineRequests() {
     if (playing->key != up_next_engine_ && !playback_.requests.pending().empty()) {
         return;
     }
-    std::vector<LocalTrackRow> rows;
-    std::vector<std::optional<formats::ReplayGainInfo>> gains;
     QString stated;
     for (const auto& entry : playback_.requests.pending()) {
         stated += QString::fromStdString(entry.source.entry_id.to_string());
-        gains.push_back(local_replay_gain_override(entry.source));
-        rows.push_back(entry.source);
     }
     if (engine_requests_ == stated) {
         return;
     }
     engine_requests_ = stated;
-    transport_->setRequests(rows, gains);
+    transport_->setRequests(playback_.requests);
 }
 
 void Workspace::syncEngineQueue() {
@@ -269,15 +215,10 @@ void Workspace::syncEngineQueue() {
         // an entry it no longer holds (consumed meanwhile) not brought back;
         // whole, in parts, when that is not known or the engine is older.
         const auto& shown = playing->model->rows();
-        std::vector<std::optional<formats::ReplayGainInfo>> overrides;
-        overrides.reserve(shown.size());
-        for (const auto& row : shown) {
-            overrides.push_back(local_replay_gain_override(row));
-        }
         if (before) {
-            playback->editQueue(*before, shown, overrides, document_text(id));
+            playback->editQueue(*before, shown, document_text(id));
         } else {
-            playback->replaceQueue(shown, overrides, document_text(id));
+            playback->replaceQueue(shown, document_text(id));
         }
     };
     if (list_sync_ != nullptr) {
@@ -583,13 +524,7 @@ void Workspace::playRow(ListTab& tab, const int row) {
         }
         // Not on the engine as it is shown here -- a saved list's unsaved
         // edits, a conflict -- so its rows are the queue.
-        const auto& shown = playing->model->rows();
-        std::vector<std::optional<formats::ReplayGainInfo>> overrides;
-        overrides.reserve(shown.size());
-        for (const auto& source_row : shown) {
-            overrides.push_back(local_replay_gain_override(source_row));
-        }
-        playback->play(shown, overrides, entry, document_text(id));
+        playback->play(playing->model->rows(), entry, document_text(id));
     };
     if (list_sync_ != nullptr) {
         list_sync_->sendNow(tab.document, engineItems(), play);

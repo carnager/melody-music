@@ -56,6 +56,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Reviewed writes across jobs | 195,429 | 7,529 |
 | Job delivery and client buffers | 195,391 | 7,567 |
 | Audio values in lists and history | 195,308 | 7,650 |
+| CUE gain and queue edits | 195,227 | 7,731 |
 
 ## Catalogue and file requests
 
@@ -525,6 +526,13 @@ ranges, stream selections and ReplayGain values. The stored fields and
 SQLite column names stay the same. Queue construction moves the playlist's
 strings and keeps the entry identities. Tab searches and list views build
 listening history requests from the same row information.
+
+## CUE gain and queue edits
+
+Opening a CUE sheet and playing its projected tab rows now use the same
+ReplayGain parser, including leading plus signs and sanity limits. Queue
+edits notice changes to those overrides. They no longer need a separate
+vector of gains aligned by row, and Up Next sends its pending rows directly.
 
 ## Build sample
 

@@ -26,6 +26,20 @@ struct CueParseLimits {
     std::size_t metadata_fields{10'000U};
 };
 
+// Both the engine's sheet and a tab's projected CUE fields use the last
+// REM value for each name. Peaks alone do not override the file's gain.
+[[nodiscard]] inline std::optional<ReplayGainInfo> cue_replay_gain(const auto& remark) {
+    ReplayGainInfo gain;
+    gain.track_gain_db = parse_replay_gain_decibels(remark("REPLAYGAIN_TRACK_GAIN"));
+    gain.album_gain_db = parse_replay_gain_decibels(remark("REPLAYGAIN_ALBUM_GAIN"));
+    if (!gain.track_gain_db && !gain.album_gain_db) {
+        return std::nullopt;
+    }
+    gain.track_peak = parse_replay_gain_peak(remark("REPLAYGAIN_TRACK_PEAK"));
+    gain.album_peak = parse_replay_gain_peak(remark("REPLAYGAIN_ALBUM_PEAK"));
+    return gain;
+}
+
 struct CueMetadataField {
     std::string name;
     std::string value;
