@@ -389,8 +389,6 @@ class Player final {
     [[nodiscard]] bool armed_continuation() const;
 
   private:
-    class QueueView;
-
     explicit Player(std::unique_ptr<audio::LocalAuditionService> local);
     // Loads the anchored entry on the current output at `position_ms`, and
     // plays it if asked.
@@ -398,17 +396,14 @@ class Player final {
     take_up_locked(std::int64_t position_ms, bool playing,
                    std::optional<core::LocalSourceRevision> revision);
 
-    // Callers already hold the lock. `from_request` records where ordinary
-    // list playback was interrupted, so playback returns there afterwards
-    // instead of continuing from wherever the request happened to sit.
-    [[nodiscard]] core::Result<void> start_locked(std::size_t row, bool from_request = false);
-    // The same for any entry the engine holds, in the list or asked for from
-    // outside it. Takes a copy: starting consumes, which moves rows.
-    [[nodiscard]] core::Result<void> start_entry_locked(QueueEntry entry, bool from_request);
+    [[nodiscard]] core::Result<void> start_locked(const QueueEntry& entry,
+                                                  bool from_request = false);
+    // Both an explicit load and a gapless handover move the anchors, order
+    // and pending requests together. Consuming can invalidate the entry.
+    void anchor_playback_locked(const QueueEntry& entry, bool from_request);
     // Plays the first request that still names something held; false when
     // none does, having dropped the ones that do not.
     [[nodiscard]] std::optional<core::Result<void>> start_next_request_locked();
-    // An entry by identity, in the list or among the asks; null when neither.
     void replace_queue_locked(std::vector<QueueEntry> entries, std::string list, std::string rule);
     [[nodiscard]] const QueueEntry* find_locked(const core::StableId& entry_id) const;
     // Drops asks nothing refers to any more: not requested, not playing.
@@ -472,6 +467,7 @@ class Player final {
     std::optional<Position> restored_position_;
     core::ListenAccounting listening_;
     std::vector<QueueEntry> queue_;
+    audio::EntryRows<QueueEntry> rows_{queue_};
     std::string queue_list_;
     std::string queue_rule_;
     audio::PlaybackAnchors anchors_;

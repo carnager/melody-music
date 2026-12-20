@@ -263,11 +263,7 @@ void LocalListModel::appendRows(std::vector<LocalTrackRow> rows, const int inser
     beginInsertRows({}, target, target + static_cast<int>(rows.size()) - 1);
     rows_.insert(rows_.begin() + target, std::make_move_iterator(rows.begin()),
                  std::make_move_iterator(rows.end()));
-    if (target == row_count && entry_rows_.size() == static_cast<std::size_t>(target)) {
-        for (int row = target; row < target + count; ++row) {
-            entry_rows_.emplace(rows_[static_cast<std::size_t>(row)].entry_id, row);
-        }
-    } else {
+    if (target != row_count) {
         entry_rows_.clear();
     }
     endInsertRows();
@@ -979,32 +975,8 @@ int LocalListModel::rowOfPath(const std::string& raw_path, const int hint_row) c
     return static_cast<int>(std::distance(rows_.begin(), found));
 }
 
-int LocalListPlaybackView::row_count() const { return model_->rowCount(); }
-
-int LocalListPlaybackView::row_of_entry(const core::StableId& entry, const int hint_row) const {
-    return model_->rowOfEntry(entry, hint_row);
-}
-
-audio::TrackSource LocalListPlaybackView::source_at(const int row) const {
-    return model_->source(row);
-}
-
 int LocalListModel::rowOfEntry(const core::StableId& entry, const int hint_row) const {
-    if (entry.is_nil()) {
-        return -1;
-    }
-    if (hint_row >= 0 && hint_row < static_cast<int>(rows_.size()) &&
-        rows_[static_cast<std::size_t>(hint_row)].entry_id == entry) {
-        return hint_row;
-    }
-    if (entry_rows_.empty()) {
-        entry_rows_.reserve(rows_.size());
-        for (std::size_t row = 0; row < rows_.size(); ++row) {
-            entry_rows_.emplace(rows_[row].entry_id, static_cast<int>(row));
-        }
-    }
-    const auto found = entry_rows_.find(entry);
-    return found == entry_rows_.end() ? -1 : found->second;
+    return entry_rows_.find(entry, hint_row);
 }
 
 int LocalListModel::rowOfSource(const LocalTrackSource& source, const int hint_row) const {

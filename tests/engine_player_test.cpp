@@ -1083,6 +1083,48 @@ void an_agents_sink_is_not_kept_as_this_machines(const std::filesystem::path& di
     std::filesystem::remove(database, ignored);
 }
 
+void requests_follow_the_same_entries_after_a_handover() {
+    for (const bool gapless : {false, true}) {
+        RecordingAudition output;
+        auto player = engine::Player::create_without_audio();
+        const auto first = entry("/music/a.flac");
+        const auto next = entry("/music/b.flac");
+        const auto ask = entry("/music/request.flac");
+        player->replace_queue({first, next});
+        require(player->set_output(&output) && player->play_entry(first.entry_id),
+                "the first plays");
+        player->enqueue({ask});
+        require(player->set_requests({ask.entry_id}).has_value(), "an outside request is queued");
+        const auto waiting = player->state();
+        require(waiting.gapless_entry == ask.entry_id, "the request is armed");
+        if (gapless) {
+            output.handover_to(ask.source.raw_path);
+            static_cast<void>(player->advance_if_ended());
+        } else {
+            require(player->step(1).has_value(), "the user advances into the request");
+        }
+        const auto playing = player->state();
+        require(playing.entry == ask.entry_id && playing.requests == 0 &&
+                    playing.requests_revision != waiting.requests_revision,
+                "every client learns that the request has played");
+        player->replace_queue({next, first});
+        require(player->step(1) && player->state().entry == next.entry_id,
+                "the return point follows its identity across a reorder");
+        require(player->request(first.entry_id).has_value(), "another entry is requested");
+        const auto before = player->state().requests_revision;
+        player->replace_queue({next});
+        require(player->requests().empty() && player->state().requests_revision != before,
+                "removing a pending entry updates Up Next");
+        player->append_to_queue({first});
+        require(player->request(first.entry_id).has_value(),
+                "an appended track is addressable again");
+        const auto appended = player->state().requests_revision;
+        require(player->play_entry(first.entry_id) && player->requests().empty() &&
+                    player->state().requests_revision != appended,
+                "playing the requested entry directly updates Up Next");
+    }
+}
+
 void saving_a_position_only_copies_a_changed_queue(const std::filesystem::path& directory) {
     auto workspace = engine::Workspace::open(directory / "positions.sqlite3");
     require(workspace.has_value(), "the workspace opens");
@@ -1415,6 +1457,7 @@ int main(int argc, char** argv) {
     the_player_plays_on_the_output_it_is_given();
     play_reloads_a_failed_track();
     what_the_output_was_told_shows_until_it_catches_up();
+    requests_follow_the_same_entries_after_a_handover();
     saving_a_position_only_copies_a_changed_queue(directory);
     a_restored_place_survives_the_output_chosen_after_it();
     a_failure_to_play_says_why();

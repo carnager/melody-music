@@ -5,10 +5,7 @@
 #include "bench/local_list_model.hpp"
 #include "trackknife/audio/playback_anchors.hpp"
 #include "trackknife/audio/playback_modes.hpp"
-#include "trackknife/audio/playback_selection.hpp"
 #include "trackknife/audio/request_queue.hpp"
-
-#include <optional>
 
 namespace trackknife::bench {
 
@@ -33,8 +30,8 @@ struct LocalPlaybackService final {
 
     // Resolve the playing entry to its current row in `list`, or -1 when the
     // entry is no longer there.
-    [[nodiscard]] int resolveRow(const audio::PlaybackList& list) const {
-        return list.row_of_entry(anchors.current, row);
+    [[nodiscard]] int resolveRow(const LocalListModel& list) const {
+        return list.rowOfEntry(anchors.current, row);
     }
 };
 

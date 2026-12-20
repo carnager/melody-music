@@ -165,23 +165,6 @@ class RawPathsAt final {
 // the established spelling at the several hundred call sites in src/bench.
 using LocalTrackSource = audio::TrackSource;
 
-class LocalListModel;
-
-// The engine's narrow view of a playing list. The model owns
-// presentation; this exposes only what choosing the next track needs, so the
-// advance rules can run without a widget in sight.
-class LocalListPlaybackView final : public audio::PlaybackList {
-  public:
-    explicit LocalListPlaybackView(const LocalListModel& model) : model_(&model) {}
-
-    [[nodiscard]] int row_count() const override;
-    [[nodiscard]] int row_of_entry(const core::StableId& entry, int hint_row) const override;
-    [[nodiscard]] audio::TrackSource source_at(int row) const override;
-
-  private:
-    const LocalListModel* model_;
-};
-
 // Table model over one Trackknife working list, implementing the shared
 // album-grouped semantic role contract (uicommon/track_row_roles.hpp). Its
 // seven-column Trackknife projection keeps artwork, artist, number, and title
@@ -435,9 +418,7 @@ class LocalListModel final : public QAbstractTableModel {
     void emitCurrentRowChanged(int row);
 
     std::vector<LocalTrackRow> rows_;
-    // Built on the first lookup without a useful hint. Only changes of
-    // membership or order invalidate it, never tag or artwork updates.
-    mutable std::unordered_map<core::StableId, int> entry_rows_;
+    audio::EntryRows<LocalTrackRow> entry_rows_{rows_};
     QHash<QString, QImage> artwork_;
     LocalTrackSource current_source_;
     int current_row_{-1};

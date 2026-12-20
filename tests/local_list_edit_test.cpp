@@ -67,29 +67,28 @@ class LocalListEditTest final : public QObject {
 void LocalListEditTest::thePlayingEntryIsFoundByIdentity() {
     LocalListModel model;
     model.replaceRows({row("A", "/a.flac"), row("B", "/b.flac"), row("C", "/c.flac")});
-    const LocalListPlaybackView list{model};
     const auto rows = model.rows();
 
     LocalPlaybackService playback;
     QVERIFY(!playback.anchors.playing());
-    QCOMPARE(playback.resolveRow(list), -1);
+    QCOMPARE(playback.resolveRow(model), -1);
 
     playback.anchors.document = core::StableId::random();
     playback.anchors.current = rows[0].entry_id;
     playback.row = 0;
     QVERIFY(playback.anchors.playing());
-    QCOMPARE(playback.resolveRow(list), 0);
+    QCOMPARE(playback.resolveRow(model), 0);
 
     // Reordering moves the row without disturbing the identity, and the
     // cached row is only a hint.
     auto reversed = rows;
     std::reverse(reversed.begin(), reversed.end());
     model.replaceRows(reversed);
-    QCOMPARE(playback.resolveRow(list), 2);
+    QCOMPARE(playback.resolveRow(model), 2);
 
     // An entry that leaves the list is not guessed at.
     model.replaceRows({reversed[0], reversed[1]});
-    QCOMPARE(playback.resolveRow(list), -1);
+    QCOMPARE(playback.resolveRow(model), -1);
 }
 
 void LocalListEditTest::descriptionsFollowEntriesButNeverReplaceAnotherFile() {

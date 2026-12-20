@@ -484,8 +484,7 @@ int Workspace::resolvePlaybackRow(const ListTab* tab) const {
     if (tab == nullptr) {
         return -1;
     }
-    const LocalListPlaybackView list{*tab->model};
-    return playback_.resolveRow(list);
+    return playback_.resolveRow(*tab->model);
 }
 
 void Workspace::playRow(ListTab& tab, const int row) {

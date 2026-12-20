@@ -59,6 +59,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | CUE gain and queue edits | 195,227 | 7,731 |
 | Audio fields on the wire | 195,006 | 7,952 |
 | Playback checkpoints | 194,996 | 7,962 |
+| Playback order and track lookup | 194,858 | 8,100 |
 
 ## Catalogue and file requests
 
@@ -558,6 +559,30 @@ returned only the position and revision in under 1 µs. This measures the
 in-memory snapshot including destruction, excluding JSON and SQLite. The
 sample used the median of 11 alternating runs after warmup, with the
 position-only call averaged over 10,000 iterations per run.
+
+## Playback order and track lookup
+
+The desktop and engine use the same lookup by entry identity. It checks
+the remembered row first, indexes only as far as a search needs, and keeps
+that work across appends. This costs a hash table for rows reached by
+searches. Playback order needs just the current row and the return point.
+The engine now handles a gapless handover and an explicit start together,
+including telling other clients when a pending request leaves Up Next.
+
+A local comparison with 4c1489a0 replayed 8,000 operations on 17 synthetic
+tracks with a recording output and shuffle off. Status, current entry,
+duration, path, gapless successor, consumed entry, queue size and pending
+request count matched at each step. The sequence included requests, skips,
+gapless transitions, reorders, appends, removals, repeat, single and consume.
+
+For a separate timing sample, compile the player and playback selection
+with GCC at -O2 and play the last of 50,000 synthetic tracks on the
+recording output. Reading player state went from about 35 µs to under
+1 µs. Taking an in-memory checkpoint of an unchanged queue went from
+about 2.8 ms to under 1 µs. The medians cover four runs per version,
+alternating order, with 11 samples each after warmup. Each sample averaged
+500 state reads and timed one checkpoint. This excludes the first lookup,
+database writes, audio decoding and UI work.
 
 ## Build sample
 

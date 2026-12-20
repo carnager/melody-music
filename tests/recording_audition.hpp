@@ -35,6 +35,7 @@ class RecordingAudition final : public audio::Audition {
         current.replay_gain_mode = gain_mode_;
         current.output_target = target_;
         current.playback_instance = instance_;
+        current.chain_transitions = transitions_;
         current.error = error_;
         current.volume_percent = volume_;
         return current;
@@ -143,6 +144,12 @@ class RecordingAudition final : public audio::Audition {
         state_ = audio::LocalAuditionState::failed;
     }
 
+    void handover_to(std::string path) {
+        const std::lock_guard guard{mutex_};
+        load_locked(std::move(path));
+        ++transitions_;
+    }
+
     void advance_to(const std::int64_t position_ms) {
         const std::lock_guard guard{mutex_};
         position_ms_ = position_ms;
@@ -197,6 +204,7 @@ class RecordingAudition final : public audio::Audition {
     std::optional<std::string> failing_;
     std::optional<core::Error> error_;
     std::uint64_t instance_{0U};
+    std::uint64_t transitions_{0U};
     audio::LocalAuditionState state_{audio::LocalAuditionState::empty};
     std::string loaded_;
     std::optional<trackknife::formats::ReplayGainInfo> gain_;

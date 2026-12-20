@@ -6,7 +6,7 @@
 #include "trackknife/metadata/loudness_sidecar.hpp"
 
 #include <algorithm>
-#include <set>
+#include <unordered_set>
 #include <utility>
 
 namespace trackknife::engine {
@@ -42,38 +42,6 @@ namespace {
     }
     return entry.replay_gain;
 }
-
-} // namespace
-
-// The engine's queue, seen the way the advance rules need it.
-class Player::QueueView final : public audio::PlaybackList {
-  public:
-    explicit QueueView(const std::vector<QueueEntry>& entries) : entries_(&entries) {}
-
-    [[nodiscard]] int row_count() const override { return static_cast<int>(entries_->size()); }
-    [[nodiscard]] int row_of_entry(const core::StableId& entry, const int hint_row) const override {
-        if (entry.is_nil()) {
-            return -1;
-        }
-        if (hint_row >= 0 && hint_row < row_count() &&
-            (*entries_)[static_cast<std::size_t>(hint_row)].entry_id == entry) {
-            return hint_row;
-        }
-        const auto found = std::ranges::find_if(*entries_, [&entry](const QueueEntry& candidate) {
-            return candidate.entry_id == entry;
-        });
-        return found == entries_->end() ? -1
-                                        : static_cast<int>(std::distance(entries_->begin(), found));
-    }
-    [[nodiscard]] audio::TrackSource source_at(const int row) const override {
-        return (*entries_)[static_cast<std::size_t>(row)].source;
-    }
-
-  private:
-    const std::vector<QueueEntry>* entries_;
-};
-
-namespace {
 
 // The output when none is chosen: it refuses to play and reports silence, so
 // the player never holds a null output and a headless server keeps its queue.
@@ -260,12 +228,11 @@ core::Result<std::unique_ptr<Player>> Player::create() {
 }
 
 void Player::reset_order_locked() {
-    const QueueView view{queue_};
-    row_ = view.row_of_entry(anchors_.current, row_);
+    row_ = rows_.find(anchors_.current, row_);
     if (modes_.album_random && !queue_.empty() && reset_album_order_locked()) {
         return;
     }
-    order_.reset(view.row_count(), row_, modes_.random);
+    order_.reset(static_cast<int>(queue_.size()), row_, modes_.random);
 }
 
 bool Player::reset_album_order_locked() {
@@ -291,10 +258,6 @@ audio::RequestQueueState Player::request_state_locked() const {
     return {.active = playing_request_, .pending_empty = requests_.empty()};
 }
 
-core::Result<void> Player::start_locked(const std::size_t row, const bool from_request) {
-    return start_entry_locked(queue_[row], from_request);
-}
-
 std::optional<QueueEntry> Player::entry(const core::StableId& entry_id) const {
     const std::lock_guard guard{mutex_};
     const auto* found = find_locked(entry_id);
@@ -305,13 +268,11 @@ const QueueEntry* Player::find_locked(const core::StableId& entry_id) const {
     if (entry_id.is_nil()) {
         return nullptr;
     }
-    for (const auto* pool : {&queue_, &asks_}) {
-        const auto found = std::ranges::find(*pool, entry_id, &QueueEntry::entry_id);
-        if (found != pool->end()) {
-            return &*found;
-        }
+    if (const auto row = rows_.find(entry_id, row_); row >= 0) {
+        return &queue_[static_cast<std::size_t>(row)];
     }
-    return nullptr;
+    const auto ask = std::ranges::find(asks_, entry_id, &QueueEntry::entry_id);
+    return ask == asks_.end() ? nullptr : &*ask;
 }
 
 void Player::prune_asks_locked() {
@@ -325,26 +286,17 @@ std::optional<core::Result<void>> Player::start_next_request_locked() {
         const auto wanted = requests_.front();
         requests_.erase(requests_.begin());
         ++requests_revision_;
+        ++revision_;
         // A request whose entry has gone is dropped rather than stopping
         // playback: the user asked for something that is no longer there.
         if (const auto* entry = find_locked(wanted); entry != nullptr) {
-            return start_entry_locked(*entry, true);
+            return start_locked(*entry, true);
         }
     }
     return std::nullopt;
 }
 
-core::Result<void> Player::start_entry_locked(QueueEntry entry, const bool from_request) {
-    if (from_request && !playing_request_) {
-        // Where the list was when the ask interrupted it. Recorded before the
-        // ask starts, because afterwards the anchors name the request.
-        const QueueView view{queue_};
-        const auto resume_at = audio::adjacent_playback_row(view, anchors_, modes_, order_,
-                                                            request_state_locked(), 1, row_);
-        anchors_.request_return = resume_at
-                                      ? queue_[static_cast<std::size_t>(resume_at->row)].entry_id
-                                      : core::StableId{};
-    }
+core::Result<void> Player::start_locked(const QueueEntry& entry, const bool from_request) {
     const auto before = audition_->snapshot();
     // Started afresh, from its beginning: where a restart left it is past.
     restored_position_.reset();
@@ -355,12 +307,27 @@ core::Result<void> Player::start_entry_locked(QueueEntry entry, const bool from_
     stale_failure_ = before.error ? std::optional{StaleFailure{.instance = before.playback_instance,
                                                                .message = before.error->message}}
                                   : std::nullopt;
+    anchor_playback_locked(entry, from_request);
+    seen_transitions_ = audition_->snapshot().chain_transitions;
+    gapless_entry_.reset();
+    refresh_gapless_locked();
+    return {};
+}
+
+void Player::anchor_playback_locked(const QueueEntry& entry, const bool from_request) {
+    if (from_request && !playing_request_) {
+        // Record the return point before moving the anchors to the request.
+        const auto resume_at = audio::adjacent_playback_row(rows_.resolve(anchors_, row_), modes_,
+                                                            order_, request_state_locked(), 1);
+        anchors_.request_return =
+            resume_at ? queue_[static_cast<std::size_t>(*resume_at)].entry_id : core::StableId{};
+    }
     const auto left = anchors_.current;
     anchors_.current = entry.entry_id;
     anchors_.source = entry.source;
     // An ask from outside the list has no row; the list is where the return
     // point leads back to.
-    row_ = QueueView{queue_}.row_of_entry(entry.entry_id, -1);
+    row_ = rows_.find(entry.entry_id);
     playing_request_ = from_request;
     ++revision_;
     // Consume drops the entry playback just left. Done after the new one is
@@ -376,42 +343,33 @@ core::Result<void> Player::start_entry_locked(QueueEntry entry, const bool from_
     if (row_ >= 0) {
         order_.advance(row_, 1);
     }
-    std::erase(requests_, anchors_.current);
+    if (std::erase(requests_, anchors_.current) != 0) {
+        ++requests_revision_;
+    }
     prune_asks_locked();
-    seen_transitions_ = audition_->snapshot().chain_transitions;
-    gapless_entry_.reset();
-    refresh_gapless_locked();
-    return {};
 }
 
 void Player::consume_locked(const core::StableId& entry_id) {
-    const QueueView view{queue_};
-    const auto row = view.row_of_entry(entry_id, -1);
+    const auto row = rows_.find(entry_id);
     if (row < 0) {
         return;
     }
     queue_.erase(queue_.begin() + row);
+    rows_.clear();
     consumed_ = entry_id;
     // A selection played away is no rule's queue.
     if (queue_.empty()) {
         queue_rule_.clear();
     }
     ++revision_;
-    std::erase(requests_, entry_id);
-    // Rows moved, so the playing row is re-derived from its identity rather
-    // than adjusted by hand.
-    const QueueView remaining{queue_};
-    row_ = remaining.row_of_entry(anchors_.current, -1);
-    reset_order_locked();
-    if (modes_.expire_consume()) {
-        // A one-shot fires once. Clients learn the new mode from the state
-        // document rather than being told separately.
-        reset_order_locked();
+    if (std::erase(requests_, entry_id) != 0) {
+        ++requests_revision_;
     }
+    static_cast<void>(modes_.expire_consume());
+    reset_order_locked();
 }
 
 void Player::refresh_gapless_locked() {
-    const QueueView view{queue_};
     // What plays next if nothing interrupts: a request first, then the order.
     const QueueEntry* next = nullptr;
     bool next_is_request = false;
@@ -430,9 +388,9 @@ void Player::refresh_gapless_locked() {
         // advance() commits it, precisely so a status refresh can ask
         // repeatedly. A defensive copy here would be waste -- and I wrote one
         // before reading that, then could not make a test fail without it.
-        if (const auto choice = audio::automatic_playback_row(view, anchors_, modes_, order_,
-                                                              request_state_locked(), row_)) {
-            next = &queue_[static_cast<std::size_t>(choice->row)];
+        if (const auto choice = audio::automatic_playback_row(rows_.resolve(anchors_, row_), modes_,
+                                                              order_, request_state_locked())) {
+            next = &queue_[static_cast<std::size_t>(*choice)];
         }
     }
     if (next == nullptr) {
@@ -472,40 +430,9 @@ void Player::follow_gapless_locked(const audio::LocalAuditionSnapshot& snapshot)
     }
     const auto* entry = find_locked(*gapless_entry_);
     gapless_entry_.reset();
-    if (entry == nullptr) {
-        return;
+    if (entry != nullptr) {
+        anchor_playback_locked(*entry, gapless_from_request_);
     }
-    // The same books a start keeps: a request records where the list was,
-    // and ordinary playback forgets any return point.
-    if (gapless_from_request_ && !playing_request_) {
-        const QueueView view{queue_};
-        const auto resume_at = audio::adjacent_playback_row(view, anchors_, modes_, order_,
-                                                            request_state_locked(), 1, row_);
-        anchors_.request_return = resume_at
-                                      ? queue_[static_cast<std::size_t>(resume_at->row)].entry_id
-                                      : core::StableId{};
-    } else if (!gapless_from_request_) {
-        anchors_.request_return = core::StableId{};
-    }
-    playing_request_ = gapless_from_request_;
-    // The engine moved on without being told to, so the anchors follow it
-    // rather than the other way round.
-    const auto left = anchors_.current;
-    anchors_.current = entry->entry_id;
-    anchors_.source = entry->source;
-    row_ = QueueView{queue_}.row_of_entry(anchors_.current, -1);
-    if (row_ >= 0) {
-        order_.advance(row_, 1);
-    }
-    std::erase(requests_, anchors_.current);
-    ++revision_;
-    // A gapless handover finishes a track as surely as a load does, so
-    // consume applies here too. It once did not: a list played gaplessly in
-    // consume mode kept every entry.
-    if (modes_.consume_active() && !left.is_nil() && left != anchors_.current) {
-        consume_locked(left);
-    }
-    prune_asks_locked();
 }
 
 void Player::replace_queue(std::vector<QueueEntry> entries, std::string list, std::string rule) {
@@ -535,13 +462,10 @@ bool Player::follow_list(const std::string& list, std::vector<QueueEntry> entrie
     if (list.empty() || queue_list_ != list) {
         return false;
     }
-    std::set<core::StableId> held;
-    for (const auto& entry : queue_) {
-        held.insert(entry.entry_id);
-    }
-    held.insert(fresh.begin(), fresh.end());
-    std::erase_if(entries,
-                  [&held](const QueueEntry& entry) { return !held.contains(entry.entry_id); });
+    const std::unordered_set<core::StableId> added(fresh.begin(), fresh.end());
+    std::erase_if(entries, [&](const QueueEntry& entry) {
+        return !added.contains(entry.entry_id) && rows_.find(entry.entry_id) < 0;
+    });
     replace_queue_locked(std::move(entries), list, {});
     return true;
 }
@@ -549,15 +473,18 @@ bool Player::follow_list(const std::string& list, std::vector<QueueEntry> entrie
 void Player::replace_queue_locked(std::vector<QueueEntry> entries, std::string list,
                                   std::string rule) {
     queue_ = std::move(entries);
+    rows_.clear();
     queue_list_ = std::move(list);
     queue_rule_ = std::move(rule);
     ++revision_;
     // The playing entry is followed by identity. If it has gone,
     // playback is not silently handed to whatever now sits at its old row.
-    const QueueView view{queue_};
-    std::erase_if(requests_,
-                  [this](const core::StableId& wanted) { return find_locked(wanted) == nullptr; });
-    row_ = view.row_of_entry(anchors_.current, -1);
+    if (std::erase_if(requests_, [this](const core::StableId& wanted) {
+            return find_locked(wanted) == nullptr;
+        }) != 0) {
+        ++requests_revision_;
+    }
+    row_ = rows_.find(anchors_.current);
     // An ask that is playing has no row and is still playing. Anything else
     // that plays and has gone -- the queue cleared, its row removed -- stops:
     // playing, or paused on, what no queue holds any more would leave a
@@ -600,9 +527,8 @@ bool Player::ends_after_current() const {
     // Asked of a copy of the order: asking can draw the next random row, and
     // looking must not change what plays next.
     auto order = order_;
-    const QueueView view{queue_};
-    return !audio::automatic_playback_row(view, anchors_, modes_, order, request_state_locked(),
-                                          row_);
+    return !audio::automatic_playback_row(rows_.resolve(anchors_, row_), modes_, order,
+                                          request_state_locked());
 }
 
 void Player::append_to_queue(std::vector<QueueEntry> entries) {
@@ -616,7 +542,6 @@ void Player::append_to_queue(std::vector<QueueEntry> entries) {
     // The entry playing keeps its row. The order is made again over the
     // longer queue -- as replacing it does -- so the new rows are in it:
     // in sequence they follow, in random they join a new cycle.
-    row_ = QueueView{queue_}.row_of_entry(anchors_.current, row_);
     reset_order_locked();
     refresh_gapless_locked();
 }
@@ -717,13 +642,12 @@ void Player::clear_requests() {
 
 core::Result<void> Player::play_entry(const core::StableId& entry_id) {
     const std::lock_guard guard{mutex_};
-    const QueueView view{queue_};
-    const auto row = view.row_of_entry(entry_id, row_);
+    const auto row = rows_.find(entry_id, row_);
     if (row < 0) {
         return core::fail(core::ErrorCode::not_found, "no such entry in the queue",
                           {{.key = "entry", .value = entry_id.to_string()}});
     }
-    return start_locked(static_cast<std::size_t>(row));
+    return start_locked(queue_[static_cast<std::size_t>(row)]);
 }
 
 core::Result<void> Player::set_volume_percent(const int percent) {
@@ -826,7 +750,7 @@ core::Result<void> Player::resume() {
         if (queue_.empty()) {
             return core::fail(core::ErrorCode::not_found, "nothing to play");
         }
-        return start_locked(0U);
+        return start_locked(queue_.front());
     }
     const auto snapshot = audition_->snapshot();
     if (snapshot.state == audio::LocalAuditionState::failed) {
@@ -881,7 +805,6 @@ core::Result<void> Player::seek_ms(const std::int64_t position_ms) {
 
 core::Result<void> Player::step(const int direction) {
     const std::lock_guard guard{mutex_};
-    const QueueView view{queue_};
     // A request is an explicit ask and outranks the order, but only going
     // forward: stepping back means "the track before this one", not "undo a
     // request nobody has heard yet".
@@ -890,12 +813,12 @@ core::Result<void> Player::step(const int direction) {
             return std::move(*started);
         }
     }
-    const auto choice = audio::adjacent_playback_row(view, anchors_, modes_, order_,
-                                                     request_state_locked(), direction, row_);
+    const auto choice = audio::adjacent_playback_row(rows_.resolve(anchors_, row_), modes_, order_,
+                                                     request_state_locked(), direction);
     if (!choice) {
         return core::fail(core::ErrorCode::not_found, "nothing to play in that direction");
     }
-    return start_locked(static_cast<std::size_t>(choice->row));
+    return start_locked(queue_[static_cast<std::size_t>(*choice)]);
 }
 
 audio::PlaybackModes Player::modes() const {
@@ -938,7 +861,6 @@ bool Player::advance_if_ended() {
     }
     advanced_from_ = anchors_.current;
 
-    const QueueView view{queue_};
     // An explicit ask outranks the order, exactly as it does when the user
     // presses next -- unless single is active, where the point is to stop.
     if (!modes_.single_active()) {
@@ -950,8 +872,8 @@ bool Player::advance_if_ended() {
     // returns to where the list was, exactly as pressing next does. Passing
     // "no request" here once meant an ask from outside the list ended in
     // silence.
-    const auto choice =
-        audio::automatic_playback_row(view, anchors_, modes_, order_, request_state_locked(), row_);
+    const auto choice = audio::automatic_playback_row(rows_.resolve(anchors_, row_), modes_, order_,
+                                                      request_state_locked());
     if (!choice) {
         // Nothing follows: the queue is done, or single mode says stop here.
         // The anchors stay where they are so a client can still see what was
@@ -966,7 +888,7 @@ bool Player::advance_if_ended() {
         }
         return false;
     }
-    const auto started = start_locked(static_cast<std::size_t>(choice->row));
+    const auto started = start_locked(queue_[static_cast<std::size_t>(*choice)]);
     if (modes_.expire_single()) {
         reset_order_locked();
     }
@@ -1030,6 +952,7 @@ Player::Checkpoint Player::checkpoint(const std::optional<std::uint64_t> written
 bool Player::restore(SavedQueue state, const Position& position) {
     const std::lock_guard guard{mutex_};
     queue_ = std::move(state.queue);
+    rows_.clear();
     queue_list_ = std::move(state.queue_list);
     queue_rule_ = std::move(state.queue_rule);
     asks_ = std::move(state.asks);
@@ -1046,8 +969,7 @@ bool Player::restore(SavedQueue state, const Position& position) {
     consumed_ = core::StableId{};
     ++revision_;
 
-    const QueueView view{queue_};
-    row_ = view.row_of_entry(anchors_.current, -1);
+    row_ = rows_.find(anchors_.current);
     const auto* anchored = find_locked(anchors_.current);
     if (anchored == nullptr) {
         // The entry is gone from the queue it was in. The queue still comes
