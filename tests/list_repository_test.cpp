@@ -1029,6 +1029,21 @@ void engine_lists_are_edited_in_place() {
             "an append of an entry already held is refused, nothing written");
     persistence::EngineListItem tail_four;
     tail_four.raw_path = "/music/tail-4.flac";
+    const auto collision = repository.edit_engine_list(id, 5U,
+                                                       {{.kind = ListEdit::Kind::insert,
+                                                         .entries = {},
+                                                         .items = {tail_four},
+                                                         .after = tail_three.entry_id},
+                                                        {.kind = ListEdit::Kind::insert,
+                                                         .entries = {},
+                                                         .items = {tail_one},
+                                                         .after = tail_four.entry_id}},
+                                                       6, "Rejected", std::nullopt, false);
+    const auto unchanged = repository.load_engine_list(id);
+    require(!collision && collision.error().code == ErrorCode::invalid_argument && unchanged &&
+                *unchanged && (**unchanged).summary == appended->summary &&
+                (**unchanged).items == after_appends,
+            "a later append collision rolls back earlier rows, name and revision");
     auto without = repository.edit_engine_list(id, 5U,
                                                {ListEdit{.kind = ListEdit::Kind::insert,
                                                          .entries = {},
@@ -1062,6 +1077,33 @@ void engine_lists_are_edited_in_place() {
                 (*repository.load_engine_list(id))->items.size() == 8U &&
                 (*repository.load_engine_lists()).front().revision == 7U,
             "an edit naming an unknown entry writes nothing, not even its first part");
+    const auto duplicate =
+        repository.edit_engine_list(id, 7U,
+                                    {{.kind = ListEdit::Kind::remove,
+                                      .entries = {tail_one.entry_id, tail_one.entry_id},
+                                      .items = {},
+                                      .after = {}}},
+                                    8, std::nullopt, std::nullopt, false);
+    require(!duplicate && duplicate.error().code == ErrorCode::invalid_argument &&
+                (*repository.load_engine_list(id))->items == after_move,
+            "a repeated removal rolls back even when no rows were requested");
+    auto consumed =
+        repository.edit_engine_list(id, 7U,
+                                    {{.kind = ListEdit::Kind::remove,
+                                      .entries = {tail_one.entry_id},
+                                      .items = {},
+                                      .after = {}}},
+                                    8, "Shorter", persistence::EngineListKind::saved, false);
+    require(consumed && consumed->items.empty() && consumed->summary.tracks == 7 &&
+                consumed->summary.revision == 8 && consumed->summary.name == "Shorter" &&
+                consumed->summary.kind == persistence::EngineListKind::saved &&
+                consumed->summary.modified_ms == 8,
+            "a removal and header change share one revision with a summary-only reply");
+    auto header = repository.edit_engine_list(id, 8U, {}, 9, "Header only", std::nullopt, false);
+    require(header && header->items.empty() && header->summary.tracks == 7 &&
+                header->summary.revision == 9 && header->summary.name == "Header only" &&
+                header->summary.kind == persistence::EngineListKind::saved,
+            "a header-only edit retains the items and kind");
     require(repository.edit_engine_list(StableId::random(), 1U, {}, 5).error().code ==
                 ErrorCode::not_found,
             "editing a list that is not there says so");

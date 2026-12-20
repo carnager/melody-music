@@ -10,10 +10,10 @@
 namespace trackknife::persistence {
 
 core::Result<void> apply_list_edits(std::vector<EngineListItem>& items,
-                                    const std::vector<ListEdit>& edits) {
+                                    const std::vector<ListEdit>& edits, std::size_t* untouched) {
     return apply_list_edits(
         items, edits, [](const EngineListItem& item) { return item.entry_id; },
-        [](const EngineListItem& item) { return item; });
+        [](const EngineListItem& item) { return item; }, untouched);
 }
 
 std::vector<PlannedListEdit> plan_list_edits(std::span<const ListEntryPrint> before,

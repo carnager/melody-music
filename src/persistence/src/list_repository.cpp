@@ -633,6 +633,12 @@ validate_saved_encoder_preset(const SavedEncoderPreset& saved_preset) {
     return {};
 }
 
+[[nodiscard]] bool bind_optional_int(sqlite3_stmt* statement, const int index,
+                                     const std::optional<std::int64_t>& value) {
+    return (value ? sqlite3_bind_int64(statement, index, static_cast<sqlite3_int64>(*value))
+                  : sqlite3_bind_null(statement, index)) == SQLITE_OK;
+}
+
 } // namespace
 
 ListRepository::ListRepository(std::unique_ptr<StateDatabase> connection)
@@ -1421,14 +1427,6 @@ core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPrese
         "target_sample_rate=excluded.target_sample_rate, "
         "sample_rate_cap=excluded.sample_rate_cap, target_bit_depth=excluded.target_bit_depth, "
         "keep_source_bit_depth=excluded.keep_source_bit_depth");
-    const auto widened = [](const std::optional<int> value) -> std::optional<std::int64_t> {
-        return value ? std::optional{static_cast<std::int64_t>(*value)} : std::nullopt;
-    };
-    const auto bind_optional_int = [](sqlite3_stmt* target, const int column,
-                                      const std::optional<std::int64_t> value) {
-        return value ? sqlite3_bind_int64(target, column, *value) == SQLITE_OK
-                     : sqlite3_bind_null(target, column) == SQLITE_OK;
-    };
     if (!statement || !bind_text(statement->get(), 1, id) ||
         !bind_blob(statement->get(), 2, preset.id) ||
         sqlite3_bind_int64(statement->get(), 3, preset.version) != SQLITE_OK ||
@@ -1438,14 +1436,11 @@ core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPrese
         !bind_blob(statement->get(), 7, preset.file_extension) ||
         sqlite3_bind_int64(statement->get(), 8, preset.lossless ? 1 : 0) != SQLITE_OK ||
         !bind_optional_int(statement->get(), 9, preset.bit_rate) ||
-        !bind_optional_int(statement->get(), 10,
-                           preset.vbr_quality
-                               ? std::optional{static_cast<std::int64_t>(*preset.vbr_quality)}
-                               : std::nullopt) ||
+        !bind_optional_int(statement->get(), 10, preset.vbr_quality) ||
         !bind_blob(statement->get(), 11, preset.sample_format_hint) ||
-        !bind_optional_int(statement->get(), 12, widened(preset.target_sample_rate)) ||
-        !bind_optional_int(statement->get(), 13, widened(preset.sample_rate_cap)) ||
-        !bind_optional_int(statement->get(), 14, widened(preset.target_bit_depth)) ||
+        !bind_optional_int(statement->get(), 12, preset.target_sample_rate) ||
+        !bind_optional_int(statement->get(), 13, preset.sample_rate_cap) ||
+        !bind_optional_int(statement->get(), 14, preset.target_bit_depth) ||
         sqlite3_bind_int64(statement->get(), 15, preset.keep_source_bit_depth ? 1 : 0) !=
             SQLITE_OK) {
         return std::unexpected(statement ? database_error(database, "Could not bind encoder preset")
@@ -1816,11 +1811,6 @@ constexpr std::size_t maximum_engine_lists = 4'096U;
 constexpr std::size_t maximum_engine_list_name_bytes = 1'024U;
 constexpr std::size_t maximum_engine_list_text_bytes = 4'096U;
 
-[[nodiscard]] core::Error engine_list_conflict(std::string message) {
-    return core::Error{
-        .code = core::ErrorCode::conflict, .message = std::move(message), .context = {}};
-}
-
 [[nodiscard]] core::Result<void> validate_engine_list(const std::string_view name,
                                                       const std::vector<EngineListItem>& items) {
     const auto invalid = [](std::string message) {
@@ -1874,13 +1864,13 @@ engine_list_revision(sqlite3* database, const core::StableId& id) {
         return {};
     }
     if (*expected == 0U && stored) {
-        return std::unexpected(engine_list_conflict("A list with this identity already exists"));
+        return core::fail(core::ErrorCode::conflict, "A list with this identity already exists");
     }
     if (*expected != 0U && !stored) {
-        return std::unexpected(engine_list_conflict("The list was deleted meanwhile"));
+        return core::fail(core::ErrorCode::conflict, "The list was deleted meanwhile");
     }
     if (*expected != 0U && *stored != *expected) {
-        return std::unexpected(engine_list_conflict("The list was changed meanwhile"));
+        return core::fail(core::ErrorCode::conflict, "The list was changed meanwhile");
     }
     return {};
 }
@@ -1932,12 +1922,6 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
     return summaries;
 }
 
-[[nodiscard]] bool bind_optional_int(sqlite3_stmt* statement, const int index,
-                                     const std::optional<std::int64_t>& value) {
-    return (value ? sqlite3_bind_int64(statement, index, static_cast<sqlite3_int64>(*value))
-                  : sqlite3_bind_null(statement, index)) == SQLITE_OK;
-}
-
 [[nodiscard]] bool bind_optional_real(sqlite3_stmt* statement, const int index,
                                       const std::optional<double>& value) {
     return (value ? sqlite3_bind_double(statement, index, *value)
@@ -1969,7 +1953,8 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
                   "logical_reference, segment_start_sample, segment_end_sample, "
                   "audio_stream_index, subsong_index, duration_ms, title, artist, album, "
                   "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak) "
-                  "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)");
+                  "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19) "
+                  "ON CONFLICT(list_id, entry_id) DO NOTHING");
     if (!statement) {
         return std::unexpected(std::move(statement.error()));
     }
@@ -1979,12 +1964,6 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
         auto* raw = statement->get();
         const auto selection = item.source_selection.value_or(ListItemSourceSelection{});
         const auto gain = item.replay_gain.value_or(ListItemReplayGain{});
-        const auto stream = selection.audio_stream_index
-                                ? std::optional<std::int64_t>{*selection.audio_stream_index}
-                                : std::nullopt;
-        const auto subsong = selection.subsong_index
-                                 ? std::optional<std::int64_t>{*selection.subsong_index}
-                                 : std::nullopt;
         const bool bound =
             bind_text(raw, 1, list) &&
             sqlite3_bind_int64(raw, 2,
@@ -1996,7 +1975,8 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
             bind_optional_int(
                 raw, 6, item.segment ? std::optional{item.segment->start_sample} : std::nullopt) &&
             bind_optional_int(raw, 7, item.segment ? item.segment->end_sample : std::nullopt) &&
-            bind_optional_int(raw, 8, stream) && bind_optional_int(raw, 9, subsong) &&
+            bind_optional_int(raw, 8, selection.audio_stream_index) &&
+            bind_optional_int(raw, 9, selection.subsong_index) &&
             bind_optional_int(raw, 10, item.duration_ms) && bind_blob(raw, 11, item.title) &&
             bind_blob(raw, 12, item.artist) && bind_blob(raw, 13, item.album) &&
             bind_blob(raw, 14, item.album_artist) && bind_blob(raw, 15, item.date) &&
@@ -2009,6 +1989,12 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
         }
         if (auto done = step_done(database, raw, "Could not store a list entry"); !done) {
             return done;
+        }
+        // The unique index checks even earlier inserts in this transaction.
+        // Refusing here rolls back the whole batch, including those inserts.
+        if (sqlite3_changes(database) != 1) {
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "an inserted entry needs an identity the list does not hold");
         }
     }
     return {};
@@ -2099,6 +2085,56 @@ template <typename Work>
     return result;
 }
 
+// One statement binding the given texts to ?1, ?2..., run to its end.
+[[nodiscard]] core::Result<void> run_with_texts(sqlite3* database, const char* sql,
+                                                std::initializer_list<std::string> texts,
+                                                const char* failure) {
+    auto statement = prepare(database, sql);
+    if (!statement) {
+        return std::unexpected(database_error(database, failure));
+    }
+    // As many as the statement names: ?1 and ?2 are not always both used.
+    const auto parameters = sqlite3_bind_parameter_count(statement->get());
+    int index = 1;
+    for (const auto& text : texts) {
+        if (index > parameters) {
+            break;
+        }
+        if (!bind_text(statement->get(), index++, text)) {
+            return std::unexpected(database_error(database, failure));
+        }
+    }
+    return step_done(database, statement->get(), failure);
+}
+
+[[nodiscard]] core::Result<EngineListSummary> written_summary(sqlite3* database,
+                                                              const core::StableId& id) {
+    auto summary = select_engine_list_summaries(database, id);
+    if (!summary || summary->empty()) {
+        return std::unexpected(database_error(database, "Could not read a saved list"));
+    }
+    return std::move(summary->front());
+}
+
+// Every change of an existing list advances its revision exactly once.
+[[nodiscard]] core::Result<EngineListSummary>
+update_list(sqlite3* database, const core::StableId& id, std::int64_t now_ms,
+            std::optional<std::string_view> name, std::optional<EngineListKind> kind) {
+    auto bump = prepare(database, "UPDATE engine_lists SET revision=revision+1, "
+                                  "modified_ms=?2, name=coalesce(?3, name), "
+                                  "kind=coalesce(?4, kind) WHERE id=?1");
+    if (!bump || !bind_text(bump->get(), 1, id.to_string()) ||
+        sqlite3_bind_int64(bump->get(), 2, now_ms) != SQLITE_OK ||
+        (name && !bind_blob(bump->get(), 3, *name)) ||
+        (kind && sqlite3_bind_int(bump->get(), 4, static_cast<int>(*kind)) != SQLITE_OK)) {
+        return std::unexpected(database_error(database, "Could not edit a list"));
+    }
+    if (auto done = step_done(database, bump->get(), "Could not edit a list"); !done) {
+        return std::unexpected(std::move(done.error()));
+    }
+    return written_summary(database, id);
+}
+
 } // namespace
 
 core::Result<std::vector<EngineListSummary>> ListRepository::load_engine_lists() const {
@@ -2168,30 +2204,19 @@ core::Result<EngineListSummary> ListRepository::save_engine_list(
             return std::unexpected(std::move(checked.error()));
         }
         if (*stored) {
-            auto update = prepare(database, "UPDATE engine_lists SET name=?2, kind=?4, "
-                                            "revision=revision+1, modified_ms=?3 WHERE id=?1");
-            if (!update || !bind_text(update->get(), 1, id.to_string()) ||
-                !bind_blob(update->get(), 2, name) ||
-                sqlite3_bind_int64(update->get(), 3, now_ms) != SQLITE_OK ||
-                sqlite3_bind_int(update->get(), 4, static_cast<int>(kind)) != SQLITE_OK) {
-                return std::unexpected(database_error(database, "Could not update a list"));
-            }
-            if (auto done = step_done(database, update->get(), "Could not update a list"); !done) {
-                return std::unexpected(std::move(done.error()));
-            }
-            auto clear = prepare(database, "DELETE FROM engine_list_items WHERE list_id=?1");
-            if (!clear || !bind_text(clear->get(), 1, id.to_string())) {
-                return std::unexpected(database_error(database, "Could not update a list"));
-            }
-            if (auto done = step_done(database, clear->get(), "Could not update a list"); !done) {
-                return std::unexpected(std::move(done.error()));
+            if (auto cleared =
+                    run_with_texts(database, "DELETE FROM engine_list_items WHERE list_id=?1",
+                                   {id.to_string()}, "Could not update a list");
+                !cleared) {
+                return std::unexpected(std::move(cleared.error()));
             }
         } else {
-            auto existing = select_engine_list_summaries(database, std::nullopt);
-            if (!existing) {
-                return std::unexpected(std::move(existing.error()));
+            auto count = prepare(database, "SELECT count(*) FROM engine_lists");
+            if (!count || sqlite3_step(count->get()) != SQLITE_ROW) {
+                return std::unexpected(database_error(database, "Could not count lists"));
             }
-            if (existing->size() >= maximum_engine_lists) {
+            if (sqlite3_column_int64(count->get(), 0) >=
+                static_cast<sqlite3_int64>(maximum_engine_lists)) {
                 return core::fail(core::ErrorCode::limit_exceeded,
                                   "At most 4096 lists can be kept");
             }
@@ -2210,13 +2235,166 @@ core::Result<EngineListSummary> ListRepository::save_engine_list(
         if (auto stored_items = insert_engine_list_items(database, id, items); !stored_items) {
             return std::unexpected(std::move(stored_items.error()));
         }
-        auto summary = select_engine_list_summaries(database, id);
-        if (!summary || summary->empty()) {
-            return std::unexpected(database_error(database, "Could not read a saved list"));
-        }
-        return std::move(summary->front());
+        return *stored ? update_list(database, id, now_ms, name, kind)
+                       : written_summary(database, id);
     });
 }
+
+namespace {
+
+// Positions need not be consecutive. Removing one track for consume mode
+// touches only its row, and a missing identity rolls back earlier removals.
+core::Result<void> remove_entries(sqlite3* database, const std::string& list,
+                                  std::span<const ListEdit> edits) {
+    auto remove =
+        prepare(database, "DELETE FROM engine_list_items WHERE list_id=?1 AND entry_id=?2");
+    if (!remove) {
+        return std::unexpected(std::move(remove.error()));
+    }
+    for (const auto& edit : edits) {
+        std::unordered_set<core::StableId> named;
+        for (const auto& entry : edit.entries) {
+            if (!named.insert(entry).second) {
+                return core::fail(core::ErrorCode::invalid_argument,
+                                  "an edit names an entry twice");
+            }
+            if (!bind_text(remove->get(), 1, list) ||
+                !bind_text(remove->get(), 2, entry.to_string())) {
+                return std::unexpected(database_error(database, "Could not edit a list"));
+            }
+            if (auto done = step_done(database, remove->get(), "Could not edit a list"); !done) {
+                return done;
+            }
+            if (sqlite3_changes(database) != 1) {
+                return core::fail(core::ErrorCode::not_found,
+                                  "an edit removes an entry the list does not hold");
+            }
+        }
+    }
+    return {};
+}
+
+// Save removals or a chain of appends without reading the list. Check the
+// entire chain first so a middle insert can still take the general path.
+core::Result<bool> edit_in_place(sqlite3* database, const EngineListSummary& list,
+                                 std::string_view name, std::span<const ListEdit> edits) {
+    const bool removals = std::ranges::all_of(
+        edits, [](const auto& edit) { return edit.kind == ListEdit::Kind::remove; });
+    if (removals) {
+        if (auto valid = validate_engine_list(name, {}); !valid) {
+            return std::unexpected(std::move(valid.error()));
+        }
+        if (!edits.empty()) {
+            if (auto removed = remove_entries(database, list.id.to_string(), edits); !removed) {
+                return std::unexpected(std::move(removed.error()));
+            }
+        }
+        return true;
+    }
+    if (edits.front().kind != ListEdit::Kind::insert) {
+        return false;
+    }
+    auto last = prepare(database, "SELECT entry_id, position FROM engine_list_items "
+                                  "WHERE list_id=?1 ORDER BY position DESC LIMIT 1");
+    if (!last || !bind_text(last->get(), 1, list.id.to_string())) {
+        return std::unexpected(database_error(database, "Could not read a list"));
+    }
+    std::optional<core::StableId> tail;
+    std::int64_t tail_position = -1;
+    const auto step = sqlite3_step(last->get());
+    if (step == SQLITE_ROW) {
+        const auto parsed = core::StableId::parse(column_text(last->get(), 0));
+        if (!parsed) {
+            return std::unexpected(database_error(database, "Invalid stored list entry"));
+        }
+        tail = *parsed;
+        tail_position = sqlite3_column_int64(last->get(), 1);
+    } else if (step != SQLITE_DONE) {
+        return std::unexpected(database_error(database, "Could not read a list"));
+    }
+    std::size_t count = list.tracks;
+    for (const auto& edit : edits) {
+        if (edit.kind != ListEdit::Kind::insert || edit.after != tail) {
+            return false;
+        }
+        if (!edit.items.empty()) {
+            tail = edit.items.back().entry_id;
+            count += edit.items.size();
+        }
+    }
+    if (count > maximum_items_per_document) {
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "A list holds at most 1000000 entries");
+    }
+    if (tail_position >=
+        std::numeric_limits<std::int64_t>::max() - static_cast<std::int64_t>(count)) {
+        return std::unexpected(database_error(database, "Invalid stored list position"));
+    }
+    auto position = tail_position + 1;
+    for (const auto& edit : edits) {
+        if (auto valid = validate_engine_list(name, edit.items); !valid) {
+            return std::unexpected(std::move(valid.error()));
+        }
+        if (auto stored = insert_engine_list_items(database, list.id, edit.items, position);
+            !stored) {
+            return std::unexpected(std::move(stored.error()));
+        }
+        position += static_cast<std::int64_t>(edit.items.size());
+    }
+    return true;
+}
+
+core::Result<std::vector<EngineListItem>>
+edit_entries(sqlite3* database, const EngineListSummary& list, std::string_view name,
+             const std::vector<ListEdit>& edits, bool with_items) {
+    auto direct = edit_in_place(database, list, name, edits);
+    if (!direct) {
+        return std::unexpected(std::move(direct.error()));
+    }
+    if (*direct) {
+        if (with_items) {
+            return select_engine_list_items(database, list.id);
+        }
+        return std::vector<EngineListItem>{};
+    }
+    // A general edit can keep gaps in the untouched prefix. Rewrite only
+    // the suffix, using the original positions up to that point.
+    std::vector<std::int64_t> positions;
+    auto items = select_engine_list_items(database, list.id, &positions);
+    if (!items) {
+        return std::unexpected(std::move(items.error()));
+    }
+    std::size_t same = 0;
+    if (auto applied = apply_list_edits(*items, edits, &same); !applied) {
+        return std::unexpected(std::move(applied.error()));
+    }
+    if (auto valid = validate_engine_list(name, *items); !valid) {
+        return std::unexpected(std::move(valid.error()));
+    }
+    if (same < positions.size()) {
+        auto clear = prepare(database, "DELETE FROM engine_list_items "
+                                       "WHERE list_id=?1 AND position>=?2");
+        if (!clear || !bind_text(clear->get(), 1, list.id.to_string()) ||
+            sqlite3_bind_int64(clear->get(), 2, positions[same]) != SQLITE_OK) {
+            return std::unexpected(database_error(database, "Could not edit a list"));
+        }
+        if (auto done = step_done(database, clear->get(), "Could not edit a list"); !done) {
+            return std::unexpected(std::move(done.error()));
+        }
+    }
+    const auto from = same > 0 ? positions[same - 1] + 1 : 0;
+    if (auto stored =
+            insert_engine_list_items(database, list.id, std::span{*items}.subspan(same), from);
+        !stored) {
+        return std::unexpected(std::move(stored.error()));
+    }
+    if (!with_items) {
+        return std::vector<EngineListItem>{};
+    }
+    return items;
+}
+
+} // namespace
 
 core::Result<EngineList>
 ListRepository::edit_engine_list(const core::StableId& id, const std::uint64_t expected_revision,
@@ -2225,177 +2403,26 @@ ListRepository::edit_engine_list(const core::StableId& id, const std::uint64_t e
                                  const std::optional<EngineListKind> kind, const bool with_items) {
     auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineList> {
-        auto stored = engine_list_revision(database, id);
-        if (!stored) {
-            return std::unexpected(std::move(stored.error()));
+        auto summaries = select_engine_list_summaries(database, id);
+        if (!summaries) {
+            return std::unexpected(std::move(summaries.error()));
         }
-        if (!*stored) {
+        if (summaries->empty()) {
             return core::fail(core::ErrorCode::not_found, "There is no such list");
         }
-        if (auto checked = check_revision(*stored, expected_revision); !checked) {
+        const auto& list = summaries->front();
+        if (auto checked = check_revision(list.revision, expected_revision); !checked) {
             return std::unexpected(std::move(checked.error()));
         }
-        auto summaries = select_engine_list_summaries(database, id);
-        if (!summaries || summaries->empty()) {
-            return std::unexpected(database_error(database, "Could not read a list"));
+        auto items = edit_entries(database, list, name.value_or(list.name), edits, with_items);
+        if (!items) {
+            return std::unexpected(std::move(items.error()));
         }
-        const auto list = id.to_string();
-        const auto list_name = name.value_or(summaries->front().name);
-        // Appends -- inserts, the first after the last entry, each after the
-        // one before ended -- are what making a long list in batches is, and
-        // they cost what they add: nothing is read back or written again.
-        auto last = prepare(database, "SELECT entry_id, position FROM engine_list_items "
-                                      "WHERE list_id=?1 ORDER BY position DESC LIMIT 1");
-        if (!last || !bind_text(last->get(), 1, list)) {
-            return std::unexpected(database_error(database, "Could not read a list"));
+        auto summary = update_list(database, id, now_ms, name, kind);
+        if (!summary) {
+            return std::unexpected(std::move(summary.error()));
         }
-        std::optional<core::StableId> tail;
-        std::int64_t tail_position = -1;
-        if (sqlite3_step(last->get()) == SQLITE_ROW) {
-            if (const auto parsed = core::StableId::parse(column_text(last->get(), 0))) {
-                tail = *parsed;
-            }
-            tail_position = sqlite3_column_int64(last->get(), 1);
-        }
-        bool appends = !edits.empty();
-        std::vector<EngineListItem> appended;
-        auto anchor = tail;
-        for (const auto& edit : edits) {
-            if (edit.kind != ListEdit::Kind::insert || edit.after != anchor) {
-                appends = false;
-                break;
-            }
-            appended.insert(appended.end(), edit.items.begin(), edit.items.end());
-            if (!edit.items.empty()) {
-                anchor = edit.items.back().entry_id;
-            }
-        }
-        std::vector<EngineListItem> items;
-        if (appends) {
-            if (auto valid = validate_engine_list(list_name, appended); !valid) {
-                return std::unexpected(std::move(valid.error()));
-            }
-            if (summaries->front().tracks + appended.size() > maximum_items_per_document) {
-                return core::fail(core::ErrorCode::invalid_argument,
-                                  "A list holds at most 1000000 entries");
-            }
-            auto held = prepare(database, "SELECT 1 FROM engine_list_items "
-                                          "WHERE list_id=?1 AND entry_id=?2");
-            if (!held) {
-                return std::unexpected(std::move(held.error()));
-            }
-            for (const auto& item : appended) {
-                if (!bind_text(held->get(), 1, list) ||
-                    !bind_text(held->get(), 2, item.entry_id.to_string())) {
-                    return std::unexpected(database_error(database, "Could not edit a list"));
-                }
-                const bool taken = sqlite3_step(held->get()) == SQLITE_ROW;
-                sqlite3_reset(held->get());
-                sqlite3_clear_bindings(held->get());
-                if (taken) {
-                    return core::fail(core::ErrorCode::invalid_argument,
-                                      "an inserted entry needs an identity the list does not hold");
-                }
-            }
-            if (auto stored_items =
-                    insert_engine_list_items(database, id, appended, tail_position + 1);
-                !stored_items) {
-                return std::unexpected(std::move(stored_items.error()));
-            }
-            if (with_items) {
-                auto read = select_engine_list_items(database, id);
-                if (!read) {
-                    return std::unexpected(std::move(read.error()));
-                }
-                items = std::move(*read);
-            }
-        } else {
-            std::vector<std::int64_t> positions;
-            auto read = select_engine_list_items(database, id, &positions);
-            if (!read) {
-                return std::unexpected(std::move(read.error()));
-            }
-            const auto before = *read;
-            items = std::move(*read);
-            if (auto applied = apply_list_edits(items, edits); !applied) {
-                return std::unexpected(std::move(applied.error()));
-            }
-            if (auto valid = validate_engine_list(list_name, items); !valid) {
-                return std::unexpected(std::move(valid.error()));
-            }
-            const bool only_removals = std::ranges::all_of(
-                edits, [](const ListEdit& edit) { return edit.kind == ListEdit::Kind::remove; });
-            if (only_removals) {
-                // Order is by position, and a gap is no matter: what is left
-                // stays where it is, so taking one entry from a long list --
-                // the consume mode does it at every track -- writes one row.
-                auto remove = prepare(
-                    database, "DELETE FROM engine_list_items WHERE list_id=?1 AND entry_id=?2");
-                if (!remove) {
-                    return std::unexpected(std::move(remove.error()));
-                }
-                for (const auto& edit : edits) {
-                    for (const auto& entry : edit.entries) {
-                        if (!bind_text(remove->get(), 1, list) ||
-                            !bind_text(remove->get(), 2, entry.to_string())) {
-                            return std::unexpected(
-                                database_error(database, "Could not edit a list"));
-                        }
-                        if (auto done = step_done(database, remove->get(), "Could not edit a list");
-                            !done) {
-                            return std::unexpected(std::move(done.error()));
-                        }
-                    }
-                }
-            } else {
-                // What leads the list unchanged stays where it is stored;
-                // from the first difference on, it is written again.
-                std::size_t same = 0;
-                while (same < before.size() && same < items.size() && before[same] == items[same]) {
-                    ++same;
-                }
-                if (same < before.size()) {
-                    auto clear = prepare(database, "DELETE FROM engine_list_items "
-                                                   "WHERE list_id=?1 AND position>=?2");
-                    if (!clear || !bind_text(clear->get(), 1, list) ||
-                        sqlite3_bind_int64(clear->get(), 2, positions[same]) != SQLITE_OK) {
-                        return std::unexpected(database_error(database, "Could not edit a list"));
-                    }
-                    if (auto done = step_done(database, clear->get(), "Could not edit a list");
-                        !done) {
-                        return std::unexpected(std::move(done.error()));
-                    }
-                }
-                const auto from = same > 0 ? positions[same - 1] + 1 : 0;
-                if (auto stored_items = insert_engine_list_items(
-                        database, id, std::span{items}.subspan(same), from);
-                    !stored_items) {
-                    return std::unexpected(std::move(stored_items.error()));
-                }
-            }
-            if (!with_items) {
-                items.clear();
-            }
-        }
-        auto bump = prepare(database, "UPDATE engine_lists SET revision=revision+1, "
-                                      "modified_ms=?2, name=coalesce(?3, name), "
-                                      "kind=coalesce(?4, kind) WHERE id=?1");
-        if (!bump || !bind_text(bump->get(), 1, list) ||
-            sqlite3_bind_int64(bump->get(), 2, now_ms) != SQLITE_OK ||
-            !(name ? bind_blob(bump->get(), 3, *name)
-                   : sqlite3_bind_null(bump->get(), 3) == SQLITE_OK) ||
-            (kind ? sqlite3_bind_int(bump->get(), 4, static_cast<int>(*kind))
-                  : sqlite3_bind_null(bump->get(), 4)) != SQLITE_OK) {
-            return std::unexpected(database_error(database, "Could not edit a list"));
-        }
-        if (auto done = step_done(database, bump->get(), "Could not edit a list"); !done) {
-            return std::unexpected(std::move(done.error()));
-        }
-        auto summary = select_engine_list_summaries(database, id);
-        if (!summary || summary->empty()) {
-            return std::unexpected(database_error(database, "Could not read an edited list"));
-        }
-        return EngineList{.summary = std::move(summary->front()), .items = std::move(items)};
+        return EngineList{.summary = std::move(*summary), .items = std::move(*items)};
     });
 }
 
@@ -2418,21 +2445,7 @@ ListRepository::rename_engine_list(const core::StableId& id, const std::string_v
         if (auto checked = check_revision(*stored, expected_revision); !checked) {
             return std::unexpected(std::move(checked.error()));
         }
-        auto update = prepare(database, "UPDATE engine_lists SET name=?2, revision=revision+1, "
-                                        "modified_ms=?3 WHERE id=?1");
-        if (!update || !bind_text(update->get(), 1, id.to_string()) ||
-            !bind_blob(update->get(), 2, name) ||
-            sqlite3_bind_int64(update->get(), 3, now_ms) != SQLITE_OK) {
-            return std::unexpected(database_error(database, "Could not rename a list"));
-        }
-        if (auto done = step_done(database, update->get(), "Could not rename a list"); !done) {
-            return std::unexpected(std::move(done.error()));
-        }
-        auto summary = select_engine_list_summaries(database, id);
-        if (!summary || summary->empty()) {
-            return std::unexpected(database_error(database, "Could not read a renamed list"));
-        }
-        return std::move(summary->front());
+        return update_list(database, id, now_ms, name, std::nullopt);
     });
 }
 
@@ -2461,32 +2474,6 @@ ListRepository::delete_engine_list(const core::StableId& id,
         return true;
     });
 }
-
-namespace {
-
-// One statement binding the given texts to ?1, ?2..., run to its end.
-[[nodiscard]] core::Result<void> run_with_texts(sqlite3* database, const char* sql,
-                                                std::initializer_list<std::string> texts,
-                                                const char* failure) {
-    auto statement = prepare(database, sql);
-    if (!statement) {
-        return std::unexpected(database_error(database, failure));
-    }
-    // As many as the statement names: ?1 and ?2 are not always both used.
-    const auto parameters = sqlite3_bind_parameter_count(statement->get());
-    int index = 1;
-    for (const auto& text : texts) {
-        if (index > parameters) {
-            break;
-        }
-        if (!bind_text(statement->get(), index++, text)) {
-            return std::unexpected(database_error(database, failure));
-        }
-    }
-    return step_done(database, statement->get(), failure);
-}
-
-} // namespace
 
 core::Result<std::pair<std::uint64_t, std::vector<std::optional<std::string>>>>
 ListRepository::engine_list_entry_paths(const core::StableId& id,
@@ -2571,11 +2558,7 @@ core::Result<EngineListSummary> ListRepository::draft_engine_list(const core::St
             !copied) {
             return std::unexpected(std::move(copied.error()));
         }
-        auto summary = select_engine_list_summaries(database, id);
-        if (!summary || summary->empty()) {
-            return std::unexpected(database_error(database, "Could not read a draft"));
-        }
-        return std::move(summary->front());
+        return written_summary(database, id);
     });
 }
 
@@ -2615,8 +2598,6 @@ ListRepository::commit_engine_list_draft(const core::StableId& id, const bool fo
               "audio_stream_index, subsong_index, duration_ms, title, artist, album, "
               "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak "
               "FROM engine_list_items WHERE list_id=?2",
-              "UPDATE engine_lists SET name=(SELECT name FROM engine_lists WHERE id=?2), "
-              "revision=revision+1 WHERE id=?1",
               "DELETE FROM engine_lists WHERE id=?2"}) {
             if (auto done =
                     run_with_texts(database, sql, {saved, draft_id}, "Could not save a draft");
@@ -2624,19 +2605,7 @@ ListRepository::commit_engine_list_draft(const core::StableId& id, const bool fo
                 return std::unexpected(std::move(done.error()));
             }
         }
-        auto touch = prepare(database, "UPDATE engine_lists SET modified_ms=?2 WHERE id=?1");
-        if (!touch || !bind_text(touch->get(), 1, saved) ||
-            sqlite3_bind_int64(touch->get(), 2, now_ms) != SQLITE_OK) {
-            return std::unexpected(database_error(database, "Could not save a draft"));
-        }
-        if (auto done = step_done(database, touch->get(), "Could not save a draft"); !done) {
-            return std::unexpected(std::move(done.error()));
-        }
-        auto summary = select_engine_list_summaries(database, *draft.draft_of);
-        if (!summary || summary->empty()) {
-            return std::unexpected(database_error(database, "Could not read a saved list"));
-        }
-        return std::move(summary->front());
+        return update_list(database, *draft.draft_of, now_ms, draft.name, std::nullopt);
     });
 }
 

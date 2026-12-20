@@ -5,6 +5,7 @@
 #include "trackknife/core/stable_id.hpp"
 #include "trackknife/persistence/list_types.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -44,12 +45,15 @@ struct ListEdit {
 // `identity(element)` names one, and `make(item)` is what an inserted or
 // updated item becomes. An entry or anchor the list does not hold, an insert
 // of one it does, or an entry named twice refuses all of them and leaves
-// `list` as it was. Each edit costs what it names, not the list's length.
+// `list` as it was. The store can keep the leading untouched rows in place.
 template <typename Element, typename Identity, typename Make>
-[[nodiscard]] core::Result<void> apply_list_edits(std::vector<Element>& list,
-                                                  const std::vector<ListEdit>& edits,
-                                                  Identity identity, Make make) {
+[[nodiscard]] core::Result<void>
+apply_list_edits(std::vector<Element>& list, const std::vector<ListEdit>& edits, Identity identity,
+                 Make make, std::size_t* untouched = nullptr) {
     if (edits.empty()) {
+        if (untouched) {
+            *untouched = list.size();
+        }
         return {};
     }
     // Move references while validating. The original rows are untouched until
@@ -130,6 +134,13 @@ template <typename Element, typename Identity, typename Make>
             }
         }
     }
+    if (untouched) {
+        const auto first_change =
+            std::ranges::mismatch(working, list, [](const Slot& slot, const Element& row) {
+                return !slot.replacement && slot.original == &row;
+            });
+        *untouched = static_cast<std::size_t>(first_change.in2 - list.begin());
+    }
     std::vector<Element> result;
     result.reserve(working.size());
     for (const auto& slot : working) {
@@ -141,7 +152,8 @@ template <typename Element, typename Identity, typename Make>
 
 // The same, for a list as the engine stores it.
 [[nodiscard]] core::Result<void> apply_list_edits(std::vector<EngineListItem>& items,
-                                                  const std::vector<ListEdit>& edits);
+                                                  const std::vector<ListEdit>& edits,
+                                                  std::size_t* untouched = nullptr);
 
 // One entry of a list as a sync compares it: its identity, and a fingerprint
 // of what the engine stores for it.

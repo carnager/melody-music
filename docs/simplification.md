@@ -49,6 +49,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Saved playlist sync | 195,727 | 7,231 |
 | Playlist entry lookup and edits | 195,681 | 7,277 |
 | Playlist and queue batches | 195,623 | 7,335 |
+| Stored playlist edits | 195,604 | 7,354 |
 
 ## Catalogue and file requests
 
@@ -441,6 +442,21 @@ synthetic tracks. Against ace35c51, median planning time fell from 18.84 ms
 to 9.95 ms and application from 29.62 ms to 11.52 ms. Nine pairs alternated
 order after a warm-up pair and checked every resulting identity and title.
 This measures in-memory edits only, excluding SQLite, network and rendering.
+
+## Stored playlist edits
+
+List updates, renames and draft commits share the same revision update.
+SQLite checks entry uniqueness during append. A removal deletes by entry
+identity inside the transaction and reads the remaining items only when
+requested. Mixed edits reuse the untouched prefix from edit application instead of
+copying every old track to find it.
+
+A summary-only removal at index 22,500 in a fresh 50,000-track SQLite
+playlist took a median 2.18 ms, down from 104.94 ms at ace35c51. This
+local GCC -O2 sample alternated the order of nine pairs after a warm-up
+pair. The timing covers the repository edit through commit. Each run
+checked the resulting revision and reloaded all remaining entries outside
+the timed section. Playing lists can still require the complete result.
 
 ## Build sample
 

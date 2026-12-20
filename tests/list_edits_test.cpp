@@ -63,8 +63,12 @@ round_trip(const std::vector<persistence::EngineListItem>& before,
            const std::vector<persistence::EngineListItem>& wanted, const std::string_view what) {
     const auto plan = persistence::plan_list_edits(prints(before), prints(wanted));
     auto applied = before;
-    const auto result = persistence::apply_list_edits(applied, edits_of(plan, wanted));
+    std::size_t untouched = 0;
+    const auto result = persistence::apply_list_edits(applied, edits_of(plan, wanted), &untouched);
     require(result.has_value(), what);
+    const auto changed = std::ranges::mismatch(before, wanted);
+    require(untouched == static_cast<std::size_t>(changed.in1 - before.begin()),
+            "the stored prefix ends at the first changed row");
     require(applied == wanted, what);
     return plan;
 }
