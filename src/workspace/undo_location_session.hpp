@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 namespace trackknife::engine {
@@ -50,7 +51,7 @@ class UndoLocationSession final : public QObject {
     void changed();
 
   private:
-    void settle(Place place, std::string folder, std::string kept_in);
+    void request(std::optional<Place> place, std::string folder);
 
     std::shared_ptr<engine::RemoteFileWork> work_;
     EngineFolderLister folders_;

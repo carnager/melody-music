@@ -48,9 +48,10 @@ class PlaylistFolderSession final : public QObject {
     void changed();
 
   private:
+    void request(std::optional<std::string> folder, std::optional<std::string> style);
+
     std::shared_ptr<engine::RemoteFileWork> work_;
     EngineFolderLister folders_;
-    std::string folder_;
     std::string default_;
     std::string chosen_;
     std::string style_{"root"};

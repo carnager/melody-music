@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "workspace/output_names_session.hpp"
 
-#include "bench/post_back.hpp"
-
-#include <QPointer>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <chrono>
@@ -13,11 +10,6 @@
 namespace trackknife::bench {
 namespace {
 
-struct Asked {
-    std::optional<std::vector<OutputNamesSession::Output>> outputs;
-    QString error;
-};
-
 [[nodiscard]] QString text(const protocol::Json& object, const char* key) {
     const auto found = object.find(key);
     return found != object.end() && found->is_string()
@@ -25,18 +17,13 @@ struct Asked {
                : QString{};
 }
 
-[[nodiscard]] Asked ask(const protocol::Endpoint& endpoint) {
+[[nodiscard]] core::Result<protocol::Json>
+call(const protocol::Endpoint& endpoint, const std::string& method, const protocol::Json& params) {
     auto client = protocol::Client::connect(endpoint);
     if (!client) {
-        return {.outputs = std::nullopt, .error = QString::fromStdString(client.error().message)};
+        return std::unexpected(std::move(client.error()));
     }
-    auto answer =
-        (*client)->call("outputs.list", protocol::Json{{"all", true}}, std::chrono::seconds{5});
-    (*client)->close();
-    if (!answer) {
-        return {.outputs = std::nullopt, .error = QString::fromStdString(answer.error().message)};
-    }
-    return {.outputs = outputsFrom(*answer), .error = {}};
+    return (*client)->call(method, params, std::chrono::seconds{5});
 }
 
 } // namespace
@@ -87,23 +74,20 @@ void OutputNamesSession::load() {
     busy_ = true;
     status_ = tr("Asking the engine…");
     emit changed();
-    const QPointer self{this};
-    static_cast<void>(QtConcurrent::run([self, endpoint = endpoint_] {
-        auto asked = ask(endpoint);
-        postBack(self, [self, asked = std::move(asked)] {
-            self->busy_ = false;
-            if (!asked.outputs) {
-                self->known_ = false;
-                self->status_ = tr("Could not ask the engine · %1").arg(asked.error);
-            } else {
-                self->known_ = true;
-                self->outputs_ = *asked.outputs;
-                self->status_ =
-                    self->outputs_.empty() ? tr("The engine has no outputs yet") : QString{};
-            }
-            emit self->changed();
-        });
-    }));
+    QtConcurrent::run([endpoint = endpoint_] {
+        return call(endpoint, "outputs.list", {{"all", true}}).transform(outputsFrom);
+    }).then(this, [this](core::Result<std::vector<Output>> answer) {
+        busy_ = false;
+        known_ = answer.has_value();
+        if (answer) {
+            outputs_ = std::move(*answer);
+            status_ = outputs_.empty() ? tr("The engine has no outputs yet") : QString{};
+        } else {
+            status_ = tr("Could not ask the engine · %1")
+                          .arg(QString::fromStdString(answer.error().message));
+        }
+        emit changed();
+    });
 }
 
 void OutputNamesSession::rename(const QString& id, const QString& name) {
@@ -143,36 +127,24 @@ void OutputNamesSession::sendNext() {
     pending_.pop_front();
     busy_ = true;
     emit changed();
-    const QPointer self{this};
-    static_cast<void>(QtConcurrent::run([self, endpoint = endpoint_, method = std::move(next.first),
-                                         params = std::move(next.second)] {
-        QString error;
-        if (auto client = protocol::Client::connect(endpoint); !client) {
-            error = QString::fromStdString(client.error().message);
-        } else {
-            auto set = (*client)->call(method, params, std::chrono::seconds{5});
-            if (!set) {
-                error = QString::fromStdString(set.error().message);
-            }
-            (*client)->close();
+    QtConcurrent::run([endpoint = endpoint_, next = std::move(next)] {
+        return call(endpoint, next.first, next.second);
+    }).then(this, [this](core::Result<protocol::Json> answer) {
+        if (answer && !pending_.empty()) {
+            sendNext();
+            return;
         }
-        postBack(self, [self, error] {
-            if (error.isEmpty() && !self->pending_.empty()) {
-                self->sendNext();
-                return;
-            }
-            self->busy_ = false;
-            if (!error.isEmpty()) {
-                // What follows was made against what the engine refused.
-                self->pending_.clear();
-                self->status_ = tr("The engine did not take it · %1").arg(error);
-                emit self->changed();
-                return;
-            }
-            // As the engine now has it.
-            self->load();
-        });
-    }));
+        busy_ = false;
+        if (!answer) {
+            // What follows was made against what the engine refused.
+            pending_.clear();
+            status_ = tr("The engine did not take it · %1")
+                          .arg(QString::fromStdString(answer.error().message));
+            emit changed();
+            return;
+        }
+        load();
+    });
 }
 
 } // namespace trackknife::bench

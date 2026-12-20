@@ -23,6 +23,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Playback workers and scrobbling | 200,767 | 2,191 |
 | Desktop scrobbling settings | 200,685 | 2,273 |
 | Prepared text writes | 200,196 | 2,762 |
+| Engine settings in the desktop | 199,990 | 2,968 |
 
 ## Catalogue and file requests
 
@@ -125,6 +126,19 @@ of both documents to exclude pictures or rating frames verified separately.
 MP3 checks the same rating byte on the in-place and prepared paths. The
 new test ran before and after the change on real Opus and Vorbis fixtures.
 It checks that a mismatched codec or an unrelated adapter leaves no copy.
+
+## Engine settings in the desktop
+
+Each engine now supplies its pages together. The dialog no longer searches
+temporary widgets for children with matching properties. Output and watch
+controls follow the selected engine. Music and playlist folders stay with
+the engine holding the library. One test deliberately reverses page order
+to exercise that distinction.
+
+The folder, watch and output sessions deliver worker results through Qt
+continuations bound to the session. Tests cover queued output edits, invalid
+icons and playlist styles, and losing the engine before changing watch and
+undo settings.
 
 ## Build sample
 

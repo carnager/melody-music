@@ -140,6 +140,19 @@ void OutputNamesWidgetTest::outputsAreMovedAndGivenIcons() {
     for (int index = 0; index < view->topLevelItemCount(); ++index) {
         QCOMPARE(view->topLevelItem(index)->checkState(OutputNamesWidget::shown), Qt::Checked);
     }
+    // Immediate edits queue while the first request is on its way. The
+    // last refresh must show both edits in the engine's order.
+    const auto porch = QStringLiteral("agent:porch");
+    session.rename(porch, QStringLiteral("Patio"));
+    session.setIcon(porch, QStringLiteral("speaker"));
+    QTRY_VERIFY(!session.busy());
+    QCOMPARE(session.outputs().front().name, QStringLiteral("Patio"));
+    QCOMPARE(session.outputs().front().icon, std::string{"speaker"});
+    session.setIcon(porch, QStringLiteral("invalid-icon"));
+    QTRY_VERIFY(!session.busy());
+    QVERIFY(!session.status().isEmpty());
+    QCOMPARE(session.outputs().front().icon, std::string{"speaker"});
+    QCOMPARE(outputs.visible(true).front().icon, std::string{"speaker"});
     (*server)->stop();
 }
 

@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "workspace/undo_location_session.hpp"
 
-#include "bench/post_back.hpp"
-#include "trackknife/core/local_sources.hpp"
+#include "bench/metadata_dialog_helpers.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
 
-#include <QPointer>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <utility>
@@ -33,75 +31,47 @@ namespace {
     return "engine";
 }
 
-[[nodiscard]] QString shown(const std::string& raw_path) {
-    return QString::fromStdString(core::display_raw_path(raw_path));
-}
-
 } // namespace
 
 UndoLocationSession::UndoLocationSession(std::shared_ptr<engine::RemoteFileWork> work,
                                          EngineFolderLister folders, QObject* parent)
     : QObject(parent), work_(std::move(work)), folders_(std::move(folders)) {}
 
-QString UndoLocationSession::folderText() const { return shown(folder_); }
+QString UndoLocationSession::folderText() const { return display_raw_path(folder_); }
 
-QString UndoLocationSession::keptIn() const { return shown(kept_in_); }
+QString UndoLocationSession::keptIn() const { return display_raw_path(kept_in_); }
 
-void UndoLocationSession::settle(const Place place, std::string folder, std::string kept_in) {
-    place_ = place;
-    folder_ = std::move(folder);
-    kept_in_ = std::move(kept_in);
-    loaded_ = true;
+void UndoLocationSession::load() { request({}, {}); }
+
+void UndoLocationSession::choose(const Place place, std::string folder) {
+    if (place != Place::folder || !folder.empty()) {
+        request(place, std::move(folder));
+    }
 }
 
-void UndoLocationSession::load() {
+void UndoLocationSession::request(std::optional<Place> place, std::string folder) {
     if (!work_ || busy_) {
         return;
     }
     busy_ = true;
-    status_ = tr("Asking the engine…");
+    status_ = place ? tr("Moving the undo copies there…") : tr("Asking the engine…");
     emit changed();
-    const QPointer self{this};
-    static_cast<void>(QtConcurrent::run([self, work = work_] {
-        auto answer = work->backup_location();
-        postBack(self, [self, answer = std::move(answer)]() mutable {
-            self->busy_ = false;
-            if (!answer) {
-                self->status_ = tr("Could not ask the engine · %1")
-                                    .arg(QString::fromStdString(answer.error().message));
-            } else {
-                self->settle(place_named(answer->place), std::move(answer->folder),
-                             std::move(answer->kept_in));
-                self->status_.clear();
-            }
-            emit self->changed();
-        });
-    }));
-}
-
-void UndoLocationSession::choose(const Place place, std::string folder) {
-    if (!work_ || busy_ || (place == Place::folder && folder.empty())) {
-        return;
-    }
-    busy_ = true;
-    status_ = tr("Moving the undo copies there…");
-    emit changed();
-    const QPointer self{this};
-    static_cast<void>(QtConcurrent::run([self, work = work_, place, folder = std::move(folder)] {
-        auto answer = work->set_backup_location(name_of(place), folder);
-        postBack(self, [self, answer = std::move(answer)]() mutable {
-            self->busy_ = false;
-            if (!answer) {
-                self->status_ =
-                    tr("Not changed · %1").arg(QString::fromStdString(answer.error().message));
-            } else {
-                self->settle(place_named(answer->place), std::move(answer->folder),
-                             std::move(answer->kept_in));
-                self->status_ = tr("Undo copies are kept there now");
-            }
-            emit self->changed();
-        });
-    }));
+    QtConcurrent::run([work = work_, place, folder = std::move(folder)] {
+        return place ? work->set_backup_location(name_of(*place), folder) : work->backup_location();
+    }).then(this, [this, place](core::Result<engine::RemoteFileWork::BackupLocation> answer) {
+        busy_ = false;
+        if (!answer) {
+            status_ = (place ? tr("Not changed · %1") : tr("Could not ask the engine · %1"))
+                          .arg(QString::fromStdString(answer.error().message));
+        } else {
+            place_ = place_named(answer->place);
+            folder_ = std::move(answer->folder);
+            kept_in_ = std::move(answer->kept_in);
+            loaded_ = true;
+            status_ = place ? tr("Undo copies are kept there now") : QString{};
+        }
+        emit changed();
+    });
 }
 
 } // namespace trackknife::bench

@@ -63,14 +63,23 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
 
   public:
     using Page = SettingsPage;
+    // A row's watch and output controls follow the selection. Its folder
+    // controls follow the engine chosen to hold the library.
+    struct EnginePages {
+        QString address;
+        QString state;
+        QWidget* watch{};
+        QWidget* outputs{};
+        QWidget* folders{};
+        QWidget* playlists{};
+    };
+    using BuildEnginePages = std::function<std::vector<EnginePages>(QWidget*)>;
+
     explicit SettingsDialog(QWidget* parent = nullptr, OutputProfileStore profile_store = {},
-                            std::function<QWidget*(QWidget*)> library_folders = {},
+                            BuildEnginePages build_pages = {},
                             std::function<QWidget*(QWidget*)> scrobbling = {},
                             QList<QAction*> shortcuts = {},
-                            std::function<QWidget*(QWidget*)> undo_locations = {},
-                            std::function<QWidget*(QWidget*)> playlist_folders = {},
-                            std::function<QWidget*(QWidget*)> library_watch = {},
-                            std::function<QWidget*(QWidget*)> output_names = {});
+                            std::function<QWidget*(QWidget*)> undo_locations = {});
     ~SettingsDialog() override;
     void showPage(Page page);
     // The Naming page, with the move destinations of the engine
@@ -96,7 +105,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     // ("connected"), by "local" or its address.
     void showChosenEngine();
     void showLibraryFolders();
-    [[nodiscard]] QString engineState(const QString& address) const;
+    [[nodiscard]] EnginePages pagesFor(const QString& address) const;
     // A field shown from, and written to, the draft.
     void bind(QCheckBox* box, const char* key);
     void bind(QLineEdit* field, const char* key);
@@ -125,6 +134,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
     QListWidget* engines_view_{nullptr};
     QCheckBox* engine_upnp_{nullptr};
     SectionCard* folders_box_{nullptr};
+    std::vector<EnginePages> engine_pages_;
     QStackedWidget* library_folders_{nullptr};
     QLabel* folders_missing_{nullptr};
     // The library engine's playlist folder, a page per engine.

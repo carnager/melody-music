@@ -294,13 +294,10 @@ class PluginCard final : public QWidget {
 SettingsDialog::~SettingsDialog() = default;
 
 SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store,
-                               std::function<QWidget*(QWidget*)> library_folders,
+                               BuildEnginePages build_pages,
                                std::function<QWidget*(QWidget*)> scrobbling,
                                QList<QAction*> shortcuts,
-                               std::function<QWidget*(QWidget*)> undo_locations,
-                               std::function<QWidget*(QWidget*)> playlist_folders,
-                               std::function<QWidget*(QWidget*)> library_watch,
-                               std::function<QWidget*(QWidget*)> output_names)
+                               std::function<QWidget*(QWidget*)> undo_locations)
     : QDialog(parent) {
     setWindowTitle(QStringLiteral("Settings"));
     setObjectName(QStringLiteral("bench-settings-dialog"));
@@ -763,16 +760,6 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     // folders -- asked of it, and changed on it at once.
     library_watch_ = new QStackedWidget(engine);
     library_watch_->setObjectName(QStringLiteral("bench-settings-library-watch"));
-    if (library_watch) {
-        auto* pages = library_watch(library_watch_);
-        for (auto* page : pages->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
-            if (page->property("engine-address").isValid()) {
-                page->setParent(nullptr);
-                library_watch_->addWidget(page);
-            }
-        }
-        pages->deleteLater();
-    }
     library_watch_->setVisible(false);
     engine_layout->addWidget(library_watch_);
 
@@ -782,16 +769,6 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     outputs_box_->setObjectName(QStringLiteral("bench-settings-outputs"));
     output_names_ = new QStackedWidget(outputs_box_);
     output_names_->setObjectName(QStringLiteral("bench-settings-output-names"));
-    if (output_names) {
-        auto* pages = output_names(output_names_);
-        for (auto* page : pages->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
-            if (page->property("engine-address").isValid()) {
-                page->setParent(nullptr);
-                output_names_->addWidget(page);
-            }
-        }
-        pages->deleteLater();
-    }
     outputs_box_->bodyLayout()->addWidget(output_names_);
     outputs_box_->setVisible(false);
     engine_layout->addWidget(outputs_box_);
@@ -801,22 +778,10 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     folders_box_ = new SectionCard(QStringLiteral("Music folders"), engine);
     library_folders_ = new QStackedWidget(folders_box_);
     library_folders_->setObjectName(QStringLiteral("bench-settings-library-folders"));
-    if (library_folders) {
-        auto* pages = library_folders(library_folders_);
-        // One page per engine with a library, each naming its engine.
-        for (auto* page : pages->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
-            if (page->property("engine-address").isValid()) {
-                page->setParent(nullptr);
-                library_folders_->addWidget(page);
-            }
-        }
-        pages->deleteLater();
-    }
     folders_missing_ = new QLabel(folders_box_);
     folders_missing_->setObjectName(QStringLiteral("bench-settings-library-folders-missing"));
     folders_missing_->setWordWrap(true);
     folders_missing_->setForegroundRole(QPalette::PlaceholderText);
-    library_folders_->addWidget(folders_missing_);
     folders_box_->bodyLayout()->addWidget(library_folders_);
     engine_layout->addWidget(folders_box_);
 
@@ -825,16 +790,24 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     playlists_box_->setObjectName(QStringLiteral("bench-settings-playlists"));
     playlist_folders_ = new QStackedWidget(playlists_box_);
     playlist_folders_->setObjectName(QStringLiteral("bench-settings-playlist-folders"));
-    if (playlist_folders) {
-        auto* pages = playlist_folders(playlist_folders_);
-        for (auto* page : pages->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
-            if (page->property("engine-address").isValid()) {
-                page->setParent(nullptr);
-                playlist_folders_->addWidget(page);
+    if (build_pages) {
+        engine_pages_ = build_pages(this);
+        for (const auto& pages : engine_pages_) {
+            if (pages.watch) {
+                library_watch_->addWidget(pages.watch);
+            }
+            if (pages.outputs) {
+                output_names_->addWidget(pages.outputs);
+            }
+            if (pages.folders) {
+                library_folders_->addWidget(pages.folders);
+            }
+            if (pages.playlists) {
+                playlist_folders_->addWidget(pages.playlists);
             }
         }
-        pages->deleteLater();
     }
+    library_folders_->addWidget(folders_missing_);
     playlists_box_->bodyLayout()->addWidget(playlist_folders_);
     engine_layout->addWidget(playlists_box_);
 
@@ -1638,7 +1611,7 @@ void SettingsDialog::refreshEngineRows() {
         if (!where.isEmpty()) {
             parts << where;
         }
-        if (const auto state = engineState(address); !state.isEmpty()) {
+        if (const auto state = pagesFor(address).state; !state.isEmpty()) {
             parts << state;
         }
         if (address == library) {
@@ -1678,14 +1651,9 @@ void SettingsDialog::refreshEngineRows() {
     engines_view_->setCurrentRow(std::clamp(current, 0, engines_view_->count() - 1));
 }
 
-QString SettingsDialog::engineState(const QString& address) const {
-    for (int index = 0; index < library_folders_->count(); ++index) {
-        const auto* page = library_folders_->widget(index);
-        if (page->property("engine-address").toString() == address) {
-            return page->property("engine-state").toString();
-        }
-    }
-    return {};
+SettingsDialog::EnginePages SettingsDialog::pagesFor(const QString& address) const {
+    const auto found = std::ranges::find(engine_pages_, address, &EnginePages::address);
+    return found == engine_pages_.end() ? EnginePages{} : *found;
 }
 
 void SettingsDialog::showChosenEngine() {
@@ -1696,25 +1664,18 @@ void SettingsDialog::showChosenEngine() {
     const auto address = item != nullptr ? item->data(engine_address_role).toString()
                                          : QString::fromLatin1(library_engine_local);
     library_here_->setEnabled(address != session_->libraryEngine());
-    bool watched = false;
-    for (int index = 0; index < library_watch_->count(); ++index) {
-        if (library_watch_->widget(index)->property("engine-address").toString() == address) {
-            library_watch_->setCurrentIndex(index);
-            watched = true;
-        }
+    const auto pages = pagesFor(address);
+    if (pages.watch) {
+        library_watch_->setCurrentWidget(pages.watch);
     }
-    library_watch_->setVisible(watched);
-    bool outputs = false;
-    for (int index = 0; index < output_names_->count(); ++index) {
-        if (output_names_->widget(index)->property("engine-address").toString() == address) {
-            output_names_->setCurrentIndex(index);
-            outputs = true;
-        }
+    library_watch_->setVisible(pages.watch != nullptr);
+    if (pages.outputs) {
+        output_names_->setCurrentWidget(pages.outputs);
     }
     outputs_box_->setTitle(elsewhere
                                ? QStringLiteral("Outputs of %1").arg(session_->engine().label())
                                : QStringLiteral("Outputs of this computer's engine"));
-    outputs_box_->setVisible(outputs);
+    outputs_box_->setVisible(pages.outputs != nullptr);
 }
 
 void SettingsDialog::showLibraryFolders() {
@@ -1729,19 +1690,15 @@ void SettingsDialog::showLibraryFolders() {
     // Not to be taken for the paths above, which only say where its music
     // is reached from here: these are what its library holds.
     folders_box_->setTitle(QStringLiteral("Folders in the library of %1").arg(name));
-    playlists_box_->setVisible(false);
-    for (int index = 0; index < playlist_folders_->count(); ++index) {
-        if (playlist_folders_->widget(index)->property("engine-address").toString() == library) {
-            playlist_folders_->setCurrentIndex(index);
-            playlists_box_->setTitle(QStringLiteral("Playlists of %1").arg(name));
-            playlists_box_->setVisible(true);
-        }
+    const auto pages = pagesFor(library);
+    if (pages.playlists) {
+        playlist_folders_->setCurrentWidget(pages.playlists);
+        playlists_box_->setTitle(QStringLiteral("Playlists of %1").arg(name));
     }
-    for (int index = 0; index < library_folders_->count(); ++index) {
-        if (library_folders_->widget(index)->property("engine-address").toString() == library) {
-            library_folders_->setCurrentIndex(index);
-            return;
-        }
+    playlists_box_->setVisible(pages.playlists != nullptr);
+    if (pages.folders) {
+        library_folders_->setCurrentWidget(pages.folders);
+        return;
     }
     folders_missing_->setText(
         QStringLiteral("%1 is not reached yet: its folders show once it is connected, after "

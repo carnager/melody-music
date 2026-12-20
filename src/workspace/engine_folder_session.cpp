@@ -3,7 +3,7 @@
 #include "workspace/engine_folder_session.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
-#include "trackknife/core/local_sources.hpp"
+#include "bench/metadata_dialog_helpers.hpp"
 
 #include <QPointer>
 
@@ -17,10 +17,6 @@ namespace {
     return folder == "/" ? "/" + name : folder + "/" + name;
 }
 
-[[nodiscard]] QString shown(const std::string& raw) {
-    return QString::fromStdString(core::display_raw_path(raw));
-}
-
 } // namespace
 
 EngineFolderSession::EngineFolderSession(EngineFolderLister lister, std::string start,
@@ -29,7 +25,9 @@ EngineFolderSession::EngineFolderSession(EngineFolderLister lister, std::string 
     browse(std::move(start));
 }
 
-QString EngineFolderSession::path() const { return shown_ ? shown(shown_->path) : QString{}; }
+QString EngineFolderSession::path() const {
+    return shown_ ? display_raw_path(shown_->path) : QString{};
+}
 
 std::optional<std::size_t> EngineFolderSession::indexOf(const int row) const {
     if (row < 0 || static_cast<std::size_t>(row) >= visible_.size()) {
@@ -42,7 +40,7 @@ QStringList EngineFolderSession::folders() const {
     QStringList names;
     if (shown_) {
         for (const auto index : visible_) {
-            names.append(shown(shown_->folders[index]));
+            names.append(display_raw_path(shown_->folders[index]));
         }
     }
     return names;
@@ -62,7 +60,7 @@ std::vector<EngineFolderSession::Place> EngineFolderSession::places() const {
         places.push_back({.name = tr("Home"), .path = shown_->home});
     }
     for (const auto& root : shown_->roots) {
-        places.push_back({.name = shown(root), .path = root});
+        places.push_back({.name = display_raw_path(root), .path = root});
     }
     places.push_back({.name = tr("Root"), .path = "/"});
     return places;
@@ -81,7 +79,7 @@ std::vector<EngineFolderSession::Place> EngineFolderSession::crumbs() const {
         const auto end = std::min(path.find('/', at), path.size());
         if (end > at) {
             walked += "/" + path.substr(at, end - at);
-            crumbs.push_back({.name = shown(path.substr(at, end - at)), .path = walked});
+            crumbs.push_back({.name = display_raw_path(path.substr(at, end - at)), .path = walked});
         }
         at = end + 1;
     }

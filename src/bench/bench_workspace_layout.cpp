@@ -750,60 +750,6 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             return existing;
         }
     }
-    // Every engine's music folders, a page each, naming the engine
-    // it is of ("local", or its address) and what is known of it: the
-    // Engines page shows the one holding the library. The same folders its
-    // library's Folders… opens.
-    std::function<QWidget*(QWidget*)> library_folders;
-    if (std::ranges::any_of(workspace_->engines_,
-                            [](const auto& engine) { return engine->library != nullptr; })) {
-        library_folders = [this](QWidget* parent) -> QWidget* {
-            auto* pages = new QWidget(parent);
-            for (const auto& engine : workspace_->engines_) {
-                if (engine->library == nullptr) {
-                    continue;
-                }
-                auto* folders = engine->library->createFoldersWidget(pages);
-                folders->setProperty("engine-address",
-                                     engine->key.isLocal()
-                                         ? QString::fromLatin1(SettingsKeys::library_engine_local)
-                                         : engine->setting.address);
-                folders->setProperty("engine-state",
-                                     engine->catalogue != nullptr && engine->catalogue->reachable()
-                                         ? tr("connected")
-                                         : tr("not reached"));
-            }
-            return pages;
-        };
-    }
-    // Where each engine's playlists are, a page each as its music
-    // folders are: the Engines page shows the one holding the library.
-    std::function<QWidget*(QWidget*)> playlist_folders;
-    if (std::ranges::any_of(workspace_->engines_,
-                            [](const auto& engine) { return engine->file_work != nullptr; })) {
-        playlist_folders = [this](QWidget* parent) -> QWidget* {
-            auto* pages = new QWidget(parent);
-            for (const auto& engine : workspace_->engines_) {
-                if (engine->file_work == nullptr) {
-                    continue;
-                }
-                const auto name = engine->key.isLocal() ? tr("This computer")
-                                                        : workspace_->engineName(engine->key);
-                auto* session = new PlaylistFolderSession(
-                    engine->file_work,
-                    engine->key.isLocal() ? EngineFolderLister{}
-                                          : workspace_->engineFolderLister(engine->file_work),
-                    pages);
-                auto* shown = new PlaylistFolderWidget(*session, name, pages);
-                session->setParent(shown);
-                shown->setProperty("engine-address",
-                                   engine->key.isLocal()
-                                       ? QString::fromLatin1(SettingsKeys::library_engine_local)
-                                       : engine->setting.address);
-            }
-            return pages;
-        };
-    }
     // Where each engine keeps its undo copies, asked of it.
     std::function<QWidget*(QWidget*)> undo_locations;
     if (std::ranges::any_of(workspace_->engines_,
@@ -844,19 +790,38 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             return widget;
         };
     }
-    // Whether each engine watches its library's folders, asked of
-    // it; the Engines page shows the one chosen there.
-    std::function<QWidget*(QWidget*)> library_watch = [this](QWidget* parent) -> QWidget* {
-        auto* pages = new QWidget(parent);
+    const auto build_pages = [this](QWidget* parent) {
+        std::vector<SettingsDialog::EnginePages> pages;
         for (const auto& engine : workspace_->engines_) {
-            if (engine->catalogue == nullptr || !engine->catalogue->endpoint()) {
+            auto& controls = pages.emplace_back();
+            const bool local = engine->key.isLocal();
+            controls.address = local ? QString::fromLatin1(SettingsKeys::library_engine_local)
+                                     : engine->setting.address;
+            if (engine->library) {
+                controls.folders = engine->library->createFoldersWidget(parent);
+                controls.state = engine->catalogue && engine->catalogue->reachable()
+                                     ? tr("connected")
+                                     : tr("not reached");
+            }
+            if (engine->file_work) {
+                auto* playlists = new PlaylistFolderSession(
+                    engine->file_work,
+                    local ? EngineFolderLister{}
+                          : workspace_->engineFolderLister(engine->file_work),
+                    parent);
+                const auto name = local ? tr("This computer") : workspace_->engineName(engine->key);
+                controls.playlists = new PlaylistFolderWidget(*playlists, name, parent);
+                playlists->setParent(controls.playlists);
+            }
+            if (!engine->catalogue || !engine->catalogue->endpoint()) {
                 continue;
             }
-            auto* row = new QWidget(pages);
-            row->setProperty("engine-address",
-                             engine->key.isLocal()
-                                 ? QString::fromLatin1(SettingsKeys::library_engine_local)
-                                 : engine->setting.address);
+            const auto& endpoint = *engine->catalogue->endpoint();
+            auto* outputs = new OutputNamesSession(endpoint);
+            controls.outputs = new OutputNamesWidget(*outputs, parent);
+            outputs->setParent(controls.outputs);
+            auto* row = new QWidget(parent);
+            controls.watch = row;
             auto* layout = new QHBoxLayout(row);
             layout->setContentsMargins(0, 0, 0, 0);
             auto* box = new QCheckBox(tr("Watch its library folders for changes"), row);
@@ -870,7 +835,7 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
             note->setForegroundRole(QPalette::PlaceholderText);
             layout->addWidget(box);
             layout->addWidget(note, 1);
-            auto* session = new LibraryWatchSession(*engine->catalogue->endpoint(), row);
+            auto* session = new LibraryWatchSession(endpoint, row);
             const auto show = [box, note, session] {
                 const QSignalBlocker blocker{box};
                 box->setChecked(session->watching());
@@ -884,29 +849,10 @@ trackknife::bench::BenchMainWindow::showSettingsDialog(const SettingsDialog::Pag
         }
         return pages;
     };
-    // Each engine's outputs, named and shown or not, asked of it;
-    // the Engines page shows the one chosen there.
-    std::function<QWidget*(QWidget*)> output_names = [this](QWidget* parent) -> QWidget* {
-        auto* pages = new QWidget(parent);
-        for (const auto& engine : workspace_->engines_) {
-            if (engine->catalogue == nullptr || !engine->catalogue->endpoint()) {
-                continue;
-            }
-            auto* session = new OutputNamesSession(*engine->catalogue->endpoint());
-            auto* outputs = new OutputNamesWidget(*session, pages);
-            session->setParent(outputs);
-            outputs->setProperty("engine-address",
-                                 engine->key.isLocal()
-                                     ? QString::fromLatin1(SettingsKeys::library_engine_local)
-                                     : engine->setting.address);
-        }
-        return pages;
-    };
     auto* dialog = new SettingsDialog(
-        this, workspace_->buildOutputProfileStore(), std::move(library_folders),
+        this, workspace_->buildOutputProfileStore(), build_pages,
         [this](QWidget* parent) { return buildScrobblingSettings(parent); },
-        configurable_shortcuts_, std::move(undo_locations), std::move(playlist_folders),
-        std::move(library_watch), std::move(output_names));
+        configurable_shortcuts_, std::move(undo_locations));
     // Profile edits in Settings refresh every open tag editor's
     // selectors immediately.
     connect(dialog, &SettingsDialog::outputProfilesChanged, this, [this] {
