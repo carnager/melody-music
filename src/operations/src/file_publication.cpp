@@ -1810,11 +1810,8 @@ core::Result<FilePublicationCommitResult> undo_same_filesystem_publication(
         return std::unexpected(std::move(loaded.error()));
     }
     if (!*loaded) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::not_found,
-            .message = "File publication was not found for undo",
-            .context = {{"journal_id", journal_id.to_string()}},
-        });
+        return core::fail(core::ErrorCode::not_found, "File publication was not found for undo",
+                          {{"journal_id", journal_id.to_string()}});
     }
     const auto& original = **loaded;
     if (original.publication != OutputPathPublicationKind::same_filesystem_rename ||
@@ -3183,11 +3180,8 @@ undo_retained_publication(const core::StableId& journal_id, FilePublicationJourn
         return std::unexpected(std::move(loaded.error()));
     }
     if (!*loaded) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::not_found,
-            .message = "The publication kept no source to restore",
-            .context = {{"journal_id", journal_id.to_string()}},
-        });
+        return core::fail(core::ErrorCode::not_found, "The publication kept no source to restore",
+                          {{"journal_id", journal_id.to_string()}});
     }
     auto backup = std::move(**loaded);
     const auto& record = backup.publication;
@@ -3257,11 +3251,9 @@ core::Result<void> release_publication_backup(const core::StableId& journal_id,
         return std::unexpected(std::move(loaded.error()));
     }
     if (!*loaded || (**loaded).state != BackupState::retained) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "The publication has no retained source to release",
-            .context = {{"journal_id", journal_id.to_string()}},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "The publication has no retained source to release",
+                          {{"journal_id", journal_id.to_string()}});
     }
     const auto& record = (**loaded).publication;
     const auto retained = kept_path_of(**loaded);

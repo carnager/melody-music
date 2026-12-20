@@ -1031,9 +1031,7 @@ core::Result<void> UpnpAudition::set_volume_percent(int percent) {
 core::Result<void> UpnpAudition::set_replay_gain_mode(const audio::ReplayGainMode mode) {
     if (mode != audio::ReplayGainMode::off && mode != audio::ReplayGainMode::track &&
         mode != audio::ReplayGainMode::album) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "unknown ReplayGain mode",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, "unknown ReplayGain mode");
     }
     bool changed = false;
     {
@@ -1057,9 +1055,7 @@ core::Result<void> UpnpAudition::set_replay_gain_mode(const audio::ReplayGainMod
 }
 core::Result<void> UpnpAudition::set_replay_gain_preamps(audio::ReplayGainPreamps preamps) {
     if (!std::isfinite(preamps.with_gain_db) || !std::isfinite(preamps.without_gain_db)) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "ReplayGain preamps must be finite",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, "ReplayGain preamps must be finite");
     }
     preamps.with_gain_db = std::clamp(preamps.with_gain_db, -audio::maximum_replay_gain_preamp_db,
                                       audio::maximum_replay_gain_preamp_db);

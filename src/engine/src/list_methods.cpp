@@ -479,9 +479,7 @@ void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& playe
             return std::unexpected(std::move(edited.error()));
         }
         if (!*edited) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
-                                               .message = "the queue plays another list",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::conflict, "the queue plays another list");
         }
         return Json{{"queue_revision", player.state().queue_revision}};
     });
@@ -518,10 +516,8 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             return std::unexpected(std::move(list.error()));
         }
         if (!*list) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::not_found,
-                            .message = "there is no such list",
-                            .context = {{.key = "id", .value = id->to_string()}}});
+            return core::fail(core::ErrorCode::not_found, "there is no such list",
+                              {{.key = "id", .value = id->to_string()}});
         }
         auto rendered = summary_json((*list)->summary);
         auto items = Json::array();
@@ -531,10 +527,8 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         // With a format, each item also as one line of text.
         if (const auto format = params.find("format"); format != params.end()) {
             if (!format->is_string()) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::invalid_argument,
-                                .message = "a format is a string",
-                                .context = {{.key = "param", .value = "format"}}});
+                return core::fail(core::ErrorCode::invalid_argument, "a format is a string",
+                                  {{.key = "param", .value = "format"}});
             }
             std::vector<Catalogue::EntryToFormat> entries;
             entries.reserve((*list)->items.size());
@@ -806,9 +800,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         "list.from_query",
         [&workspace, catalogue, changed](const Json& params) -> core::Result<Json> {
             if (catalogue == nullptr) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                                   .message = "this engine has no library",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::unsupported, "this engine has no library");
             }
             const auto source = params.find("query");
             if (source == params.end() || !source->is_string()) {
@@ -967,10 +959,9 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             return std::unexpected(std::move(list.error()));
         }
         if (!*list || (*list)->items.empty()) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::not_found,
-                            .message = *list ? "the list is empty" : "there is no such list",
-                            .context = {{.key = "id", .value = id->to_string()}}});
+            return core::fail(core::ErrorCode::not_found,
+                              *list ? "the list is empty" : "there is no such list",
+                              {{.key = "id", .value = id->to_string()}});
         }
         auto start = (*list)->items.front().entry_id;
         if (const auto entry = params.find("entry"); entry != params.end() && entry->is_string()) {

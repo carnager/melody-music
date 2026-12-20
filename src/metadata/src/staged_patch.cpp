@@ -41,11 +41,8 @@ core::Result<bool> StagedMetadataPatchSet::replace_values(const StagedMetadataSe
                                                           const std::size_t field_index,
                                                           std::vector<std::string> values) {
     if (values.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "a staged replacement must contain at least one value",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a staged replacement must contain at least one value");
     }
     return store_patch(selection, StagedMetadataPatch{
                                       .item_index = item_index,
@@ -180,29 +177,21 @@ StagedMetadataPatchSet::project_items(const StagedMetadataSelection& selection,
                                       const std::span<const std::size_t> item_indexes,
                                       const core::CancellationToken& cancellation) const {
     const auto cancelled = [] {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled,
-            .message = "staged metadata projection was cancelled",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::cancelled, "staged metadata projection was cancelled");
     };
     if (cancellation.is_cancellation_requested()) {
         return cancelled();
     }
     for (std::size_t position = 0U; position < item_indexes.size(); ++position) {
         if (item_indexes[position] >= selection.item_count()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invalid_argument,
-                .message = "staged metadata projection item is out of range",
-                .context = {{.key = "item", .value = std::to_string(item_indexes[position])}},
-            });
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "staged metadata projection item is out of range",
+                              {{.key = "item", .value = std::to_string(item_indexes[position])}});
         }
         if (position > 0U && item_indexes[position - 1U] >= item_indexes[position]) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invalid_argument,
-                .message = "staged metadata projection items must be sorted and unique",
-                .context = {{.key = "position", .value = std::to_string(position)}},
-            });
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "staged metadata projection items must be sorted and unique",
+                              {{.key = "position", .value = std::to_string(position)}});
         }
     }
 
@@ -363,17 +352,13 @@ core::Result<CarriedMetadataPatches>
 carry_staged_patches(const StagedMetadataSelection& from, const StagedMetadataPatchSet& patches,
                      StagedMetadataSelection& onto, const std::span<const std::size_t> moved) {
     if (from.item_count() != onto.item_count()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invariant,
-                                           .message = "a selection read anew has other rows",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invariant, "a selection read anew has other rows");
     }
     CarriedMetadataPatches carried;
     for (const auto& patch : patches.patches()) {
         if (from.source(patch.item_index).raw_path != onto.source(patch.item_index).raw_path &&
             !std::ranges::contains(moved, patch.item_index)) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::invariant,
-                                               .message = "a selection read anew has other rows",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::invariant, "a selection read anew has other rows");
         }
         const auto& field = from.field(patch.field_index);
         auto target = field.exact_native_name

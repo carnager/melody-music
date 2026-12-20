@@ -42,10 +42,8 @@ core::Result<std::string> build_acoustid_lookup_body(const std::string_view clie
                                                      const std::size_t duration_seconds,
                                                      const std::string_view fingerprint) {
     if (client_key.empty() || duration_seconds == 0U || fingerprint.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "an AcoustID lookup needs a client key, a duration, and a fingerprint",
-            .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "an AcoustID lookup needs a client key, a duration, and a fingerprint");
     }
     return "client=" + form_encoded(client_key) + "&format=json&meta=recordings+releases" +
            "&duration=" + std::to_string(duration_seconds) +

@@ -308,11 +308,10 @@ ensure_convert_capacity(EncoderPipeline& pipeline, const std::string& raw_path, 
         if (file >= 0) {
             ::close(file);
         }
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::io,
-                        .message = std::string{"synchronizing the converted file failed: "} +
-                                   std::generic_category().message(saved),
-                        .context = {{.key = "path", .value = raw_path}}});
+        return core::fail(core::ErrorCode::io,
+                          std::string{"synchronizing the converted file failed: "} +
+                              std::generic_category().message(saved),
+                          {{.key = "path", .value = raw_path}});
     }
     ::close(file);
     if (auto published = core::publish_no_replace_at(AT_FDCWD, temporary.native(), AT_FDCWD,
@@ -467,10 +466,9 @@ fields_to_transfer(const metadata::MetadataDocument& document, const EncoderPres
                                                        const std::string& raw_path) {
     if (artwork.bytes.empty() ||
         (artwork.mime_type != "image/png" && artwork.mime_type != "image/jpeg")) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "conversion artwork requires PNG or JPEG bytes",
-                        .context = {{.key = "path", .value = raw_path}}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "conversion artwork requires PNG or JPEG bytes",
+                          {{.key = "path", .value = raw_path}});
     }
     if (preset.container_name == "opus" || preset.container_name == "ogg") {
         if (const auto set = av_dict_set(&pipeline.format->metadata, "METADATA_BLOCK_PICTURE",
@@ -542,10 +540,9 @@ fields_to_transfer(const metadata::MetadataDocument& document, const EncoderPres
             std::move(reread.error()).with_context("verify", "rereading converted artwork failed"));
     }
     if (*reread != artwork.bytes) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invariant,
-                        .message = "converted artwork reread differs from the request",
-                        .context = {{.key = "path", .value = raw_path}}});
+        return core::fail(core::ErrorCode::invariant,
+                          "converted artwork reread differs from the request",
+                          {{.key = "path", .value = raw_path}});
     }
     return {};
 }
@@ -560,10 +557,9 @@ fields_to_transfer(const metadata::MetadataDocument& document, const EncoderPres
                                                      const std::string& raw_path) {
     TagLib::FileRef file{temporary_path.c_str()};
     if (file.isNull()) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::io,
-                        .message = "reopening the converted file for tag writing failed",
-                        .context = {{.key = "path", .value = raw_path}}});
+        return core::fail(core::ErrorCode::io,
+                          "reopening the converted file for tag writing failed",
+                          {{.key = "path", .value = raw_path}});
     }
     TagLib::PropertyMap properties;
     for (const auto& field : document.effective_fields()) {
@@ -579,9 +575,8 @@ fields_to_transfer(const metadata::MetadataDocument& document, const EncoderPres
     }
     file.setProperties(properties);
     if (!file.save()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::io,
-                                           .message = "writing the converted tags failed",
-                                           .context = {{.key = "path", .value = raw_path}}});
+        return core::fail(core::ErrorCode::io, "writing the converted tags failed",
+                          {{.key = "path", .value = raw_path}});
     }
     return {};
 }
@@ -599,21 +594,19 @@ fields_to_transfer(const metadata::MetadataDocument& document, const EncoderPres
     for (const auto& field : document.effective_fields()) {
         const auto values = reread->document.effective_values(field.canonical_name);
         if (values != field.values) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invariant,
-                .message = "converted metadata reread differs for " + field.canonical_name,
-                .context = {{.key = "path", .value = raw_path},
-                            {.key = "field", .value = field.canonical_name}}});
+            return core::fail(core::ErrorCode::invariant,
+                              "converted metadata reread differs for " + field.canonical_name,
+                              {{.key = "path", .value = raw_path},
+                               {.key = "field", .value = field.canonical_name}});
         }
     }
     // Loudness fields were stripped before the transfer; none may survive.
     for (const auto& field : reread->document.effective_fields()) {
         if (is_loudness_field(field.canonical_name)) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invariant,
-                .message = "stale ReplayGain survived the conversion as " + field.canonical_name,
-                .context = {{.key = "path", .value = raw_path},
-                            {.key = "field", .value = field.canonical_name}}});
+            return core::fail(core::ErrorCode::invariant,
+                              "stale ReplayGain survived the conversion as " + field.canonical_name,
+                              {{.key = "path", .value = raw_path},
+                               {.key = "field", .value = field.canonical_name}});
         }
     }
     return {};
@@ -626,10 +619,9 @@ fields_to_transfer(const metadata::MetadataDocument& document, const EncoderPres
     const std::string& temporary_path, const std::string& destination_raw_path) {
     const auto* const codec = avcodec_find_encoder_by_name(preset.codec_name.c_str());
     if (codec == nullptr) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "encoder " + preset.codec_name +
-                                                      " is not built into this FFmpeg",
-                                           .context = {{.key = "preset", .value = preset.id}}});
+        return core::fail(core::ErrorCode::unsupported,
+                          "encoder " + preset.codec_name + " is not built into this FFmpeg",
+                          {{.key = "preset", .value = preset.id}});
     }
 
     auto pipeline = std::make_unique<EncoderPipeline>();
@@ -757,37 +749,31 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
     const std::filesystem::path destination{request.destination_raw_path};
     std::error_code exists_error;
     if (std::filesystem::exists(destination, exists_error)) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::conflict,
-                        .message = "the conversion destination already exists",
-                        .context = {{.key = "path", .value = request.destination_raw_path}}});
+        return core::fail(core::ErrorCode::conflict, "the conversion destination already exists",
+                          {{.key = "path", .value = request.destination_raw_path}});
     }
     if (request.target_sample_rate && request.sample_rate_cap) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "a forced sample rate and a downsample-only cap are mutually exclusive",
-            .context = {{.key = "path", .value = request.destination_raw_path}}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a forced sample rate and a downsample-only cap are mutually exclusive",
+                          {{.key = "path", .value = request.destination_raw_path}});
     }
     for (const auto& rate : {request.target_sample_rate, request.sample_rate_cap}) {
         if (rate && (*rate < 8'000 || *rate > 768'000)) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::invalid_argument,
-                            .message = "the requested sample rate must be between 8 and 768 kHz",
-                            .context = {{.key = "path", .value = request.destination_raw_path}}});
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "the requested sample rate must be between 8 and 768 kHz",
+                              {{.key = "path", .value = request.destination_raw_path}});
         }
     }
     if (request.target_bit_depth && request.keep_source_bit_depth) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "a forced bit depth and keep-source depth are mutually exclusive",
-            .context = {{.key = "path", .value = request.destination_raw_path}}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a forced bit depth and keep-source depth are mutually exclusive",
+                          {{.key = "path", .value = request.destination_raw_path}});
     }
     if (request.target_bit_depth &&
         (*request.target_bit_depth != 16 && *request.target_bit_depth != 24)) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "the requested bit depth must be 16 or 24",
-                        .context = {{.key = "path", .value = request.destination_raw_path}}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "the requested bit depth must be 16 or 24",
+                          {{.key = "path", .value = request.destination_raw_path}});
     }
     // Keep-source depth reads the stored format from the probe: at most 16
     // stored bits keeps 16, everything else — including float and unknown —
@@ -810,10 +796,9 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
     }
     std::error_code parent_error;
     if (!std::filesystem::is_directory(destination.parent_path(), parent_error)) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "the conversion destination directory does not exist",
-                        .context = {{.key = "path", .value = request.destination_raw_path}}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "the conversion destination directory does not exist",
+                          {{.key = "path", .value = request.destination_raw_path}});
     }
 
     auto decoder =
@@ -856,12 +841,10 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
         if (request.gain_mode != ConversionGainMode::none ||
             !std::isfinite(*request.fixed_gain_db) || *request.fixed_gain_db < -80.0 ||
             *request.fixed_gain_db > 20.0) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invalid_argument,
-                .message = "fixed_gain_db must be between -80 and +20 dB and not combined with "
-                           "gain_mode",
-                .context = {{.key = "path", .value = request.source_raw_path}},
-            });
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "fixed_gain_db must be between -80 and +20 dB and not combined with "
+                              "gain_mode",
+                              {{.key = "path", .value = request.source_raw_path}});
         }
         gain_multiplier = static_cast<float>(std::pow(10.0, *request.fixed_gain_db / 20.0));
     } else if (request.gain_mode != ConversionGainMode::none) {
@@ -908,12 +891,10 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
         if (!gain || !std::isfinite(*gain) || !std::isfinite(request.gain_preamp_db)) {
             // Silently converting at unity would misreport the requested
             // loudness change; fail closed so the missing scan is visible.
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invalid_argument,
-                .message = "the source has no ReplayGain value the converter can apply — "
-                           "scan loudness first, or set Gain to “Do not apply gain”",
-                .context = {{.key = "path", .value = request.source_raw_path}},
-            });
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "the source has no ReplayGain value the converter can apply — "
+                              "scan loudness first, or set Gain to “Do not apply gain”",
+                              {{.key = "path", .value = request.source_raw_path}});
         }
         auto multiplier =
             std::pow(10.0, (*gain + static_cast<double>(request.gain_preamp_db)) / 20.0);
@@ -1033,10 +1014,9 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
     }
     if (verify->output_format().sample_rate != output_rate ||
         verify->output_format().channels != output_channels) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invariant,
-                        .message = "converted audio reread with an unexpected format",
-                        .context = {{.key = "path", .value = request.destination_raw_path}}});
+        return core::fail(core::ErrorCode::invariant,
+                          "converted audio reread with an unexpected format",
+                          {{.key = "path", .value = request.destination_raw_path}});
     }
     std::int64_t verified_frames = 0;
     while (true) {
@@ -1058,12 +1038,11 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
         static_cast<double>(decoded_frames) * output_rate / source_format.sample_rate));
     const auto tolerance = std::max<std::int64_t>(output_rate / 5, 1);
     if (std::abs(verified_frames - expected_output_frames) > tolerance) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invariant,
-            .message = "converted audio duration differs from the source",
-            .context = {{.key = "path", .value = request.destination_raw_path},
-                        {.key = "expected_frames", .value = std::to_string(expected_output_frames)},
-                        {.key = "verified_frames", .value = std::to_string(verified_frames)}}});
+        return core::fail(
+            core::ErrorCode::invariant, "converted audio duration differs from the source",
+            {{.key = "path", .value = request.destination_raw_path},
+             {.key = "expected_frames", .value = std::to_string(expected_output_frames)},
+             {.key = "verified_frames", .value = std::to_string(verified_frames)}});
     }
 
     if (auto written = write_transfer_tags(temporary.native(), transfer_metadata,

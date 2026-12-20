@@ -478,10 +478,8 @@ void ArtworkSession::pasteFrontCover(const QImage& image) {
     emit changed();
     paste_watcher_.setFuture(QtConcurrent::run([image, directory]() -> core::Result<QString> {
         const auto fail = [] {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::io,
-                            .message = "Could not cache the pasted cover (maximum 16 MiB)",
-                            .context = {}});
+            return core::fail(core::ErrorCode::io,
+                              "Could not cache the pasted cover (maximum 16 MiB)");
         };
         QByteArray bytes;
         QBuffer buffer(&bytes);
@@ -1262,14 +1260,10 @@ void ArtworkSession::coverFromFile(const QString& path,
         [path]() -> core::Result<QByteArray> {
             QFile file{path};
             if (!file.open(QIODevice::ReadOnly)) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::io,
-                                                   .message = file.errorString().toStdString(),
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::io, file.errorString().toStdString());
             }
             if (file.size() > static_cast<qint64>(operations::maximum_fittable_artwork_bytes)) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::limit_exceeded,
-                                                   .message = "the image is too large",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::limit_exceeded, "the image is too large");
             }
             return file.readAll();
         },

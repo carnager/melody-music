@@ -677,11 +677,8 @@ core::Result<void> SqliteFilePublicationJournal::transition(
     }
     const auto kind_result = sqlite3_step(kind_query->get());
     if (kind_result == SQLITE_DONE) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::not_found,
-            .message = "File-publication journal was not found",
-            .context = {{.key = "journal_id", .value = id.to_string()}},
-        });
+        return core::fail(core::ErrorCode::not_found, "File-publication journal was not found",
+                          {{.key = "journal_id", .value = id.to_string()}});
     }
     if (kind_result != SQLITE_ROW) {
         return std::unexpected(database_error(database, "Could not load publication"));
@@ -733,11 +730,9 @@ core::Result<void> SqliteFilePublicationJournal::transition(
         return updated;
     }
     if (sqlite3_changes(database) != 1) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "File-publication journal changed before the requested transition",
-            .context = {{.key = "journal_id", .value = id.to_string()}},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "File-publication journal changed before the requested transition",
+                          {{.key = "journal_id", .value = id.to_string()}});
     }
     // Completed, a publication that wrote a new file keeps the
     // source it replaced, retained for undo.
@@ -990,9 +985,7 @@ SqliteFilePublicationJournal::relocate_kept(const core::StableId& id, const std:
         return updated;
     }
     if (sqlite3_changes(database) != 1) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
-                                           .message = "Only a retained source can be moved",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::conflict, "Only a retained source can be moved");
     }
     return {};
 }
@@ -1032,11 +1025,9 @@ core::Result<void> SqliteFilePublicationJournal::transition_backup(
         return updated;
     }
     if (sqlite3_changes(database) != 1) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "Retained source changed before the requested transition",
-            .context = {{.key = "journal_id", .value = id.to_string()}},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "Retained source changed before the requested transition",
+                          {{.key = "journal_id", .value = id.to_string()}});
     }
     return {};
 }

@@ -1045,11 +1045,8 @@ fingerprint_embedded_artwork_inventory(const std::span<const ArtworkInventoryIte
     for (std::size_t index = 0U; index < items.size(); ++index) {
         const auto& item = items[index];
         if (item.provenance != ArtworkProvenance::embedded || item.source_ordinal != index) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invalid_argument,
-                .message = "embedded artwork inventory is not ordered by contiguous ordinals",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "embedded artwork inventory is not ordered by contiguous ordinals");
         }
         append_u64(index);
         bytes.push_back(static_cast<unsigned char>(item.role));

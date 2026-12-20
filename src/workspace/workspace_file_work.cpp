@@ -379,9 +379,7 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
                                    const core::CancellationToken& cancellation)
                 -> core::Result<std::vector<operations::UndoOutcome>> {
                 if (!work) {
-                    return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                                       .message = "No engine to undo the write",
-                                                       .context = {}});
+                    return core::fail(core::ErrorCode::unsupported, "No engine to undo the write");
                 }
                 // A file sent to the library is taken back there first; one
                 // that cannot be -- changed since -- stays where it went.
@@ -434,9 +432,7 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
                               const core::CancellationToken& cancellation)
                 -> core::Result<engine::ConvertedFiles> {
                 if (!work) {
-                    return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                                       .message = "No engine to convert the files",
-                                                       .context = {}});
+                    return core::fail(core::ErrorCode::unsupported, "No engine to convert the files");
                 }
                 return work->convert_beside(paths, preset, report, cancellation);
             },

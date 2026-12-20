@@ -522,11 +522,7 @@ core::Result<CompiledTkq> compile_tkq(const std::string_view source, const TkqLi
         return std::unexpected(std::move(tokens.error()));
     }
     if (tokens->empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "the query is empty",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument, "the query is empty");
     }
     CompiledTkq compiled;
     compiled.source = std::string{source};

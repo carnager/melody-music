@@ -368,9 +368,7 @@ RemoteCatalogue::scan(const core::CancellationToken& cancellation,
     // The job reports its own error in the outcome rather than failing the
     // submission, since by then the caller has already been told it started.
     if (const auto failed = outcome->find("error"); failed != outcome->end()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::backend,
-                                           .message = failed->get<std::string>(),
-                                           .context = {}});
+        return core::fail(core::ErrorCode::backend, failed->get<std::string>());
     }
     progress.visited.store(outcome->value("visited", std::size_t{0}));
     progress.indexed.store(outcome->value("indexed", std::size_t{0}));
@@ -446,8 +444,7 @@ RemoteCatalogue::fetch_artist_image(const std::string& artist, const bool force,
                 ? failed->value("message", std::string{"artist image lookup failed"})
             : failed->is_string() ? failed->get<std::string>()
                                   : std::string{"artist image lookup failed"};
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::backend, .message = message, .context = {}});
+        return core::fail(core::ErrorCode::backend, message);
     }
     const auto result = outcome->find("result");
     if (result == outcome->end() || !result->is_object()) {
@@ -479,8 +476,7 @@ RemoteCatalogue::fetch_missing_artist_images(const core::CancellationToken& canc
             failed->is_object() ? failed->value("message", std::string{"artist image fetch failed"})
             : failed->is_string() ? failed->get<std::string>()
                                   : std::string{"artist image fetch failed"};
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::backend, .message = message, .context = {}});
+        return core::fail(core::ErrorCode::backend, message);
     }
     const auto result = outcome->find("result");
     if (result == outcome->end() || !result->is_object()) {

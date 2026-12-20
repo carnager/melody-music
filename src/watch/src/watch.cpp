@@ -143,11 +143,9 @@ std::vector<PresentFile> present_files(const FolderMapping& mapping) {
 core::Result<std::unique_ptr<TreeWatcher>> TreeWatcher::create() {
     const auto descriptor = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (descriptor < 0) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::io,
-            .message = "could not start watching",
-            .context = {{.key = "errno",
-                         .value = std::error_code{errno, std::generic_category()}.message()}}});
+        return core::fail(
+            core::ErrorCode::io, "could not start watching",
+            {{.key = "errno", .value = std::error_code{errno, std::generic_category()}.message()}});
     }
     return std::unique_ptr<TreeWatcher>{new TreeWatcher{descriptor}};
 }
@@ -162,9 +160,8 @@ core::Result<void> TreeWatcher::add_tree(const std::string& folder) {
     const auto root = without_trailing_slashes(folder);
     std::error_code error;
     if (!std::filesystem::is_directory(std::filesystem::path{root}, error)) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                           .message = "not a folder",
-                                           .context = {{.key = "path", .value = root}}});
+        return core::fail(core::ErrorCode::not_found, "not a folder",
+                          {{.key = "path", .value = root}});
     }
     watch_tree(root, nullptr);
     return {};

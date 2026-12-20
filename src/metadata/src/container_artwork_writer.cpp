@@ -750,9 +750,7 @@ prepare_composed_metadata_write_copy(const MetadataWritePlanSource& plan,
         }
         for (const auto& change : artwork_changes(*plan.artwork)) {
             if (cancellation.is_cancellation_requested()) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::cancelled,
-                                                   .message = "artwork preparation cancelled",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::cancelled, "artwork preparation cancelled");
             }
             auto single = *plan.artwork;
             single.additional_changes.clear();
@@ -820,9 +818,7 @@ prepare_composed_metadata_write_copy(const MetadataWritePlanSource& plan,
         return fail("source changed while preparing metadata");
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::cancelled,
-                                           .message = "metadata preparation cancelled",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "metadata preparation cancelled");
     }
     guard.release();
     return PreparedFlacMetadataWrite{.source_raw_path = plan.raw_path,
@@ -854,10 +850,9 @@ prepare_qualified_artwork_write_copy(const ArtworkWritePlanSource& source_plan,
                                      const std::string& prepared_raw_path,
                                      const core::CancellationToken& cancellation) {
     if (source_plan.folder_image || !source_plan.embed)
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "Folder image policy must execute through the journaled artwork committer",
-            .context = {}});
+        return core::fail(
+            core::ErrorCode::invalid_argument,
+            "Folder image policy must execute through the journaled artwork committer");
     if (!source_plan.additional_changes.empty()) {
         auto merged = merge_artwork_write_plan(
             {}, ArtworkWritePlan{.sources = {source_plan},

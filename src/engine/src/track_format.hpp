@@ -26,12 +26,11 @@ compile_client_format(std::string source, const titleformat::FormatContextKind c
     auto compiled = titleformat::compile(std::move(source),
                                          {.context = context, .dialect = {}, .parse_options = {}});
     if (!compiled.isValid()) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = !compiled.parse_diagnostics.empty()
-                                       ? compiled.parse_diagnostics.front().message
-                                       : compiled.diagnostics.front().message,
-                        .context = {{.key = "param", .value = "format"}}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          !compiled.parse_diagnostics.empty()
+                              ? compiled.parse_diagnostics.front().message
+                              : compiled.diagnostics.front().message,
+                          {{.key = "param", .value = "format"}});
     }
     return std::move(*compiled.program);
 }

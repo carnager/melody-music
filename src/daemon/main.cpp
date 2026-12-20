@@ -162,8 +162,7 @@ int serve_unopened(const std::string& name, const std::string& id,
                   });
     dispatcher.otherwise([&problem](const trackknife::protocol::Json&)
                              -> trackknife::core::Result<trackknife::protocol::Json> {
-        return std::unexpected(trackknife::core::Error{
-            .code = trackknife::core::ErrorCode::database, .message = problem, .context = {}});
+        return trackknife::core::fail(trackknife::core::ErrorCode::database, problem);
     });
     auto server = activated ? trackknife::engine::Server::adopt(*activated, dispatcher)
                             : trackknife::engine::Server::listen(socket_path, dispatcher);
@@ -930,10 +929,8 @@ int main(int argc, char** argv) {
                 -> trackknife::core::Result<trackknife::output::RendererTrack> {
                 using namespace trackknife;
                 if (renderer.address.empty() || renderer.address.starts_with("127.")) {
-                    return std::unexpected(
-                        core::Error{.code = core::ErrorCode::unsupported,
-                                    .message = "renderer has no reachable engine address",
-                                    .context = {}});
+                    return core::fail(core::ErrorCode::unsupported,
+                                      "renderer has no reachable engine address");
                 }
                 auto probe = formats::probe_local_media(request.raw_path);
                 if (!probe) {

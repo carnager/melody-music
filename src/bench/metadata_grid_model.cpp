@@ -326,18 +326,12 @@ core::Result<MetadataFieldInsertion> MetadataGridModel::ensureField(const QStrin
     const auto encoded = trimmed.toUtf8();
     const std::string_view bytes{encoded.constData(), static_cast<std::size_t>(encoded.size())};
     if (bytes.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "metadata field name cannot be empty",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument, "metadata field name cannot be empty");
     }
     if (bytes.size() > maximum_field_name_bytes) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "metadata field names are limited to 1024 bytes",
-            .context = {{.key = "limit", .value = std::to_string(maximum_field_name_bytes)}},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "metadata field names are limited to 1024 bytes",
+                          {{.key = "limit", .value = std::to_string(maximum_field_name_bytes)}});
     }
     if (const auto existing_column = fieldColumn(trimmed)) {
         return MetadataFieldInsertion{
@@ -353,11 +347,8 @@ core::Result<MetadataFieldInsertion> MetadataGridModel::ensureField(const QStrin
         return std::unexpected(added.error());
     }
     if (extended->field_count() != old_field_count + 1U || *added != old_field_count) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invariant,
-            .message = "metadata field insertion did not append one field",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invariant,
+                          "metadata field insertion did not append one field");
     }
     const auto column = static_cast<int>(*added) + 1;
     beginInsertColumns({}, column, column);
@@ -1071,11 +1062,8 @@ std::optional<int> MetadataAggregateModel::fieldRow(const QString& name) const {
 
 core::Result<int> MetadataAggregateModel::ensureField(const QString& name) {
     if (grid_model_ == nullptr || !summary_ready_) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "metadata fields cannot be added while the selection is updating",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "metadata fields cannot be added while the selection is updating");
     }
     const auto insertion = grid_model_->ensureField(name);
     if (!insertion) {

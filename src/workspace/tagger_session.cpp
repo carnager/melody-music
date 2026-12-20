@@ -469,11 +469,7 @@ std::optional<ArtworkCoverArtService> TaggerSession::coverArtService() {
         .store_image = [self](const QString& identity,
                               const QByteArray& bytes) -> core::Result<QString> {
             if (self.isNull()) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::cancelled,
-                    .message = "the tag editor closed",
-                    .context = {},
-                });
+                return core::fail(core::ErrorCode::cancelled, "the tag editor closed");
             }
             return self->storeCoverArtImage(identity, bytes);
         },
@@ -1239,20 +1235,14 @@ core::Result<QString> TaggerSession::storeCoverArtImage(const QString& release_i
     const auto jpeg = bytes.size() > 3 && static_cast<unsigned char>(bytes.at(0)) == 0xFFU &&
                       static_cast<unsigned char>(bytes.at(1)) == 0xD8U;
     if (!png && !jpeg) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "the Cover Art Archive image is neither PNG nor JPEG",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend,
+                          "the Cover Art Archive image is neither PNG nor JPEG");
     }
     if (!cover_art_directory_) {
         auto directory = std::make_unique<QTemporaryDir>();
         if (!directory->isValid()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::io,
-                .message = "no temporary directory holds the downloaded cover",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::io,
+                              "no temporary directory holds the downloaded cover");
         }
         cover_art_directory_ = std::move(directory);
     }
@@ -1265,11 +1255,7 @@ core::Result<QString> TaggerSession::storeCoverArtImage(const QString& release_i
     QFile file{path};
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
         file.write(bytes) != bytes.size()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::io,
-            .message = "the downloaded cover could not be stored",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::io, "the downloaded cover could not be stored");
     }
     file.close();
     return path;

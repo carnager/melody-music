@@ -743,11 +743,9 @@ LocalListModel::applyCommittedMetadata(const std::string& raw_path,
                });
     });
     if (ambiguous) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "Logical tracks must be freshly probed before metadata commit",
-            .context = {{"source_path", raw_path}},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "Logical tracks must be freshly probed before metadata commit",
+                          {{"source_path", raw_path}});
     }
 
     for (auto* candidate : candidates) {
@@ -880,11 +878,8 @@ LocalListModel::applyCommittedRelocation(const std::string& source_raw_path,
     touched();
     if (source_raw_path.empty() || target_raw_path.empty() || source_raw_path == target_raw_path ||
         previous_revision.inode == 0U || published_revision.inode == 0U) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "Committed relocation requires distinct paths and valid revisions",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Committed relocation requires distinct paths and valid revisions");
     }
     const auto matches_source = [&source_raw_path](const LocalTrackRow& row) {
         return row.raw_path == source_raw_path;
@@ -913,20 +908,16 @@ LocalListModel::applyCommittedRelocation(const std::string& source_raw_path,
     if (std::ranges::any_of(rows_, [&target_raw_path](const LocalTrackRow& row) {
             return row.raw_path == target_raw_path;
         })) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "Relocation target already exists in the local list",
-            .context = {{"target_path", target_raw_path}},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "Relocation target already exists in the local list",
+                          {{"target_path", target_raw_path}});
     }
     if (std::ranges::any_of(candidates, [&](const LocalTrackRow* row) {
             return matches_source(*row) && !identifies(*row);
         })) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "Relocated rows no longer identify the published source",
-            .context = {{"source_path", source_raw_path}},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "Relocated rows no longer identify the published source",
+                          {{"source_path", source_raw_path}});
     }
 
     if (current_source_.raw_path == source_raw_path) {

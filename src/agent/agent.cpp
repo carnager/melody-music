@@ -119,10 +119,8 @@ constexpr std::chrono::seconds handshake_timeout{10};
             continue;
         }
         if (response->error) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::backend,
-                            .message = response->error->message,
-                            .context = {{.key = "code", .value = response->error->code}}});
+            return core::fail(core::ErrorCode::backend, response->error->message,
+                              {{.key = "code", .value = response->error->code}});
         }
         return response->result.value_or(Json::object());
     }
@@ -133,9 +131,7 @@ constexpr std::chrono::seconds handshake_timeout{10};
 core::Result<std::unique_ptr<Agent>>
 Agent::create(AgentConfig config, std::unique_ptr<audio::LocalAuditionService> audition) {
     if (config.name.empty()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "an agent needs a name",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, "an agent needs a name");
     }
     if (!audition) {
         auto created = audio::LocalAuditionService::create();

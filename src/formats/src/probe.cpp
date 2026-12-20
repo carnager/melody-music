@@ -142,11 +142,8 @@ constexpr std::size_t maximum_subsong_count = 10'000U;
 probe_openmpt_subsongs(const std::string& raw_path, const int stream_index, const int sample_rate,
                        const core::CancellationToken& cancellation) {
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled,
-            .message = "media subsong probe was cancelled",
-            .context = {{.key = "path", .value = raw_path}},
-        });
+        return core::fail(core::ErrorCode::cancelled, "media subsong probe was cancelled",
+                          {{.key = "path", .value = raw_path}});
     }
     std::unique_ptr<std::FILE, FileCloser> file{std::fopen(raw_path.c_str(), "rb")};
     if (!file) {
@@ -167,13 +164,11 @@ probe_openmpt_subsongs(const std::string& raw_path, const int stream_index, cons
         openmpt_free_string(backend_message);
     }
     if (!module) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "reading tracker module subsongs failed" +
-                       (message.empty() ? std::string{} : ": " + message),
-            .context = {{.key = "path", .value = raw_path},
-                        {.key = "openmpt_error", .value = std::to_string(backend_error)}},
-        });
+        return core::fail(core::ErrorCode::backend,
+                          "reading tracker module subsongs failed" +
+                              (message.empty() ? std::string{} : ": " + message),
+                          {{.key = "path", .value = raw_path},
+                           {.key = "openmpt_error", .value = std::to_string(backend_error)}});
     }
     file.reset();
     const auto count = openmpt_module_get_num_subsongs(module.get());
@@ -195,19 +190,13 @@ probe_openmpt_subsongs(const std::string& raw_path, const int stream_index, cons
     subsongs.reserve(static_cast<std::size_t>(count));
     for (std::int32_t index = 0; index < count; ++index) {
         if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::cancelled,
-                .message = "media subsong probe was cancelled",
-                .context = {{.key = "path", .value = raw_path}},
-            });
+            return core::fail(core::ErrorCode::cancelled, "media subsong probe was cancelled",
+                              {{.key = "path", .value = raw_path}});
         }
         if (openmpt_module_select_subsong(module.get(), index) == 0) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::backend,
-                .message = "selecting tracker module subsong failed",
-                .context = {{.key = "path", .value = raw_path},
-                            {.key = "subsong", .value = std::to_string(index)}},
-            });
+            return core::fail(core::ErrorCode::backend, "selecting tracker module subsong failed",
+                              {{.key = "path", .value = raw_path},
+                               {.key = "subsong", .value = std::to_string(index)}});
         }
         const auto duration = openmpt_module_get_duration_seconds(module.get());
         const bool valid_duration = std::isfinite(duration) && duration > 0.0;
@@ -245,28 +234,18 @@ probe_openmpt_subsongs(const std::string& raw_path, const int stream_index, cons
 core::Result<MediaProbe> probe_local_media(const std::string& raw_path,
                                            const core::CancellationToken& cancellation) {
     if (raw_path.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "local media path is empty",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument, "local media path is empty");
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled,
-            .message = "media probe was cancelled",
-            .context = {{.key = "path", .value = raw_path}},
-        });
+        return core::fail(core::ErrorCode::cancelled, "media probe was cancelled",
+                          {{.key = "path", .value = raw_path}});
     }
 
     InterruptState interrupt{.cancellation = &cancellation};
     auto* allocated = avformat_alloc_context();
     if (allocated == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "FFmpeg could not allocate a format context",
-            .context = {{.key = "path", .value = raw_path}},
-        });
+        return core::fail(core::ErrorCode::backend, "FFmpeg could not allocate a format context",
+                          {{.key = "path", .value = raw_path}});
     }
     allocated->interrupt_callback = AVIOInterruptCB{
         .callback = interrupt_callback,
@@ -340,20 +319,14 @@ core::Result<MediaProbe> probe_local_media(const std::string& raw_path,
         append_tags(format->streams[best]->metadata, probe.tags);
     }
     if (probe.audio_streams.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::unsupported,
-            .message = "local media contains no audio stream",
-            .context = {{.key = "path", .value = raw_path}},
-        });
+        return core::fail(core::ErrorCode::unsupported, "local media contains no audio stream",
+                          {{.key = "path", .value = raw_path}});
     }
     if (format->nb_chapters > maximum_chapter_count) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "local media exceeds the chapter limit",
-            .context = {{.key = "path", .value = raw_path},
-                        {.key = "chapters", .value = std::to_string(format->nb_chapters)},
-                        {.key = "limit", .value = std::to_string(maximum_chapter_count)}},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded, "local media exceeds the chapter limit",
+                          {{.key = "path", .value = raw_path},
+                           {.key = "chapters", .value = std::to_string(format->nb_chapters)},
+                           {.key = "limit", .value = std::to_string(maximum_chapter_count)}});
     }
     if (best >= 0 && static_cast<unsigned>(best) < format->nb_streams) {
         const auto* stream = format->streams[best];

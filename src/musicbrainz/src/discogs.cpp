@@ -24,10 +24,6 @@ namespace {
 
 constexpr std::string_view api_root = "https://api.discogs.com";
 
-[[nodiscard]] core::Error discogs_error(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 [[nodiscard]] bool is_number(const std::string_view id) {
     return !id.empty() && id.size() <= 12U && id.front() != '0' &&
            std::ranges::all_of(id, [](const unsigned char c) { return std::isdigit(c) != 0; });
@@ -76,15 +72,14 @@ constexpr std::string_view api_root = "https://api.discogs.com";
 [[nodiscard]] core::Result<QJsonObject> parse_body(const std::string_view body,
                                                    const WebServiceLimits& limits) {
     if (body.size() > limits.body_bytes) {
-        return std::unexpected(discogs_error(core::ErrorCode::limit_exceeded,
-                                             "the Discogs response exceeds the size limit"));
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "the Discogs response exceeds the size limit");
     }
     QJsonParseError parse_error{};
     const auto document = QJsonDocument::fromJson(
         QByteArray{body.data(), static_cast<qsizetype>(body.size())}, &parse_error);
     if (parse_error.error != QJsonParseError::NoError || !document.isObject()) {
-        return std::unexpected(
-            discogs_error(core::ErrorCode::backend, "the Discogs response is not a JSON object"));
+        return core::fail(core::ErrorCode::backend, "the Discogs response is not a JSON object");
     }
     return document.object();
 }
@@ -287,8 +282,8 @@ struct ListedTrack {
             continue;
         }
         if (tracks.size() == bound) {
-            return std::unexpected(discogs_error(core::ErrorCode::limit_exceeded,
-                                                 "a Discogs release exceeds the track limit"));
+            return core::fail(core::ErrorCode::limit_exceeded,
+                              "a Discogs release exceeds the track limit");
         }
         auto position = bounded_text(object.value(QStringLiteral("position")), limits);
         auto length = duration_ms(bounded_text(object.value(QStringLiteral("duration")), limits));
@@ -560,8 +555,8 @@ std::string discogs_artist_name(const std::string_view name) {
 
 core::Result<std::string> build_discogs_search_url(const ReleaseSearchQuery& query) {
     if (query.artist.empty() && query.release.empty()) {
-        return std::unexpected(discogs_error(core::ErrorCode::invalid_argument,
-                                             "a Discogs search needs an artist or a title"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a Discogs search needs an artist or a title");
     }
     std::string url{api_root};
     url += "/database/search?type=release";
@@ -577,16 +572,14 @@ core::Result<std::string> build_discogs_search_url(const ReleaseSearchQuery& que
 
 core::Result<std::string> build_discogs_release_url(const std::string_view release_id) {
     if (!is_number(release_id)) {
-        return std::unexpected(
-            discogs_error(core::ErrorCode::invalid_argument, "a Discogs release id is a number"));
+        return core::fail(core::ErrorCode::invalid_argument, "a Discogs release id is a number");
     }
     return std::string{api_root} + "/releases/" + std::string{release_id};
 }
 
 core::Result<std::string> build_discogs_master_versions_url(const std::string_view master_id) {
     if (!is_number(master_id)) {
-        return std::unexpected(
-            discogs_error(core::ErrorCode::invalid_argument, "a Discogs master id is a number"));
+        return core::fail(core::ErrorCode::invalid_argument, "a Discogs master id is a number");
     }
     return std::string{api_root} + "/masters/" + std::string{master_id} +
            "/versions?per_page=" + std::to_string(discogs_master_versions_limit);
@@ -701,8 +694,8 @@ core::Result<Release> parse_discogs_release(const std::string_view body,
     release.id = bounded_text(root->value(QStringLiteral("id")), limits);
     release.title = bounded_text(root->value(QStringLiteral("title")), limits);
     if (!is_number(release.id) || release.title.empty()) {
-        return std::unexpected(discogs_error(core::ErrorCode::backend,
-                                             "a Discogs release lacks its identity or title"));
+        return core::fail(core::ErrorCode::backend,
+                          "a Discogs release lacks its identity or title");
     }
     release.artist_credits = artist_credits(root->value(QStringLiteral("artists")), limits);
     release.date = release_date(bounded_text(root->value(QStringLiteral("released")), limits));
@@ -725,8 +718,8 @@ core::Result<Release> parse_discogs_release(const std::string_view body,
         std::ranges::any_of(release.media, [&limits](const ReleaseMedium& medium) {
             return medium.tracks.size() > limits.tracks_per_medium;
         })) {
-        return std::unexpected(discogs_error(core::ErrorCode::limit_exceeded,
-                                             "a Discogs release exceeds the track limit"));
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "a Discogs release exceeds the track limit");
     }
     for (const auto& medium : release.media) {
         release.track_count += medium.tracks.size();

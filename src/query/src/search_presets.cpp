@@ -58,8 +58,7 @@ constexpr SearchPreset presets[]{
 };
 
 core::Result<std::string> invalid(std::string message) {
-    return std::unexpected(core::Error{
-        .code = core::ErrorCode::invalid_argument, .message = std::move(message), .context = {}});
+    return core::fail(core::ErrorCode::invalid_argument, std::move(message));
 }
 
 void replace(std::string& text, std::string_view token, const std::string& value) {

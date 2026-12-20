@@ -98,11 +98,7 @@ void add_issue(MetadataWritePlanSource& source, const MetadataWritePlanIssueKind
 }
 
 [[nodiscard]] core::Result<MetadataWritePlan> cancelled() {
-    return std::unexpected(core::Error{
-        .code = core::ErrorCode::cancelled,
-        .message = "metadata write-plan revalidation was cancelled",
-        .context = {},
-    });
+    return core::fail(core::ErrorCode::cancelled, "metadata write-plan revalidation was cancelled");
 }
 
 // ReplayGain fields on a CUE-bound logical track resolve to a

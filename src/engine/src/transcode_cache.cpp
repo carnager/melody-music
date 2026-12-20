@@ -108,9 +108,8 @@ core::Result<std::filesystem::path> TranscodeCache::convert(const TranscodeSourc
                                                                 : "wav";
     auto preset = convert::find_encoder_preset(id);
     if (!preset) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "this engine has no requested stream encoder",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported,
+                          "this engine has no requested stream encoder");
     }
     if (format.codec == output::StreamCodec::opus) {
         preset->id = "opus-stream";
@@ -142,15 +141,12 @@ core::Result<std::filesystem::path> TranscodeCache::convert(const TranscodeSourc
 core::Result<std::filesystem::path> TranscodeCache::artwork(const std::string& raw_path) {
     const auto bytes = formats::load_track_artwork(raw_path);
     if (bytes.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::not_found, .message = "track has no cover", .context = {}});
+        return core::fail(core::ErrorCode::not_found, "track has no cover");
     }
     const bool png = bytes.size() >= 8 && bytes[0] == 0x89 && bytes[1] == 'P';
     const bool jpeg = bytes.size() >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8;
     if (!png && !jpeg) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "cover is not PNG or JPEG",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported, "cover is not PNG or JPEG");
     }
     const auto target = directory_ / (hex_digest(std::string{bytes.begin(), bytes.end()}) +
                                       (png ? ".png" : ".jpg"));
@@ -167,9 +163,7 @@ core::Result<std::filesystem::path> TranscodeCache::artwork(const std::string& r
         }
         if (!out || ec) {
             std::filesystem::remove(temporary, ec);
-            return std::unexpected(core::Error{.code = core::ErrorCode::io,
-                                               .message = "could not cache renderer artwork",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::io, "could not cache renderer artwork");
         }
     }
     evict(target);

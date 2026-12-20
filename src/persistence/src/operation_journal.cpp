@@ -118,11 +118,8 @@ read_optional_fingerprint(sqlite3_stmt* statement, const int column) {
                                                                     const int first) {
     auto revision = sql::decode_revision(statement, first);
     if (!revision) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::database,
-            .message = "Operation journal contains an invalid source revision",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::database,
+                          "Operation journal contains an invalid source revision");
     }
     return *revision;
 }
@@ -137,11 +134,8 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
     if (missing == 5)
         return std::optional<core::LocalSourceRevision>{};
     if (missing != 0) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::database,
-            .message = "Operation journal contains a partial source revision",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::database,
+                          "Operation journal contains a partial source revision");
     }
     auto revision = read_revision(statement, first);
     if (!revision) {
@@ -154,11 +148,8 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
     const auto value = sqlite3_column_int64(statement, column);
     if (value < 0 || static_cast<std::uint64_t>(value) >
                          static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::database,
-            .message = "Operation journal contains an invalid item index",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::database,
+                          "Operation journal contains an invalid item index");
     }
     return static_cast<std::size_t>(value);
 }
@@ -519,11 +510,8 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
             !account_column_blob(text_bytes, changes->get(), 3) ||
             (sqlite3_column_type(changes->get(), 4) != SQLITE_NULL &&
              !account_column_blob(text_bytes, changes->get(), 4))) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Operation journal contains an invalid change",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Operation journal contains an invalid change");
         }
         record.changes.push_back(operations::MetadataOperationJournalChange{
             .field_index = *field_index,
@@ -559,11 +547,8 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
         const auto value_kind = sqlite3_column_int(values->get(), 1);
         if (!change_position || *change_position >= record.changes.size() || value_kind < 0 ||
             value_kind > 1 || !account_column_blob(text_bytes, values->get(), 2)) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Operation journal contains an invalid field value",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Operation journal contains an invalid field value");
         }
         auto& destination = value_kind == 0 ? record.changes[*change_position].original_values
                                             : record.changes[*change_position].planned_values;
@@ -591,11 +576,8 @@ read_optional_revision(sqlite3_stmt* statement, const int first) {
         auto change_position = read_index(intents->get(), 0);
         auto item_index = read_index(intents->get(), 1);
         if (!change_position || !item_index || *change_position >= record.changes.size()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Operation journal contains an invalid logical intent",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Operation journal contains an invalid logical intent");
         }
         record.changes[*change_position].item_indexes.push_back(*item_index);
         ++total_intents;
@@ -684,11 +666,9 @@ load_records(sqlite3* database, const char* sql, const std::string_view id = {},
         auto backup_revision = read_optional_revision(statement->get(), 23);
         if (!parsed_id || !valid_state(state_value) || !valid_content_kind(content_kind) ||
             !expected || !prepared_revision || !published_revision || !backup_revision) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Operation journal contains an invalid record",
-                .context = {{.key = "journal_id", .value = id_text}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Operation journal contains an invalid record",
+                              {{.key = "journal_id", .value = id_text}});
         }
         std::optional<core::Error> failure;
         const auto error_type = sqlite3_column_type(statement->get(), 20);
@@ -697,11 +677,9 @@ load_records(sqlite3* database, const char* sql, const std::string_view id = {},
             const auto code = sqlite3_column_int(statement->get(), 20);
             if (error_type == SQLITE_NULL || message_type == SQLITE_NULL || code < 0 ||
                 code > static_cast<int>(core::ErrorCode::invariant)) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Operation journal contains invalid failure evidence",
-                    .context = {{.key = "journal_id", .value = id_text}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Operation journal contains invalid failure evidence",
+                                  {{.key = "journal_id", .value = id_text}});
             }
             failure = core::Error{
                 .code = static_cast<core::ErrorCode>(code),
@@ -714,11 +692,8 @@ load_records(sqlite3* database, const char* sql, const std::string_view id = {},
             !account_column_blob(main_text_bytes, statement->get(), 3) ||
             !account_column_blob(main_text_bytes, statement->get(), 4) ||
             (failure && !account_column_blob(main_text_bytes, statement->get(), 21))) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Operation journal text exceeds its limit",
-                .context = {{.key = "journal_id", .value = id_text}},
-            });
+            return core::fail(core::ErrorCode::database, "Operation journal text exceeds its limit",
+                              {{.key = "journal_id", .value = id_text}});
         }
         records.push_back(Record{
             .id = *parsed_id,
@@ -768,11 +743,9 @@ load_records(sqlite3* database, const char* sql, const std::string_view id = {},
                 mark_damaged();
                 continue;
             }
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Operation journal contains inconsistent recovery evidence",
-                .context = {{.key = "journal_id", .value = record.id.to_string()}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Operation journal contains inconsistent recovery evidence",
+                              {{.key = "journal_id", .value = record.id.to_string()}});
         }
     }
     return records;
@@ -1176,11 +1149,9 @@ core::Result<void> SqliteMetadataOperationJournal::transition(
         return std::unexpected(database_error(database, "Could not update operation journal"));
     }
     if (sqlite3_changes(database) != 1) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "Operation journal changed before the requested transition",
-            .context = {{.key = "journal_id", .value = id.to_string()}},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "Operation journal changed before the requested transition",
+                          {{.key = "journal_id", .value = id.to_string()}});
     }
     if (transition.state == State::complete) {
         auto backup = prepare(database, "INSERT INTO metadata_operation_backups("
@@ -1360,9 +1331,7 @@ SqliteMetadataOperationJournal::relocate_backup(const core::StableId& id,
         return std::unexpected(database_error(database, "Could not record moved backup"));
     }
     if (sqlite3_changes(database) != 1) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
-                                           .message = "Only a retained backup can be moved",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::conflict, "Only a retained backup can be moved");
     }
     return {};
 }
@@ -1409,11 +1378,9 @@ core::Result<void> SqliteMetadataOperationJournal::transition_backup(
         return std::unexpected(database_error(database, "Could not update metadata backup"));
     }
     if (sqlite3_changes(database) != 1) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "Metadata backup changed before the requested transition",
-            .context = {{.key = "journal_id", .value = id.to_string()}},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "Metadata backup changed before the requested transition",
+                          {{.key = "journal_id", .value = id.to_string()}});
     }
     return transaction.commit();
 }

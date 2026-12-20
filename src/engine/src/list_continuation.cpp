@@ -157,14 +157,12 @@ std::map<std::string, ContinuationRule> ListContinuation::all() const {
 core::Result<void> ListContinuation::set(const std::string& list,
                                          std::optional<std::string> rule_id) {
     if (!core::StableId::parse(list)) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "a list is named by its identity",
-                                           .context = {{.key = "list", .value = list}}});
+        return core::fail(core::ErrorCode::invalid_argument, "a list is named by its identity",
+                          {{.key = "list", .value = list}});
     }
     if (rule_id && !rule_of(*rule_id)) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                           .message = "there is no such rule this engine can run",
-                                           .context = {{.key = "rule", .value = *rule_id}}});
+        return core::fail(core::ErrorCode::not_found, "there is no such rule this engine can run",
+                          {{.key = "rule", .value = *rule_id}});
     }
     {
         const std::lock_guard guard{mutex_};

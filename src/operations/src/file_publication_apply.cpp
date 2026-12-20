@@ -289,16 +289,12 @@ namespace {
             out.write(sheet.data(), static_cast<std::streamsize>(sheet.size()));
             out.flush();
             if (!out) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::io,
-                                                   .message = "the CUE sheet could not be written",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::io, "the CUE sheet could not be written");
             }
         }
         auto revision = core::observe_local_source_revision(prepared_raw_path);
         if (!revision) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::io,
-                                               .message = "the CUE sheet written cannot be read",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::io, "the CUE sheet written cannot be read");
         }
         return *revision;
     };

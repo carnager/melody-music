@@ -390,9 +390,8 @@ core::Result<void> DynamicRules::remove(const std::string& id) {
         const auto removed =
             std::erase_if(saved_, [&id](const auto& rule) { return rule.id == id; });
         if (removed == 0U) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                               .message = "there is no such rule",
-                                               .context = {{.key = "id", .value = id}}});
+            return core::fail(core::ErrorCode::not_found, "there is no such rule",
+                              {{.key = "id", .value = id}});
         }
         store_locked();
     }
@@ -446,9 +445,8 @@ void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRule
             const auto id = params.value("id", std::string{});
             auto rule = rules.find(id);
             if (!rule) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                                   .message = "there is no such rule",
-                                                   .context = {{.key = "id", .value = id}}});
+                return core::fail(core::ErrorCode::not_found, "there is no such rule",
+                                  {{.key = "id", .value = id}});
             }
             if (rule->from_library()) {
                 auto picked = picker.pick(*rule);
@@ -557,9 +555,7 @@ DynamicPicker::suggested(const DynamicRule& rule, const core::CancellationToken&
         return std::unexpected(std::move(ask.error()));
     }
     if (!suggest_) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "this engine does not ask Last.fm",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported, "this engine does not ask Last.fm");
     }
     auto suggestions = suggest_(ask->method, ask->params, dynamic_selection_limit);
     if (!suggestions) {

@@ -549,11 +549,10 @@ void register_metadata_service_jobs(JobCatalog& jobs, MetadataServices& services
             [&services, encoded_body](const Json& params) -> core::Result<JobRegistry::Work> {
                 const auto url = params.value("url", std::string{});
                 if (!MetadataServices::fetchable(url)) {
-                    return std::unexpected(core::Error{
-                        .code = core::ErrorCode::invalid_argument,
-                        .message = "an engine fetches only MusicBrainz, the Cover Art "
-                                   "Archive, Bandcamp's album pages and Discogs, over HTTPS",
-                        .context = {{.key = "param", .value = "url"}}});
+                    return core::fail(core::ErrorCode::invalid_argument,
+                                      "an engine fetches only MusicBrainz, the Cover Art "
+                                      "Archive, Bandcamp's album pages and Discogs, over HTTPS",
+                                      {{.key = "param", .value = "url"}});
                 }
                 return [&services, url, encoded_body](const core::CancellationToken& token,
                                                       const JobRegistry::Reporter&) {
@@ -566,9 +565,8 @@ void register_metadata_service_jobs(JobCatalog& jobs, MetadataServices& services
             const auto encoded = params.value("path", std::string{});
             auto raw_path = protocol::decode_raw_path(encoded);
             if (encoded.empty() || !raw_path) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                                   .message = "an encoded path is required",
-                                                   .context = {{.key = "param", .value = "path"}}});
+                return core::fail(core::ErrorCode::invalid_argument, "an encoded path is required",
+                                  {{.key = "param", .value = "path"}});
             }
             return [&services, path = std::move(*raw_path)](const core::CancellationToken& token,
                                                             const JobRegistry::Reporter&) {
@@ -587,10 +585,9 @@ void register_metadata_service_jobs(JobCatalog& jobs, MetadataServices& services
                     .duration_seconds = params.value("duration_seconds", std::size_t{0}),
                     .fingerprint = params.value("fingerprint", std::string{})};
                 if (fingerprint.duration_seconds == 0U || fingerprint.fingerprint.empty()) {
-                    return std::unexpected(
-                        core::Error{.code = core::ErrorCode::invalid_argument,
-                                    .message = "a duration and a fingerprint are required",
-                                    .context = {{.key = "param", .value = "fingerprint"}}});
+                    return core::fail(core::ErrorCode::invalid_argument,
+                                      "a duration and a fingerprint are required",
+                                      {{.key = "param", .value = "fingerprint"}});
                 }
                 return [&services, fingerprint = std::move(fingerprint), encoded_body](
                            const core::CancellationToken& token, const JobRegistry::Reporter&) {
@@ -633,20 +630,18 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
             };
             if (!given_str(key) && !given_str(token) && !given_str(fanart) && !given_bool(store) &&
                 !given_str(location)) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::invalid_argument,
-                                .message = "at least one metadata service setting is required",
-                                .context = {{.key = "param", .value = "acoustid_client_key"}}});
+                return core::fail(core::ErrorCode::invalid_argument,
+                                  "at least one metadata service setting is required",
+                                  {{.key = "param", .value = "acoustid_client_key"}});
             }
             std::optional<ArtistImageLocation> parsed_location;
             if (given_str(location)) {
                 parsed_location = parse_artist_image_location(location->get<std::string>());
                 if (!parsed_location) {
-                    return std::unexpected(core::Error{
-                        .code = core::ErrorCode::invalid_argument,
-                        .message = "artist_image_location must be artist-folder or "
-                                   "library-hidden",
-                        .context = {{.key = "param", .value = "artist_image_location"}}});
+                    return core::fail(core::ErrorCode::invalid_argument,
+                                      "artist_image_location must be artist-folder or "
+                                      "library-hidden",
+                                      {{.key = "param", .value = "artist_image_location"}});
                 }
             }
             if (given_str(key)) {

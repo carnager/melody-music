@@ -77,9 +77,7 @@ void register_favorite_methods(protocol::Dispatcher& dispatcher, Workspace& work
             } else {
                 path = player.state().source.raw_path;
                 if (path.empty()) {
-                    return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                                       .message = "nothing is playing",
-                                                       .context = {}});
+                    return core::fail(core::ErrorCode::not_found, "nothing is playing");
                 }
             }
             const std::scoped_lock held{*lock};

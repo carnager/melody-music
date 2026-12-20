@@ -118,9 +118,7 @@ core::Result<convert::EncoderPreset> decode_encoder_preset(const Json& value) {
 
 core::Result<ConvertedFiles> decode_converted_files(const Json& value) {
     const auto unexpected = [] {
-        return std::unexpected(core::Error{.code = core::ErrorCode::backend,
-                                           .message = "convert.apply answered unexpectedly",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::backend, "convert.apply answered unexpectedly");
     };
     const auto files = value.find("files");
     if (!value.is_object() || files == value.end() || !files->is_array()) {

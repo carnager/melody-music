@@ -19,8 +19,7 @@ core::Result<ReleaseAlignment>
 confirm_release_mapping(ReleaseAlignment alignment,
                         const std::span<const std::optional<std::size_t>> assignments) {
     const auto invalid = [](const char* message) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument, .message = message, .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, message);
     };
     if (assignments.size() != alignment.tracks.size()) {
         return invalid("manual matching needs one assignment per local file");

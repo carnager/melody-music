@@ -121,10 +121,8 @@ core::Result<JobRegistry::Work> JobCatalog::build(const std::string_view name,
                                                   const Json& params) const {
     const auto found = factories_.find(name);
     if (found == factories_.end()) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::unsupported,
-                        .message = "unknown job",
-                        .context = {{.key = "job", .value = std::string{name}}}});
+        return core::fail(core::ErrorCode::unsupported, "unknown job",
+                          {{.key = "job", .value = std::string{name}}});
     }
     return found->second(params);
 }

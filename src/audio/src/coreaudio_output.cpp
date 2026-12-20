@@ -87,11 +87,8 @@ static_assert(std::atomic_uint64_t::is_always_lock_free);
         CFRelease(value);
     }
     if (!converted || converted->empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "CoreAudio device has no " + label,
-            .context = {{.key = "device_id", .value = std::to_string(device)}},
-        });
+        return core::fail(core::ErrorCode::backend, "CoreAudio device has no " + label,
+                          {{.key = "device_id", .value = std::to_string(device)}});
     }
     return *converted;
 }
@@ -109,19 +106,13 @@ static_assert(std::atomic_uint64_t::is_always_lock_free);
         return std::unexpected(coreaudio_error("could not size CoreAudio device list", status));
     }
     if (size % sizeof(AudioDeviceID) != 0U) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "CoreAudio returned a malformed device list",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend, "CoreAudio returned a malformed device list");
     }
     const auto count = static_cast<std::size_t>(size) / sizeof(AudioDeviceID);
     if (count > maximum_output_device_count) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "CoreAudio device count exceeds the output limit",
-            .context = {{.key = "limit", .value = std::to_string(maximum_output_device_count)}},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "CoreAudio device count exceeds the output limit",
+                          {{.key = "limit", .value = std::to_string(maximum_output_device_count)}});
     }
     std::vector<AudioDeviceID> devices(count);
     if (size == 0U) {
@@ -233,11 +224,7 @@ struct DeviceInventory {
             return std::unexpected(std::move(device.error()));
         }
         if (!*device) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::backend,
-                .message = "CoreAudio has no default output device",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::backend, "CoreAudio has no default output device");
         }
         return **device;
     }
@@ -251,11 +238,8 @@ struct DeviceInventory {
             return id;
         }
     }
-    return std::unexpected(core::Error{
-        .code = core::ErrorCode::backend,
-        .message = "selected CoreAudio output is unavailable",
-        .context = {{.key = "target", .value = *target}},
-    });
+    return core::fail(core::ErrorCode::backend, "selected CoreAudio output is unavailable",
+                      {{.key = "target", .value = *target}});
 }
 
 // How long the last sample takes to be heard once handed over: the unit's
@@ -410,11 +394,8 @@ core::Result<DeviceOutput> DeviceOutput::connect(LocalPlayback& source,
         return std::unexpected(invalid_config("CoreAudio transition timeout must be positive"));
     }
     if (config.exclusive) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::unsupported,
-            .message = "exclusive CoreAudio output is not implemented",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::unsupported,
+                          "exclusive CoreAudio output is not implemented");
     }
     const auto& format = source.output_format();
     if (format.sample_rate <= 0 || (format.channels != 1 && format.channels != 2)) {
@@ -444,11 +425,8 @@ core::Result<DeviceOutput> DeviceOutput::connect(LocalPlayback& source,
     };
     const auto component = AudioComponentFindNext(nullptr, &description);
     if (component == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not find the CoreAudio HAL output component",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend,
+                          "could not find the CoreAudio HAL output component");
     }
     auto status = AudioComponentInstanceNew(component, &output->unit);
     if (status != noErr) {
@@ -547,11 +525,8 @@ core::Result<void> DeviceOutput::quiesce() {
     const auto deadline = std::chrono::steady_clock::now() + output.config.transition_timeout;
     while (output.active_callbacks.load(std::memory_order_acquire) != 0U) {
         if (std::chrono::steady_clock::now() >= deadline) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::backend,
-                .message = "CoreAudio callback did not quiesce before timeout",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::backend,
+                              "CoreAudio callback did not quiesce before timeout");
         }
         std::this_thread::yield();
     }
@@ -566,11 +541,8 @@ core::Result<void> DeviceOutput::quiesce() {
 core::Result<void> DeviceOutput::drain() {
     auto& output = *implementation_;
     if (output.source->snapshot().state != LocalPlaybackState::ended) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "CoreAudio output can drain only after the local source reaches its end",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "CoreAudio output can drain only after the local source reaches its end");
     }
     const auto wait = std::min(
         output.output_drain_delay,

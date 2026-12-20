@@ -132,9 +132,8 @@ move_kept(const std::string& from, const core::LocalSourceRevision& kept, const 
         return std::optional<Moved>{};
     }
     if (!core::same_file(from, kept, **found)) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
-                                           .message = "an undo copy has changed",
-                                           .context = {{.key = "path", .value = from}}});
+        return core::fail(core::ErrorCode::conflict, "an undo copy has changed",
+                          {{.key = "path", .value = from}});
     }
     // Named for its operation: whatever is there is this one's, from a crash.
     struct stat existing{};

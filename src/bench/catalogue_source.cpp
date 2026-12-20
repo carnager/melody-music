@@ -190,12 +190,10 @@ engine::RemoteCatalogue::Connection CatalogueSource::Link::open() {
         return connected;
     }
     const std::lock_guard guard{mutex};
-    return std::unexpected(core::Error{
-        .code = core::ErrorCode::backend,
-        .message = (failure.isEmpty() ? QObject::tr("no engine is connected")
-                                      : QObject::tr("no engine is connected: %1").arg(failure))
-                       .toStdString(),
-        .context = {}});
+    return core::fail(core::ErrorCode::backend,
+                      (failure.isEmpty() ? QObject::tr("no engine is connected")
+                                         : QObject::tr("no engine is connected: %1").arg(failure))
+                          .toStdString());
 }
 
 std::unique_ptr<engine::Catalogue> CatalogueSource::open() const {

@@ -113,9 +113,7 @@ core::Result<std::string> listening_source(sqlite3* database, const std::string&
         return std::unexpected(database_error(database, "Could not resolve listening identity"));
     auto resolved = column_text(query->get(), 0);
     if (desired && resolved != *desired)
-        return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
-                                           .message = "Conflicting listening source identity",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::conflict, "Conflicting listening source identity");
     return resolved;
 }
 
@@ -136,11 +134,8 @@ core::Result<void> link_listening_source(sqlite3* database, const std::string_vi
 read_revision(sqlite3_stmt* statement, const int first, const std::string_view description) {
     auto revision = sql::decode_revision(statement, first);
     if (!revision) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::database,
-            .message = std::string{description} + " contains an invalid source revision",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::database,
+                          std::string{description} + " contains an invalid source revision");
     }
     return *revision;
 }
@@ -189,11 +184,9 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
                 database, "Could not copy the Melody state database before upgrading it"));
         }
     }
-    return std::unexpected(core::Error{
-        .code = core::ErrorCode::io,
-        .message = "Could not find a free name for the copy of the Melody state database",
-        .context = {{"path", base}},
-    });
+    return core::fail(core::ErrorCode::io,
+                      "Could not find a free name for the copy of the Melody state database",
+                      {{"path", base}});
 }
 
 [[nodiscard]] core::Result<void> migrate(sqlite3* database) {
@@ -238,11 +231,9 @@ read_revision(sqlite3_stmt* statement, const int first, const std::string_view d
     const auto version = sqlite3_column_int64(query->get(), 0);
     query->reset();
     if (version > current_schema_version) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::unsupported,
-            .message = "Melody state database was created by a newer application version",
-            .context = {{"schema_version", std::to_string(version)}},
-        });
+        return core::fail(core::ErrorCode::unsupported,
+                          "Melody state database was created by a newer application version",
+                          {{"schema_version", std::to_string(version)}});
     }
     if (version == current_schema_version) {
         // Nothing to change, so nothing to check. The engine opens the
@@ -335,11 +326,8 @@ class LocalSourceRelocationResolver final {
             }
             if (sequence <= preceding_sequence || target_reference.empty() ||
                 target_reference == source_reference || published_revision->inode == 0U) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Local-source relocation history is invalid",
-                    .context = {},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Local-source relocation history is invalid");
             }
             preceding_sequence = sequence;
             source_reference = std::move(target_reference);
@@ -348,11 +336,8 @@ class LocalSourceRelocationResolver final {
                 return {};
             }
         }
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "Local-source relocation history exceeds the replay limit",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "Local-source relocation history exceeds the replay limit");
     }
 
   private:
@@ -374,11 +359,8 @@ local_source_relocation_resolver(sqlite3* database) {
         auto source_reference = column_blob(sources->get(), 0);
         if (source_reference.empty() || source_references.size() >= maximum_source_relocations ||
             !source_references.insert(std::move(source_reference)).second) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Local-source relocation index is invalid",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Local-source relocation index is invalid");
         }
     }
     if (step != SQLITE_DONE) {
@@ -545,11 +527,8 @@ serialize_transformation_action(const metadata::MetadataTransformationAction& ac
 [[nodiscard]] core::Result<void>
 validate_saved_transformation_chain(const SavedMetadataTransformationChain& saved_chain) {
     if (saved_chain.id.is_nil() || saved_chain.chain.name.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "Saved metadata transformations require a non-nil ID and non-empty name",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Saved metadata transformations require a non-nil ID and non-empty name");
     }
     return metadata::validate_metadata_transformation_chain(saved_chain.chain);
 }
@@ -557,11 +536,8 @@ validate_saved_transformation_chain(const SavedMetadataTransformationChain& save
 [[nodiscard]] core::Result<void>
 validate_saved_output_layout_profile(const SavedOutputLayoutProfile& saved_profile) {
     if (saved_profile.id.is_nil()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "Saved output layouts require a non-nil ID",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Saved output layouts require a non-nil ID");
     }
     return operations::validate_output_layout_profile(saved_profile.profile);
 }
@@ -569,11 +545,8 @@ validate_saved_output_layout_profile(const SavedOutputLayoutProfile& saved_profi
 [[nodiscard]] core::Result<void>
 validate_saved_destination_profile(const SavedDestinationProfile& saved_profile) {
     if (saved_profile.id.is_nil()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "Saved destinations require a non-nil ID",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Saved destinations require a non-nil ID");
     }
     return operations::validate_destination_profile(saved_profile.profile);
 }
@@ -581,9 +554,7 @@ validate_saved_destination_profile(const SavedDestinationProfile& saved_profile)
 [[nodiscard]] core::Result<void>
 validate_saved_encoder_preset(const SavedEncoderPreset& saved_preset) {
     const auto invalid = [](std::string message) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = std::move(message),
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, std::move(message));
     };
     if (saved_preset.id.is_nil()) {
         return invalid("Saved encoder presets require a non-nil ID");
@@ -699,9 +670,7 @@ core::Result<unsigned> ListRepository::schema_version() const {
     }
     const auto version = sqlite3_column_int64(statement->get(), 0);
     if (version < 0 || version > std::numeric_limits<unsigned>::max()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::database,
-                                           .message = "Invalid SQLite schema version",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::database, "Invalid SQLite schema version");
     }
     return static_cast<unsigned>(version);
 }
@@ -714,11 +683,8 @@ ListRepository::relocate_local_source(const LocalSourceRelocation& relocation) {
         relocation.target_reference.find('\0') != std::string::npos ||
         relocation.source_reference == relocation.target_reference ||
         relocation.previous_revision.inode == 0U || relocation.published_revision.inode == 0U) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "Local-source relocation requires distinct raw paths and valid evidence",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Local-source relocation requires distinct raw paths and valid evidence");
     }
     auto* database = implementation_->database;
     sql::Transaction transaction{database};
@@ -749,11 +715,10 @@ ListRepository::relocate_local_source(const LocalSourceRelocation& relocation) {
             column_blob(replay->get(), 1) != relocation.target_reference ||
             *previous_revision != relocation.previous_revision ||
             *published_revision != relocation.published_revision) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::conflict,
-                .message = "Local-source relocation identity was replayed with different content",
-                .context = {{"operation_id", operation_id}},
-            });
+            return core::fail(
+                core::ErrorCode::conflict,
+                "Local-source relocation identity was replayed with different content",
+                {{"operation_id", operation_id}});
         }
         return LocalSourceRelocationResult{.already_applied = true};
     }
@@ -823,11 +788,9 @@ ListRepository::load_metadata_transformation_chains() const {
         if (!id || id->is_nil() || schema_version != 1 || name.empty() ||
             (automatic != 0 && automatic != 1) || chains.size() >= maximum_presets ||
             !chain_indices.emplace(id_text, chains.size()).second) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Invalid persisted metadata transformation chain",
-                .context = {{"chain_id", id_text}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Invalid persisted metadata transformation chain",
+                              {{"chain_id", id_text}});
         }
         chains.push_back(SavedMetadataTransformationChain{
             .id = *id,
@@ -861,11 +824,9 @@ ListRepository::load_metadata_transformation_chains() const {
         if (found == chain_indices.end() || position < 0 ||
             static_cast<std::size_t>(position) != chains[found->second].chain.actions.size() ||
             kind < 0 || kind > 20) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Invalid persisted metadata transformation action order",
-                .context = {{"chain_id", chain_id}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Invalid persisted metadata transformation action order",
+                              {{"chain_id", chain_id}});
         }
         const auto target = column_blob(actions_query->get(), 3);
         const auto argument = optional_blob(actions_query->get(), 4);
@@ -889,21 +850,17 @@ ListRepository::load_metadata_transformation_chains() const {
         switch (kind) {
         case 0:
             if (argument || has_any_dialect || has_any_integer) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted set-values action contains unexpected data",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted set-values action contains unexpected data",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataSetValuesAction{.target_field = target, .values = {}};
             break;
         case 1:
             if (argument || has_any_dialect || has_any_integer) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted add-values action contains unexpected data",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted add-values action contains unexpected data",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataAddValuesAction{.target_field = target, .values = {}};
             break;
@@ -912,11 +869,10 @@ ListRepository::load_metadata_transformation_chains() const {
         case 5:
         case 10: {
             if (argument || has_any_dialect || has_any_integer) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted metadata transformation action contains unexpected data",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(
+                    core::ErrorCode::database,
+                    "Persisted metadata transformation action contains unexpected data",
+                    {{"chain_id", chain_id}});
             }
             const auto transform = kind == 3   ? metadata::MetadataValueTransformKind::trim_ascii
                                    : kind == 4 ? metadata::MetadataValueTransformKind::lowercase
@@ -932,11 +888,9 @@ ListRepository::load_metadata_transformation_chains() const {
         case 2:
             if (argument || has_any_dialect || has_integer_argument_2 ||
                 (has_integer_argument && integer_argument != 1)) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted remove-field action has an invalid match mode",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted remove-field action has an invalid match mode",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataRemoveFieldAction{
                 .target_field = target,
@@ -948,11 +902,9 @@ ListRepository::load_metadata_transformation_chains() const {
         case 7:
         case 8:
             if (!argument || has_any_dialect || has_any_integer) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted exact-value action is missing its argument",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted exact-value action is missing its argument",
+                                  {{"chain_id", chain_id}});
             }
             if (kind == 6) {
                 action = metadata::MetadataCopyFieldAction{.target_field = target,
@@ -969,11 +921,9 @@ ListRepository::load_metadata_transformation_chains() const {
             if (!argument || !has_complete_dialect || dialect_version < 0 || compiler_schema < 0 ||
                 dialect_version > std::numeric_limits<std::uint32_t>::max() ||
                 compiler_schema > std::numeric_limits<std::uint32_t>::max() || has_any_integer) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted formatting action is missing its dialect",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted formatting action is missing its dialect",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataFormatValueAction{
                 .target_field = target,
@@ -989,11 +939,9 @@ ListRepository::load_metadata_transformation_chains() const {
         case 11:
         case 12:
             if (!argument || has_any_dialect || has_any_integer) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted matching action is missing its exact value",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted matching action is missing its exact value",
+                                  {{"chain_id", chain_id}});
             }
             if (kind == 11) {
                 action = metadata::MetadataRemoveMatchingValuesAction{
@@ -1013,11 +961,9 @@ ListRepository::load_metadata_transformation_chains() const {
                 integer_argument < 0 || integer_argument_2 < 0 ||
                 integer_argument > std::numeric_limits<std::uint32_t>::max() ||
                 integer_argument_2 > std::numeric_limits<std::uint32_t>::max()) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted numbering action has invalid numeric arguments",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted numbering action has invalid numeric arguments",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataNumberSelectedItemsAction{
                 .target_field = target,
@@ -1033,11 +979,9 @@ ListRepository::load_metadata_transformation_chains() const {
                 integer_argument_2 < 0 ||
                 integer_argument > std::numeric_limits<std::uint32_t>::max() ||
                 integer_argument_2 > std::numeric_limits<std::uint32_t>::max()) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted grouped numbering action has invalid arguments",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted grouped numbering action has invalid arguments",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataNumberGroupedItemsAction{
                 .target_field = target,
@@ -1056,11 +1000,9 @@ ListRepository::load_metadata_transformation_chains() const {
             if (argument || has_any_dialect || !has_integer_argument || has_integer_argument_2 ||
                 integer_argument <= 0 ||
                 integer_argument > std::numeric_limits<std::uint32_t>::max()) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted keep-first action has an invalid character count",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted keep-first action has an invalid character count",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataKeepFirstCharactersAction{
                 .target_field = target,
@@ -1072,11 +1014,9 @@ ListRepository::load_metadata_transformation_chains() const {
                 dialect_version > std::numeric_limits<std::uint32_t>::max() ||
                 compiler_schema > std::numeric_limits<std::uint32_t>::max() ||
                 has_integer_argument_2 || (has_integer_argument && integer_argument != 1)) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted conditional-remove action is missing its dialect",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted conditional-remove action is missing its dialect",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataRemoveFieldIfAction{
                 .target_field = target,
@@ -1097,11 +1037,9 @@ ListRepository::load_metadata_transformation_chains() const {
                 compiler_schema > std::numeric_limits<std::uint32_t>::max() ||
                 !has_integer_argument || has_integer_argument_2 || integer_argument < 0 ||
                 integer_argument > 3) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted capture action has invalid dialect or source data",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted capture action has invalid dialect or source data",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataCaptureValuesAction{
                 .dialect =
@@ -1118,11 +1056,9 @@ ListRepository::load_metadata_transformation_chains() const {
         case 18:
         case 19:
             if (target != "*" || argument || has_any_dialect || has_any_integer) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted field-filter action contains unexpected data",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted field-filter action contains unexpected data",
+                                  {{"chain_id", chain_id}});
             }
             action =
                 kind == 18
@@ -1138,22 +1074,18 @@ ListRepository::load_metadata_transformation_chains() const {
                                                          : metadata::PlainRatingScale::off;
             if (!argument || has_any_dialect || !has_integer_argument || has_integer_argument_2 ||
                 scale == metadata::PlainRatingScale::off) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::database,
-                    .message = "Persisted rating conversion is missing its field or scale",
-                    .context = {{"chain_id", chain_id}},
-                });
+                return core::fail(core::ErrorCode::database,
+                                  "Persisted rating conversion is missing its field or scale",
+                                  {{"chain_id", chain_id}});
             }
             action = metadata::MetadataConvertRatingAction{
                 .target_field = target, .source_field = *argument, .scale = scale};
             break;
         }
         default:
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Unknown persisted metadata transformation action",
-                .context = {{"chain_id", chain_id}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Unknown persisted metadata transformation action",
+                              {{"chain_id", chain_id}});
         }
         chains[found->second].chain.actions.push_back(std::move(action));
     }
@@ -1177,11 +1109,9 @@ ListRepository::load_metadata_transformation_chains() const {
         if (found == chain_indices.end() || action_position < 0 || value_position < 0 ||
             static_cast<std::size_t>(action_position) >=
                 chains[found->second].chain.actions.size()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Invalid persisted metadata transformation value order",
-                .context = {{"chain_id", chain_id}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Invalid persisted metadata transformation value order",
+                              {{"chain_id", chain_id}});
         }
         auto& action =
             chains[found->second].chain.actions[static_cast<std::size_t>(action_position)];
@@ -1205,11 +1135,9 @@ ListRepository::load_metadata_transformation_chains() const {
             return nullptr;
         }();
         if (values == nullptr || static_cast<std::size_t>(value_position) != values->size()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Invalid persisted metadata transformation literal value",
-                .context = {{"chain_id", chain_id}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Invalid persisted metadata transformation literal value",
+                              {{"chain_id", chain_id}});
         }
         values->push_back(column_blob(values_query->get(), 3));
     }
@@ -1219,12 +1147,10 @@ ListRepository::load_metadata_transformation_chains() const {
     }
     for (const auto& chain : chains) {
         if (auto valid = validate_saved_transformation_chain(chain); !valid) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Persisted metadata transformation chain failed validation: " +
-                           valid.error().message,
-                .context = {{"chain_id", chain.id.to_string()}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Persisted metadata transformation chain failed validation: " +
+                                  valid.error().message,
+                              {{"chain_id", chain.id.to_string()}});
         }
     }
     return chains;
@@ -1293,10 +1219,9 @@ core::Result<void> check_preset(sqlite3* database, const PresetTable& kind, cons
     }
     if (!sqlite3_column_int(count->get(), 1) &&
         sqlite3_column_int64(count->get(), 0) >= static_cast<sqlite3_int64>(maximum_presets)) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::limit_exceeded,
-                                           .message = "At most " + std::to_string(maximum_presets) +
-                                                      " " + kind.plural + " can be saved",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::limit_exceeded, "At most " +
+                                                               std::to_string(maximum_presets) +
+                                                               " " + kind.plural + " can be saved");
     }
     count->reset();
     const auto name_sql = "SELECT id FROM " + table + " WHERE " + kind.name_column + " = ?";
@@ -1308,10 +1233,9 @@ core::Result<void> check_preset(sqlite3* database, const PresetTable& kind, cons
             database_error(database, std::string{"Could not bind "} + kind.bind_label + " name"));
     const int step = sqlite3_step(owner->get());
     if (step == SQLITE_ROW && column_text(owner->get(), 0) != id) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
-                                           .message = std::string{"A saved "} + kind.label +
-                                                      " already uses that exact name",
-                                           .context = {{"name", name}}});
+        return core::fail(core::ErrorCode::conflict,
+                          std::string{"A saved "} + kind.label + " already uses that exact name",
+                          {{"name", name}});
     }
     if (step != SQLITE_ROW && step != SQLITE_DONE)
         return std::unexpected(
@@ -1322,10 +1246,8 @@ core::Result<void> check_preset(sqlite3* database, const PresetTable& kind, cons
 core::Result<void> remove_preset(sqlite3* database, const PresetTable& kind,
                                  const core::StableId& id) {
     if (id.is_nil())
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = std::string{"A saved "} + kind.label + " ID cannot be nil",
-                        .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          std::string{"A saved "} + kind.label + " ID cannot be nil");
     sql::Transaction transaction{database};
     if (auto begun = transaction.begin(); !begun)
         return begun;
@@ -1342,10 +1264,9 @@ core::Result<void> remove_preset(sqlite3* database, const PresetTable& kind,
         !result)
         return result;
     if (sqlite3_changes(database) != 1)
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::not_found,
-                        .message = std::string{"Saved "} + kind.label + " was not found",
-                        .context = {{kind.id_key, encoded}}});
+        return core::fail(core::ErrorCode::not_found,
+                          std::string{"Saved "} + kind.label + " was not found",
+                          {{kind.id_key, encoded}});
     return transaction.commit();
 }
 
@@ -1496,11 +1417,8 @@ ListRepository::load_output_layout_profiles() const {
             compiler_schema > std::numeric_limits<std::uint32_t>::max() ||
             sanitization_version > std::numeric_limits<std::uint32_t>::max() ||
             profiles.size() >= maximum_presets) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Invalid persisted output layout profile",
-                .context = {{"profile_id", id_text}},
-            });
+            return core::fail(core::ErrorCode::database, "Invalid persisted output layout profile",
+                              {{"profile_id", id_text}});
         }
         SavedOutputLayoutProfile profile{
             .id = *id,
@@ -1524,11 +1442,9 @@ ListRepository::load_output_layout_profiles() const {
                 },
         };
         if (auto valid = validate_saved_output_layout_profile(profile); !valid) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Persisted output layout failed validation: " + valid.error().message,
-                .context = {{"profile_id", id_text}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Persisted output layout failed validation: " + valid.error().message,
+                              {{"profile_id", id_text}});
         }
         profiles.push_back(std::move(profile));
     }
@@ -1611,11 +1527,8 @@ ListRepository::load_destination_profiles() const {
             schema_version > std::numeric_limits<std::uint32_t>::max() ||
             containment_version > std::numeric_limits<std::uint32_t>::max() ||
             profiles.size() >= maximum_presets) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Invalid persisted destination profile",
-                .context = {{"profile_id", id_text}},
-            });
+            return core::fail(core::ErrorCode::database, "Invalid persisted destination profile",
+                              {{"profile_id", id_text}});
         }
         SavedDestinationProfile profile{
             .id = *id,
@@ -1632,11 +1545,9 @@ ListRepository::load_destination_profiles() const {
                 },
         };
         if (auto valid = validate_saved_destination_profile(profile); !valid) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Persisted destination failed validation: " + valid.error().message,
-                .context = {{"profile_id", id_text}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Persisted destination failed validation: " + valid.error().message,
+                              {{"profile_id", id_text}});
         }
         profiles.push_back(std::move(profile));
     }
@@ -1724,11 +1635,8 @@ core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_prese
             preset_version > std::numeric_limits<int>::max() || (lossless != 0 && lossless != 1) ||
             !in_range(rate, 768'000) || !in_range(cap, 768'000) || !in_range(depth, 32) ||
             (keep_depth != 0 && keep_depth != 1) || presets.size() >= maximum_presets) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Invalid persisted encoder preset",
-                .context = {{"preset_id", id_text}},
-            });
+            return core::fail(core::ErrorCode::database, "Invalid persisted encoder preset",
+                              {{"preset_id", id_text}});
         }
         SavedEncoderPreset preset{
             .id = *id,
@@ -1760,11 +1668,10 @@ core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_prese
                 },
         };
         if (auto valid = validate_saved_encoder_preset(preset); !valid) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "Persisted encoder preset failed validation: " + valid.error().message,
-                .context = {{"preset_id", id_text}},
-            });
+            return core::fail(core::ErrorCode::database,
+                              "Persisted encoder preset failed validation: " +
+                                  valid.error().message,
+                              {{"preset_id", id_text}});
         }
         presets.push_back(std::move(preset));
     }
@@ -1861,10 +1768,8 @@ core::Result<void> validate_search(const SavedSearch& search) {
     if (!core::unicodeCodePointCount(search.name) ||
         search.expression.find('\0') != std::string::npos ||
         search.name.find_first_not_of(" \t\r\n") == std::string::npos) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "Saved searches require a valid name and query",
-                        .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Saved searches require a valid name and query");
     }
     const auto compiled = search.dialect == "tkq-1"
                               ? query::compile_tkq(search.expression)
@@ -1933,10 +1838,8 @@ core::Result<void> ListRepository::save_search(const SavedSearch& search) {
     }
     if (sqlite3_step(stmt) != SQLITE_DONE) {
         if (sqlite3_errcode(database) == SQLITE_CONSTRAINT) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::conflict,
-                            .message = "A saved search with this name or identity already exists",
-                            .context = {}});
+            return core::fail(core::ErrorCode::conflict,
+                              "A saved search with this name or identity already exists");
         }
         return std::unexpected(database_error(database, "Could not save search"));
     }
@@ -1975,10 +1878,8 @@ core::Result<void> ListRepository::remove_search(const SavedSearch& expected) {
 
 core::Result<std::string> ListRepository::local_listening_key(const ListItem& source) {
     if (!valid_listening_source(source)) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "Listening history requires a qualified local source",
-                        .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Listening history requires a qualified local source");
     }
     auto id =
         listening_source(implementation_->database,
@@ -1991,10 +1892,8 @@ core::Result<std::string> ListRepository::local_listening_key(const ListItem& so
 
 core::Result<std::string> local_listening_observation(const ListItem& source) {
     if (!valid_listening_source(source))
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "Listening history requires a qualified local source",
-                        .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Listening history requires a qualified local source");
     return listening_observation(source.source_reference, *source.source_revision);
 }
 
@@ -2005,10 +1904,8 @@ std::string local_listening_track_hash(const std::string& source_id, const ListI
 core::Result<std::optional<LocalListeningHistory>>
 ListRepository::lookup_local_listening_history(const ListItem& source) const {
     if (!valid_listening_source(source))
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "Listening history requires a qualified local source",
-                        .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Listening history requires a qualified local source");
     auto* database = implementation_->database;
     auto query =
         prepare(database, "SELECT source_id FROM local_listening_sources WHERE observation_hash=?");
@@ -2028,10 +1925,8 @@ core::Result<void> ListRepository::record_local_listen(const ListItem& source,
                                                        const core::StableId occurrence_id,
                                                        const std::int64_t played_at_ms) {
     if (occurrence_id.is_nil() || played_at_ms <= 0)
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "A listen requires an occurrence and timestamp",
-                        .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "A listen requires an occurrence and timestamp");
     auto* database = implementation_->database;
     sql::Transaction transaction{database};
     if (auto begun = transaction.begin(); !begun)
@@ -2072,9 +1967,7 @@ core::Result<void> ListRepository::record_local_listen(const ListItem& source,
         return std::unexpected(database_error(database, "Could not read listening occurrence"));
     if (column_text(existing->get(), 0) != *key ||
         sqlite3_column_int64(existing->get(), 1) != played_at_ms)
-        return std::unexpected(core::Error{.code = core::ErrorCode::conflict,
-                                           .message = "Listening occurrence replay differs",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::conflict, "Listening occurrence replay differs");
     return transaction.commit();
 }
 
@@ -2082,9 +1975,8 @@ core::Result<std::optional<LocalListeningHistory>>
 ListRepository::load_local_listening_history(const std::string_view track_hash) const {
     if (track_hash.size() != 64U ||
         track_hash.find_first_not_of("0123456789abcdef") != std::string_view::npos) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "Invalid listening-history track identity",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Invalid listening-history track identity");
     }
     auto* database = implementation_->database;
     auto statement = prepare(database, "SELECT play_count,last_played_ms,resume_position_ms,"
@@ -2119,9 +2011,8 @@ ListRepository::load_local_listening_history(const std::string_view track_hash) 
 core::Result<void> ListRepository::record_local_play(const std::string_view track_hash,
                                                      const std::int64_t played_at_ms) {
     if (played_at_ms <= 0) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "A completed play requires a timestamp",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "A completed play requires a timestamp");
     }
     if (auto loaded = load_local_listening_history(track_hash); !loaded)
         return std::unexpected(std::move(loaded.error()));
@@ -2148,9 +2039,7 @@ core::Result<void> ListRepository::save_engine_state(const std::string_view key,
                                                      const std::string_view value,
                                                      const std::int64_t updated_at_ms) {
     if (key.empty() || updated_at_ms <= 0) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "Invalid engine state write",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, "Invalid engine state write");
     }
     auto* database = implementation_->database;
     auto statement =
@@ -2188,9 +2077,7 @@ core::Result<void> ListRepository::save_local_resume(const std::string_view trac
                                                      const std::int64_t position_ms,
                                                      const std::int64_t updated_at_ms) {
     if (position_ms < 0 || updated_at_ms <= 0) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "Invalid local resume observation",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, "Invalid local resume observation");
     }
     if (auto loaded = load_local_listening_history(track_hash); !loaded)
         return std::unexpected(std::move(loaded.error()));
@@ -2226,9 +2113,7 @@ constexpr std::size_t maximum_engine_list_text_bytes = 4'096U;
 [[nodiscard]] core::Result<void> validate_engine_list(const std::string_view name,
                                                       const std::vector<EngineListItem>& items) {
     const auto invalid = [](std::string message) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = std::move(message),
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, std::move(message));
     };
     if (name.empty() || name.size() > maximum_engine_list_name_bytes) {
         return invalid("A list needs a name of at most 1024 bytes");
@@ -2560,9 +2445,7 @@ core::Result<EngineListSummary> ListRepository::save_engine_list(
         return std::unexpected(std::move(valid.error()));
     }
     if (id.is_nil()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "A list needs an identity",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, "A list needs an identity");
     }
     auto* database = implementation_->database;
     return in_transaction(database, [&]() -> core::Result<EngineListSummary> {
@@ -2598,9 +2481,8 @@ core::Result<EngineListSummary> ListRepository::save_engine_list(
                 return std::unexpected(std::move(existing.error()));
             }
             if (existing->size() >= maximum_engine_lists) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::limit_exceeded,
-                                                   .message = "At most 4096 lists can be kept",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::limit_exceeded,
+                                  "At most 4096 lists can be kept");
             }
             auto insert = prepare(database, "INSERT INTO engine_lists(id, name, kind, revision, "
                                             "created_ms, modified_ms) VALUES(?1,?2,?4,1,?3,?3)");
@@ -2637,9 +2519,7 @@ ListRepository::edit_engine_list(const core::StableId& id, const std::uint64_t e
             return std::unexpected(std::move(stored.error()));
         }
         if (!*stored) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                               .message = "There is no such list",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::not_found, "There is no such list");
         }
         if (auto checked = check_revision(*stored, expected_revision); !checked) {
             return std::unexpected(std::move(checked.error()));
@@ -2685,10 +2565,8 @@ ListRepository::edit_engine_list(const core::StableId& id, const std::uint64_t e
                 return std::unexpected(std::move(valid.error()));
             }
             if (summaries->front().tracks + appended.size() > maximum_items_per_document) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::invalid_argument,
-                                .message = "A list holds at most 1000000 entries",
-                                .context = {}});
+                return core::fail(core::ErrorCode::invalid_argument,
+                                  "A list holds at most 1000000 entries");
             }
             auto held = prepare(database, "SELECT 1 FROM engine_list_items "
                                           "WHERE list_id=?1 AND entry_id=?2");
@@ -2704,10 +2582,8 @@ ListRepository::edit_engine_list(const core::StableId& id, const std::uint64_t e
                 sqlite3_reset(held->get());
                 sqlite3_clear_bindings(held->get());
                 if (taken) {
-                    return std::unexpected(core::Error{
-                        .code = core::ErrorCode::invalid_argument,
-                        .message = "an inserted entry needs an identity the list does not hold",
-                        .context = {}});
+                    return core::fail(core::ErrorCode::invalid_argument,
+                                      "an inserted entry needs an identity the list does not hold");
                 }
             }
             if (auto stored_items =
@@ -2826,9 +2702,7 @@ ListRepository::rename_engine_list(const core::StableId& id, const std::string_v
             return std::unexpected(std::move(stored.error()));
         }
         if (!*stored) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                               .message = "There is no such list",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::not_found, "There is no such list");
         }
         if (auto checked = check_revision(*stored, expected_revision); !checked) {
             return std::unexpected(std::move(checked.error()));
@@ -2901,10 +2775,6 @@ namespace {
     return step_done(database, statement->get(), failure);
 }
 
-[[nodiscard]] core::Error list_refused(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 } // namespace
 
 core::Result<std::pair<std::uint64_t, std::vector<std::optional<std::string>>>>
@@ -2916,7 +2786,7 @@ ListRepository::engine_list_entry_paths(const core::StableId& id,
         return std::unexpected(std::move(revision.error()));
     }
     if (!*revision) {
-        return std::unexpected(list_refused(core::ErrorCode::not_found, "There is no such list"));
+        return core::fail(core::ErrorCode::not_found, "There is no such list");
     }
     auto statement = prepare(database, "SELECT raw_path FROM engine_list_items "
                                        "WHERE list_id=?1 AND entry_id=?2");
@@ -2953,12 +2823,10 @@ core::Result<EngineListSummary> ListRepository::draft_engine_list(const core::St
         }
         const auto saved = std::ranges::find(*all, of, &EngineListSummary::id);
         if (saved == all->end()) {
-            return std::unexpected(
-                list_refused(core::ErrorCode::not_found, "There is no such list"));
+            return core::fail(core::ErrorCode::not_found, "There is no such list");
         }
         if (saved->kind != EngineListKind::saved || saved->draft_of) {
-            return std::unexpected(
-                list_refused(core::ErrorCode::invalid_argument, "Only a saved list has a draft"));
+            return core::fail(core::ErrorCode::invalid_argument, "Only a saved list has a draft");
         }
         if (const auto existing =
                 std::ranges::find(*all, std::optional{of}, &EngineListSummary::draft_of);
@@ -2966,8 +2834,7 @@ core::Result<EngineListSummary> ListRepository::draft_engine_list(const core::St
             return *existing;
         }
         if (all->size() >= maximum_engine_lists) {
-            return std::unexpected(
-                list_refused(core::ErrorCode::limit_exceeded, "At most 4096 lists can be kept"));
+            return core::fail(core::ErrorCode::limit_exceeded, "At most 4096 lists can be kept");
         }
         auto insert =
             prepare(database, "INSERT INTO engine_lists(id, name, kind, revision, created_ms, "
@@ -3011,13 +2878,11 @@ ListRepository::commit_engine_list_draft(const core::StableId& id, const bool fo
             return std::unexpected(std::move(drafts.error()));
         }
         if (drafts->empty()) {
-            return std::unexpected(
-                list_refused(core::ErrorCode::not_found, "There is no such list"));
+            return core::fail(core::ErrorCode::not_found, "There is no such list");
         }
         const auto draft = drafts->front();
         if (!draft.draft_of) {
-            return std::unexpected(
-                list_refused(core::ErrorCode::invalid_argument, "The list is no draft"));
+            return core::fail(core::ErrorCode::invalid_argument, "The list is no draft");
         }
         const auto saved = draft.draft_of->to_string();
         auto stored = engine_list_revision(database, *draft.draft_of);
@@ -3025,12 +2890,11 @@ ListRepository::commit_engine_list_draft(const core::StableId& id, const bool fo
             return std::unexpected(std::move(stored.error()));
         }
         if (!*stored) {
-            return std::unexpected(
-                list_refused(core::ErrorCode::not_found, "The list this drafts was deleted"));
+            return core::fail(core::ErrorCode::not_found, "The list this drafts was deleted");
         }
         if (!force && **stored != draft.draft_base) {
-            return std::unexpected(list_refused(core::ErrorCode::conflict,
-                                                "The list was changed since its draft began"));
+            return core::fail(core::ErrorCode::conflict,
+                              "The list was changed since its draft began");
         }
         const auto draft_id = id.to_string();
         for (const auto* sql :
@@ -3068,9 +2932,7 @@ ListRepository::commit_engine_list_draft(const core::StableId& id, const bool fo
 core::Result<std::vector<EngineListSummary>> ListRepository::relocate_engine_list_paths(
     const std::vector<std::pair<std::string, std::string>>& moves, const std::int64_t now_ms) {
     if (moves.size() > maximum_source_relocations) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::limit_exceeded,
-                                           .message = "Too many moves at once",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::limit_exceeded, "Too many moves at once");
     }
     auto* database = implementation_->database;
     return in_transaction(database, [&]() -> core::Result<std::vector<EngineListSummary>> {

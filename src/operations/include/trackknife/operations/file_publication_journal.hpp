@@ -145,9 +145,8 @@ class FilePublicationJournal {
         static_cast<void>(id);
         static_cast<void>(raw_path);
         static_cast<void>(revision);
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "This journal cannot move retained sources",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported,
+                          "This journal cannot move retained sources");
     }
 };
 

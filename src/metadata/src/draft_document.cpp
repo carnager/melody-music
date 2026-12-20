@@ -12,10 +12,6 @@
 namespace trackknife::metadata {
 namespace {
 
-[[nodiscard]] core::Error draft_error(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 void apply_patch(MetadataDocument& document, const StagedMetadataField& field,
                  const StagedMetadataPatch& patch) {
     const auto exact_native = field.exact_native_name;
@@ -54,14 +50,12 @@ core::Result<std::vector<MetadataDocument>> materialize_metadata_draft(
     for (std::size_t position = 0U; position < item_indexes.size(); ++position) {
         if (item_indexes[position] >= selection.item_count() ||
             (position > 0U && item_indexes[position - 1U] >= item_indexes[position])) {
-            return std::unexpected(
-                draft_error(core::ErrorCode::invalid_argument,
-                            "metadata draft items must be in range, sorted, and unique"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "metadata draft items must be in range, sorted, and unique");
         }
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(
-            draft_error(core::ErrorCode::cancelled, "metadata draft projection was cancelled"));
+        return core::fail(core::ErrorCode::cancelled, "metadata draft projection was cancelled");
     }
 
     const auto staged = patches.patches();
@@ -70,8 +64,8 @@ core::Result<std::vector<MetadataDocument>> materialize_metadata_draft(
     std::size_t patch_position = 0U;
     for (const auto item_index : item_indexes) {
         if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(
-                draft_error(core::ErrorCode::cancelled, "metadata draft projection was cancelled"));
+            return core::fail(core::ErrorCode::cancelled,
+                              "metadata draft projection was cancelled");
         }
         while (patch_position < staged.size() && staged[patch_position].item_index < item_index) {
             ++patch_position;
@@ -82,9 +76,8 @@ core::Result<std::vector<MetadataDocument>> materialize_metadata_draft(
                staged[item_patch_position].item_index == item_index) {
             const auto& patch = staged[item_patch_position++];
             if (patch.field_index >= selection.field_count()) {
-                return std::unexpected(
-                    draft_error(core::ErrorCode::invariant,
-                                "metadata draft contains a field outside its staged selection"));
+                return core::fail(core::ErrorCode::invariant,
+                                  "metadata draft contains a field outside its staged selection");
             }
             apply_patch(document, selection.field(patch.field_index), patch);
         }

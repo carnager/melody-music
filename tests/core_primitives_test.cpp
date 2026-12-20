@@ -8,6 +8,7 @@
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/posix.hpp"
 #include "trackknife/core/progress.hpp"
+#include "trackknife/core/result.hpp"
 #include "trackknife/core/revision.hpp"
 #include "trackknife/core/stable_id.hpp"
 #include "trackknife/core/unicode.hpp"
@@ -73,6 +74,14 @@ void errorsRetainStructuredContext() {
                      .with_context("operation", "rename");
     CHECK(error.context.size() == 2U);
     CHECK(error.context.front().key == "source_id");
+
+    namespace core = trackknife::core;
+    const core::Result<int> failed =
+        core::fail(core::ErrorCode::conflict, "source revision changed",
+                   {{"source_id", "abc"}, {"operation", "rename"}});
+    CHECK(!failed && failed.error() == error);
+    const core::Result<void> stopped = core::fail(core::ErrorCode::cancelled, "cancelled");
+    CHECK(!stopped && stopped.error().context.empty());
 }
 
 void unicodeSimpleCaseComparisonIsDeterministic() {

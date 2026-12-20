@@ -264,16 +264,14 @@ core::Result<void> ListenBrainz::set_account(std::string server, std::string tok
                                              const std::optional<bool> library_only) {
     const auto root = server_root(std::move(server));
     if (!root) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "a ListenBrainz server is an http(s) "
-                                                      "address, as https://api.listenbrainz.org",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a ListenBrainz server is an http(s) "
+                          "address, as https://api.listenbrainz.org");
     }
     std::erase_if(token, [](const char c) { return c == ' ' || c == '\n' || c == '\r'; });
     if (token.empty()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "a ListenBrainz account needs its token",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a ListenBrainz account needs its token");
     }
     {
         const std::lock_guard guard{mutex_};
@@ -287,9 +285,7 @@ core::Result<void> ListenBrainz::set_account(std::string server, std::string tok
         return std::unexpected(listenbrainz_error("ListenBrainz: " + answer.error()));
     }
     if (!answer.body.is_object() || !answer.body.value("valid", false)) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::unauthorized,
-                                           .message = "the server did not take this token",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unauthorized, "the server did not take this token");
     }
     auto user = answer.body.value("user_name", std::string{});
     const std::lock_guard guard{mutex_};
@@ -467,18 +463,15 @@ core::Result<void> ListenBrainz::love(std::optional<std::string> artist,
     {
         const std::lock_guard guard{mutex_};
         if (!account_) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                               .message = "no ListenBrainz account on this engine",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::unsupported,
+                              "no ListenBrainz account on this engine");
         }
         account = *account_;
         if (!artist || !title) {
             // The one playing.
             const auto track = sampler_.playing();
             if (!track || track->artist.empty() || track->title.empty()) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                                   .message = "nothing is playing to love",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::not_found, "nothing is playing to love");
             }
             artist = track->artist;
             title = track->title;
@@ -491,9 +484,7 @@ core::Result<void> ListenBrainz::love(std::optional<std::string> artist,
     if (recording_mbid) {
         const auto ids = musicbrainz_ids(*recording_mbid);
         if (ids.size() != 1U) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                               .message = "not a MusicBrainz recording id",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::invalid_argument, "not a MusicBrainz recording id");
         }
         feedback["recording_mbid"] = ids.front();
     } else {

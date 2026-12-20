@@ -20,11 +20,10 @@ namespace {
             if (errno == EINTR) {
                 continue;
             }
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::io,
-                .message = "could not gather randomness",
-                .context = {{.key = "errno",
-                             .value = std::error_code{errno, std::generic_category()}.message()}}});
+            return core::fail(
+                core::ErrorCode::io, "could not gather randomness",
+                {{.key = "errno",
+                  .value = std::error_code{errno, std::generic_category()}.message()}});
         }
         filled += static_cast<std::size_t>(got);
     }

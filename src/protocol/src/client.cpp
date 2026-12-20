@@ -121,9 +121,7 @@ core::Result<std::string> read_password_file(const std::filesystem::path& path) 
         password.pop_back();
     }
     if (password.empty()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "no password in " + path.string(),
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, "no password in " + path.string());
     }
     return password;
 }
@@ -134,9 +132,8 @@ core::Result<int> open_connection(const Endpoint& endpoint) {
         address.sun_family = AF_UNIX;
         const auto text = endpoint.socket.string();
         if (text.size() + 1U > sizeof(address.sun_path)) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                               .message = "socket path is too long",
-                                               .context = {{.key = "path", .value = text}}});
+            return core::fail(core::ErrorCode::invalid_argument, "socket path is too long",
+                              {{.key = "path", .value = text}});
         }
         std::memcpy(address.sun_path, text.c_str(), text.size() + 1U);
         const auto descriptor = core::socket_cloexec(AF_UNIX, SOCK_STREAM, 0);
@@ -159,11 +156,9 @@ core::Result<int> open_connection(const Endpoint& endpoint) {
     const auto service = std::to_string(endpoint.port);
     if (const auto resolved = ::getaddrinfo(endpoint.host.c_str(), service.c_str(), &hints, &found);
         resolved != 0) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::io,
-                        .message = "could not resolve the engine's address",
-                        .context = {{.key = "host", .value = endpoint.host},
-                                    {.key = "reason", .value = ::gai_strerror(resolved)}}});
+        return core::fail(core::ErrorCode::io, "could not resolve the engine's address",
+                          {{.key = "host", .value = endpoint.host},
+                           {.key = "reason", .value = ::gai_strerror(resolved)}});
     }
     int descriptor = -1;
     int failure = 0;
@@ -258,10 +253,9 @@ core::Result<std::unique_ptr<Client>> Client::connect(const Endpoint& endpoint) 
     // no point connecting, and saying so beats the unauthorized answer to
     // whatever the caller asks first.
     if (endpoint.token.empty()) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::unauthorized,
-                        .message = "an engine on the network needs its password",
-                        .context = {{.key = "engine", .value = endpoint.describe()}}});
+        return core::fail(core::ErrorCode::unauthorized,
+                          "an engine on the network needs its password",
+                          {{.key = "engine", .value = endpoint.describe()}});
     }
     auto opened = open_connection(endpoint);
     if (!opened) {
@@ -327,8 +321,7 @@ void Client::fail_everything(const std::string& reason) {
 
 core::Result<void> Client::write_line(const std::string& line) {
     if (!open_.load()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::io, .message = "the connection is closed", .context = {}});
+        return core::fail(core::ErrorCode::io, "the connection is closed");
     }
     auto payload = line;
     payload.push_back('\n');
@@ -486,8 +479,7 @@ core::Result<Json> Client::call(const std::string& method, const Json& params,
     {
         const std::lock_guard guard{mutex_};
         if (!failure_.empty()) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::io, .message = failure_, .context = {}});
+            return core::fail(core::ErrorCode::io, failure_);
         }
         id = next_id_++;
         pending_.emplace(id, slot);
@@ -508,15 +500,13 @@ core::Result<Json> Client::call(const std::string& method, const Json& params,
     if (!answered) {
         // A timeout is an error, not a hang. An engine that has gone away
         // must not wedge the thread that asked it something.
-        return std::unexpected(core::Error{.code = core::ErrorCode::io,
-                                           .message = "the engine did not answer in time",
-                                           .context = {{.key = "method", .value = method}}});
+        return core::fail(core::ErrorCode::io, "the engine did not answer in time",
+                          {{.key = "method", .value = method}});
     }
     if (!slot->response) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::io,
-                        .message = failure_.empty() ? "the connection was lost" : failure_,
-                        .context = {{.key = "method", .value = method}}});
+        return core::fail(core::ErrorCode::io,
+                          failure_.empty() ? "the connection was lost" : failure_,
+                          {{.key = "method", .value = method}});
     }
     auto& response = *slot->response;
     if (response.error) {
@@ -549,9 +539,8 @@ core::Result<Json> Client::run_job(const std::string& job, const Json& params,
     }
     const auto identity = submitted->find("job_id");
     if (identity == submitted->end() || !identity->is_string()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::backend,
-                                           .message = "the engine did not name the job it started",
-                                           .context = {{.key = "job", .value = job}}});
+        return core::fail(core::ErrorCode::backend, "the engine did not name the job it started",
+                          {{.key = "job", .value = job}});
     }
     return await_job(identity->get<std::string>(), on_progress, cancellation);
 }
@@ -609,10 +598,9 @@ core::Result<Json> Client::await_job(const std::string& job_id,
     const auto outcome = slot->outcome;
     jobs_.erase(job_id);
     if (!outcome) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::io,
-                        .message = failure_.empty() ? "the connection was lost" : failure_,
-                        .context = {{.key = "job_id", .value = job_id}}});
+        return core::fail(core::ErrorCode::io,
+                          failure_.empty() ? "the connection was lost" : failure_,
+                          {{.key = "job_id", .value = job_id}});
     }
     return *outcome;
 }

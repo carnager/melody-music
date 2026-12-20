@@ -66,10 +66,6 @@ struct DirectoryWalk {
     std::string message;
 };
 
-[[nodiscard]] core::Error preflight_error(const core::ErrorCode code, std::string message) {
-    return {.code = code, .message = std::move(message), .context = {}};
-}
-
 [[nodiscard]] std::string system_message(const int number) {
     return std::error_code{number, std::generic_category()}.message();
 }
@@ -259,8 +255,8 @@ bool OutputPathPreflight::ready() const noexcept {
 core::Result<OutputPathPreflight>
 preflight_output_paths(const OutputPathPlan& plan, const core::CancellationToken& cancellation) {
     if (!plan.ready()) {
-        return std::unexpected(preflight_error(core::ErrorCode::invalid_argument,
-                                               "filesystem preflight requires a ready path plan"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "filesystem preflight requires a ready path plan");
     }
     OutputPathPreflight result{.plan = plan, .sources = {}, .issues = {}};
     result.sources.reserve(plan.sources.size());
@@ -278,8 +274,7 @@ preflight_output_paths(const OutputPathPlan& plan, const core::CancellationToken
 
     for (const auto& planned : plan.sources) {
         if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(
-                preflight_error(core::ErrorCode::cancelled, "filesystem preflight was cancelled"));
+            return core::fail(core::ErrorCode::cancelled, "filesystem preflight was cancelled");
         }
         OutputPathPreflightSource source{.planned = planned,
                                          .observed_revision = {},
@@ -492,9 +487,7 @@ preflight_output_paths_with_companions(const OutputPathPlan& plan,
     }
     for (const auto& [folder, leaving] : folders) {
         if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::cancelled,
-                                               .message = "filesystem preflight was cancelled",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::cancelled, "filesystem preflight was cancelled");
         }
         // All of it to one other folder: what stays is nothing of the album.
         if (leaving.targets.size() != 1U || *leaving.targets.begin() == folder) {

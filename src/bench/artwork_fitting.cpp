@@ -14,21 +14,15 @@
 #include <utility>
 
 namespace trackknife::bench {
-namespace {
-
-[[nodiscard]] core::Error fitting_error(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
-} // namespace
+namespace {} // namespace
 
 core::Result<QByteArray> coverJpeg(const QByteArray& encoded, const std::uint32_t max_edge) {
     const std::span bytes{reinterpret_cast<const std::uint8_t*>(encoded.constData()),
                           static_cast<std::size_t>(encoded.size())};
     auto fitted = formats::fit_cover_for_writing(bytes, max_edge);
     if (!fitted) {
-        return std::unexpected(fitting_error(
-            core::ErrorCode::unsupported, "The image cannot be read: " + fitted.error().message));
+        return core::fail(core::ErrorCode::unsupported,
+                          "The image cannot be read: " + fitted.error().message);
     }
     if (!*fitted) {
         return encoded;
@@ -41,11 +35,11 @@ core::Result<std::optional<FittedArtwork>>
 fitArtworkBytes(const std::vector<unsigned char>& encoded, const std::uint32_t max_edge,
                 const core::CancellationToken& cancellation) {
     if (cancellation.is_cancellation_requested())
-        return std::unexpected(fitting_error(core::ErrorCode::cancelled, "Cover review cancelled"));
+        return core::fail(core::ErrorCode::cancelled, "Cover review cancelled");
     auto fitted = formats::fit_cover_for_writing(encoded, max_edge);
     if (!fitted)
-        return std::unexpected(fitting_error(
-            core::ErrorCode::unsupported, "The image cannot be read: " + fitted.error().message));
+        return core::fail(core::ErrorCode::unsupported,
+                          "The image cannot be read: " + fitted.error().message);
     if (!*fitted)
         return std::optional<FittedArtwork>{};
     return std::optional{
@@ -74,8 +68,7 @@ fitArtworkImage(const metadata::ArtworkImageFile& image, const std::uint32_t max
     QSaveFile file(path);
     if (!QDir{}.mkpath(directory) || !file.open(QIODevice::WriteOnly) ||
         file.write(bytes) != bytes.size() || !file.commit())
-        return std::unexpected(
-            fitting_error(core::ErrorCode::io, "Could not save the converted cover"));
+        return core::fail(core::ErrorCode::io, "Could not save the converted cover");
     return metadata::read_artwork_image_file(QFile::encodeName(path).toStdString(),
                                              16U * 1024U * 1024U, cancellation);
 }

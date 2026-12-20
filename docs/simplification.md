@@ -17,6 +17,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Catalogue and file requests | 202,504 | 454 |
 | Transactions and presets | 202,007 | 951 |
 | Desktop dependencies and plugins | 201,838 | 1,120 |
+| Error returns | 200,985 | 1,973 |
 
 ## Catalogue and file requests
 
@@ -60,3 +61,11 @@ Every window has one plugin host. The host's cache and individual plugin
 runs use the same settings reader. A test covers plugins with identically
 named settings and different secrets. The plugin and lyrics panels share
 the same loading indicator.
+
+## Error returns
+
+One typed helper builds a failed Result from a code, message and optional
+ordered context. This replaces 494 repeated error returns, including 13
+local helper implementations. Existing errors with domain-specific work
+such as path escaping keep that work. The core test checks the same ordered
+context through a value result and an empty context through a void result.

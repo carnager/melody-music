@@ -224,10 +224,8 @@ core::Result<std::unique_ptr<StreamServer>> StreamServer::listen(const std::stri
                                                                  const std::uint16_t port,
                                                                  Resolve resolve, Connect connect) {
     if (!resolve) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "a stream server needs something to say what it serves",
-                        .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a stream server needs something to say what it serves");
     }
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
@@ -238,11 +236,9 @@ core::Result<std::unique_ptr<StreamServer>> StreamServer::listen(const std::stri
     if (const auto resolved =
             ::getaddrinfo(host.empty() ? nullptr : host.c_str(), service.c_str(), &hints, &found);
         resolved != 0) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::invalid_argument,
-                        .message = "could not resolve the stream address",
-                        .context = {{.key = "host", .value = host},
-                                    {.key = "reason", .value = ::gai_strerror(resolved)}}});
+        return core::fail(
+            core::ErrorCode::invalid_argument, "could not resolve the stream address",
+            {{.key = "host", .value = host}, {.key = "reason", .value = ::gai_strerror(resolved)}});
     }
     int listener = -1;
     for (auto* candidate = found; candidate != nullptr; candidate = candidate->ai_next) {

@@ -26,19 +26,13 @@ make_file_publication_journal_record(const OutputPathPreflight& preflight,
                                      const std::size_t source_index,
                                      const core::StableId& journal_id) {
     if (!preflight.ready() || journal_id.is_nil() || source_index >= preflight.sources.size()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "File publication requires a ready preflight, source, and operation ID",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "File publication requires a ready preflight, source, and operation ID");
     }
     const auto& source = preflight.sources[source_index];
     if (source.publication == OutputPathPublicationKind::no_change) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "A no-change path does not create file-publication journal evidence",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "A no-change path does not create file-publication journal evidence");
     }
     const auto prepared =
         source.publication == OutputPathPublicationKind::cross_filesystem_copy

@@ -127,32 +127,26 @@ frame_buffer_config(const PlaybackBufferDurationConfig config, const int sample_
         return std::unexpected(invalid_buffer_duration_config(config));
     }
     if (sample_rate <= 0) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invariant,
-            .message = "local decoder reported a non-positive sample rate",
-            .context = {{.key = "sample_rate", .value = std::to_string(sample_rate)}},
-        });
+        return core::fail(core::ErrorCode::invariant,
+                          "local decoder reported a non-positive sample rate",
+                          {{.key = "sample_rate", .value = std::to_string(sample_rate)}});
     }
     const auto frames_for =
         [sample_rate](const std::chrono::milliseconds duration) -> core::Result<std::size_t> {
         const auto rate = static_cast<std::uint64_t>(sample_rate);
         const auto milliseconds = static_cast<std::uint64_t>(duration.count());
         if (milliseconds > (std::numeric_limits<std::uint64_t>::max() - 999U) / rate) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::limit_exceeded,
-                .message = "local playback buffer duration exceeds addressable frames",
-                .context = {{.key = "duration_ms", .value = std::to_string(duration.count())},
-                            {.key = "sample_rate", .value = std::to_string(sample_rate)}},
-            });
+            return core::fail(core::ErrorCode::limit_exceeded,
+                              "local playback buffer duration exceeds addressable frames",
+                              {{.key = "duration_ms", .value = std::to_string(duration.count())},
+                               {.key = "sample_rate", .value = std::to_string(sample_rate)}});
         }
         const auto frames = (rate * milliseconds + 999U) / 1'000U;
         if (frames > std::numeric_limits<std::size_t>::max()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::limit_exceeded,
-                .message = "local playback buffer duration exceeds addressable memory",
-                .context = {{.key = "duration_ms", .value = std::to_string(duration.count())},
-                            {.key = "sample_rate", .value = std::to_string(sample_rate)}},
-            });
+            return core::fail(core::ErrorCode::limit_exceeded,
+                              "local playback buffer duration exceeds addressable memory",
+                              {{.key = "duration_ms", .value = std::to_string(duration.count())},
+                               {.key = "sample_rate", .value = std::to_string(sample_rate)}});
         }
         return static_cast<std::size_t>(std::max<std::uint64_t>(1U, frames));
     };
@@ -293,11 +287,8 @@ core::Result<LocalPlayback> LocalPlayback::open(std::string raw_path,
     const auto channels = static_cast<std::size_t>(decoder->output_format().channels);
     if (channels == 0U ||
         buffer_config.capacity_frames > std::vector<float>{}.max_size() / channels) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "local playback buffer size exceeds addressable memory",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "local playback buffer size exceeds addressable memory");
     }
     return LocalPlayback{std::make_unique<Impl>(std::move(*decoder), buffer_config)};
 }
@@ -329,11 +320,8 @@ LocalPlayback::open_selected(std::string raw_path, formats::AudioSourceSelection
     }
     const auto channels = static_cast<std::size_t>(decoder->output_format().channels);
     if (channels == 0U || frames->capacity_frames > std::vector<float>{}.max_size() / channels) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "local playback buffer size exceeds addressable memory",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "local playback buffer size exceeds addressable memory");
     }
     return LocalPlayback{
         std::make_unique<Impl>(std::move(*decoder), *frames, replay_gain_override)};
@@ -355,11 +343,8 @@ core::Result<LocalPlayback> LocalPlayback::open_segment(std::string raw_path,
     const auto channels = static_cast<std::size_t>(decoder->output_format().channels);
     if (channels == 0U ||
         buffer_config.capacity_frames > std::vector<float>{}.max_size() / channels) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "local playback buffer size exceeds addressable memory",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "local playback buffer size exceeds addressable memory");
     }
     return LocalPlayback{std::make_unique<Impl>(std::move(*decoder), buffer_config)};
 }
@@ -392,11 +377,8 @@ core::Result<LocalPlayback> LocalPlayback::open_selected_segment(
     }
     const auto channels = static_cast<std::size_t>(decoder->output_format().channels);
     if (channels == 0U || frames->capacity_frames > std::vector<float>{}.max_size() / channels) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "local playback buffer size exceeds addressable memory",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "local playback buffer size exceeds addressable memory");
     }
     return LocalPlayback{
         std::make_unique<Impl>(std::move(*decoder), *frames, replay_gain_override)};
@@ -447,11 +429,8 @@ core::Result<void> LocalPlayback::play() {
     auto& playback = *implementation_;
     const auto current = playback.state.load(std::memory_order_acquire);
     if (current == LocalPlaybackState::failed) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "failed local playback must be reloaded before it can play",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "failed local playback must be reloaded before it can play");
     }
     if (current == LocalPlaybackState::buffering || current == LocalPlaybackState::playing ||
         current == LocalPlaybackState::draining) {
@@ -506,20 +485,15 @@ core::Result<void> LocalPlayback::stop() {
 core::Result<void> LocalPlayback::seek_to_sample(const std::int64_t target_sample) {
     auto& playback = *implementation_;
     if (playback.state.load(std::memory_order_acquire) == LocalPlaybackState::failed) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "failed local playback must be reloaded before it can seek",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "failed local playback must be reloaded before it can seek");
     }
     const auto end_sample = playback.end_sample();
     if (target_sample < playback.chain_offset + playback.range.start_sample ||
         (end_sample && target_sample > *end_sample)) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "local playback seek target is outside the source sample range",
-            .context = {{.key = "target_sample", .value = std::to_string(target_sample)}},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "local playback seek target is outside the source sample range",
+                          {{.key = "target_sample", .value = std::to_string(target_sample)}});
     }
     const auto previous_state = playback.state.load(std::memory_order_acquire);
     const auto seek_state =
@@ -570,18 +544,12 @@ core::Result<void> LocalPlayback::queue_next_selected_segment(
     std::optional<formats::ReplayGainInfo> replay_gain_override) {
     auto& playback = *implementation_;
     if (playback.state.load(std::memory_order_acquire) == LocalPlaybackState::failed) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "failed local playback cannot queue a continuation",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "failed local playback cannot queue a continuation");
     }
     if (playback.next_decoder || playback.chain_boundary.load(std::memory_order_acquire) >= 0) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "a gapless continuation is already queued or in flight",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "a gapless continuation is already queued or in flight");
     }
     if (playback.source_ended.load(std::memory_order_acquire)) {
         return std::unexpected(core::Error{
@@ -678,14 +646,11 @@ core::Result<void> LocalPlayback::fill_buffer() {
         }
         if ((*chunk)->start_sample != playback.next_decode_sample - playback.chain_offset) {
             playback.state.store(LocalPlaybackState::failed, std::memory_order_release);
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invariant,
-                .message = "local decoder produced a non-contiguous PCM chunk",
-                .context =
-                    {{.key = "expected_start",
-                      .value = std::to_string(playback.next_decode_sample - playback.chain_offset)},
-                     {.key = "actual_start", .value = std::to_string((*chunk)->start_sample)}},
-            });
+            return core::fail(
+                core::ErrorCode::invariant, "local decoder produced a non-contiguous PCM chunk",
+                {{.key = "expected_start",
+                  .value = std::to_string(playback.next_decode_sample - playback.chain_offset)},
+                 {.key = "actual_start", .value = std::to_string((*chunk)->start_sample)}});
         }
         const auto chunk_frames =
             static_cast<std::int64_t>((*chunk)->frame_count(playback.output.channels));

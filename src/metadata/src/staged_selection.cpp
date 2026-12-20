@@ -31,11 +31,9 @@ StagedMetadataSelection::create(std::vector<StagedMetadataSource> sources,
                                 const std::span<const std::string_view> preferred_fields,
                                 const StagedMetadataSelectionLimits& limits) {
     const auto limit_error = [](const std::string_view subject, const std::size_t limit) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "staged metadata " + std::string{subject} + " limit was exceeded",
-            .context = {{.key = "limit", .value = std::to_string(limit)}},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "staged metadata " + std::string{subject} + " limit was exceeded",
+                          {{.key = "limit", .value = std::to_string(limit)}});
     };
     if (sources.size() > limits.items) {
         return limit_error("item", limits.items);
@@ -196,11 +194,9 @@ core::Result<std::size_t> StagedMetadataSelection::advance_source_revision(
             continue;
         }
         if (current.source_revision != previous_revision) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::conflict,
-                .message = "The artwork commit does not follow the captured tag revision",
-                .context = {{"source_path", std::string{raw_path}}},
-            });
+            return core::fail(core::ErrorCode::conflict,
+                              "The artwork commit does not follow the captured tag revision",
+                              {{"source_path", std::string{raw_path}}});
         }
         matching.push_back(index);
     }
@@ -244,11 +240,8 @@ StagedMetadataSelection::ensure_missing_field(const std::string_view name,
                                               const std::size_t maximum_fields) {
     auto canonical_name = canonicalize_field_name(name);
     if (canonical_name.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "metadata field name is empty after canonicalization",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "metadata field name is empty after canonicalization");
     }
     if (!is_conventional_metadata_field(canonical_name)) {
         // A field no format names is known by its spelling. Asked for by its
@@ -269,11 +262,9 @@ StagedMetadataSelection::ensure_missing_field(const std::string_view name,
         return existing->second;
     }
     if (fields_.size() >= maximum_fields) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "staged metadata field limit was exceeded",
-            .context = {{.key = "limit", .value = std::to_string(maximum_fields)}},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "staged metadata field limit was exceeded",
+                          {{.key = "limit", .value = std::to_string(maximum_fields)}});
     }
     const auto field_index = fields_.size();
     field_positions_.emplace(canonical_name, field_index);
@@ -295,22 +286,17 @@ StagedMetadataSelection::ensure_exact_native_field(const std::string_view native
     auto exact_name = canonicalize_native_field_name(native_name);
     const auto canonical_name = canonicalize_field_name(native_name);
     if (exact_name.empty() || canonical_name.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "exact native metadata field name is empty",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "exact native metadata field name is empty");
     }
     if (const auto existing = exact_native_field_positions_.find(exact_name);
         existing != exact_native_field_positions_.end()) {
         return existing->second;
     }
     if (fields_.size() >= maximum_fields) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "staged metadata field limit was exceeded",
-            .context = {{.key = "limit", .value = std::to_string(maximum_fields)}},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "staged metadata field limit was exceeded",
+                          {{.key = "limit", .value = std::to_string(maximum_fields)}});
     }
 
     auto items = *items_;
@@ -368,11 +354,9 @@ StagedMetadataSelection::summarize_items(const std::span<const std::size_t> item
     std::vector<bool> values_differ(fields_.size(), false);
     for (const auto item_index : item_indexes) {
         if (item_index >= items_->size()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::invalid_argument,
-                .message = "staged metadata subset item is out of range",
-                .context = {{.key = "item", .value = std::to_string(item_index)}},
-            });
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "staged metadata subset item is out of range",
+                              {{.key = "item", .value = std::to_string(item_index)}});
         }
         const auto& item = (*items_)[item_index];
         for (const auto field_index : item.present_field_indexes) {

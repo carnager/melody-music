@@ -405,9 +405,7 @@ core::Result<CapturedMetadataSources> capture_metadata_sources(
             }
         }
         if (results.size() != batch.size()) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::backend,
-                                               .message = "a batch of files was answered in part",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::backend, "a batch of files was answered in part");
         }
         for (std::size_t index = 0; index < batch.size(); ++index) {
             auto& result = results[index];

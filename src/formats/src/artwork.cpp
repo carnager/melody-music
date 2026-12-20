@@ -40,28 +40,18 @@ int interrupt_callback(void* opaque) {
 core::Result<std::vector<unsigned char>>
 load_embedded_artwork(const std::string& raw_path, const core::CancellationToken& cancellation) {
     if (raw_path.empty()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "local media path is empty",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument, "local media path is empty");
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled,
-            .message = "artwork load was cancelled",
-            .context = {{.key = "path", .value = raw_path}},
-        });
+        return core::fail(core::ErrorCode::cancelled, "artwork load was cancelled",
+                          {{.key = "path", .value = raw_path}});
     }
 
     InterruptState interrupt{.cancellation = &cancellation};
     auto* allocated = avformat_alloc_context();
     if (allocated == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "FFmpeg could not allocate a format context",
-            .context = {{.key = "path", .value = raw_path}},
-        });
+        return core::fail(core::ErrorCode::backend, "FFmpeg could not allocate a format context",
+                          {{.key = "path", .value = raw_path}});
     }
     allocated->interrupt_callback = AVIOInterruptCB{
         .callback = interrupt_callback,
@@ -72,19 +62,13 @@ load_embedded_artwork(const std::string& raw_path, const core::CancellationToken
         if (opened != nullptr) {
             avformat_free_context(opened);
         }
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::io,
-            .message = "opening local media for artwork failed",
-            .context = {{.key = "path", .value = raw_path}},
-        });
+        return core::fail(core::ErrorCode::io, "opening local media for artwork failed",
+                          {{.key = "path", .value = raw_path}});
     }
     std::unique_ptr<AVFormatContext, FormatCloser> format{opened};
     if (avformat_find_stream_info(format.get(), nullptr) < 0) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::io,
-            .message = "reading local media streams for artwork failed",
-            .context = {{.key = "path", .value = raw_path}},
-        });
+        return core::fail(core::ErrorCode::io, "reading local media streams for artwork failed",
+                          {{.key = "path", .value = raw_path}});
     }
 
     for (unsigned index = 0U; index < format->nb_streams; ++index) {
@@ -97,19 +81,14 @@ load_embedded_artwork(const std::string& raw_path, const core::CancellationToken
             continue;
         }
         if (picture.size > 16 * 1024 * 1024) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::limit_exceeded,
-                .message = "embedded artwork exceeds the 16 MiB thumbnail input limit",
-                .context = {{.key = "path", .value = raw_path}},
-            });
+            return core::fail(core::ErrorCode::limit_exceeded,
+                              "embedded artwork exceeds the 16 MiB thumbnail input limit",
+                              {{.key = "path", .value = raw_path}});
         }
         return std::vector<unsigned char>{picture.data, picture.data + picture.size};
     }
-    return std::unexpected(core::Error{
-        .code = core::ErrorCode::not_found,
-        .message = "local media has no attached picture",
-        .context = {{.key = "path", .value = raw_path}},
-    });
+    return core::fail(core::ErrorCode::not_found, "local media has no attached picture",
+                      {{.key = "path", .value = raw_path}});
 }
 
 namespace {

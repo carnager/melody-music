@@ -26,10 +26,6 @@ namespace {
 
 using protocol::Json;
 
-[[nodiscard]] core::Error failure(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 struct Item {
     std::string path;
     std::string target;
@@ -81,9 +77,9 @@ send_one(protocol::Client& there, const std::string& host, const Item& item,
          const std::function<void(std::int64_t)>& moved) {
     const auto descriptor = ::open(item.path.c_str(), O_RDONLY | O_CLOEXEC);
     if (descriptor < 0) {
-        return std::unexpected(failure(
-            core::ErrorCode::io, "could not read " + core::display_raw_path(item.path) + ": " +
-                                     std::error_code{errno, std::generic_category()}.message()));
+        return core::fail(core::ErrorCode::io,
+                          "could not read " + core::display_raw_path(item.path) + ": " +
+                              std::error_code{errno, std::generic_category()}.message());
     }
     const std::unique_ptr<int, void (*)(const int*)> closing{new int{descriptor},
                                                              [](const int* open) {
@@ -92,8 +88,8 @@ send_one(protocol::Client& there, const std::string& host, const Item& item,
                                                              }};
     struct stat status{};
     if (::fstat(descriptor, &status) != 0 || !S_ISREG(status.st_mode)) {
-        return std::unexpected(
-            failure(core::ErrorCode::io, core::display_raw_path(item.path) + " is not a file"));
+        return core::fail(core::ErrorCode::io,
+                          core::display_raw_path(item.path) + " is not a file");
     }
     auto ticket = there.call("files.receive_ticket",
                              Json{{"path", protocol::encode_raw_path(item.target)},
@@ -103,7 +99,7 @@ send_one(protocol::Client& there, const std::string& host, const Item& item,
     }
     if (!ticket->contains("id") || !ticket->at("id").is_string() || !ticket->contains("port") ||
         !ticket->at("port").is_number_integer()) {
-        return std::unexpected(failure(core::ErrorCode::backend, "an unexpected answer"));
+        return core::fail(core::ErrorCode::backend, "an unexpected answer");
     }
     const auto id = ticket->at("id").get<std::string>();
     const auto url = "http://" + (host.find(':') != std::string::npos ? "[" + host + "]" : host) +
@@ -118,7 +114,7 @@ send_one(protocol::Client& there, const std::string& host, const Item& item,
     const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl{curl_easy_init(),
                                                                    curl_easy_cleanup};
     if (!curl) {
-        return std::unexpected(failure(core::ErrorCode::backend, "curl did not start"));
+        return core::fail(core::ErrorCode::backend, "curl did not start");
     }
     curl_slist* headers = curl_slist_append(nullptr, "Expect:");
     const std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> header_list{
@@ -140,22 +136,22 @@ send_one(protocol::Client& there, const std::string& host, const Item& item,
     long answer = 0;
     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &answer);
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(failure(core::ErrorCode::cancelled, "sending was cancelled"));
+        return core::fail(core::ErrorCode::cancelled, "sending was cancelled");
     }
     if (upload.unreadable) {
-        return std::unexpected(
-            failure(core::ErrorCode::io, "could not read " + core::display_raw_path(item.path)));
+        return core::fail(core::ErrorCode::io,
+                          "could not read " + core::display_raw_path(item.path));
     }
     if (performed != CURLE_OK || answer != 204) {
-        return std::unexpected(failure(
-            core::ErrorCode::io,
-            performed != CURLE_OK
-                ? std::string{"could not send it: "} + curl_easy_strerror(performed)
-                : "the other engine did not take it (HTTP " + std::to_string(answer) + ")"));
+        return core::fail(core::ErrorCode::io,
+                          performed != CURLE_OK
+                              ? std::string{"could not send it: "} + curl_easy_strerror(performed)
+                              : "the other engine did not take it (HTTP " + std::to_string(answer) +
+                                    ")");
     }
     if (upload.sent != status.st_size) {
-        return std::unexpected(failure(core::ErrorCode::io, core::display_raw_path(item.path) +
-                                                                " changed while it was sent"));
+        return core::fail(core::ErrorCode::io,
+                          core::display_raw_path(item.path) + " changed while it was sent");
     }
     auto taken = there.call("files.receive", Json{{"id", id}, {"sha256", upload.hash.hex()}});
     if (!taken) {
@@ -163,7 +159,7 @@ send_one(protocol::Client& there, const std::string& host, const Item& item,
     }
     const auto revision = taken->find("revision");
     if (revision == taken->end()) {
-        return std::unexpected(failure(core::ErrorCode::backend, "an unexpected answer"));
+        return core::fail(core::ErrorCode::backend, "an unexpected answer");
     }
     return wire::decode_revision(*revision);
 }
@@ -171,7 +167,7 @@ send_one(protocol::Client& there, const std::string& host, const Item& item,
 [[nodiscard]] core::Result<std::vector<Item>> items_of(const Json& params) {
     const auto files = params.find("files");
     if (files == params.end() || !files->is_array() || files->empty()) {
-        return std::unexpected(failure(core::ErrorCode::invalid_argument, "files are required"));
+        return core::fail(core::ErrorCode::invalid_argument, "files are required");
     }
     std::vector<Item> items;
     for (const auto& file : *files) {
@@ -182,8 +178,8 @@ send_one(protocol::Client& there, const std::string& host, const Item& item,
                           ? protocol::decode_raw_path(file.at("target").get<std::string>())
                           : core::Result<std::string>{std::unexpected(core::Error{})};
         if (!path || !target) {
-            return std::unexpected(failure(core::ErrorCode::invalid_argument,
-                                           "each file has an encoded path and target"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "each file has an encoded path and target");
         }
         items.push_back(Item{.path = std::move(*path), .target = std::move(*target)});
     }
@@ -206,8 +202,8 @@ void register_send_jobs(JobCatalog& jobs) {
         auto endpoint = protocol::Endpoint::parse(params.value("address", std::string{}),
                                                   params.value("password", std::string{}));
         if (!endpoint) {
-            return std::unexpected(
-                failure(core::ErrorCode::invalid_argument, "the engine's address is required"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "the engine's address is required");
         }
         return [items = std::move(*items),
                 endpoint = std::move(*endpoint)](const core::CancellationToken& cancellation,
@@ -268,24 +264,22 @@ void register_outbox_methods(protocol::Dispatcher& dispatcher, std::filesystem::
             const auto name = folder.is_string() ? folder.get<std::string>() : std::string{};
             if (name.empty() || name == "." || name == ".." ||
                 name.find('/') != std::string::npos) {
-                return std::unexpected(
-                    failure(core::ErrorCode::invalid_argument, "a folder in the outbox is a name"));
+                return core::fail(core::ErrorCode::invalid_argument,
+                                  "a folder in the outbox is a name");
             }
             if (!error) {
                 std::filesystem::create_directory(outbox / name, error);
             }
         }
         if (error) {
-            return std::unexpected(
-                failure(core::ErrorCode::io, "could not make the outbox: " + error.message()));
+            return core::fail(core::ErrorCode::io, "could not make the outbox: " + error.message());
         }
         return Json{{"path", protocol::encode_raw_path(outbox.string())}};
     });
     dispatcher.on("files.release_sent", [outbox](const Json& params) -> core::Result<Json> {
         const auto paths = params.find("paths");
         if (paths == params.end() || !paths->is_array()) {
-            return std::unexpected(
-                failure(core::ErrorCode::invalid_argument, "paths are required"));
+            return core::fail(core::ErrorCode::invalid_argument, "paths are required");
         }
         for (const auto& encoded : *paths) {
             auto raw = encoded.is_string()

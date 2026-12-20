@@ -41,11 +41,7 @@ struct PhysicalKeyHash {
 }
 
 [[nodiscard]] core::Result<ArtworkWritePlan> cancelled() {
-    return std::unexpected(core::Error{
-        .code = core::ErrorCode::cancelled,
-        .message = "artwork write-plan revalidation was cancelled",
-        .context = {},
-    });
+    return core::fail(core::ErrorCode::cancelled, "artwork write-plan revalidation was cancelled");
 }
 
 void add_issue(ArtworkWritePlanSource& source, const ArtworkWritePlanIssueKind kind,

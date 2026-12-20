@@ -72,9 +72,7 @@ class Catalogue {
     // LocalLibrary::revision. A catalogue that cannot say answers
     // unsupported, and a client lists afresh.
     [[nodiscard]] virtual core::Result<std::string> revision() const {
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "this catalogue has no revision",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported, "this catalogue has no revision");
     }
 
     // 0-10 content-identity ratings, by hash. Reading is bulk
@@ -191,9 +189,7 @@ class Catalogue {
         static_cast<void>(folder);
         static_cast<void>(after);
         static_cast<void>(limit);
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "this catalogue has no inventory",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported, "this catalogue has no inventory");
     }
 
     // Walks the configured roots and updates the index. Blocks; `progress` is
@@ -221,9 +217,8 @@ class Catalogue {
         static_cast<void>(artist);
         static_cast<void>(force);
         static_cast<void>(cancellation);
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "this catalogue cannot fetch artist images",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported,
+                          "this catalogue cannot fetch artist images");
     }
 
     // Fetches missing artist images for the library on the engine, feeding
@@ -233,9 +228,8 @@ class Catalogue {
                                 ArtistImageFetchProgress& progress) {
         static_cast<void>(cancellation);
         static_cast<void>(progress);
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "this catalogue cannot fetch artist images",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported,
+                          "this catalogue cannot fetch artist images");
     }
 };
 

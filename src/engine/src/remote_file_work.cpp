@@ -76,10 +76,6 @@ int stop_download(void* user, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
     return static_cast<Download*>(user)->cancellation->is_cancellation_requested() ? 1 : 0;
 }
 
-[[nodiscard]] core::Error download_error(core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 } // namespace
 
 core::Result<FileTechnicals> probe_local_technicals(const std::string& raw_path,
@@ -93,8 +89,7 @@ core::Result<FileTechnicals> probe_local_technicals(const std::string& raw_path,
                                               &formats::AudioStreamInfo::stream_index)
                           : probe->audio_streams.end();
     if (best == probe->audio_streams.end()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::unsupported, .message = "no audio stream", .context = {}});
+        return core::fail(core::ErrorCode::unsupported, "no audio stream");
     }
     return FileTechnicals{.codec = best->codec_name,
                           .sample_rate = best->sample_rate,
@@ -124,8 +119,7 @@ core::Result<std::shared_ptr<protocol::Client>> RemoteFileWork::client() {
 core::Result<Json> RemoteFileWork::read_one(const std::string& raw_path,
                                             const core::CancellationToken& cancellation) {
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "reading cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "reading cancelled");
     }
     auto answer =
         requests::call(client(), "metadata.read",
@@ -166,8 +160,7 @@ RemoteFileWork::read_many(const std::vector<std::string>& raw_paths,
     constexpr std::size_t per_request = 256U;
     for (std::size_t first = 0; first < raw_paths.size(); first += per_request) {
         if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::cancelled, .message = "reading cancelled", .context = {}});
+            return core::fail(core::ErrorCode::cancelled, "reading cancelled");
         }
         auto connection = client();
         if (!connection) {
@@ -454,8 +447,7 @@ RemoteFileWork::convert_beside(const std::vector<std::string>& raw_paths,
 core::Result<FileTechnicals> RemoteFileWork::probe(const std::string& raw_path,
                                                    const core::CancellationToken& cancellation) {
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "probe cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "probe cancelled");
     }
     auto answer =
         requests::call(client(), "media.probe",
@@ -679,17 +671,13 @@ RemoteFileWork::artist_image(const std::string& raw_path, const std::string& art
             return std::vector<std::uint8_t>{};
         }
         if (!image->is_string()) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::backend,
-                            .message = "the engine returned a malformed artist image",
-                            .context = {}});
+            return core::fail(core::ErrorCode::backend,
+                              "the engine returned a malformed artist image");
         }
         auto decoded = protocol::decode_raw_path(image->get<std::string>());
         if (!decoded) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::backend,
-                            .message = "the engine sent an artist image that does not decode",
-                            .context = {}});
+            return core::fail(core::ErrorCode::backend,
+                              "the engine sent an artist image that does not decode");
         }
         return std::vector<std::uint8_t>(decoded->begin(), decoded->end());
     });
@@ -724,9 +712,7 @@ operations::ArtworkFileAccess RemoteFileWork::artwork_access() {
                             const core::CancellationToken& cancellation)
             -> core::Result<metadata::LocalArtworkInventory> {
             if (cancellation.is_cancellation_requested()) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::cancelled,
-                                                   .message = "reading cancelled",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::cancelled, "reading cancelled");
             }
             auto answer =
                 artwork_call(client(), "artwork.inventory",
@@ -988,12 +974,11 @@ core::Result<void> RemoteFileWork::download_original(const std::string& raw_path
     };
     std::unique_ptr<std::FILE, Close> file{std::fopen(part.c_str(), "wb")};
     if (!file) {
-        return std::unexpected(
-            download_error(core::ErrorCode::io, "could not create " + part.string()));
+        return core::fail(core::ErrorCode::io, "could not create " + part.string());
     }
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl{curl_easy_init(), curl_easy_cleanup};
     if (!curl) {
-        return std::unexpected(download_error(core::ErrorCode::backend, "curl did not start"));
+        return core::fail(core::ErrorCode::backend, "curl did not start");
     }
     Download download{.file = file.get(), .cancellation = &cancellation};
     curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
@@ -1012,22 +997,20 @@ core::Result<void> RemoteFileWork::download_original(const std::string& raw_path
     std::error_code ignored;
     if (cancellation.is_cancellation_requested()) {
         std::filesystem::remove(part, ignored);
-        return std::unexpected(
-            download_error(core::ErrorCode::cancelled, "the download was cancelled"));
+        return core::fail(core::ErrorCode::cancelled, "the download was cancelled");
     }
     if (performed != CURLE_OK || status != 200 || !closed) {
         std::filesystem::remove(part, ignored);
-        return std::unexpected(download_error(
-            core::ErrorCode::io,
-            performed != CURLE_OK
-                ? std::string{"the engine could not be reached: "} + curl_easy_strerror(performed)
-                : "the engine answered " + std::to_string(status)));
+        return core::fail(core::ErrorCode::io,
+                          performed != CURLE_OK ? std::string{"the engine could not be reached: "} +
+                                                      curl_easy_strerror(performed)
+                                                : "the engine answered " + std::to_string(status));
     }
     std::error_code renamed;
     std::filesystem::rename(part, to, renamed);
     if (renamed) {
         std::filesystem::remove(part, ignored);
-        return std::unexpected(download_error(core::ErrorCode::io, renamed.message()));
+        return core::fail(core::ErrorCode::io, renamed.message());
     }
     return {};
 }

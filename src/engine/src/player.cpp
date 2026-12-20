@@ -131,9 +131,7 @@ class SilentAudition final : public audio::Audition {
 
   private:
     [[nodiscard]] static core::Result<void> refuse() {
-        return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                           .message = "no output is chosen to play on",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::unsupported, "no output is chosen to play on");
     }
 };
 
@@ -682,10 +680,8 @@ std::vector<QueueEntry> Player::queue() const {
 core::Result<void> Player::request(const core::StableId& entry_id) {
     const std::lock_guard guard{mutex_};
     if (find_locked(entry_id) == nullptr) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::not_found,
-                        .message = "no such entry in the queue",
-                        .context = {{.key = "entry", .value = entry_id.to_string()}}});
+        return core::fail(core::ErrorCode::not_found, "no such entry in the queue",
+                          {{.key = "entry", .value = entry_id.to_string()}});
     }
     requests_.push_back(entry_id);
     ++requests_revision_;
@@ -713,10 +709,8 @@ core::Result<void> Player::set_requests(const std::vector<core::StableId>& entri
     const std::lock_guard guard{mutex_};
     for (const auto& wanted : entries) {
         if (find_locked(wanted) == nullptr) {
-            return std::unexpected(
-                core::Error{.code = core::ErrorCode::not_found,
-                            .message = "no such entry in the queue",
-                            .context = {{.key = "entry", .value = wanted.to_string()}}});
+            return core::fail(core::ErrorCode::not_found, "no such entry in the queue",
+                              {{.key = "entry", .value = wanted.to_string()}});
         }
     }
     requests_ = entries;
@@ -753,10 +747,8 @@ core::Result<void> Player::play_entry(const core::StableId& entry_id) {
     const QueueView view{queue_};
     const auto row = view.row_of_entry(entry_id, row_);
     if (row < 0) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::not_found,
-                        .message = "no such entry in the queue",
-                        .context = {{.key = "entry", .value = entry_id.to_string()}}});
+        return core::fail(core::ErrorCode::not_found, "no such entry in the queue",
+                          {{.key = "entry", .value = entry_id.to_string()}});
     }
     return start_locked(static_cast<std::size_t>(row));
 }
@@ -859,8 +851,7 @@ core::Result<void> Player::resume() {
         // Stopped: play starts the queue again, from its first entry, as a
         // player's Play does.
         if (queue_.empty()) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::not_found, .message = "nothing to play", .context = {}});
+            return core::fail(core::ErrorCode::not_found, "nothing to play");
         }
         return start_locked(0U);
     }
@@ -895,9 +886,7 @@ core::Result<void> Player::stop() {
 core::Result<void> Player::seek_ms(const std::int64_t position_ms) {
     const std::lock_guard guard{mutex_};
     if (position_ms < 0) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "a position cannot be negative",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument, "a position cannot be negative");
     }
     auto sought = audition_->seek_to_seconds(static_cast<double>(position_ms) / 1000.0);
     if (sought) {
@@ -928,9 +917,7 @@ core::Result<void> Player::step(const int direction) {
     const auto choice = audio::adjacent_playback_row(view, anchors_, modes_, order_,
                                                      request_state_locked(), direction, row_);
     if (!choice) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                           .message = "nothing to play in that direction",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::not_found, "nothing to play in that direction");
     }
     return start_locked(static_cast<std::size_t>(choice->row));
 }

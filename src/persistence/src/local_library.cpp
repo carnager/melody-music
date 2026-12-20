@@ -67,8 +67,7 @@ template <typename F> auto checked(F&& operation) -> core::Result<std::invoke_re
     } catch (const core::Error& error) {
         return std::unexpected(error);
     } catch (const std::exception& error) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::io, .message = error.what(), .context = {}});
+        return core::fail(core::ErrorCode::io, error.what());
     }
 }
 
@@ -2838,9 +2837,7 @@ LocalLibrary::read_tracks(const std::vector<std::string>& raw_paths,
     result.reserve(described->size());
     for (std::size_t index = 0; index < raw_paths.size(); ++index) {
         if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::cancelled,
-                                               .message = "Reading tracks cancelled",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::cancelled, "Reading tracks cancelled");
         }
         if (auto& indexed = (*described)[index]) {
             result.push_back(std::move(*indexed));

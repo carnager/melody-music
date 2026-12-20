@@ -197,9 +197,7 @@ parse_playlist_file(std::string_view bytes, const std::string& absolute_path,
                     std::span<const std::string> music_roots,
                     const std::function<bool(const std::string&)>& exists) {
     if (bytes.size() > max_bytes) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::limit_exceeded,
-                                           .message = "the playlist is over 32 MiB",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::limit_exceeded, "the playlist is over 32 MiB");
     }
     if (bytes.starts_with("\xef\xbb\xbf")) {
         bytes.remove_prefix(3);

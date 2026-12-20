@@ -147,11 +147,10 @@ struct ConvertRequest {
         return std::unexpected(bad_params("there is no such preset (convert.presets)", "preset"));
     }
     if (const auto here = convert::probe_encoder_preset(*preset); !here.available) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::unsupported,
-                        .message = preset->display_name +
-                                   " cannot be made by this engine's FFmpeg: " + here.detail,
-                        .context = {{.key = "param", .value = "preset"}}});
+        return core::fail(core::ErrorCode::unsupported,
+                          preset->display_name +
+                              " cannot be made by this engine's FFmpeg: " + here.detail,
+                          {{.key = "param", .value = "preset"}});
     }
     request.preset = *preset;
     const auto gain = params.value("gain", std::string{"none"});

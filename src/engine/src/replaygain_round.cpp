@@ -319,9 +319,7 @@ core::Result<ReplayGainRound> run_replaygain_round(const ReplayGainRequest& requ
     round.problems = std::move(measured->problems);
     round.rows = std::move(measured->rows);
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::cancelled,
-                                           .message = "ReplayGain was stopped",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "ReplayGain was stopped");
     }
     auto staged = loudness::stage_replaygain(*selection, measured->proposals, cancellation);
     if (!staged) {

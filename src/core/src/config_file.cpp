@@ -94,9 +94,8 @@ Result<ConfigFile> ConfigFile::read(const std::filesystem::path& path) {
     if (!stream) {
         const int error = errno;
         if (error == ENOENT) {
-            return std::unexpected(Error{.code = ErrorCode::not_found,
-                                         .message = "no " + path.string(),
-                                         .context = {{"path", path.string()}}});
+            return core::fail(ErrorCode::not_found, "no " + path.string(),
+                              {{"path", path.string()}});
         }
         return std::unexpected(io_error(path, "cannot read", error));
     }
@@ -218,25 +217,20 @@ const ConfigFile::Entry* ConfigFile::find(const std::string_view kind, const std
 Result<void> ConfigFile::set(const std::string_view kind, const std::string_view name,
                              const std::string_view key, const std::string_view value) {
     if (!valid_key(key) || (!kind.empty() && !valid_key(kind))) {
-        return std::unexpected(Error{.code = ErrorCode::invalid_argument,
-                                     .message = "\"" + std::string{key} +
-                                                "\" is not a key: keys are lowercase letters, "
-                                                "digits and dashes",
-                                     .context = {}});
+        return core::fail(ErrorCode::invalid_argument,
+                          "\"" + std::string{key} +
+                              "\" is not a key: keys are lowercase letters, "
+                              "digits and dashes");
     }
     if (value.empty() || trimmed(value) != value ||
         value.find_first_of("\r\n") != std::string_view::npos) {
-        return std::unexpected(
-            Error{.code = ErrorCode::invalid_argument,
-                  .message = std::string{key} +
-                             ": a value is one line, not empty, without spaces at either end",
-                  .context = {}});
+        return core::fail(ErrorCode::invalid_argument,
+                          std::string{key} +
+                              ": a value is one line, not empty, without spaces at either end");
     }
     if (name.find_first_of("]\r\n") != std::string_view::npos || trimmed(name) != name) {
-        return std::unexpected(
-            Error{.code = ErrorCode::invalid_argument,
-                  .message = "\"" + std::string{name} + "\" cannot name a section",
-                  .context = {}});
+        return core::fail(ErrorCode::invalid_argument,
+                          "\"" + std::string{name} + "\" cannot name a section");
     }
     const auto line = std::string{key} + " = " + std::string{value};
     if (const auto* existing = find(kind, name, key)) {

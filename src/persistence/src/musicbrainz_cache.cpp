@@ -122,11 +122,8 @@ core::Result<void> SqliteMusicBrainzResponseCache::store(const std::string_view 
                                                          const std::size_t maximum_entries) {
     if (url.empty() || body.size() > maximum_body_bytes || maximum_entries == 0U ||
         now_unix_seconds < 0 || ttl_seconds < 0) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::invalid_argument,
-            .message = "the MusicBrainz cache store request is out of bounds",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "the MusicBrainz cache store request is out of bounds");
     }
     {
         auto statement = prepare(implementation_->database,

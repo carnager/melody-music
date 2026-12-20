@@ -555,10 +555,9 @@ core::Result<Json> PlaylistFolder::configure(const Json& params) {
             const auto named =
                 style->is_string() ? style_named(style->get<std::string>()) : std::nullopt;
             if (!named) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::invalid_argument,
-                                .message = "style is root, playlist or absolute",
-                                .context = {{.key = "param", .value = "style"}}});
+                return core::fail(core::ErrorCode::invalid_argument,
+                                  "style is root, playlist or absolute",
+                                  {{.key = "param", .value = "style"}});
             }
             style_ = *named;
         }
@@ -572,11 +571,10 @@ core::Result<Json> PlaylistFolder::configure(const Json& params) {
             std::error_code error;
             if (!raw || (!raw->empty() &&
                          (!raw->starts_with('/') || !fs::is_directory(fs::path{*raw}, error)))) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::invalid_argument,
-                                .message = "folder is a folder on the engine's computer, or empty "
-                                           "for Playlists in the first music folder",
-                                .context = {{.key = "param", .value = "folder"}}});
+                return core::fail(core::ErrorCode::invalid_argument,
+                                  "folder is a folder on the engine's computer, or empty "
+                                  "for Playlists in the first music folder",
+                                  {{.key = "param", .value = "folder"}});
             }
             chosen_folder_ = *raw;
         }

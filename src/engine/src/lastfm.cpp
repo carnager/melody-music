@@ -177,11 +177,10 @@ bool LastFm::save_locked() {
 core::Result<void> LastFm::set_session(Session session, const std::optional<bool> library_only) {
     if (session.api_key.size() != 32U || session.secret.size() != 32U ||
         session.session_key.empty() || session.user.empty()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "a Last.fm session needs the 32-character "
-                                                      "API key and secret, the session key and "
-                                                      "the user",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a Last.fm session needs the 32-character "
+                          "API key and secret, the session key and "
+                          "the user");
     }
     const std::lock_guard guard{mutex_};
     if (blocked_) {
@@ -433,18 +432,14 @@ core::Result<void> LastFm::love(std::optional<std::string> artist, std::optional
     {
         const std::lock_guard guard{mutex_};
         if (!session_) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                               .message = "no Last.fm account on this engine",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::unsupported, "no Last.fm account on this engine");
         }
         session = *session_;
         if (!artist || !title) {
             // The one playing.
             const auto track = sampler_.playing();
             if (!track || track->artist.empty() || track->title.empty()) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::not_found,
-                                                   .message = "nothing is playing to love",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::not_found, "nothing is playing to love");
             }
             artist = track->artist;
             title = track->title;
@@ -532,11 +527,9 @@ LastFm::suggestions(const std::string& method,
         }
     }
     if (api_key.empty()) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::unsupported,
-                        .message = "Sign in to Last.fm in Melody (Last.fm settings) to use "
-                                   "Last.fm dynamic playlists on this engine",
-                        .context = {}});
+        return core::fail(core::ErrorCode::unsupported,
+                          "Sign in to Last.fm in Melody (Last.fm settings) to use "
+                          "Last.fm dynamic playlists on this engine");
     }
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl{curl_easy_init(), curl_easy_cleanup};
     if (!curl) {
@@ -575,8 +568,7 @@ LastFm::suggestions(const std::string& method,
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "melodyd");
     if (curl_easy_perform(curl.get()) != CURLE_OK) {
         // Not curl's own text: it can carry the URL, and with it the key.
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::io, .message = "Last.fm could not be reached", .context = {}});
+        return core::fail(core::ErrorCode::io, "Last.fm could not be reached");
     }
     return parse_lastfm_suggestions(Json::parse(response, nullptr, false), limit);
 }

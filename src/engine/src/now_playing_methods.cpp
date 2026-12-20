@@ -46,42 +46,40 @@ using protocol::Json;
 
 void register_now_playing_methods(protocol::Dispatcher& dispatcher, const Catalogue& catalogue,
                                   Player& player) {
-    dispatcher.on("playback.format",
-                  [&catalogue, &player](const Json& params) -> core::Result<Json> {
-                      const auto format = params.find("format");
-                      if (format == params.end() || !format->is_string()) {
-                          return std::unexpected(
-                              core::Error{.code = core::ErrorCode::invalid_argument,
-                                          .message = "a format is required",
-                                          .context = {{.key = "param", .value = "format"}}});
-                      }
-                      auto program = compile_client_format(
-                          format->get<std::string>(), titleformat::FormatContextKind::now_playing);
-                      if (!program) {
-                          return std::unexpected(std::move(program.error()));
-                      }
-                      const auto state = player.state();
-                      if (state.source.raw_path.empty()) {
-                          return Json{{"text", nullptr}};
-                      }
-                      auto indexed = catalogue.cached_tracks({state.source.raw_path});
-                      auto facts = indexed && !indexed->empty() ? std::move(indexed->front().facts)
-                                                                : from_queue(player, state);
-                      name_by_file(facts, state.source.raw_path);
-                      auto host = track_fields(facts, state.source.raw_path);
-                      host["playbackstate"] = state.status;
-                      host["playbacktime"] = clock(state.position_ms);
-                      // What the player says of the length beats what the index last saw.
-                      if (state.duration_ms >= 0) {
-                          host["length"] = clock(state.duration_ms);
-                          host["playbackremaining"] = clock(state.duration_ms - state.position_ms);
-                      }
-                      auto text = persistence::tkq_format(*program, facts, host);
-                      if (!text) {
-                          return std::unexpected(std::move(text.error()));
-                      }
-                      return Json{{"text", protocol::displayable_text(*text)}};
-                  });
+    dispatcher.on(
+        "playback.format", [&catalogue, &player](const Json& params) -> core::Result<Json> {
+            const auto format = params.find("format");
+            if (format == params.end() || !format->is_string()) {
+                return core::fail(core::ErrorCode::invalid_argument, "a format is required",
+                                  {{.key = "param", .value = "format"}});
+            }
+            auto program = compile_client_format(format->get<std::string>(),
+                                                 titleformat::FormatContextKind::now_playing);
+            if (!program) {
+                return std::unexpected(std::move(program.error()));
+            }
+            const auto state = player.state();
+            if (state.source.raw_path.empty()) {
+                return Json{{"text", nullptr}};
+            }
+            auto indexed = catalogue.cached_tracks({state.source.raw_path});
+            auto facts = indexed && !indexed->empty() ? std::move(indexed->front().facts)
+                                                      : from_queue(player, state);
+            name_by_file(facts, state.source.raw_path);
+            auto host = track_fields(facts, state.source.raw_path);
+            host["playbackstate"] = state.status;
+            host["playbacktime"] = clock(state.position_ms);
+            // What the player says of the length beats what the index last saw.
+            if (state.duration_ms >= 0) {
+                host["length"] = clock(state.duration_ms);
+                host["playbackremaining"] = clock(state.duration_ms - state.position_ms);
+            }
+            auto text = persistence::tkq_format(*program, facts, host);
+            if (!text) {
+                return std::unexpected(std::move(text.error()));
+            }
+            return Json{{"text", protocol::displayable_text(*text)}};
+        });
 
     // What plays, as fields rather than a line of text -- for a client that
     // lays it out itself (a home automation's media card, say). Asked when

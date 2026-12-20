@@ -72,12 +72,10 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
             const auto item_index = items[position];
             const auto& source = naming_selection.source(item_index);
             if (!source.source_revision) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::conflict,
-                    .message = "File path planning requires a fresh source revision "
-                               "for every selected track",
-                    .context = {{.key = "item", .value = std::to_string(item_index)}},
-                });
+                return core::fail(core::ErrorCode::conflict,
+                                  "File path planning requires a fresh source revision "
+                                  "for every selected track",
+                                  {{.key = "item", .value = std::to_string(item_index)}});
             }
             planning_items.push_back(operations::OutputPathPlanningItem{
                 .item_index = item_index,

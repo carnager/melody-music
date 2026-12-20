@@ -201,11 +201,9 @@ struct LocalAuditionService::Impl {
             });
         }
         if (commands.size() >= config.command_capacity) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::limit_exceeded,
-                .message = "local audition command queue is full",
-                .context = {{.key = "capacity", .value = std::to_string(config.command_capacity)}},
-            });
+            return core::fail(
+                core::ErrorCode::limit_exceeded, "local audition command queue is full",
+                {{.key = "capacity", .value = std::to_string(config.command_capacity)}});
         }
         if (command.kind == CommandKind::load_and_play) {
             std::lock_guard snapshot_lock{snapshot_mutex};

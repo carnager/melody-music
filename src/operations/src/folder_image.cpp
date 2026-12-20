@@ -329,9 +329,7 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
                     const core::CancellationToken& cancellation) {
     const std::scoped_lock lock{folder_mutex};
     if (cancellation.is_cancellation_requested())
-        return std::unexpected(core::Error{.code = core::ErrorCode::cancelled,
-                                           .message = "Folder image publication cancelled",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "Folder image publication cancelled");
     if (plan.raw_path.empty() || plan.raw_path.find('\0') != std::string::npos)
         return std::unexpected(error("Invalid folder image path"));
     auto opened = open_parent(plan.raw_path);

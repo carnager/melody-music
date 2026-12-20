@@ -19,15 +19,11 @@
 namespace trackknife::operations {
 namespace {
 
-[[nodiscard]] core::Error plan_error(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 [[nodiscard]] core::Result<void> validate_utf8(const std::string_view text,
                                                const std::string_view description) {
     if (const auto valid = core::unicodeCodePointCount(text); !valid) {
-        return std::unexpected(plan_error(core::ErrorCode::invalid_argument,
-                                          std::string{description} + " must be valid UTF-8"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          std::string{description} + " must be valid UTF-8");
     }
     return {};
 }
@@ -89,8 +85,8 @@ compile_expression(const OutputLayoutProfile& profile, const std::string& source
         const auto message = !compiled.parse_diagnostics.empty()
                                  ? compiled.parse_diagnostics.front().message
                                  : compiled.diagnostics.front().message;
-        return std::unexpected(plan_error(core::ErrorCode::invalid_argument,
-                                          std::string{description} + " is invalid: " + message));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          std::string{description} + " is invalid: " + message);
     }
     return std::move(*compiled.program);
 }
@@ -343,10 +339,10 @@ core::Result<void> validate_output_layout_profile(const OutputLayoutProfile& pro
         profile.basename_expression.empty() ||
         profile.basename_expression.size() > limits.expression_bytes ||
         profile.dialect != current_dialect || !known_sanitization) {
-        return std::unexpected(plan_error(core::ErrorCode::invalid_argument,
-                                          "output layout requires schema 1, tkfmt-1, linux-v1 or "
-                                          "portable-v1 sanitization, a bounded name, "
-                                          "and a bounded non-empty basename expression"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "output layout requires schema 1, tkfmt-1, linux-v1 or "
+                          "portable-v1 sanitization, a bounded name, "
+                          "and a bounded non-empty basename expression");
     }
     if (auto valid = validate_utf8(profile.name, "output layout name"); !valid) {
         return valid;
@@ -382,10 +378,10 @@ core::Result<void> validate_destination_profile(const DestinationProfile& profil
         profile.containment_policy.name != "lexical-beneath-root" ||
         profile.containment_policy.version != 1U ||
         !is_normal_absolute_root(profile.root_raw_path)) {
-        return std::unexpected(plan_error(
+        return core::fail(
             core::ErrorCode::invalid_argument,
             "destination requires schema 1, a bounded name, a normalized absolute non-root raw "
-            "path, and lexical-beneath-root-v1 containment"));
+            "path, and lexical-beneath-root-v1 containment");
     }
     return validate_utf8(profile.name, "destination name");
 }
@@ -404,18 +400,16 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
         mirror_root = converted->mirror_source_root_raw_path;
     }
     if (mirror_root && *mirror_root != "/" && !is_normal_absolute_path(*mirror_root)) {
-        return std::unexpected(
-            plan_error(core::ErrorCode::invalid_argument,
-                       "mirror planning requires a normalized absolute source root"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "mirror planning requires a normalized absolute source root");
     }
     if (!operations.rename_files && !operations.move_files) {
-        return std::unexpected(plan_error(core::ErrorCode::invalid_argument,
-                                          "output path planning requires rename or move"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "output path planning requires rename or move");
     }
     if (items.empty() || items.size() > limits.items) {
-        return std::unexpected(
-            plan_error(core::ErrorCode::invalid_argument,
-                       "output path planning requires a bounded non-empty item selection"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "output path planning requires a bounded non-empty item selection");
     }
     if (!mirror_root) {
         if (auto valid = validate_output_layout_profile(layout, limits); !valid) {
@@ -424,8 +418,8 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
     }
     if (operations.move_files) {
         if (!destination) {
-            return std::unexpected(plan_error(core::ErrorCode::invalid_argument,
-                                              "move planning requires a destination profile"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "move planning requires a destination profile");
         }
         if (auto valid = validate_destination_profile(*destination, limits); !valid) {
             return std::unexpected(std::move(valid.error()));
@@ -433,19 +427,18 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
     }
     for (std::size_t index = 0U; index < items.size(); ++index) {
         if (index > 0U && items[index - 1U].item_index >= items[index].item_index) {
-            return std::unexpected(plan_error(
+            return core::fail(
                 core::ErrorCode::invalid_argument,
-                "output path planning item indexes must be bounded, sorted, and unique"));
+                "output path planning item indexes must be bounded, sorted, and unique");
         }
         if (items[index].source_revision.inode == 0U) {
-            return std::unexpected(plan_error(
+            return core::fail(
                 core::ErrorCode::invalid_argument,
-                "output path planning requires an observed source revision for every item"));
+                "output path planning requires an observed source revision for every item");
         }
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(
-            plan_error(core::ErrorCode::cancelled, "output path planning was cancelled"));
+        return core::fail(core::ErrorCode::cancelled, "output path planning was cancelled");
     }
 
     // Mirror mode derives paths from the sources; the layout expressions are
@@ -469,16 +462,14 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
     observed.reserve(snapshot.existing_paths.size());
     for (const auto& entry : snapshot.existing_paths) {
         if (!is_normal_absolute_observation(entry.raw_path)) {
-            return std::unexpected(
-                plan_error(core::ErrorCode::invalid_argument,
-                           "output path observation requires a normalized absolute raw path"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "output path observation requires a normalized absolute raw path");
         }
         const auto key = comparison_key(entry.raw_path, snapshot.ascii_case_insensitive);
         if (const auto [found, inserted] = observed.emplace(key, entry.kind);
             !inserted && found->second != entry.kind) {
-            return std::unexpected(
-                plan_error(core::ErrorCode::invalid_argument,
-                           "output path observations disagree about one normalized path"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "output path observations disagree about one normalized path");
         }
     }
 
@@ -505,8 +496,7 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
 
     for (const auto& input : items) {
         if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(
-                plan_error(core::ErrorCode::cancelled, "output path planning was cancelled"));
+            return core::fail(core::ErrorCode::cancelled, "output path planning was cancelled");
         }
         CalculatedItem item;
         item.source.source_raw_path = input.source_raw_path;
@@ -658,8 +648,8 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
     for (auto& item : calculated) {
         for (auto& issue : item.issues) {
             if (plan.issues.size() >= limits.issues) {
-                return std::unexpected(plan_error(core::ErrorCode::limit_exceeded,
-                                                  "output path issue limit was exceeded"));
+                return core::fail(core::ErrorCode::limit_exceeded,
+                                  "output path issue limit was exceeded");
             }
             plan.issues.push_back(std::move(issue));
         }
@@ -691,8 +681,8 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
             continue;
         }
         if (plan.issues.size() >= limits.issues) {
-            return std::unexpected(plan_error(core::ErrorCode::limit_exceeded,
-                                              "output path issue limit was exceeded"));
+            return core::fail(core::ErrorCode::limit_exceeded,
+                              "output path issue limit was exceeded");
         }
         plan.issues.push_back(OutputPathPlanIssue{
             .kind = OutputPathPlanIssueKind::shared_source_target_conflict,
@@ -708,8 +698,8 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
             continue;
         }
         if (plan.issues.size() >= limits.issues) {
-            return std::unexpected(plan_error(core::ErrorCode::limit_exceeded,
-                                              "output path issue limit was exceeded"));
+            return core::fail(core::ErrorCode::limit_exceeded,
+                              "output path issue limit was exceeded");
         }
         plan.issues.push_back(OutputPathPlanIssue{
             .kind = OutputPathPlanIssueKind::shared_source_revision_conflict,
@@ -731,8 +721,8 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
             auto indexes = plan.sources[existing->second].item_indexes;
             indexes.insert(indexes.end(), source.item_indexes.begin(), source.item_indexes.end());
             if (plan.issues.size() >= limits.issues) {
-                return std::unexpected(plan_error(core::ErrorCode::limit_exceeded,
-                                                  "output path issue limit was exceeded"));
+                return core::fail(core::ErrorCode::limit_exceeded,
+                                  "output path issue limit was exceeded");
             }
             plan.issues.push_back(OutputPathPlanIssue{
                 .kind = OutputPathPlanIssueKind::physical_source_alias,
@@ -756,8 +746,8 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
     target_positions.reserve(plan.sources.size());
     const auto add_plan_issue = [&](OutputPathPlanIssue issue) -> core::Result<void> {
         if (plan.issues.size() >= limits.issues) {
-            return std::unexpected(plan_error(core::ErrorCode::limit_exceeded,
-                                              "output path issue limit was exceeded"));
+            return core::fail(core::ErrorCode::limit_exceeded,
+                              "output path issue limit was exceeded");
         }
         plan.issues.push_back(std::move(issue));
         return {};

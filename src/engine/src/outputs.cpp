@@ -182,9 +182,8 @@ core::Result<void> Outputs::configure(const std::string& id, Change change) {
     auto& name = change.name;
     if (change.icon && !change.icon->empty() &&
         std::ranges::find(icons, std::string_view{*change.icon}) == icons.end()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "no such output icon",
-                                           .context = {{.key = "icon", .value = *change.icon}}});
+        return core::fail(core::ErrorCode::invalid_argument, "no such output icon",
+                          {{.key = "icon", .value = *change.icon}});
     }
     if (name) {
         // Spaces around it are not part of it; inside, any text.
@@ -192,9 +191,9 @@ core::Result<void> Outputs::configure(const std::string& id, Change change) {
         const auto last = name->find_last_not_of(" \t\r\n");
         *name = first == std::string::npos ? std::string{} : name->substr(first, last - first + 1);
         if (name->size() > longest_name) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                               .message = "an output's name is at most 100 bytes",
-                                               .context = {{.key = "param", .value = "name"}}});
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "an output's name is at most 100 bytes",
+                              {{.key = "param", .value = "name"}});
         }
     }
     const auto listed = list();
@@ -226,11 +225,9 @@ core::Result<void> Outputs::configure(const std::string& id, Change change) {
                 return {};
             }();
             if (!holder.empty()) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::conflict,
-                                .message = "another output is called that",
-                                .context = {{.key = "name", .value = *name},
-                                            {.key = "output", .value = holder}}});
+                return core::fail(
+                    core::ErrorCode::conflict, "another output is called that",
+                    {{.key = "name", .value = *name}, {.key = "output", .value = holder}});
             }
         }
         auto& custom = custom_[id];
@@ -479,9 +476,7 @@ core::Result<void> Outputs::select(const std::string& id) {
         if (id == local_id) {
             chosen = player_->local_output();
             if (chosen == nullptr) {
-                return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                                   .message = "this machine has no audio output",
-                                                   .context = {}});
+                return core::fail(core::ErrorCode::unsupported, "this machine has no audio output");
             }
 #if MELODY_ENABLE_UPNP
         } else if (id.starts_with("upnp:")) {
@@ -635,9 +630,8 @@ void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs)
     dispatcher.on("outputs.configure", [&outputs](const Json& params) -> core::Result<Json> {
         const auto id = params.find("id");
         if (id == params.end() || !id->is_string()) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                               .message = "an output id is required",
-                                               .context = {{.key = "param", .value = "id"}}});
+            return core::fail(core::ErrorCode::invalid_argument, "an output id is required",
+                              {{.key = "param", .value = "id"}});
         }
         std::optional<std::string> name;
         if (const auto given = params.find("name"); given != params.end()) {
@@ -646,18 +640,15 @@ void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs)
             } else if (given->is_string()) {
                 name = given->get<std::string>();
             } else {
-                return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                                   .message = "an output's name is text",
-                                                   .context = {{.key = "param", .value = "name"}}});
+                return core::fail(core::ErrorCode::invalid_argument, "an output's name is text",
+                                  {{.key = "param", .value = "name"}});
             }
         }
         std::optional<bool> hidden;
         if (const auto given = params.find("hidden"); given != params.end()) {
             if (!given->is_boolean()) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::invalid_argument,
-                                .message = "hidden is true or false",
-                                .context = {{.key = "param", .value = "hidden"}}});
+                return core::fail(core::ErrorCode::invalid_argument, "hidden is true or false",
+                                  {{.key = "param", .value = "hidden"}});
             }
             hidden = given->get<bool>();
         }
@@ -668,15 +659,12 @@ void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs)
             } else if (given->is_string()) {
                 icon = given->get<std::string>();
             } else {
-                return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                                   .message = "an output's icon is a name",
-                                                   .context = {{.key = "param", .value = "icon"}}});
+                return core::fail(core::ErrorCode::invalid_argument, "an output's icon is a name",
+                                  {{.key = "param", .value = "icon"}});
             }
         }
         if (!name && !hidden && !icon) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                               .message = "give a name, hidden or an icon",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::invalid_argument, "give a name, hidden or an icon");
         }
         auto configured = outputs.configure(
             id->get<std::string>(),
@@ -691,9 +679,8 @@ void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs)
         const auto ids = params.find("ids");
         if (ids == params.end() || !ids->is_array() || ids->size() > 1'000U ||
             !std::ranges::all_of(*ids, [](const Json& id) { return id.is_string(); })) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                               .message = "ids is a list of output ids",
-                                               .context = {{.key = "param", .value = "ids"}}});
+            return core::fail(core::ErrorCode::invalid_argument, "ids is a list of output ids",
+                              {{.key = "param", .value = "ids"}});
         }
         auto arranged = outputs.arrange(ids->get<std::vector<std::string>>());
         if (!arranged) {
@@ -704,9 +691,8 @@ void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs)
     dispatcher.on("outputs.select", [&outputs](const Json& params) -> core::Result<Json> {
         const auto id = params.find("id");
         if (id == params.end() || !id->is_string()) {
-            return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                               .message = "an output id is required",
-                                               .context = {{.key = "param", .value = "id"}}});
+            return core::fail(core::ErrorCode::invalid_argument, "an output id is required",
+                              {{.key = "param", .value = "id"}});
         }
         auto selected = outputs.select(id->get<std::string>());
         if (!selected) {

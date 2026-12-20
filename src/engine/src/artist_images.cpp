@@ -1259,8 +1259,7 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
         *network_used = false;
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "lookup cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
 
     auto finalize = [&](ArtistImageResult result) -> core::Result<ArtistImageResult> {
@@ -1350,8 +1349,7 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
     }
 
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "lookup cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
 
     // 4. On-demand network lookup.
@@ -1387,8 +1385,7 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
     }
 
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "lookup cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
 
     const auto final_key = artist_image_key(identity.mbid, identity.artist);
@@ -1428,8 +1425,7 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
         }
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "lookup cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
 
     std::string discogs_artist_id;
@@ -1453,8 +1449,7 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
         }
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "lookup cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
 
     if (!discogs_token.empty()) {
@@ -1466,8 +1461,7 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
         }
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "lookup cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
 
     if (!wikidata_id.empty()) {
@@ -1478,8 +1472,7 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
         }
     }
     if (cancellation.is_cancellation_requested()) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::cancelled, .message = "lookup cancelled", .context = {}});
+        return core::fail(core::ErrorCode::cancelled, "lookup cancelled");
     }
 
     // Negative cache so repeated requests don't hammer remote APIs.
@@ -1590,10 +1583,8 @@ void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImage
             const auto artist = params.find("artist");
             if (artist == params.end() || !artist->is_string() ||
                 artist->get<std::string>().empty()) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::invalid_argument,
-                                .message = "artist is required",
-                                .context = {{.key = "param", .value = "artist"}}});
+                return core::fail(core::ErrorCode::invalid_argument, "artist is required",
+                                  {{.key = "param", .value = "artist"}});
             }
             ArtistImageRequest request{.artist = artist->get<std::string>()};
             if (const auto size = params.find("size");
@@ -1622,10 +1613,9 @@ void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images) {
                 path != params.end() && path->is_string() && !path->get<std::string>().empty()) {
                 auto decoded = protocol::decode_raw_path(path->get<std::string>());
                 if (!decoded) {
-                    return std::unexpected(
-                        core::Error{.code = core::ErrorCode::invalid_argument,
-                                    .message = "path is not an encoded path",
-                                    .context = {{.key = "param", .value = "path"}}});
+                    return core::fail(core::ErrorCode::invalid_argument,
+                                      "path is not an encoded path",
+                                      {{.key = "param", .value = "path"}});
                 }
                 request.raw_path = std::move(*decoded);
             }
@@ -1645,10 +1635,9 @@ void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images) {
                 request.force = force->get<bool>();
             }
             if (request.raw_path.empty() && request.artist.empty() && request.mbid.empty()) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::invalid_argument,
-                                .message = "path, artist, or mbid is required",
-                                .context = {{.key = "param", .value = "artist"}}});
+                return core::fail(core::ErrorCode::invalid_argument,
+                                  "path, artist, or mbid is required",
+                                  {{.key = "param", .value = "artist"}});
             }
             return [&artist_images, request = std::move(request)](
                        const core::CancellationToken& token, const JobRegistry::Reporter&) {

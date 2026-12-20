@@ -17,10 +17,6 @@
 namespace trackknife::musicbrainz {
 namespace {
 
-[[nodiscard]] core::Error service_error(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 [[nodiscard]] bool is_musicbrainz_id(const std::string_view id) {
     if (id.size() != 36U) {
         return false;
@@ -48,15 +44,14 @@ namespace {
 core::Result<AcoustIdLookup> parse_acoustid_lookup(const std::string_view body,
                                                    const WebServiceLimits& limits) {
     if (body.size() > limits.body_bytes) {
-        return std::unexpected(service_error(core::ErrorCode::limit_exceeded,
-                                             "the AcoustID response exceeds the size limit"));
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "the AcoustID response exceeds the size limit");
     }
     QJsonParseError parse_error{};
     const auto document = QJsonDocument::fromJson(
         QByteArray{body.data(), static_cast<qsizetype>(body.size())}, &parse_error);
     if (parse_error.error != QJsonParseError::NoError || !document.isObject()) {
-        return std::unexpected(
-            service_error(core::ErrorCode::backend, "the AcoustID response is not a JSON object"));
+        return core::fail(core::ErrorCode::backend, "the AcoustID response is not a JSON object");
     }
     const auto root = document.object();
     const auto status = root.value(QStringLiteral("status")).toString();
@@ -65,21 +60,19 @@ core::Result<AcoustIdLookup> parse_acoustid_lookup(const std::string_view body,
                                  .toObject()
                                  .value(QStringLiteral("message"))
                                  .toString();
-        return std::unexpected(
-            service_error(core::ErrorCode::backend,
+        return core::fail(core::ErrorCode::backend,
                           "AcoustID rejected the lookup" +
-                              (message.isEmpty() ? std::string{} : ": " + message.toStdString())));
+                              (message.isEmpty() ? std::string{} : ": " + message.toStdString()));
     }
     const auto results = root.value(QStringLiteral("results"));
     if (!results.isArray()) {
-        return std::unexpected(
-            service_error(core::ErrorCode::backend, "the AcoustID response lacks a result list"));
+        return core::fail(core::ErrorCode::backend, "the AcoustID response lacks a result list");
     }
     AcoustIdLookup lookup;
     const auto entries = results.toArray();
     if (static_cast<std::size_t>(entries.size()) > limits.releases) {
-        return std::unexpected(service_error(core::ErrorCode::limit_exceeded,
-                                             "the AcoustID response exceeds the result limit"));
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "the AcoustID response exceeds the result limit");
     }
     lookup.results.reserve(static_cast<std::size_t>(entries.size()));
     for (const auto& entry : entries) {

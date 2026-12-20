@@ -243,19 +243,15 @@ struct DeviceOutput::Impl {
         }
         while (state.load(std::memory_order_acquire) != wanted) {
             if (state.load(std::memory_order_acquire) == PipeWireOutputState::error) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::backend,
-                    .message = error_message.empty() ? "PipeWire stream failed" : error_message,
-                    .context = {{.key = "operation", .value = operation}},
-                });
+                return core::fail(core::ErrorCode::backend,
+                                  error_message.empty() ? "PipeWire stream failed" : error_message,
+                                  {{.key = "operation", .value = operation}});
             }
             const auto wait_result = pw_thread_loop_timed_wait_full(loop, &deadline);
             if (wait_result == -ETIMEDOUT) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::backend,
-                    .message = "PipeWire stream state transition timed out",
-                    .context = {{.key = "operation", .value = operation}},
-                });
+                return core::fail(core::ErrorCode::backend,
+                                  "PipeWire stream state transition timed out",
+                                  {{.key = "operation", .value = operation}});
             }
             if (wait_result < 0) {
                 return std::unexpected(
@@ -276,19 +272,13 @@ struct DeviceOutput::Impl {
         }
         while (!drained) {
             if (state.load(std::memory_order_acquire) == PipeWireOutputState::error) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::backend,
-                    .message = error_message.empty() ? "PipeWire stream failed" : error_message,
-                    .context = {{.key = "operation", .value = "drain"}},
-                });
+                return core::fail(core::ErrorCode::backend,
+                                  error_message.empty() ? "PipeWire stream failed" : error_message,
+                                  {{.key = "operation", .value = "drain"}});
             }
             const auto wait_result = pw_thread_loop_timed_wait_full(loop, &deadline);
             if (wait_result == -ETIMEDOUT) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::backend,
-                    .message = "PipeWire stream drain timed out",
-                    .context = {},
-                });
+                return core::fail(core::ErrorCode::backend, "PipeWire stream drain timed out");
             }
             if (wait_result < 0) {
                 return std::unexpected(
@@ -324,11 +314,7 @@ core::Result<DeviceOutput> DeviceOutput::connect(LocalPlayback& source,
     auto output = std::make_unique<Impl>(source, std::move(config));
     output->loop = pw_thread_loop_new("melody-pipewire", nullptr);
     if (output->loop == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not create PipeWire thread loop",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend, "could not create PipeWire thread loop");
     }
 
     auto* properties = pw_properties_new(
@@ -336,11 +322,8 @@ core::Result<DeviceOutput> DeviceOutput::connect(LocalPlayback& source,
         PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE, "Music", PW_KEY_MEDIA_NAME,
         output->config.stream_name.c_str(), nullptr);
     if (properties == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not allocate PipeWire stream properties",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend,
+                          "could not allocate PipeWire stream properties");
     }
     if (output->config.target_object) {
         pw_properties_set(properties, PW_KEY_TARGET_OBJECT, output->config.target_object->c_str());
@@ -349,11 +332,7 @@ core::Result<DeviceOutput> DeviceOutput::connect(LocalPlayback& source,
                                           output->config.stream_name.c_str(), properties,
                                           &Impl::events, output.get());
     if (output->stream == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not create PipeWire playback stream",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend, "could not create PipeWire playback stream");
     }
 
     spa_audio_info_raw audio_info{};
@@ -753,19 +732,13 @@ PipeWireDeviceMonitor::connect(const std::chrono::milliseconds timeout) {
     auto monitor = std::make_unique<Impl>();
     monitor->loop = pw_thread_loop_new("melody-pw-monitor", nullptr);
     if (monitor->loop == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not create PipeWire device monitor loop",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend,
+                          "could not create PipeWire device monitor loop");
     }
     monitor->context = pw_context_new(pw_thread_loop_get_loop(monitor->loop), nullptr, 0);
     if (monitor->context == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not create PipeWire device monitor context",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend,
+                          "could not create PipeWire device monitor context");
     }
     const auto start_result = pw_thread_loop_start(monitor->loop);
     if (start_result < 0) {
@@ -778,20 +751,13 @@ PipeWireDeviceMonitor::connect(const std::chrono::milliseconds timeout) {
     monitor->core = pw_context_connect(monitor->context, nullptr, 0);
     if (monitor->core == nullptr) {
         pw_thread_loop_unlock(monitor->loop);
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not connect PipeWire device monitor",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend, "could not connect PipeWire device monitor");
     }
     monitor->registry = pw_core_get_registry(monitor->core, PW_VERSION_REGISTRY, 0);
     if (monitor->registry == nullptr) {
         pw_thread_loop_unlock(monitor->loop);
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not open PipeWire device monitor registry",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend,
+                          "could not open PipeWire device monitor registry");
     }
     pw_registry_add_listener(monitor->registry, &monitor->registry_listener, &Impl::registry_events,
                              monitor.get());
@@ -814,11 +780,8 @@ PipeWireDeviceMonitor::connect(const std::chrono::milliseconds timeout) {
         const auto wait_result = pw_thread_loop_timed_wait_full(monitor->loop, &deadline);
         if (wait_result == -ETIMEDOUT) {
             pw_thread_loop_unlock(monitor->loop);
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::backend,
-                .message = "PipeWire device monitor initial sync timed out",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::backend,
+                              "PipeWire device monitor initial sync timed out");
         }
         if (wait_result < 0) {
             pw_thread_loop_unlock(monitor->loop);
@@ -863,11 +826,7 @@ list_pipewire_output_devices(const std::chrono::milliseconds timeout) {
     DeviceEnumeration state;
     state.loop = pw_thread_loop_new("melody-pw-devices", nullptr);
     if (state.loop == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not create PipeWire enumeration loop",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend, "could not create PipeWire enumeration loop");
     }
     struct LoopGuard {
         pw_thread_loop* loop;
@@ -896,11 +855,8 @@ list_pipewire_output_devices(const std::chrono::milliseconds timeout) {
 
     guard.context = pw_context_new(pw_thread_loop_get_loop(state.loop), nullptr, 0);
     if (guard.context == nullptr) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not create PipeWire enumeration context",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend,
+                          "could not create PipeWire enumeration context");
     }
     const auto start_result = pw_thread_loop_start(state.loop);
     if (start_result < 0) {
@@ -913,20 +869,12 @@ list_pipewire_output_devices(const std::chrono::milliseconds timeout) {
     guard.core = pw_context_connect(guard.context, nullptr, 0);
     if (guard.core == nullptr) {
         pw_thread_loop_unlock(state.loop);
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not connect to the PipeWire server",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend, "could not connect to the PipeWire server");
     }
     guard.registry = pw_core_get_registry(guard.core, PW_VERSION_REGISTRY, 0);
     if (guard.registry == nullptr) {
         pw_thread_loop_unlock(state.loop);
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "could not open the PipeWire registry",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend, "could not open the PipeWire registry");
     }
     spa_hook registry_listener{};
     spa_hook core_listener{};
@@ -949,18 +897,12 @@ list_pipewire_output_devices(const std::chrono::milliseconds timeout) {
     auto devices = std::move(state.devices);
     pw_thread_loop_unlock(state.loop);
     if (!state.done) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::backend,
-            .message = "PipeWire device enumeration timed out",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::backend, "PipeWire device enumeration timed out");
     }
     if (state.limit_exceeded) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::limit_exceeded,
-            .message = "PipeWire output device count exceeds the enumeration limit",
-            .context = {{.key = "limit", .value = std::to_string(maximum_output_device_count)}},
-        });
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "PipeWire output device count exceeds the enumeration limit",
+                          {{.key = "limit", .value = std::to_string(maximum_output_device_count)}});
     }
     return devices;
 }
@@ -1019,11 +961,8 @@ core::Result<void> DeviceOutput::quiesce() {
     const auto deadline = std::chrono::steady_clock::now() + output.config.transition_timeout;
     while (output.active_callbacks.load(std::memory_order_acquire) != 0U) {
         if (std::chrono::steady_clock::now() >= deadline) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::backend,
-                .message = "PipeWire real-time callback did not quiesce before timeout",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::backend,
+                              "PipeWire real-time callback did not quiesce before timeout");
         }
         std::this_thread::yield();
     }
@@ -1033,22 +972,16 @@ core::Result<void> DeviceOutput::quiesce() {
 core::Result<void> DeviceOutput::drain() {
     auto& output = *implementation_;
     if (output.source->snapshot().state != LocalPlaybackState::ended) {
-        return std::unexpected(core::Error{
-            .code = core::ErrorCode::conflict,
-            .message = "PipeWire output can drain only after the local source reaches its end",
-            .context = {},
-        });
+        return core::fail(core::ErrorCode::conflict,
+                          "PipeWire output can drain only after the local source reaches its end");
     }
     output.drain_requested.store(true, std::memory_order_release);
     const auto callback_deadline =
         std::chrono::steady_clock::now() + output.config.transition_timeout;
     while (output.active_callbacks.load(std::memory_order_acquire) != 0U) {
         if (std::chrono::steady_clock::now() >= callback_deadline) {
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::backend,
-                .message = "PipeWire real-time callback did not finish before drain timeout",
-                .context = {},
-            });
+            return core::fail(core::ErrorCode::backend,
+                              "PipeWire real-time callback did not finish before drain timeout");
         }
         std::this_thread::yield();
     }

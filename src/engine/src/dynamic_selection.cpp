@@ -84,9 +84,8 @@ core::Result<DynamicSelected> select_dynamic(const Catalogue& catalogue,
                                              std::mt19937& random,
                                              const core::CancellationToken& cancellation) {
     if (selection.groups > 0U && selection.group_by.empty()) {
-        return std::unexpected(core::Error{.code = core::ErrorCode::invalid_argument,
-                                           .message = "groups need an expression to group by",
-                                           .context = {}});
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "groups need an expression to group by");
     }
     auto compiled = query::compile_tkq(selection.query);
     if (!compiled) {

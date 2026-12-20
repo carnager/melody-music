@@ -13,13 +13,7 @@
 #include <vector>
 
 namespace trackknife::loudness {
-namespace {
-
-[[nodiscard]] core::Error analyzer_error(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
-} // namespace
+namespace {} // namespace
 
 struct LoudnessAnalyzer::Impl {
     ebur128_state* state{nullptr};
@@ -42,9 +36,8 @@ LoudnessAnalyzer::~LoudnessAnalyzer() = default;
 core::Result<LoudnessAnalyzer> LoudnessAnalyzer::create(const int sample_rate, const int channels,
                                                         const bool measure_true_peak) {
     if (sample_rate <= 0 || channels <= 0) {
-        return std::unexpected(
-            analyzer_error(core::ErrorCode::invalid_argument,
-                           "loudness analysis needs a positive sample rate and channel count"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "loudness analysis needs a positive sample rate and channel count");
     }
     auto implementation = std::make_unique<Impl>();
     implementation->channels = channels;
@@ -57,8 +50,8 @@ core::Result<LoudnessAnalyzer> LoudnessAnalyzer::create(const int sample_rate, c
         ebur128_init(static_cast<unsigned int>(channels), static_cast<unsigned long>(sample_rate),
                      static_cast<int>(mode));
     if (implementation->state == nullptr) {
-        return std::unexpected(analyzer_error(
-            core::ErrorCode::unsupported, "libebur128 rejected the sample rate or channel count"));
+        return core::fail(core::ErrorCode::unsupported,
+                          "libebur128 rejected the sample rate or channel count");
     }
     return LoudnessAnalyzer{std::move(implementation)};
 }
@@ -66,9 +59,8 @@ core::Result<LoudnessAnalyzer> LoudnessAnalyzer::create(const int sample_rate, c
 core::Result<void> LoudnessAnalyzer::add_frames(const std::span<const float> interleaved_samples) {
     const auto channels = static_cast<std::size_t>(implementation_->channels);
     if (interleaved_samples.size() % channels != 0U) {
-        return std::unexpected(
-            analyzer_error(core::ErrorCode::invalid_argument,
-                           "interleaved loudness input must contain whole frames"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "interleaved loudness input must contain whole frames");
     }
     const auto frames = interleaved_samples.size() / channels;
     if (frames == 0U) {
@@ -76,8 +68,7 @@ core::Result<void> LoudnessAnalyzer::add_frames(const std::span<const float> int
     }
     if (ebur128_add_frames_float(implementation_->state, interleaved_samples.data(), frames) !=
         EBUR128_SUCCESS) {
-        return std::unexpected(
-            analyzer_error(core::ErrorCode::backend, "libebur128 could not consume audio frames"));
+        return core::fail(core::ErrorCode::backend, "libebur128 could not consume audio frames");
     }
     return {};
 }
@@ -86,15 +77,15 @@ core::Result<TrackLoudness> LoudnessAnalyzer::finish() const {
     TrackLoudness result{};
     if (ebur128_loudness_global(implementation_->state, &result.integrated_lufs) !=
         EBUR128_SUCCESS) {
-        return std::unexpected(analyzer_error(core::ErrorCode::backend,
-                                              "libebur128 could not compute integrated loudness"));
+        return core::fail(core::ErrorCode::backend,
+                          "libebur128 could not compute integrated loudness");
     }
     for (int channel = 0; channel < implementation_->channels; ++channel) {
         double peak = 0.0;
         if (ebur128_sample_peak(implementation_->state, static_cast<unsigned int>(channel),
                                 &peak) != EBUR128_SUCCESS) {
-            return std::unexpected(analyzer_error(core::ErrorCode::backend,
-                                                  "libebur128 could not report the sample peak"));
+            return core::fail(core::ErrorCode::backend,
+                              "libebur128 could not report the sample peak");
         }
         result.sample_peak = std::max(result.sample_peak, peak);
     }
@@ -104,8 +95,8 @@ core::Result<TrackLoudness> LoudnessAnalyzer::finish() const {
             double peak = 0.0;
             if (ebur128_true_peak(implementation_->state, static_cast<unsigned int>(channel),
                                   &peak) != EBUR128_SUCCESS) {
-                return std::unexpected(analyzer_error(core::ErrorCode::backend,
-                                                      "libebur128 could not report the true peak"));
+                return core::fail(core::ErrorCode::backend,
+                                  "libebur128 could not report the true peak");
             }
             maximum = std::max(maximum, peak);
         }
@@ -117,23 +108,22 @@ core::Result<TrackLoudness> LoudnessAnalyzer::finish() const {
 core::Result<double>
 album_integrated_lufs(const std::span<const LoudnessAnalyzer* const> analyzers) {
     if (analyzers.empty()) {
-        return std::unexpected(analyzer_error(core::ErrorCode::invalid_argument,
-                                              "album loudness needs at least one analyzed track"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "album loudness needs at least one analyzed track");
     }
     std::vector<ebur128_state*> states;
     states.reserve(analyzers.size());
     for (const auto* analyzer : analyzers) {
         if (analyzer == nullptr || analyzer->implementation_ == nullptr) {
-            return std::unexpected(analyzer_error(core::ErrorCode::invalid_argument,
-                                                  "album loudness received an empty analyzer"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "album loudness received an empty analyzer");
         }
         states.push_back(analyzer->implementation_->state);
     }
     double integrated = 0.0;
     if (ebur128_loudness_global_multiple(states.data(), states.size(), &integrated) !=
         EBUR128_SUCCESS) {
-        return std::unexpected(analyzer_error(core::ErrorCode::backend,
-                                              "libebur128 could not compute album loudness"));
+        return core::fail(core::ErrorCode::backend, "libebur128 could not compute album loudness");
     }
     return integrated;
 }
@@ -149,8 +139,7 @@ core::Result<TrackLoudness> analyze_decoded_source(formats::AudioDecoder& decode
     }
     while (true) {
         if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(
-                analyzer_error(core::ErrorCode::cancelled, "loudness analysis was cancelled"));
+            return core::fail(core::ErrorCode::cancelled, "loudness analysis was cancelled");
         }
         auto chunk = decoder.next_chunk();
         if (!chunk) {

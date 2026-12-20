@@ -23,10 +23,6 @@ namespace {
 
 constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
 
-[[nodiscard]] core::Error service_error(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 [[nodiscard]] bool is_musicbrainz_id(const std::string_view id) {
     if (id.size() != 36U) {
         return false;
@@ -185,14 +181,14 @@ constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
     }
     const auto entries = tracks.toArray();
     if (static_cast<std::size_t>(entries.size()) > limits.tracks_per_medium) {
-        return std::unexpected(service_error(core::ErrorCode::limit_exceeded,
-                                             "a MusicBrainz medium exceeds the track limit"));
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "a MusicBrainz medium exceeds the track limit");
     }
     parsed.tracks.reserve(static_cast<std::size_t>(entries.size()));
     for (const auto& entry : entries) {
         if (!entry.isObject()) {
-            return std::unexpected(service_error(core::ErrorCode::backend,
-                                                 "a MusicBrainz track entry is not an object"));
+            return core::fail(core::ErrorCode::backend,
+                              "a MusicBrainz track entry is not an object");
         }
         const auto track = entry.toObject();
         const auto recording = track.value(QStringLiteral("recording")).toObject();
@@ -272,8 +268,8 @@ constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
         .media = {},
     };
     if (!is_musicbrainz_id(parsed.id) || parsed.title.empty()) {
-        return std::unexpected(service_error(core::ErrorCode::backend,
-                                             "a MusicBrainz release lacks its identity or title"));
+        return core::fail(core::ErrorCode::backend,
+                          "a MusicBrainz release lacks its identity or title");
     }
     const auto label_info = release.value(QStringLiteral("label-info"));
     if (label_info.isArray() && !label_info.toArray().isEmpty()) {
@@ -286,8 +282,8 @@ constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
     if (media.isArray()) {
         const auto entries = media.toArray();
         if (static_cast<std::size_t>(entries.size()) > limits.media) {
-            return std::unexpected(service_error(core::ErrorCode::limit_exceeded,
-                                                 "a MusicBrainz release exceeds the medium limit"));
+            return core::fail(core::ErrorCode::limit_exceeded,
+                              "a MusicBrainz release exceeds the medium limit");
         }
         parsed.media.reserve(static_cast<std::size_t>(entries.size()));
         for (const auto& entry : entries) {
@@ -312,15 +308,15 @@ constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
 [[nodiscard]] core::Result<QJsonObject> parse_body(const std::string_view body,
                                                    const WebServiceLimits& limits) {
     if (body.size() > limits.body_bytes) {
-        return std::unexpected(service_error(core::ErrorCode::limit_exceeded,
-                                             "the MusicBrainz response exceeds the size limit"));
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "the MusicBrainz response exceeds the size limit");
     }
     QJsonParseError parse_error{};
     const auto document = QJsonDocument::fromJson(
         QByteArray{body.data(), static_cast<qsizetype>(body.size())}, &parse_error);
     if (parse_error.error != QJsonParseError::NoError || !document.isObject()) {
-        return std::unexpected(service_error(core::ErrorCode::backend,
-                                             "the MusicBrainz response is not a JSON object"));
+        return core::fail(core::ErrorCode::backend,
+                          "the MusicBrainz response is not a JSON object");
     }
     return document.object();
 }
@@ -329,13 +325,12 @@ constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
 
 core::Result<std::string> build_release_search_url(const ReleaseSearchQuery& query) {
     if (query.artist.empty() && query.release.empty()) {
-        return std::unexpected(
-            service_error(core::ErrorCode::invalid_argument,
-                          "a MusicBrainz release search needs an artist or a release title"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a MusicBrainz release search needs an artist or a release title");
     }
     if (query.limit == 0U || query.limit > WebServiceLimits{}.releases) {
-        return std::unexpected(service_error(core::ErrorCode::invalid_argument,
-                                             "the MusicBrainz search limit is out of range"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "the MusicBrainz search limit is out of range");
     }
     std::string lucene;
     if (!query.artist.empty()) {
@@ -356,8 +351,8 @@ core::Result<std::string> build_release_search_url(const ReleaseSearchQuery& que
 
 core::Result<std::string> build_release_lookup_url(const std::string_view release_id) {
     if (!is_musicbrainz_id(release_id)) {
-        return std::unexpected(service_error(core::ErrorCode::invalid_argument,
-                                             "a MusicBrainz release lookup needs a release id"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a MusicBrainz release lookup needs a release id");
     }
     return std::string{web_service_root} + "/release/" + std::string{release_id} +
            "?inc=artist-credits+recordings+release-groups+labels"
@@ -424,8 +419,8 @@ std::optional<std::string> release_group_id_in(const std::string_view text) {
 
 core::Result<std::string> build_release_group_releases_url(const std::string_view group_id) {
     if (!is_musicbrainz_id(group_id)) {
-        return std::unexpected(service_error(core::ErrorCode::invalid_argument,
-                                             "a MusicBrainz release group's releases need its id"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a MusicBrainz release group's releases need its id");
     }
     return std::string{web_service_root} + "/release?release-group=" + std::string{group_id} +
            "&inc=artist-credits+labels+media+release-groups&fmt=json&limit=" +
@@ -448,19 +443,18 @@ core::Result<ReleaseSearchResult> parse_release_search(const std::string_view bo
     };
     const auto releases = root->value(QStringLiteral("releases"));
     if (!releases.isArray()) {
-        return std::unexpected(
-            service_error(core::ErrorCode::backend, "the MusicBrainz search lacks a release list"));
+        return core::fail(core::ErrorCode::backend, "the MusicBrainz search lacks a release list");
     }
     const auto entries = releases.toArray();
     if (static_cast<std::size_t>(entries.size()) > limits.releases) {
-        return std::unexpected(service_error(core::ErrorCode::limit_exceeded,
-                                             "the MusicBrainz search exceeds the release limit"));
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "the MusicBrainz search exceeds the release limit");
     }
     result.releases.reserve(static_cast<std::size_t>(entries.size()));
     for (const auto& entry : entries) {
         if (!entry.isObject()) {
-            return std::unexpected(service_error(core::ErrorCode::backend,
-                                                 "a MusicBrainz release entry is not an object"));
+            return core::fail(core::ErrorCode::backend,
+                              "a MusicBrainz release entry is not an object");
         }
         auto release = parse_release_object(entry.toObject(), limits);
         if (!release) {
@@ -482,8 +476,8 @@ core::Result<Release> parse_release_lookup(const std::string_view body,
 
 core::Result<std::string> build_cover_art_listing_url(const std::string_view release_id) {
     if (!is_musicbrainz_id(release_id)) {
-        return std::unexpected(service_error(core::ErrorCode::invalid_argument,
-                                             "a Cover Art Archive listing needs a release id"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a Cover Art Archive listing needs a release id");
     }
     return "https://coverartarchive.org/release/" + std::string{release_id};
 }
@@ -491,9 +485,8 @@ core::Result<std::string> build_cover_art_listing_url(const std::string_view rel
 core::Result<std::string>
 build_release_group_cover_art_listing_url(const std::string_view group_id) {
     if (!is_musicbrainz_id(group_id)) {
-        return std::unexpected(
-            service_error(core::ErrorCode::invalid_argument,
-                          "a Cover Art Archive release group listing needs a release group id"));
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "a Cover Art Archive release group listing needs a release group id");
     }
     return "https://coverartarchive.org/release-group/" + std::string{group_id};
 }
@@ -506,14 +499,13 @@ core::Result<CoverArtListing> parse_cover_art_listing(const std::string_view bod
     }
     const auto images = root->value(QStringLiteral("images"));
     if (!images.isArray()) {
-        return std::unexpected(service_error(core::ErrorCode::backend,
-                                             "the Cover Art Archive listing lacks an image list"));
+        return core::fail(core::ErrorCode::backend,
+                          "the Cover Art Archive listing lacks an image list");
     }
     const auto entries = images.toArray();
     if (static_cast<std::size_t>(entries.size()) > limits.cover_art_images) {
-        return std::unexpected(
-            service_error(core::ErrorCode::limit_exceeded,
-                          "the Cover Art Archive listing exceeds the image limit"));
+        return core::fail(core::ErrorCode::limit_exceeded,
+                          "the Cover Art Archive listing exceeds the image limit");
     }
     CoverArtListing listing;
     listing.images.reserve(static_cast<std::size_t>(entries.size()));
@@ -568,8 +560,7 @@ core::Result<CoverArtListing> parse_cover_art_listing(const std::string_view bod
 
 core::Result<std::string> build_release_links_url(const std::string_view release_id) {
     if (!is_musicbrainz_id(release_id)) {
-        return std::unexpected(
-            service_error(core::ErrorCode::invalid_argument, "a release's links need its id"));
+        return core::fail(core::ErrorCode::invalid_argument, "a release's links need its id");
     }
     return std::string{web_service_root} + "/release/" + std::string{release_id} +
            "?inc=url-rels+release-groups&fmt=json";
@@ -577,8 +568,7 @@ core::Result<std::string> build_release_links_url(const std::string_view release
 
 core::Result<std::string> build_release_group_links_url(const std::string_view group_id) {
     if (!is_musicbrainz_id(group_id)) {
-        return std::unexpected(
-            service_error(core::ErrorCode::invalid_argument, "an album's links need its id"));
+        return core::fail(core::ErrorCode::invalid_argument, "an album's links need its id");
     }
     return std::string{web_service_root} + "/release-group/" + std::string{group_id} +
            "?inc=url-rels&fmt=json";

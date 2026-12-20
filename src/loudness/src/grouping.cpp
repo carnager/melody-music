@@ -14,10 +14,6 @@
 namespace trackknife::loudness {
 namespace {
 
-[[nodiscard]] core::Error grouping_error(const core::ErrorCode code, std::string message) {
-    return core::Error{.code = code, .message = std::move(message), .context = {}};
-}
-
 // Effective document values through the same lens the transformation
 // dialect uses: canonical names, multi-values joined for field lookups.
 class GroupingEvaluationContext final : public titleformat::EvaluationContext {
@@ -174,8 +170,8 @@ assign_loudness_groups(const LoudnessGrouping& grouping,
                        const core::CancellationToken& cancellation) {
     for (const auto* document : documents) {
         if (document == nullptr) {
-            return std::unexpected(grouping_error(core::ErrorCode::invalid_argument,
-                                                  "loudness grouping received a null document"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "loudness grouping received a null document");
         }
     }
     std::vector<std::optional<std::string>> keys(documents.size());
@@ -199,23 +195,20 @@ assign_loudness_groups(const LoudnessGrouping& grouping,
         return keys;
     case LoudnessGroupingMode::format_expression: {
         if (grouping.expression.empty()) {
-            return std::unexpected(
-                grouping_error(core::ErrorCode::invalid_argument,
-                               "format-expression grouping needs a tkfmt-1 expression"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "format-expression grouping needs a tkfmt-1 expression");
         }
         titleformat::CompileOptions options;
         options.context = titleformat::FormatContextKind::grouping;
         options.dialect = titleformat::DialectVersion{};
         auto compiled = titleformat::compile(grouping.expression, options);
         if (!compiled.isValid()) {
-            return std::unexpected(
-                grouping_error(core::ErrorCode::invalid_argument,
-                               "the loudness grouping expression does not compile as tkfmt-1"));
+            return core::fail(core::ErrorCode::invalid_argument,
+                              "the loudness grouping expression does not compile as tkfmt-1");
         }
         for (std::size_t index = 0U; index < documents.size(); ++index) {
             if (cancellation.is_cancellation_requested()) {
-                return std::unexpected(
-                    grouping_error(core::ErrorCode::cancelled, "loudness grouping was cancelled"));
+                return core::fail(core::ErrorCode::cancelled, "loudness grouping was cancelled");
             }
             const GroupingEvaluationContext context{*documents[index]};
             auto evaluated = titleformat::evaluate(
@@ -234,8 +227,7 @@ assign_loudness_groups(const LoudnessGrouping& grouping,
         return keys;
     }
     }
-    return std::unexpected(
-        grouping_error(core::ErrorCode::invariant, "unknown loudness grouping mode"));
+    return core::fail(core::ErrorCode::invariant, "unknown loudness grouping mode");
 }
 
 } // namespace trackknife::loudness

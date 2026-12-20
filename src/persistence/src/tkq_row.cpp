@@ -405,9 +405,7 @@ core::Result<std::string> tkq_sort_key(const query::CompiledTkq& compiled, const
                                    "albumplaycount", "albumlastplayed", "albumdayssinceplayed"};
         const auto found = std::ranges::find(names, compiled.sort->history);
         if (!facts.history || found == names.end())
-            return std::unexpected(core::Error{.code = core::ErrorCode::unsupported,
-                                               .message = "Listening history is unavailable",
-                                               .context = {}});
+            return core::fail(core::ErrorCode::unsupported, "Listening history is unavailable");
         const auto value = (*facts.history)[static_cast<std::size_t>(found - names.begin())];
         if (value < 0)
             return std::string(20, '0');

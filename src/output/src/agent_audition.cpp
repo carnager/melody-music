@@ -275,10 +275,9 @@ AgentAudition::stream_url(const std::string& raw_path,
                           const formats::AudioSourceSelection& selection,
                           const std::optional<formats::SampleRange>& segment) const {
     if (paths_.stream_port == 0U) {
-        return std::unexpected(
-            core::Error{.code = core::ErrorCode::unsupported,
-                        .message = "the engine serves no streams (start it with --http)",
-                        .context = {{.key = "agent", .value = name_}}});
+        return core::fail(core::ErrorCode::unsupported,
+                          "the engine serves no streams (start it with --http)",
+                          {{.key = "agent", .value = name_}});
     }
     std::string host = paths_.stream_host;
     StreamWishes wishes;
