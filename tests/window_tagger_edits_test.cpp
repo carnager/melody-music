@@ -8,6 +8,7 @@
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/persistence/saved_presets.hpp"
 #include "workspace/artwork_session.hpp"
+#include "workspace/script_session.hpp"
 #include "workspace/startup.hpp"
 #include "workspace/tab_store.hpp"
 
@@ -20,6 +21,7 @@ class BenchMainWindowTest::TaggerEdits final : public window_test::Fixture {
     void metadataGridDisplaysUnicodePaths();
     void metadataGridReusesExactNativeFieldWithoutInvalidIndexes();
     void metadataCapturePatternSavesReloadsAndStagesAllFields();
+    void firstRawScriptPreviewsAndStagesOnlyValidEdits();
     void automaticScriptsStageOnOpen();
     void metadataPropertiesFileSelectionDrivesIndividualAndBulkEdits();
 };
@@ -226,6 +228,51 @@ void BenchMainWindowTest::TaggerEdits::metadataCapturePatternSavesReloadsAndStag
     QCOMPARE(grid_model->index(0, *title).data(metadata_cell_values_role).toStringList(),
              QStringList{QStringLiteral("Song")});
     delete properties;
+}
+
+void BenchMainWindowTest::TaggerEdits::firstRawScriptPreviewsAndStagesOnlyValidEdits() {
+    auto selection = metadata::StagedMetadataSelection::create({metadata::StagedMetadataSource{
+        .raw_path = "/music/one.flac", .source_revision = std::nullopt, .baseline = {}}});
+    QVERIFY(selection);
+    std::vector<std::string> staged;
+    ScriptSession session{
+        std::make_shared<const metadata::StagedMetadataSelection>(std::move(*selection)),
+        metadata::StagedMetadataPatchSet{},
+        {0U},
+        {QStringLiteral("one.flac")},
+        [&](const auto& preview) {
+            for (const auto& cell : preview.cells) {
+                if (cell.after) {
+                    staged.insert(staged.end(), cell.after->begin(), cell.after->end());
+                }
+            }
+            return true;
+        },
+        {}};
+    QVERIFY(!session.unsaved());
+    session.setRawSource(QStringLiteral("$set(TITLE,First)"));
+    QVERIFY(session.unsaved());
+    QCOMPARE(session.steps().size(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(session.canStage(), 3000);
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("script.tbtags.json"));
+    session.exportNative(path);
+    QTRY_VERIFY(session.editing());
+    QVERIFY(QFile::exists(path));
+    session.setRawSource(QStringLiteral("$set("));
+    QVERIFY(!session.canExport());
+    QVERIFY(!session.canStage());
+    session.stage();
+    QVERIFY(staged.empty());
+    session.importNative(path);
+    QTRY_VERIFY_WITH_TIMEOUT(session.canStage(), 3000);
+    QVERIFY(session.unsaved());
+    QVERIFY(session.rawSource().contains(QStringLiteral("First")));
+    session.setRawSource(QStringLiteral("$set(TITLE,Second)"));
+    QTRY_VERIFY_WITH_TIMEOUT(session.canStage(), 3000);
+    session.stage();
+    QCOMPARE(staged, std::vector<std::string>{"Second"});
 }
 
 void BenchMainWindowTest::TaggerEdits::automaticScriptsStageOnOpen() {

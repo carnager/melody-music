@@ -3,13 +3,11 @@
 #pragma once
 
 #include "trackknife/metadata/field_suggestions.hpp"
-#include "trackknife/metadata/rule_script_import.hpp"
 #include "trackknife/metadata/staged_patch.hpp"
 #include "trackknife/metadata/transformation.hpp"
-#include "workspace/tagger_session.hpp"
+#include "workspace/tagger_services.hpp"
 
 #include <QAbstractItemModel>
-#include <QFutureWatcher>
 #include <QObject>
 #include <QPointer>
 #include <QStringList>
@@ -175,13 +173,14 @@ class ScriptSession final : public QObject {
     void loadSaved();
     void repopulateSaved(const std::optional<core::StableId>& selected = std::nullopt);
     void refreshRawFromActions();
+    void updateSteps(int select);
     void clearPreview();
     void invalidatePreview();
     void startPreview();
-    void finishPreview();
+    void finishPreview(PreviewResult result);
+    [[nodiscard]] bool hasValidSteps() const;
     void stepsEdited(int select);
 
-    QFutureWatcher<std::shared_ptr<PreviewResult>> watcher_;
     std::shared_ptr<const metadata::StagedMetadataSelection> selection_;
     metadata::StagedMetadataPatchSet draft_;
     std::vector<std::size_t> item_indexes_;
@@ -197,7 +196,8 @@ class ScriptSession final : public QObject {
     QString name_{QStringLiteral("Untitled script")};
     std::vector<metadata::MetadataTransformationAction> actions_;
     std::optional<metadata::MetadataTransformationChain> clean_chain_;
-    metadata::MetadataRuleScriptImportResult raw_import_;
+    enum class RawState { synced, edited, invalid };
+    RawState raw_state_{RawState::synced};
     QString raw_source_;
     QString raw_diagnostics_;
     bool raw_read_only_{false};
@@ -210,9 +210,6 @@ class ScriptSession final : public QObject {
     bool planning_{false};
     bool catalog_busy_{false};
     bool close_requested_{false};
-    bool loading_definition_{false};
-    bool raw_modified_{false};
-    bool raw_valid_{false};
 };
 
 } // namespace trackknife::bench

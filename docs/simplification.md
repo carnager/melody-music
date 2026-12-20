@@ -41,6 +41,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Portable tagging scripts | 197,263 | 5,695 |
 | Saved tagging script rows | 197,159 | 5,799 |
 | Script previews | 197,033 | 5,925 |
+| Script editor updates | 196,962 | 5,996 |
 
 ## Catalogue and file requests
 
@@ -340,6 +341,16 @@ on 5,000 synthetic rows with 16 tags each took a median 46 ms, down from
 library for two batches of three calls, reversing the order for the second
 pair. Each call produced 5,000 changed cells. Only preview planning was
 timed, excluding grid creation and display.
+
+## Script editor updates
+
+The editor installs parsed steps before scheduling a preview. Previously,
+pasting a complete script into an empty Raw tab could leave it waiting for
+a second edit. A session test reproduced this and covers invalid text,
+export, import and staging the latest edit. The editor uses one timer for
+debounced edits, skips reparsing text already checked on export and drops
+cancelled results. Preview workers own their inputs so closing the editor
+does not require a blocking join.
 
 ## Build sample
 

@@ -5,6 +5,7 @@
 #include "bench/metadata_dialog_helpers.hpp"
 #include "bench/metadata_transformation_preview_model.hpp"
 #include "trackknife/metadata/native_rule_script.hpp"
+#include "trackknife/metadata/rule_script_import.hpp"
 #include "uicommon/metadata_transformation_interchange.hpp"
 
 #include <QtConcurrent/QtConcurrentRun>
@@ -46,18 +47,12 @@ ScriptSession::ScriptSession(std::shared_ptr<const metadata::StagedMetadataSelec
     preview_timer_.setSingleShot(true);
     preview_timer_.setInterval(400);
     connect(&preview_timer_, &QTimer::timeout, this, &ScriptSession::startPreview);
-    connect(&watcher_, &QFutureWatcherBase::finished, this, &ScriptSession::finishPreview);
     clean_chain_ = currentChain();
     refreshRawFromActions();
     loadSaved();
 }
 
-ScriptSession::~ScriptSession() {
-    cancellation_.request_cancellation();
-    if (planning_) {
-        watcher_.waitForFinished();
-    }
-}
+ScriptSession::~ScriptSession() { cancellation_.request_cancellation(); }
 
 const std::vector<ScriptSession::StepKind>& ScriptSession::stepKinds() {
     // Kinds are grouped under unselectable headings; the row therefore does
@@ -163,8 +158,9 @@ ScriptSession::StepForm ScriptSession::stepForm(const int kind, const int captur
     return form;
 }
 
-ScriptSession::RuleScript ScriptSession::translateRuleScript(const QString& source) {
-    auto result = metadata::import_metadata_rule_script(encode_utf8(source));
+namespace {
+
+QStringList scriptDiagnostics(const metadata::MetadataRuleScriptImportResult& result) {
     QStringList lines;
     for (const auto& diagnostic : result.diagnostics) {
         const auto severity =
@@ -177,6 +173,14 @@ ScriptSession::RuleScript ScriptSession::translateRuleScript(const QString& sour
                             .arg(diagnostic.column)
                             .arg(display_utf8(diagnostic.message)));
     }
+    return lines;
+}
+
+} // namespace
+
+ScriptSession::RuleScript ScriptSession::translateRuleScript(const QString& source) {
+    auto result = metadata::import_metadata_rule_script(encode_utf8(source));
+    auto lines = scriptDiagnostics(result);
     if (lines.isEmpty()) {
         lines.push_back(
             result.actions.empty()
@@ -488,7 +492,8 @@ QString ScriptSession::interchangeErrorText(const core::Error& error) {
 // Enablement.
 
 bool ScriptSession::unsaved() const {
-    return raw_modified_ || !clean_chain_ || currentChain() != *clean_chain_;
+    return raw_state_ != RawState::synced || !clean_chain_ ||
+           clean_chain_->name != encode_utf8(name_) || actions_ != clean_chain_->actions;
 }
 
 bool ScriptSession::canSelectSaved() const {
@@ -499,23 +504,20 @@ QString ScriptSession::saveText() const {
     return selected_saved_ ? QStringLiteral("Save changes") : QStringLiteral("Save");
 }
 
-bool ScriptSession::canSave() const {
-    return editing() && static_cast<bool>(store_.save) && unsaved() &&
-           (!raw_modified_ || raw_valid_) && !actions_.empty() && !name_.trimmed().isEmpty();
+bool ScriptSession::hasValidSteps() const {
+    return raw_state_ != RawState::invalid && !actions_.empty();
 }
 
-bool ScriptSession::canSaveAsNew() const {
-    return editing() && static_cast<bool>(store_.save) && (!raw_modified_ || raw_valid_) &&
-           !actions_.empty() && !name_.trimmed().isEmpty();
-}
+bool ScriptSession::canSave() const { return canSaveAsNew() && unsaved(); }
+
+bool ScriptSession::canSaveAsNew() const { return store_.save && canExport(); }
 
 bool ScriptSession::canDelete() const {
     return editing() && static_cast<bool>(store_.remove) && selected_saved_.has_value();
 }
 
 bool ScriptSession::canExport() const {
-    return editing() && (!raw_modified_ || raw_valid_) && !actions_.empty() &&
-           !name_.trimmed().isEmpty();
+    return editing() && hasValidSteps() && !name_.trimmed().isEmpty();
 }
 
 bool ScriptSession::canRemove(const int row) const {
@@ -560,11 +562,8 @@ void ScriptSession::loadSaved() {
         if (self->initially_selected_) {
             self->selectSaved(self->savedIndex());
             if (self->preview_initially_selected_ && !self->actions_.empty()) {
-                QTimer::singleShot(0, self, [self] {
-                    if (self) {
-                        self->startPreview();
-                    }
-                });
+                self->preview_timer_.stop();
+                QTimer::singleShot(0, self, &ScriptSession::startPreview);
             }
         }
         self->catalog_status_ = QStringLiteral("%1 saved %2 available")
@@ -580,7 +579,7 @@ void ScriptSession::repopulateSaved(const std::optional<core::StableId>& selecte
         if (left.chain.name != right.chain.name) {
             return left.chain.name < right.chain.name;
         }
-        return left.id.to_string() < right.id.to_string();
+        return left.id < right.id;
     });
     selected_saved_ =
         selected && std::ranges::any_of(
@@ -595,31 +594,20 @@ void ScriptSession::selectSaved(const int index) {
     if (catalog_busy_) {
         return;
     }
-    loading_definition_ = true;
     if (index <= 0 || static_cast<std::size_t>(index) > catalog_.size()) {
         selected_saved_.reset();
         name_ = QStringLiteral("Untitled script");
         actions_.clear();
-        invalidatePreview();
-        emit stepsChanged(-1);
-        clean_chain_ = currentChain();
-        refreshRawFromActions();
-        loading_definition_ = false;
         catalog_status_ = QStringLiteral("Editing a new script");
-        emit savedChanged();
-        emit changed();
-        return;
+    } else {
+        const auto& selected = catalog_[static_cast<std::size_t>(index) - 1U];
+        selected_saved_ = selected.id;
+        name_ = display_utf8(selected.chain.name);
+        actions_ = selected.chain.actions;
+        catalog_status_ = QStringLiteral("Loaded script · %1").arg(name_);
     }
-    const auto& selected = catalog_[static_cast<std::size_t>(index) - 1U];
-    selected_saved_ = selected.id;
-    name_ = display_utf8(selected.chain.name);
-    actions_ = selected.chain.actions;
-    invalidatePreview();
-    emit stepsChanged(0);
     clean_chain_ = currentChain();
-    refreshRawFromActions();
-    loading_definition_ = false;
-    catalog_status_ = QStringLiteral("Loaded script · %1").arg(display_utf8(selected.chain.name));
+    updateSteps(actions_.empty() ? -1 : 0);
     emit savedChanged();
     emit changed();
 }
@@ -629,9 +617,7 @@ void ScriptSession::setName(const QString& name) {
         return;
     }
     name_ = name;
-    if (!loading_definition_) {
-        catalog_status_ = QStringLiteral("Unsaved name change · Save to keep it");
-    }
+    catalog_status_ = QStringLiteral("Unsaved name change · Save to keep it");
     emit changed();
 }
 
@@ -642,43 +628,27 @@ void ScriptSession::importNative(const QString& path) {
     catalog_busy_ = true;
     catalog_status_ = QStringLiteral("Importing native tagging script…");
     emit changed();
-    using NativeImportResult = core::Result<metadata::MetadataTransformationChain>;
-    auto* watcher = new QFutureWatcher<std::shared_ptr<NativeImportResult>>(this);
-    const QPointer self{this};
-    connect(watcher, &QFutureWatcherBase::finished, this, [self, watcher] {
-        const auto result = watcher->result();
-        watcher->deleteLater();
-        if (!self) {
+    QtConcurrent::run([path] {
+        return ui::loadMetadataTransformationChainFile(path);
+    }).then(this, [this](QFuture<core::Result<metadata::MetadataTransformationChain>> future) {
+        auto chain = future.takeResult();
+        catalog_busy_ = false;
+        if (!chain) {
+            catalog_status_ = QStringLiteral("Could not import native tagging script · %1")
+                                  .arg(interchangeErrorText(chain.error()));
+            emit changed();
             return;
         }
-        self->catalog_busy_ = false;
-        if (!result || !*result) {
-            self->catalog_status_ =
-                QStringLiteral("Could not import native tagging script · %1")
-                    .arg(result ? interchangeErrorText(result->error())
-                                : QStringLiteral("The import task returned no result"));
-            emit self->changed();
-            return;
-        }
-        auto chain = std::move(**result);
-        self->loading_definition_ = true;
-        self->selected_saved_.reset();
-        emit self->savedChanged();
-        self->name_ = display_utf8(chain.name);
-        self->actions_ = std::move(chain.actions);
-        self->clearPreview();
-        emit self->stepsChanged(0);
-        self->refreshRawFromActions();
-        self->clean_chain_.reset();
-        self->loading_definition_ = false;
-        self->invalidatePreview();
-        self->catalog_status_ =
+        selected_saved_.reset();
+        name_ = display_utf8(chain->name);
+        actions_ = std::move(chain->actions);
+        clean_chain_.reset();
+        catalog_status_ =
             QStringLiteral("Imported · review, preview, and Save to keep this script");
-        emit self->changed();
+        updateSteps(0);
+        emit savedChanged();
+        emit changed();
     });
-    watcher->setFuture(QtConcurrent::run([path] {
-        return std::make_shared<NativeImportResult>(ui::loadMetadataTransformationChainFile(path));
-    }));
 }
 
 void ScriptSession::exportNative(const QString& path) {
@@ -688,32 +658,19 @@ void ScriptSession::exportNative(const QString& path) {
     catalog_busy_ = true;
     catalog_status_ = QStringLiteral("Exporting native tagging script…");
     emit changed();
-    using NativeExportResult = core::Result<void>;
-    auto* watcher = new QFutureWatcher<std::shared_ptr<NativeExportResult>>(this);
-    const QPointer self{this};
-    connect(watcher, &QFutureWatcherBase::finished, this, [self, watcher] {
-        const auto result = watcher->result();
-        watcher->deleteLater();
-        if (!self) {
-            return;
-        }
-        self->catalog_busy_ = false;
-        self->catalog_status_ =
-            !result || !*result
-                ? QStringLiteral("Could not export native tagging script · %1")
-                      .arg(result ? interchangeErrorText(result->error())
-                                  : QStringLiteral("The export task returned no result"))
-                : QStringLiteral("Native tagging script exported");
-        emit self->changed();
+    QtConcurrent::run([path, chain = currentChain()] {
+        return ui::saveMetadataTransformationChainFile(path, chain);
+    }).then(this, [this](core::Result<void> saved) {
+        catalog_busy_ = false;
+        catalog_status_ = saved ? QStringLiteral("Native tagging script exported")
+                                : QStringLiteral("Could not export native tagging script · %1")
+                                      .arg(interchangeErrorText(saved.error()));
+        emit changed();
     });
-    watcher->setFuture(QtConcurrent::run([path, chain = currentChain()] {
-        return std::make_shared<NativeExportResult>(
-            ui::saveMetadataTransformationChainFile(path, chain));
-    }));
 }
 
 ScriptSession::Focus ScriptSession::save(const bool as_new) {
-    if (catalog_busy_ || !store_.save || actions_.empty()) {
+    if (catalog_busy_ || !store_.save || !hasValidSteps()) {
         return Focus::none;
     }
     if (name_.trimmed().isEmpty()) {
@@ -764,10 +721,10 @@ ScriptSession::Focus ScriptSession::save(const bool as_new) {
             *found = saved_chain;
         }
         self->repopulateSaved(saved_chain.id);
-        self->clean_chain_ = saved_chain.chain;
-        self->raw_modified_ = false;
+        self->clean_chain_ = std::move(saved_chain.chain);
+        self->raw_state_ = RawState::synced;
         self->catalog_status_ =
-            QStringLiteral("Saved · %1").arg(display_utf8(saved_chain.chain.name));
+            QStringLiteral("Saved · %1").arg(display_utf8(self->clean_chain_->name));
         emit self->changed();
     });
     return Focus::none;
@@ -793,14 +750,8 @@ void ScriptSession::deleteSaved() {
             return;
         }
         std::erase_if(self->catalog_, [id](const auto& entry) { return entry.id == id; });
-        self->selected_saved_.reset();
         self->repopulateSaved();
-        self->name_ = QStringLiteral("Untitled script");
-        self->actions_.clear();
-        self->invalidatePreview();
-        emit self->stepsChanged(-1);
-        self->clean_chain_ = self->currentChain();
-        self->refreshRawFromActions();
+        self->selectSaved(0);
         self->catalog_status_ = QStringLiteral("Saved script deleted");
         emit self->changed();
     });
@@ -808,10 +759,15 @@ void ScriptSession::deleteSaved() {
 
 // The steps.
 
-void ScriptSession::stepsEdited(const int select) {
+void ScriptSession::updateSteps(int select) {
+    raw_state_ = RawState::synced;
     invalidatePreview();
     emit stepsChanged(select);
     refreshRawFromActions();
+}
+
+void ScriptSession::stepsEdited(const int select) {
+    updateSteps(select);
     catalog_status_ = QStringLiteral("Unsaved changes · Save to keep them");
     emit changed();
 }
@@ -1020,11 +976,7 @@ void ScriptSession::importRuleScript(const QString& source, const bool append) {
     } else {
         actions_ = std::move(imported);
     }
-    invalidatePreview();
-    emit stepsChanged(static_cast<int>(actions_.size()) - 1);
-    // The Raw tab shows what the paste became, in Trackknife's own terms: the
-    // Picard source was only ever an import.
-    refreshRawFromActions();
+    updateSteps(static_cast<int>(actions_.size()) - 1);
     catalog_status_ = QStringLiteral("Unsaved · generated %1 typed rules from the pasted script. "
                                      "Review, preview, then click Save to keep them.")
                           .arg(actions_.size());
@@ -1034,15 +986,12 @@ void ScriptSession::importRuleScript(const QString& source, const bool append) {
 // The raw source.
 
 void ScriptSession::refreshRawFromActions() {
-    raw_modified_ = false;
-    raw_valid_ = false;
     if (actions_.empty()) {
         raw_read_only_ = false;
         raw_source_.clear();
         raw_diagnostics_ = QStringLiteral(
             "Write steps such as $set(FIELD,tkfmt-1 value) or $delete(FIELD), one per line.");
         emit rawChanged();
-        emit changed();
         return;
     }
     const auto exported = metadata::export_native_rule_script(actions_);
@@ -1059,18 +1008,14 @@ void ScriptSession::refreshRawFromActions() {
         }
         raw_diagnostics_ = message;
         emit rawChanged();
-        emit changed();
         return;
     }
     raw_read_only_ = false;
     raw_source_ = display_utf8(*exported);
-    raw_import_ = metadata::import_native_rule_script(*exported);
-    raw_valid_ = !raw_import_.has_errors();
     raw_diagnostics_ = QStringLiteral("Ready · %1 steps · rewritten in canonical form after "
                                       "each edit on the Steps tab")
                            .arg(actions_.size());
     emit rawChanged();
-    emit changed();
 }
 
 void ScriptSession::setRawSource(const QString& source) {
@@ -1078,32 +1023,23 @@ void ScriptSession::setRawSource(const QString& source) {
         return;
     }
     raw_source_ = source;
-    raw_modified_ = true;
-    raw_import_ = metadata::import_native_rule_script(encode_utf8(source));
-    QStringList diagnostics;
-    for (const auto& diagnostic : raw_import_.diagnostics) {
-        const auto severity =
-            diagnostic.severity == metadata::MetadataRuleScriptDiagnosticSeverity::error
-                ? QStringLiteral("Error")
-                : QStringLiteral("Warning");
-        diagnostics.push_back(QStringLiteral("%1 · line %2, column %3 · %4")
-                                  .arg(severity)
-                                  .arg(diagnostic.line)
-                                  .arg(diagnostic.column)
-                                  .arg(display_utf8(diagnostic.message)));
-    }
-    raw_valid_ = !raw_import_.has_errors() && !raw_import_.actions.empty();
-    invalidatePreview();
-    if (raw_valid_) {
-        actions_ = raw_import_.actions;
+    auto parsed = metadata::import_native_rule_script(encode_utf8(source));
+    auto diagnostics = scriptDiagnostics(parsed);
+    const bool valid = !parsed.has_errors() && !parsed.actions.empty();
+    raw_state_ = valid ? RawState::edited : RawState::invalid;
+    if (valid) {
+        actions_ = std::move(parsed.actions);
         diagnostics.prepend(QStringLiteral("Ready · %1 steps").arg(actions_.size()));
+    }
+    invalidatePreview();
+    if (valid) {
         emit stepsChanged(static_cast<int>(actions_.size()) - 1);
     }
     raw_diagnostics_ = diagnostics.join(QChar{'\n'});
     catalog_status_ =
-        raw_valid_ ? QStringLiteral("Unsaved changes · Save to keep them")
-                   : QStringLiteral(
-                         "Raw script has errors · the preview and Save wait until they are fixed");
+        valid ? QStringLiteral("Unsaved changes · Save to keep them")
+              : QStringLiteral(
+                    "Raw script has errors · the preview and Save wait until they are fixed");
     emit changed();
 }
 
@@ -1122,11 +1058,12 @@ void ScriptSession::clearPreview() {
 // script could produce one, so the preview tracks edits by itself.
 void ScriptSession::invalidatePreview() {
     clearPreview();
-    if (!planning_) {
-        summary_ = actions_.empty() ? QStringLiteral("Add a step to see a preview.")
-                                    : QStringLiteral("Updating preview…");
+    if (planning_) {
+        cancellation_.request_cancellation();
     }
-    if (!actions_.empty() && (!raw_modified_ || raw_valid_)) {
+    summary_ = actions_.empty() ? QStringLiteral("Add a step to see a preview.")
+                                : QStringLiteral("Updating preview…");
+    if (hasValidSteps()) {
         preview_timer_.start();
     } else {
         preview_timer_.stop();
@@ -1134,7 +1071,7 @@ void ScriptSession::invalidatePreview() {
 }
 
 void ScriptSession::startPreview() {
-    if (actions_.empty() || (raw_modified_ && !raw_valid_)) {
+    if (!hasValidSteps()) {
         return;
     }
     if (planning_) {
@@ -1142,45 +1079,40 @@ void ScriptSession::startPreview() {
         return;
     }
     clearPreview();
-    cancellation_.request_cancellation();
     cancellation_ = core::CancellationSource{};
     planning_ = true;
     summary_ = QStringLiteral("Updating preview…");
     emit changed();
-    watcher_.setFuture(
-        QtConcurrent::run([selection = selection_, draft = draft_, items = item_indexes_,
-                           chain = currentChain(), cancellation = cancellation_.token()]() mutable {
-            return std::make_shared<PreviewResult>(metadata::plan_metadata_transformation(
-                *selection, draft, items, std::move(chain), cancellation));
-        }));
+    QtConcurrent::run([selection = selection_, draft = draft_, items = item_indexes_,
+                       chain = currentChain(), cancellation = cancellation_.token()]() mutable {
+        return metadata::plan_metadata_transformation(*selection, draft, items, std::move(chain),
+                                                      cancellation);
+    }).then(this, [this](QFuture<PreviewResult> future) { finishPreview(future.takeResult()); });
 }
 
-void ScriptSession::finishPreview() {
+void ScriptSession::finishPreview(PreviewResult result) {
     planning_ = false;
     if (close_requested_) {
         emit closeRequested();
         return;
     }
-    const auto result = watcher_.result();
-    if (!result || !*result) {
-        auto message = result ? display_utf8(result->error().message)
-                              : QStringLiteral("The preview task returned no result");
-        if (result) {
-            for (const auto& entry : result->error().context) {
-                if (entry.key == "action") {
-                    message += QStringLiteral(" · step %1")
-                                   .arg(QString::fromStdString(entry.value).toULongLong() + 1U);
-                } else if (entry.key == "item") {
-                    message += QStringLiteral(" · file row %1")
-                                   .arg(QString::fromStdString(entry.value).toULongLong() + 1U);
-                }
+    if (cancellation_.token().is_cancellation_requested()) {
+        emit changed();
+        return;
+    }
+    if (!result) {
+        auto message = interchangeErrorText(result.error());
+        for (const auto& entry : result.error().context) {
+            if (entry.key == "item") {
+                message += QStringLiteral(" · file row %1")
+                               .arg(QString::fromStdString(entry.value).toULongLong() + 1U);
             }
         }
         summary_ = QStringLiteral("Transformation preview failed · %1").arg(message);
         emit changed();
         return;
     }
-    preview_ = std::make_shared<const metadata::MetadataTransformationPreview>(std::move(**result));
+    preview_ = std::make_shared<const metadata::MetadataTransformationPreview>(std::move(*result));
     preview_model_ = createMetadataTransformationPreviewModel(preview_, track_labels_, this);
     emit previewChanged();
     const auto capitalization_summary = capitalizationNoChangeSummary();
