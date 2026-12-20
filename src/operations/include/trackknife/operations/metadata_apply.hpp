@@ -83,6 +83,9 @@ struct MetadataApplyResult {
     [[nodiscard]] std::size_t failed_source_count() const noexcept;
     [[nodiscard]] std::size_t cancelled_source_count() const noexcept;
 
+    // Complete a partial result in plan order when no more files can start.
+    void cancel_remaining(const metadata::MetadataWritePlan& plan);
+
     friend bool operator==(const MetadataApplyResult&, const MetadataApplyResult&) = default;
 };
 

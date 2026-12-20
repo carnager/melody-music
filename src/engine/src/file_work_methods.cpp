@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/file_work_methods.hpp"
-#include "trackknife/engine/local_catalogue.hpp"
+#include "metadata_writes.hpp"
 
 #include "cue_items.hpp"
 #include "trackknife/core/local_sources.hpp"
@@ -139,12 +139,9 @@ FileWorkRecovery recover_file_work(const std::filesystem::path& database, LocalC
         return recovery;
     }
     auto journal = std::move(*opened);
-    const operations::MetadataDependentStateCommitter dependent =
-        [&catalogue](const operations::MetadataCommitResult& result) -> core::Result<void> {
-        auto refreshed = catalogue.refresh({result.source_raw_path});
-        return refreshed ? core::Result<void>{} : std::unexpected(std::move(refreshed.error()));
-    };
-    if (auto recovered = operations::recover_metadata_operations(journal, dependent); !recovered) {
+    if (auto recovered =
+            operations::recover_metadata_operations(journal, refresh_after_write(catalogue));
+        !recovered) {
         remember(std::move(recovered.error()));
     } else {
         for (const auto& result : *recovered) {

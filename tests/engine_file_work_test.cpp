@@ -1828,6 +1828,39 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
         require(parts_plan && parts_plan->ready() && parts_plan->sources.size() == 3U,
                 "the plan reads all three through the engine in one batch");
         remote.limitJobs(1U);
+        auto blocked = *parts_plan;
+        blocked.sources.back().issues.emplace_back();
+        const auto refused = remote.apply(blocked, {}, {});
+        require(!refused && refused.error().code == trackknife::core::ErrorCode::conflict,
+                "a blocking issue in the last part rejects the entire plan");
+        for (const auto& source : sources) {
+            const auto now = metadata::read_local_metadata(source.raw_path);
+            require(now && now->source_revision == source.source_revision,
+                    "no earlier part is written before the plan is ready");
+        }
+        auto mixed = *parts_plan;
+        mixed.cue_sheets.emplace_back().raw_cue_path = "album.cue";
+        mixed.sidecars.emplace_back().raw_audio_path = "sidecar.flac";
+        wire::WritePlanParts batches(mixed);
+        for (const auto* key : {"sources", "sources", "sources", "cue_sheets", "sidecars"}) {
+            const auto part = batches.next(1U);
+            require(part.at(key).size() == 1 && part.at("patch_count") == mixed.patch_count,
+                    "jobs keep whole files, then CUE sheets, then sidecars");
+        }
+        require(batches.empty(), "the last sidecar finishes the plan");
+        trackknife::core::CancellationSource stop;
+        stop.request_cancellation();
+        const auto cancelled = remote.apply(mixed, {}, stop.token());
+        using State = trackknife::operations::MetadataApplySourceState;
+        require(cancelled && cancelled->cancellation_requested &&
+                    cancelled->cancelled_source_count() == 3 && cancelled->cue_sheets.size() == 1 &&
+                    cancelled->cue_sheets.front().state == State::cancelled &&
+                    cancelled->cue_sheets.front().raw_cue_path == "album.cue" &&
+                    cancelled->sidecars.size() == 1 &&
+                    cancelled->sidecars.front().state == State::cancelled &&
+                    cancelled->sidecars.front().raw_audio_path == "sidecar.flac",
+                "cancellation accounts for every unstarted file in a mixed plan");
+
         std::size_t last_completed = 0;
         const auto written = remote.apply(
             *parts_plan,

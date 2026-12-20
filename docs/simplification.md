@@ -53,6 +53,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Track descriptions and query snapshots | 195,561 | 7,397 |
 | Bounded library reads | 195,495 | 7,463 |
 | Library page columns | 195,496 | 7,462 |
+| Reviewed writes across jobs | 195,429 | 7,529 |
 
 ## Catalogue and file requests
 
@@ -490,6 +491,18 @@ Decoding 50,000 synthetic tracks with all 18 columns took 8.4 ms, previously
 14.0 ms. Both decoders used the same optimized path decoder and produced
 identical entries. Medians of nine alternating pairs after warmup, GCC -O2.
 This excludes JSON parsing, transport, database work and drawing.
+
+## Reviewed writes across jobs
+
+A tag plan with a blocking issue in its last batch could already have
+written the first files. The client now checks the entire plan before
+submitting any part, then encodes one batch at a time. The engine still
+validates each part and checks each file at commit. Runtime failures remain
+per file. Cancellation accounts for unstarted CUE sheets and sidecars too.
+
+Tag and cover jobs share validation, progress and result handling. The
+journal callback for tags, ratings, covers, CUE sheets and sidecars keeps
+the library refresh inside the commit and retains undo copies on request.
 
 ## Build sample
 

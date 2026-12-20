@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -198,20 +199,15 @@ namespace {
                                                  .value = in.optional_text("value")};
 }
 
-} // namespace
-
-Json encode(const metadata::MetadataWritePlan& plan) {
-    auto sources = encode_list(plan.sources, [](const metadata::MetadataWritePlanSource& source) {
-        auto changes =
-            encode_list(source.changes, [](const metadata::MetadataWritePlanChange& change) {
-                auto intents = encode_list(
-                    change.intents, [](const metadata::MetadataWritePlanIntent& intent) {
-                        return Json{{"item_index", intent.item_index},
-                                    {"kind", name_of(intent.kind, patch_kinds)},
-                                    {"values", encode_texts(intent.values)}};
-                    });
-                return Json{
-                    {"field_index", change.field_index},
+Json encode_source(const metadata::MetadataWritePlanSource& source) {
+    auto changes = encode_list(source.changes, [](const metadata::MetadataWritePlanChange& change) {
+        auto intents =
+            encode_list(change.intents, [](const metadata::MetadataWritePlanIntent& intent) {
+                return Json{{"item_index", intent.item_index},
+                            {"kind", name_of(intent.kind, patch_kinds)},
+                            {"values", encode_texts(intent.values)}};
+            });
+        return Json{{"field_index", change.field_index},
                     {"canonical_name", encode_text(change.canonical_name)},
                     {"display_name", encode_text(change.display_name)},
                     {"native_name", encode_text(change.native_name)},
@@ -221,51 +217,78 @@ Json encode(const metadata::MetadataWritePlan& plan) {
                     {"conflicting_intents", change.conflicting_intents},
                     {"unresolved_non_embedded_target", change.unresolved_non_embedded_target},
                     {"exact_native_name", encode_optional_text(change.exact_native_name)}};
-            });
-        return Json{{"path", protocol::encode_raw_path(source.raw_path)},
-                    {"occurrence_indexes", source.occurrence_indexes},
-                    {"expected_revision", encode_optional_revision(source.expected_revision)},
-                    {"observed_revision", encode_optional_revision(source.observed_revision)},
-                    {"adapter_name", encode_text(source.adapter_name)},
-                    {"changes", std::move(changes)},
-                    {"issues", encode_list(source.issues, encode_issue)},
-                    {"artwork", source.artwork ? encode(*source.artwork) : Json()}};
     });
-    auto sheets =
-        encode_list(plan.cue_sheets, [](const metadata::MetadataWritePlanCueSheet& sheet) {
-            auto tracks =
-                encode_list(sheet.tracks, [](const metadata::MetadataWritePlanCueTrack& track) {
-                    return Json{{"file_index", track.file_index},
-                                {"track_index", track.track_index},
-                                {"occurrence_indexes", track.occurrence_indexes},
-                                {"fields", encode_list(track.fields, encode_loudness_field)}};
-                });
-            return Json{{"path", protocol::encode_raw_path(sheet.raw_cue_path)},
-                        {"expected_revision", encode_optional_revision(sheet.expected_revision)},
-                        {"observed_revision", encode_optional_revision(sheet.observed_revision)},
-                        {"tracks", std::move(tracks)},
-                        {"album_fields", encode_list(sheet.album_fields, encode_loudness_field)},
-                        {"issues", encode_list(sheet.issues, encode_issue)}};
+    return Json{{"path", protocol::encode_raw_path(source.raw_path)},
+                {"occurrence_indexes", source.occurrence_indexes},
+                {"expected_revision", encode_optional_revision(source.expected_revision)},
+                {"observed_revision", encode_optional_revision(source.observed_revision)},
+                {"adapter_name", encode_text(source.adapter_name)},
+                {"changes", std::move(changes)},
+                {"issues", encode_list(source.issues, encode_issue)},
+                {"artwork", source.artwork ? encode(*source.artwork) : Json()}};
+}
+
+Json encode_sheet(const metadata::MetadataWritePlanCueSheet& sheet) {
+    auto tracks = encode_list(sheet.tracks, [](const metadata::MetadataWritePlanCueTrack& track) {
+        return Json{{"file_index", track.file_index},
+                    {"track_index", track.track_index},
+                    {"occurrence_indexes", track.occurrence_indexes},
+                    {"fields", encode_list(track.fields, encode_loudness_field)}};
+    });
+    return Json{{"path", protocol::encode_raw_path(sheet.raw_cue_path)},
+                {"expected_revision", encode_optional_revision(sheet.expected_revision)},
+                {"observed_revision", encode_optional_revision(sheet.observed_revision)},
+                {"tracks", std::move(tracks)},
+                {"album_fields", encode_list(sheet.album_fields, encode_loudness_field)},
+                {"issues", encode_list(sheet.issues, encode_issue)}};
+}
+
+Json encode_sidecar(const metadata::MetadataWritePlanSidecar& sidecar) {
+    auto entries =
+        encode_list(sidecar.entries, [](const metadata::MetadataWritePlanSidecarEntry& entry) {
+            return Json{{"identity", encode_identity(entry.identity)},
+                        {"occurrence_indexes", entry.occurrence_indexes},
+                        {"fields", encode_list(entry.fields, encode_loudness_field)},
+                        {"true_peak", entry.true_peak}};
         });
-    auto sidecars =
-        encode_list(plan.sidecars, [](const metadata::MetadataWritePlanSidecar& sidecar) {
-            auto entries = encode_list(
-                sidecar.entries, [](const metadata::MetadataWritePlanSidecarEntry& entry) {
-                    return Json{{"identity", encode_identity(entry.identity)},
-                                {"occurrence_indexes", entry.occurrence_indexes},
-                                {"fields", encode_list(entry.fields, encode_loudness_field)},
-                                {"true_peak", entry.true_peak}};
-                });
-            return Json{{"path", protocol::encode_raw_path(sidecar.raw_audio_path)},
-                        {"expected_revision", encode_optional_revision(sidecar.expected_revision)},
-                        {"observed_revision", encode_optional_revision(sidecar.observed_revision)},
-                        {"entries", std::move(entries)},
-                        {"issues", encode_list(sidecar.issues, encode_issue)}};
-        });
-    return Json{{"sources", std::move(sources)},
-                {"patch_count", plan.patch_count},
-                {"cue_sheets", std::move(sheets)},
-                {"sidecars", std::move(sidecars)}};
+    return Json{{"path", protocol::encode_raw_path(sidecar.raw_audio_path)},
+                {"expected_revision", encode_optional_revision(sidecar.expected_revision)},
+                {"observed_revision", encode_optional_revision(sidecar.observed_revision)},
+                {"entries", std::move(entries)},
+                {"issues", encode_list(sidecar.issues, encode_issue)}};
+}
+
+} // namespace
+
+Json WritePlanParts::next(const std::size_t budget) {
+    Json part{{"sources", Json::array()},
+              {"patch_count", patch_count_},
+              {"cue_sheets", Json::array()},
+              {"sidecars", Json::array()}};
+    constexpr auto unlimited = std::numeric_limits<std::size_t>::max();
+    std::size_t bytes = 0;
+    const auto append = [&](const char* name, auto& remaining, auto encode_item) {
+        while (!remaining.empty()) {
+            auto item = encode_item(remaining.front());
+            const auto size = budget == unlimited ? 0U : item.dump().size() + 1U;
+            // A single large file travels alone. Never split an atomic edit.
+            if (bytes > 0 && bytes + size > budget) {
+                return false;
+            }
+            part[name].push_back(std::move(item));
+            remaining = remaining.subspan(1);
+            bytes += size;
+        }
+        return true;
+    };
+    if (append("sources", sources_, encode_source) && append("cue_sheets", sheets_, encode_sheet)) {
+        append("sidecars", sidecars_, encode_sidecar);
+    }
+    return part;
+}
+
+Json encode(const metadata::MetadataWritePlan& plan) {
+    return WritePlanParts(plan).next(std::numeric_limits<std::size_t>::max());
 }
 
 core::Result<metadata::MetadataWritePlan> decode_write_plan(const Json& value) {

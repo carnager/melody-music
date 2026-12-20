@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/rating_tags.hpp"
-#include "trackknife/engine/local_catalogue.hpp"
+#include "metadata_writes.hpp"
 
 #include "trackknife/engine/workspace.hpp"
 #include "trackknife/metadata/document.hpp"
@@ -387,23 +387,8 @@ core::Result<bool> RatingTags::write(const std::filesystem::path& database,
     if (!opened) {
         return std::unexpected(std::move(opened.error()));
     }
-    auto journal = std::move(*opened);
-    const operations::MetadataDependentStateCommitter dependent =
-        [&catalogue](const operations::MetadataCommitResult& result) -> core::Result<void> {
-        auto refreshed = catalogue.refresh({result.source_raw_path});
-        return refreshed ? core::Result<void>{} : std::unexpected(std::move(refreshed.error()));
-    };
-    auto committed =
-        operations::commit_metadata_source(plan->sources.front(), journal, dependent, cancellation);
-    if (!committed) {
-        return std::unexpected(std::move(committed.error()));
-    }
-    // Nothing to undo -- the rating is the library's, written
-    // again at will -- so the file it replaced is let go of at once.
-    if (auto released = operations::release_metadata_backup(committed->journal_id, journal);
-        !released) {
-        std::cerr << "melodyd: an undo copy was not let go: " << released.error().message << "\n";
-    }
+    auto write = journaled(operations::commit_metadata_source, *opened, catalogue);
+    return write(plan->sources.front(), cancellation).transform([](const auto&) { return true; });
     return true;
 }
 

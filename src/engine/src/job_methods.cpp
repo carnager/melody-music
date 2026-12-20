@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/job_methods.hpp"
-#include "trackknife/engine/local_catalogue.hpp"
+#include "metadata_writes.hpp"
 #include "trackknife/persistence/local_library.hpp"
 
 #include "trackknife/core/local_sources.hpp"
@@ -47,64 +47,93 @@ using protocol::Json;
 // thousands of files a second.
 constexpr auto progress_interval = std::chrono::milliseconds{200};
 
-// A reviewed tag plan written as the engine writes every one: journaled in
-// its database, each file re-read into its library in the same commit.
+template <typename Result> Json job_outcome(const core::Result<Result>& result) {
+    Json answer;
+    if (result) {
+        answer["result"] = wire::encode(*result);
+    } else {
+        answer["error"] = wire::encode(result.error());
+    }
+    return answer;
+}
+
 [[nodiscard]] core::Result<operations::MetadataApplyResult>
 apply_metadata_plan(const metadata::MetadataWritePlan& plan, const std::filesystem::path& database,
                     LocalCatalogue& catalogue,
                     const operations::MetadataApplyProgressCallback& progress,
                     const core::CancellationToken& token, const bool keep_undo = false) {
-    auto opened = persistence::SqliteMetadataOperationJournal::open(database);
-    if (!opened) {
-        return std::unexpected(std::move(opened.error()));
+    auto journal = persistence::SqliteMetadataOperationJournal::open(database);
+    if (!journal) {
+        return std::unexpected(std::move(journal.error()));
     }
-    auto journal = std::move(*opened);
-    // Part of the commit: a file written is a file re-read into the library
-    // before the write counts, so nothing sees it half done.
-    const operations::MetadataDependentStateCommitter dependent =
-        [&catalogue](const operations::MetadataCommitResult& result) -> core::Result<void> {
-        auto refreshed = catalogue.refresh({result.source_raw_path});
-        return refreshed ? core::Result<void>{} : std::unexpected(std::move(refreshed.error()));
-    };
-    // The file a write replaced is let go of once it is written,
-    // unless a tagger keeps it to undo the write while it is open. A CUE
-    // sheet's and a sidecar's always are: no tagger writes them.
-    const auto let_go = [&journal](const core::StableId& id) {
-        if (auto released = operations::release_metadata_backup(id, journal); !released) {
-            std::cerr << "melodyd: an undo copy was not let go: " << released.error().message
-                      << "\n";
-        }
-    };
     return operations::apply_metadata_write_plan(
-        plan,
-        [&journal, &dependent, &let_go, keep_undo](const metadata::MetadataWritePlanSource& source,
-                                                   const core::CancellationToken& source_token) {
-            auto committed =
-                operations::commit_metadata_source(source, journal, dependent, source_token);
-            if (committed && !keep_undo) {
-                let_go(committed->journal_id);
-            }
-            return committed;
-        },
-        [&journal, &dependent, &let_go](const metadata::MetadataWritePlanCueSheet& sheet,
-                                        const core::CancellationToken& sheet_token) {
-            auto committed =
-                operations::commit_cue_replay_gain_sheet(sheet, journal, dependent, sheet_token);
-            if (committed) {
-                let_go(committed->journal_id);
-            }
-            return committed;
-        },
-        [&journal, &dependent, &let_go](const metadata::MetadataWritePlanSidecar& sidecar,
-                                        const core::CancellationToken& sidecar_token) {
-            auto committed =
-                operations::commit_loudness_sidecar(sidecar, journal, dependent, sidecar_token);
-            if (committed) {
-                let_go(committed->journal_id);
-            }
-            return committed;
-        },
+        plan, journaled(operations::commit_metadata_source, *journal, catalogue, keep_undo),
+        journaled(operations::commit_cue_replay_gain_sheet, *journal, catalogue),
+        journaled(operations::commit_loudness_sidecar, *journal, catalogue), progress, token);
+}
+
+[[nodiscard]] core::Result<operations::ArtworkApplyResult>
+apply_artwork_plan(const metadata::ArtworkWritePlan& plan, const std::filesystem::path& database,
+                   LocalCatalogue& catalogue,
+                   const operations::MetadataApplyProgressCallback& progress,
+                   const core::CancellationToken& token, const bool keep_undo) {
+    auto journal = persistence::SqliteMetadataOperationJournal::open(database);
+    if (!journal) {
+        return std::unexpected(std::move(journal.error()));
+    }
+    return operations::apply_artwork_write_plan(
+        plan, journaled(operations::commit_artwork_source, *journal, catalogue, keep_undo),
         progress, token);
+}
+
+void log_tag_failures(const operations::MetadataApplyResult& result) {
+    // The full context names both the prepared copy and the original.
+    for (const auto& source : result.sources) {
+        if (!source.issue) {
+            continue;
+        }
+        std::cerr << "melodyd: tags not written to " << core::display_raw_path(source.raw_path)
+                  << ": " << source.issue->message;
+        for (const auto& [key, value] : source.issue->context) {
+            std::cerr << " [" << key << ": " << value << "]";
+        }
+        std::cerr << "\n";
+    }
+}
+
+JobCatalog::Factory write_job(const std::filesystem::path& database, LocalCatalogue& catalogue,
+                              auto decode, auto apply, const char* missing, const char* blocked) {
+    return [database, &catalogue, decode, apply, missing,
+            blocked](const Json& params) -> core::Result<JobRegistry::Work> {
+        const auto given = params.find("plan");
+        if (given == params.end()) {
+            return std::unexpected(bad_params(missing, "plan"));
+        }
+        auto plan = decode(*given);
+        if (!plan) {
+            return std::unexpected(std::move(plan.error()));
+        }
+        if (!plan->ready()) {
+            return core::fail(core::ErrorCode::conflict, blocked, {{"param", "plan"}});
+        }
+        return [plan = std::move(*plan), database, &catalogue, apply,
+                keep_undo = params.value("keep_undo", false)](const core::CancellationToken& token,
+                                                              const JobRegistry::Reporter& report) {
+            auto result = apply(
+                plan, database, catalogue,
+                [&report](const operations::MetadataApplyProgress& step) {
+                    report(wire::encode(step));
+                },
+                token, keep_undo);
+            if constexpr (std::same_as<decltype(result),
+                                       core::Result<operations::MetadataApplyResult>>) {
+                if (result) {
+                    log_tag_failures(*result);
+                }
+            }
+            return job_outcome(result);
+        };
+    };
 }
 
 } // namespace
@@ -289,117 +318,17 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                                 {"total_items", progress.total_items}});
                 },
                 token);
-            if (!scanned) {
-                return Json{{"error", wire::encode(scanned.error())}};
-            }
-            return Json{{"result", wire::encode(*scanned)}};
+            return job_outcome(scanned);
         };
     });
 
-    jobs.on(
-        "metadata.apply",
-        [database = database, &catalogue](const Json& params) -> core::Result<JobRegistry::Work> {
-            const auto given = params.find("plan");
-            if (given == params.end()) {
-                return std::unexpected(bad_params("a plan to write is required", "plan"));
-            }
-            auto plan = wire::decode_write_plan(*given);
-            if (!plan) {
-                return std::unexpected(std::move(plan.error()));
-            }
-            if (!plan->ready()) {
-                return std::unexpected(
-                    core::Error{.code = core::ErrorCode::conflict,
-                                .message = "the plan has blocking issues; nothing was written",
-                                .context = {{.key = "param", .value = "plan"}}});
-            }
-            // A tagger keeps what the write replaced, to undo it.
-            const bool keep_undo = params.value("keep_undo", false);
-            return [plan = std::move(*plan), database, &catalogue, keep_undo](
-                       const core::CancellationToken& token, const JobRegistry::Reporter& report) {
-                auto applied = apply_metadata_plan(
-                    plan, database, catalogue,
-                    [&report](const operations::MetadataApplyProgress& progress) {
-                        report(wire::encode(progress));
-                    },
-                    token, keep_undo);
-                if (!applied) {
-                    return Json{{"error", wire::encode(applied.error())}};
-                }
-                // Each file that could not be written, in full: a window shows
-                // a line of it, and on an unfamiliar filesystem the rest --
-                // which file was read, its prepared copy -- is the clue.
-                for (const auto& source : applied->sources) {
-                    if (!source.issue) {
-                        continue;
-                    }
-                    std::cerr << "melodyd: tags not written to "
-                              << core::display_raw_path(source.raw_path) << ": "
-                              << source.issue->message;
-                    for (const auto& [key, value] : source.issue->context) {
-                        std::cerr << " [" << key << ": " << value << "]";
-                    }
-                    std::cerr << "\n";
-                }
-                return Json{{"result", wire::encode(*applied)}};
-            };
-        });
-
-    jobs.on(
-        "artwork.apply",
-        [database = database, &catalogue](const Json& params) -> core::Result<JobRegistry::Work> {
-            const auto given = params.find("plan");
-            if (given == params.end()) {
-                return std::unexpected(bad_params("an artwork plan to write is required", "plan"));
-            }
-            auto plan = wire::decode_artwork_plan(*given);
-            if (!plan) {
-                return std::unexpected(std::move(plan.error()));
-            }
-            if (!plan->ready()) {
-                return std::unexpected(core::Error{
-                    .code = core::ErrorCode::conflict,
-                    .message = "the artwork plan has blocking issues; nothing was written",
-                    .context = {{.key = "param", .value = "plan"}}});
-            }
-            const bool keep_undo = params.value("keep_undo", false);
-            return [plan = std::move(*plan), database, &catalogue, keep_undo](
-                       const core::CancellationToken& token, const JobRegistry::Reporter& report) {
-                auto opened = persistence::SqliteMetadataOperationJournal::open(database);
-                if (!opened) {
-                    return Json{{"error", wire::encode(opened.error())}};
-                }
-                auto journal = std::move(*opened);
-                const operations::MetadataDependentStateCommitter dependent =
-                    [&catalogue](
-                        const operations::MetadataCommitResult& result) -> core::Result<void> {
-                    auto refreshed = catalogue.refresh({result.source_raw_path});
-                    return refreshed ? core::Result<void>{}
-                                     : std::unexpected(std::move(refreshed.error()));
-                };
-                auto applied = operations::apply_artwork_write_plan(
-                    plan,
-                    [&journal, &dependent,
-                     keep_undo](const metadata::ArtworkWritePlanSource& source,
-                                const core::CancellationToken& source_token) {
-                        auto committed = operations::commit_artwork_source(source, journal,
-                                                                           dependent, source_token);
-                        if (committed && !keep_undo && !committed->journal_id.is_nil()) {
-                            static_cast<void>(operations::release_metadata_backup(
-                                committed->journal_id, journal));
-                        }
-                        return committed;
-                    },
-                    [&report](const operations::MetadataApplyProgress& progress) {
-                        report(wire::encode(progress));
-                    },
-                    token, operations::MetadataApplyOptions{.maximum_parallelism = 2U});
-                if (!applied) {
-                    return Json{{"error", wire::encode(applied.error())}};
-                }
-                return Json{{"result", wire::encode(*applied)}};
-            };
-        });
+    jobs.on("metadata.apply", write_job(database, catalogue, wire::decode_write_plan,
+                                        apply_metadata_plan, "a plan to write is required",
+                                        "the plan has blocking issues; nothing was written"));
+    jobs.on("artwork.apply",
+            write_job(database, catalogue, wire::decode_artwork_plan, apply_artwork_plan,
+                      "an artwork plan to write is required",
+                      "the artwork plan has blocking issues; nothing was written"));
     jobs.on("paths.preflight", [](const Json& params) -> core::Result<JobRegistry::Work> {
         const auto given = params.find("plan");
         if (given == params.end()) {
@@ -412,10 +341,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
         return [plan = std::move(*plan)](const core::CancellationToken& token,
                                          const JobRegistry::Reporter&) {
             auto checked = operations::preflight_output_paths_with_companions(plan, token);
-            if (!checked) {
-                return Json{{"error", wire::encode(checked.error())}};
-            }
-            return Json{{"result", wire::encode(*checked)}};
+            return job_outcome(checked);
         };
     });
 
@@ -450,13 +376,6 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                 }
                 auto file_journal = std::move(*file_opened);
                 auto metadata_journal = std::move(*metadata_opened);
-                const operations::MetadataDependentStateCommitter metadata_dependent =
-                    [&catalogue](
-                        const operations::MetadataCommitResult& result) -> core::Result<void> {
-                    auto refreshed = catalogue.refresh({result.source_raw_path});
-                    return refreshed ? core::Result<void>{}
-                                     : std::unexpected(std::move(refreshed.error()));
-                };
                 const operations::FilePublicationDependentStateCommitter file_dependent =
                     [&follow](const operations::FilePublicationCommitResult& result) {
                         return follow(result, nullptr);
@@ -467,8 +386,8 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                         return follow(result, &document);
                     };
                 auto applied = operations::apply_preparation_publications(
-                    plan, file_journal, metadata_journal, metadata_dependent, file_dependent,
-                    artifact_dependent,
+                    plan, file_journal, metadata_journal, refresh_after_write(catalogue),
+                    file_dependent, artifact_dependent,
                     [&report](const operations::FilePublicationApplyProgress& progress) {
                         report(wire::encode(progress));
                     },
@@ -495,10 +414,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                     std::cerr << "melodyd: undo copies not all moved: " << kept.error().message
                               << "\n";
                 }
-                if (!applied) {
-                    return Json{{"error", wire::encode(applied.error())}};
-                }
-                return Json{{"result", wire::encode(*applied)}};
+                return job_outcome(applied);
             };
         });
     // Writes undone, newest first as given, each followed by the
@@ -530,12 +446,6 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                 }
                 auto metadata_journal = std::move(*metadata_opened);
                 auto file_journal = std::move(*file_opened);
-                const operations::MetadataDependentStateCommitter refreshed =
-                    [&catalogue](
-                        const operations::MetadataCommitResult& result) -> core::Result<void> {
-                    auto done = catalogue.refresh({result.source_raw_path});
-                    return done ? core::Result<void>{} : std::unexpected(std::move(done.error()));
-                };
                 // Moved back: followed there, with its own tags again
                 // where the write had changed them.
                 const operations::FilePublicationDependentStateCommitter moved_back =
@@ -554,15 +464,13 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                     return follow(result, &read->document);
                 };
                 auto undone = operations::undo_operations(
-                    requests, metadata_journal, file_journal, refreshed, moved_back,
+                    requests, metadata_journal, file_journal, refresh_after_write(catalogue),
+                    moved_back,
                     [&report](const std::size_t completed, const std::size_t total) {
                         report(Json{{"completed", completed}, {"total", total}});
                     },
                     token);
-                if (!undone) {
-                    return Json{{"error", wire::encode(undone.error())}};
-                }
-                return Json{{"result", wire::encode(*undone)}};
+                return job_outcome(undone);
             };
         });
     jobs.on(
@@ -587,10 +495,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                                     {"total", step.total}});
                     },
                     token);
-                if (!round) {
-                    return Json{{"error", wire::encode(round.error())}};
-                }
-                return Json{{"result", wire::encode(*round)}};
+                return job_outcome(round);
             };
         });
 }

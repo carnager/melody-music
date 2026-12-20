@@ -468,57 +468,28 @@ RemoteFileWork::apply(const metadata::MetadataWritePlan& plan,
     if (!connection) {
         return std::unexpected(std::move(connection.error()));
     }
-    // Sent in parts each under the engine's line limit: every source, CUE
-    // sheet and sidecar is committed and journaled on its own, so a plan is
-    // as good as the parts it is made of. Each part keeps the plan's order.
-    std::vector<metadata::MetadataWritePlan> parts;
-    {
-        metadata::MetadataWritePlan part;
-        std::size_t bytes = 0;
-        const auto size_of = [](metadata::MetadataWritePlan one) {
-            return wire::encode(one).dump().size();
-        };
-        const auto close = [&] {
-            if (!part.sources.empty() || !part.cue_sheets.empty() || !part.sidecars.empty()) {
-                part.patch_count = plan.patch_count;
-                parts.push_back(std::move(part));
-                part = {};
-                bytes = 0;
-            }
-        };
-        const auto add = [&](const std::size_t size) {
-            if (bytes > 0U && bytes + size > job_bytes_) {
-                close();
-            }
-            bytes += size;
-        };
-        for (const auto& source : plan.sources) {
-            add(size_of(
-                {.sources = {source}, .patch_count = 0U, .cue_sheets = {}, .sidecars = {}}));
-            part.sources.push_back(source);
-        }
-        for (const auto& sheet : plan.cue_sheets) {
-            add(size_of({.sources = {}, .patch_count = 0U, .cue_sheets = {sheet}, .sidecars = {}}));
-            part.cue_sheets.push_back(sheet);
-        }
-        for (const auto& sidecar : plan.sidecars) {
-            add(size_of(
-                {.sources = {}, .patch_count = 0U, .cue_sheets = {}, .sidecars = {sidecar}}));
-            part.sidecars.push_back(sidecar);
-        }
-        close();
+    // The engine can only check the part it receives. A blocking issue
+    // in the last part must prevent even the first file from being written.
+    if (!plan.ready()) {
+        return core::fail(core::ErrorCode::conflict,
+                          "the plan has blocking issues; nothing was written", {{"param", "plan"}});
     }
+    wire::WritePlanParts parts(plan);
     operations::MetadataApplyResult merged;
-    std::size_t sources_before = 0;
-    for (const auto& part : parts) {
-        if (cancellation.is_cancellation_requested()) {
-            merged.cancellation_requested = true;
+    merged.sources.reserve(plan.sources.size());
+    while (!parts.empty()) {
+        if (merged.cancellation_requested || cancellation.is_cancellation_requested()) {
+            merged.cancel_remaining(plan);
             break;
         }
+        const auto sources_before = merged.sources.size();
+        Json params{{"keep_undo", keep_undo}};
+        auto& part = params["plan"];
+        part = parts.next(job_bytes_);
         auto outcome =
             (*connection)
                 ->run_job(
-                    "metadata.apply", Json{{"plan", wire::encode(part)}, {"keep_undo", keep_undo}},
+                    "metadata.apply", params,
                     [&progress, sources_before, total = plan.sources.size()](const Json& reported) {
                         if (!progress) {
                             return;
@@ -535,6 +506,11 @@ RemoteFileWork::apply(const metadata::MetadataWritePlan& plan,
         if (!result) {
             return std::unexpected(std::move(result.error()));
         }
+        if (result->sources.size() != part.at("sources").size() ||
+            result->cue_sheets.size() != part.at("cue_sheets").size() ||
+            result->sidecars.size() != part.at("sidecars").size()) {
+            return std::unexpected(unexpected_answer("metadata.apply"));
+        }
         for (auto& source : result->sources) {
             source.source_index += sources_before;
             merged.sources.push_back(std::move(source));
@@ -543,20 +519,6 @@ RemoteFileWork::apply(const metadata::MetadataWritePlan& plan,
         std::ranges::move(result->sidecars, std::back_inserter(merged.sidecars));
         merged.cancellation_requested =
             merged.cancellation_requested || result->cancellation_requested;
-        sources_before += part.sources.size();
-    }
-    // Stopped between parts: the sources no part reached were not written.
-    for (auto index = merged.sources.size(); index < plan.sources.size(); ++index) {
-        merged.sources.push_back(operations::MetadataApplySourceResult{
-            .source_index = index,
-            .raw_path = plan.sources[index].raw_path,
-            .state = operations::MetadataApplySourceState::cancelled,
-            .commit = std::nullopt,
-            .issue = core::Error{.code = core::ErrorCode::cancelled,
-                                 .message = "metadata Apply was cancelled before this source "
-                                            "started",
-                                 .context = {}},
-        });
     }
     return merged;
 }

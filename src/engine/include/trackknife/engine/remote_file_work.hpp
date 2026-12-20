@@ -42,9 +42,9 @@ namespace trackknife::engine {
 // Its own connection, made on first use and again after it drops, so a scan
 // never waits behind playback. Safe to use from several worker threads; every
 // call blocks, so none may run on a UI thread.
-// The most one loudness.scan or metadata.apply job carries, in bytes of JSON:
-// half the engine's line limit. A larger one goes as several jobs -- a scan
-// with each album whole in one.
+
+// Target JSON payload per job. A scan keeps each album whole. A metadata
+// edit larger than the target travels alone, subject to the engine limit.
 inline constexpr std::size_t remote_job_bytes = 512U * 1024U;
 
 // Files and folders opened on an engine's machine, as list items
@@ -277,7 +277,7 @@ class RemoteFileWork final {
     // Whether the engine has answered: asked until it does, then remembered.
     [[nodiscard]] bool reached();
 
-    // The most one scan or apply job carries (remote_job_bytes unless told).
+    // Override the target batch size for scans and writes.
     void limitJobs(std::size_t bytes) noexcept { job_bytes_ = bytes; }
 
   private:

@@ -71,8 +71,25 @@ using protocol::Json;
 [[nodiscard]] Json encode(const metadata::LocalMetadataRead& read);
 [[nodiscard]] core::Result<metadata::LocalMetadataRead> decode_metadata_read(const Json& value);
 
-// The plan a client previewed and the engine writes. A plan carrying artwork
-// is refused on decoding: artwork is written by the engine from stage 4.
+// A job carries whole files in plan order. Consume the reviewed plan a
+// batch at a time without making a second copy of all its changes.
+class WritePlanParts {
+  public:
+    explicit WritePlanParts(const metadata::MetadataWritePlan& plan)
+        : sources_(plan.sources), sheets_(plan.cue_sheets), sidecars_(plan.sidecars),
+          patch_count_(plan.patch_count) {}
+    [[nodiscard]] bool empty() const {
+        return sources_.empty() && sheets_.empty() && sidecars_.empty();
+    }
+    [[nodiscard]] Json next(std::size_t budget);
+
+  private:
+    std::span<const metadata::MetadataWritePlanSource> sources_;
+    std::span<const metadata::MetadataWritePlanCueSheet> sheets_;
+    std::span<const metadata::MetadataWritePlanSidecar> sidecars_;
+    std::size_t patch_count_;
+};
+
 [[nodiscard]] Json encode(const metadata::MetadataWritePlan& plan);
 [[nodiscard]] core::Result<metadata::MetadataWritePlan> decode_write_plan(const Json& value);
 

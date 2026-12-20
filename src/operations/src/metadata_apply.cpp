@@ -124,6 +124,32 @@ std::size_t MetadataApplyResult::cancelled_source_count() const noexcept {
                                                        &MetadataApplySourceResult::state));
 }
 
+void MetadataApplyResult::cancel_remaining(const metadata::MetadataWritePlan& plan) {
+    cancellation_requested = true;
+    const auto cancel = [](auto& outcome, const std::string& path, const char* kind) {
+        outcome.state = State::cancelled;
+        outcome.issue = apply_error(
+            core::ErrorCode::cancelled,
+            std::string{"metadata Apply was cancelled before this "} + kind + " started", path);
+    };
+    for (auto index = sources.size(); index < plan.sources.size(); ++index) {
+        auto& item = sources.emplace_back();
+        item.source_index = index;
+        item.raw_path = plan.sources[index].raw_path;
+        cancel(item, item.raw_path, "source");
+    }
+    for (auto index = cue_sheets.size(); index < plan.cue_sheets.size(); ++index) {
+        auto& item = cue_sheets.emplace_back();
+        item.raw_cue_path = plan.cue_sheets[index].raw_cue_path;
+        cancel(item, item.raw_cue_path, "CUE sheet");
+    }
+    for (auto index = sidecars.size(); index < plan.sidecars.size(); ++index) {
+        auto& item = sidecars.emplace_back();
+        item.raw_audio_path = plan.sidecars[index].raw_audio_path;
+        cancel(item, item.raw_audio_path, "sidecar");
+    }
+}
+
 core::Result<MetadataApplyResult> apply_metadata_write_plan(
     const metadata::MetadataWritePlan& plan, const MetadataApplySourceCommitter& committer,
     const CueSheetApplyCommitter& cue_committer,
@@ -142,48 +168,27 @@ core::Result<MetadataApplyResult> apply_metadata_write_plan(
     result.sources = apply_sources(plan.sources, &metadata::MetadataWritePlanSource::raw_path,
                                    committer, progress, cancellation, options,
                                    "metadata Apply was cancelled before this source started");
-    // CUE sheets commit after the tag sources, sequentially —
-    // each sheet is one independent revision-gated atomic rewrite.
+    // After the tag jobs, sheets and then sidecars commit sequentially.
     result.cue_sheets.reserve(plan.cue_sheets.size());
-    for (const auto& sheet : plan.cue_sheets) {
-        CueReplayGainApplyOutcome outcome{
-            .raw_cue_path = sheet.raw_cue_path,
-            .state = MetadataApplySourceState::pending,
-            .commit = std::nullopt,
-            .issue = std::nullopt,
-        };
-        if (cancellation.is_cancellation_requested()) {
-            outcome.state = MetadataApplySourceState::cancelled;
-            outcome.issue = apply_error(
-                core::ErrorCode::cancelled,
-                "metadata Apply was cancelled before this CUE sheet started", sheet.raw_cue_path);
-        } else {
-            finish(outcome, cue_committer(sheet, cancellation));
-        }
-        result.cue_sheets.push_back(std::move(outcome));
-    }
-
-    // Loudness sidecars commit after the sheets, each one an
-    // independent revision-gated atomic merge.
     result.sidecars.reserve(plan.sidecars.size());
-    for (const auto& sidecar : plan.sidecars) {
-        LoudnessSidecarApplyOutcome outcome{
-            .raw_audio_path = sidecar.raw_audio_path,
-            .state = MetadataApplySourceState::pending,
-            .commit = std::nullopt,
-            .issue = std::nullopt,
-        };
+    for (const auto& sheet : plan.cue_sheets) {
         if (cancellation.is_cancellation_requested()) {
-            outcome.state = MetadataApplySourceState::cancelled;
-            outcome.issue = apply_error(core::ErrorCode::cancelled,
-                                        "metadata Apply was cancelled before this sidecar started",
-                                        sidecar.raw_audio_path);
-        } else {
-            finish(outcome, sidecar_committer(sidecar, cancellation));
+            result.cancel_remaining(plan);
+            return result;
         }
-        result.sidecars.push_back(std::move(outcome));
+        auto& outcome = result.cue_sheets.emplace_back();
+        outcome.raw_cue_path = sheet.raw_cue_path;
+        finish(outcome, cue_committer(sheet, cancellation));
     }
-
+    for (const auto& sidecar : plan.sidecars) {
+        if (cancellation.is_cancellation_requested()) {
+            result.cancel_remaining(plan);
+            return result;
+        }
+        auto& outcome = result.sidecars.emplace_back();
+        outcome.raw_audio_path = sidecar.raw_audio_path;
+        finish(outcome, sidecar_committer(sidecar, cancellation));
+    }
     result.cancellation_requested =
         cancellation.is_cancellation_requested() || result.cancelled_source_count() > 0U;
     return result;
