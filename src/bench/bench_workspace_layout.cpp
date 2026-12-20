@@ -2,6 +2,7 @@
 
 #include "bench/bench_main_window.hpp"
 #include "bench/lists_panel.hpp"
+#include "bench/metadata_properties_dialog.hpp"
 #include "bench/output_names_widget.hpp"
 #include "bench/playlist_folder_widget.hpp"
 #include "bench/setup_dialog.hpp"
@@ -11,6 +12,7 @@
 #include "workspace/list_view_definitions.hpp"
 #include "workspace/output_names_session.hpp"
 #include "workspace/playlist_folder_session.hpp"
+#include "workspace/plugin_host.hpp"
 #include "workspace/undo_location_session.hpp"
 #include "workspace/workspace.hpp"
 
@@ -713,9 +715,7 @@ void trackknife::bench::BenchMainWindow::applySavedSettings(const LocalEngineSha
     // settings take effect immediately on panel refresh.
     PanelImageCache::instance().clear();
     // A plugin enabled or turned off brings or takes its panels.
-    if (plugin_host_ != nullptr) {
-        plugin_host_->reload();
-    }
+    plugin_host_->reload();
     buildPluginPanels();
     buildPluginStatuses();
     buildPluginTriggers();

@@ -3,7 +3,9 @@
 #include "bench/animated_panel_dock.hpp"
 #include "bench/bench_main_window.hpp"
 #include "bench/lyrics_panel.hpp"
+#include "bench/metadata_properties_dialog.hpp"
 #include "trackknife/metadata/lyrics.hpp"
+#include "workspace/plugin_host.hpp"
 #include "workspace/plugins.hpp"
 #include "workspace/workspace.hpp"
 
@@ -254,18 +256,8 @@ void BenchMainWindow::refreshLyrics(const EnginePlayback::State& state) {
 
 void BenchMainWindow::askLyricsProviders(const QString& entry, const EnginePlayback::State& state,
                                          const QString& otherwise) {
-    auto providers = std::make_shared<std::vector<PluginHost::Provided>>();
-    if (plugin_host_ != nullptr) {
-        *providers = plugin_host_->providersFor(QStringLiteral("lyrics"));
-    } else {
-        for (const auto& plugin : enabledPlugins()) {
-            for (const auto& provider : plugin.providers) {
-                if (provider.provides == QStringLiteral("lyrics")) {
-                    providers->push_back({plugin, provider});
-                }
-            }
-        }
-    }
+    auto providers = std::make_shared<std::vector<PluginHost::Provided>>(
+        plugin_host_->providersFor(QStringLiteral("lyrics")));
     if (providers->empty()) {
         lyrics_panel_->showNoLyrics(otherwise);
         return;
@@ -288,8 +280,7 @@ void BenchMainWindow::askLyricsProviders(const QString& entry, const EnginePlayb
         }
         const auto& asked = (*providers)[at];
         lyrics_panel_->showLoading(QStringLiteral("Asking %1\u2026").arg(asked.plugin.title));
-        const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(asked.plugin)
-                                                      : pluginSettings(asked.plugin);
+        const auto settings = plugin_host_->settingsFor(asked.plugin);
         runPluginProvider(
             asked.plugin, asked.provider,
             pluginProviderInput(asked.provider, told->engine, told->track, told->duration_ms,

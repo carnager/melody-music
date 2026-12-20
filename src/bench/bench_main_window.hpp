@@ -2,60 +2,28 @@
 
 #pragma once
 
-#include "bench/catalogue_source.hpp"
 #include "bench/engine_key.hpp"
-#include "bench/engine_list_sync.hpp"
 #include "bench/engine_playback.hpp"
-#include "bench/lastfm_service.hpp"
-#include "bench/local_list_model.hpp"
-#include "bench/local_playback_service.hpp"
-#include "bench/metadata_properties_dialog.hpp"
-#include "bench/musicbrainz_identify_dialog.hpp"
-#include "bench/remote_engines.hpp"
-#include "bench/settings_dialog.hpp"
-#include "trackknife/audio/playback_anchors.hpp"
-#include "trackknife/audio/playback_modes.hpp"
-#include "trackknife/audio/playback_order.hpp"
-#include "trackknife/audio/request_queue.hpp"
-#include "trackknife/core/cancellation.hpp"
-#include "trackknife/core/local_sources.hpp"
-#include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/metadata/lyrics.hpp"
-#include "trackknife/operations/cue_replay_gain_apply.hpp"
-#include "trackknife/operations/file_publication.hpp"
-#include "trackknife/operations/loudness_sidecar_apply.hpp"
-#include "trackknife/operations/metadata_commit.hpp"
-#include "trackknife/persistence/list_types.hpp"
-#include "trackknife/persistence/saved_presets.hpp"
 #include "uicommon/track_view_layout.hpp"
-#include "workspace/convert_job.hpp"
-#include "workspace/plugin_host.hpp"
+#include "workspace/file_work_types.hpp"
 #include "workspace/plugins.hpp"
+#include "workspace/settings_page.hpp"
 #include "workspace/workspace_types.hpp"
 #include "workspace/workspace_view.hpp"
 
-#include <QElapsedTimer>
-#include <QFutureWatcher>
 #include <QHash>
-#include <QImage>
+#include <QJsonObject>
 #include <QMainWindow>
 #include <QPersistentModelIndex>
 #include <QPointer>
-#include <QSet>
-#include <QStringList>
-#include <QThreadPool>
 #include <QUrl>
 
 #include <cstdint>
-#include <deque>
-#include <map>
+#include <functional>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
-#include <tuple>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 
 class QActionGroup;
@@ -63,13 +31,9 @@ class QDialog;
 class QDockWidget;
 class QDropEvent;
 class QLabel;
-class QPushButton;
-class QStyledItemDelegate;
-class QListWidget;
-class QLineEdit;
+class QHBoxLayout;
 class QMenu;
 class QPoint;
-class QResizeEvent;
 class QSlider;
 class QSplitter;
 class QStackedWidget;
@@ -77,29 +41,21 @@ class QTabBar;
 class QTabWidget;
 class QAbstractItemView;
 class QTableView;
-class QTreeWidget;
 class QTimer;
 class QToolButton;
-class QTreeView;
-class QVBoxLayout;
-
-namespace trackknife::audio {} // namespace trackknife::audio
 
 namespace trackknife::ui {
 class QueueTableView;
-class ListPersistenceService;
 class RatingStrip;
+class LocalFilesMimeData;
 } // namespace trackknife::ui
 
-namespace trackknife::query {
-struct CompiledTkq;
-}
-
-namespace trackknife::ui {
-class LocalFilesMimeData;
-}
-
 namespace trackknife::bench {
+
+struct ConvertDialogItem;
+struct LocalEngineSharing;
+class SettingsDialog;
+class PluginHost;
 
 class Workspace;
 enum class QuickPickKind;
@@ -113,8 +69,6 @@ class PluginStatusButton;
 class PluginPanelWindow;
 class MetadataPropertiesDialog;
 class SearchDialog;
-class DesktopNotifier;
-class DesktopMediaSession;
 class LyricsPanel;
 class TrackListFindBar;
 class LocalListEditBar;
@@ -477,7 +431,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // whole tab: the tag editor on them, Identify open in it.
     void showIdentify();
     void showReplayGainForView(QTableView* view);
-    SettingsDialog* showSettingsDialog(SettingsDialog::Page page = SettingsDialog::Page::general);
+    SettingsDialog* showSettingsDialog(SettingsPage page = SettingsPage::general);
     void presentInterruptedOperations();
     void removeSelectedRows();
     void transferSelectedRows(QTableView* source, const QString& target_id, bool move);
@@ -631,7 +585,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QMenu* device_menu_{nullptr};
     QMenu* workspace_menu_{nullptr};
     QMenu* library_menu_{nullptr};
-    PluginHost* plugin_host_{nullptr};
+    PluginHost* const plugin_host_;
     QActionGroup* device_group_{nullptr};
     QMenu* buffer_menu_{nullptr};
     QActionGroup* buffer_group_{nullptr};

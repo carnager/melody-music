@@ -18,7 +18,6 @@
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/discovery/mdns.hpp"
-#include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/metadata/lyrics.hpp"
 #include "trackknife/persistence/list_edits.hpp"
 #include "trackknife/persistence/list_types.hpp"
@@ -27,9 +26,8 @@
 #include "uicommon/track_view_layout.hpp"
 #include "workspace/convert_job.hpp"
 #include "workspace/cover_loader.hpp"
+#include "workspace/file_work_types.hpp"
 #include "workspace/plugins.hpp"
-#include "workspace/replaygain_job.hpp"
-#include "workspace/tagger_session.hpp"
 #include "workspace/workspace_types.hpp"
 
 #include <QElapsedTimer>
@@ -51,7 +49,6 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <span>
@@ -64,7 +61,16 @@
 // view shows a list and which panel shows a library, never what they are.
 class QTableView;
 
+namespace trackknife::operations {
+struct MetadataCommitResult;
+struct FilePublicationCommitResult;
+struct CueReplayGainCommitResult;
+struct LoudnessSidecarCommitResult;
+} // namespace trackknife::operations
+
 namespace trackknife::bench {
+
+struct TaggerOpening;
 
 class LocalLibraryPanel;
 class LibraryBrowser;
@@ -223,16 +229,6 @@ class Workspace final : public QObject {
     // The engines, by key; the parts of one, null when absent.
     [[nodiscard]] EngineLink* link(const EngineKey& key) const;
 
-    // What a tag editor is given for files `work` holds: where it
-    // applies tags, moves files and keeps its choices, and how this
-    // workspace follows what it changed.
-    struct TaggerOpening {
-        TaggerServices services;
-        ArtworkWritePlanApplierFactory artwork_applier;
-        ArtworkApplyObserver artwork_observer;
-        // The engine whose files they are, whose destinations it moves to.
-        EngineKey engine;
-    };
     [[nodiscard]] static std::span<const std::string_view> taggerFields();
     [[nodiscard]] TaggerOpening taggerServices(std::shared_ptr<engine::RemoteFileWork> work);
     // The engine that does the file work for `engine`'s files, if one does.
@@ -247,42 +243,7 @@ class Workspace final : public QObject {
     [[nodiscard]] ReplayGainItemReader replayGainItems(LocalListModel* model,
                                                        std::vector<QPersistentModelIndex> rows);
     [[nodiscard]] MetadataApplyObserver metadataApplyObserver();
-    [[nodiscard]] MetadataWritePlanApplierFactory
-    engineMetadataPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
-                                     bool keep_undo = false);
-    [[nodiscard]] ArtworkWritePlanApplierFactory
-    engineArtworkPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
-                                    bool keep_undo = false);
-    // Stage 5: moves and renames the engine makes.
-    [[nodiscard]] FilePublicationPlanApplierFactory
-    enginePublicationPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
-                                        bool keep_undo = false);
-    // A file of this computer's sent to the library elsewhere: moved into
-    // the outbox by the tagger, sent from there, and kept while that tagger
-    // is open -- taken back there on its undo, let go of here when it
-    // closes. By the journal id of the move into the outbox.
-    struct SentToLibrary {
-        std::shared_ptr<engine::RemoteFileWork> library;
-        std::string target;
-        core::LocalSourceRevision revision;
-        std::string outbox_path;
-    };
-    class SentLedger final {
-      public:
-        void put(const core::StableId& journal, SentToLibrary sent);
-        [[nodiscard]] std::optional<SentToLibrary> take(const core::StableId& journal);
-        // The outbox copies of these, let go of; one still on its way is let
-        // go of when it arrives (letGoLate).
-        [[nodiscard]] std::vector<std::string>
-        letGo(const std::vector<operations::UndoRequest>& requests);
-        [[nodiscard]] std::vector<std::string> letGoLate();
-
-      private:
-        std::mutex mutex_;
-        std::map<core::StableId, SentToLibrary> sent_;
-        std::set<core::StableId> released_;
-        std::vector<std::string> late_;
-    };
+    class SentLedger;
     // Where in this computer's outbox a library folder's files wait to be
     // sent: a folder for each, made by its engine when the library's
     // folders are known (makeOutboxFolders); nothing until it is.

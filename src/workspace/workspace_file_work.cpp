@@ -5,6 +5,8 @@
 // what they changed. The window's tag editor, ReplayGain and converter
 // are opened with it.
 
+#include "trackknife/engine/remote_file_work.hpp"
+#include "workspace/tagger_services.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
@@ -26,8 +28,10 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -196,7 +200,45 @@ std::shared_ptr<engine::RemoteFileWork> Workspace::fileWorkOf(const EngineKey& e
     return engine_link->file_work;
 }
 
-Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> work) {
+// A file of this computer's sent to the library elsewhere: moved into
+// the outbox by the tagger, sent from there, and kept while that tagger
+// is open -- taken back there on its undo, let go of here when it
+// closes. By the journal id of the move into the outbox.
+struct SentToLibrary {
+    std::shared_ptr<engine::RemoteFileWork> library;
+    std::string target;
+    core::LocalSourceRevision revision;
+    std::string outbox_path;
+};
+class Workspace::SentLedger final {
+  public:
+    void put(const core::StableId& journal, SentToLibrary sent);
+    [[nodiscard]] std::optional<SentToLibrary> take(const core::StableId& journal);
+    // The outbox copies of these, let go of; one still on its way is let
+    // go of when it arrives (letGoLate).
+    [[nodiscard]] std::vector<std::string>
+    letGo(const std::vector<operations::UndoRequest>& requests);
+    [[nodiscard]] std::vector<std::string> letGoLate();
+
+  private:
+    std::mutex mutex_;
+    std::map<core::StableId, SentToLibrary> sent_;
+    std::set<core::StableId> released_;
+    std::vector<std::string> late_;
+};
+
+namespace {
+// Each tagger apply keeps undo copies until the editor closes.
+auto taggerApplier(std::shared_ptr<engine::RemoteFileWork> work, auto method) {
+    return [work = std::move(work), method] {
+        return [work, method](const auto& plan, const auto& progress, const auto& cancellation) {
+            return std::invoke(method, *work, plan, progress, cancellation, true);
+        };
+    };
+}
+} // namespace
+
+TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> work) {
     auto* const persistence_service = persistence_;
     // The engine holding the files does all the work on them. One
     // elsewhere moves files to its own destinations; this computer's go to
@@ -210,7 +252,7 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
         .services = TaggerServices{
             // The tagger keeps what its writes replace, to undo
             // them while it is open.
-            .plan_applier_factory = engineMetadataPlanApplierFactory(work, true),
+            .plan_applier_factory = taggerApplier(work, &engine::RemoteFileWork::apply),
             .apply_observer = metadataApplyObserver(),
             .transformation_store =
                 MetadataTransformationStore{
@@ -248,7 +290,7 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
                 },
             .output_profile_store = buildOutputProfileStore(work_engine),
             .file_plan_applier_factory =
-                enginePublicationPlanApplierFactory(work, true),
+                taggerApplier(work, &engine::RemoteFileWork::publish),
             .file_apply_observer =
                 [this, elsewhere, work_engine, work,
                  ledger](const operations::FilePublicationApplyResult& result) {
@@ -400,7 +442,7 @@ Workspace::TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::Remot
             },
             .load_encoder_presets = convertPresets().load,
         },
-        .artwork_applier = engineArtworkPlanApplierFactory(work, true),
+        .artwork_applier = taggerApplier(work, &engine::RemoteFileWork::artwork_apply),
         .artwork_observer =
             [this](const operations::ArtworkApplyResult& result) {
                 auto committed = false;
@@ -754,39 +796,6 @@ MetadataApplyObserver Workspace::metadataApplyObserver() {
     };
 }
 
-ArtworkWritePlanApplierFactory
-Workspace::engineArtworkPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
-                                           const bool keep_undo) {
-    return [work = std::move(work), keep_undo] {
-        return ArtworkWritePlanApplier{
-            [work, keep_undo](const metadata::ArtworkWritePlan& plan,
-                              const operations::ArtworkApplyProgressCallback& progress,
-                              const core::CancellationToken& cancellation)
-                -> core::Result<operations::ArtworkApplyResult> {
-                // The engine writes the pictures and journals them; the
-                // open tabs follow from what it answers (there is no
-                // copy of the lists here to follow too).
-                return work->artwork_apply(plan, progress, cancellation, keep_undo);
-            }};
-    };
-}
-
-MetadataWritePlanApplierFactory
-Workspace::engineMetadataPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
-                                            const bool keep_undo) {
-    return [work = std::move(work), keep_undo] {
-        return MetadataWritePlanApplier{
-            [work, keep_undo](const metadata::MetadataWritePlan& plan,
-                              const operations::MetadataApplyProgressCallback& progress,
-                              const core::CancellationToken& cancellation)
-                -> core::Result<operations::MetadataApplyResult> {
-                // The engine writes, journals, and refreshes its
-                // library in the same commit.
-                return work->apply(plan, progress, cancellation, keep_undo);
-            }};
-    };
-}
-
 const EngineLink* Workspace::linkOfWork(const engine::RemoteFileWork* const work) const {
     for (const auto& candidate : engines_) {
         if (candidate->file_work.get() == work) {
@@ -794,23 +803,6 @@ const EngineLink* Workspace::linkOfWork(const engine::RemoteFileWork* const work
         }
     }
     return nullptr;
-}
-
-FilePublicationPlanApplierFactory
-Workspace::enginePublicationPlanApplierFactory(std::shared_ptr<engine::RemoteFileWork> work,
-                                               const bool keep_undo) {
-    return [work = std::move(work), keep_undo] {
-        return FilePublicationPlanApplier{
-            [work, keep_undo](const operations::PreparationPlan& plan,
-                              const operations::FilePublicationApplyProgressCallback& progress,
-                              const core::CancellationToken& cancellation)
-                -> core::Result<operations::FilePublicationApplyResult> {
-                // The engine moves the files, and its lists, queue
-                // and library follow in the same commit; the open tabs follow
-                // from what it answers.
-                return work->publish(plan, progress, cancellation, keep_undo);
-            }};
-    };
 }
 
 void Workspace::SentLedger::put(const core::StableId& journal, SentToLibrary sent) {
@@ -822,7 +814,7 @@ void Workspace::SentLedger::put(const core::StableId& journal, SentToLibrary sen
     sent_.insert_or_assign(journal, std::move(sent));
 }
 
-std::optional<Workspace::SentToLibrary> Workspace::SentLedger::take(const core::StableId& journal) {
+std::optional<SentToLibrary> Workspace::SentLedger::take(const core::StableId& journal) {
     const std::lock_guard guard{mutex_};
     auto found = sent_.extract(journal);
     return found.empty() ? std::nullopt : std::optional{std::move(found.mapped())};

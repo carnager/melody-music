@@ -3,6 +3,7 @@
 // The window test: plugins: their panels, actions and triggers.
 
 #include "window_test.hpp"
+#include "workspace/plugin_host.hpp"
 
 #include "bench/plugin_panel_view.hpp"
 #include "bench/plugin_panel_window.hpp"

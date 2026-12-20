@@ -5,7 +5,7 @@
 #include "bench/musicbrainz_lookup.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
-#include "trackknife/engine/remote_file_work.hpp"
+#include "trackknife/engine/file_technicals.hpp"
 #include "trackknife/loudness/scan.hpp"
 #include "trackknife/metadata/artwork_write_plan.hpp"
 #include "trackknife/metadata/local_reader.hpp"
@@ -18,6 +18,10 @@
 #include <span>
 #include <string>
 #include <vector>
+
+namespace trackknife::engine {
+class RemoteFileWork;
+}
 
 namespace trackknife::bench {
 

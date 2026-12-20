@@ -2,6 +2,7 @@
 #include "bench/playlist_transfer_bar.hpp"
 #include "test_engine.hpp"
 #include "trackknife/core/unicode.hpp"
+#include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/lists/m3u8.hpp"
 
 #include <QFile>

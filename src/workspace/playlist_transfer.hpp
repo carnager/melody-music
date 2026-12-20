@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 #include "bench/local_list_model.hpp"
-#include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/lists/m3u8.hpp"
 
 #include <QFutureWatcher>
@@ -9,6 +8,10 @@
 #include <QPointer>
 #include <QThreadPool>
 #include <QTimer>
+
+namespace trackknife::engine {
+class RemoteFileWork;
+}
 
 namespace trackknife::bench {
 // Importing an M3U8 playlist into a new list, and exporting a list as one.

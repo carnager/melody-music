@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/file_work_tools.hpp"
+#include "trackknife/engine/remote_file_work.hpp"
 
 #include "bench/artwork_fitting.hpp"
 #include "bench/post_back.hpp"
 #include "bench/settings_keys.hpp"
-
-#include "bench/artwork_fitting.hpp"
 
 #include <QFile>
 #include <QMetaObject>

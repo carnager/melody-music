@@ -5,6 +5,7 @@
 // plugin's panel, and files into a list.
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/plugin_host.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
@@ -21,6 +22,7 @@
 #include "workspace/plugins.hpp"
 
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QLayout>
@@ -47,8 +49,7 @@ void BenchMainWindow::buildPluginStatuses() {
     }
     plugin_statuses_.clear();
     plugin_statuses_box_->hide();
-    const auto plugins =
-        plugin_host_ != nullptr ? plugin_host_->enabledPlugins() : enabledPlugins();
+    const auto plugins = plugin_host_->enabledPlugins();
     for (const auto& plugin : plugins) {
         for (const auto& status : plugin.statuses) {
             auto slot = std::make_unique<PluginStatusSlot>();
@@ -100,8 +101,7 @@ void BenchMainWindow::askPluginStatus(PluginStatusSlot& slot) {
     slot.run = context;
     auto* raw = &slot;
     const auto told = pluginPlaying(plugin_panel_state_);
-    const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(slot.plugin)
-                                                  : pluginSettings(slot.plugin);
+    const auto settings = plugin_host_->settingsFor(slot.plugin);
     runPluginStatus(
         slot.plugin, slot.status, pluginStatusInput(slot.status, told.engine, settings), context,
         [this, raw, context](const PluginOutcome& outcome) {

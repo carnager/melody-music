@@ -7,8 +7,10 @@
 #include "bench/desktop_notifier.hpp"
 #include "bench/lyrics_panel.hpp"
 #include "bench/output_icons.hpp"
+#include "bench/settings_dialog.hpp"
 #include "workspace/desktop_presence.hpp"
 #include "workspace/output_choices.hpp"
+#include "workspace/plugin_host.hpp"
 #include "workspace/workspace.hpp"
 #include <QDockWidget>
 
@@ -73,7 +75,8 @@ constexpr int transport_refresh_ms = 33;
 } // namespace
 
 BenchMainWindow::BenchMainWindow(QWidget* parent)
-    : QMainWindow(parent), workspace_(std::make_unique<Workspace>(this)) {
+    : QMainWindow(parent), workspace_(std::make_unique<Workspace>(this)),
+      plugin_host_(new PluginHost(this)) {
     workspace_->setView(this);
     setWindowTitle(QStringLiteral("Melody"));
     resize(1100, 720);
@@ -84,10 +87,9 @@ BenchMainWindow::BenchMainWindow(QWidget* parent)
     workspace_->outputs_->selected_buffer_profile_ =
         OutputChoices::loadPlaybackBufferPreference().profile;
 
+    plugin_host_->reload();
     buildWorkspace();
     buildTransport();
-    plugin_host_ = new PluginHost(this);
-    plugin_host_->reload();
     buildPluginPanels();
     buildPluginStatuses();
     buildPluginTriggers();

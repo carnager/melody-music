@@ -16,6 +16,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Baseline | 202,958 | 0 |
 | Catalogue and file requests | 202,504 | 454 |
 | Transactions and presets | 202,007 | 951 |
+| Desktop dependencies and plugins | 201,838 | 1,120 |
 
 ## Catalogue and file requests
 
@@ -43,3 +44,19 @@ transaction that began here. Each journal retains its own validation rules.
 Four kinds of saved presets now share the checks for capacity and exact name
 ownership, and deletion. The list repository test exercises the 256-item
 boundary and transaction ownership, including a deferred constraint failure.
+
+## Desktop dependencies and plugins
+
+Configuration and file tools expose what the window needs separately from
+the dialogs and tag editor session. Settings has a single page enum. The
+tag editor keeps undo copies when applying tags, artwork and moves through
+one adapter. The outbox ledger stays private to the file work implementation.
+
+The desktop dependency count for tagger_session.hpp fell from 62 to 22,
+and for remote_file_work.hpp from 69 to 14. These are counts of potentially
+affected objects in the Linux dev build. They do not measure elapsed time.
+
+Every window has one plugin host. The host's cache and individual plugin
+runs use the same settings reader. A test covers plugins with identically
+named settings and different secrets. The plugin and lyrics panels share
+the same loading indicator.

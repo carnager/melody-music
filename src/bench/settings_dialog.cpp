@@ -1429,7 +1429,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     save_note->setForegroundRole(QPalette::PlaceholderText);
     root->addWidget(save_note);
     connect(pages_, &QListWidget::currentRowChanged, save_note, [save_note](int row) {
-        save_note->setText(SettingsSession::saveNote(static_cast<SettingsSession::Page>(row)));
+        save_note->setText(SettingsSession::saveNote(static_cast<Page>(row)));
         // Said only where a page does not wait for Save.
         save_note->setVisible(!save_note->text().isEmpty());
     });
@@ -1445,7 +1445,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
         }
         // Sharing without a password is not a thing to save.
         if (const auto refused = session_->save()) {
-            showPage(static_cast<Page>(*refused));
+            showPage(*refused);
             engine_password_->setFocus();
             return;
         }

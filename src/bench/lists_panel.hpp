@@ -60,7 +60,6 @@ class ListsPanel final : public QTreeWidget {
     // For the window and tests: the list under a row.
     [[nodiscard]] static QString idOf(const QTreeWidgetItem* item);
     [[nodiscard]] static EngineKey engineOf(const QTreeWidgetItem* item);
-    [[nodiscard]] QTreeWidgetItem* itemFor(const QString& id) const;
     // Only the lists whose name holds `text`; empty, all.
     void setFilter(const QString& text);
 

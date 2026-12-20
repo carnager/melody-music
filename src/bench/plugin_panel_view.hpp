@@ -18,6 +18,8 @@ class QScrollArea;
 
 namespace trackknife::bench {
 
+class PanelLoadingBar;
+
 // A plugin's side panel, as the Lyrics panel looks: its name and
 // what it is about at the top, then the parts it answered, drawn by Melody --
 // headings, paragraphs, items with their detail beneath and a link, images.
@@ -77,7 +79,7 @@ class PluginPanelView final : public QWidget {
     QLabel* name_{nullptr};
     QLabel* subject_{nullptr};
     QToolButton* refresh_{nullptr};
-    QWidget* loading_bar_{nullptr};
+    PanelLoadingBar* loading_bar_{nullptr};
     bool in_window_{false};
     QScrollArea* scroll_{nullptr};
     QWidget* parts_{nullptr};

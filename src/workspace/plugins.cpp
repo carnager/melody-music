@@ -1422,10 +1422,11 @@ QVariant pluginSettingValue(const QString& plugin, const PluginSetting& setting)
     return stored.toString();
 }
 
-QJsonObject pluginSettings(const Plugin& plugin) {
+namespace {
+
+QJsonObject readPluginSettings(const Plugin& plugin, const QSettings& stored_all,
+                               std::unique_ptr<QSettings>& secrets) {
     QJsonObject settings;
-    std::unique_ptr<QSettings> secrets;
-    const QSettings stored_all;
     for (const auto& setting : plugin.settings) {
         if (setting.kind == PluginSetting::Kind::secret) {
             if (!secrets) {
@@ -1463,6 +1464,23 @@ QJsonObject pluginSettings(const Plugin& plugin) {
             settings.insert(setting.key,
                             stored.isValid() ? stored.toString() : setting.fallback.toString());
         }
+    }
+    return settings;
+}
+
+} // namespace
+
+QJsonObject pluginSettings(const Plugin& plugin) {
+    std::unique_ptr<QSettings> secrets;
+    return readPluginSettings(plugin, QSettings{}, secrets);
+}
+
+std::map<QString, QJsonObject> pluginSettings(const std::vector<Plugin>& plugins) {
+    const QSettings stored;
+    std::unique_ptr<QSettings> secrets;
+    std::map<QString, QJsonObject> settings;
+    for (const auto& plugin : plugins) {
+        settings.emplace(plugin.name, readPluginSettings(plugin, stored, secrets));
     }
     return settings;
 }

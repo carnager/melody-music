@@ -204,6 +204,8 @@ void savePluginSecret(const QString& settings_key, const QString& value);
 [[nodiscard]] QVariant pluginSettingValue(const QString& plugin, const PluginSetting& setting);
 // Every one of the plugin's, by key, as a run is given them.
 [[nodiscard]] QJsonObject pluginSettings(const Plugin& plugin);
+// Read both settings files once per reload, opening secrets only if requested.
+[[nodiscard]] std::map<QString, QJsonObject> pluginSettings(const std::vector<Plugin>& plugins);
 
 // What a plugin is told about the tracks it is run for.
 struct PluginTrack {

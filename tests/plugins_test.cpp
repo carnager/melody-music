@@ -924,6 +924,15 @@ void PluginsTest::settingsAreReadKeptAndHandedOn() {
     QCOMPARE(told.value(QStringLiteral("verbose")).toBool(true), false);
     QCOMPARE(told.value(QStringLiteral("mode")).toString(), QStringLiteral("b"));
 
+    // A reload reads all plugins at once. A setting with the same key
+    // in the next plugin has its own value, including secrets.
+    auto other = *plugin;
+    other.name = QStringLiteral("another");
+    const auto batch = pluginSettings(std::vector<Plugin>{*plugin, other});
+    QCOMPARE(batch.at(plugin->name), told);
+    QCOMPARE(batch.at(other.name), pluginSettings(other));
+    QCOMPARE(batch.at(other.name).value(QStringLiteral("token")).toString(), QString{});
+
     // Handed to a run with the rest.
     const auto input =
         QJsonDocument::fromJson(pluginInput(plugin->actions.front(), PluginEngine{}, {}, {}, told));

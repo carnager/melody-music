@@ -259,21 +259,6 @@ EngineKey ListsPanel::engineOf(const QTreeWidgetItem* item) {
                            : EngineKey{};
 }
 
-QTreeWidgetItem* ListsPanel::itemFor(const QString& id) const {
-    for (int top = 0; top < topLevelItemCount(); ++top) {
-        auto* item = topLevelItem(top);
-        if (idOf(item) == id) {
-            return item;
-        }
-        for (int index = 0; index < item->childCount(); ++index) {
-            if (idOf(item->child(index)) == id) {
-                return item->child(index);
-            }
-        }
-    }
-    return nullptr;
-}
-
 bool ListsPanel::offer(QDropEvent* event) {
     auto* item = itemAt(event->position().toPoint());
     if (item == nullptr || idOf(item).isEmpty() || !drop_handler_ ||

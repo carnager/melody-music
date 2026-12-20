@@ -55,6 +55,7 @@ qt_add_library(
     lyrics_look_dialog.hpp
     lyrics_panel.cpp
     lyrics_panel.hpp
+    panel_loading_bar.hpp
     up_next_delegate.cpp
     quick_pick_popup.cpp
     quick_pick_popup.hpp

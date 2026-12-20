@@ -2,6 +2,7 @@
 
 // The window test: ReplayGain scans.
 
+#include "trackknife/engine/remote_file_work.hpp"
 #include "window_test.hpp"
 
 #include "bench/file_scope_view.hpp"

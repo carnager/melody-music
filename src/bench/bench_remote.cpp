@@ -13,6 +13,7 @@
 #include "bench/local_library_panel.hpp"
 #include "bench/remote_engines.hpp"
 #include "bench/search_dialog.hpp"
+#include "bench/settings_dialog.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "workspace/workspace.hpp"
 

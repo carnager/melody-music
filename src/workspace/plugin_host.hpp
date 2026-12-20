@@ -39,7 +39,6 @@ class PluginHost final : public QObject {
 
     [[nodiscard]] const std::vector<Plugin>& enabledPlugins() const noexcept { return plugins_; }
     [[nodiscard]] const Plugin* plugin(const QString& name) const;
-    [[nodiscard]] QJsonObject settingsFor(const QString& plugin_name) const;
     [[nodiscard]] QJsonObject settingsFor(const Plugin& plugin) const;
     [[nodiscard]] std::vector<Provided> providersFor(const QString& provides) const;
 

@@ -127,14 +127,6 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
 
 SettingsSession::~SettingsSession() = default;
 
-QStringList SettingsSession::pageTitles() {
-    return {QStringLiteral("General"),           QStringLiteral("Playback"),
-            QStringLiteral("Engines"),           QStringLiteral("File operations"),
-            QStringLiteral("Ratings"),           QStringLiteral("Covers"),
-            QStringLiteral("Metadata services"), QStringLiteral("Plugins"),
-            QStringLiteral("Scrobbling"),        QStringLiteral("Shortcuts")};
-}
-
 QString SettingsSession::saveNote(const Page page) {
     if (page == Page::engine) {
         return QStringLiteral("Music folder changes save immediately. Cancel does not undo "
@@ -242,14 +234,6 @@ bool SettingsSession::bufferCustom() const {
 }
 
 // The engines elsewhere.
-
-QStringList SettingsSession::engineLabels() const {
-    QStringList labels;
-    for (const auto& engine : engines_) {
-        labels.push_back(engine.address.isEmpty() ? QStringLiteral("New engine") : engine.label());
-    }
-    return labels;
-}
 
 RemoteEngineSetting SettingsSession::engine() const {
     return engine_current_ >= 0 && engine_current_ < static_cast<int>(engines_.size())

@@ -3,25 +3,16 @@
 #pragma once
 
 #include "workspace/keep_awake.hpp"
+#include "workspace/tagger_services.hpp"
 
-#include "bench/artwork_services.hpp"
-#include "bench/file_work_tools.hpp"
-#include "bench/musicbrainz_lookup.hpp"
-#include "bench/output_profile_store.hpp"
 #include "bench/preparation_feedback.hpp"
 #include "bench/replaygain_scan.hpp"
-#include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/metadata/proposal.hpp"
 #include "trackknife/metadata/staged_patch.hpp"
 #include "trackknife/metadata/transformation.hpp"
 #include "trackknife/metadata/write_plan.hpp"
 #include "trackknife/musicbrainz/matching.hpp"
 #include "trackknife/musicbrainz/web_service.hpp"
-#include "trackknife/operations/file_publication_apply.hpp"
-#include "trackknife/operations/metadata_apply.hpp"
-#include "trackknife/operations/preparation_plan.hpp"
-#include "trackknife/operations/undo.hpp"
-#include "trackknife/persistence/saved_presets.hpp"
 
 #include <QByteArray>
 #include <QFutureWatcher>
@@ -52,47 +43,6 @@ namespace trackknife::bench {
 class MetadataGridModel;
 class MetadataAggregateModel;
 
-struct MetadataPropertiesSource {
-    metadata::StagedMetadataSource source;
-    QString track_label;
-    MetadataPropertiesAudioSource audio{};
-    // The length the list knows, for matching to a release.
-    std::optional<std::int64_t> duration_ms{};
-};
-
-using MetadataPropertiesSourceReader =
-    std::function<std::optional<MetadataPropertiesSource>(std::size_t)>;
-using MetadataWritePlanApplier = std::function<core::Result<operations::MetadataApplyResult>(
-    const metadata::MetadataWritePlan&, const operations::MetadataApplyProgressCallback&,
-    const core::CancellationToken&)>;
-using MetadataWritePlanApplierFactory = std::function<MetadataWritePlanApplier()>;
-using MetadataApplyObserver = std::function<void(const operations::MetadataApplyResult&)>;
-using FilePublicationPlanApplier =
-    std::function<core::Result<operations::FilePublicationApplyResult>(
-        const operations::PreparationPlan&, const operations::FilePublicationApplyProgressCallback&,
-        const core::CancellationToken&)>;
-using FilePublicationPlanApplierFactory = std::function<FilePublicationPlanApplier()>;
-using FilePublicationApplyObserver =
-    std::function<void(const operations::FilePublicationApplyResult&)>;
-
-struct MetadataTransformationStore {
-    using LoadCompletion =
-        std::function<void(std::vector<persistence::SavedMetadataTransformationChain>, QString)>;
-    using Completion = std::function<void(QString)>;
-
-    std::function<void(LoadCompletion)> load;
-    std::function<void(persistence::SavedMetadataTransformationChain, Completion)> save;
-    std::function<void(core::StableId, Completion)> remove;
-};
-
-struct MetadataDialogLayoutStore {
-    using LoadCompletion = std::function<void(QByteArray, QString)>;
-    using Completion = std::function<void(QString)>;
-
-    std::function<void(QString, LoadCompletion)> load;
-    std::function<void(QString, QByteArray, Completion)> save;
-};
-
 // Shared between the UI thread and the background Apply worker; the worker
 // writes under the mutex and the footer progress readout copies under it.
 struct MetadataApplyProgressState {
@@ -107,48 +57,6 @@ struct FilePublicationApplyProgressState {
     std::vector<operations::FilePublicationApplySourceState> states;
     std::vector<std::optional<core::Error>> issues;
     std::size_t completed_sources{0U};
-};
-
-// What the tag editor is given: where it applies tags and files, where its
-// scripts, profiles and layouts are kept, and how it looks things up.
-struct TaggerServices {
-    MetadataWritePlanApplierFactory plan_applier_factory;
-    MetadataApplyObserver apply_observer;
-    MetadataTransformationStore transformation_store;
-    OutputProfileStore output_profile_store;
-    FilePublicationPlanApplierFactory file_plan_applier_factory;
-    FilePublicationApplyObserver file_apply_observer;
-    MetadataDialogLayoutStore layout_store;
-    MusicBrainzLookupService musicbrainz;
-    FileWorkTools tools;
-    // The library's folders, when the library is on another engine
-    // and these files are this computer's -- where a move adds them to the
-    // library. Each says where it is here, through that engine's mount;
-    // nothing when it is not reachable from this computer.
-    struct LibraryFolder {
-        QString engine;
-        std::string root;
-        std::optional<std::string> here;
-    };
-    std::function<std::vector<LibraryFolder>()> library_elsewhere;
-    // Writes undone by the engine holding the files, newest first
-    // as given. Run on a worker.
-    std::function<core::Result<std::vector<operations::UndoOutcome>>(
-        std::vector<operations::UndoRequest>, const core::CancellationToken&)>
-        undo;
-    // The undo copies of those writes let go of, when the tagger
-    // that kept them closes. Asynchronous; nothing to wait for.
-    std::function<void(std::vector<operations::UndoRequest>)> release_undo;
-    // Files converted by the engine holding them with a preset,
-    // each beside the file it is made from; told how many of how many are
-    // done. Run on a worker.
-    std::function<core::Result<engine::ConvertedFiles>(
-        std::vector<std::string>, convert::EncoderPreset,
-        std::function<void(std::size_t, std::size_t)>, const core::CancellationToken&)>
-        convert{};
-    // The person's saved encoder presets, beside the built-ins.
-    std::function<void(std::function<void(std::vector<persistence::SavedEncoderPreset>, QString)>)>
-        load_encoder_presets{};
 };
 
 // The tagger's artwork, as the session needs it: its pending covers, whether

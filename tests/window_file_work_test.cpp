@@ -2,6 +2,7 @@
 
 // The window test: file work: renames, moves, preparation and recovery.
 
+#include "trackknife/engine/remote_file_work.hpp"
 #include "window_test.hpp"
 
 #include "trackknife/core/engine_state.hpp"

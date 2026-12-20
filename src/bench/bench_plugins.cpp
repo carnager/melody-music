@@ -4,6 +4,8 @@
 // to a plugin's program, its result a notification or the clipboard.
 
 #include "bench/bench_main_window.hpp"
+#include "trackknife/engine/remote_file_work.hpp"
+#include "workspace/plugin_host.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
@@ -47,7 +49,7 @@ void BenchMainWindow::addPluginActions(
     QMenu* menu, std::function<void(const Plugin&, const PluginAction&)> run) {
     // Only plugins with actions: one that only fills a panel or finds
     // lyrics has nothing to offer here.
-    auto plugins = plugin_host_ != nullptr ? plugin_host_->enabledPlugins() : enabledPlugins();
+    auto plugins = plugin_host_->enabledPlugins();
     std::erase_if(plugins, [](const Plugin& plugin) { return plugin.actions.empty(); });
     if (plugins.empty()) {
         return;
@@ -94,8 +96,7 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
         }
     }
     auto albums = pluginAlbums(std::move(tracks), music_folders);
-    const auto settings =
-        plugin_host_ != nullptr ? plugin_host_->settingsFor(plugin) : pluginSettings(plugin);
+    const auto settings = plugin_host_->settingsFor(plugin);
     // One run per album, or one with them all.
     std::vector<QByteArray> inputs;
     if (action.scope == PluginAction::Scope::albums) {
@@ -171,11 +172,7 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
                                : QStringLiteral("%1: %2").arg(label, outcome.text),
                         10'000);
         };
-        if (plugin_host_ != nullptr) {
-            plugin_host_->enqueueAction(plugin, action, std::move(input), this, std::move(on_done));
-        } else {
-            runPluginAction(plugin, action, std::move(input), this, std::move(on_done));
-        }
+        plugin_host_->enqueueAction(plugin, action, std::move(input), this, std::move(on_done));
     }
 }
 
@@ -397,8 +394,7 @@ void BenchMainWindow::buildPluginPanels() {
         });
         workspace->addAction(entry);
     };
-    const auto plugins =
-        plugin_host_ != nullptr ? plugin_host_->enabledPlugins() : enabledPlugins();
+    const auto plugins = plugin_host_->enabledPlugins();
     std::vector<PluginPanelDock*> kept_active;
     {
         const QScopedValueRollback restore{restoring_panels_, true};
@@ -785,8 +781,7 @@ void BenchMainWindow::askPluginPanel(PluginPanelDock& slot) {
         auto told = pluginPlaying(state);
         const auto action = std::exchange(slot.action, std::nullopt);
         slot.pressed = slot.pressed || action.has_value();
-        const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(slot.plugin)
-                                                      : pluginSettings(slot.plugin);
+        const auto settings = plugin_host_->settingsFor(slot.plugin);
         runPluginPanel(slot.plugin, slot.panel,
                        pluginPanelInput(slot.panel, told.engine, std::nullopt, std::nullopt,
                                         told.music_folders, settings, {}, action),
@@ -891,18 +886,8 @@ void BenchMainWindow::runPluginPanelWith(PluginPanelDock& slot, QObject* context
         if (slot.discography_entry == entry) {
             library.discography = slot.discography;
         } else {
-            auto providers = std::make_shared<std::vector<PluginHost::Provided>>();
-            if (plugin_host_ != nullptr) {
-                *providers = plugin_host_->providersFor(QStringLiteral("discography"));
-            } else {
-                for (const auto& plugin : enabledPlugins()) {
-                    for (const auto& provider : plugin.providers) {
-                        if (provider.provides == QStringLiteral("discography")) {
-                            providers->push_back({plugin, provider});
-                        }
-                    }
-                }
-            }
+            auto providers = std::make_shared<std::vector<PluginHost::Provided>>(
+                plugin_host_->providersFor(QStringLiteral("discography")));
             if (!providers->empty()) {
                 auto ask = std::make_shared<std::function<void(std::size_t)>>();
                 *ask = [this, raw, guard = QPointer<QObject>{context}, providers, entry,
@@ -919,9 +904,7 @@ void BenchMainWindow::runPluginPanelWith(PluginPanelDock& slot, QObject* context
                         return;
                     }
                     const auto& asked = (*providers)[at];
-                    const auto settings = plugin_host_ != nullptr
-                                              ? plugin_host_->settingsFor(asked.plugin)
-                                              : pluginSettings(asked.plugin);
+                    const auto settings = plugin_host_->settingsFor(asked.plugin);
                     runPluginProvider(
                         asked.plugin, asked.provider,
                         pluginProviderInput(asked.provider, told->engine, told->track,
@@ -962,8 +945,7 @@ void BenchMainWindow::runPluginPanelWith(PluginPanelDock& slot, QObject* context
     }
     const auto action = std::exchange(slot.action, std::nullopt);
     slot.pressed = slot.pressed || action.has_value();
-    const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(slot.plugin)
-                                                  : pluginSettings(slot.plugin);
+    const auto settings = plugin_host_->settingsFor(slot.plugin);
     runPluginPanel(slot.plugin, slot.panel,
                    pluginPanelInput(slot.panel, told.engine, told.track, told.duration_ms,
                                     told.music_folders, settings, library, action),

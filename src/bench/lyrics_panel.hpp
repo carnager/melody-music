@@ -22,6 +22,8 @@ class QVariantAnimation;
 
 namespace trackknife::bench {
 
+class PanelLoadingBar;
+
 // The playing track's lyrics. Synced lyrics highlight the line
 // being sung and keep it in the middle; clicking a line asks to seek there.
 // Plain lyrics are text to scroll. How it draws is a look, chosen from its
@@ -104,7 +106,7 @@ class LyricsPanel final : public QWidget {
     QAction* paste_action_{nullptr};
     QAction* google_action_{nullptr};
     QToolButton* look_button_{nullptr};
-    QWidget* loading_bar_{nullptr};
+    PanelLoadingBar* loading_bar_{nullptr};
     QMenu* look_menu_{nullptr};
     QWidget* no_lyrics_page_{nullptr};
     QLabel* no_lyrics_label_{nullptr};

@@ -4,6 +4,7 @@
 // so often, when Melody starts, or from Workspace › Run.
 
 #include "bench/bench_main_window.hpp"
+#include "workspace/plugin_host.hpp"
 #include "workspace/workspace.hpp"
 
 #include "workspace/library_browser.hpp"
@@ -53,8 +54,7 @@ void BenchMainWindow::buildPluginTriggers() {
     // What runs now, of a trigger still there, goes on: Settings saved does
     // not stop a conversion half done.
     std::vector<std::unique_ptr<PluginTriggerRun>> kept;
-    const auto plugins =
-        plugin_host_ != nullptr ? plugin_host_->enabledPlugins() : enabledPlugins();
+    const auto plugins = plugin_host_->enabledPlugins();
     for (const auto& plugin : plugins) {
         for (const auto& trigger : plugin.triggers) {
             std::unique_ptr<PluginTriggerRun> slot;
@@ -171,8 +171,7 @@ void BenchMainWindow::runPluginTrigger(PluginTriggerRun& slot, const PluginTrigg
                                          .track_number = {}});
         }
     }
-    const auto settings = plugin_host_ != nullptr ? plugin_host_->settingsFor(slot.plugin)
-                                                  : pluginSettings(slot.plugin);
+    const auto settings = plugin_host_->settingsFor(slot.plugin);
     const auto input =
         pluginTriggerInput(slot.trigger, when, told, pluginAlbums(std::move(tracks), music_folders),
                            music_folders, settings);

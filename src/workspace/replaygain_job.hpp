@@ -5,7 +5,7 @@
 #include "workspace/keep_awake.hpp"
 
 #include "trackknife/engine/remote_file_work.hpp"
-#include "workspace/tagger_session.hpp"
+#include "workspace/file_work_types.hpp"
 
 #include <QFutureWatcher>
 #include <QObject>
@@ -19,10 +19,6 @@
 #include <vector>
 
 namespace trackknife::bench {
-
-// The selected tracks as the engine is asked to measure them, read from the
-// window's list when a round starts.
-using ReplayGainItemReader = std::function<std::vector<engine::ReplayGainItem>()>;
 
 // The selected tracks' loudness measured and their
 // ReplayGain written without the tag editor's review grid -- grouped into

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "trackknife/engine/remote_file_work.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/engine_launcher.hpp"

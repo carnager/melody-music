@@ -5,6 +5,7 @@
 // come and go, and let go of. Nothing here reads the remote files: what they
 // are comes from the engine that has them.
 
+#include "trackknife/engine/remote_file_work.hpp"
 #include "uicommon/debug_log.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/output_choices.hpp"

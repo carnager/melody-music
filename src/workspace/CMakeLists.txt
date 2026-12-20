@@ -20,6 +20,9 @@ qt_add_library(
     workspace.cpp
     workspace.hpp
     workspace_types.hpp
+    file_work_types.hpp
+    tagger_services.hpp
+    settings_page.hpp
     workspace_connections.cpp
     workspace_continuation.cpp
     workspace_discovery.cpp

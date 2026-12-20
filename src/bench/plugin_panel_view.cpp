@@ -3,6 +3,7 @@
 #include "bench/plugin_panel_view.hpp"
 #include "bench/output_icons.hpp"
 #include "bench/panel_image_cache.hpp"
+#include "bench/panel_loading_bar.hpp"
 #include "uicommon/colour_mix.hpp"
 #include "workspace/color_scheme.hpp"
 
@@ -73,59 +74,6 @@ class SectionRule final : public QWidget {
         painter.fillRect(rect(), ui::mix(palette().color(QPalette::Base),
                                          palette().color(QPalette::Text), 0.14));
     }
-};
-
-// A subtle animated 2px accent progress stripe along the top of the panel
-// while a plugin run is in flight -- gives feedback on first load and refresh
-// without blurring existing text.
-class LoadingBar final : public QWidget {
-  public:
-    explicit LoadingBar(QWidget* parent) : QWidget(parent) {
-        setFixedHeight(2);
-        timer_.setInterval(24);
-        connect(&timer_, &QTimer::timeout, this, [this] {
-            phase_ += 0.032;
-            if (phase_ >= 1.0) {
-                phase_ -= 1.0;
-            }
-            update();
-        });
-        hide();
-    }
-    void setActive(const bool active) {
-        if (active_ == active) {
-            return;
-        }
-        active_ = active;
-        if (active_) {
-            phase_ = 0.0;
-            show();
-            timer_.start();
-        } else {
-            timer_.stop();
-            hide();
-        }
-    }
-
-  protected:
-    void paintEvent(QPaintEvent*) override {
-        if (!active_) {
-            return;
-        }
-        QPainter painter{this};
-        const auto accent = palette().color(QPalette::Highlight);
-        auto track = accent;
-        track.setAlphaF(0.18F);
-        painter.fillRect(rect(), track);
-        const double bar_width = std::max(36.0, width() * 0.32);
-        const double x = (width() + bar_width) * phase_ - bar_width;
-        painter.fillRect(QRectF{x, 0.0, bar_width, static_cast<double>(height())}, accent);
-    }
-
-  private:
-    QTimer timer_{this};
-    bool active_{false};
-    double phase_{0.0};
 };
 
 // A status indicator dot painted from the current palette.
@@ -1032,7 +980,7 @@ PluginPanelView::PluginPanelView(const QString& label, QWidget* parent) : QWidge
     connect(refresh, &QToolButton::clicked, this, &PluginPanelView::refreshRequested);
     heading->addWidget(refresh, 0, Qt::AlignTop);
     layout->addWidget(heading_);
-    loading_bar_ = new LoadingBar(this);
+    loading_bar_ = new PanelLoadingBar(this);
     layout->addWidget(loading_bar_);
 
     auto* scroll = new QScrollArea(this);
@@ -1157,11 +1105,7 @@ void PluginPanelView::holdPicture() {
     });
 }
 
-void PluginPanelView::dim(const bool dimmed) {
-    if (auto* bar = static_cast<LoadingBar*>(loading_bar_); bar != nullptr) {
-        bar->setActive(dimmed);
-    }
-}
+void PluginPanelView::dim(const bool dimmed) { loading_bar_->setActive(dimmed); }
 
 void PluginPanelView::showWaiting() { dim(true); }
 

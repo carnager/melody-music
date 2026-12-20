@@ -4,6 +4,7 @@
 
 #include "bench/remote_engines.hpp"
 #include "bench/settings_keys.hpp"
+#include "workspace/settings_page.hpp"
 
 #include <QObject>
 #include <QString>
@@ -28,18 +29,7 @@ class SettingsSession final : public QObject {
     Q_OBJECT
 
   public:
-    enum class Page : std::uint8_t {
-        general,
-        playback,
-        engine,
-        file_operations,
-        ratings,
-        covers,
-        metadata_services,
-        plugins,
-        scrobbling,
-        shortcuts
-    };
+    using Page = SettingsPage;
     struct Choice {
         QString label;
         QVariant value;
@@ -48,7 +38,6 @@ class SettingsSession final : public QObject {
     explicit SettingsSession(QObject* parent = nullptr);
     ~SettingsSession() override;
 
-    [[nodiscard]] static QStringList pageTitles();
     // What a page says about when its changes take effect, if it does not
     // wait for Save.
     [[nodiscard]] static QString saveNote(Page page);
@@ -80,7 +69,6 @@ class SettingsSession final : public QObject {
     void setLibraryEngine(const QString& engine);
 
     // The engines elsewhere, as edited; one is shown.
-    [[nodiscard]] QStringList engineLabels() const;
     [[nodiscard]] int currentEngine() const { return engine_current_; }
     [[nodiscard]] int engineCount() const { return static_cast<int>(engines_.size()); }
     [[nodiscard]] RemoteEngineSetting engineAt(int index) const {

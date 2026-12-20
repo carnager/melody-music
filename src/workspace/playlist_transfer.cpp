@@ -2,6 +2,7 @@
 #include "workspace/playlist_transfer.hpp"
 #include "bench/bench_main_window_helpers.hpp"
 #include "trackknife/core/unicode.hpp"
+#include "trackknife/engine/remote_file_work.hpp"
 #include "trackknife/metadata/local_reader.hpp"
 
 #include <QElapsedTimer>

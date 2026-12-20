@@ -4,6 +4,7 @@
 // engine, one opening at a time.
 
 #include "workspace/file_opening.hpp"
+#include "trackknife/engine/remote_file_work.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "workspace/workspace.hpp"

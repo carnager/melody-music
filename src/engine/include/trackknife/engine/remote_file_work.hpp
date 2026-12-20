@@ -5,6 +5,7 @@
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
 #include "trackknife/engine/convert_wire.hpp"
+#include "trackknife/engine/file_technicals.hpp"
 #include "trackknife/engine/metadata_services.hpp"
 #include "trackknife/engine/replaygain_round.hpp"
 #include "trackknife/lists/m3u8.hpp"
@@ -31,22 +32,6 @@
 #include <vector>
 
 namespace trackknife::engine {
-
-// A file's best audio stream, as the tagger's technical panel shows it.
-struct FileTechnicals {
-    std::string codec;
-    int sample_rate{0};
-    int bits{0};
-    int channels{0};
-    std::int64_t bit_rate{0};
-    std::int64_t duration_ms{-1};
-
-    friend bool operator==(const FileTechnicals&, const FileTechnicals&) = default;
-};
-
-// This process's reading of it: formats::probe_local_media.
-[[nodiscard]] core::Result<FileTechnicals>
-probe_local_technicals(const std::string& raw_path, const core::CancellationToken& cancellation);
 
 // The file tools' reads, measurements and writes, done by the
 // engine that holds the files. The tools keep their own code and their own
