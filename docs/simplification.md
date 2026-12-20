@@ -36,6 +36,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Tagger and artwork progress | 198,397 | 4,561 |
 | Open files and revisions | 198,243 | 4,715 |
 | Moves with and without tag edits | 198,070 | 4,888 |
+| Filesystem metadata on prepared copies | 197,810 | 5,148 |
 
 ## Catalogue and file requests
 
@@ -284,6 +285,14 @@ and checking which missing directories this batch created. Preparation and
 Apply index reviewed paths once. Rechecking a file copies only its own plan
 entry. A mixed FLAC batch exercises rollback, directory reuse, out-of-order
 tag edits, a plain move and an unchanged file.
+
+## Filesystem metadata on prepared copies
+
+Tag saves, backups and moves use the same bounded attribute reader and
+the same checks for ownership, permissions and user attributes. Moves
+retain their destination-specific warnings. The journal record supplies
+the file paths and operation ID for errors. A FLAC save test checks empty
+and binary attributes on the published file and its backup.
 
 ## Build sample
 

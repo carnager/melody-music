@@ -10,6 +10,7 @@ add_library(
     src/file_publication.cpp
     src/file_publication_apply.cpp
     src/file_publication_journal.cpp
+    src/filesystem_metadata.cpp
     src/metadata_apply.cpp
     src/metadata_commit.cpp
     src/output_path_plan.cpp

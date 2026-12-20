@@ -397,11 +397,14 @@ void commits_atomically_and_retains_verified_backup(
     const auto source = materialize(fixture_directory, directory.path() / "success.flac");
     CHECK(::chmod(source.c_str(), 0640) == 0);
     constexpr std::string_view attribute_name{"user.trackknife.metadata-commit-test"};
-    constexpr std::string_view attribute_value{"preserved-xattr"};
+    constexpr std::string_view attribute_value{"binary\0data", 11U};
+    constexpr auto empty_name = "user.trackknife.empty";
     const bool xattrs_supported =
         core::set_path_extended_attribute(source.c_str(), attribute_name.data(),
                                           attribute_value.data(), attribute_value.size()) == 0;
-    if (!xattrs_supported) {
+    if (xattrs_supported) {
+        CHECK(core::set_path_extended_attribute(source.c_str(), empty_name, "", 0U) == 0);
+    } else {
         CHECK(errno == ENOTSUP || errno == EOPNOTSUPP);
     }
     const auto original_bytes = read_bytes(source);
@@ -448,12 +451,16 @@ void commits_atomically_and_retains_verified_backup(
     CHECK(::stat(source.c_str(), &status) == 0);
     CHECK((status.st_mode & 07777) == 0640);
     if (xattrs_supported) {
-        std::array<char, 64> value{};
-        const auto size = core::get_path_extended_attribute(source.c_str(), attribute_name.data(),
-                                                            value.data(), value.size());
-        CHECK(size == static_cast<ssize_t>(attribute_value.size()));
-        CHECK((size >= 0 &&
-               std::string_view{value.data(), static_cast<std::size_t>(size)} == attribute_value));
+        for (const auto* path : {source.c_str(), committed->backup_raw_path.c_str()}) {
+            std::array<char, 64> value{};
+            const auto size = core::get_path_extended_attribute(path, attribute_name.data(),
+                                                                value.data(), value.size());
+            CHECK(size == static_cast<ssize_t>(attribute_value.size()));
+            CHECK((size >= 0 && std::string_view{value.data(), static_cast<std::size_t>(size)} ==
+                                    attribute_value));
+            CHECK(core::get_path_extended_attribute(path, empty_name, value.data(), value.size()) ==
+                  0);
+        }
     }
     const auto record = journal->load(committed->journal_id);
     CHECK(record.has_value() && record->has_value() && (**record).state == State::complete);
