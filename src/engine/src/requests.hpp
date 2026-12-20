@@ -12,6 +12,12 @@ namespace trackknife::engine::requests {
 using Connection = core::Result<std::shared_ptr<protocol::Client>>;
 using protocol::Json;
 
+[[nodiscard]] inline core::Error malformed(std::string detail) {
+    return core::Error{.code = core::ErrorCode::backend,
+                       .message = "the engine sent an answer this client cannot read",
+                       .context = {{.key = "detail", .value = std::move(detail)}}};
+}
+
 inline core::Result<Json> call(const Connection& client, const std::string& method,
                                const Json& params = Json::object(),
                                std::chrono::milliseconds timeout = std::chrono::seconds{10}) {

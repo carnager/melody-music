@@ -52,6 +52,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Stored playlist edits | 195,604 | 7,354 |
 | Track descriptions and query snapshots | 195,561 | 7,397 |
 | Bounded library reads | 195,495 | 7,463 |
+| Library page columns | 195,496 | 7,462 |
 
 ## Catalogue and file requests
 
@@ -477,6 +478,18 @@ Library and file requests now decode and release each batch before asking
 for the next one. Ordered reads reject short batches before a later result
 can land on the wrong track. Bulk reads respect cancellation between calls,
 and remote refresh passes the same changed-files-only option as local refresh.
+
+## Library page columns
+
+One table defines the 18 library fields for both ends. The client resolves
+column positions once per compact page and takes ownership of reply strings.
+Folder listings also avoid copying a whole page. The path decoder builds its
+lookup table at compile time.
+
+Decoding 50,000 synthetic tracks with all 18 columns took 8.4 ms, previously
+14.0 ms. Both decoders used the same optimized path decoder and produced
+identical entries. Medians of nine alternating pairs after warmup, GCC -O2.
+This excludes JSON parsing, transport, database work and drawing.
 
 ## Build sample
 

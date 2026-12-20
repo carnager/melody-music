@@ -29,4 +29,11 @@ described_track(const protocol::Json& description, std::string raw_path);
 [[nodiscard]] std::optional<persistence::LibraryTrackSnapshot>
 read_snapshot(const protocol::Json& snapshot);
 
+// Queries and filters can request a subset of columns and compact rows.
+// A folder carries the same entries as objects under "tracks".
+[[nodiscard]] protocol::Json render_page(const persistence::LibraryPage& page,
+                                         const protocol::Json& params);
+[[nodiscard]] core::Result<persistence::LibraryPage> decode_page(protocol::Json&& answer,
+                                                                 const char* entries = "entries");
+
 } // namespace trackknife::engine

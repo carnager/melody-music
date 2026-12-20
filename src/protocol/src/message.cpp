@@ -238,12 +238,15 @@ core::Result<std::string> decode_raw_path(const std::string_view encoded) {
     if (encoded.size() % 4U != 0U) {
         return std::unexpected(malformed("encoded path length must be a multiple of four"));
     }
-    std::array<signed char, 256> reverse{};
-    reverse.fill(-1);
-    for (std::size_t position = 0; position < base64_alphabet.size(); ++position) {
-        reverse[static_cast<unsigned char>(base64_alphabet[position])] =
-            static_cast<signed char>(position);
-    }
+    static constexpr auto reverse = [] {
+        std::array<signed char, 256> table{};
+        table.fill(-1);
+        for (std::size_t position = 0; position < base64_alphabet.size(); ++position) {
+            table[static_cast<unsigned char>(base64_alphabet[position])] =
+                static_cast<signed char>(position);
+        }
+        return table;
+    }();
     std::string raw_path;
     raw_path.reserve(encoded.size() / 4U * 3U);
     for (std::size_t index = 0; index < encoded.size(); index += 4U) {

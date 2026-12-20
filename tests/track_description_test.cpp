@@ -102,9 +102,60 @@ void anUntaggedTrackKeepsItsName() {
     CHECK(old_read && old_read->facts.title.empty());
 }
 
+void cataloguePagesKeepTheirColumns() {
+    using namespace trackknife;
+    using protocol::Json;
+    persistence::LibraryPage page;
+    page.more = page.located = true;
+    auto& track = page.entries.emplace_back();
+    track.key = "/music/\xff.flac";
+    track.label = "01. One";
+    track.title = "One";
+    track.artist = "Artist";
+    track.album = "Album";
+    track.tracks = 22;
+    track.available = 20;
+    track.track_number = 1;
+    track.albums = 3;
+    track.rating_hash = "track";
+    track.rating = 7;
+    track.album_rating_hash = "album";
+    track.album_rating = 9;
+    track.date = "2001";
+    track.added = 1'700'000'000;
+    track.duration_ms = 61'000;
+    const auto key = protocol::encode_raw_path(track.key);
+    page.entries.emplace_back().kind = persistence::LibraryEntryKind::group;
+    page.entries.emplace_back().view_value = "node\xff";
+    for (const bool compact : {false, true}) {
+        auto sent = engine::render_page(page, Json{{"compact", compact}});
+        if (!compact) {
+            CHECK(!sent.at("entries")[0].contains("view_value"));
+            CHECK(sent.at("entries")[1].at("view_value") == "");
+        }
+        const auto read = engine::decode_page(std::move(sent));
+        CHECK(read && read->more && read->located && read->entries == page.entries);
+    }
+
+    auto subset =
+        engine::render_page(page, Json{{"compact", true}, {"fields", {"title", "rating"}}});
+    CHECK(subset.at("columns") == Json::array({"key", "rating", "title"}));
+    CHECK(subset.at("rows")[0] == Json::array({key, 7, "One"}));
+    // The client follows the response header, even for a partial page in another order.
+    Json reply{{"columns", {"title", "extra", "key"}}, {"rows", {{"One", 42, key}}}};
+    const auto read = engine::decode_page(Json(reply));
+    CHECK(read && read->entries.size() == 1 && read->entries[0].title == "One" &&
+          read->entries[0].key == page.entries[0].key && read->entries[0].duration_ms == -1);
+    reply["rows"][0][2] = "!";
+    CHECK(!engine::decode_page(Json(reply)));
+    reply["rows"][0] = Json::array({"One"});
+    CHECK(!engine::decode_page(Json(reply)));
+}
+
 } // namespace
 
 int main() {
+    cataloguePagesKeepTheirColumns();
     aDescriptionRoundTrips();
     snapshotsKeepSearchFactsAndRawPaths();
     anUntaggedTrackKeepsItsName();
