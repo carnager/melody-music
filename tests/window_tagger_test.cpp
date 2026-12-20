@@ -212,6 +212,14 @@ void BenchMainWindowTest::Tagger::aTaggerUndoesItsWriteUntilClosed() {
     QCOMPARE(metadata::read_local_metadata(raw_path)->document.effective_values("title"),
              (std::vector<std::string>{"Written to be undone"}));
     QTRY_VERIFY(both_titles({"Written to be undone"}));
+    auto* session = properties->findChild<TaggerSession*>();
+    QVERIFY(session != nullptr);
+    QCOMPARE(session->selectedItems(), (std::vector<std::size_t>{0U, 1U}));
+    // Follow the selection at Undo, even though both rows refer to the
+    // same physical file and the grid gets a new baseline.
+    session->fileSelection()->setCurrentIndex(
+        grid->index(1, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    QTRY_COMPARE(aggregate_model->selectedItemCount(), 1U);
     QCOMPARE(engine::kept_undo_copies(database).size(), 1U);
 
     // Undone: the file as it was, the row too, nothing more to undo.
@@ -223,6 +231,10 @@ void BenchMainWindowTest::Tagger::aTaggerUndoesItsWriteUntilClosed() {
                               original_title.empty() ? std::string{} : original_title.front(),
                               5'000);
     QTRY_VERIFY(both_titles(original_title));
+    QCOMPARE(session->selectedItems(), (std::vector<std::size_t>{1U}));
+    QCOMPARE(session->fileSelection()->currentIndex().row(), 1);
+    QCOMPARE(aggregate_model->selectedItemCount(), 1U);
+    QCOMPARE(session->selectedItemCount(), 1U);
     QVERIFY(engine::kept_undo_copies(database).empty());
 
     // Written again and closed: kept no longer.

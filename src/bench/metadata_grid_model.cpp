@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string>
 #include <string_view>
@@ -830,51 +831,24 @@ MetadataAggregateModel::MetadataAggregateModel(MetadataGridModel* grid_model, QO
     : QAbstractTableModel(parent), grid_model_(grid_model) {
     Q_ASSERT(grid_model_ != nullptr);
     const auto& selection = grid_model_->selection();
-    item_indexes_.reserve(selection.item_count());
-    subset_fields_.reserve(selection.field_count());
+    item_indexes_.resize(selection.item_count());
+    std::iota(item_indexes_.begin(), item_indexes_.end(), std::size_t{0});
     draft_fields_.resize(selection.field_count());
-    staged_counts_.assign(selection.field_count(), 0U);
-    for (std::size_t item_index = 0U; item_index < selection.item_count(); ++item_index) {
-        item_indexes_.push_back(item_index);
-    }
-    for (std::size_t field_index = 0U; field_index < selection.field_count(); ++field_index) {
-        const auto& field = selection.field(field_index);
-        subset_fields_.push_back(metadata::StagedMetadataSubsetField{
-            .state = field.state,
-            .present_item_count = field.present_item_count,
-            .representative_item_index = field.representative_item_index,
-        });
-    }
     draft_debounce_ = new QTimer(this);
     draft_debounce_->setSingleShot(true);
     draft_debounce_->setInterval(40);
     connect(draft_debounce_, &QTimer::timeout, this, &MetadataAggregateModel::startDraftProjection);
+    refreshSelection();
     connect(grid_model_, &QAbstractItemModel::dataChanged, this,
             [this](const QModelIndex& top_left, const QModelIndex& bottom_right,
                    const QList<int>&) { gridDataChanged(top_left, bottom_right); });
     connect(grid_model_, &QAbstractItemModel::modelReset, this, [this] {
-        // A selection read anew: its fields are not the old ones,
-        // so what is known of them starts again, for the same rows chosen.
+        // A reread keeps row identities but may replace the field vocabulary.
         beginResetModel();
-        uniform_drafts_.clear();
-        const auto& read = grid_model_->selection();
-        subset_fields_.clear();
-        subset_fields_.reserve(read.field_count());
-        for (std::size_t field_index = 0U; field_index < read.field_count(); ++field_index) {
-            const auto& field = read.field(field_index);
-            subset_fields_.push_back(metadata::StagedMetadataSubsetField{
-                .state = field.state,
-                .present_item_count = field.present_item_count,
-                .representative_item_index = field.representative_item_index,
-            });
-        }
-        draft_fields_.assign(read.field_count(), metadata::StagedMetadataFieldProjection{});
-        staged_counts_.assign(read.field_count(), 0U);
-        endResetModel();
-        auto chosen = item_indexes_;
         summary_ready_ = false;
-        setSelectedItems(std::move(chosen));
-        refreshDraftCounts();
+        draft_fields_.assign(grid_model_->selection().field_count(), {});
+        endResetModel();
+        refreshSelection();
     });
     connect(grid_model_, &QAbstractItemModel::columnsAboutToBeInserted, this,
             [this](const QModelIndex& insertion_parent, const int first, const int last) {
@@ -1128,16 +1102,20 @@ bool MetadataAggregateModel::replaceRowValues(const int row, std::vector<std::st
 }
 
 void MetadataAggregateModel::setSelectedItems(std::vector<std::size_t> item_indexes) {
-    std::sort(item_indexes.begin(), item_indexes.end());
+    if (!std::ranges::is_sorted(item_indexes)) {
+        std::ranges::sort(item_indexes);
+    }
     item_indexes.erase(std::unique(item_indexes.begin(), item_indexes.end()), item_indexes.end());
     if (item_indexes == item_indexes_ && summary_ready_) {
         return;
     }
     item_indexes_ = std::move(item_indexes);
+    refreshSelection();
+}
+
+void MetadataAggregateModel::refreshSelection() {
     uniform_drafts_.clear();
-    if (draft_debounce_ != nullptr) {
-        draft_debounce_->stop();
-    }
+    draft_debounce_->stop();
     ++draft_generation_;
     draft_ready_ = false;
     draft_counts_ready_ = false;
@@ -1151,11 +1129,9 @@ void MetadataAggregateModel::setSelectedItems(std::vector<std::size_t> item_inde
     emit draftProjectionChanged(false);
 
     const auto selection = grid_model_->sharedSelection();
-    auto complete_selection = item_indexes_.size() == selection->item_count();
-    for (std::size_t index = 0U; complete_selection && index < item_indexes_.size(); ++index) {
-        complete_selection = item_indexes_[index] == index;
-    }
-    if (complete_selection) {
+    // Sorted, unique rows of the right size cover the grid if the last fits.
+    if (item_indexes_.size() == selection->item_count() &&
+        (item_indexes_.empty() || item_indexes_.back() < selection->item_count())) {
         std::vector<metadata::StagedMetadataSubsetField> summaries;
         summaries.reserve(selection->field_count());
         for (std::size_t field_index = 0U; field_index < selection->field_count(); ++field_index) {

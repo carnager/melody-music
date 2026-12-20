@@ -186,6 +186,7 @@ class MetadataAggregateModel final : public QAbstractTableModel {
     void
     applySelectionSummary(std::size_t generation,
                           core::Result<std::vector<metadata::StagedMetadataSubsetField>> result);
+    void refreshSelection();
     void refreshDraftCounts();
     void refreshDraftCount(std::size_t field_index);
     void invalidateDraftProjection();

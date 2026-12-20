@@ -434,6 +434,7 @@ class TaggerSession final : public QObject {
     // Where the worker reading a selection's tags says how far it has got,
     // and which files it could not read.
     struct Reading {
+        std::vector<metadata::MetadataReread> rows;
         std::atomic<std::size_t> read{0};
         std::atomic<std::size_t> total{0};
         std::vector<std::pair<std::string, core::Error>> unreadable;
@@ -454,15 +455,15 @@ class TaggerSession final : public QObject {
 
     void persistFieldLayouts();
     void captureSources();
-    void startSelection();
+    using RowPaths = std::vector<std::pair<std::size_t, std::string>>;
+    void startSelection(RowPaths replacements = {});
     // The cached tags, shown while the files are read.
     void showProvisional(metadata::StagedMetadataSelection selection);
-    // The selection's counts, for the summary line.
-    void describeSelection(const metadata::StagedMetadataSelection& selection);
+    void selectRows(std::span<const std::size_t> items);
     // Every row chosen, as when the grid first opens.
     void selectAllRows();
     // Which files could not be read, said in the status line.
-    void reportUnreadable();
+    void reportUnreadable(const Reading& reading);
     void finishSelection();
     void buildGrid(metadata::StagedMetadataSelection selection);
     void updateSelectionProjection();
@@ -514,7 +515,7 @@ class TaggerSession final : public QObject {
     ArtworkApplyObserver artwork_apply_observer_;
     std::unique_ptr<QTemporaryDir> cover_art_directory_;
 
-    QFutureWatcher<std::shared_ptr<SelectionResult>> selection_watcher_;
+    QFutureWatcher<SelectionResult> selection_watcher_;
     QFutureWatcher<std::shared_ptr<WritePlanResult>> write_plan_watcher_;
     struct AppliedWrite;
     QFutureWatcher<std::shared_ptr<AppliedWrite>> apply_watcher_;
@@ -555,8 +556,6 @@ class TaggerSession final : public QObject {
     QString technical_;
     QString apply_summary_;
     QString output_profile_status_;
-    QString selection_summary_;
-    QString revision_summary_;
 
     bool save_tags_{true};
     bool rename_files_{false};
@@ -589,9 +588,6 @@ class TaggerSession final : public QObject {
     std::shared_ptr<const metadata::MetadataWritePlan> retry_plan_;
     ApplyKind apply_kind_{ApplyKind::tags};
     std::shared_ptr<ApplyProgress> apply_progress_;
-    std::size_t loaded_item_count_{0U};
-    std::size_t loaded_source_count_{0U};
-    std::size_t loaded_field_count_{0U};
     std::size_t selected_item_count_{0U};
     std::size_t write_plan_generation_{0U};
     std::size_t write_plan_job_generation_{0U};
@@ -606,7 +602,6 @@ class TaggerSession final : public QObject {
     // suggestions and Save wait for the files' own.
     bool provisional_{false};
     metadata::MetadataReread reread_reason_{metadata::MetadataReread::original};
-    std::vector<metadata::MetadataReread> reread_rows_;
     // What this tagger's writes kept to undo, oldest first, each
     // write's newest first.
     std::vector<std::vector<operations::UndoRequest>> writes_;

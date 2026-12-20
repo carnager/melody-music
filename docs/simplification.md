@@ -70,6 +70,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Tagger preparation and cover review | 194,473 | 8,485 |
 | Tagger Apply results and retries | 194,388 | 8,570 |
 | Batched tag reads | 194,289 | 8,669 |
+| Tagger selection refresh | 194,185 | 8,773 |
 
 ## Catalogue and file requests
 
@@ -719,6 +720,19 @@ In a local debug build, a synthetic reader returned 12 text fields per file
 for 24,000 distinct paths. Median peak process memory over three fresh runs
 fell from 202 MiB at `b9d18e35` to 114 MiB. The sample checked revisions and
 field values and excluded file I/O, network time and the Qt grid.
+
+## Tagger selection refresh
+
+Rereading files now takes a snapshot of the grid and passes only the changed
+row numbers and paths to the worker. Copying all the tag documents and
+rebuilding the selection happen there. The fields pane uses the same summary
+calculation on open, selection changes and refresh.
+
+Qt cleared the highlighted files on a write while the fields pane kept editing
+the old selection. Restore whole rows and the current file after Apply and
+Undo. A real FLAC listed twice exercises both rows after Apply and just the
+second selected at Undo, then writes again. The test failed on the old reset
+with no rows highlighted.
 
 ## Build sample
 
