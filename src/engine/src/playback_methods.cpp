@@ -699,53 +699,28 @@ PlaybackWatcher::PlaybackWatcher(Player& player, EventSink sink,
                                  const std::chrono::milliseconds interval)
     : player_(&player), sink_(std::move(sink)), interval_(interval) {}
 
-PlaybackWatcher::~PlaybackWatcher() { stop(); }
-
 void PlaybackWatcher::start() {
-    if (running_.exchange(true)) {
-        return;
-    }
-    pause_.reset();
-    worker_ = std::thread{[this] {
-        Json previous;
-        bool first = true;
-        while (running_.load()) {
-            // The engine advances itself. This is the only thread sampling the
-            // player at a fixed interval, and a second clock for the same job
-            // would be two things to keep in step; an advance shows up in the
-            // very next comparison below, so the change is pushed at once.
-            static_cast<void>(player_->advance_if_ended());
-            if (tick_) {
-                tick_();
-            }
-            auto current = to_json(player_->state());
-            // Position is dropped before comparing: it moves continuously and
-            // emitting on it would be a broadcast storm carrying nothing a
-            // client could not work out for itself.
-            // So is the sequence, which every state has anew.
-            auto comparable = current;
-            comparable.erase("position_ms");
-            comparable.erase("sequence");
-            if (first || comparable != previous) {
-                first = false;
-                previous = std::move(comparable);
-                if (sink_) {
-                    sink_(protocol::Event{.name = "playback.changed", .data = current});
-                }
-            }
-            static_cast<void>(pause_.wait(interval_));
+    worker_.start(interval_, [this, previous = Json{}]() mutable {
+        // Advance before comparing states so clients hear the new track immediately.
+        static_cast<void>(player_->advance_if_ended());
+        if (tick_) {
+            tick_();
         }
-    }};
-}
-
-void PlaybackWatcher::stop() {
-    if (!running_.exchange(false)) {
-        return;
-    }
-    pause_.interrupt();
-    if (worker_.joinable()) {
-        worker_.join();
-    }
+        auto current = to_json(player_->state());
+        // Position is dropped before comparing: it moves continuously and
+        // emitting on it would be a broadcast storm carrying nothing a
+        // client could not work out for itself.
+        // So is the sequence, which every state has anew.
+        auto comparable = current;
+        comparable.erase("position_ms");
+        comparable.erase("sequence");
+        if (comparable != previous) {
+            previous = std::move(comparable);
+            if (sink_) {
+                sink_(protocol::Event{.name = "playback.changed", .data = current});
+            }
+        }
+    });
 }
 
 } // namespace trackknife::engine

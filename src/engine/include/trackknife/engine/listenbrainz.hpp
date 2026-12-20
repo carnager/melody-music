@@ -4,19 +4,17 @@
 
 #include "trackknife/core/result.hpp"
 #include "trackknife/engine/catalogue.hpp"
-#include "trackknife/engine/interruptible_pause.hpp"
+#include "trackknife/engine/periodic_worker.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/scrobbling.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
-#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <filesystem>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 
 namespace trackknife::engine {
 
@@ -43,15 +41,10 @@ class ListenBrainz final {
     };
 
     ListenBrainz(Player& player, Catalogue& catalogue, std::filesystem::path state_file);
-    ListenBrainz(const ListenBrainz&) = delete;
-    ListenBrainz(ListenBrainz&&) = delete;
-    ListenBrainz& operator=(const ListenBrainz&) = delete;
-    ListenBrainz& operator=(ListenBrainz&&) = delete;
-    ~ListenBrainz();
 
     // Samples the player and sends what is due, about once a second.
     void start();
-    void stop();
+    void stop() { worker_.stop(); }
 
     // The server's address -- its root, as https://api.listenbrainz.org --
     // and a user token, checked with the server first; blocks while it
@@ -85,7 +78,6 @@ class ListenBrainz final {
 
     void load();
     [[nodiscard]] bool save_locked();
-    void sample_locked(std::int64_t now_ms, std::int64_t wall_s);
     void flush(std::int64_t now_ms);
 
     std::filesystem::path state_file_;
@@ -101,13 +93,10 @@ class ListenBrainz final {
     // is empty, so only the one it will not take is dropped.
     bool one_by_one_{false};
     ListenSampler sampler_;
-    std::optional<HeardTrack> now_playing_;
     std::int64_t retry_at_ms_{0};
     int failures_{0};
 
-    std::atomic_bool running_{false};
-    InterruptiblePause pause_;
-    std::thread worker_;
+    PeriodicWorker worker_;
 };
 
 void register_listenbrainz_methods(protocol::Dispatcher& dispatcher, ListenBrainz& listenbrainz);

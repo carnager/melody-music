@@ -3,16 +3,14 @@
 #pragma once
 
 #include "trackknife/engine/catalogue.hpp"
-#include "trackknife/engine/interruptible_pause.hpp"
+#include "trackknife/engine/periodic_worker.hpp"
 
 #include "trackknife/engine/job_registry.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <functional>
-#include <thread>
 
 namespace trackknife::engine {
 
@@ -48,27 +46,20 @@ class PlaybackWatcher final {
   public:
     PlaybackWatcher(Player& player, EventSink sink,
                     std::chrono::milliseconds interval = std::chrono::milliseconds{250});
-    PlaybackWatcher(const PlaybackWatcher&) = delete;
-    PlaybackWatcher(PlaybackWatcher&&) = delete;
-    PlaybackWatcher& operator=(const PlaybackWatcher&) = delete;
-    PlaybackWatcher& operator=(PlaybackWatcher&&) = delete;
-    ~PlaybackWatcher();
 
     // Called on every tick after the player has advanced -- the list
     // continuation's chance to look. Set before start().
     void set_tick(std::function<void()> tick) { tick_ = std::move(tick); }
 
     void start();
-    void stop();
+    void stop() { worker_.stop(); }
 
   private:
     std::function<void()> tick_;
     Player* player_;
     EventSink sink_;
     std::chrono::milliseconds interval_;
-    std::atomic_bool running_{false};
-    InterruptiblePause pause_;
-    std::thread worker_;
+    PeriodicWorker worker_;
 };
 
 } // namespace trackknife::engine

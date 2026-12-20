@@ -305,6 +305,13 @@ void changes_are_pushed_without_asking(engine::Player& player) {
     player.set_modes(modes);
     require(wait_for_an_event(), "a mode change is pushed");
     watcher.stop();
+    watcher.stop();
+    seen.clear();
+    watcher.start();
+    watcher.start();
+    require(wait_for_an_event(), "a restart publishes the same current state again");
+    watcher.stop();
+    require(seen.size() == 1U, "starting an active watcher does not start a second worker");
 }
 
 // These have to exist in the engine before playback can move, or

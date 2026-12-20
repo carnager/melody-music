@@ -2,6 +2,8 @@
 
 #include "trackknife/engine/listenbrainz.hpp"
 
+#include "scrobbling_http.hpp"
+
 #include <curl/curl.h>
 
 #include <algorithm>
@@ -19,22 +21,10 @@ constexpr std::size_t pending_limit = 10'000U;
 // Listens sent in one request when many wait: ListenBrainz takes up to a
 // thousand at once, but a smaller batch keeps a request quick.
 constexpr std::size_t batch_limit = 50U;
-constexpr std::size_t response_limit = 1024U * 1024U;
-constexpr long request_timeout_ms = 8'000;
 
 [[nodiscard]] core::Error listenbrainz_error(std::string message) {
     return core::Error{
         .code = core::ErrorCode::backend, .message = std::move(message), .context = {}};
-}
-
-std::size_t collect(char* data, const std::size_t size, const std::size_t count, void* target) {
-    auto& body = *static_cast<std::string*>(target);
-    const auto bytes = size * count;
-    if (body.size() + bytes > response_limit) {
-        return 0; // aborts the transfer
-    }
-    body.append(data, bytes);
-    return bytes;
 }
 
 struct Answer final {
@@ -81,15 +71,9 @@ struct Answer final {
         curl_easy_setopt(curl.get(), CURLOPT_HTTPGET, 1L);
     }
     std::string response;
-    curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
-    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, request_timeout_ms);
-    curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl.get(), CURLOPT_PROTOCOLS_STR, "http,https");
-    curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "melodyd");
-    if (curl_easy_perform(curl.get()) != CURLE_OK) {
+    if (scrobbling::perform(curl.get(), url, response) != CURLE_OK) {
         return answer;
     }
     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &answer.status);
@@ -180,35 +164,11 @@ ListenBrainz::ListenBrainz(Player& player, Catalogue& catalogue, std::filesystem
     load();
 }
 
-ListenBrainz::~ListenBrainz() { stop(); }
-
 void ListenBrainz::start() {
-    if (running_.exchange(true)) {
-        return;
-    }
-    pause_.reset();
-    worker_ = std::thread{[this] {
-        while (running_.load()) {
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::steady_clock::now().time_since_epoch())
-                                 .count();
-            const auto wall = std::chrono::duration_cast<std::chrono::seconds>(
-                                  std::chrono::system_clock::now().time_since_epoch())
-                                  .count();
-            tick(now, wall);
-            static_cast<void>(pause_.wait(std::chrono::milliseconds{1'000}));
-        }
-    }};
-}
-
-void ListenBrainz::stop() {
-    if (!running_.exchange(false)) {
-        return;
-    }
-    pause_.interrupt();
-    if (worker_.joinable()) {
-        worker_.join();
-    }
+    worker_.start(std::chrono::seconds{1}, [this] {
+        const auto [now_ms, wall_s] = listen_time();
+        tick(now_ms, wall_s);
+    });
 }
 
 void ListenBrainz::load() {
@@ -302,7 +262,6 @@ core::Result<void> ListenBrainz::set_account(std::string server, std::string tok
     failures_ = 0;
     retry_at_ms_ = 0;
     sampler_.reset();
-    now_playing_.reset();
     message_ = "Connected";
     if (!save_locked()) {
         return std::unexpected(listenbrainz_error("could not save the ListenBrainz account"));
@@ -329,7 +288,6 @@ core::Result<void> ListenBrainz::clear() {
     }
     account_.reset();
     pending_.clear();
-    now_playing_.reset();
     sampler_.reset();
     message_ = "Signed out; unsent listens dropped";
     if (!save_locked()) {
@@ -348,34 +306,23 @@ ListenBrainz::Status ListenBrainz::status() const {
                   .library_only = library_only_};
 }
 
-void ListenBrainz::sample_locked(const std::int64_t now_ms, const std::int64_t wall_s) {
-    if (blocked_ || !account_) {
-        sampler_.reset();
-        return;
-    }
-    auto heard = sampler_.sample(now_ms, wall_s, library_only_);
-    if (heard.changed) {
-        now_playing_.reset();
-    }
-    if (heard.now_playing) {
-        now_playing_ = std::move(heard.now_playing);
-    }
-    if (heard.listen) {
-        if (pending_.size() >= pending_limit) {
-            message_ = "Listen outbox is full";
-            return;
-        }
-        pending_.push_back(std::move(*heard.listen));
-        if (!save_locked()) {
-            message_ = "Could not save a listen";
-        }
-    }
-}
-
 void ListenBrainz::tick(const std::int64_t now_ms, const std::int64_t wall_s) {
     {
         const std::lock_guard guard{mutex_};
-        sample_locked(now_ms, wall_s);
+        if (blocked_ || !account_) {
+            sampler_.reset();
+            return;
+        }
+        if (auto listen = sampler_.sample(now_ms, wall_s, library_only_)) {
+            if (pending_.size() >= pending_limit) {
+                message_ = "Listen outbox is full";
+            } else {
+                pending_.push_back(std::move(*listen));
+                if (!save_locked()) {
+                    message_ = "Could not save a listen";
+                }
+            }
+        }
     }
     flush(now_ms);
 }
@@ -390,11 +337,10 @@ void ListenBrainz::flush(const std::int64_t now_ms) {
         if (blocked_ || auth_failed_ || !account_ || now_ms < retry_at_ms_) {
             return;
         }
-        if (now_playing_) {
-            const auto track = *std::exchange(now_playing_, std::nullopt);
+        if (auto playing = sampler_.take_now_playing()) {
             submission =
                 Json{{"listen_type", "playing_now"},
-                     {"payload", Json::array({{{"track_metadata", track_metadata(track)}}})}};
+                     {"payload", Json::array({{{"track_metadata", track_metadata(*playing)}}})}};
             now_playing = true;
         } else if (!pending_.empty()) {
             sent = one_by_one_ ? 1U : std::min(pending_.size(), batch_limit);

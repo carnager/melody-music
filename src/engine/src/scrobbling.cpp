@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <system_error>
 #include <utility>
 
@@ -62,12 +63,19 @@ std::vector<std::string> musicbrainz_ids(const std::string_view value) {
     return ids;
 }
 
+ListenTime listen_time() {
+    using namespace std::chrono;
+    return {duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count(),
+            duration_cast<seconds>(system_clock::now().time_since_epoch()).count()};
+}
+
 ListenSampler::ListenSampler(Player& player, Catalogue& catalogue)
     : player_(&player), catalogue_(&catalogue) {}
 
 void ListenSampler::reset() {
     listen_.reset();
     listen_track_.reset();
+    now_playing_.reset();
     started_ = 0;
 }
 
@@ -136,9 +144,9 @@ std::optional<HeardTrack> ListenSampler::playing_track(const Player::State& stat
     return cached_track_;
 }
 
-ListenSampler::Heard ListenSampler::sample(const std::int64_t now_ms, const std::int64_t wall_s,
-                                           const bool library_only) {
-    Heard heard;
+std::optional<HeardListen> ListenSampler::sample(const std::int64_t now_ms,
+                                                 const std::int64_t wall_s,
+                                                 const bool library_only) {
     const auto state = player_->state();
     auto track = playing_track(state);
     // A track outside the library, when only the library's count, is
@@ -153,18 +161,22 @@ ListenSampler::Heard ListenSampler::sample(const std::int64_t now_ms, const std:
         listen_.observe(identity, valid ? track->duration : 0.0,
                         static_cast<double>(state.position_ms) / 1000.0, playing, now_ms);
     if (listen_.changed()) {
-        heard.changed = true;
+        now_playing_.reset();
         started_ = 0;
         listen_track_ = valid ? track : std::nullopt;
     }
     if (started_ == 0 && valid && playing) {
         started_ = wall_s;
-        heard.now_playing = track;
+        now_playing_ = std::move(track);
     }
     if (eligible && listen_track_) {
-        heard.listen = HeardListen{.track = *listen_track_, .started = started_};
+        return HeardListen{.track = *listen_track_, .started = started_};
     }
-    return heard;
+    return std::nullopt;
+}
+
+std::optional<HeardTrack> ListenSampler::take_now_playing() {
+    return std::exchange(now_playing_, std::nullopt);
 }
 
 bool write_private_state(const std::filesystem::path& file, const std::string& text) {

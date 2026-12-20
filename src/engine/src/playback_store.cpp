@@ -255,29 +255,14 @@ void PlaybackStore::persist() {
 }
 
 void PlaybackStore::start() {
-    if (running_.exchange(true)) {
-        return;
-    }
-    pause_.reset();
-    worker_ = std::thread{[this] {
-        while (running_.load()) {
-            persist();
-            static_cast<void>(pause_.wait(interval_));
-        }
-    }};
+    worker_.start(interval_, [this] { persist(); });
 }
 
 void PlaybackStore::stop() {
-    if (!running_.exchange(false)) {
-        return;
+    // A clean shutdown also saves the seconds since the last tick.
+    if (worker_.stop()) {
+        persist();
     }
-    pause_.interrupt();
-    if (worker_.joinable()) {
-        worker_.join();
-    }
-    // One last write on the way out, so a clean shutdown does not lose the
-    // seconds since the last tick.
-    persist();
 }
 
 } // namespace trackknife::engine

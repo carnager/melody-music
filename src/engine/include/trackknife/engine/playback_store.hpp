@@ -2,15 +2,13 @@
 
 #pragma once
 
-#include "trackknife/engine/interruptible_pause.hpp"
+#include "trackknife/engine/periodic_worker.hpp"
 
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/workspace.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <string>
-#include <thread>
 
 namespace trackknife::engine {
 
@@ -37,10 +35,6 @@ class PlaybackStore final {
 
     PlaybackStore(Player& player, Workspace& workspace,
                   std::chrono::milliseconds interval = std::chrono::seconds{5});
-    PlaybackStore(const PlaybackStore&) = delete;
-    PlaybackStore(PlaybackStore&&) = delete;
-    PlaybackStore& operator=(const PlaybackStore&) = delete;
-    PlaybackStore& operator=(PlaybackStore&&) = delete;
     ~PlaybackStore();
 
     // Reads what was stored and hands it to the player, paused where it left
@@ -63,9 +57,7 @@ class PlaybackStore final {
     std::uint64_t written_revision_{0};
     bool written_anything_{false};
     std::string written_output_;
-    std::atomic_bool running_{false};
-    InterruptiblePause pause_;
-    std::thread worker_;
+    PeriodicWorker worker_;
 };
 
 } // namespace trackknife::engine

@@ -2,16 +2,14 @@
 
 #pragma once
 
-#include "trackknife/engine/interruptible_pause.hpp"
+#include "trackknife/engine/periodic_worker.hpp"
 
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/workspace.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <functional>
 #include <string>
-#include <thread>
 
 namespace trackknife::engine {
 
@@ -39,14 +37,9 @@ class Recorder final {
     Recorder(Player& player, Workspace& workspace,
              std::chrono::milliseconds interval = std::chrono::milliseconds{1000},
              Listened listened = {});
-    Recorder(const Recorder&) = delete;
-    Recorder(Recorder&&) = delete;
-    Recorder& operator=(const Recorder&) = delete;
-    Recorder& operator=(Recorder&&) = delete;
-    ~Recorder();
 
     void start();
-    void stop();
+    void stop() { worker_.stop(); }
 
   private:
     void drain(std::int64_t monotonic_ms, std::int64_t wall_ms);
@@ -55,9 +48,7 @@ class Recorder final {
     Workspace* workspace_;
     std::chrono::milliseconds interval_;
     Listened listened_;
-    std::atomic_bool running_{false};
-    InterruptiblePause pause_;
-    std::thread worker_;
+    PeriodicWorker worker_;
 };
 
 } // namespace trackknife::engine

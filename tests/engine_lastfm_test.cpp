@@ -351,6 +351,19 @@ int main(const int argc, char** argv) {
         require(count_of(requests, "track.scrobble") >= 1U, "the listen is offered");
         require(lastfm.status().pending == 1U, "and kept while Last.fm refuses it");
 
+        // The on-disk listen and its original start time survive reopening.
+        const auto snapshot = directory / "offline.json";
+        std::filesystem::copy_file(state_file, snapshot);
+        FakeLastFm restarted_server;
+        engine::LastFm restored{*player, catalogue, snapshot, restarted_server.endpoint()};
+        require(restored.status().pending == 1U, "a queued scrobble survives restart");
+        restored.tick(0, wall + 131);
+        restored.tick(1'000, wall + 132);
+        const auto retried = restarted_server.requests();
+        require(restored.status().pending == 0U && !retried.empty() &&
+                    retried.back().at("timestamp") == std::to_string(wall),
+                "a restored scrobble is dated when the track started");
+
         // Back: sent, once, as what was playing and when it started.
         fake.refuse_scrobbles(false);
         for (std::int64_t second = 131; second <= 400 && lastfm.status().pending > 0U; ++second) {

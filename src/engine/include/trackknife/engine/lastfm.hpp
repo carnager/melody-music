@@ -4,12 +4,11 @@
 
 #include "trackknife/core/result.hpp"
 #include "trackknife/engine/catalogue.hpp"
-#include "trackknife/engine/interruptible_pause.hpp"
+#include "trackknife/engine/periodic_worker.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/scrobbling.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
-#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <deque>
@@ -17,7 +16,6 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -63,15 +61,10 @@ class LastFm final {
     // `endpoint` is Last.fm's API root; tests give a fake one.
     LastFm(Player& player, Catalogue& catalogue, std::filesystem::path state_file,
            std::string endpoint = "https://ws.audioscrobbler.com/2.0/");
-    LastFm(const LastFm&) = delete;
-    LastFm(LastFm&&) = delete;
-    LastFm& operator=(const LastFm&) = delete;
-    LastFm& operator=(LastFm&&) = delete;
-    ~LastFm();
 
     // Samples the player and sends what is due, about once a second.
     void start();
-    void stop();
+    void stop() { worker_.stop(); }
 
     // `library_only`, when given, is set with it: one call to hand over
     // the account as the client has it.
@@ -100,14 +93,8 @@ class LastFm final {
     void tick(std::int64_t now_ms, std::int64_t wall_s);
 
   private:
-    struct Pending final {
-        HeardTrack track;
-        std::int64_t timestamp{0};
-    };
-
     void load();
     [[nodiscard]] bool save_locked();
-    void sample_locked(std::int64_t now_ms, std::int64_t wall_s);
     void flush(std::int64_t now_ms);
     [[nodiscard]] core::Result<protocol::Json>
     call(const std::string& method, std::vector<std::pair<std::string, std::string>> params,
@@ -120,18 +107,15 @@ class LastFm final {
     std::optional<Session> session_;
     bool enabled_{false};
     bool library_only_{false};
-    std::deque<Pending> pending_;
+    std::deque<HeardListen> pending_;
     std::string message_;
     bool blocked_{false};     // the state file could not be read; never overwrite it
     bool auth_failed_{false}; // the session was refused; wait for a new one
     ListenSampler sampler_;
-    std::optional<HeardTrack> now_playing_;
     std::int64_t retry_at_ms_{0};
     int failures_{0};
 
-    std::atomic_bool running_{false};
-    InterruptiblePause pause_;
-    std::thread worker_;
+    PeriodicWorker worker_;
 };
 
 void register_lastfm_methods(protocol::Dispatcher& dispatcher, LastFm& lastfm);

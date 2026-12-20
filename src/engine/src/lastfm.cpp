@@ -2,6 +2,8 @@
 
 #include "trackknife/engine/lastfm.hpp"
 
+#include "scrobbling_http.hpp"
+
 #include <curl/curl.h>
 #include <openssl/evp.h>
 
@@ -18,8 +20,6 @@ namespace {
 using protocol::Json;
 
 constexpr std::size_t pending_limit = 1'000U;
-constexpr std::size_t response_limit = 1024U * 1024U;
-constexpr long request_timeout_ms = 8'000;
 
 [[nodiscard]] core::Error lastfm_error(std::string message) {
     return core::Error{
@@ -51,25 +51,32 @@ constexpr long request_timeout_ms = 8'000;
     return hex;
 }
 
-std::size_t collect(char* data, const std::size_t size, const std::size_t count, void* target) {
-    auto& body = *static_cast<std::string*>(target);
-    const auto bytes = size * count;
-    if (body.size() + bytes > response_limit) {
-        return 0; // aborts the transfer
-    }
-    body.append(data, bytes);
-    return bytes;
-}
-
 // Whether a failure is worth retrying later: the network, or Last.fm busy
 // or down -- as opposed to a request it will never accept.
 [[nodiscard]] bool retryable(const long code) {
     return code == -1 || code == 11 || code == 16 || code == 29 || code == 429 || code >= 500;
 }
 
-[[nodiscard]] Json track_json(const std::string& artist, const std::string& title,
-                              const std::string& album, const double duration) {
-    return Json{{"artist", artist}, {"title", title}, {"album", album}, {"duration", duration}};
+// Signed submissions and unsigned lookups use the same form encoding.
+// Preserve the caller's order, including repeated parameters in a lookup.
+[[nodiscard]] core::Result<std::string> form_data(CURL* curl, const auto& params) {
+    std::string text;
+    for (const auto& [name, value] : params) {
+        if (!text.empty()) {
+            text += '&';
+        }
+        using Escaped = std::unique_ptr<char, decltype(&curl_free)>;
+        Escaped key{curl_easy_escape(curl, name.c_str(), static_cast<int>(name.size())), curl_free};
+        Escaped encoded{curl_easy_escape(curl, value.c_str(), static_cast<int>(value.size())),
+                        curl_free};
+        if (!key || !encoded) {
+            return std::unexpected(lastfm_error("could not encode an HTTP request"));
+        }
+        text += key.get();
+        text += '=';
+        text += encoded.get();
+    }
+    return text;
 }
 
 } // namespace
@@ -83,35 +90,11 @@ LastFm::LastFm(Player& player, Catalogue& catalogue, std::filesystem::path state
     load();
 }
 
-LastFm::~LastFm() { stop(); }
-
 void LastFm::start() {
-    if (running_.exchange(true)) {
-        return;
-    }
-    pause_.reset();
-    worker_ = std::thread{[this] {
-        while (running_.load()) {
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::steady_clock::now().time_since_epoch())
-                                 .count();
-            const auto wall = std::chrono::duration_cast<std::chrono::seconds>(
-                                  std::chrono::system_clock::now().time_since_epoch())
-                                  .count();
-            tick(now, wall);
-            static_cast<void>(pause_.wait(std::chrono::milliseconds{1'000}));
-        }
-    }};
-}
-
-void LastFm::stop() {
-    if (!running_.exchange(false)) {
-        return;
-    }
-    pause_.interrupt();
-    if (worker_.joinable()) {
-        worker_.join();
-    }
+    worker_.start(std::chrono::seconds{1}, [this] {
+        const auto [now_ms, wall_s] = listen_time();
+        tick(now_ms, wall_s);
+    });
 }
 
 void LastFm::load() {
@@ -143,8 +126,8 @@ void LastFm::load() {
             track.title = item.value("title", std::string{});
             track.album = item.value("album", std::string{});
             track.duration = item.value("duration", 0.0);
-            pending_.push_back(Pending{.track = std::move(track),
-                                       .timestamp = item.value("timestamp", std::int64_t{0})});
+            pending_.push_back(HeardListen{.track = std::move(track),
+                                           .started = item.value("timestamp", std::int64_t{0})});
         }
     }
 }
@@ -165,10 +148,11 @@ bool LastFm::save_locked() {
     }
     auto pending = Json::array();
     for (const auto& item : pending_) {
-        auto rendered =
-            track_json(item.track.artist, item.track.title, item.track.album, item.track.duration);
-        rendered["timestamp"] = item.timestamp;
-        pending.push_back(std::move(rendered));
+        pending.push_back({{"artist", item.track.artist},
+                           {"title", item.track.title},
+                           {"album", item.track.album},
+                           {"duration", item.track.duration},
+                           {"timestamp", item.started}});
     }
     document["pending"] = std::move(pending);
     return write_private_state(state_file_, document.dump());
@@ -199,7 +183,6 @@ core::Result<void> LastFm::set_session(Session session, const std::optional<bool
     failures_ = 0;
     retry_at_ms_ = 0;
     sampler_.reset();
-    now_playing_.reset();
     message_ = "Connected";
     if (!save_locked()) {
         return std::unexpected(lastfm_error("could not save the Last.fm session"));
@@ -227,7 +210,6 @@ core::Result<void> LastFm::clear() {
     session_.reset();
     enabled_ = false;
     pending_.clear();
-    now_playing_.reset();
     sampler_.reset();
     message_ = "Signed out; unsent scrobbles dropped";
     if (!save_locked()) {
@@ -245,35 +227,23 @@ LastFm::Status LastFm::status() const {
                   .library_only = library_only_};
 }
 
-void LastFm::sample_locked(const std::int64_t now_ms, const std::int64_t wall_s) {
-    if (blocked_ || !session_ || !enabled_) {
-        sampler_.reset();
-        return;
-    }
-    auto heard = sampler_.sample(now_ms, wall_s, library_only_);
-    if (heard.changed) {
-        now_playing_.reset();
-    }
-    if (heard.now_playing) {
-        now_playing_ = std::move(heard.now_playing);
-    }
-    if (heard.listen) {
-        if (pending_.size() >= pending_limit) {
-            message_ = "Scrobble outbox is full";
-            return;
-        }
-        pending_.push_back(
-            Pending{.track = std::move(heard.listen->track), .timestamp = heard.listen->started});
-        if (!save_locked()) {
-            message_ = "Could not save a pending scrobble";
-        }
-    }
-}
-
 void LastFm::tick(const std::int64_t now_ms, const std::int64_t wall_s) {
     {
         const std::lock_guard guard{mutex_};
-        sample_locked(now_ms, wall_s);
+        if (blocked_ || !session_ || !enabled_) {
+            sampler_.reset();
+            return;
+        }
+        if (auto listen = sampler_.sample(now_ms, wall_s, library_only_)) {
+            if (pending_.size() >= pending_limit) {
+                message_ = "Scrobble outbox is full";
+            } else {
+                pending_.push_back(std::move(*listen));
+                if (!save_locked()) {
+                    message_ = "Could not save a pending scrobble";
+                }
+            }
+        }
     }
     flush(now_ms);
 }
@@ -288,12 +258,12 @@ void LastFm::flush(const std::int64_t now_ms) {
         if (blocked_ || auth_failed_ || !session_ || !enabled_ || now_ms < retry_at_ms_) {
             return;
         }
-        if (now_playing_) {
-            track = *std::exchange(now_playing_, std::nullopt);
+        if (auto playing = sampler_.take_now_playing()) {
+            track = std::move(*playing);
             now_playing = true;
         } else if (!pending_.empty()) {
             track = pending_.front().track;
-            timestamp = pending_.front().timestamp;
+            timestamp = pending_.front().started;
         } else {
             return;
         }
@@ -379,31 +349,14 @@ core::Result<Json> LastFm::call(const std::string& method,
     if (!curl) {
         return std::unexpected(lastfm_error("could not start an HTTP request"));
     }
-    std::string body;
-    for (const auto& [name, value] : signed_params) {
-        if (!body.empty()) {
-            body += '&';
-        }
-        auto* escaped_name =
-            curl_easy_escape(curl.get(), name.c_str(), static_cast<int>(name.size()));
-        auto* escaped_value =
-            curl_easy_escape(curl.get(), value.c_str(), static_cast<int>(value.size()));
-        body += escaped_name;
-        body += '=';
-        body += escaped_value;
-        curl_free(escaped_name);
-        curl_free(escaped_value);
+    auto body = form_data(curl.get(), signed_params);
+    if (!body) {
+        return std::unexpected(std::move(body.error()));
     }
     std::string response;
-    curl_easy_setopt(curl.get(), CURLOPT_URL, endpoint_.c_str());
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body.c_str());
-    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
-    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, request_timeout_ms);
-    curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "melodyd");
-    const auto performed = curl_easy_perform(curl.get());
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, body->c_str());
+    curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE, static_cast<long>(body->size()));
+    const auto performed = scrobbling::perform(curl.get(), endpoint_, response);
     long http_status = 0;
     curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &http_status);
     const auto parsed = Json::parse(response, nullptr, false);
@@ -540,33 +493,14 @@ LastFm::suggestions(const std::string& method,
     query.emplace_back("api_key", api_key);
     query.emplace_back("limit", std::to_string(limit));
     query.emplace_back("format", "json");
-    std::string url = endpoint_;
-    url += '?';
-    bool first = true;
-    for (const auto& [name, value] : query) {
-        if (!first) {
-            url += '&';
-        }
-        first = false;
-        auto* escaped_name =
-            curl_easy_escape(curl.get(), name.c_str(), static_cast<int>(name.size()));
-        auto* escaped_value =
-            curl_easy_escape(curl.get(), value.c_str(), static_cast<int>(value.size()));
-        url += escaped_name;
-        url += '=';
-        url += escaped_value;
-        curl_free(escaped_name);
-        curl_free(escaped_value);
+    auto encoded = form_data(curl.get(), query);
+    if (!encoded) {
+        return std::unexpected(std::move(encoded.error()));
     }
+    const auto url = endpoint_ + '?' + *encoded;
     std::string response;
-    curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
     curl_easy_setopt(curl.get(), CURLOPT_HTTPGET, 1L);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, collect);
-    curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &response);
-    curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT_MS, request_timeout_ms);
-    curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "melodyd");
-    if (curl_easy_perform(curl.get()) != CURLE_OK) {
+    if (scrobbling::perform(curl.get(), url, response) != CURLE_OK) {
         // Not curl's own text: it can carry the URL, and with it the key.
         return core::fail(core::ErrorCode::io, "Last.fm could not be reached");
     }

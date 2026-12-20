@@ -20,6 +20,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Error returns | 200,985 | 1,973 |
 | File moves | 200,888 | 2,070 |
 | Opening a catalogue once | 200,899 | 2,059 |
+| Playback workers and scrobbling | 200,767 | 2,191 |
 
 ## Catalogue and file requests
 
@@ -92,6 +93,15 @@ the remote catalogue. The final implementation uses std::call_once. Eager
 clients pass their result directly. The new test starts two callers together
 and checks that an unavailable engine is contacted once and both receive the
 same error.
+
+## Playback workers and scrobbling
+
+Five engine services share one start, wait and stop sequence. Each still
+runs on its own thread and the playback store saves once more after joining.
+Last.fm and ListenBrainz share the pending now-playing update and HTTP
+response limits. Each keeps its own credentials, retry rules and queue format.
+Tests cover restarting a worker and resending a queued Last.fm listen with
+its original timestamp after reopening the state file.
 
 ## Build sample
 
