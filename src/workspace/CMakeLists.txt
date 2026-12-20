@@ -119,6 +119,7 @@ qt_add_library(
     preparation_planning.cpp
     preparation_planning.hpp
     tagger_session.cpp
+    tagger_session_apply.cpp
     tagger_session_convert.cpp
     tagger_session.hpp
     apply_progress.hpp

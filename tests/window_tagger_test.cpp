@@ -501,6 +501,7 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
                            .track_label = path});
     }
     QSemaphore finish_second;
+    std::vector<metadata::MetadataWritePlan> plans;
     std::array<int, 2> attempts{};
     std::vector<operations::MetadataApplyResult> outcomes;
     const auto database = std::filesystem::path{
@@ -517,6 +518,7 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
                               const operations::MetadataApplyProgressCallback& progress,
                               const core::CancellationToken& cancellation)
                     -> core::Result<operations::MetadataApplyResult> {
+                    plans.push_back(plan);
                     auto journal = persistence::SqliteMetadataOperationJournal::open(database);
                     if (!journal) {
                         return std::unexpected(journal.error());
@@ -528,6 +530,9 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
                             -> core::Result<operations::MetadataCommitResult> {
                             const auto index = source.raw_path == paths[0] ? 0U : 1U;
                             ++attempts[index];
+                            if (plans.size() == 3U) {
+                                return core::fail(core::ErrorCode::io, "a separate save failed");
+                            }
                             if (index == 1U && attempts[index] == 1) {
                                 // Leave the first real commit visible in the footer.
                                 finish_second.tryAcquire(1, 10000);
@@ -606,6 +611,12 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
     QPointer guard{dialog};
     retry->click();
     QTRY_COMPARE(outcomes.size(), 2U);
+    QCOMPARE(plans.size(), 2U);
+    QCOMPARE(plans.front().sources.size(), 2U);
+    QCOMPARE(plans.back().sources.size(), 1U);
+    QVERIFY(plans.back().sources.front() == plans.front().sources.back());
+    auto* session = dialog->findChild<TaggerSession*>();
+    QVERIFY(session && session->applyCommitted());
     QCOMPARE(attempts[0], 1);
     QCOMPARE(attempts[1], 2);
     QVERIFY(first.open(QIODevice::ReadOnly));
@@ -617,7 +628,22 @@ void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles() {
         delete dialog;
     } else {
         QCOMPARE(outcomes.back().committed_source_count(), 1U);
-        QVERIFY(window_test::closeTaggerAfterWrite(guard));
+        if (stopped) {
+            // A retry belongs to the first write. A subsequent Apply has
+            // its own result, even while the first write is still undoable.
+            QTRY_VERIFY(!session->readingWritten() && session->selectionReady());
+            const auto field = grid->ensureField(QStringLiteral("TITLE"));
+            QVERIFY(field);
+            QVERIFY(grid->replaceFieldValues(indexes, field->field_index, {"New draft"}));
+            QTRY_VERIFY(apply->isEnabled());
+            apply->click();
+            QTRY_COMPARE(outcomes.size(), 3U);
+            QCOMPARE(outcomes.back().failed_source_count(), 2U);
+            QVERIFY(!session->applyCommitted());
+            delete dialog;
+        } else {
+            QVERIFY(window_test::closeTaggerAfterWrite(guard));
+        }
         const auto art = metadata::read_local_artwork_inventory(paths[1]);
         QVERIFY(art && art->items.empty());
         const auto tags = metadata::read_local_metadata(paths[1]);

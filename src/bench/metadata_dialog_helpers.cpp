@@ -3,8 +3,6 @@
 #include "bench/metadata_dialog_helpers.hpp"
 
 #include "trackknife/core/local_sources.hpp"
-#include "trackknife/operations/file_publication_apply.hpp"
-#include "trackknife/operations/metadata_apply.hpp"
 
 #include <QByteArrayView>
 #include <QStringList>
@@ -55,42 +53,6 @@ QString display_plan_values(const std::vector<std::string>& values) {
     text.replace(QLatin1Char('\n'), QStringLiteral(" ↵ "));
     text.replace(QLatin1Char('\r'), QStringLiteral(" ↵ "));
     return text;
-}
-
-QString apply_state_text(const operations::MetadataApplySourceState state) {
-    using State = operations::MetadataApplySourceState;
-    switch (state) {
-    case State::pending:
-        return QStringLiteral("Waiting");
-    case State::running:
-        return QStringLiteral("Saving");
-    case State::committed:
-        return QStringLiteral("Saved");
-    case State::failed:
-        return QStringLiteral("Failed");
-    case State::cancelled:
-        return QStringLiteral("Cancelled");
-    }
-    return QStringLiteral("Unknown");
-}
-
-QString file_apply_state_text(const operations::FilePublicationApplySourceState state) {
-    using State = operations::FilePublicationApplySourceState;
-    switch (state) {
-    case State::pending:
-        return QStringLiteral("Waiting");
-    case State::running:
-        return QStringLiteral("Changing");
-    case State::unchanged:
-        return QStringLiteral("Unchanged");
-    case State::committed:
-        return QStringLiteral("Changed");
-    case State::failed:
-        return QStringLiteral("Failed");
-    case State::cancelled:
-        return QStringLiteral("Cancelled");
-    }
-    return QStringLiteral("Unknown");
 }
 
 } // namespace trackknife::bench

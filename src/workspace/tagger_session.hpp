@@ -486,14 +486,13 @@ class TaggerSession final : public QObject {
     [[nodiscard]] std::optional<loudness::LoudnessGrouping> replayGainGroupingChoice() const;
     void finishWritePlan();
     void startApply(std::shared_ptr<const operations::PreparationPlan> plan);
-    void startMetadataApply(std::shared_ptr<const operations::PreparationPlan> plan);
+    void startMetadataApply(std::shared_ptr<const metadata::MetadataWritePlan> plan);
     void startFileApply(std::shared_ptr<const operations::PreparationPlan> plan);
     enum class ApplyKind { tags, files, convert };
     void beginApply(ApplyKind kind, std::size_t count);
     void endApply();
     void updateApplyProgress();
-    void finishMetadataApply();
-    void finishFileApply();
+    void finishApply();
     void showFeedback(const QString& title, const QString& summary,
                       std::vector<PreparationFeedbackRow> rows, bool retry_offered = false);
     void updateTechnicalSummary();
@@ -517,10 +516,8 @@ class TaggerSession final : public QObject {
 
     QFutureWatcher<std::shared_ptr<SelectionResult>> selection_watcher_;
     QFutureWatcher<std::shared_ptr<WritePlanResult>> write_plan_watcher_;
-    QFutureWatcher<std::shared_ptr<core::Result<operations::MetadataApplyResult>>>
-        metadata_apply_watcher_;
-    QFutureWatcher<std::shared_ptr<core::Result<operations::FilePublicationApplyResult>>>
-        file_apply_watcher_;
+    struct AppliedWrite;
+    QFutureWatcher<std::shared_ptr<AppliedWrite>> apply_watcher_;
     QFutureWatcher<std::shared_ptr<core::Result<metadata::MetadataTransformationPreview>>>
         proposal_watcher_;
     QFutureWatcher<std::shared_ptr<core::Result<metadata::MetadataTransformationPreview>>>
@@ -588,10 +585,8 @@ class TaggerSession final : public QObject {
     bool technical_truncated_{false};
     core::CancellationSource technical_cancellation_;
 
-    std::shared_ptr<const operations::PreparationPlan> active_metadata_plan_;
     std::shared_ptr<const operations::PreparationPlan> pending_plan_;
-    std::shared_ptr<const operations::PreparationPlan> retry_plan_;
-    bool metadata_had_commits_{false};
+    std::shared_ptr<const metadata::MetadataWritePlan> retry_plan_;
     ApplyKind apply_kind_{ApplyKind::tags};
     std::shared_ptr<ApplyProgress> apply_progress_;
     std::size_t loaded_item_count_{0U};

@@ -68,6 +68,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Preset build dependencies | 194,582 | 8,376 |
 | Plugin settings and commands | 194,503 | 8,455 |
 | Tagger preparation and cover review | 194,473 | 8,485 |
+| Tagger Apply results and retries | 194,388 | 8,570 |
 
 ## Catalogue and file requests
 
@@ -679,6 +680,30 @@ Both cover reviews pass display rows to the window. Cancelling releases
 the reviewed plan, so a late approval cannot start that write. The
 session tests cover mixed blockers, duplicate cover destinations, moves
 and a late approval after cancellation.
+
+## Tagger Apply results and retries
+
+Tag writes and file moves now use one completion handler. The worker
+collects problems, undo entries and paths to reread while it owns the
+reviewed plan. Folder covers are still restored before their album moves
+back. A retry copies only unfinished sources in reviewed order, including
+their original revisions and fingerprints. A new Apply starts with its
+own success flag even when an earlier write can still be undone.
+
+The tagger test compares the retried source with its original plan and
+checks the result of a separate failed write after a successful retry.
+Across both tagger commits the main session file shrank from 3,995 to
+3,285 lines. Counting the separate Apply file and all other changes,
+the net reduction is 115 production lines.
+
+A local dev-build sample compared the ready-plan cover checks and row
+construction from fd22d92b with reviewPreparation. The synthetic move
+had 1,200 tracks in 120 folders with one cover per folder, all moving
+to new folders. The 120 display rows matched, as did refusal when a
+track moved away from a cover destination. The median for the successful
+case fell from 59.22 ms to 1.35 ms. The sample alternated the order of
+six pairs and discarded the first pair. It excludes preparing the input,
+file I/O, painting and the rest of Apply.
 
 ## Build sample
 
