@@ -596,10 +596,10 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
     connect(session_, &TaggerSession::feedbackRequested, this,
             &MetadataPropertiesDialog::showPreparationFeedback);
     connect(session_, &TaggerSession::folderImagesReviewRequested, this,
-            [this](std::vector<metadata::FolderImageWritePlan> images) {
-                reviewFolderImages(this, images, [session = QPointer{session_}] {
+            [this](const std::vector<QStringList>& rows) {
+                reviewFolderImages(this, rows, [session = QPointer{session_}](bool accepted) {
                     if (session) {
-                        session->folderImagesReviewed(true);
+                        session->folderImagesReviewed(accepted);
                     }
                 });
             });

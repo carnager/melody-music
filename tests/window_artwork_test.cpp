@@ -239,6 +239,10 @@ void BenchMainWindowTest::Artwork::coverThumbnailAppliesPolicy() {
     QPointer<QDialog> cancelled_review{review};
     review_buttons->button(QDialogButtonBox::Cancel)->click();
     QTRY_VERIFY(cancelled_review.isNull());
+    auto* tagger = dialog->findChild<TaggerSession*>();
+    QVERIFY(tagger);
+    tagger->folderImagesReviewed(true); // A cancelled review no longer owns a plan.
+    QVERIFY(!tagger->applyRunning());
     QVERIFY(!QFile::exists(destination));
     QVERIFY(section->hasPendingChanges());
     apply->click();

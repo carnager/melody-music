@@ -7,6 +7,7 @@
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/persistence/list_types.hpp"
 #include "workspace/artwork_session.hpp"
+#include "workspace/preparation_planning.hpp"
 #include "workspace/sources.hpp"
 #include "workspace/startup.hpp"
 #include "workspace/tab_store.hpp"
@@ -27,6 +28,8 @@ class BenchMainWindowTest::Tagger final : public window_test::Fixture {
     void aTaggerUndoesItsWriteUntilClosed();
     void metadataApplyCancellationPreservesDraftForFreshPreview();
     void theTaggerOpensOnCachedTagsAndReadsBehind();
+    void onlyChangedMediaCanBeRereadAutomatically();
+    void coversStayWithTheirAlbum();
     void metadataRetrySkipsSavedFiles_data();
     void metadataRetrySkipsSavedFiles();
     void richMetadataValuesAndIdentitiesSurviveListRestart();
@@ -404,6 +407,71 @@ void BenchMainWindowTest::Tagger::theTaggerOpensOnCachedTagsAndReadsBehind() {
     QVERIFY(kept != nullptr);
     QCOMPARE(kept->values, std::vector<std::string>{"Typed meanwhile"});
     QTRY_VERIFY(session->canTransform());
+}
+
+void BenchMainWindowTest::Tagger::onlyChangedMediaCanBeRereadAutomatically() {
+    operations::PreparationPlan plan;
+    plan.operations.save_tags = true;
+    plan.metadata_context_change_count = 1U;
+    auto& tags = plan.metadata.emplace();
+    auto& source = tags.sources.emplace_back();
+    source.raw_path = "/music/changed.flac";
+    metadata::MetadataWritePlanIssue changed;
+    changed.kind = metadata::MetadataWritePlanIssueKind::source_changed;
+    source.issues = {changed, changed};
+    source.issues.emplace_back().blocking = false;
+    auto review = reviewPreparation(plan);
+    QVERIFY(!review.plan);
+    QCOMPARE(review.changed.size(), 1U);
+    QCOMPARE(review.changed.at(source.raw_path), source.raw_path);
+
+    auto& sidecar = tags.sidecars.emplace_back();
+    sidecar.raw_audio_path = "/music/other.flac";
+    sidecar.issues.push_back(changed);
+    review = reviewPreparation(plan);
+    QVERIFY(review.changed.empty());
+    QCOMPARE(review.problems.size(), 3U);
+    QCOMPARE(review.problems.back().file, QStringLiteral("/music/other.flac"));
+
+    tags.sidecars.clear();
+    plan.path_preflight.emplace().issues.emplace_back().blocking = true;
+    review = reviewPreparation(plan);
+    QVERIFY(review.changed.empty());
+    QCOMPARE(review.problems.size(), 3U);
+}
+
+void BenchMainWindowTest::Tagger::coversStayWithTheirAlbum() {
+    operations::PreparationPlan plan;
+    plan.operations.save_tags = true;
+    plan.metadata_context_change_count = 2U;
+    auto art = std::make_shared<metadata::ArtworkWritePlanSource>();
+    art->expected_media_revision.emplace();
+    art->observed_media_revision = art->expected_media_revision;
+    art->embed = false;
+    art->change.kind = metadata::ArtworkWritePlanIntentKind::add;
+    art->change.replacement.emplace();
+    art->folder_image.emplace().raw_path = "/music/album/cover.jpg";
+    auto& tags = plan.metadata.emplace();
+    tags.sources.emplace_back().artwork = art;
+    tags.sources.emplace_back().artwork = art;
+    plan.operations.move_files = true;
+    plan.output_paths.emplace().sources.emplace_back();
+    auto& paths = plan.path_preflight.emplace();
+    paths.plan = *plan.output_paths;
+    auto& move = paths.sources.emplace_back();
+    move.planned.source_raw_path = "/music/album/track.flac";
+    auto review = reviewPreparation(plan);
+    QVERIFY(review.plan);
+    QCOMPARE(review.covers.size(), 1U);
+    QCOMPARE(review.covers.front().front(), QStringLiteral("/music/album/cover.jpg"));
+
+    move.publication = operations::OutputPathPublicationKind::same_filesystem_rename;
+    review = reviewPreparation(plan);
+    QVERIFY(!review.plan && review.moving_from_cover_folder);
+    art->folder_image->raw_path = "/music/sorted/cover.jpg";
+    review = reviewPreparation(plan);
+    QVERIFY(review.plan);
+    QCOMPARE(review.covers.front().front(), QStringLiteral("/music/sorted/cover.jpg"));
 }
 
 void BenchMainWindowTest::Tagger::metadataRetrySkipsSavedFiles_data() {

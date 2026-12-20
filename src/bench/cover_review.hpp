@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
-#include "trackknife/metadata/artwork_write_plan.hpp"
+#include <QStringList>
 #include <functional>
+#include <vector>
 class QWidget;
 namespace trackknife::bench {
-void reviewFolderImages(QWidget* parent, const std::vector<metadata::FolderImageWritePlan>& images,
-                        std::function<void()> apply);
+void reviewFolderImages(QWidget* parent, const std::vector<QStringList>& rows,
+                        std::function<void(bool)> done);
 }

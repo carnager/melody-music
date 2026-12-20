@@ -2922,6 +2922,7 @@ void TaggerSession::rememberActionChoices() const {
 // Apply.
 
 void TaggerSession::invalidateWritePlan() {
+    pending_plan_.reset();
     ++write_plan_generation_;
     write_plan_cancellation_.request_cancellation();
     write_plan_cancellation_ = core::CancellationSource{};
@@ -2958,9 +2959,8 @@ void TaggerSession::startWritePlan() {
             }
         }
     }
-    const auto artwork_intents = artwork_ != nullptr
-                                     ? artwork_->pendingIntents()
-                                     : std::vector<metadata::ArtworkWritePlanIntent>{};
+    auto artwork_intents = artwork_ != nullptr ? artwork_->pendingIntents()
+                                               : std::vector<metadata::ArtworkWritePlanIntent>{};
     const operations::PreparationOperationSelection operation_selection{
         .save_tags = save_tags_ || !artwork_intents.empty(),
         .rename_files = rename_files_,
@@ -3001,13 +3001,8 @@ void TaggerSession::startWritePlan() {
         }
     }
     auto draft = save_tags_ ? grid_model_->patches() : metadata::StagedMetadataPatchSet{};
-    std::vector<std::size_t> items;
-    items.reserve(grid_model_->selection().item_count());
-    for (std::size_t item_index = 0U; item_index < grid_model_->selection().item_count();
-         ++item_index) {
-        items.push_back(item_index);
-    }
-    if (items.empty() || (draft.empty() && !has_path_operation && artwork_intents.empty())) {
+    if (grid_model_->selection().item_count() == 0U ||
+        (draft.empty() && !has_path_operation && artwork_intents.empty())) {
         return;
     }
 
@@ -3018,12 +3013,11 @@ void TaggerSession::startWritePlan() {
     PreparationRequest request{
         .selection = grid_model_->sharedSelection(),
         .draft = std::move(draft),
-        .items = std::move(items),
         .operations = operation_selection,
         .layout = std::move(output_layout),
         .destination = std::move(destination),
         .options = writePlanOptions(),
-        .artwork = artwork_intents,
+        .artwork = std::move(artwork_intents),
         .cover_policy = cover_policy,
         .tools = services_.tools,
     };
@@ -3035,11 +3029,12 @@ void TaggerSession::startWritePlan() {
     }
     setStatus(QStringLiteral("Checking files…"));
     emit changed();
-    write_plan_watcher_.setFuture(QtConcurrent::run([request = std::move(request),
-                                                     cancellation]() mutable {
-        // WYSIWYG apply: the plan writes exactly the staged draft.
-        return std::make_shared<WritePlanResult>(planPreparation(std::move(request), cancellation));
-    }));
+    write_plan_watcher_.setFuture(
+        QtConcurrent::run([request = std::move(request), cancellation]() mutable {
+            // WYSIWYG apply: the plan writes exactly the staged draft.
+            return std::make_shared<WritePlanResult>(
+                planPreparation(std::move(request), cancellation).transform(reviewPreparation));
+        }));
 }
 
 void TaggerSession::finishWritePlan() {
@@ -3064,161 +3059,33 @@ void TaggerSession::finishWritePlan() {
         return;
     }
 
-    auto plan = std::make_shared<const operations::PreparationPlan>(std::move(**result));
-    if (plan->ready()) {
-        std::vector<metadata::FolderImageWritePlan> folders;
-        if (plan->metadata) {
-            for (const auto& source : plan->metadata->sources) {
-                if (source.artwork && source.artwork->folder_image) {
-                    folders.push_back(*source.artwork->folder_image);
-                }
-            }
-        }
-        // A folder cover is written beside the files where they
-        // are; one whose files would move away from it waits for them to be
-        // moved first. A file renamed or moved to where it already is moves
-        // nowhere: its cover, tags and gains are written as without them.
-        if (!folders.empty() && plan->path_preflight) {
-            const auto moving =
-                std::ranges::any_of(plan->path_preflight->sources, [&folders](const auto& source) {
-                    return source.publication != operations::OutputPathPublicationKind::no_change &&
-                           std::ranges::any_of(folders, [&source](const auto& folder) {
-                               return std::filesystem::path{folder.raw_path}.parent_path() ==
-                                      std::filesystem::path{source.planned.source_raw_path}
-                                          .parent_path();
-                           });
-                });
-            if (moving) {
-                setStatus(
-                    QStringLiteral("Save folder covers before moving these files away from them"));
-                emit changed();
-                return;
-            }
-        }
+    auto& review = **result;
+    if (review.moving_from_cover_folder) {
+        setStatus(QStringLiteral("Save folder covers before moving these files away from them"));
         emit changed();
-        if (folders.empty()) {
-            startApply(std::move(plan));
-            return;
-        }
-        pending_plan_ = std::move(plan);
-        emit folderImagesReviewRequested(std::move(folders));
         return;
     }
+    if (review.plan) {
+        emit changed();
+        if (review.covers.empty()) {
+            startApply(std::move(review.plan));
+        } else {
+            pending_plan_ = std::move(review.plan);
+            emit folderImagesReviewRequested(std::move(review.covers));
+        }
+        return;
+    }
+    if (readAgain(metadata::MetadataReread::changed, review.changed))
+        return;
 
-    // Blocked only because files changed since they were read --
-    // another tagger wrote them, or another window: nothing to fix by hand.
-    // They are read again and the draft carried over, for another look.
-    if (plan->metadata && grid_model_ != nullptr) {
-        const auto changed_only =
-            std::ranges::none_of(plan->issues, [](const auto& issue) { return issue.blocking; }) &&
-            !(plan->output_paths &&
-              std::ranges::any_of(plan->output_paths->issues,
-                                  [](const auto& issue) { return issue.blocking; })) &&
-            !(plan->path_preflight &&
-              std::ranges::any_of(plan->path_preflight->issues,
-                                  [](const auto& issue) { return issue.blocking; })) &&
-            std::ranges::none_of(plan->metadata->cue_sheets,
-                                 [](const auto& sheet) {
-                                     return std::ranges::any_of(
-                                         sheet.issues,
-                                         [](const auto& issue) { return issue.blocking; });
-                                 }) &&
-            std::ranges::none_of(plan->metadata->sidecars, [](const auto& sidecar) {
-                return std::ranges::any_of(sidecar.issues,
-                                           [](const auto& issue) { return issue.blocking; });
-            });
-        RereadPaths changed;
-        bool other = false;
-        for (const auto& source : plan->metadata->sources) {
-            for (const auto& issue : source.issues) {
-                if (!issue.blocking) {
-                    continue;
-                }
-                if (issue.kind == metadata::MetadataWritePlanIssueKind::source_changed) {
-                    changed.emplace(source.raw_path, source.raw_path);
-                } else {
-                    other = true;
-                }
-            }
-        }
-        if (changed_only && !other && readAgain(metadata::MetadataReread::changed, changed)) {
-            return;
-        }
-    }
-
-    // Blocked: nothing was written; list only what needs attention.
-    std::vector<PreparationFeedbackRow> rows;
-    const auto add_row = [&rows](const std::string& raw_path, const QString& detail) {
-        rows.push_back(PreparationFeedbackRow{
-            .file = raw_path.empty() ? QStringLiteral("Selection")
-                                     : QString::fromStdString(core::display_raw_path(raw_path)),
-            .detail = detail,
-        });
-    };
-    const auto metadata_issue = [](const auto& issue) {
-        return QStringLiteral("%1: %2").arg(
-            display_utf8(metadata::metadata_write_plan_issue_kind_name(issue.kind)),
-            display_utf8(issue.error.message));
-    };
-    for (const auto& issue : plan->issues) {
-        if (issue.blocking) {
-            add_row({}, display_utf8(issue.message));
-        }
-    }
-    if (plan->metadata) {
-        for (const auto& source : plan->metadata->sources) {
-            for (const auto& issue : source.issues) {
-                if (issue.blocking) {
-                    add_row(source.raw_path, metadata_issue(issue));
-                }
-            }
-        }
-        for (const auto& sheet : plan->metadata->cue_sheets) {
-            for (const auto& issue : sheet.issues) {
-                if (issue.blocking) {
-                    add_row(sheet.raw_cue_path, metadata_issue(issue));
-                }
-            }
-        }
-        for (const auto& sidecar : plan->metadata->sidecars) {
-            for (const auto& issue : sidecar.issues) {
-                if (issue.blocking) {
-                    add_row(sidecar.raw_audio_path, metadata_issue(issue));
-                }
-            }
-        }
-    }
-    if (plan->output_paths) {
-        for (const auto& issue : plan->output_paths->issues) {
-            if (issue.blocking) {
-                add_row(issue.source_raw_path.value_or(std::string{}),
-                        QStringLiteral("%1: %2").arg(
-                            display_utf8(operations::output_path_plan_issue_kind_name(issue.kind)),
-                            display_utf8(issue.message)));
-            }
-        }
-    }
-    if (plan->path_preflight) {
-        for (const auto& issue : plan->path_preflight->issues) {
-            if (issue.blocking) {
-                add_row(
-                    issue.source_raw_path,
-                    QStringLiteral("%1: %2").arg(
-                        display_utf8(operations::output_path_preflight_issue_kind_name(issue.kind)),
-                        display_utf8(issue.message)));
-            }
-        }
-    }
-    setStatus(
-        QStringLiteral("Nothing was changed · %1 %2")
-            .arg(rows.size())
-            .arg(pluralized(rows.size(), QStringLiteral("problem"), QStringLiteral("problems"))));
+    const auto count = review.problems.size();
+    const auto noun = pluralized(count, QStringLiteral("problem"), QStringLiteral("problems"));
+    setStatus(QStringLiteral("Nothing was changed · %1 %2").arg(count).arg(noun));
     emit changed();
-    const auto count = rows.size();
-    showFeedback(QStringLiteral("Apply blocked"),
-                 QStringLiteral("Nothing was changed. Fix the %1 below, then apply again.")
-                     .arg(pluralized(count, QStringLiteral("problem"), QStringLiteral("problems"))),
-                 std::move(rows));
+    showFeedback(
+        QStringLiteral("Apply blocked"),
+        QStringLiteral("Nothing was changed. Fix the %1 below, then apply again.").arg(noun),
+        std::move(review.problems));
 }
 
 void TaggerSession::folderImagesReviewed(const bool accepted) {
@@ -3969,27 +3836,6 @@ void TaggerSession::updateTechnicalSummary() {
     }
     technical_ = parts.join(QStringLiteral(" · "));
     emit changed();
-}
-
-std::vector<QStringList>
-folderImageReviewRows(const std::vector<metadata::FolderImageWritePlan>& images) {
-    std::vector<QStringList> rows;
-    std::set<std::string> seen;
-    for (const auto& image : images) {
-        if (!seen.insert(image.raw_path).second) {
-            continue;
-        }
-        const auto identical = image.original && image.original->content_fingerprint ==
-                                                     image.image.content_fingerprint;
-        rows.push_back(QStringList{
-            QString::fromStdString(core::display_raw_path(image.raw_path)),
-            identical        ? QStringLiteral("Already matches")
-            : image.original ? QStringLiteral("Replace (retain backup)")
-                             : QStringLiteral("Create"),
-            QString::fromStdString(core::display_raw_path(image.image.raw_path)),
-        });
-    }
-    return rows;
 }
 
 } // namespace trackknife::bench

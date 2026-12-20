@@ -238,10 +238,10 @@ MetadataArtworkSection::MetadataArtworkSection(QWidget* parent)
     connect(session_, &ArtworkSession::feedbackRequested, this,
             &MetadataArtworkSection::showFeedback);
     connect(session_, &ArtworkSession::folderImagesReviewRequested, this,
-            [this](std::vector<metadata::FolderImageWritePlan> images) {
-                reviewFolderImages(this, images, [session = QPointer{session_}] {
+            [this](const std::vector<QStringList>& rows) {
+                reviewFolderImages(this, rows, [session = QPointer{session_}](bool accepted) {
                     if (session) {
-                        session->folderImagesReviewed(true);
+                        session->folderImagesReviewed(accepted);
                     }
                 });
             });

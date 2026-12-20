@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "workspace/preparation_planning.hpp"
 
+#include "bench/metadata_dialog_helpers.hpp"
 #include "bench/settings_keys.hpp"
 #include "trackknife/metadata/draft_document.hpp"
 #include "trackknife/operations/output_path_preflight.hpp"
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <numeric>
 #include <set>
 #include <string>
 #include <utility>
@@ -21,7 +23,6 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
     const auto& operation_selection = request.operations;
     const auto& tools = request.tools;
     const auto& draft = request.draft;
-    const auto& items = request.items;
     // Automatic scripts already staged their edits into the draft.
     const auto metadata_context_change_count =
         (operation_selection.save_tags ? draft.patch_count() : 0U) + request.artwork.size();
@@ -59,18 +60,17 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
     std::optional<operations::OutputPathPlan> path_plan;
     std::optional<operations::OutputPathPreflight> path_preflight;
     if (operation_selection.rename_files || operation_selection.move_files) {
-        const metadata::StagedMetadataPatchSet actual_source_tags;
         const auto& naming_selection = *request.selection;
-        const auto& naming_context = operation_selection.save_tags ? draft : actual_source_tags;
-        auto documents = metadata::materialize_metadata_draft(naming_selection, naming_context,
-                                                              items, cancellation);
+        std::vector<std::size_t> items(naming_selection.item_count());
+        std::iota(items.begin(), items.end(), std::size_t{0});
+        auto documents =
+            metadata::materialize_metadata_draft(naming_selection, draft, items, cancellation);
         if (!documents) {
             return std::unexpected(std::move(documents.error()));
         }
         std::vector<operations::OutputPathPlanningItem> planning_items;
         planning_items.reserve(items.size());
-        for (std::size_t position = 0U; position < items.size(); ++position) {
-            const auto item_index = items[position];
+        for (const auto item_index : items) {
             const auto& source = naming_selection.source(item_index);
             if (!source.source_revision) {
                 return core::fail(core::ErrorCode::conflict,
@@ -82,7 +82,7 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
                 .item_index = item_index,
                 .source_raw_path = source.raw_path,
                 .source_revision = *source.source_revision,
-                .final_metadata = std::move((*documents)[position]),
+                .final_metadata = std::move((*documents)[item_index]),
             });
         }
         auto planned = operations::plan_output_paths(
@@ -143,6 +143,128 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
     return operations::assemble_preparation_plan(operation_selection, metadata_context_change_count,
                                                  std::move(metadata_plan), std::move(path_plan),
                                                  std::move(path_preflight));
+}
+
+namespace {
+
+// The review only needs display text. Keep the actual images in the
+// reviewed plan and preserve the first occurrence of each raw path.
+struct CoverReview {
+    std::set<std::string> paths;
+    std::vector<QStringList> rows;
+
+    void add(const metadata::FolderImageWritePlan& image) {
+        if (!paths.insert(image.raw_path).second)
+            return;
+        const bool identical = image.original && image.original->content_fingerprint ==
+                                                     image.image.content_fingerprint;
+        rows.push_back({display_raw_path(image.raw_path),
+                        identical        ? QStringLiteral("Already matches")
+                        : image.original ? QStringLiteral("Replace (retain backup)")
+                                         : QStringLiteral("Create"),
+                        display_raw_path(image.image.raw_path)});
+    }
+
+    bool movingAway(const operations::OutputPathPreflight& paths_to_write) const {
+        if (paths.empty())
+            return false;
+        std::set<std::filesystem::path> folders;
+        for (const auto& path : paths)
+            folders.insert(std::filesystem::path{path}.parent_path());
+        return std::ranges::any_of(paths_to_write.sources, [&](const auto& source) {
+            return source.publication != operations::OutputPathPublicationKind::no_change &&
+                   folders.contains(
+                       std::filesystem::path{source.planned.source_raw_path}.parent_path());
+        });
+    }
+};
+
+} // namespace
+
+std::vector<QStringList> folderImageReviewRows(const metadata::ArtworkWritePlan& plan) {
+    CoverReview review;
+    for (const auto& source : plan.sources) {
+        if (source.folder_image)
+            review.add(*source.folder_image);
+    }
+    return std::move(review.rows);
+}
+
+PreparationReview reviewPreparation(operations::PreparationPlan plan) {
+    PreparationReview review;
+    if (plan.ready()) {
+        CoverReview covers;
+        if (plan.metadata) {
+            for (const auto& source : plan.metadata->sources) {
+                if (source.artwork && source.artwork->folder_image)
+                    covers.add(*source.artwork->folder_image);
+            }
+        }
+        // A cover that follows its album already names the new folder.
+        // Never leave one behind when its files move away.
+        if (plan.path_preflight && covers.movingAway(*plan.path_preflight)) {
+            review.moving_from_cover_folder = true;
+            return review;
+        }
+        review.covers = std::move(covers.rows);
+        review.plan = std::make_shared<const operations::PreparationPlan>(std::move(plan));
+        return review;
+    }
+
+    const auto report = [&](const std::string& path, const QString& detail) {
+        review.problems.push_back(
+            {path.empty() ? QStringLiteral("Selection") : display_raw_path(path), detail});
+    };
+    for (const auto& issue : plan.issues) {
+        if (issue.blocking)
+            report({}, display_utf8(issue.message));
+    }
+    std::size_t changes = 0;
+    if (plan.metadata) {
+        const auto check = [&](const auto& entry, const std::string& path, bool media) {
+            for (const auto& issue : entry.issues) {
+                if (!issue.blocking)
+                    continue;
+                if (media && issue.kind == metadata::MetadataWritePlanIssueKind::source_changed) {
+                    ++changes;
+                    review.changed.emplace(path, path);
+                }
+                report(path,
+                       QStringLiteral("%1: %2").arg(
+                           display_utf8(metadata::metadata_write_plan_issue_kind_name(issue.kind)),
+                           display_utf8(issue.error.message)));
+            }
+        };
+        for (const auto& source : plan.metadata->sources)
+            check(source, source.raw_path, true);
+        for (const auto& sheet : plan.metadata->cue_sheets)
+            check(sheet, sheet.raw_cue_path, false);
+        for (const auto& sidecar : plan.metadata->sidecars)
+            check(sidecar, sidecar.raw_audio_path, false);
+    }
+    if (plan.output_paths) {
+        for (const auto& issue : plan.output_paths->issues) {
+            if (issue.blocking)
+                report(issue.source_raw_path.value_or(std::string{}),
+                       QStringLiteral("%1: %2").arg(
+                           display_utf8(operations::output_path_plan_issue_kind_name(issue.kind)),
+                           display_utf8(issue.message)));
+        }
+    }
+    if (plan.path_preflight) {
+        for (const auto& issue : plan.path_preflight->issues) {
+            if (issue.blocking)
+                report(
+                    issue.source_raw_path,
+                    QStringLiteral("%1: %2").arg(
+                        display_utf8(operations::output_path_preflight_issue_kind_name(issue.kind)),
+                        display_utf8(issue.message)));
+        }
+    }
+    // Count issues separately from paths: one file can have several.
+    if (changes != review.problems.size())
+        review.changed.clear();
+    return review;
 }
 
 operations::DestinationProfile folderDestination(std::string root_raw_path) {

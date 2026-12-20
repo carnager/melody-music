@@ -153,7 +153,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     void pickerClosed();
     void feedbackRequested(const QString& title, const QString& summary,
                            std::vector<PreparationFeedbackRow> rows);
-    void folderImagesReviewRequested(std::vector<metadata::FolderImageWritePlan> images);
+    void folderImagesReviewRequested(std::vector<QStringList> rows);
 
   private:
     struct BatchResult;

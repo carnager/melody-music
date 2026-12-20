@@ -42,6 +42,7 @@ class QTemporaryDir;
 
 namespace trackknife::bench {
 
+struct PreparationReview;
 class MetadataGridModel;
 class MetadataAggregateModel;
 
@@ -413,7 +414,7 @@ class TaggerSession final : public QObject {
     void feedbackRequested(const QString& title, const QString& summary,
                            std::vector<PreparationFeedbackRow> rows, bool retry_offered);
     // Folder images this Apply writes, to be seen first (folderImagesReviewed).
-    void folderImagesReviewRequested(std::vector<metadata::FolderImageWritePlan> images);
+    void folderImagesReviewRequested(std::vector<QStringList> rows);
     void closeRequested();
     void openSettingsRequested(SettingsPage page);
     void openDestinationsRequested();
@@ -437,7 +438,7 @@ class TaggerSession final : public QObject {
         std::atomic<std::size_t> total{0};
         std::vector<std::pair<std::string, core::Error>> unreadable;
     };
-    using WritePlanResult = core::Result<operations::PreparationPlan>;
+    using WritePlanResult = core::Result<PreparationReview>;
     struct AutomaticChainPlan {
         metadata::MetadataTransformationChain chain;
         QStringList step_sources;
@@ -689,14 +690,5 @@ class TaggerSession final : public QObject {
     bool close_check_queued_{false};
     bool layout_state_saved_{false};
 };
-
-// The folder images an Apply writes, as they are reviewed first: where each
-// goes, what it does there, and the image written.
-inline constexpr auto folder_image_review_note =
-    "Save publishes these folder images and the reviewed media edits. Each file has its own "
-    "recovery journal; a later failure can leave earlier files saved. Existing folder images "
-    "retain a recovery backup.";
-[[nodiscard]] std::vector<QStringList>
-folderImageReviewRows(const std::vector<metadata::FolderImageWritePlan>& images);
 
 } // namespace trackknife::bench

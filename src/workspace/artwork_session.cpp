@@ -2,6 +2,7 @@
 
 #include "workspace/artwork_session.hpp"
 #include "workspace/apply_progress.hpp"
+#include "workspace/preparation_planning.hpp"
 
 #include "bench/artwork_fitting.hpp"
 #include "bench/file_work_tools.hpp"
@@ -1908,12 +1909,7 @@ void ArtworkSession::finishReview() {
     }
     auto plan = std::make_shared<const metadata::ArtworkWritePlan>(std::move(**result));
     if (plan->ready()) {
-        std::vector<metadata::FolderImageWritePlan> folders;
-        for (const auto& source : plan->sources) {
-            if (source.folder_image) {
-                folders.push_back(*source.folder_image);
-            }
-        }
+        auto folders = folderImageReviewRows(*plan);
         emit changed();
         if (folders.empty()) {
             startApply(std::move(plan));

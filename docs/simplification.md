@@ -67,6 +67,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Encoder preset validation | 194,558 | 8,400 |
 | Preset build dependencies | 194,582 | 8,376 |
 | Plugin settings and commands | 194,503 | 8,455 |
+| Tagger preparation and cover review | 194,473 | 8,485 |
 
 ## Catalogue and file requests
 
@@ -665,6 +666,19 @@ For a separate timing check, workspace_transport.cpp took a median
 2.321 s to compile at b6d4f5ee and 2.207 s after these changes. Use the
 build sample method below with that baseline. This file no longer needs
 recompilation for an edit to the encoder preset or plugin header.
+
+## Tagger preparation and cover review
+
+The planning worker collects problems and identifies changed files in
+one pass. Only changes to media sources allow an automatic reread with
+drafts kept. A blocked sidecar, CUE sheet or destination keeps the full
+problem list visible. The worker indexes cover folders once to check
+moves, and builds row indexes only for path operations.
+
+Both cover reviews pass display rows to the window. Cancelling releases
+the reviewed plan, so a late approval cannot start that write. The
+session tests cover mixed blockers, duplicate cover destinations, moves
+and a late approval after cancellation.
 
 ## Build sample
 
