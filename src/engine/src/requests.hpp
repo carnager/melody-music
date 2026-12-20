@@ -19,22 +19,21 @@ using protocol::Json;
 }
 
 inline core::Result<Json> call(const Connection& client, const std::string& method,
-                               const Json& params = Json::object(),
+                               Json params = Json::object(),
                                std::chrono::milliseconds timeout = std::chrono::seconds{10}) {
     if (!client) {
         return std::unexpected(client.error());
     }
-    return (*client)->call(method, params, timeout);
+    return (*client)->call(method, std::move(params), timeout);
 }
 
-inline core::Result<Json> run_job(const Connection& client, const std::string& job,
-                                  const Json& params,
+inline core::Result<Json> run_job(const Connection& client, const std::string& job, Json params,
                                   const std::function<void(const Json&)>& progress,
                                   const core::CancellationToken& cancellation) {
     if (!client) {
         return std::unexpected(client.error());
     }
-    return (*client)->run_job(job, params, progress, cancellation);
+    return (*client)->run_job(job, std::move(params), progress, cancellation);
 }
 
 inline core::Result<void> acknowledge(core::Result<Json> answer) {

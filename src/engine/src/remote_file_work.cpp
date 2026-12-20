@@ -284,13 +284,14 @@ RemoteFileWork::scan(const std::span<const loudness::LoudnessScanItem> items,
         }
         auto batch = Json::array();
         for (const auto position : job) {
-            batch.push_back(encoded[position]);
+            batch.push_back(std::move(encoded[position]));
         }
+        Json params{{"options", wire::encode(options)}};
+        params["items"] = std::move(batch);
         auto outcome =
             (*connection)
                 ->run_job(
-                    "loudness.scan",
-                    Json{{"items", std::move(batch)}, {"options", wire::encode(options)}},
+                    "loudness.scan", std::move(params),
                     [&paths, &progress, done_before, total = items.size()](const Json& reported) {
                         if (!progress) {
                             return;
@@ -484,12 +485,15 @@ RemoteFileWork::apply(const metadata::MetadataWritePlan& plan,
         }
         const auto sources_before = merged.sources.size();
         Json params{{"keep_undo", keep_undo}};
-        auto& part = params["plan"];
-        part = parts.next(job_bytes_);
+        auto part = parts.next(job_bytes_);
+        const auto sources = part.at("sources").size();
+        const auto sheets = part.at("cue_sheets").size();
+        const auto sidecars = part.at("sidecars").size();
+        params["plan"] = std::move(part);
         auto outcome =
             (*connection)
                 ->run_job(
-                    "metadata.apply", params,
+                    "metadata.apply", std::move(params),
                     [&progress, sources_before, total = plan.sources.size()](const Json& reported) {
                         if (!progress) {
                             return;
@@ -506,9 +510,8 @@ RemoteFileWork::apply(const metadata::MetadataWritePlan& plan,
         if (!result) {
             return std::unexpected(std::move(result.error()));
         }
-        if (result->sources.size() != part.at("sources").size() ||
-            result->cue_sheets.size() != part.at("cue_sheets").size() ||
-            result->sidecars.size() != part.at("sidecars").size()) {
+        if (result->sources.size() != sources || result->cue_sheets.size() != sheets ||
+            result->sidecars.size() != sidecars) {
             return std::unexpected(unexpected_answer("metadata.apply"));
         }
         for (auto& source : result->sources) {
@@ -620,7 +623,7 @@ RemoteFileWork::artist_image(const std::string& raw_path, const std::string& art
             return core::fail(core::ErrorCode::backend,
                               "the engine returned a malformed artist image");
         }
-        auto decoded = protocol::decode_raw_path(image->get<std::string>());
+        auto decoded = protocol::decode_raw_path(image->get_ref<const std::string&>());
         if (!decoded) {
             return core::fail(core::ErrorCode::backend,
                               "the engine sent an artist image that does not decode");
@@ -702,7 +705,7 @@ operations::ArtworkFileAccess RemoteFileWork::artwork_access() {
             if (bytes == answer->end() || !bytes->is_string()) {
                 return std::unexpected(unexpected_answer("artwork.image_bytes"));
             }
-            auto decoded = protocol::decode_raw_path(bytes->get<std::string>());
+            auto decoded = protocol::decode_raw_path(bytes->get_ref<const std::string&>());
             if (!decoded) {
                 return std::unexpected(std::move(decoded.error()));
             }

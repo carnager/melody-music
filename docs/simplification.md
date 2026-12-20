@@ -54,6 +54,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Bounded library reads | 195,495 | 7,463 |
 | Library page columns | 195,496 | 7,462 |
 | Reviewed writes across jobs | 195,429 | 7,529 |
+| Job delivery and client buffers | 195,391 | 7,567 |
 
 ## Catalogue and file requests
 
@@ -503,6 +504,18 @@ per file. Cancellation accounts for unstarted CUE sheets and sidecars too.
 Tag and cover jobs share validation, progress and result handling. The
 journal callback for tags, ratings, covers, CUE sheets and sidecars keeps
 the library refresh inside the commit and retains undo copies on request.
+
+## Job delivery and client buffers
+
+A completion could arrive between checking for a waiter and saving the
+outcome for later. Both paths now use the same lock as registration.
+A second waiter gets an error, and a disconnected client still returns a
+buffered result. The general event handler keeps seeing the same events.
+
+The client parses each line in place and moves job parameters and outcomes
+through the request. Cover and artist lookups share reply handling. A local
+socket test raced 5,000 registrations against progress and completion and
+checked each result against its job.
 
 ## Build sample
 

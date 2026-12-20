@@ -198,6 +198,61 @@ void a_job_done_before_its_submission_answers_is_not_lost(const std::filesystem:
     (*server)->stop();
 }
 
+void a_job_has_one_waiter_and_still_reaches_the_event_handler(const std::filesystem::path& path) {
+    using namespace std::chrono_literals;
+    protocol::Dispatcher dispatcher;
+    dispatcher.on("ready", [](const protocol::Json&) -> core::Result<protocol::Json> {
+        return protocol::Json::object();
+    });
+    auto server = engine::Server::listen(path, dispatcher);
+    require(server.has_value(), "the engine binds");
+    (*server)->start();
+    std::promise<void> progress;
+    std::promise<void> observed;
+    auto client = protocol::Client::connect(path);
+    require(client.has_value(), "the client connects");
+    (*client)->on_event([&observed](const protocol::Event& event) {
+        if (event.name == "job.finished") {
+            require(event.data.at("outcome").at("done") == true,
+                    "the general handler sees the outcome too");
+            if (event.data.at("job_id") == "early") {
+                observed.set_value();
+            }
+        }
+    });
+    require((*client)->call("ready").has_value(), "the event connection is established");
+    const auto sink = (*server)->sink();
+    auto waiting = std::async(std::launch::async, [&] {
+        return (*client)->await_job("live", [&](const protocol::Json&) { progress.set_value(); });
+    });
+    sink({.name = "job.progress", .data = {{"job_id", "live"}}});
+    require(progress.get_future().wait_for(5s) == std::future_status::ready,
+            "the waiter received progress");
+    auto duplicate =
+        std::async(std::launch::async, [&] { return (*client)->await_job("live", {}); });
+    require(duplicate.wait_for(5s) == std::future_status::ready,
+            "a second waiter cannot get stuck");
+    const auto refused = duplicate.get();
+    require(!refused && refused.error().code == core::ErrorCode::conflict,
+            "the first waiter owns the job");
+    for (const auto* id : {"live", "early"}) {
+        sink({.name = "job.finished", .data = {{"job_id", id}, {"outcome", {{"done", true}}}}});
+    }
+    require(observed.get_future().wait_for(5s) == std::future_status::ready, "both events arrived");
+    (*client)->close();
+    const auto finished = waiting.get();
+    require(finished && finished->value("done", false),
+            "the registered waiter received its result");
+    const auto early = (*client)->await_job("early", {});
+    require(early && early->value("done", false), "a buffered result survives disconnect");
+    auto lost = std::async(std::launch::async, [&] { return (*client)->await_job("lost", {}); });
+    require(lost.wait_for(5s) == std::future_status::ready, "waiting after disconnect cannot hang");
+    const auto failure = lost.get();
+    require(!failure && failure.error().code == core::ErrorCode::io,
+            "a missing result reports the disconnect");
+    (*server)->stop();
+}
+
 void a_vanished_engine_fails_rather_than_hangs(const std::filesystem::path& path) {
     // Unanswered until the test lets it go: stopping the server waits for
     // its handlers, so a handler that only slept would hold the stop as long.
@@ -245,8 +300,9 @@ int main() {
     events_reach_the_client(directory / "b.sock");
     a_vanished_engine_fails_rather_than_hangs(directory / "c.sock");
     a_job_done_before_its_submission_answers_is_not_lost(directory / "d.sock");
+    a_job_has_one_waiter_and_still_reaches_the_event_handler(directory / "e.sock");
     std::error_code ignored;
     std::filesystem::remove_all(directory, ignored);
-    std::cout << "protocol round trip: 4 scenarios\n";
+    std::cout << "protocol round trip: 5 scenarios\n";
     return EXIT_SUCCESS;
 }

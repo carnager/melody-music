@@ -30,13 +30,57 @@ using requests::malformed;
         if (!value.is_string()) {
             return std::unexpected(malformed(member));
         }
-        auto raw = protocol::decode_raw_path(value.get<std::string>());
+        auto raw = protocol::decode_raw_path(value.get_ref<const std::string&>());
         if (!raw) {
             return std::unexpected(malformed(member));
         }
         paths.push_back(std::move(*raw));
     }
     return paths;
+}
+
+// A missing cover is a successful null. Its bytes and its source path both
+// travel encoded, since neither is necessarily valid UTF-8.
+core::Result<std::optional<std::string>> cover_data(core::Result<Json> answer, const char* member) {
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    const auto value = answer->find(member);
+    if (value != answer->end()) {
+        if (value->is_null()) {
+            return std::nullopt;
+        }
+        if (value->is_string()) {
+            if (auto raw = protocol::decode_raw_path(value->get_ref<const std::string&>())) {
+                return std::optional{std::move(*raw)};
+            }
+        }
+    }
+    return std::unexpected(malformed(member));
+}
+
+core::Result<std::vector<unsigned char>> cover_image(core::Result<Json> answer) {
+    return cover_data(std::move(answer), "image").transform([](const auto& bytes) {
+        return bytes ? std::vector<unsigned char>(bytes->begin(), bytes->end())
+                     : std::vector<unsigned char>{};
+    });
+}
+
+core::Result<Json> artist_result(core::Result<Json> outcome, const std::string& fallback) {
+    if (!outcome) {
+        return outcome;
+    }
+    if (const auto failed = outcome->find("error"); failed != outcome->end()) {
+        const auto message = failed->is_object()   ? failed->value("message", fallback)
+                             : failed->is_string() ? failed->get<std::string>()
+                                                   : fallback;
+        return core::fail(core::ErrorCode::backend, message);
+    }
+    const auto result = outcome->find("result");
+    if (result == outcome->end() || !result->is_object()) {
+        return std::unexpected(malformed("result"));
+    }
+    return std::move(*result);
 }
 
 bool append_snapshot(std::vector<persistence::LibraryTrackSnapshot>& tracks, const Json& value) {
@@ -139,27 +183,8 @@ core::Result<std::size_t> RemoteCatalogue::refresh(const std::vector<std::string
 
 core::Result<std::vector<unsigned char>>
 RemoteCatalogue::artwork(const std::string& raw_path, const core::CancellationToken&) const {
-    auto answer = requests::call(connection(), "catalogue.artwork",
-                                 Json{{"path", protocol::encode_raw_path(raw_path)}});
-    if (!answer) {
-        return std::unexpected(std::move(answer.error()));
-    }
-    const auto found = answer->find("image");
-    if (found == answer->end()) {
-        return std::unexpected(malformed("image"));
-    }
-    if (found->is_null()) {
-        return std::vector<unsigned char>{};
-    }
-    if (!found->is_string()) {
-        return std::unexpected(malformed("image"));
-    }
-    // Bytes travel as paths do: base64.
-    auto decoded = protocol::decode_raw_path(found->get<std::string>());
-    if (!decoded) {
-        return std::unexpected(malformed("image"));
-    }
-    return std::vector<unsigned char>(decoded->begin(), decoded->end());
+    return cover_image(requests::call(connection(), "catalogue.artwork",
+                                      Json{{"path", protocol::encode_raw_path(raw_path)}}));
 }
 
 core::Result<std::optional<metadata::Lyrics>>
@@ -213,42 +238,21 @@ RemoteCatalogue::lyrics(const std::string& raw_path, const core::CancellationTok
 core::Result<std::optional<std::string>>
 RemoteCatalogue::artwork_source(const std::string& album_key,
                                 const core::CancellationToken&) const {
-    auto answer = requests::call(connection(), "catalogue.artwork_source",
-                                 Json{{"album_key", protocol::encode_raw_path(album_key)}});
-    if (!answer) {
-        return std::unexpected(std::move(answer.error()));
-    }
-    const auto found = answer->find("source");
-    if (found == answer->end()) {
-        return std::unexpected(malformed("source"));
-    }
-    // Null is an album with no cover, which is a success.
-    if (found->is_null()) {
-        return std::optional<std::string>{};
-    }
-    if (!found->is_string()) {
-        return std::unexpected(malformed("source"));
-    }
-    auto raw = protocol::decode_raw_path(found->get<std::string>());
-    if (!raw) {
-        return std::unexpected(malformed("source"));
-    }
-    return std::optional<std::string>{std::move(*raw)};
+    return cover_data(requests::call(connection(), "catalogue.artwork_source",
+                                     Json{{"album_key", protocol::encode_raw_path(album_key)}}),
+                      "source");
 }
 
 core::Result<persistence::LibraryScanResult>
 RemoteCatalogue::scan(const core::CancellationToken& cancellation,
                       persistence::LibraryScanProgress& progress) {
-    auto outcome = requests::run_job(
-        connection(), "catalogue.scan", Json::object(),
-        [&progress](const Json& reported) {
-            // The counters the caller is already polling are fed from the
-            // job's progress events, so a remote scan looks like a local one.
-            progress.visited.store(reported.value("visited", std::size_t{0}));
-            progress.indexed.store(reported.value("indexed", std::size_t{0}));
-            progress.failed.store(reported.value("failed", std::size_t{0}));
-        },
-        cancellation);
+    const auto update = [&progress](const Json& reported) {
+        progress.visited.store(reported.value("visited", std::size_t{0}));
+        progress.indexed.store(reported.value("indexed", std::size_t{0}));
+        progress.failed.store(reported.value("failed", std::size_t{0}));
+    };
+    auto outcome =
+        requests::run_job(connection(), "catalogue.scan", Json::object(), update, cancellation);
     if (!outcome) {
         return std::unexpected(std::move(outcome.error()));
     }
@@ -257,11 +261,8 @@ RemoteCatalogue::scan(const core::CancellationToken& cancellation,
     if (const auto failed = outcome->find("error"); failed != outcome->end()) {
         return core::fail(core::ErrorCode::backend, failed->get<std::string>());
     }
-    progress.visited.store(outcome->value("visited", std::size_t{0}));
-    progress.indexed.store(outcome->value("indexed", std::size_t{0}));
-    progress.failed.store(outcome->value("failed", std::size_t{0}));
-    // An engine before level 32 names none; one entry it cannot
-    // decode is passed over rather than failing the scan that happened.
+    update(*outcome);
+    // A malformed failure record must not invalidate a completed scan.
     std::vector<persistence::LibraryScanFailure> unreadable;
     if (const auto named = outcome->find("unreadable");
         named != outcome->end() && named->is_array()) {
@@ -293,25 +294,7 @@ RemoteCatalogue::artist_artwork(const std::string& artist, const int size,
     if (size > 0) {
         params["size"] = size;
     }
-    auto answer = requests::call(connection(), "catalogue.artist_artwork", params);
-    if (!answer) {
-        return std::unexpected(std::move(answer.error()));
-    }
-    const auto found = answer->find("image");
-    if (found == answer->end()) {
-        return std::unexpected(malformed("image"));
-    }
-    if (found->is_null()) {
-        return std::vector<unsigned char>{};
-    }
-    if (!found->is_string()) {
-        return std::unexpected(malformed("image"));
-    }
-    auto decoded = protocol::decode_raw_path(found->get<std::string>());
-    if (!decoded) {
-        return std::unexpected(malformed("image"));
-    }
-    return std::vector<unsigned char>(decoded->begin(), decoded->end());
+    return cover_image(requests::call(connection(), "catalogue.artist_artwork", std::move(params)));
 }
 
 core::Result<bool>
@@ -321,24 +304,15 @@ RemoteCatalogue::fetch_artist_image(const std::string& artist, const bool force,
     if (force) {
         params["force"] = true;
     }
-    auto outcome = requests::run_job(connection(), "artist.image", params, {}, cancellation);
-    if (!outcome) {
-        return std::unexpected(std::move(outcome.error()));
-    }
-    if (const auto failed = outcome->find("error"); failed != outcome->end()) {
-        const auto message =
-            failed->is_object()
-                ? failed->value("message", std::string{"artist image lookup failed"})
-            : failed->is_string() ? failed->get<std::string>()
-                                  : std::string{"artist image lookup failed"};
-        return core::fail(core::ErrorCode::backend, message);
-    }
-    const auto result = outcome->find("result");
-    if (result == outcome->end() || !result->is_object()) {
-        return std::unexpected(malformed("result"));
+    auto result = artist_result(
+        requests::run_job(connection(), "artist.image", std::move(params), {}, cancellation),
+        "artist image lookup failed");
+    if (!result) {
+        return std::unexpected(std::move(result.error()));
     }
     const auto image = result->find("image");
-    return image != result->end() && image->is_string() && !image->get<std::string>().empty();
+    return image != result->end() && image->is_string() &&
+           !image->get_ref<const std::string&>().empty();
 }
 
 core::Result<ArtistImageFetchResult>
@@ -355,19 +329,9 @@ RemoteCatalogue::fetch_missing_artist_images(const core::CancellationToken& canc
             progress.failed.store(reported.value("failed", std::size_t{0}));
         },
         cancellation);
-    if (!outcome) {
-        return std::unexpected(std::move(outcome.error()));
-    }
-    if (const auto failed = outcome->find("error"); failed != outcome->end()) {
-        const auto message =
-            failed->is_object() ? failed->value("message", std::string{"artist image fetch failed"})
-            : failed->is_string() ? failed->get<std::string>()
-                                  : std::string{"artist image fetch failed"};
-        return core::fail(core::ErrorCode::backend, message);
-    }
-    const auto result = outcome->find("result");
-    if (result == outcome->end() || !result->is_object()) {
-        return std::unexpected(malformed("result"));
+    auto result = artist_result(std::move(outcome), "artist image fetch failed");
+    if (!result) {
+        return std::unexpected(std::move(result.error()));
     }
     ArtistImageFetchResult summary{.total = result->value("total", std::size_t{0}),
                                    .fetched = result->value("fetched", std::size_t{0}),
@@ -385,21 +349,14 @@ RemoteCatalogue::fetch_missing_artist_images(const core::CancellationToken& canc
 }
 
 core::Result<void> RemoteCatalogue::add_root(const std::string& raw_path) {
-    auto answer = requests::call(connection(), "catalogue.add_root",
-                                 Json{{"path", protocol::encode_raw_path(raw_path)}});
-    if (!answer) {
-        return std::unexpected(std::move(answer.error()));
-    }
-    return {};
+    return requests::acknowledge(requests::call(
+        connection(), "catalogue.add_root", Json{{"path", protocol::encode_raw_path(raw_path)}}));
 }
 
 core::Result<void> RemoteCatalogue::remove_root(const std::string& raw_path) {
-    auto answer = requests::call(connection(), "catalogue.remove_root",
-                                 Json{{"path", protocol::encode_raw_path(raw_path)}});
-    if (!answer) {
-        return std::unexpected(std::move(answer.error()));
-    }
-    return {};
+    return requests::acknowledge(
+        requests::call(connection(), "catalogue.remove_root",
+                       Json{{"path", protocol::encode_raw_path(raw_path)}}));
 }
 
 namespace {

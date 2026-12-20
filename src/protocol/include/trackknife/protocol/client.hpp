@@ -95,9 +95,9 @@ class Client final {
 
     // Sends and waits for the matching response. A timeout is an error rather
     // than a hang: an engine that has gone away must not wedge a UI thread.
-    [[nodiscard]] core::Result<Json>
-    call(const std::string& method, const Json& params = Json::object(),
-         std::chrono::milliseconds timeout = std::chrono::seconds{10});
+    [[nodiscard]] core::Result<Json> call(const std::string& method, Json params = Json::object(),
+                                          std::chrono::milliseconds timeout = std::chrono::seconds{
+                                              10});
 
     // Submits a job, reports its progress, and waits for it to finish.
     //
@@ -108,9 +108,10 @@ class Client final {
     // belongs here because jobs are a protocol concept rather than something
     // each caller should reassemble.
     //
-    // on_progress runs on the reader thread. Cancelling asks the engine to
+    // Early progress is replayed by the caller, then the reader delivers live
+    // reports. Callbacks are serialized. Cancelling asks the engine to
     // stop; the job's own outcome reports whether it did.
-    [[nodiscard]] core::Result<Json> run_job(const std::string& job, const Json& params,
+    [[nodiscard]] core::Result<Json> run_job(const std::string& job, Json params,
                                              const std::function<void(const Json&)>& on_progress,
                                              const core::CancellationToken& cancellation = {});
 
@@ -146,7 +147,8 @@ class Client final {
     explicit Client(int descriptor);
 
     void read_loop();
-    [[nodiscard]] core::Result<void> write_line(const std::string& line);
+    void deliver_job_event(Event& event, bool preserve);
+    [[nodiscard]] core::Result<void> write_line(std::string payload);
     void fail_everything(const std::string& reason);
 
     int descriptor_{-1};
