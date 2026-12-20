@@ -229,6 +229,21 @@ void BenchMainWindowTest::Settings::lastFmIsHandedToTheEngine() {
     QVERIFY(other);
     QTRY_COMPARE(other->text(), QStringLiteral("Not reachable"));
     QTRY_COMPARE(state->text(), QStringLiteral("Scrobbling as listener"));
+    // Several changes before any response reaches the window must have
+    // the same effect as making them one at a time.
+    session->setLibraryOnly(true);
+    session->setLibraryOnly(false);
+    session->setLibraryOnly(true);
+    QTRY_COMPARE(state->text(), QStringLiteral("Scrobbling as listener, library only · 0 waiting"));
+    auto client = protocol::Client::connect(protocol::Endpoint{
+        .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(client);
+    const auto reported = (*client)->call("lastfm.status");
+    QVERIFY(reported && reported->at("library_only") == true && reported->size() == 5 &&
+            !reported->contains("server") && !reported->contains("session_key") &&
+            !reported->contains("api_key") && !reported->contains("secret"));
+    session->setLibraryOnly(false);
+    QTRY_COMPARE(state->text(), QStringLiteral("Scrobbling as listener · 0 waiting"));
     QFile::remove(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
                   QStringLiteral("/lastfm-v1.json"));
 }
@@ -281,6 +296,19 @@ void BenchMainWindowTest::Settings::listenBrainzIsHandedToTheEngine() {
         state->text(), QStringLiteral("Submitting as listener at %1 · 0 waiting").arg(at), 10'000);
     // Kept for the next engine, and the next time.
     QCOMPARE(QSettings{}.value(QStringLiteral("listenbrainz/server")).toString(), at);
+    auto* only = page->findChild<QCheckBox*>(QStringLiteral("listenbrainz-library-only"));
+    QVERIFY(only);
+    only->click();
+    only->click();
+    only->click();
+    QTRY_COMPARE(state->text(),
+                 QStringLiteral("Submitting as listener at %1, library only · 0 waiting").arg(at));
+    auto client = protocol::Client::connect(protocol::Endpoint{
+        .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(client);
+    const auto reported = (*client)->call("listenbrainz.status");
+    QVERIFY(reported && reported->at("library_only") == true && reported->size() == 6 &&
+            reported->at("server") == at.toStdString() && !reported->contains("token"));
     // A rejected replacement leaves the original account in place.
     accept_token = false;
     token->clear();

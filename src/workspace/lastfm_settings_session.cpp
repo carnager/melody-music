@@ -9,11 +9,8 @@
 #include <QDesktopServices>
 #include <QSettings>
 #include <QUrl>
-#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
-#include <chrono>
-#include <expected>
 #include <utility>
 
 namespace trackknife::bench {
@@ -59,7 +56,7 @@ LastFmSettingsSession::LastFmSettingsSession(Workspace& work, QObject* parent)
     refresh_.start(10000);
 
     for (int row = 0; row < static_cast<int>(engines_.size()); ++row) {
-        ask(row);
+        call(row, "lastfm.status");
     }
     send(QStringLiteral("status"));
 }
@@ -145,23 +142,7 @@ void LastFmSettingsSession::setLibraryOnly(const bool on) {
     library_only_ = on;
     send(QStringLiteral("library-only"), {on ? QStringLiteral("1") : QStringLiteral("0")});
     for (int row = 0; row < static_cast<int>(engines_.size()); ++row) {
-        setEngineState(row, QStringLiteral("Telling it…"));
-        const auto& engine = engines_[static_cast<std::size_t>(row)];
-        QtConcurrent::run([endpoint = engine.endpoint, on] {
-            auto client = protocol::Client::connect(endpoint);
-            if (!client) {
-                return QStringLiteral("Not reachable");
-            }
-            auto answer = (*client)->call("lastfm.set_options", {{"library_only", on}},
-                                          std::chrono::seconds{3});
-            return answer ? QString{} : QString::fromStdString(answer.error().message);
-        }).then(this, [this, row](const QString& error) {
-            if (error.isEmpty()) {
-                ask(row);
-            } else {
-                setEngineState(row, error);
-            }
-        });
+        call(row, "lastfm.set_options", {{"library_only", on}}, QStringLiteral("Telling it…"));
     }
 }
 
@@ -235,27 +216,6 @@ void LastFmSettingsSession::received(const QString& op, const QJsonObject& state
     emit changed();
 }
 
-void LastFmSettingsSession::ask(const int row) {
-    query(row, [](protocol::Client& client) -> Status {
-        auto answer =
-            client.call("lastfm.status", protocol::Json::object(), std::chrono::seconds{3});
-        if (!answer) {
-            return {QString::fromStdString(answer.error().message), {}};
-        }
-        const auto user = answer->value("user", protocol::Json{});
-        if (!user.is_string() || !answer->value("enabled", false)) {
-            return {QStringLiteral("Not scrobbling"), {}};
-        }
-        const auto name = QString::fromStdString(user.get<std::string>());
-        return {QStringLiteral("Scrobbling as %1%2 · %3 waiting")
-                    .arg(name, answer->value("library_only", false)
-                                   ? QStringLiteral(", library only")
-                                   : QString{})
-                    .arg(answer->value("pending", 0)),
-                name};
-    });
-}
-
 void LastFmSettingsSession::useAccount(const int row) {
     if (row < 0 || row >= static_cast<int>(engines_.size()) || work_.desktop_->lastfm_ == nullptr) {
         return;
@@ -266,33 +226,12 @@ void LastFmSettingsSession::useAccount(const int row) {
 }
 
 void LastFmSettingsSession::handOver(int row, const QJsonObject& session) {
-    const protocol::Json params{
-        {"api_key", session.value("api_key").toString().toStdString()},
-        {"secret", session.value("secret").toString().toStdString()},
-        {"session_key", session.value("session_key").toString().toStdString()},
-        {"user", session.value("user").toString().toStdString()},
-        {"library_only", library_only_}};
-    const auto& engine = engines_[static_cast<std::size_t>(row)];
-    QtConcurrent::run([endpoint = engine.endpoint, params]() -> std::expected<QString, QString> {
-        auto client = protocol::Client::connect(endpoint);
-        if (!client) {
-            return std::unexpected(QStringLiteral("Not reachable: %1")
-                                       .arg(QString::fromStdString(client.error().message)));
-        }
-        auto answer = (*client)->call("lastfm.set_session", params);
-        if (!answer) {
-            return std::unexpected(QStringLiteral("Not handed over: %1")
-                                       .arg(QString::fromStdString(answer.error().message)));
-        }
-        return QString::fromStdString(answer->value("user", std::string{}));
-    }).then(this, [this, row](const std::expected<QString, QString>& user) {
-        if (user) {
-            setEngineState(row, QStringLiteral("Scrobbling as %1").arg(*user),
-                           work_.desktop_->lastfm_user_);
-        } else {
-            setEngineState(row, user.error());
-        }
-    });
+    call(row, "lastfm.set_session",
+         {{"api_key", session.value("api_key").toString().toStdString()},
+          {"secret", session.value("secret").toString().toStdString()},
+          {"session_key", session.value("session_key").toString().toStdString()},
+          {"user", session.value("user").toString().toStdString()},
+          {"library_only", library_only_}});
 }
 
 QString LastFmSettingsSession::addEngine(const QString& address, const QString& password) {
@@ -310,7 +249,7 @@ QString LastFmSettingsSession::addEngine(const QString& address, const QString& 
     ++other_engines_;
     const auto row = static_cast<int>(engines_.size()) - 1;
     emit engineAdded(row);
-    ask(row);
+    call(row, "lastfm.status");
     return {};
 }
 

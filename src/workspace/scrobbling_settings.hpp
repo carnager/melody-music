@@ -4,10 +4,10 @@
 
 #include "trackknife/protocol/client.hpp"
 
+#include <QFutureWatcher>
 #include <QObject>
 #include <QString>
 
-#include <functional>
 #include <optional>
 #include <vector>
 
@@ -21,6 +21,11 @@ class Workspace;
 class ScrobblingSettings : public QObject {
     Q_OBJECT
 
+    struct Status {
+        QString text;
+        std::optional<QString> account;
+    };
+
   public:
     struct Engine {
         QString name;
@@ -28,6 +33,7 @@ class ScrobblingSettings : public QObject {
         QString state{QStringLiteral("Asking…")};
         QString account;
         protocol::Endpoint endpoint;
+        QFutureWatcher<Status>* reply{nullptr};
     };
 
     [[nodiscard]] const std::vector<Engine>& engines() const { return engines_; }
@@ -42,17 +48,19 @@ class ScrobblingSettings : public QObject {
   protected:
     ScrobblingSettings(Workspace& work, const QString& prefix, QObject* parent);
 
-    struct Status {
-        QString text;
-        QString account;
-    };
-    void query(int row, std::function<Status(protocol::Client&)> request);
+    void call(int row, std::string method, protocol::Json params = protocol::Json::object(),
+              const QString& doing = {});
     // A progress update leaves the last known account alone.
     void setEngineState(int row, const QString& text,
                         std::optional<QString> account = std::nullopt);
 
     std::vector<Engine> engines_;
     bool library_only_{false};
+
+  private:
+    static Status described(const protocol::Json& status, bool lastfm);
+    static Status request(const protocol::Endpoint& endpoint, const std::string& method,
+                          protocol::Json params);
 };
 
 } // namespace trackknife::bench

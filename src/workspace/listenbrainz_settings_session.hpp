@@ -38,9 +38,6 @@ class ListenBrainzSettingsSession final : public ScrobblingSettings {
     void setLibraryOnly(bool on);
 
   private:
-    static Status described(const protocol::Json& status);
-    void call(int row, const char* method, protocol::Json params, const QString& doing);
-
     QString server_;
     QString token_;
 };

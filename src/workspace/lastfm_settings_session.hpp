@@ -59,7 +59,6 @@ class LastFmSettingsSession final : public ScrobblingSettings {
     void send(const QString& op, const QStringList& args = {});
     void setWaiting(bool active);
     void received(const QString& op, const QJsonObject& state, const QString& error);
-    void ask(int row);
     void handOver(int row, const QJsonObject& session);
 
     Workspace& work_;

@@ -62,6 +62,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Playback order and track lookup | 194,858 | 8,100 |
 | Private engine state | 194,848 | 8,110 |
 | Scrobbling queues and account changes | 194,754 | 8,204 |
+| Scrobbling settings requests | 194,708 | 8,250 |
 
 ## Catalogue and file requests
 
@@ -605,6 +606,14 @@ Changes to an account and its options take effect after the save succeeds.
 An unreadable queue is left alone. Local test servers exercise delayed
 responses, a malformed acknowledgement, retry after restart and fallback
 to sending one listen at a time when a batch is refused.
+
+## Scrobbling settings requests
+
+Engines answer account changes with the same public fields as status.
+The desktop uses that answer directly for Last.fm options, saving a
+second connection. Each settings row sends changes in click order and
+shows the latest reply. Different engines still work independently.
+Window tests toggle both options rapidly and check the engine's reply.
 
 ## Build sample
 
