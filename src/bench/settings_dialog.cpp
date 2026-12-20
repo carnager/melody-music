@@ -1444,16 +1444,16 @@ void SettingsDialog::bind(QComboBox* box, const std::vector<SettingsSession::Cho
 
 void SettingsDialog::editPluginSettings(const Plugin& plugin) {
     // As the draft has them, else as they are saved.
-    QVariantMap current;
+    auto current = pluginSettingValues(plugin);
     const auto keyOf = [](const QString& name, const PluginSetting& setting) {
         return setting.kind == PluginSetting::Kind::secret ? pluginSecretKey(name, setting.key)
                                                            : pluginSettingKey(name, setting.key);
     };
     for (const auto& setting : plugin.settings) {
         const auto key = keyOf(plugin.name, setting);
-        current[setting.key] = session_->values().contains(key)
-                                   ? session_->value(key)
-                                   : pluginSettingValue(plugin.name, setting);
+        if (session_->values().contains(key)) {
+            current[setting.key] = session_->value(key);
+        }
     }
     // Not held up for: the dialog answers when it closes.
     auto* dialog = new PluginSettingsDialog(plugin, current, this);

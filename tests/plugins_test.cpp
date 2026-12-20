@@ -895,6 +895,7 @@ void PluginsTest::settingsAreReadKeptAndHandedOn() {
     QFile::remove(pluginSecretsFile());
     auto told = pluginSettings(*plugin);
     QCOMPARE(told.value(QStringLiteral("url")).toString(), QStringLiteral("http://localhost:8080"));
+    QVERIFY(told.value(QStringLiteral("token")).isString());
     QCOMPARE(told.value(QStringLiteral("token")).toString(), QString{});
     QCOMPARE(told.value(QStringLiteral("verbose")).toBool(false), true);
     QCOMPARE(told.value(QStringLiteral("mode")).toString(), QStringLiteral("b"));
@@ -999,10 +1000,17 @@ void PluginsTest::richerSettingsAndDirectoriesAreHandedOn() {
     QCOMPARE(told.value(QStringLiteral("notes")).toString(), QStringLiteral("line1\nline2"));
     QCOMPARE(told.value(QStringLiteral("export_dir")).toString(), QStringLiteral("/tmp/out"));
 
+    const auto every = QStringLiteral("every");
+    QSettings{}.setValue(pluginSettingKey(plugin->name, every), QStringLiteral("invalid"));
+    QCOMPARE(pluginSettingValues(*plugin).value(every).toInt(), 45);
+    QCOMPARE(pluginSettings(*plugin).value(every).toInt(), 45);
+    QCOMPARE(pluginTriggerMinutes(*plugin, plugin->triggers.front()), 45);
+
     // Stored number is clamped to [min, max] and reflected in trigger interval.
     QSettings{}.setValue(pluginSettingKey(QStringLiteral("richer"), QStringLiteral("every")),
                          99999);
-    QCOMPARE(pluginSettings(*plugin).value(QStringLiteral("every")).toInt(), 10080);
+    QCOMPARE(pluginSettingValues(*plugin).value(every).toInt(), 10080);
+    QCOMPARE(pluginSettings(*plugin).value(every).toInt(), 10080);
     QCOMPARE(pluginTriggerMinutes(*plugin, plugin->triggers.front()), 10080);
     QSettings{}.setValue(pluginSettingKey(QStringLiteral("richer"), QStringLiteral("every")), 0);
     QCOMPARE(pluginTriggerMinutes(*plugin, plugin->triggers.front()), 0);
@@ -1942,6 +1950,15 @@ void PluginsTest::triggersAreReadAndTold() {
     const auto refused = [&read, &problem](const QString& triggers) {
         return !read(triggers).has_value() && !problem.isEmpty();
     };
+    const auto schedule =
+        QStringLiteral(R"({"id":"weekly","on":"every","every":%1,"run":["./x"],"timeout":%2})");
+    const auto weekly = read(schedule.arg(10080).arg(21600));
+    QVERIFY2(weekly.has_value(), qPrintable(problem));
+    QCOMPARE(weekly->triggers.front().timeout_seconds, 21600);
+    QCOMPARE(pluginTriggerMinutes(*weekly, weekly->triggers.front()), 10080);
+    QVERIFY(refused(schedule.arg(10081).arg(21600)));
+    QVERIFY(refused(schedule.arg(10080).arg(21601)));
+    QVERIFY(refused(QStringLiteral(R"({"id":"x","on":"start","run":["./x",12]})")));
     QVERIFY(refused(QStringLiteral(R"({"on": "start", "run": ["./x"]})")));
     QVERIFY(refused(QStringLiteral(R"({"id": "x", "on": "sometimes", "run": ["./x"]})")));
     QVERIFY(refused(QStringLiteral(R"({"id": "x", "on": [], "run": ["./x"]})")));

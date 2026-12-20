@@ -200,8 +200,8 @@ struct FoundPlugin {
 [[nodiscard]] bool isPluginSecretKey(const QString& settings_key);
 [[nodiscard]] QString pluginSecretsFile();
 void savePluginSecret(const QString& settings_key, const QString& value);
-// What it is set to, else its fallback.
-[[nodiscard]] QVariant pluginSettingValue(const QString& plugin, const PluginSetting& setting);
+// The values shown in Settings, including defaults for missing or invalid values.
+[[nodiscard]] QVariantMap pluginSettingValues(const Plugin& plugin);
 // Every one of the plugin's, by key, as a run is given them.
 [[nodiscard]] QJsonObject pluginSettings(const Plugin& plugin);
 // Read both settings files once per reload, opening secrets only if requested.

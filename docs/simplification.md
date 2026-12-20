@@ -66,6 +66,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Conversion preset storage | 194,577 | 8,381 |
 | Encoder preset validation | 194,558 | 8,400 |
 | Preset build dependencies | 194,582 | 8,376 |
+| Plugin settings and commands | 194,503 | 8,455 |
 
 ## Catalogue and file requests
 
@@ -646,6 +647,24 @@ preset header fell from 109 to 17, the conversion job from 47 to 6 and
 metadata transformations from 116 to 53. Count unique objects in the
 union of the melody and melodyd dev builds using Ninja's commands and
 deps tools. This measures the scope of recompilation, not elapsed time.
+
+## Plugin settings and commands
+
+The plugin editor, timers and plugin host use one settings reader. The
+editor reads all saved values together and applies unsaved changes over
+them. Secrets still live apart. Actions, providers, panels, statuses and
+triggers share argument and timeout checks, with each kind keeping its
+own limits. Status and trigger intervals share one parser.
+
+The workspace only needs the plugin library details when it assembles
+them for a panel. Objects depending on plugins.hpp fell from 54 to 32.
+Using the same measurement as for presets, the output path plan header
+also fell from 115 to 78 across the two commits since b6d4f5ee.
+
+For a separate timing check, workspace_transport.cpp took a median
+2.321 s to compile at b6d4f5ee and 2.207 s after these changes. Use the
+build sample method below with that baseline. This file no longer needs
+recompilation for an edit to the encoder preset or plugin header.
 
 ## Build sample
 

@@ -25,7 +25,6 @@
 #include "uicommon/track_view_layout.hpp"
 #include "workspace/cover_loader.hpp"
 #include "workspace/file_work_types.hpp"
-#include "workspace/plugins.hpp"
 #include "workspace/workspace_types.hpp"
 
 #include <QElapsedTimer>
@@ -68,6 +67,7 @@ struct LoudnessSidecarCommitResult;
 
 namespace trackknife::bench {
 
+struct PluginPanelLibrary;
 class PresetService;
 struct TaggerOpening;
 struct ConvertDialogItem;
