@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "trackknife/core/posix.hpp"
+#include "trackknife/core/local_file.hpp"
 
 // Format-agnostic core of the prepared-copy text writers.
 // Everything here operates on plans, documents, and
@@ -44,37 +44,6 @@
 namespace trackknife::metadata::text_writer_detail {
 
 inline constexpr std::size_t copy_buffer_size = 1U * 1024U * 1024U;
-
-class Descriptor final {
-  public:
-    Descriptor() = default;
-    explicit Descriptor(const int value) : value_{value} {}
-    Descriptor(const Descriptor&) = delete;
-    Descriptor& operator=(const Descriptor&) = delete;
-    Descriptor(Descriptor&& other) noexcept : value_{std::exchange(other.value_, -1)} {}
-    Descriptor& operator=(Descriptor&& other) noexcept {
-        if (this != &other) {
-            static_cast<void>(close());
-            value_ = std::exchange(other.value_, -1);
-        }
-        return *this;
-    }
-    ~Descriptor() { static_cast<void>(close()); }
-
-    [[nodiscard]] int get() const noexcept { return value_; }
-    [[nodiscard]] bool valid() const noexcept { return value_ >= 0; }
-
-    [[nodiscard]] bool close() noexcept {
-        if (!valid()) {
-            return true;
-        }
-        const auto descriptor = std::exchange(value_, -1);
-        return ::close(descriptor) == 0;
-    }
-
-  private:
-    int value_{-1};
-};
 
 class PreparedPathGuard final {
   public:
@@ -154,16 +123,7 @@ class PreparedPathGuard final {
 [[nodiscard]] inline bool same_revision(const int descriptor, const struct stat& observed,
                                         const core::LocalSourceRevision& expected) {
     return observed.st_size >= 0 &&
-           core::same_revision(
-               expected,
-               core::LocalSourceRevision{.device = static_cast<std::uint64_t>(observed.st_dev),
-                                         .inode = static_cast<std::uint64_t>(observed.st_ino),
-                                         .size = static_cast<std::uint64_t>(observed.st_size),
-                                         .modification_time_seconds =
-                                             static_cast<std::int64_t>(observed.st_mtim.tv_sec),
-                                         .modification_time_nanoseconds =
-                                             static_cast<std::int64_t>(observed.st_mtim.tv_nsec)},
-               descriptor);
+           core::same_revision(expected, core::revision_from_stat(observed), descriptor);
 }
 
 [[nodiscard]] inline core::Result<mode_t> copy_source_exclusively(
@@ -171,7 +131,7 @@ class PreparedPathGuard final {
     const core::LocalSourceRevision& expected_revision, const std::string& prepared_raw_path,
     const core::CancellationToken& cancellation, PreparedPathGuard& prepared_guard) {
     const std::string label{format_label};
-    Descriptor source{::open(source_raw_path.c_str(), O_RDONLY | O_CLOEXEC)};
+    core::FileDescriptor source{::open(source_raw_path.c_str(), O_RDONLY | O_CLOEXEC)};
     if (!source.valid()) {
         return std::unexpected(system_error("opening " + label + " source for copy failed", errno,
                                             source_raw_path, prepared_raw_path));
@@ -188,7 +148,7 @@ class PreparedPathGuard final {
             source_raw_path, prepared_raw_path));
     }
 
-    Descriptor destination{
+    core::FileDescriptor destination{
         ::open(prepared_raw_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)};
     if (!destination.valid()) {
         const auto number = errno;

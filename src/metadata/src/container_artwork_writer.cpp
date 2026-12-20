@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "mp4_item_factory_detail.hpp"
-#include "trackknife/core/posix.hpp"
+#include "trackknife/core/local_file.hpp"
 #include "trackknife/metadata/artwork_writers.hpp"
 
 #include "container_preservation_detail.hpp"
@@ -724,7 +724,7 @@ prepare_composed_metadata_write_copy(const MetadataWritePlanSource& plan,
     const auto flac = plan.adapter_name == "taglib-flac-v1";
     const auto* format = flac ? nullptr : container_format(plan.adapter_name);
     if (flac) {
-        const text_writer_detail::Descriptor descriptor{
+        const core::FileDescriptor descriptor{
             ::open(prepared.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)};
         if (!descriptor.valid()) {
             return fail("could not exclusively create prepared file");

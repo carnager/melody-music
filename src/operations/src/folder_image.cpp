@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "trackknife/core/posix.hpp"
+#include "trackknife/core/local_file.hpp"
 
 #include "trackknife/operations/metadata_commit.hpp"
 #include "trackknife/operations/undo_copies.hpp"
@@ -26,16 +26,6 @@ namespace {
 using State = MetadataOperationJournalState;
 std::mutex folder_mutex;
 
-struct Descriptor {
-    int fd{-1};
-    explicit Descriptor(int value) : fd(value) {}
-    ~Descriptor() {
-        if (fd >= 0)
-            ::close(fd);
-    }
-    Descriptor(const Descriptor&) = delete;
-    Descriptor& operator=(const Descriptor&) = delete;
-};
 core::Error error(std::string message) {
     return {.code = core::ErrorCode::conflict, .message = std::move(message), .context = {}};
 }
@@ -46,24 +36,22 @@ core::Error io_error() {
 
 // Open every directory component without following symlinks, retaining the
 // directory descriptor for all mutations. Never reinterpret a raw path as UTF-8.
-core::Result<int> open_parent(const std::string& path) {
+core::Result<core::FileDescriptor> open_parent(const std::string& path) {
     const auto parent = std::filesystem::path{path}.parent_path();
     if (!parent.is_absolute())
         return std::unexpected(error("Folder image paths must be absolute"));
-    int fd = ::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (fd < 0)
+    core::FileDescriptor fd{::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
+    if (!fd.valid())
         return std::unexpected(io_error());
     for (const auto& component : parent.relative_path()) {
         if (component == "." || component == ".." || component.empty()) {
-            ::close(fd);
             return std::unexpected(error("Folder image paths must not traverse directories"));
         }
-        const int next =
-            ::openat(fd, component.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-        ::close(fd);
-        if (next < 0)
+        core::FileDescriptor next{
+            ::openat(fd.get(), component.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)};
+        if (!next.valid())
             return std::unexpected(io_error());
-        fd = next;
+        fd = std::move(next);
     }
     return fd;
 }
@@ -151,45 +139,45 @@ bool read_all(int fd, std::vector<char>& bytes) {
 core::Result<core::LocalSourceRevision> copy_backup(int fd, const std::string& name, int backup_fd,
                                                     const std::string& backup) {
     constexpr off_t limit = 256 * 1024 * 1024;
-    Descriptor source{::openat(fd, name.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC)};
+    core::FileDescriptor source{::openat(fd, name.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC)};
     struct stat status{};
-    if (source.fd < 0 || ::fstat(source.fd, &status) != 0)
+    if (!source.valid() || ::fstat(source.get(), &status) != 0)
         return std::unexpected(io_error());
     if (status.st_size < 0 || status.st_size > limit)
         return std::unexpected(error("Folder image is too large to back up by copy"));
     std::vector<char> original(static_cast<std::size_t>(status.st_size));
-    if (!read_all(source.fd, original))
+    if (!read_all(source.get(), original))
         return std::unexpected(error("Folder image changed while backed up"));
-    Descriptor copy{::openat(backup_fd, backup.c_str(),
-                             O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600)};
-    if (copy.fd < 0)
+    core::FileDescriptor copy{::openat(backup_fd, backup.c_str(),
+                                       O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600)};
+    if (!copy.valid())
         return std::unexpected(io_error());
     const auto discard = [&](core::Error issue) -> core::Result<core::LocalSourceRevision> {
         static_cast<void>(::unlinkat(backup_fd, backup.c_str(), 0));
         return std::unexpected(std::move(issue));
     };
     for (std::size_t offset = 0; offset < original.size();) {
-        const auto count = ::write(copy.fd, original.data() + offset, original.size() - offset);
+        const auto count = ::write(copy.get(), original.data() + offset, original.size() - offset);
         if (count < 0 && errno == EINTR)
             continue;
         if (count <= 0)
             return discard(io_error());
         offset += static_cast<std::size_t>(count);
     }
-    if (core::keep_mode(copy.fd, status.st_mode & 07777) != 0 || ::fsync(copy.fd) != 0)
+    if (core::keep_mode(copy.get(), status.st_mode & 07777) != 0 || ::fsync(copy.get()) != 0)
         return discard(io_error());
-    const int written = std::exchange(copy.fd, -1);
-    if (::close(written) != 0)
+    if (!copy.close())
         return discard(io_error());
     // By path, after the close: the time an SMB mount then keeps. sshfs
     // refuses it, and the copy keeps its own.
     const std::array times{status.st_atim, status.st_mtim};
     static_cast<void>(::utimensat(backup_fd, backup.c_str(), times.data(), AT_SYMLINK_NOFOLLOW));
-    Descriptor reread{::openat(backup_fd, backup.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC)};
+    core::FileDescriptor reread{
+        ::openat(backup_fd, backup.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC)};
     std::vector<char> copied(original.size());
     struct stat after{};
-    if (reread.fd < 0 || !read_all(reread.fd, copied) || copied != original ||
-        ::fstat(source.fd, &after) != 0 || after.st_size != status.st_size ||
+    if (!reread.valid() || !read_all(reread.get(), copied) || copied != original ||
+        ::fstat(source.get(), &after) != 0 || after.st_size != status.st_size ||
         after.st_mtim.tv_sec != status.st_mtim.tv_sec ||
         after.st_mtim.tv_nsec != status.st_mtim.tv_nsec)
         return discard(error("Folder image backup copy failed verification"));
@@ -216,8 +204,7 @@ core::Result<MetadataRecoveryResult> recover_locked(MetadataOperationJournalReco
     auto backup_opened = open_parent(record.backup_raw_path);
     if (!backup_opened)
         return std::unexpected(backup_opened.error());
-    Descriptor backup_directory{*backup_opened};
-    const int backup_fd = backup_directory.fd;
+    const auto backup_fd = backup_opened->get();
     auto current = revision(fd, target);
     auto old = revision(backup_fd, backup);
     const auto reconcile = [&](core::Error issue) -> core::Result<MetadataRecoveryResult> {
@@ -318,10 +305,10 @@ recover_folder_image(const MetadataOperationJournalRecord& record,
     auto opened = open_parent(record.source_raw_path);
     if (!opened)
         return std::unexpected(opened.error());
-    Descriptor directory{*opened};
-    if (auto locked = lock_directory(directory.fd); !locked)
+    const auto directory = opened->get();
+    if (auto locked = lock_directory(directory); !locked)
         return std::unexpected(locked.error());
-    return recover_locked(record, journal, directory.fd);
+    return recover_locked(record, journal, directory);
 }
 
 core::Result<MetadataCommitResult>
@@ -335,11 +322,11 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
     auto opened = open_parent(plan.raw_path);
     if (!opened)
         return std::unexpected(opened.error());
-    Descriptor directory{*opened};
-    if (auto locked = lock_directory(directory.fd); !locked)
+    const auto directory = opened->get();
+    if (auto locked = lock_directory(directory); !locked)
         return std::unexpected(locked.error());
     const auto name = basename(plan.raw_path);
-    auto current = revision(directory.fd, name);
+    auto current = revision(directory, name);
     if (!current)
         return std::unexpected(current.error());
     auto incomplete = journal.load_incomplete_for_source(plan.raw_path);
@@ -351,7 +338,7 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
     // Repeated tracks in the same folder share a destination. A previous
     // successful publication of exactly these bytes is an idempotent success.
     if (*current) {
-        auto image = metadata::read_artwork_image_file(descriptor_path(directory.fd, name));
+        auto image = metadata::read_artwork_image_file(descriptor_path(directory, name));
         if (!image)
             return std::unexpected(image.error());
         if (image->content_fingerprint == plan.image.content_fingerprint) {
@@ -368,8 +355,7 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
             image->content_fingerprint != plan.original->content_fingerprint)
             return std::unexpected(error("Folder image changed after review"));
         struct stat st{};
-        if (::fstatat(directory.fd, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0 ||
-            st.st_nlink != 1)
+        if (::fstatat(directory, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0 || st.st_nlink != 1)
             return std::unexpected(
                 error("Folder image replacement requires a single-link regular file"));
     } else if (plan.original)
@@ -408,20 +394,20 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
     auto backup_opened = open_parent(record.backup_raw_path);
     if (!backup_opened)
         return std::unexpected(backup_opened.error());
-    Descriptor backup_directory{*backup_opened};
-    Descriptor output{::openat(directory.fd, prepared.c_str(),
-                               O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644)};
+    const auto backup_directory = backup_opened->get();
+    core::FileDescriptor output{::openat(
+        directory, prepared.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644)};
     const auto fail = [&](core::Error issue) -> core::Result<MetadataCommitResult> {
-        auto recovered = recover_locked(record, journal, directory.fd);
+        auto recovered = recover_locked(record, journal, directory);
         if (!recovered)
             return std::unexpected(recovered.error());
         return std::unexpected(std::move(issue));
     };
-    if (output.fd < 0)
+    if (!output.valid())
         return fail(io_error());
     std::size_t offset = 0;
     while (offset < bytes->size()) {
-        const auto count = ::write(output.fd, bytes->data() + offset, bytes->size() - offset);
+        const auto count = ::write(output.get(), bytes->data() + offset, bytes->size() - offset);
         if (count < 0 && errno == EINTR)
             continue;
         if (count <= 0)
@@ -430,17 +416,17 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
     }
     if (*current) {
         struct stat original_status{};
-        if (::fstatat(directory.fd, name.c_str(), &original_status, AT_SYMLINK_NOFOLLOW) != 0 ||
-            core::keep_mode(output.fd, original_status.st_mode & 0777) != 0)
+        if (::fstatat(directory, name.c_str(), &original_status, AT_SYMLINK_NOFOLLOW) != 0 ||
+            core::keep_mode(output.get(), original_status.st_mode & 0777) != 0)
             return fail(io_error());
     }
-    if (::fsync(output.fd) != 0)
+    if (::fsync(output.get()) != 0)
         return fail(io_error());
-    auto prepared_revision = revision(directory.fd, prepared);
+    auto prepared_revision = revision(directory, prepared);
     if (!prepared_revision || !*prepared_revision)
         return fail(error("Prepared folder image vanished"));
     record.prepared_revision = **prepared_revision;
-    if (::fsync(directory.fd) != 0)
+    if (::fsync(directory) != 0)
         return fail(io_error());
     auto advanced = step(journal, record, State::prepared);
     if (!advanced)
@@ -449,16 +435,16 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
         return fail(core::Error{.code = core::ErrorCode::cancelled,
                                 .message = "Folder image publication cancelled",
                                 .context = {}});
-    auto fresh = revision(directory.fd, name);
+    auto fresh = revision(directory, name);
     if (!fresh || *fresh != *current)
         return fail(error("Folder image changed before publication"));
     const bool without_links = detail::filesystem_without_links_simulated();
     if (*current) {
         if (without_links ||
-            ::linkat(directory.fd, name.c_str(), backup_directory.fd, backup.c_str(), 0) != 0) {
+            ::linkat(directory, name.c_str(), backup_directory, backup.c_str(), 0) != 0) {
             if (!without_links && !detail::hard_link_refused(errno))
                 return fail(io_error());
-            auto copied = copy_backup(directory.fd, name, backup_directory.fd, backup);
+            auto copied = copy_backup(directory, name, backup_directory, backup);
             if (!copied)
                 return fail(copied.error());
             auto recorded =
@@ -469,18 +455,18 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
                                                .failure = std::nullopt,
                                                .backup_revision = *copied});
             if (!recorded) {
-                static_cast<void>(::unlinkat(backup_directory.fd, backup.c_str(), 0));
+                static_cast<void>(::unlinkat(backup_directory, backup.c_str(), 0));
                 return fail(recorded.error());
             }
             record.backup_revision = *copied;
         }
-        if (::fsync(directory.fd) != 0 || ::fsync(backup_directory.fd) != 0)
+        if (::fsync(directory) != 0 || ::fsync(backup_directory) != 0)
             return fail(io_error());
         const bool exchanged =
-            !without_links && core::rename_with_flags(directory.fd, prepared.c_str(), directory.fd,
+            !without_links && core::rename_with_flags(directory, prepared.c_str(), directory,
                                                       name.c_str(), RENAME_EXCHANGE) == 0;
         if (exchanged) {
-            auto displaced = revision(directory.fd, prepared);
+            auto displaced = revision(directory, prepared);
             if (!displaced || *displaced != *current) {
                 // Keep all evidence; never replace an unrecognized raced-in file.
                 return fail(error("Folder image changed during publication; recovery required"));
@@ -491,18 +477,17 @@ commit_folder_image(const metadata::FolderImageWritePlan& plan, MetadataOperatio
             // No exchange here: with the folder locked and the image checked
             // once more, a plain rename replaces it atomically, as a tag save
             // publishes; the backup holds the original either way.
-            auto again = revision(directory.fd, name);
+            auto again = revision(directory, name);
             if (!again || *again != *current)
                 return fail(error("Folder image changed during publication; recovery required"));
-            if (::renameat(directory.fd, prepared.c_str(), directory.fd, name.c_str()) != 0)
+            if (::renameat(directory, prepared.c_str(), directory, name.c_str()) != 0)
                 return fail(io_error());
         }
-    } else if (auto published =
-                   core::publish_no_replace_at(directory.fd, prepared, directory.fd, name);
+    } else if (auto published = core::publish_no_replace_at(directory, prepared, directory, name);
                !published) {
         return fail(published.error());
     }
-    auto recovered = recover_locked(record, journal, directory.fd);
+    auto recovered = recover_locked(record, journal, directory);
     if (!recovered)
         return std::unexpected(recovered.error());
     if (recovered->outcome != MetadataRecoveryOutcome::completed)

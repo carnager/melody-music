@@ -47,7 +47,6 @@ constexpr std::uint8_t padding_block_type = 1U;
 constexpr std::uint8_t vorbis_comment_block_type = 4U;
 constexpr std::uint8_t picture_block_type = 6U;
 
-using text_writer_detail::Descriptor;
 using text_writer_detail::PreparedPathGuard;
 using text_writer_detail::system_error;
 using text_writer_detail::writer_error;

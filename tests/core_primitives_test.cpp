@@ -5,6 +5,7 @@
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/error.hpp"
 #include "trackknife/core/listen_accounting.hpp"
+#include "trackknife/core/local_file.hpp"
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/posix.hpp"
 #include "trackknife/core/progress.hpp"
@@ -23,6 +24,7 @@
 #include <iostream>
 #include <ranges>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -556,7 +558,30 @@ void aRenumberedFileIsTheSameWhereInodesAreUnstable() {
     std::filesystem::remove(path);
 }
 
+void fileDescriptorsHaveOneOwner() {
+    using trackknife::core::FileDescriptor;
+    FileDescriptor other{::open("/dev/null", O_RDONLY | O_CLOEXEC)};
+    const int replaced = other.get();
+    int original = -1;
+    {
+        FileDescriptor file{::open("/dev/null", O_RDONLY | O_CLOEXEC)};
+        CHECK(file.valid() && other.valid());
+        original = file.get();
+        FileDescriptor moved{std::move(file)};
+        CHECK(moved.get() == original);
+        other = std::move(moved);
+        CHECK(other.get() == original);
+        CHECK(::fcntl(replaced, F_GETFD) == -1 && errno == EBADF);
+    }
+    // Both previous owners have been destroyed. Only other can close it.
+    CHECK(::fcntl(original, F_GETFD) >= 0);
+    CHECK(other.close());
+    CHECK(!other.valid() && ::fcntl(original, F_GETFD) == -1 && errno == EBADF);
+    CHECK(other.close());
+}
+
 int main() {
+    fileDescriptorsHaveOneOwner();
     aRenumberedFileIsTheSameWhereInodesAreUnstable();
     modesTheFilesystemRefusesAreKept();
     stableIdsRoundTrip();

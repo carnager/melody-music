@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "trackknife/core/posix.hpp"
+#include "trackknife/core/local_file.hpp"
 
 #include "trackknife/operations/file_publication.hpp"
 
@@ -56,49 +56,19 @@ constexpr std::size_t maximum_total_xattr_bytes = 64U * 1024U * 1024U;
     return record.content == Content::preserve_source_bytes;
 }
 
-class Descriptor final {
-  public:
-    Descriptor() = default;
-    explicit Descriptor(const int value) : value_{value} {}
-    Descriptor(const Descriptor&) = delete;
-    Descriptor& operator=(const Descriptor&) = delete;
-    Descriptor(Descriptor&& other) noexcept : value_{std::exchange(other.value_, -1)} {}
-    Descriptor& operator=(Descriptor&& other) noexcept {
-        if (this != &other) {
-            static_cast<void>(close());
-            value_ = std::exchange(other.value_, -1);
-        }
-        return *this;
-    }
-    ~Descriptor() { static_cast<void>(close()); }
-
-    [[nodiscard]] int get() const noexcept { return value_; }
-    [[nodiscard]] bool valid() const noexcept { return value_ >= 0; }
-
-  private:
-    [[nodiscard]] bool close() noexcept {
-        if (!valid()) {
-            return true;
-        }
-        return ::close(std::exchange(value_, -1)) == 0;
-    }
-
-    int value_{-1};
-};
-
 struct DirectoryWalk {
-    Descriptor descriptor;
+    core::FileDescriptor descriptor;
     std::vector<std::string> missing_raw_paths;
 };
 
 struct LockedSource {
-    Descriptor parent;
-    Descriptor source;
+    core::FileDescriptor parent;
+    core::FileDescriptor source;
     core::LocalSourceRevision revision;
 };
 
 struct PreparedCopy {
-    Descriptor descriptor;
+    core::FileDescriptor descriptor;
     core::LocalSourceRevision revision;
     // Non-blocking degradations on limited destination filesystems:
     // preservation that could not happen, surfaced to the user
@@ -177,16 +147,6 @@ system_error(const std::string_view operation, const int number, const std::stri
     return path.is_absolute() && path == path.lexically_normal();
 }
 
-[[nodiscard]] core::LocalSourceRevision revision_from_stat(const struct stat& status) {
-    return {
-        .device = static_cast<std::uint64_t>(status.st_dev),
-        .inode = static_cast<std::uint64_t>(status.st_ino),
-        .size = static_cast<std::uint64_t>(status.st_size),
-        .modification_time_seconds = static_cast<std::int64_t>(status.st_mtim.tv_sec),
-        .modification_time_nanoseconds = static_cast<std::int64_t>(status.st_mtim.tv_nsec),
-    };
-}
-
 // The folder an album left is removed once empty; undone, the
 // album comes back to it, made again -- that folder only, in the folder it
 // was in, never further up.
@@ -213,7 +173,8 @@ walk_directory(const std::string& raw_path, const bool allow_missing,
                               source_raw_path, target_raw_path, journal_id));
     }
     DirectoryWalk result{
-        .descriptor = Descriptor{::open("/", O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)},
+        .descriptor =
+            core::FileDescriptor{::open("/", O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)},
         .missing_raw_paths = {},
     };
     if (!result.descriptor.valid()) {
@@ -227,8 +188,8 @@ walk_directory(const std::string& raw_path, const bool allow_missing,
         components.push_back(component.native());
     }
     for (std::size_t index = 0U; index < components.size(); ++index) {
-        Descriptor next{::openat(result.descriptor.get(), components[index].c_str(),
-                                 O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
+        core::FileDescriptor next{::openat(result.descriptor.get(), components[index].c_str(),
+                                           O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
         if (next.valid()) {
             result.descriptor = std::move(next);
             current /= components[index];
@@ -254,7 +215,8 @@ walk_directory(const std::string& raw_path, const bool allow_missing,
 create_planned_directories(const FilePublicationJournalRecord& record) {
     const auto parent = std::filesystem::path{record.target_raw_path}.parent_path();
     DirectoryWalk result{
-        .descriptor = Descriptor{::open("/", O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)},
+        .descriptor =
+            core::FileDescriptor{::open("/", O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)},
         .missing_raw_paths = {},
     };
     if (!result.descriptor.valid()) {
@@ -267,8 +229,8 @@ create_planned_directories(const FilePublicationJournalRecord& record) {
     for (const auto& component_path : parent.relative_path()) {
         const auto& component = component_path.native();
         current /= component;
-        Descriptor next{::openat(result.descriptor.get(), component.c_str(),
-                                 O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
+        core::FileDescriptor next{::openat(result.descriptor.get(), component.c_str(),
+                                           O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
         if (next.valid()) {
             if (missing_index < record.planned_missing_directory_raw_paths.size() &&
                 current.native() == record.planned_missing_directory_raw_paths[missing_index]) {
@@ -299,8 +261,8 @@ create_planned_directories(const FilePublicationJournalRecord& record) {
                                                 record.source_raw_path, record.target_raw_path,
                                                 record.id));
         }
-        next = Descriptor{::openat(result.descriptor.get(), component.c_str(),
-                                   O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
+        next = core::FileDescriptor{::openat(result.descriptor.get(), component.c_str(),
+                                             O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
         if (!next.valid()) {
             return std::unexpected(system_error("Opening a created target directory failed", errno,
                                                 record.source_raw_path, record.target_raw_path,
@@ -324,7 +286,7 @@ create_planned_directories(const FilePublicationJournalRecord& record) {
 // lock manager exists) degrade gracefully — the revision revalidation
 // before every mutation carries correctness either way.
 [[nodiscard]] core::Result<void>
-lock_descriptor(const Descriptor& descriptor, const core::CancellationToken& cancellation,
+lock_descriptor(const core::FileDescriptor& descriptor, const core::CancellationToken& cancellation,
                 const std::string& source_raw_path, const std::string& target_raw_path,
                 const std::optional<core::StableId>& journal_id = std::nullopt) {
     auto operation = LOCK_EX | LOCK_NB;
@@ -360,8 +322,8 @@ open_locked_source(const std::string& raw_path, const core::LocalSourceRevision&
     if (!parent) {
         return std::unexpected(std::move(parent.error()));
     }
-    Descriptor source{::openat(parent->descriptor.get(), path.filename().c_str(),
-                               O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
+    core::FileDescriptor source{::openat(parent->descriptor.get(), path.filename().c_str(),
+                                         O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
     if (!source.valid()) {
         return std::unexpected(system_error("Opening the publication source failed", errno,
                                             raw_path, target_raw_path, journal_id));
@@ -387,7 +349,7 @@ open_locked_source(const std::string& raw_path, const core::LocalSourceRevision&
             "File publication requires one direct regular source path with one hard link", raw_path,
             target_raw_path, journal_id));
     }
-    const auto revision = revision_from_stat(descriptor_status);
+    const auto revision = core::revision_from_stat(descriptor_status);
     if (!core::same_revision(expected_revision, revision, source.get())) {
         return std::unexpected(publication_error(
             core::ErrorCode::conflict, "Publication source changed after filesystem preflight",
@@ -410,8 +372,8 @@ observe_direct_revision(const std::string& raw_path, const std::string& source_r
     if (!parent->missing_raw_paths.empty()) {
         return std::optional<core::LocalSourceRevision>{};
     }
-    Descriptor descriptor{::openat(parent->descriptor.get(), path.filename().c_str(),
-                                   O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
+    core::FileDescriptor descriptor{::openat(parent->descriptor.get(), path.filename().c_str(),
+                                             O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
     if (!descriptor.valid()) {
         if (errno == ENOENT) {
             return std::optional<core::LocalSourceRevision>{};
@@ -436,21 +398,21 @@ observe_direct_revision(const std::string& raw_path, const std::string& source_r
                               "A publication path has changed identity or hard-link topology",
                               source_raw_path, target_raw_path, journal_id));
     }
-    return std::optional{revision_from_stat(descriptor_status)};
+    return std::optional{core::revision_from_stat(descriptor_status)};
 }
 
 // On filesystems that renumber inodes, the locked source can have a newer
 // identity than the one the journal records from preflight. Use the live
 // revision for the initial alias check of a byte-preserving move.
 [[nodiscard]] core::Result<void>
-require_target_absent(const Descriptor& target_parent, const std::string& target_name,
+require_target_absent(const core::FileDescriptor& target_parent, const std::string& target_name,
                       const FilePublicationJournalRecord& record,
                       const core::LocalSourceRevision& expected_source) {
     struct stat status{};
     if (::fstatat(target_parent.get(), target_name.c_str(), &status, AT_SYMLINK_NOFOLLOW) == 0) {
         const auto same_source =
-            S_ISREG(status.st_mode) &&
-            core::same_file(record.target_raw_path, expected_source, revision_from_stat(status));
+            S_ISREG(status.st_mode) && core::same_file(record.target_raw_path, expected_source,
+                                                       core::revision_from_stat(status));
         return std::unexpected(publication_error(
             same_source ? core::ErrorCode::unsupported : core::ErrorCode::conflict,
             same_source ? "Case-only aliases are not yet safe for crash-recoverable atomic rename"
@@ -465,7 +427,7 @@ require_target_absent(const Descriptor& target_parent, const std::string& target
     return {};
 }
 
-[[nodiscard]] core::Result<void> require_target_absent(const Descriptor& target_parent,
+[[nodiscard]] core::Result<void> require_target_absent(const core::FileDescriptor& target_parent,
                                                        const std::string& target_name,
                                                        const FilePublicationJournalRecord& record) {
     return require_target_absent(target_parent, target_name, record,
@@ -473,9 +435,9 @@ require_target_absent(const Descriptor& target_parent, const std::string& target
 }
 
 [[nodiscard]] core::Result<void> require_descriptor_entry(
-    const Descriptor& descriptor, const Descriptor& parent, const std::string& name,
-    const core::LocalSourceRevision& expected_revision, const FilePublicationJournalRecord& record,
-    const std::string_view description) {
+    const core::FileDescriptor& descriptor, const core::FileDescriptor& parent,
+    const std::string& name, const core::LocalSourceRevision& expected_revision,
+    const FilePublicationJournalRecord& record, const std::string_view description) {
     struct stat descriptor_status{};
     struct stat path_status{};
     if (::fstat(descriptor.get(), &descriptor_status) != 0 ||
@@ -487,8 +449,8 @@ require_target_absent(const Descriptor& target_parent, const std::string& target
     if (!S_ISREG(path_status.st_mode) || path_status.st_nlink != 1 ||
         descriptor_status.st_dev != path_status.st_dev ||
         descriptor_status.st_ino != path_status.st_ino ||
-        revision_from_stat(descriptor_status) != expected_revision ||
-        revision_from_stat(path_status) != expected_revision) {
+        core::revision_from_stat(descriptor_status) != expected_revision ||
+        core::revision_from_stat(path_status) != expected_revision) {
         return std::unexpected(publication_error(
             core::ErrorCode::conflict,
             std::string{description} + " changed immediately before filesystem mutation",
@@ -505,9 +467,9 @@ require_locked_source_entry(const LockedSource& source, const std::string& sourc
                                     "locked publication source");
 }
 
-[[nodiscard]] core::Result<void> rename_no_replace(const Descriptor& source_parent,
+[[nodiscard]] core::Result<void> rename_no_replace(const core::FileDescriptor& source_parent,
                                                    const std::string& source_name,
-                                                   const Descriptor& target_parent,
+                                                   const core::FileDescriptor& target_parent,
                                                    const std::string& target_name,
                                                    const FilePublicationJournalRecord& record) {
     auto published = core::publish_no_replace_at(source_parent.get(), source_name,
@@ -522,7 +484,7 @@ require_locked_source_entry(const LockedSource& source, const std::string& sourc
 }
 
 [[nodiscard]] core::Result<void>
-remove_descriptor_entry(const Descriptor& descriptor, const Descriptor& parent,
+remove_descriptor_entry(const core::FileDescriptor& descriptor, const core::FileDescriptor& parent,
                         const std::string& name, const core::LocalSourceRevision& expected_revision,
                         const FilePublicationJournalRecord& record,
                         const std::string_view description) {
@@ -555,8 +517,8 @@ remove_descriptor_entry(const Descriptor& descriptor, const Descriptor& parent,
 // The source a publication replaces is kept, renamed beside
 // itself, never removed; retention releases it later, or undo restores it.
 [[nodiscard]] core::Result<void>
-retain_source_entry(const Descriptor& descriptor, const Descriptor& parent, const std::string& name,
-                    const core::LocalSourceRevision& expected_revision,
+retain_source_entry(const core::FileDescriptor& descriptor, const core::FileDescriptor& parent,
+                    const std::string& name, const core::LocalSourceRevision& expected_revision,
                     const FilePublicationJournalRecord& record) {
     if (auto current = require_descriptor_entry(descriptor, parent, name, expected_revision, record,
                                                 "publication source");
@@ -576,7 +538,7 @@ retain_source_entry(const Descriptor& descriptor, const Descriptor& parent, cons
     return {};
 }
 
-[[nodiscard]] core::Result<void> read_exact_at(const Descriptor& descriptor,
+[[nodiscard]] core::Result<void> read_exact_at(const core::FileDescriptor& descriptor,
                                                std::span<char> destination, std::uint64_t offset,
                                                const FilePublicationJournalRecord& record,
                                                const std::string_view description) {
@@ -599,7 +561,8 @@ retain_source_entry(const Descriptor& descriptor, const Descriptor& parent, cons
 }
 
 [[nodiscard]] core::Result<ExtendedAttributeListing>
-read_extended_attributes(const Descriptor& descriptor, const FilePublicationJournalRecord& record,
+read_extended_attributes(const core::FileDescriptor& descriptor,
+                         const FilePublicationJournalRecord& record,
                          const std::string_view description) {
     const auto listed = core::list_extended_attributes(descriptor.get(), nullptr, 0U);
     if (listed < 0 && (errno == ENOTSUP || errno == EOPNOTSUPP)) {
@@ -696,7 +659,7 @@ read_extended_attributes(const Descriptor& descriptor, const FilePublicationJour
 [[nodiscard]] core::Result<AppliedFilesystemMetadata>
 apply_copy_filesystem_metadata(const LockedSource& source, const struct stat& source_status,
                                const ExtendedAttributeListing& source_attributes,
-                               const Descriptor& prepared,
+                               const core::FileDescriptor& prepared,
                                const FilePublicationJournalRecord& record) {
     AppliedFilesystemMetadata applied;
     auto prepared_attributes =
@@ -875,7 +838,7 @@ apply_copy_filesystem_metadata(const LockedSource& source, const struct stat& so
 }
 
 [[nodiscard]] core::Result<PreparedCopy>
-copy_source_to_prepared(const LockedSource& source, const Descriptor& target_parent,
+copy_source_to_prepared(const LockedSource& source, const core::FileDescriptor& target_parent,
                         const FilePublicationJournalRecord& record,
                         const core::CancellationToken& cancellation) {
     if (source.revision.size > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max())) {
@@ -885,7 +848,7 @@ copy_source_to_prepared(const LockedSource& source, const Descriptor& target_par
     }
     struct stat source_status{};
     if (::fstat(source.source.get(), &source_status) != 0 ||
-        revision_from_stat(source_status) != source.revision) {
+        core::revision_from_stat(source_status) != source.revision) {
         return std::unexpected(publication_error(
             core::ErrorCode::conflict, "Source changed before verified copy publication",
             record.source_raw_path, record.target_raw_path, record.id));
@@ -895,8 +858,9 @@ copy_source_to_prepared(const LockedSource& source, const Descriptor& target_par
         return std::unexpected(std::move(source_attributes.error()));
     }
     const auto prepared_path = std::filesystem::path{record.prepared_raw_path};
-    Descriptor prepared{::openat(target_parent.get(), prepared_path.filename().c_str(),
-                                 O_RDWR | O_CLOEXEC | O_CREAT | O_EXCL | O_NOFOLLOW, 0600)};
+    core::FileDescriptor prepared{::openat(target_parent.get(), prepared_path.filename().c_str(),
+                                           O_RDWR | O_CLOEXEC | O_CREAT | O_EXCL | O_NOFOLLOW,
+                                           0600)};
     if (!prepared.valid()) {
         return std::unexpected(system_error("Creating the prepared target copy failed", errno,
                                             record.source_raw_path, record.target_raw_path,
@@ -986,7 +950,7 @@ copy_source_to_prepared(const LockedSource& source, const Descriptor& target_par
             core::ErrorCode::conflict, "Prepared target copy has invalid filesystem evidence",
             record.source_raw_path, record.target_raw_path, record.id));
     }
-    const auto prepared_revision = revision_from_stat(prepared_status);
+    const auto prepared_revision = core::revision_from_stat(prepared_status);
     if (auto current =
             require_descriptor_entry(prepared, target_parent, prepared_path.filename().native(),
                                      prepared_revision, record, "prepared target copy");
@@ -1046,7 +1010,7 @@ copy_source_to_prepared(const LockedSource& source, const Descriptor& target_par
     }
     struct stat final_status{};
     if (::fstat(prepared.get(), &final_status) != 0 ||
-        revision_from_stat(final_status) != prepared_revision ||
+        core::revision_from_stat(final_status) != prepared_revision ||
         (applied->ownership_preserved && (final_status.st_uid != source_status.st_uid ||
                                           final_status.st_gid != source_status.st_gid)) ||
         (applied->mode_preserved &&
@@ -1066,13 +1030,13 @@ copy_source_to_prepared(const LockedSource& source, const Descriptor& target_par
 }
 
 [[nodiscard]] core::Result<PreparedCopy>
-prepare_destination_artifact(const LockedSource& source, const Descriptor& target_parent,
+prepare_destination_artifact(const LockedSource& source, const core::FileDescriptor& target_parent,
                              const FilePublicationJournalRecord& record,
                              const FilePublicationDestinationArtifactPreparer& artifact_preparer,
                              const core::CancellationToken& cancellation) {
     struct stat source_status{};
     if (::fstat(source.source.get(), &source_status) != 0 ||
-        revision_from_stat(source_status) != source.revision) {
+        core::revision_from_stat(source_status) != source.revision) {
         return std::unexpected(publication_error(
             core::ErrorCode::conflict, "Source changed before destination-artifact preparation",
             record.source_raw_path, record.target_raw_path, record.id));
@@ -1109,8 +1073,8 @@ prepare_destination_artifact(const LockedSource& source, const Descriptor& targe
     }
 
     const auto prepared_path = std::filesystem::path{record.prepared_raw_path};
-    Descriptor prepared{::openat(target_parent.get(), prepared_path.filename().c_str(),
-                                 O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
+    core::FileDescriptor prepared{::openat(target_parent.get(), prepared_path.filename().c_str(),
+                                           O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
     if (!prepared.valid()) {
         return std::unexpected(system_error("Opening the prepared destination artifact failed",
                                             errno, record.source_raw_path, record.target_raw_path,
@@ -1124,14 +1088,14 @@ prepare_destination_artifact(const LockedSource& source, const Descriptor& targe
     struct stat prepared_status{};
     if (::fstat(prepared.get(), &prepared_status) != 0 || !S_ISREG(prepared_status.st_mode) ||
         prepared_status.st_nlink != 1 || prepared_status.st_size < 0 ||
-        revision_from_stat(prepared_status) != *prepared_result) {
+        core::revision_from_stat(prepared_status) != *prepared_result) {
         return std::unexpected(publication_error(
             core::ErrorCode::conflict,
             "Prepared destination artifact differs from the preparer's verified revision",
             record.source_raw_path, record.target_raw_path, record.id));
     }
     const auto cleanup = [&](core::Error failure) -> core::Result<PreparedCopy> {
-        const auto current_revision = revision_from_stat(prepared_status);
+        const auto current_revision = core::revision_from_stat(prepared_status);
         auto removed =
             remove_descriptor_entry(prepared, target_parent, prepared_path.filename().native(),
                                     current_revision, record, "prepared destination artifact");
@@ -1158,7 +1122,7 @@ prepare_destination_artifact(const LockedSource& source, const Descriptor& targe
                                     record.source_raw_path, record.target_raw_path, record.id));
     }
     if (::fstat(prepared.get(), &prepared_status) != 0 ||
-        revision_from_stat(prepared_status) != *prepared_result) {
+        core::revision_from_stat(prepared_status) != *prepared_result) {
         return cleanup(
             publication_error(core::ErrorCode::conflict,
                               "Prepared destination artifact changed while becoming durable",
@@ -1195,7 +1159,8 @@ verify_published_topology(const FilePublicationJournalRecord& record,
 }
 
 [[nodiscard]] core::Result<void>
-sync_publication_directories(const Descriptor& source_parent, const Descriptor& target_parent,
+sync_publication_directories(const core::FileDescriptor& source_parent,
+                             const core::FileDescriptor& target_parent,
                              const FilePublicationJournalRecord& record) {
     if (::fsync(source_parent.get()) != 0 || ::fsync(target_parent.get()) != 0) {
         return std::unexpected(system_error("Syncing renamed-file directories failed", errno,
@@ -1374,8 +1339,8 @@ verify_cross_source_removed_topology(const FilePublicationJournalRecord& record,
 }
 
 [[nodiscard]] core::Result<void> rollback_locked_cross_filesystem_target(
-    const FilePublicationJournalRecord& record, const Descriptor& target_descriptor,
-    const Descriptor& target_parent, const core::LocalSourceRevision& target_revision) {
+    const FilePublicationJournalRecord& record, const core::FileDescriptor& target_descriptor,
+    const core::FileDescriptor& target_parent, const core::LocalSourceRevision& target_revision) {
     auto source = observe_direct_revision(record.source_raw_path, record.source_raw_path,
                                           record.target_raw_path, record.id);
     auto prepared = observe_direct_revision(record.prepared_raw_path, record.source_raw_path,
@@ -1430,7 +1395,7 @@ commit_result(const FilePublicationJournalRecord& record,
 
 [[nodiscard]] core::Result<FilePublicationCommitResult> execute_created_same_filesystem_rename(
     FilePublicationJournalRecord record, const LockedSource& source,
-    const Descriptor& target_parent, FilePublicationJournal& journal,
+    const core::FileDescriptor& target_parent, FilePublicationJournal& journal,
     const FilePublicationDependentStateCommitter& dependent_state_committer,
     const core::CancellationToken& cancellation) {
     const auto finish_before_publication =
@@ -1522,7 +1487,8 @@ commit_result(const FilePublicationJournalRecord& record,
 
 [[nodiscard]] core::Result<FilePublicationCommitResult> execute_prepared_publication(
     FilePublicationJournalRecord record, const LockedSource& source,
-    const Descriptor& target_parent, const PreparedCopy& prepared, FilePublicationJournal& journal,
+    const core::FileDescriptor& target_parent, const PreparedCopy& prepared,
+    FilePublicationJournal& journal,
     const FilePublicationDependentStateCommitter& dependent_state_committer,
     const core::CancellationToken& cancellation) {
     const auto target_path = std::filesystem::path{record.target_raw_path};
@@ -2969,7 +2935,7 @@ finish_publication_undo(const FilePublicationBackupRecord& backup, FilePublicati
                                                 record.id));
         }
         std::string from_name = retained.filename().native();
-        std::optional<Descriptor> from_parent;
+        std::optional<core::FileDescriptor> from_parent;
         if (kept_status.st_dev == parent_status.st_dev) {
             auto parent = walk_directory(retained.parent_path().native(), false,
                                          record.source_raw_path, record.target_raw_path, record.id);

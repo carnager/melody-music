@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/core/atomic_rename.hpp"
-#include "trackknife/core/posix.hpp"
+#include "trackknife/core/local_file.hpp"
 
 #include "trackknife/operations/metadata_commit.hpp"
 
@@ -70,36 +70,6 @@ constexpr auto lock_retry_interval = std::chrono::milliseconds{10};
 
 using State = MetadataOperationJournalState;
 using BackupState = MetadataOperationBackupState;
-
-class Descriptor final {
-  public:
-    Descriptor() = default;
-    explicit Descriptor(const int value) : value_{value} {}
-    Descriptor(const Descriptor&) = delete;
-    Descriptor& operator=(const Descriptor&) = delete;
-    Descriptor(Descriptor&& other) noexcept : value_{std::exchange(other.value_, -1)} {}
-    Descriptor& operator=(Descriptor&& other) noexcept {
-        if (this != &other) {
-            static_cast<void>(close());
-            value_ = std::exchange(other.value_, -1);
-        }
-        return *this;
-    }
-    ~Descriptor() { static_cast<void>(close()); }
-
-    [[nodiscard]] int get() const noexcept { return value_; }
-    [[nodiscard]] bool valid() const noexcept { return value_ >= 0; }
-    [[nodiscard]] bool close() noexcept {
-        if (!valid()) {
-            return true;
-        }
-        const auto value = std::exchange(value_, -1);
-        return ::close(value) == 0;
-    }
-
-  private:
-    int value_{-1};
-};
 
 struct PhysicalKey {
     std::uint64_t device{0U};
@@ -196,11 +166,11 @@ acquire_process_lock(const core::LocalSourceRevision& revision,
     return ProcessSourceLock{std::move(mutex), std::move(lock)};
 }
 
-[[nodiscard]] core::Result<Descriptor>
+[[nodiscard]] core::Result<core::FileDescriptor>
 open_and_lock_file(const std::string& raw_path, const core::CancellationToken& cancellation,
                    const std::string& source_raw_path,
                    const std::optional<core::StableId>& journal_id = std::nullopt) {
-    Descriptor descriptor{::open(raw_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
+    core::FileDescriptor descriptor{::open(raw_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
     if (!descriptor.valid()) {
         return std::unexpected(
             system_error("opening mutation source failed", errno, source_raw_path, journal_id));
@@ -232,18 +202,8 @@ open_and_lock_file(const std::string& raw_path, const core::CancellationToken& c
     return descriptor;
 }
 
-[[nodiscard]] core::LocalSourceRevision revision_from_stat(const struct stat& status) {
-    return core::LocalSourceRevision{
-        .device = static_cast<std::uint64_t>(status.st_dev),
-        .inode = static_cast<std::uint64_t>(status.st_ino),
-        .size = static_cast<std::uint64_t>(status.st_size),
-        .modification_time_seconds = static_cast<std::int64_t>(status.st_mtim.tv_sec),
-        .modification_time_nanoseconds = static_cast<std::int64_t>(status.st_mtim.tv_nsec),
-    };
-}
-
 [[nodiscard]] core::Result<struct stat>
-locked_status(const Descriptor& descriptor, const std::string& source_raw_path,
+locked_status(const core::FileDescriptor& descriptor, const std::string& source_raw_path,
               const std::optional<core::StableId>& journal_id = std::nullopt) {
     struct stat status{};
     if (::fstat(descriptor.get(), &status) != 0) {
@@ -259,7 +219,8 @@ locked_status(const Descriptor& descriptor, const std::string& source_raw_path,
 }
 
 [[nodiscard]] core::Result<struct stat>
-require_direct_single_link_source(const Descriptor& descriptor, const std::string& source_raw_path,
+require_direct_single_link_source(const core::FileDescriptor& descriptor,
+                                  const std::string& source_raw_path,
                                   const core::LocalSourceRevision& expected_revision) {
     struct stat path_status{};
     if (::lstat(source_raw_path.c_str(), &path_status) != 0) {
@@ -278,7 +239,7 @@ require_direct_single_link_source(const Descriptor& descriptor, const std::strin
             "metadata commit does not yet support symlink or hard-linked source paths",
             source_raw_path));
     }
-    if (!core::same_revision(expected_revision, revision_from_stat(*descriptor_status),
+    if (!core::same_revision(expected_revision, core::revision_from_stat(*descriptor_status),
                              descriptor.get())) {
         return std::unexpected(operation_error(
             core::ErrorCode::conflict, "metadata source changed after the write plan was previewed",
@@ -303,7 +264,7 @@ struct ExtendedAttributeListing {
 };
 
 [[nodiscard]] core::Result<ExtendedAttributeListing>
-read_extended_attributes(const Descriptor& descriptor, const std::string& source_raw_path,
+read_extended_attributes(const core::FileDescriptor& descriptor, const std::string& source_raw_path,
                          const std::optional<core::StableId>& journal_id = std::nullopt) {
     const auto listed = core::list_extended_attributes(descriptor.get(), nullptr, 0U);
     if (listed < 0 && (errno == ENOTSUP || errno == EOPNOTSUPP)) {
@@ -384,9 +345,9 @@ read_extended_attributes(const Descriptor& descriptor, const std::string& source
 }
 
 [[nodiscard]] core::Result<void>
-apply_filesystem_metadata(const Descriptor& source, const struct stat& source_status,
+apply_filesystem_metadata(const core::FileDescriptor& source, const struct stat& source_status,
                           const ExtendedAttributeListing& source_attributes,
-                          const Descriptor& prepared, const std::string& source_raw_path,
+                          const core::FileDescriptor& prepared, const std::string& source_raw_path,
                           const core::StableId& journal_id) {
     auto prepared_attributes = read_extended_attributes(prepared, source_raw_path, journal_id);
     if (!prepared_attributes) {
@@ -473,7 +434,7 @@ apply_filesystem_metadata(const Descriptor& source, const struct stat& source_st
                                               const std::string& source_raw_path,
                                               const core::StableId& journal_id) {
     const auto directory = parent_directory(raw_path);
-    Descriptor descriptor{
+    core::FileDescriptor descriptor{
         ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)};
     if (!descriptor.valid() || ::fsync(descriptor.get()) != 0) {
         return std::unexpected(system_error("syncing metadata source directory failed", errno,
@@ -924,11 +885,11 @@ using detail::hard_link_refused;
 // is read back and compared before it counts; its own identity is returned
 // for the journal, since a copy is never the original inode.
 [[nodiscard]] core::Result<core::LocalSourceRevision> copy_file_verified(
-    const MetadataOperationJournalRecord& record, const Descriptor& source,
+    const MetadataOperationJournalRecord& record, const core::FileDescriptor& source,
     const struct stat& source_status, const ExtendedAttributeListing& source_attributes,
     const std::string& target_raw_path, const core::CancellationToken& cancellation) {
-    Descriptor backup{::open(target_raw_path.c_str(),
-                             O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600)};
+    core::FileDescriptor backup{::open(target_raw_path.c_str(),
+                                       O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600)};
     if (!backup.valid()) {
         return std::unexpected(system_error("creating metadata backup copy failed", errno,
                                             record.source_raw_path, record.id));
@@ -978,7 +939,8 @@ using detail::hard_link_refused;
     static_cast<void>(
         ::utimensat(AT_FDCWD, target_raw_path.c_str(), times.data(), AT_SYMLINK_NOFOLLOW));
 
-    Descriptor written{::open(target_raw_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
+    core::FileDescriptor written{
+        ::open(target_raw_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
     if (!written.valid()) {
         return discard(system_error("reopening metadata backup copy failed", errno,
                                     record.source_raw_path, record.id));
@@ -1014,8 +976,8 @@ using detail::hard_link_refused;
 }
 
 [[nodiscard]] core::Result<core::LocalSourceRevision>
-copy_metadata_backup(const MetadataOperationJournalRecord& record, const Descriptor& source,
-                     const struct stat& source_status,
+copy_metadata_backup(const MetadataOperationJournalRecord& record,
+                     const core::FileDescriptor& source, const struct stat& source_status,
                      const ExtendedAttributeListing& source_attributes,
                      const core::CancellationToken& cancellation) {
     return copy_file_verified(record, source, source_status, source_attributes,
@@ -1072,13 +1034,14 @@ unlink_if_renamed_from(const std::string& raw_path, const core::LocalSourceRevis
                                                    record.source_raw_path, record.id));
         }
     }
-    Descriptor kept{::open(record.backup_raw_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
+    core::FileDescriptor kept{
+        ::open(record.backup_raw_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
     struct stat kept_status{};
     if (!kept.valid() || ::fstat(kept.get(), &kept_status) != 0) {
         return std::unexpected(system_error("opening the kept original failed", errno,
                                             record.source_raw_path, record.id));
     }
-    if (revision_from_stat(kept_status) != backup_identity(record)) {
+    if (core::revision_from_stat(kept_status) != backup_identity(record)) {
         return std::unexpected(operation_error(core::ErrorCode::conflict,
                                                "the kept original has changed",
                                                record.source_raw_path, record.id));
@@ -1793,8 +1756,8 @@ struct RangeBackup {
 [[nodiscard]] core::Result<core::LocalSourceRevision>
 write_backup(const MetadataOperationJournalRecord& record, const RangeBackup& backup) {
     const auto bytes = encode(backup);
-    Descriptor file{::open(record.backup_raw_path.c_str(),
-                           O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600)};
+    core::FileDescriptor file{::open(record.backup_raw_path.c_str(),
+                                     O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600)};
     if (!file.valid()) {
         return std::unexpected(system_error("creating the in-place backup failed", errno,
                                             record.source_raw_path, record.id));
@@ -1851,7 +1814,8 @@ enum class Holds : std::uint8_t { before, after, mixed };
 
 [[nodiscard]] core::Result<Holds> holds(const MetadataOperationJournalRecord& record,
                                         const RangeBackup& backup) {
-    Descriptor file{::open(record.source_raw_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
+    core::FileDescriptor file{
+        ::open(record.source_raw_path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
     if (!file.valid()) {
         return std::unexpected(system_error("opening the file written in place failed", errno,
                                             record.source_raw_path, record.id));
@@ -1888,7 +1852,8 @@ enum class Holds : std::uint8_t { before, after, mixed };
 // syncs the file.
 [[nodiscard]] core::Result<void> write_ranges(const MetadataOperationJournalRecord& record,
                                               const RangeBackup& backup, const bool after) {
-    Descriptor file{::open(record.source_raw_path.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW)};
+    core::FileDescriptor file{
+        ::open(record.source_raw_path.c_str(), O_RDWR | O_CLOEXEC | O_NOFOLLOW)};
     if (!file.valid()) {
         return std::unexpected(system_error("opening the file to write in place failed", errno,
                                             record.source_raw_path, record.id));
@@ -2089,7 +2054,7 @@ commit(const metadata::MetadataWritePlanSource& source_plan,
     if (*held == Holds::mixed) {
         // Only a write of ours stopped part way leaves the ranges so, at the
         // file's length: the old bytes go back over it.
-        Descriptor file{::open(record.source_raw_path.c_str(), O_RDONLY | O_CLOEXEC)};
+        core::FileDescriptor file{::open(record.source_raw_path.c_str(), O_RDONLY | O_CLOEXEC)};
         struct stat status{};
         if (!file.valid() || ::fstat(file.get(), &status) != 0 ||
             static_cast<std::uint64_t>(status.st_size) != backup->length) {
@@ -2173,7 +2138,7 @@ undo(MetadataOperationBackupRecord backup_record, MetadataOperationJournal& jour
 } // namespace in_place
 
 [[nodiscard]] core::Result<void>
-verify_direct_single_link(const std::string& raw_path, const Descriptor& descriptor,
+verify_direct_single_link(const std::string& raw_path, const core::FileDescriptor& descriptor,
                           const core::LocalSourceRevision& expected,
                           const MetadataOperationJournalRecord& record,
                           const std::string_view description) {
@@ -2188,7 +2153,8 @@ verify_direct_single_link(const std::string& raw_path, const Descriptor& descrip
     if (!S_ISREG(path_status.st_mode) || path_status.st_nlink != 1 ||
         path_status.st_dev != descriptor_status.st_dev ||
         path_status.st_ino != descriptor_status.st_ino ||
-        !core::same_revision(expected, revision_from_stat(descriptor_status), descriptor.get())) {
+        !core::same_revision(expected, core::revision_from_stat(descriptor_status),
+                             descriptor.get())) {
         return std::unexpected(operation_error(
             core::ErrorCode::conflict,
             std::string{description} + " no longer has its recorded identity and topology",
@@ -2367,8 +2333,9 @@ finish_metadata_undo(MetadataOperationBackupRecord backup, MetadataOperationJour
 }
 
 [[nodiscard]] core::Result<MetadataCommitResult> publish_prepared_metadata_copy(
-    const MetadataOperationJournalRecord& journaled_record, const Descriptor& source_descriptor,
-    const struct stat& source_status, const ExtendedAttributeListing& source_attributes,
+    const MetadataOperationJournalRecord& journaled_record,
+    const core::FileDescriptor& source_descriptor, const struct stat& source_status,
+    const ExtendedAttributeListing& source_attributes,
     const core::LocalSourceRevision& initial_prepared_revision,
     const metadata::MetadataDocument& prepared_document, MetadataOperationJournal& journal,
     const MetadataDependentStateCommitter& dependent_state_committer,
@@ -2429,7 +2396,7 @@ finish_metadata_undo(MetadataOperationBackupRecord backup, MetadataOperationJour
         }
         return std::unexpected(cleaned ? failure : cleaned.error());
     }
-    const auto prepared_revision = revision_from_stat(*prepared_status);
+    const auto prepared_revision = core::revision_from_stat(*prepared_status);
     auto prepared_transition = transition(journal, record, State::planned, State::prepared,
                                           prepared_revision, std::nullopt);
     if (!prepared_transition) {
@@ -2747,7 +2714,7 @@ write_prepared_carrier_bytes(const MetadataOperationJournalRecord& record, const
         }
         return std::unexpected(std::move(failure));
     };
-    Descriptor prepared{
+    core::FileDescriptor prepared{
         ::open(record.prepared_raw_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600)};
     if (!prepared.valid()) {
         return fail(system_error("creating the prepared carrier failed", errno,
@@ -2787,7 +2754,7 @@ write_prepared_carrier_bytes(const MetadataOperationJournalRecord& record, const
 [[nodiscard]] core::Result<void> publish_created_carrier_bytes(const std::string& raw_path,
                                                                const std::string& bytes) {
     const auto prepared_path = core::temporary_sibling(raw_path, "tk-prepared").native();
-    Descriptor prepared{
+    core::FileDescriptor prepared{
         ::open(prepared_path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)};
     if (!prepared.valid()) {
         return std::unexpected(
@@ -3343,7 +3310,7 @@ commit_loudness_sidecar(const metadata::MetadataWritePlanSidecar& sidecar_plan,
     }
 
     std::optional<ProcessSourceLock> process_lock;
-    std::optional<Descriptor> sidecar_descriptor;
+    std::optional<core::FileDescriptor> sidecar_descriptor;
     std::optional<struct stat> sidecar_status;
     std::optional<ExtendedAttributeListing> sidecar_attributes;
     std::optional<metadata::LoudnessSidecar> pre_image;
@@ -3586,7 +3553,7 @@ recover_metadata_operations(MetadataOperationJournal& journal,
             continue;
         }
 
-        std::optional<Descriptor> recovery_source_lock;
+        std::optional<core::FileDescriptor> recovery_source_lock;
         if (*source_revision) {
             auto locked_source = open_and_lock_file(record.source_raw_path, cancellation,
                                                     record.source_raw_path, record.id);
@@ -3607,8 +3574,9 @@ recover_metadata_operations(MetadataOperationJournal& journal,
                 continue;
             }
             auto status = locked_status(*locked_source, record.source_raw_path, record.id);
-            if (!status || !core::same_revision(**source_revision, revision_from_stat(*status),
-                                                locked_source->get())) {
+            if (!status ||
+                !core::same_revision(**source_revision, core::revision_from_stat(*status),
+                                     locked_source->get())) {
                 const auto issue =
                     !status ? status.error()
                             : operation_error(core::ErrorCode::conflict,
@@ -4052,7 +4020,7 @@ core::Result<void> release_metadata_backup(const core::StableId& journal_id,
                                         BackupState::needs_reconciliation, std::nullopt, issue);
         return std::unexpected(marked ? issue : std::move(marked.error()));
     }
-    std::optional<Descriptor> locked_backup;
+    std::optional<core::FileDescriptor> locked_backup;
     if (*observed) {
         auto locked = open_and_lock_file(record.backup_raw_path, cancellation,
                                          record.source_raw_path, journal_id);

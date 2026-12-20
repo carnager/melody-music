@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/lists/m3u8.hpp"
+#include "trackknife/core/local_file.hpp"
 #include "trackknife/core/unicode.hpp"
 
 #include <algorithm>
@@ -102,13 +103,6 @@ std::string fileUri(std::string_view path) {
     }
     return result;
 }
-struct Descriptor {
-    int fd{-1};
-    ~Descriptor() {
-        if (fd >= 0)
-            ::close(fd);
-    }
-};
 core::Error ioError(std::string message) {
     return error(core::ErrorCode::io,
                  std::move(message) + ": " + std::generic_category().message(errno));
@@ -212,11 +206,12 @@ core::Result<std::vector<PlaylistEntry>> read_m3u8(const std::string& absolute_p
     if (!absolutePath(absolute_playlist_path))
         return std::unexpected(
             error(core::ErrorCode::invalid_argument, "Playlist path must be absolute"));
-    Descriptor file{::open(absolute_playlist_path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
-    if (file.fd < 0)
+    core::FileDescriptor file{
+        ::open(absolute_playlist_path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
+    if (!file.valid())
         return std::unexpected(ioError("Cannot open playlist"));
     struct stat info{};
-    if (::fstat(file.fd, &info) != 0)
+    if (::fstat(file.get(), &info) != 0)
         return std::unexpected(ioError("Cannot inspect playlist"));
     if (!S_ISREG(info.st_mode))
         return std::unexpected(
@@ -226,7 +221,7 @@ core::Result<std::vector<PlaylistEntry>> read_m3u8(const std::string& absolute_p
     for (;;) {
         if (cancellation.is_cancellation_requested())
             return std::unexpected(cancelled());
-        const auto size = ::read(file.fd, buffer.data(), buffer.size());
+        const auto size = ::read(file.get(), buffer.data(), buffer.size());
         if (size < 0) {
             if (errno == EINTR)
                 continue;
@@ -319,46 +314,47 @@ core::Result<void> write_m3u8_new(const std::string& absolute_playlist_path, std
     if (!absolutePath(absolute_playlist_path) || bytes.size() > m3u8_max_bytes)
         return std::unexpected(error(core::ErrorCode::invalid_argument, "Invalid playlist output"));
     const auto base = directory(absolute_playlist_path);
-    Descriptor dir{::open(base.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY)};
-    if (dir.fd < 0)
+    core::FileDescriptor dir{::open(base.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY)};
+    if (!dir.valid())
         return std::unexpected(ioError("Cannot open output directory"));
     // Keep the parent descriptor anchored throughout publication, even if it is
     // renamed. Exclusive temporary names and linkat avoid check/replace races.
     static std::atomic<std::uint64_t> sequence{0};
     std::string temporary;
-    Descriptor file;
-    for (int attempt = 0; attempt < 100 && file.fd < 0; ++attempt) {
+    core::FileDescriptor file;
+    for (int attempt = 0; attempt < 100 && !file.valid(); ++attempt) {
         temporary = ".trackbench-playlist-" + std::to_string(::getpid()) + "-" +
                     std::to_string(sequence.fetch_add(1));
-        file.fd = ::openat(dir.fd, temporary.c_str(),
-                           O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
-        if (file.fd < 0 && errno != EEXIST)
+        file = core::FileDescriptor{::openat(dir.get(), temporary.c_str(),
+                                             O_WRONLY | O_CLOEXEC | O_CREAT | O_EXCL | O_NOFOLLOW,
+                                             0600)};
+        if (!file.valid() && errno != EEXIST)
             return std::unexpected(ioError("Cannot prepare playlist"));
     }
-    if (file.fd < 0)
+    if (!file.valid())
         return std::unexpected(ioError("Cannot reserve playlist temporary file"));
     struct Cleanup {
         int dir;
         const std::string& name;
         ~Cleanup() { ::unlinkat(dir, name.c_str(), 0); }
-    } cleanup{dir.fd, temporary};
+    } cleanup{dir.get(), temporary};
     while (!bytes.empty()) {
         if (cancellation.is_cancellation_requested())
             return std::unexpected(cancelled());
         const auto size =
-            ::write(file.fd, bytes.data(), std::min(bytes.size(), std::size_t{16U * 1024U}));
+            ::write(file.get(), bytes.data(), std::min(bytes.size(), std::size_t{16U * 1024U}));
         if (size < 0 && errno == EINTR)
             continue;
         if (size <= 0)
             return std::unexpected(ioError("Cannot write playlist"));
         bytes.remove_prefix(static_cast<std::size_t>(size));
     }
-    if (::fsync(file.fd) != 0)
+    if (::fsync(file.get()) != 0)
         return std::unexpected(ioError("Cannot sync playlist"));
     if (cancellation.is_cancellation_requested())
         return std::unexpected(cancelled());
     const auto target = absolute_playlist_path.substr(base.size());
-    if (::linkat(dir.fd, temporary.c_str(), dir.fd, target.c_str(), 0) != 0) {
+    if (::linkat(dir.get(), temporary.c_str(), dir.get(), target.c_str(), 0) != 0) {
         if (errno == EEXIST)
             return std::unexpected(
                 error(core::ErrorCode::conflict,
@@ -367,7 +363,7 @@ core::Result<void> write_m3u8_new(const std::string& absolute_playlist_path, std
     }
     // Publication is complete. A directory-sync failure must not be reported as
     // an aborted operation; the complete destination is already visible.
-    (void)::fsync(dir.fd);
+    (void)::fsync(dir.get());
     return {};
 }
 } // namespace trackknife::lists

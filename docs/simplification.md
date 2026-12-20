@@ -34,6 +34,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Draft reads and tagger reloads | 198,565 | 4,393 |
 | Matching files after a batch save | 198,522 | 4,436 |
 | Tagger and artwork progress | 198,397 | 4,561 |
+| Open files and revisions | 198,243 | 4,715 |
 
 ## Catalogue and file requests
 
@@ -266,6 +267,14 @@ up each file's outcome by raw path and keeps the reviewed revision.
 A test pauses after one of two files is written, checks the progress bar
 and lets the second file fail or stop before retrying. It passed before
 and after the change.
+
+## Open files and revisions
+
+File writers, publication, undo and playlist transfer now share one owner
+for an open descriptor. Explicit close failures can still stop a write.
+The same conversion from a filesystem status to a revision is used at
+discovery, preflight and commit. A test moves a live descriptor twice
+and checks that the replaced descriptor closes and the new one stays open.
 
 ## Build sample
 

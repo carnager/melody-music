@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "trackknife/core/local_file.hpp"
 
 #include "trackknife/operations/artwork_export.hpp"
 
@@ -41,24 +42,19 @@ class OwnedDestination final {
     OwnedDestination(const OwnedDestination&) = delete;
     OwnedDestination& operator=(const OwnedDestination&) = delete;
     ~OwnedDestination() {
-        if (descriptor_ >= 0) {
-            static_cast<void>(::close(descriptor_));
-        }
+        static_cast<void>(descriptor_.close());
         if (owned_) {
             static_cast<void>(::unlink(raw_path_.c_str()));
         }
     }
 
-    [[nodiscard]] int descriptor() const noexcept { return descriptor_; }
-    [[nodiscard]] bool close() noexcept {
-        const auto descriptor = std::exchange(descriptor_, -1);
-        return descriptor < 0 || ::close(descriptor) == 0;
-    }
+    [[nodiscard]] int descriptor() const noexcept { return descriptor_.get(); }
+    [[nodiscard]] bool close() noexcept { return descriptor_.close(); }
     void release() noexcept { owned_ = false; }
 
   private:
     std::string raw_path_;
-    int descriptor_{-1};
+    core::FileDescriptor descriptor_;
     bool owned_{true};
 };
 
@@ -142,19 +138,19 @@ image_evidence(const metadata::ArtworkInventoryItem& item) {
     }
     const auto parent = std::filesystem::path{request.destination_raw_path}.parent_path();
     const auto parent_path = parent.empty() ? std::string{"."} : parent.native();
-    const auto parent_descriptor = ::open(parent_path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (parent_descriptor < 0) {
+    core::FileDescriptor parent_descriptor{
+        ::open(parent_path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
+    if (!parent_descriptor.valid()) {
         return std::unexpected(export_error(core::ErrorCode::io,
                                             "opening artwork export directory failed",
                                             request.destination_raw_path));
     }
-    if (::fsync(parent_descriptor) != 0) {
-        static_cast<void>(::close(parent_descriptor));
+    if (::fsync(parent_descriptor.get()) != 0) {
         return std::unexpected(export_error(core::ErrorCode::io,
                                             "durably recording exported artwork failed",
                                             request.destination_raw_path));
     }
-    if (::close(parent_descriptor) != 0) {
+    if (!parent_descriptor.close()) {
         return std::unexpected(export_error(core::ErrorCode::io,
                                             "closing artwork export directory failed",
                                             request.destination_raw_path));

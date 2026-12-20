@@ -5,8 +5,8 @@
 #include "local_reader_detail.hpp"
 #include "mp4_item_factory_detail.hpp"
 #include "text_writer_detail.hpp"
+#include "trackknife/core/local_file.hpp"
 #include "trackknife/core/local_sources.hpp"
-#include "trackknife/core/posix.hpp"
 #include "trackknife/metadata/local_reader.hpp"
 #include "writer_steps_detail.hpp"
 
@@ -454,18 +454,15 @@ prepare_in_place_metadata_write(const MetadataWritePlanSource& source_plan,
         return std::unexpected(std::move(originals.error()));
     }
 
-    const int descriptor = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (descriptor < 0) {
+    const core::FileDescriptor file{::open(path.c_str(), O_RDONLY | O_CLOEXEC)};
+    if (!file.valid()) {
         return std::unexpected(
             in_place_error(core::ErrorCode::io,
                            std::string{"opening the file failed: "} +
                                std::error_code{errno, std::generic_category()}.message(),
                            path));
     }
-    struct Closer {
-        int descriptor;
-        ~Closer() { ::close(descriptor); }
-    } closer{descriptor};
+    const int descriptor = file.get();
     const auto length = before->source_revision.size;
     const auto spans = protected_spans(adapter, descriptor, length);
     if (!spans) {

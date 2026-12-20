@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "trackknife/core/posix.hpp"
+#include "trackknife/core/local_file.hpp"
 
 #include "trackknife/core/local_sources.hpp"
 
@@ -494,13 +494,7 @@ Result<LocalSourceRevision> observe_local_source_revision(const std::string& raw
     if (observed.st_size < 0) {
         return failure(ErrorCode::io, "local source reported a negative size");
     }
-    return LocalSourceRevision{
-        .device = static_cast<std::uint64_t>(observed.st_dev),
-        .inode = static_cast<std::uint64_t>(observed.st_ino),
-        .size = static_cast<std::uint64_t>(observed.st_size),
-        .modification_time_seconds = static_cast<std::int64_t>(observed.st_mtim.tv_sec),
-        .modification_time_nanoseconds = static_cast<std::int64_t>(observed.st_mtim.tv_nsec),
-    };
+    return revision_from_stat(observed);
 }
 
 Result<ContainedLocalSource> revalidate_contained_source(const std::string& raw_root,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/operations/undo_copies.hpp"
 
-#include "trackknife/core/posix.hpp"
+#include "trackknife/core/local_file.hpp"
 
 #include "trackknife/operations/file_publication_journal.hpp"
 #include "trackknife/operations/metadata_journal.hpp"
@@ -59,24 +59,6 @@ namespace {
                        .context = {{.key = "path", .value = path}}};
 }
 
-class File final {
-  public:
-    explicit File(const int descriptor) : descriptor_(descriptor) {}
-    File(const File&) = delete;
-    File& operator=(const File&) = delete;
-    ~File() {
-        if (descriptor_ >= 0) {
-            ::close(descriptor_);
-        }
-    }
-    [[nodiscard]] int get() const { return descriptor_; }
-    [[nodiscard]] bool valid() const { return descriptor_ >= 0; }
-    [[nodiscard]] bool close() { return ::close(std::exchange(descriptor_, -1)) == 0; }
-
-  private:
-    int descriptor_;
-};
-
 [[nodiscard]] ssize_t read_some(const int descriptor, char* data, const std::size_t size,
                                 const off_t offset) {
     ssize_t count = -1;
@@ -87,8 +69,8 @@ class File final {
 }
 
 void sync_folder(const std::string& path) {
-    File folder{::open(std::filesystem::path{path}.parent_path().c_str(),
-                       O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
+    core::FileDescriptor folder{::open(std::filesystem::path{path}.parent_path().c_str(),
+                                       O_RDONLY | O_DIRECTORY | O_CLOEXEC)};
     if (folder.valid()) {
         static_cast<void>(::fsync(folder.get()));
     }
@@ -178,12 +160,13 @@ void remove_old(const std::string& old_path, const std::string& kept_path,
 
 core::Result<core::LocalSourceRevision> copy_file_verified(const std::string& from,
                                                            const std::string& to) {
-    File source{::open(from.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
+    core::FileDescriptor source{::open(from.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
     struct stat status{};
     if (!source.valid() || ::fstat(source.get(), &status) != 0) {
         return std::unexpected(io_failure("opening an undo copy failed", from));
     }
-    File copy{::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600)};
+    core::FileDescriptor copy{
+        ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600)};
     if (!copy.valid()) {
         return std::unexpected(io_failure("creating an undo copy failed", to));
     }
@@ -220,7 +203,7 @@ core::Result<core::LocalSourceRevision> copy_file_verified(const std::string& fr
     }
     const std::array times{status.st_atim, status.st_mtim};
     static_cast<void>(::utimensat(AT_FDCWD, to.c_str(), times.data(), AT_SYMLINK_NOFOLLOW));
-    File written{::open(to.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
+    core::FileDescriptor written{::open(to.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW)};
     if (!written.valid()) {
         return discard(io_failure("reopening an undo copy failed", to));
     }

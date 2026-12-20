@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "trackknife/core/posix.hpp"
+#include "trackknife/core/local_file.hpp"
 
 #include "trackknife/operations/output_path_preflight.hpp"
 
@@ -28,39 +28,8 @@
 namespace trackknife::operations {
 namespace {
 
-class Descriptor final {
-  public:
-    Descriptor() = default;
-    explicit Descriptor(const int value) : value_{value} {}
-    Descriptor(const Descriptor&) = delete;
-    Descriptor& operator=(const Descriptor&) = delete;
-    Descriptor(Descriptor&& other) noexcept : value_{std::exchange(other.value_, -1)} {}
-    Descriptor& operator=(Descriptor&& other) noexcept {
-        if (this != &other) {
-            static_cast<void>(close());
-            value_ = std::exchange(other.value_, -1);
-        }
-        return *this;
-    }
-    ~Descriptor() { static_cast<void>(close()); }
-
-    [[nodiscard]] int get() const noexcept { return value_; }
-    [[nodiscard]] bool valid() const noexcept { return value_ >= 0; }
-
-  private:
-    [[nodiscard]] bool close() noexcept {
-        if (!valid()) {
-            return true;
-        }
-        const auto value = std::exchange(value_, -1);
-        return ::close(value) == 0;
-    }
-
-    int value_{-1};
-};
-
 struct DirectoryWalk {
-    Descriptor nearest_descriptor;
+    core::FileDescriptor nearest_descriptor;
     std::vector<std::string> missing_paths;
     std::optional<OutputPathPreflightIssueKind> issue;
     std::string message;
@@ -89,16 +58,6 @@ struct DirectoryWalk {
     return path;
 }
 
-[[nodiscard]] core::LocalSourceRevision revision_from_stat(const struct stat& status) {
-    return {
-        .device = static_cast<std::uint64_t>(status.st_dev),
-        .inode = static_cast<std::uint64_t>(status.st_ino),
-        .size = static_cast<std::uint64_t>(status.st_size),
-        .modification_time_seconds = static_cast<std::int64_t>(status.st_mtim.tv_sec),
-        .modification_time_nanoseconds = static_cast<std::int64_t>(status.st_mtim.tv_nsec),
-    };
-}
-
 [[nodiscard]] bool contained_by(const std::filesystem::path& root,
                                 const std::filesystem::path& target) {
     auto root_component = root.begin();
@@ -123,7 +82,7 @@ walk_absolute_directory(const std::string& raw_path, const bool allow_missing,
         return result;
     }
     result.nearest_descriptor =
-        Descriptor{::open("/", O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
+        core::FileDescriptor{::open("/", O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
     if (!result.nearest_descriptor.valid()) {
         result.issue = OutputPathPreflightIssueKind::filesystem_observation_failed;
         result.message = "Opening the filesystem root failed: " + system_message(errno);
@@ -138,8 +97,8 @@ walk_absolute_directory(const std::string& raw_path, const bool allow_missing,
     }
     for (std::size_t index = 0U; index < components.size(); ++index) {
         const auto& component = components[index];
-        Descriptor next{::openat(result.nearest_descriptor.get(), component.c_str(),
-                                 O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
+        core::FileDescriptor next{::openat(result.nearest_descriptor.get(), component.c_str(),
+                                           O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW)};
         if (next.valid()) {
             result.nearest_descriptor = std::move(next);
             current_path /= component;
@@ -176,11 +135,12 @@ walk_absolute_directory(const std::string& raw_path, const bool allow_missing,
     return result;
 }
 
-[[nodiscard]] bool directory_is_writable(const Descriptor& descriptor) {
+[[nodiscard]] bool directory_is_writable(const core::FileDescriptor& descriptor) {
     return ::faccessat(descriptor.get(), ".", W_OK | X_OK, 0) == 0;
 }
 
-[[nodiscard]] std::optional<std::uint64_t> directory_device(const Descriptor& descriptor) {
+[[nodiscard]] std::optional<std::uint64_t>
+directory_device(const core::FileDescriptor& descriptor) {
     struct stat status{};
     if (::fstat(descriptor.get(), &status) != 0 || !S_ISDIR(status.st_mode)) {
         return std::nullopt;
@@ -188,7 +148,8 @@ walk_absolute_directory(const std::string& raw_path, const bool allow_missing,
     return static_cast<std::uint64_t>(status.st_dev);
 }
 
-[[nodiscard]] std::optional<long> path_limit(const Descriptor& descriptor, const int name) {
+[[nodiscard]] std::optional<long> path_limit(const core::FileDescriptor& descriptor,
+                                             const int name) {
     errno = 0;
     const auto value = ::fpathconf(descriptor.get(), name);
     return value >= 0 ? std::optional{value} : std::nullopt;
@@ -299,9 +260,9 @@ preflight_output_paths(const OutputPathPlan& plan, const core::CancellationToken
             result.sources.push_back(std::move(source));
             continue;
         }
-        Descriptor source_descriptor{::openat(source_parent.nearest_descriptor.get(),
-                                              source_path.filename().c_str(),
-                                              O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
+        core::FileDescriptor source_descriptor{
+            ::openat(source_parent.nearest_descriptor.get(), source_path.filename().c_str(),
+                     O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)};
         if (!source_descriptor.valid()) {
             const auto number = errno;
             add_issue(planned,
@@ -326,7 +287,7 @@ preflight_output_paths(const OutputPathPlan& plan, const core::CancellationToken
             result.sources.push_back(std::move(source));
             continue;
         }
-        source.observed_revision = revision_from_stat(source_status);
+        source.observed_revision = core::revision_from_stat(source_status);
         if (!core::same_revision(planned.source_revision, source.observed_revision,
                                  source_descriptor.get())) {
             add_issue(planned, OutputPathPreflightIssueKind::source_changed,
@@ -531,24 +492,17 @@ preflight_output_paths_with_companions(const OutputPathPlan& plan,
             if (::lstat(from.c_str(), &status) != 0) {
                 continue;
             }
-            PlannedOutputPathSource companion{
-                .source_raw_path = from.native(),
-                .source_revision =
-                    core::LocalSourceRevision{.device = static_cast<std::uint64_t>(status.st_dev),
-                                              .inode = static_cast<std::uint64_t>(status.st_ino),
-                                              .size = static_cast<std::uint64_t>(status.st_size),
-                                              .modification_time_seconds = status.st_mtim.tv_sec,
-                                              .modification_time_nanoseconds =
-                                                  status.st_mtim.tv_nsec},
-                .target_raw_path = to.native(),
-                .raw_relative_directory = {},
-                .sanitized_relative_directory = {},
-                .raw_basename = name,
-                .sanitized_basename = name,
-                .item_indexes = {},
-                .sanitized = false,
-                .no_change = false,
-                .companion = true};
+            PlannedOutputPathSource companion{.source_raw_path = from.native(),
+                                              .source_revision = core::revision_from_stat(status),
+                                              .target_raw_path = to.native(),
+                                              .raw_relative_directory = {},
+                                              .sanitized_relative_directory = {},
+                                              .raw_basename = name,
+                                              .sanitized_basename = name,
+                                              .item_indexes = {},
+                                              .sanitized = false,
+                                              .no_change = false,
+                                              .companion = true};
             if (!taken.insert(to.native()).second) {
                 issues.push_back(OutputPathPreflightIssue{
                     .kind = OutputPathPreflightIssueKind::companion_target_conflict,
