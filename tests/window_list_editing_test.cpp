@@ -158,9 +158,9 @@ void BenchMainWindowTest::ListEditing::localListUndoRestoresOccurrencesAndFreshM
     metadata::MetadataDocument document;
     document.fields.push_back(embedded);
     // All instances of this physical file are detached, but history must still follow commits.
-    const auto metadata_update = model.applyCommittedMetadata(whole.raw_path, document, published);
-    QVERIFY(metadata_update.has_value());
-    QCOMPARE(*metadata_update, 0U);
+    const auto metadata_update = model.applyReadMetadata({{whole.raw_path, {document, published}}});
+    QVERIFY(!metadata_update.issue);
+    QCOMPARE(metadata_update.visible, 0U);
     const auto path_update = model.applyCommittedRelocation(whole.raw_path, "/archive/renamed.flac",
                                                             published, relocated);
     QVERIFY(path_update.has_value());

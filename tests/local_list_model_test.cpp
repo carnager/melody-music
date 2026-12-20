@@ -138,6 +138,7 @@ class LocalListModelTest final : public QObject {
     void rowsAreFoundAtPathsAndUnderFolders();
     void lookedUpAsTheyWereCompared();
     void ratingsTellOnlyTheRowsTheyChange();
+    void missingFilesAndCoverInvalidationNotifyInBatches();
     void scatteredRowsAreToldOnce();
     void regroupingTellsOnlyTheRowsItChanges();
     void aViewsColumnsAreReadAsTheViewSays();
@@ -203,6 +204,38 @@ void LocalListModelTest::lookedUpAsTheyWereCompared() {
         }
         QCOMPARE(model.entriesAt(paths, false), entriesAtByComparison(model, paths, false));
     }
+}
+
+void LocalListModelTest::missingFilesAndCoverInvalidationNotifyInBatches() {
+    LocalListModel model;
+    model.replaceRows({row("/a", "One"), row("/b", "Two"), row("/c", "Three")});
+    const auto first = model.groupKey(0);
+    const auto second = model.groupKey(1);
+    const auto third = model.groupKey(2);
+    const QImage image(1, 1, QImage::Format_RGB32);
+    model.setArtwork(first, image);
+    model.setArtwork(second, image);
+    model.setArtwork(third, image);
+    Told covers;
+    listen(model, covers, ui::track_album_artwork_role);
+    model.clearArtwork({first, second});
+    QVERIFY(!model.hasArtwork(first) && !model.hasArtwork(second) && model.hasArtwork(third));
+    QCOMPARE(covers.signals_seen, 1);
+    model.clearArtwork({first, second});
+    QCOMPARE(covers.signals_seen, 1);
+    model.setArtwork(second, image);
+    QVERIFY(model.hasArtwork(second));
+
+    Told missing;
+    listen(model, missing, ui::track_missing_role);
+    model.setMissing({"/a", "/b", "/c"}, {"/a", "/b"});
+    QCOMPARE(missing.rows, (std::set<int>{0, 1}));
+    QCOMPARE(missing.signals_seen, 1);
+    missing = {};
+    model.setMissing({"/a", "/b"}, {"/a"});
+    QCOMPARE(missing.rows, (std::set<int>{1}));
+    QVERIFY(model.index(0, 0).data(ui::track_missing_role).toBool());
+    QVERIFY(!model.index(1, 0).data(ui::track_missing_role).toBool());
 }
 
 void LocalListModelTest::ratingsTellOnlyTheRowsTheyChange() {

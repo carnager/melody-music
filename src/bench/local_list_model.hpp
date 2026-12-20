@@ -23,6 +23,7 @@ class QTimer;
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -217,11 +218,19 @@ class LocalListModel final : public QAbstractTableModel {
     // A CUE track is described by its sheet, and is left out.
     [[nodiscard]] std::vector<core::StableId> entriesAt(const std::vector<std::string>& raw_paths,
                                                         bool everything) const;
-    // Refreshes every duplicate/logical occurrence of one verified physical
-    // source while retaining annotation, segment, and sidecar layers.
-    [[nodiscard]] core::Result<std::size_t>
-    applyCommittedMetadata(const std::string& raw_path, const metadata::MetadataDocument& document,
-                           const core::LocalSourceRevision& published_revision);
+    // Include removed rows so undo also sees writes made while they were out.
+    void visitSourcePaths(const std::function<void(const std::string&)>& visit) const;
+    // Borrowed from a completed read or write for the synchronous list update.
+    struct PublishedTags {
+        const metadata::MetadataDocument& document;
+        const core::LocalSourceRevision& revision;
+    };
+    using MetadataByPath = std::unordered_map<std::string_view, PublishedTags>;
+    struct RefreshResult {
+        std::size_t visible;
+        std::optional<core::Error> issue;
+    };
+    RefreshResult applyReadMetadata(const MetadataByPath& updates);
     void applyCueReplayGain(const operations::CueReplayGainCommitResult& result);
     void applySidecarLoudness(const operations::LoudnessSidecarCommitResult& result);
     // Advances every in-memory occurrence of one durably relocated physical
@@ -243,6 +252,7 @@ class LocalListModel final : public QAbstractTableModel {
     [[nodiscard]] static QString groupKeyOf(const LocalTrackRow& track);
     [[nodiscard]] bool hasArtwork(const QString& key) const { return artwork_.contains(key); }
     void setArtwork(const QString& key, QImage image);
+    void clearArtwork(const QSet<QString>& keys);
     [[nodiscard]] QImage artwork(const QString& key) const { return artwork_.value(key); }
     [[nodiscard]] const QHash<QString, QImage>& artworks() const noexcept { return artwork_; }
     [[nodiscard]] const std::vector<LocalTrackRow>& rows() const noexcept { return rows_; }
@@ -342,15 +352,8 @@ class LocalListModel final : public QAbstractTableModel {
     void replayEdit(Edit& edit, bool undo);
     void removePositions(const std::vector<int>& positions, std::vector<LocalTrackRow>* detached);
     void applyOrder(const std::vector<int>& order);
-    void updateReplayGain(auto update);
-    struct SourceRows {
-        std::vector<LocalTrackRow*> matches;
-        std::vector<int> visible;
-        bool stale{false};
-    };
-    [[nodiscard]] SourceRows sourceRows(const std::string& path, auto valid,
-                                        const char* history_reason);
-    std::size_t finishCommit(const SourceRows& rows);
+    void discardStaleHistory(auto stale, const char* reason);
+    std::size_t updateRows(auto update);
     void touched() {
         ++content_revision_;
         scheduleEvaluation();
@@ -414,6 +417,7 @@ class LocalListModel final : public QAbstractTableModel {
     std::vector<Edit> history_;
     std::size_t history_cursor_{0};
     void refreshCurrentRow();
+    void emitArtworkChanged();
     void emitRowChanged(int row);
     void emitCurrentRowChanged(int row);
 

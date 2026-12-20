@@ -93,9 +93,9 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
                                              .size = 3,
                                              .modification_time_seconds = 4,
                                              .modification_time_nanoseconds = 5};
-    const auto refreshed = model.applyCommittedMetadata(source, committed, revision);
-    QVERIFY(refreshed.has_value());
-    QCOMPARE(*refreshed, 2U);
+    const auto refreshed = model.applyReadMetadata({{source, {committed, revision}}});
+    QVERIFY(!refreshed.issue);
+    QCOMPARE(refreshed.visible, 2U);
     QCOMPARE(model.rows()[0].title, std::string{"New"});
     QCOMPARE(model.rows()[0].album, std::string{"New album"});
     QCOMPARE(model.rows()[1].title, std::string{"CUE title"});
@@ -108,7 +108,9 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
     QCOMPARE(playing.row(), 2);
     QCOMPARE(duplicate.row(), 1);
     QCOMPARE(resets.count(), 0);
-    QCOMPARE(changes.count(), 2);
+    QCOMPARE(changes.count(), 1);
+    QCOMPARE(changes.front()[0].value<QModelIndex>().row(), 0);
+    QCOMPARE(changes.front()[1].value<QModelIndex>().row(), 1);
 
     model.setCurrentSource(model.source(1), 1);
     const core::LocalSourceRevision relocated_revision{.device = 6,
@@ -135,9 +137,9 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
     legacy.metadata.fields = {
         field("title", "Flattened CUE", metadata::FieldProvenance::cached_snapshot)};
     model.replaceRows({legacy});
-    const auto rejected = model.applyCommittedMetadata(source, committed, revision);
-    QVERIFY(!rejected.has_value());
-    QCOMPARE(rejected.error().code, core::ErrorCode::conflict);
+    const auto rejected = model.applyReadMetadata({{source, {committed, revision}}});
+    QVERIFY(rejected.issue);
+    QCOMPARE(rejected.issue->code, core::ErrorCode::conflict);
     QCOMPARE(model.rows()[0], legacy);
 }
 

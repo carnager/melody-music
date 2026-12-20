@@ -182,7 +182,6 @@ class Workspace final : public QObject {
     // Tabs being described, and those taken up again meanwhile.
     QSet<QString> describing_;
     std::set<std::string> rows_to_read_;
-    bool row_reads_scheduled_{false};
     QSet<QString> describe_again_;
     // Rows whose files changed, described again once the list's
     // describing in flight is done.
@@ -266,7 +265,8 @@ class Workspace final : public QObject {
     engineFolderLister(const std::shared_ptr<engine::RemoteFileWork>& work);
     // What a file tool changed, followed by the lists, the library and the
     // queue.
-    void applyCommittedMetadata(const operations::MetadataCommitResult& result);
+    bool
+    applyCommittedMetadata(const std::vector<const operations::MetadataCommitResult*>& commits);
     // A write's result names the file, not its tags. The list rows
     // at the paths written read them from their engine, in batches, a moment
     // after -- however many files one Apply wrote.
@@ -274,12 +274,10 @@ class Workspace final : public QObject {
     void flushRowReads();
     void applyCommittedCueReplayGain(const operations::CueReplayGainCommitResult& result);
     void applyCommittedLoudnessSidecar(const operations::LoudnessSidecarCommitResult& result);
-    void applyCommittedRelocation(const operations::FilePublicationCommitResult& result);
-    void applyCommittedPublicationMetadata(const operations::FilePublicationCommitResult& result,
-                                           const metadata::MetadataDocument& document);
-    // An engine elsewhere moved a file: its own tabs follow.
-    void applyEngineRelocation(const EngineKey& engine,
-                               const operations::FilePublicationCommitResult& result);
+    // A move made elsewhere follows only the tabs of that engine.
+    void applyCommittedRelocation(const operations::FilePublicationCommitResult& result,
+                                  const EngineKey& only = {});
+    bool applyTagsToLists(const LocalListModel::MetadataByPath& updates, bool published);
     // This computer's library, looked up again.
     void refreshLocalLibrary();
     // What the converter is given for rows of a list: a

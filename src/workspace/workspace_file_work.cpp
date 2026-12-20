@@ -23,7 +23,6 @@
 #include "workspace/workspace_view.hpp"
 
 #include <QDebug>
-#include <QFutureWatcher>
 #include <QPointer>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
@@ -239,6 +238,17 @@ auto taggerApplier(std::shared_ptr<engine::RemoteFileWork> work, auto method) {
         };
     };
 }
+
+std::vector<const operations::MetadataCommitResult*>
+committedTags(const std::vector<operations::MetadataApplySourceResult>& sources) {
+    std::vector<const operations::MetadataCommitResult*> commits;
+    for (const auto& source : sources) {
+        if (source.commit) {
+            commits.push_back(&*source.commit);
+        }
+    }
+    return commits;
+}
 } // namespace
 
 TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> work) {
@@ -272,20 +282,23 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
                     std::vector<operations::FilePublicationCommitResult> moved_here;
                     for (const auto& source : result.sources) {
                         if (source.metadata_commit) {
-                            applyCommittedMetadata(*source.metadata_commit);
+                            applyCommittedMetadata({&*source.metadata_commit});
                             committed = true;
                         }
                         if (!source.commit) {
                             continue;
                         }
-                        if (elsewhere) {
-                            applyEngineRelocation(work_engine, *source.commit);
-                        } else {
-                            applyCommittedRelocation(*source.commit);
+                        applyCommittedRelocation(*source.commit, elsewhere ? work_engine : EngineKey{});
+                        if (!elsewhere) {
                             moved_here.push_back(*source.commit);
                         }
                         if (source.published_metadata) {
-                            applyCommittedPublicationMetadata(*source.commit, *source.published_metadata);
+                            const auto& move = *source.commit;
+                            const LocalListModel::PublishedTags tags{*source.published_metadata,
+                                                                    move.target_revision};
+                            if (applyTagsToLists({{move.target_raw_path, tags}}, true)) {
+                                invalidateArtwork(move.target_raw_path);
+                            }
                         } else {
                             readRowsAgain(source.commit->target_raw_path);
                         }
@@ -387,15 +400,7 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
         .artwork_applier = taggerApplier(work, &engine::RemoteFileWork::artwork_apply),
         .artwork_observer =
             [this](const operations::ArtworkApplyResult& result) {
-                auto committed = false;
-                for (const auto& source : result.sources) {
-                    if (!source.commit) {
-                        continue;
-                    }
-                    applyCommittedMetadata(*source.commit);
-                    committed = true;
-                }
-                if (committed) {
+                if (applyCommittedMetadata(committedTags(result.sources))) {
                     schedulePersist();
                 }
             },
@@ -702,14 +707,7 @@ ReplayGainItemReader Workspace::replayGainItems(LocalListModel* source_model,
 
 MetadataApplyObserver Workspace::metadataApplyObserver() {
     return [this](const operations::MetadataApplyResult& result) {
-        auto committed = false;
-        for (const auto& source : result.sources) {
-            if (!source.commit) {
-                continue;
-            }
-            applyCommittedMetadata(*source.commit);
-            committed = true;
-        }
+        auto committed = applyCommittedMetadata(committedTags(result.sources));
         for (const auto& sheet : result.cue_sheets) {
             if (!sheet.commit) {
                 continue;
@@ -771,32 +769,6 @@ Workspace::SentLedger::letGo(const std::vector<operations::UndoRequest>& request
 std::vector<std::string> Workspace::SentLedger::letGoLate() {
     const std::lock_guard guard{mutex_};
     return std::exchange(late_, {});
-}
-
-void Workspace::applyEngineRelocation(const EngineKey& engine,
-                                      const operations::FilePublicationCommitResult& result) {
-    for (auto& tab : list_tabs_) {
-        if (EngineKey::of(tab->document) != engine) {
-            continue;
-        }
-        auto applied =
-            tab->model->applyCommittedRelocation(result.source_raw_path, result.target_raw_path,
-                                                 result.source_revision, result.target_revision);
-        if (!applied) {
-            view_->showMessage(QStringLiteral("File-path view refresh needs attention: %1")
-                                   .arg(displayText(applied.error().message)),
-                               8'000);
-            continue;
-        }
-        if (*applied > 0U) {
-            syncArtwork(*tab);
-        }
-    }
-    // The moved entries go to the engine as updates -- what each
-    // plays has changed under the same identity.
-    engine_requests_.reset();
-    syncEngineQueue();
-    syncEngineRequests();
 }
 
 OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinations_of) {
@@ -890,33 +862,55 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
     };
 }
 
-void Workspace::applyCommittedMetadata(const operations::MetadataCommitResult& result) {
-    // The same commit boundary carries text-only and embedded-artwork writes.
-    // Cached misses and previous covers must not survive either path.
-    invalidateArtwork(result.source_raw_path);
+bool Workspace::applyCommittedMetadata(
+    const std::vector<const operations::MetadataCommitResult*>& commits) {
+    if (commits.empty()) {
+        return false;
+    }
+    // Forget the old album keys together before any row changes album.
+    std::set<std::string> written;
+    LocalListModel::MetadataByPath updates;
+    for (const auto* commit : commits) {
+        const auto& path = commit->source_raw_path;
+        written.insert(path);
+        if (view_) {
+            view_->metadataCommitted(path);
+        }
+        // Some engines return only the path and revision.
+        if (commit->document == metadata::MetadataDocument{}) {
+            readRowsAgain(path);
+        } else {
+            updates.erase(path);
+            updates.emplace(
+                path, LocalListModel::PublishedTags{commit->document, commit->published_revision});
+        }
+    }
+    invalidateArtwork(written);
     refreshLocalLibrary();
-    if (view_ != nullptr) {
-        view_->metadataCommitted(result.source_raw_path);
+    if (!updates.empty()) {
+        applyTagsToLists(updates, false);
     }
-    // An engine names what it wrote and leaves the tags in the
-    // file; the rows read them again from there.
-    if (result.document == metadata::MetadataDocument{}) {
-        readRowsAgain(result.source_raw_path);
-        return;
-    }
+    return true;
+}
+
+bool Workspace::applyTagsToLists(const LocalListModel::MetadataByPath& updates, bool published) {
+    bool visible = false;
     for (auto& tab : list_tabs_) {
-        auto applied = tab->model->applyCommittedMetadata(result.source_raw_path, result.document,
-                                                          result.published_revision);
-        if (!applied) {
-            view_->showMessage(QStringLiteral("Metadata view refresh needs attention: %1")
-                                   .arg(displayText(applied.error().message)),
-                               8'000);
-            continue;
+        const auto result = tab->model->applyReadMetadata(updates);
+        if (result.issue && view_) {
+            const auto message =
+                published ? QStringLiteral("Published metadata view refresh needs attention: %1")
+                          : QStringLiteral("Metadata view refresh needs attention: %1");
+            view_->showMessage(message.arg(displayText(result.issue->message)), 8'000);
         }
-        if (*applied > 0U) {
-            syncArtwork(*tab);
+        if (result.visible != 0U) {
+            visible = true;
+            if (!published) {
+                syncArtwork(*tab);
+            }
         }
     }
+    return visible;
 }
 
 void Workspace::applyCommittedCueReplayGain(const operations::CueReplayGainCommitResult& result) {
@@ -934,10 +928,16 @@ void Workspace::applyCommittedLoudnessSidecar(
     }
 }
 
-void Workspace::applyCommittedRelocation(const operations::FilePublicationCommitResult& result) {
-    queueEngineRelocation(result.source_raw_path, result.target_raw_path);
-    refreshLocalLibrary();
+void Workspace::applyCommittedRelocation(const operations::FilePublicationCommitResult& result,
+                                         const EngineKey& only) {
+    if (only.isNull()) {
+        queueEngineRelocation(result.source_raw_path, result.target_raw_path);
+        refreshLocalLibrary();
+    }
     for (auto& tab : list_tabs_) {
+        if (!only.isNull() && EngineKey::of(tab->document) != only) {
+            continue;
+        }
         auto applied =
             tab->model->applyCommittedRelocation(result.source_raw_path, result.target_raw_path,
                                                  result.source_revision, result.target_revision);
@@ -951,16 +951,18 @@ void Workspace::applyCommittedRelocation(const operations::FilePublicationCommit
             syncArtwork(*tab);
         }
     }
-    const auto update_request = [&](LocalTrackRow& row) {
-        if (row.raw_path == result.source_raw_path) {
-            row.raw_path = result.target_raw_path;
-            row.source_revision = result.target_revision;
+    if (only.isNull()) {
+        const auto update_request = [&](LocalTrackRow& row) {
+            if (row.raw_path == result.source_raw_path) {
+                row.raw_path = result.target_raw_path;
+                row.source_revision = result.target_revision;
+            }
+        };
+        playback_.requests.updateSources(update_request);
+        view_->refreshUpNext();
+        if (playback_.anchors.source.raw_path == result.source_raw_path) {
+            playback_.anchors.source.raw_path = result.target_raw_path;
         }
-    };
-    playback_.requests.updateSources(update_request);
-    view_->refreshUpNext();
-    if (playback_.anchors.source.raw_path == result.source_raw_path) {
-        playback_.anchors.source.raw_path = result.target_raw_path;
     }
     // The engine's queue names files by path. Identities are unchanged by a
     // move, but what each plays is not: the sync sends the moved entries as
@@ -970,38 +972,11 @@ void Workspace::applyCommittedRelocation(const operations::FilePublicationCommit
     syncEngineRequests();
 }
 
-void Workspace::applyCommittedPublicationMetadata(
-    const operations::FilePublicationCommitResult& result,
-    const metadata::MetadataDocument& document) {
-    bool applied_any = false;
-    for (auto& tab : list_tabs_) {
-        auto applied = tab->model->applyCommittedMetadata(result.target_raw_path, document,
-                                                          result.target_revision);
-        if (!applied) {
-            view_->showMessage(QStringLiteral("Published metadata view refresh needs attention: %1")
-                                   .arg(displayText(applied.error().message)),
-                               8'000);
-            continue;
-        }
-        applied_any = applied_any || *applied > 0U;
-    }
-    // Written with its move, a cover may be new: a miss cached before -- the
-    // file had none -- must not outlive it, as with a write in place.
-    if (applied_any) {
-        invalidateArtwork(result.target_raw_path);
-    }
-}
 void Workspace::readRowsAgain(std::string raw_path) {
-    rows_to_read_.insert(std::move(raw_path));
-    if (row_reads_scheduled_) {
-        return;
+    if (rows_to_read_.empty()) {
+        QTimer::singleShot(150, this, &Workspace::flushRowReads);
     }
-    row_reads_scheduled_ = true;
-    // An Apply commits file after file: read together, a moment after.
-    QTimer::singleShot(150, this, [this] {
-        row_reads_scheduled_ = false;
-        flushRowReads();
-    });
+    rows_to_read_.insert(std::move(raw_path));
 }
 
 void Workspace::flushRowReads() {
@@ -1014,11 +989,11 @@ void Workspace::flushRowReads() {
     std::map<EngineKey, Pending> by_engine;
     for (const auto& tab : list_tabs_) {
         auto& pending = by_engine[EngineKey::of(tab->document)];
-        for (const auto& row : tab->model->rows()) {
-            if (wanted.contains(row.raw_path) && pending.seen.insert(row.raw_path).second) {
-                pending.paths.push_back(row.raw_path);
+        tab->model->visitSourcePaths([&](const std::string& path) {
+            if (wanted.contains(path) && pending.seen.insert(path).second) {
+                pending.paths.push_back(path);
             }
-        }
+        });
     }
     for (auto& [key, pending] : by_engine) {
         auto work = fileWorkOf(key);
@@ -1026,43 +1001,41 @@ void Workspace::flushRowReads() {
             continue;
         }
         using Reads = std::vector<metadata::LocalMetadataRead>;
-        auto* watcher = new QFutureWatcher<Reads>(this);
-        connect(watcher, &QFutureWatcher<Reads>::finished, this, [this, watcher, key] {
-            watcher->deleteLater();
-            const auto reads = watcher->future().takeResult();
-            for (const auto& tab : list_tabs_) {
-                if (EngineKey::of(tab->document) != key) {
-                    continue;
+        offThread(
+            this,
+            [work, paths = std::move(pending.paths)] {
+                Reads reads;
+                // Keep successful reads even if the engine leaves mid-refresh.
+                static_cast<void>(metadata::read_metadata_batches(
+                    paths, work->access(), {},
+                    [&reads](std::size_t, core::Result<metadata::LocalMetadataRead> read) {
+                        if (read) {
+                            reads.push_back(std::move(*read));
+                        }
+                    }));
+                return reads;
+            },
+            [this, key](const Reads& reads) {
+                if (reads.empty()) {
+                    return;
                 }
+                LocalListModel::MetadataByPath updates;
+                updates.reserve(reads.size());
+                std::set<std::string> written;
                 for (const auto& read : reads) {
-                    static_cast<void>(tab->model->applyCommittedMetadata(
-                        read.raw_path, read.document, read.source_revision));
+                    updates.emplace(read.raw_path, LocalListModel::PublishedTags{
+                                                       read.document, read.source_revision});
+                    written.insert(read.raw_path);
                 }
-            }
-            // Read again because they were written: a cover may be new, and
-            // a miss cached before must not outlive it -- under the album as
-            // the files now name it.
-            std::set<std::string> written;
-            for (const auto& read : reads) {
-                written.insert(read.raw_path);
-            }
-            invalidateArtwork(written);
-            if (!reads.empty()) {
-                schedulePersist();
-            }
-        });
-        watcher->setFuture(QtConcurrent::run([work, paths = std::move(pending.paths)] {
-            Reads reads;
-            // Keep successful reads even if the engine leaves mid-refresh.
-            static_cast<void>(metadata::read_metadata_batches(
-                paths, work->access(), {},
-                [&reads](std::size_t, core::Result<metadata::LocalMetadataRead> read) {
-                    if (read) {
-                        reads.push_back(std::move(*read));
+                for (const auto& tab : list_tabs_) {
+                    if (EngineKey::of(tab->document) == key) {
+                        tab->model->applyReadMetadata(updates);
                     }
-                }));
-            return reads;
-        }));
+                }
+                // A cover miss under the new album name must not outlive a write.
+                invalidateArtwork(written);
+                schedulePersist();
+            });
     }
 }
 

@@ -58,8 +58,61 @@ class LocalListEditTest final : public QObject {
     void entryIdentitiesStayDistinctAndSurviveReordering();
     void descriptionsFollowEntriesButNeverReplaceAnotherFile();
     void probingPreservesEntryIdentity();
+    void aBatchRefreshesFilesIndependentlyAndFollowsUndo();
     void thePlayingEntryIsFoundByIdentity();
 };
+
+void LocalListEditTest::aBatchRefreshesFilesIndependentlyAndFollowsUndo() {
+    LocalListModel model;
+    const auto fresh = row("Old", "/new.flac");
+    const auto blocked = row("Old", "/cached.flac");
+    auto logical = blocked;
+    logical.logical_reference = "cue-track-1";
+    logical.metadata.fields.emplace_back().provenance = metadata::FieldProvenance::cached_snapshot;
+    auto removed = row("Old", "/removed-\xff.flac");
+    removed.evaluated = std::make_shared<lists::EvaluatedRow>();
+    model.replaceRows({blocked, fresh, fresh, logical, removed});
+    model.removeRowIndexes({4});
+    std::set<std::string> paths;
+    model.visitSourcePaths([&](const std::string& path) { paths.insert(path); });
+    QCOMPARE(paths, (std::set<std::string>{blocked.raw_path, fresh.raw_path, removed.raw_path}));
+
+    metadata::MetadataDocument document;
+    auto& title = document.fields.emplace_back();
+    title.canonical_name = "title";
+    title.native_name = "TITLE";
+    title.values = {"New"};
+    const core::LocalSourceRevision revision{.device = 1, .inode = 20};
+    const core::LocalSourceRevision other{.device = 1, .inode = 21};
+    const LocalListModel::MetadataByPath updates{{fresh.raw_path, {document, revision}},
+                                                 {blocked.raw_path, {document, revision}},
+                                                 {removed.raw_path, {document, other}}};
+    QSignalSpy changes{&model, &QAbstractItemModel::dataChanged};
+    const auto refreshed = model.applyReadMetadata(updates);
+    QCOMPARE(refreshed.visible, 2U);
+    QVERIFY(refreshed.issue);
+    QCOMPARE(refreshed.issue->code, core::ErrorCode::conflict);
+    QCOMPARE(changes.size(), 1);
+    QCOMPARE(changes.front()[0].value<QModelIndex>().row(), 1);
+    QCOMPARE(changes.front()[1].value<QModelIndex>().row(), 2);
+    QCOMPARE(model.rows()[0].title, std::string{"Old"});
+    QCOMPARE(model.rows()[3].title, std::string{"Old"});
+    QVERIFY(!model.rows()[0].source_revision && !model.rows()[3].source_revision);
+    QCOMPARE(model.rows()[1].title, std::string{"New"});
+    QCOMPARE(model.rows()[2].source_revision, std::optional{revision});
+    QVERIFY(model.undo());
+    QCOMPARE(model.rows()[4].title, std::string{"New"});
+    QCOMPARE(model.rows()[4].source_revision, std::optional{other});
+    QVERIFY(!model.rows()[4].evaluated);
+
+    // A cached logical row in history instead invalidates that history.
+    model.removeRowIndexes({3});
+    QSignalSpy discarded{&model, &LocalListModel::historyDiscarded};
+    QVERIFY(!model.applyReadMetadata(updates).issue);
+    QCOMPARE(discarded.size(), 1);
+    QVERIFY(!model.canUndo());
+    QCOMPARE(model.rows()[0].title, std::string{"New"});
+}
 
 // The window's anchor names the entry the engine is playing.
 // What plays next is the engine's decision; what the window must get right

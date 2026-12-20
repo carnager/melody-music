@@ -71,6 +71,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Tagger Apply results and retries | 194,388 | 8,570 |
 | Batched tag reads | 194,289 | 8,669 |
 | Tagger selection refresh | 194,185 | 8,773 |
+| Playlist refresh after a write | 194,155 | 8,803 |
 
 ## Catalogue and file requests
 
@@ -733,6 +734,21 @@ the old selection. Restore whole rows and the current file after Apply and
 Undo. A real FLAC listed twice exercises both rows after Apply and just the
 second selected at Undo, then writes again. The test failed on the old reset
 with no rows highlighted.
+
+## Playlist refresh after a write
+
+Index a batch of tags by raw path and update each playlist and its undo
+history together. Include paths held only by removed rows when asking the
+engine for tags. A stale visible CUE occurrence still blocks its whole file.
+Other files in the batch can refresh. Metadata, ReplayGain and moves share
+the code that updates rows, drops cached display values and tells the view
+which ranges changed. Clear the affected covers together per playlist.
+
+A local debug sample changed the titles of 1,200 consecutive tracks in a
+24,000-row list. The median of five runs after warmup fell from 290.8 ms at
+`2abd49d4` to 6.5 ms, including building the update index. The model sent one
+change notification for those rows instead of 1,200. The sample checked
+every row and excluded disk access, cover loading and drawing.
 
 ## Build sample
 

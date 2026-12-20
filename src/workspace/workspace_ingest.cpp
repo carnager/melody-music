@@ -225,11 +225,9 @@ void Workspace::invalidateArtwork(const std::set<std::string>& raw_paths) {
     }
     for (const auto& key : keys) {
         covers_.forget(key);
-        for (const auto& tab : list_tabs_) {
-            tab->model->setArtwork(key, {});
-        }
     }
     for (const auto& tab : list_tabs_) {
+        tab->model->clearArtwork(keys);
         syncArtwork(*tab);
     }
 }
