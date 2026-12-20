@@ -6,6 +6,7 @@
 #include "trackknife/core/stable_id.hpp"
 #include "trackknife/persistence/list_edits.hpp"
 #include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_profiles.hpp"
 
 #include <cstdint>
 #include <filesystem>

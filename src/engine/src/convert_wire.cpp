@@ -2,6 +2,8 @@
 
 #include "trackknife/engine/convert_wire.hpp"
 
+#include "trackknife/convert/preset.hpp"
+
 #include <utility>
 
 namespace trackknife::engine {

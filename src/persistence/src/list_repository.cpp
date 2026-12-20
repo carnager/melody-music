@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_encoder_preset.hpp"
+#include "trackknife/persistence/saved_profiles.hpp"
+#include "trackknife/persistence/saved_transformation.hpp"
 
 #include "trackknife/core/sha256.hpp"
 #include "trackknife/core/unicode.hpp"

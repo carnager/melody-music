@@ -5,6 +5,7 @@
 #include "trackknife/metadata/field_suggestions.hpp"
 #include "trackknife/metadata/staged_patch.hpp"
 #include "trackknife/metadata/transformation.hpp"
+#include "trackknife/persistence/saved_transformation.hpp"
 #include "workspace/tagger_services.hpp"
 
 #include <QAbstractItemModel>

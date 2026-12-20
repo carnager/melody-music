@@ -8,6 +8,7 @@
 #include "workspace/settings_session.hpp"
 
 #include "trackknife/core/engine_state.hpp"
+#include "trackknife/persistence/saved_profiles.hpp"
 #include "uicommon/library_tree_view.hpp"
 #include "workspace/artwork_session.hpp"
 #include "workspace/sources.hpp"

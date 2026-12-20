@@ -9,6 +9,7 @@
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/core/environment.hpp"
 #include "trackknife/persistence/list_types.hpp"
+#include "trackknife/persistence/saved_profiles.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dynamic_playlist_service.hpp"

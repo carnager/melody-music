@@ -5,6 +5,7 @@
 // the file it is made from; the editor then holds what was made, the draft
 // carried onto it, and the rest of Apply is done to that.
 
+#include "trackknife/persistence/saved_encoder_preset.hpp"
 #include "workspace/apply_progress.hpp"
 #include "workspace/tagger_session.hpp"
 

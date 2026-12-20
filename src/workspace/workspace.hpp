@@ -23,7 +23,6 @@
 #include "trackknife/persistence/list_types.hpp"
 #include "trackknife/persistence/saved_presets.hpp"
 #include "uicommon/track_view_layout.hpp"
-#include "workspace/convert_job.hpp"
 #include "workspace/cover_loader.hpp"
 #include "workspace/file_work_types.hpp"
 #include "workspace/plugins.hpp"
@@ -71,6 +70,8 @@ namespace trackknife::bench {
 
 class PresetService;
 struct TaggerOpening;
+struct ConvertDialogItem;
+struct ConvertPresetStore;
 
 class LocalLibraryPanel;
 class LibraryBrowser;
@@ -290,7 +291,7 @@ class Workspace final : public QObject {
     };
     [[nodiscard]] ConvertOpening convertItems(LocalListModel& model, const EngineKey& engine,
                                               std::vector<int> rows);
-    [[nodiscard]] ConvertProfilesLoader convertProfiles();
+    [[nodiscard]] OutputProfileStore::Loader convertProfiles();
     [[nodiscard]] ConvertPresetStore convertPresets();
     [[nodiscard]] EnginePlayback* playbackOf(const EngineKey& key) const;
     [[nodiscard]] CatalogueSource* catalogueOf(const EngineKey& key) const;

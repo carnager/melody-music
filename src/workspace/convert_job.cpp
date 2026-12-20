@@ -62,7 +62,7 @@ constexpr std::array<EditorFormat, 4> editor_formats{{
 
 } // namespace
 
-ConvertJob::ConvertJob(std::vector<ConvertDialogItem> items, ConvertProfilesLoader profiles,
+ConvertJob::ConvertJob(std::vector<ConvertDialogItem> items, OutputProfileStore::Loader profiles,
                        ConvertPresetStore preset_store, QObject* parent)
     : QObject(parent), items_(std::move(items)), preset_store_(std::move(preset_store)) {
     const QSettings settings;

@@ -26,7 +26,7 @@ class ConvertDialog final : public QDialog {
 
   public:
     explicit ConvertDialog(std::vector<ConvertDialogItem> items,
-                           ConvertProfilesLoader profiles = {},
+                           OutputProfileStore::Loader profiles = {},
                            ConvertPresetStore preset_store = {}, QWidget* parent = nullptr);
 
   signals:

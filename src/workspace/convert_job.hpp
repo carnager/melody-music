@@ -4,14 +4,15 @@
 
 #include "workspace/keep_awake.hpp"
 
-#include "trackknife/convert/preset.hpp"
+#include "bench/output_profile_store.hpp"
 #include "trackknife/convert/scan.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/metadata/document.hpp"
 #include "trackknife/operations/output_path_plan.hpp"
-#include "trackknife/persistence/saved_presets.hpp"
+#include "trackknife/persistence/saved_encoder_preset.hpp"
+#include "trackknife/persistence/saved_profiles.hpp"
 
 #include <QFutureWatcher>
 
@@ -46,12 +47,6 @@ struct ConvertDialogItem {
     std::function<core::Result<void>(const std::filesystem::path&, const core::CancellationToken&)>
         fetch;
 };
-
-// Loads the saved naming layouts and destination roots the rest of the app
-// already manages so the converter offers them as one-click choices.
-using ConvertProfilesLoader = std::function<void(
-    std::function<void(std::vector<persistence::SavedOutputLayoutProfile>,
-                       std::vector<persistence::SavedDestinationProfile>, QString)>)>;
 
 // Saved encoder presets beside the built-ins: load populates the preset
 // choice, save persists a new profile (editing always saves a new one --
@@ -103,7 +98,7 @@ class ConvertJob final : public QObject {
         int bit_depth{0};
     };
 
-    ConvertJob(std::vector<ConvertDialogItem> items, ConvertProfilesLoader profiles = {},
+    ConvertJob(std::vector<ConvertDialogItem> items, OutputProfileStore::Loader profiles = {},
                ConvertPresetStore preset_store = {}, QObject* parent = nullptr);
     ~ConvertJob() override;
 

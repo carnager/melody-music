@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "trackknife/persistence/saved_profiles.hpp"
+#include "trackknife/persistence/saved_transformation.hpp"
 #include "workspace/keep_awake.hpp"
 #include "workspace/settings_page.hpp"
 #include "workspace/tagger_services.hpp"

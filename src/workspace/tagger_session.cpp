@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "workspace/tagger_session.hpp"
+#include "trackknife/persistence/saved_encoder_preset.hpp"
 #include "workspace/apply_progress.hpp"
 #include "workspace/keep_awake.hpp"
 

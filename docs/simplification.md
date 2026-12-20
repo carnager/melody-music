@@ -65,6 +65,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Scrobbling settings requests | 194,708 | 8,250 |
 | Conversion preset storage | 194,577 | 8,381 |
 | Encoder preset validation | 194,558 | 8,400 |
+| Preset build dependencies | 194,582 | 8,376 |
 
 ## Catalogue and file requests
 
@@ -632,6 +633,19 @@ rules. The decoder checks signed and unsigned integers before conversion.
 The file work test round-trips every built-in preset and rejects oversized
 depths, malformed quality settings and an invalid artwork flag. Valid
 requests use the same fields and defaults as before.
+
+## Preset build dependencies
+
+Saved layouts, scripts and encoder presets have separate headers. The
+desktop workspace can offer the converter without including the conversion
+job. The converter and tag editor now load layouts the same way. The
+converter still offers layouts when no destinations can be reached.
+
+Compared with b6d4f5ee, the number of objects depending on the encoder
+preset header fell from 109 to 17, the conversion job from 47 to 6 and
+metadata transformations from 116 to 53. Count unique objects in the
+union of the melody and melodyd dev builds using Ninja's commands and
+deps tools. This measures the scope of recompilation, not elapsed time.
 
 ## Build sample
 

@@ -2,6 +2,9 @@
 
 #include "trackknife/persistence/list_edits.hpp"
 #include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_encoder_preset.hpp"
+#include "trackknife/persistence/saved_profiles.hpp"
+#include "trackknife/persistence/saved_transformation.hpp"
 
 #include "current_schema.hpp"
 #include "presets.hpp"

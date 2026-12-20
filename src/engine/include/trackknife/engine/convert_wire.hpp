@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "trackknife/convert/preset.hpp"
 #include "trackknife/core/result.hpp"
 #include "trackknife/protocol/message.hpp"
 
@@ -10,6 +9,10 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+namespace trackknife::convert {
+struct EncoderPreset;
+}
 
 namespace trackknife::engine {
 

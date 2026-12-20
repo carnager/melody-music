@@ -2,6 +2,9 @@
 
 #include "workspace/preset_service.hpp"
 #include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/saved_encoder_preset.hpp"
+#include "trackknife/persistence/saved_profiles.hpp"
+#include "trackknife/persistence/saved_transformation.hpp"
 #include "trackknife/persistence/workspace_backup.hpp"
 
 #include <QMetaObject>

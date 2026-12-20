@@ -16,6 +16,8 @@
 #include "trackknife/metadata/local_reader.hpp"
 #include "trackknife/operations/file_publication_apply.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
+#include "trackknife/persistence/saved_transformation.hpp"
+#include "workspace/convert_job.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/preset_service.hpp"
 #include "workspace/workspace_view.hpp"
@@ -135,40 +137,44 @@ auto presetAction(PresetService* service, void (PresetService::*method)(Args...)
     };
 }
 
-} // namespace
-
-ConvertProfilesLoader Workspace::convertProfiles() {
-    const QPointer presets{preset_service_};
-    const QPointer<Workspace> self{this};
-    return [presets,
-            self](std::function<void(std::vector<persistence::SavedOutputLayoutProfile>,
-                                     std::vector<persistence::SavedDestinationProfile>, QString)>
-                      completion) {
-        if (presets == nullptr) {
-            completion({}, {}, QStringLiteral("Melody persistence is unavailable"));
-            return;
-        }
-        // The naming layouts are Melody's; the destinations, this computer's
-        // engine's, where the converted files land.
-        presets->loadOutputProfiles([self, completion = std::move(completion)](
-                                        std::vector<persistence::SavedOutputLayoutProfile> layouts,
-                                        const QString& error) mutable {
-            auto work = self ? self->fileWorkOf(EngineKey::local()) : nullptr;
-            if (!error.isEmpty() || !work) {
-                completion(std::move(layouts), {}, error);
+// Naming layouts belong to Melody. Destinations belong to the engine
+// that receives the files, always this computer for the converter.
+OutputProfileStore::Loader profileLoader(PresetService* service,
+                                         DestinationPlace::Loader destinations) {
+    return [load = presetAction(service, &PresetService::loadOutputProfiles),
+            destinations = std::move(destinations)](OutputProfileStore::LoadCompletion done) {
+        load([destinations, done = std::move(done)](auto layouts, QString error) mutable {
+            if (!error.isEmpty()) {
+                done(std::move(layouts), {}, error);
                 return;
             }
-            offThread(
-                self.data(), [work] { return work->destinations(); },
-                [layouts = std::move(layouts),
-                 completion = std::move(completion)](auto listed) mutable {
-                    completion(std::move(layouts),
-                               listed ? std::move(*listed)
-                                      : std::vector<persistence::SavedDestinationProfile>{},
-                               {});
-                });
+            destinations([layouts = std::move(layouts),
+                          done = std::move(done)](auto there, QString failed) mutable {
+                done(std::move(layouts), std::move(there), failed);
+            });
         });
     };
+}
+
+} // namespace
+
+OutputProfileStore::Loader Workspace::convertProfiles() {
+    auto destinations = [self = QPointer{this}](DestinationPlace::LoadCompletion done) {
+        auto work = self ? self->fileWorkOf(EngineKey::local()) : nullptr;
+        if (!work) {
+            done({}, {});
+            return;
+        }
+        // Conversion can still use a folder picked in the dialog.
+        offThread(
+            self.data(), [work] { return work->destinations(); },
+            [done = std::move(done)](auto listed) {
+                done(listed ? std::move(*listed)
+                            : std::vector<persistence::SavedDestinationProfile>{},
+                     {});
+            });
+    };
+    return profileLoader(preset_service_, std::move(destinations));
 }
 
 ConvertPresetStore Workspace::convertPresets() {
@@ -269,26 +275,21 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
                             applyCommittedMetadata(*source.metadata_commit);
                             committed = true;
                         }
-                        if (source.commit && elsewhere) {
+                        if (!source.commit) {
+                            continue;
+                        }
+                        if (elsewhere) {
                             applyEngineRelocation(work_engine, *source.commit);
-                            if (source.published_metadata) {
-                                applyCommittedPublicationMetadata(*source.commit,
-                                                                  *source.published_metadata);
-                            } else {
-                                readRowsAgain(source.commit->target_raw_path);
-                            }
-                            committed = true;
-                        } else if (source.commit) {
+                        } else {
                             applyCommittedRelocation(*source.commit);
                             moved_here.push_back(*source.commit);
-                            if (source.published_metadata) {
-                                applyCommittedPublicationMetadata(*source.commit,
-                                                                  *source.published_metadata);
-                            } else {
-                                readRowsAgain(source.commit->target_raw_path);
-                            }
-                            committed = true;
                         }
+                        if (source.published_metadata) {
+                            applyCommittedPublicationMetadata(*source.commit, *source.published_metadata);
+                        } else {
+                            readRowsAgain(source.commit->target_raw_path);
+                        }
+                        committed = true;
                     }
                     sendToLibrary(std::move(moved_here), work, ledger);
                     if (committed) {
@@ -799,8 +800,6 @@ void Workspace::applyEngineRelocation(const EngineKey& engine,
 }
 
 OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinations_of) {
-    const QPointer presets{preset_service_};
-    const auto unavailable = QStringLiteral("Melody persistence is unavailable");
     // Every engine keeps its own move destinations, this computer's too.
     const auto place_of = [this](const EngineLink& engine) -> DestinationPlace {
         const auto work = engine.file_work;
@@ -880,31 +879,7 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
             });
     }
     return OutputProfileStore{
-        .load =
-            [presets, unavailable,
-             load_destinations = destinations.load](OutputProfileStore::LoadCompletion completion) {
-                if (!presets) {
-                    completion({}, {}, unavailable);
-                    return;
-                }
-                // The naming layouts are Melody's; the
-                // destinations, the engine's.
-                presets->loadOutputProfiles(
-                    [load_destinations, completion = std::move(completion)](
-                        std::vector<persistence::SavedOutputLayoutProfile> layouts,
-                        QString error) mutable {
-                        if (!error.isEmpty()) {
-                            completion(std::move(layouts), {}, error);
-                            return;
-                        }
-                        load_destinations(
-                            [layouts = std::move(layouts), completion = std::move(completion)](
-                                std::vector<persistence::SavedDestinationProfile> there,
-                                QString failed) mutable {
-                                completion(std::move(layouts), std::move(there), failed);
-                            });
-                    });
-            },
+        .load = profileLoader(preset_service_, std::move(destinations.load)),
         .save_layout = presetAction(preset_service_, &PresetService::saveOutputLayoutProfile),
         .remove_layout = presetAction(preset_service_, &PresetService::removeOutputLayoutProfile),
         .save_destination = destinations.save,

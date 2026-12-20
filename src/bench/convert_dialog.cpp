@@ -161,8 +161,9 @@ class EncoderPresetEditor final : public QDialog {
     QPushButton* save_button_{nullptr};
 };
 
-ConvertDialog::ConvertDialog(std::vector<ConvertDialogItem> items, ConvertProfilesLoader profiles,
-                             ConvertPresetStore preset_store, QWidget* parent)
+ConvertDialog::ConvertDialog(std::vector<ConvertDialogItem> items,
+                             OutputProfileStore::Loader profiles, ConvertPresetStore preset_store,
+                             QWidget* parent)
     : QDialog(parent) {
     const auto preset_store_available = static_cast<bool>(preset_store.load);
     job_ = new ConvertJob(std::move(items), std::move(profiles), std::move(preset_store), this);
