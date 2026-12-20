@@ -95,7 +95,8 @@ Tabs are working surfaces, as in foobar2000, not a way to switch screens.
 
 Removing and rearranging rows can be undone: Edit and the row menu, or with
 the list focused `Ctrl+Z`, and `Ctrl+Shift+Z` or `Ctrl+Y` to redo. Restored
-rows are selected, and undoing never restarts playback. History is per tab
+rows are selected and show any tag changes Melody saved while they were
+out of the list. Undoing never restarts playback. History is per tab
 and session, at most 100 edits and 64 MiB; older edits are dropped beyond
 that. A change the history cannot replay safely -- a removed file's revision
 changed, a removed logical track needs fresh metadata -- clears it, and the

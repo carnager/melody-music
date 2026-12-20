@@ -110,16 +110,6 @@ StagedMetadataPatchSet::patch(const std::size_t item_index,
     return found == state_->patches.end() ? nullptr : &found->second;
 }
 
-std::vector<StagedMetadataPatch> StagedMetadataPatchSet::patches() const {
-    std::vector<StagedMetadataPatch> result;
-    result.reserve(state_->patches.size());
-    for (const auto& [key, patch] : state_->patches) {
-        static_cast<void>(key);
-        result.push_back(patch);
-    }
-    return result;
-}
-
 StagedMetadataFieldProjection
 StagedMetadataPatchSet::project_field(const StagedMetadataSelection& selection,
                                       const std::size_t field_index) const {
@@ -229,11 +219,7 @@ StagedMetadataPatchSet::project_items(const StagedMetadataSelection& selection,
             add_values(field_index, selection.cell(item_index, field_index)->values);
         }
 
-        const auto first_patch = state_->patches.lower_bound({item_index, 0U});
-        const auto after_item =
-            state_->patches.upper_bound({item_index, std::numeric_limits<std::size_t>::max()});
-        for (auto staged = first_patch; staged != after_item; ++staged) {
-            const auto& patch_value = staged->second;
+        for (const auto& patch_value : for_item(item_index)) {
             if (selection.cell(item_index, patch_value.field_index) != nullptr) {
                 continue;
             }
@@ -350,14 +336,22 @@ void StagedMetadataPatchSet::detach() {
 
 core::Result<CarriedMetadataPatches>
 carry_staged_patches(const StagedMetadataSelection& from, const StagedMetadataPatchSet& patches,
-                     StagedMetadataSelection& onto, const std::span<const std::size_t> moved) {
-    if (from.item_count() != onto.item_count()) {
+                     StagedMetadataSelection& onto, const std::span<const MetadataReread> rows) {
+    if (from.item_count() != onto.item_count() ||
+        (!rows.empty() && rows.size() != from.item_count())) {
         return core::fail(core::ErrorCode::invariant, "a selection read anew has other rows");
     }
     CarriedMetadataPatches carried;
-    for (const auto& patch : patches.patches()) {
-        if (from.source(patch.item_index).raw_path != onto.source(patch.item_index).raw_path &&
-            !std::ranges::contains(moved, patch.item_index)) {
+    for (const auto& patch : patches.ordered()) {
+        if (patch.item_index >= from.item_count()) {
+            return core::fail(core::ErrorCode::invariant, "a draft refers to a missing row");
+        }
+        const auto row = rows.empty() ? MetadataReread::original : rows[patch.item_index];
+        if (row == MetadataReread::written) {
+            continue;
+        }
+        if (row != MetadataReread::converted &&
+            from.source(patch.item_index).raw_path != onto.source(patch.item_index).raw_path) {
             return core::fail(core::ErrorCode::invariant, "a selection read anew has other rows");
         }
         const auto& field = from.field(patch.field_index);

@@ -202,8 +202,8 @@ struct MetadataWritePlanOptions {
 // The same, reading every file -- tags, CUE sheets, sidecar audio -- through
 // `access`: this process, or the engine that holds the files.
 [[nodiscard]] core::Result<MetadataWritePlan>
-build_metadata_write_plan(const StagedMetadataSelection& selection,
-                          const StagedMetadataPatchSet& patches, const MetadataFileAccess& access,
+build_metadata_write_plan(const StagedMetadataSelection& selection, StagedMetadataPatchSet patches,
+                          const MetadataFileAccess& access,
                           const core::CancellationToken& cancellation = {},
                           const MetadataWritePlanOptions& options = {});
 

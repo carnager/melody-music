@@ -58,30 +58,21 @@ core::Result<std::vector<MetadataDocument>> materialize_metadata_draft(
         return core::fail(core::ErrorCode::cancelled, "metadata draft projection was cancelled");
     }
 
-    const auto staged = patches.patches();
     std::vector<MetadataDocument> documents;
     documents.reserve(item_indexes.size());
-    std::size_t patch_position = 0U;
     for (const auto item_index : item_indexes) {
         if (cancellation.is_cancellation_requested()) {
             return core::fail(core::ErrorCode::cancelled,
                               "metadata draft projection was cancelled");
         }
-        while (patch_position < staged.size() && staged[patch_position].item_index < item_index) {
-            ++patch_position;
-        }
         auto document = selection.source(item_index).baseline;
-        auto item_patch_position = patch_position;
-        while (item_patch_position < staged.size() &&
-               staged[item_patch_position].item_index == item_index) {
-            const auto& patch = staged[item_patch_position++];
+        for (const auto& patch : patches.for_item(item_index)) {
             if (patch.field_index >= selection.field_count()) {
                 return core::fail(core::ErrorCode::invariant,
                                   "metadata draft contains a field outside its staged selection");
             }
             apply_patch(document, selection.field(patch.field_index), patch);
         }
-        patch_position = item_patch_position;
         documents.push_back(std::move(document));
     }
     return documents;

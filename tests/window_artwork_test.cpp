@@ -15,6 +15,8 @@
 
 #include <QCheckBox>
 
+#include <algorithm>
+
 namespace trackknife::bench {
 
 class BenchMainWindowTest::Artwork final : public window_test::Fixture {
@@ -582,7 +584,7 @@ void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront
         metadata::metadata_proposal_preview(grid->selection(), grid->patches(), proposals, 0.5);
     QVERIFY(proposal.has_value());
     QVERIFY(grid->stageTransformation(*proposal, {QStringLiteral("MusicBrainz")}));
-    const auto draft = grid->patches().patches();
+    const auto draft = grid->patches();
     files->selectAll();
     sections->setCurrentIndex(0);
     auto* items =
@@ -620,7 +622,7 @@ void BenchMainWindowTest::Artwork::artworkFetchesCoverArtFromArchiveAndAddsFront
     // The staged tags survive the cover's save, on the file's new revision.
     QCOMPARE(grid->selection().source(0).source_revision,
              std::optional{observed->sources.front().commit->published_revision});
-    QCOMPARE(grid->patches().patches(), draft);
+    QVERIFY(std::ranges::equal(grid->patches().ordered(), draft.ordered()));
 
     auto* apply =
         properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-apply-changes"));

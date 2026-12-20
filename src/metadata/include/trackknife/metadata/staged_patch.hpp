@@ -8,9 +8,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -70,7 +72,20 @@ class StagedMetadataPatchSet final {
 
     [[nodiscard]] const StagedMetadataPatch* patch(std::size_t item_index,
                                                    std::size_t field_index) const noexcept;
-    [[nodiscard]] std::vector<StagedMetadataPatch> patches() const;
+    // Read-only views in item and field order. Keep a copy of the patch set
+    // when the draft may change during iteration. Edits detach on write.
+    auto ordered() const&& = delete;
+    auto for_item(std::size_t) const&& = delete;
+    [[nodiscard]] auto ordered() const& {
+        return std::views::values(std::as_const(state_->patches));
+    }
+    [[nodiscard]] auto for_item(std::size_t item) const& {
+        const auto& edits = state_->patches;
+        return std::views::values(std::ranges::subrange{
+            edits.lower_bound({item, 0U}),
+            edits.upper_bound({item, std::numeric_limits<std::size_t>::max()})});
+    }
+
     [[nodiscard]] StagedMetadataFieldProjection
     project_field(const StagedMetadataSelection& selection, std::size_t field_index) const;
     [[nodiscard]] core::Result<std::vector<StagedMetadataFieldProjection>>
@@ -104,14 +119,13 @@ class StagedMetadataPatchSet final {
     std::shared_ptr<State> state_;
 };
 
-// Drafts staged on a provisional selection -- built from a list's
-// cached tags while the files are read -- carried onto the selection built
-// from the files' own. Rows are matched by position and must name the same
-// file; fields by name, `onto` gaining any a draft names that it lacks. A
-// value edit is the same edit whatever the old value was. A draft that is no
-// change against the real tags, or removes a field the file does not have,
-// is dropped and counted. The rows in `moved` may name another file: one
-// made from the file they named (a conversion beside it).
+// A written row already has its edits. A conversion keeps the draft on
+// the new file. All other rows must still name their original file.
+enum class MetadataReread : std::uint8_t { original, changed, written, converted };
+
+// Carry a provisional draft onto the selection read from the files. Match
+// rows by position and fields by name, adding missing fields as needed.
+// Edits that now make no change are dropped and counted.
 struct CarriedMetadataPatches {
     StagedMetadataPatchSet patches;
     std::size_t carried{0U};
@@ -119,6 +133,6 @@ struct CarriedMetadataPatches {
 };
 [[nodiscard]] core::Result<CarriedMetadataPatches>
 carry_staged_patches(const StagedMetadataSelection& from, const StagedMetadataPatchSet& patches,
-                     StagedMetadataSelection& onto, std::span<const std::size_t> moved = {});
+                     StagedMetadataSelection& onto, std::span<const MetadataReread> rows = {});
 
 } // namespace trackknife::metadata

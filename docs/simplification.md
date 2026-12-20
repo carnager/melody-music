@@ -31,6 +31,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Track selection across outputs | 198,894 | 4,064 |
 | List updates after a write | 198,822 | 4,136 |
 | ReplayGain write plans | 198,664 | 4,294 |
+| Draft reads and tagger reloads | 198,565 | 4,393 |
 
 ## Catalogue and file requests
 
@@ -226,6 +227,21 @@ chapter gains on one file, median planning time over five runs went from
 673 ms to 1.66 ms. Both planner functions were compiled at `-O2` against the
 dev libraries with an in-memory revision reader. This isolates the repeated
 scans. It excludes measurement, file I/O and writing.
+
+## Draft reads and tagger reloads
+
+Readers use the ordered edits or just one row's edits. The write planner
+holds a copy-on-write snapshot across callbacks. A test clears the live
+draft while the first sheet is checked and verifies the second sheet still
+has its original edits.
+
+Scripts now load the file's fields before applying edits. The old merge
+assumed files and the grid ordered their fields alike, which could bring
+back a removed title. A regression test failed before this change.
+
+One reload path covers changes elsewhere, writes here and conversions.
+A row records what happened to it. Reload carries its edits directly,
+skipping the saved rows without first copying and pruning the draft.
 
 ## Build sample
 

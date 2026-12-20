@@ -83,10 +83,10 @@ void patchesAreSparseExplicitAndDeterministic() {
     CHECK(patches.patch(0U, title)->values == (std::vector<std::string>{"Same", "Credit"}));
     CHECK(patches.project_field(baseline, title).state == MetadataSelectionFieldState::common);
 
-    const auto ordered = patches.patches();
+    const auto ordered = patches.ordered();
     CHECK(ordered.size() == 2U);
-    CHECK(ordered[0].item_index == 0U);
-    CHECK(ordered[1].item_index == 1U);
+    CHECK(ordered.front().item_index == 0U);
+    CHECK(ordered.back().item_index == 1U);
 
     const auto remove_date = patches.remove_field(baseline, 0U, date);
     CHECK(remove_date && *remove_date);
@@ -287,11 +287,17 @@ void draftsCarryOntoTheTagsRead() {
         CHECK(!trackknife::metadata::carry_staged_patches(*cached, drafts, *other));
         // Unless the row named is said to be a file made from the
         // one it named -- a conversion beside it.
-        const std::array<std::size_t, 1> moved{0U};
+        using trackknife::metadata::MetadataReread;
+        const std::array moved{MetadataReread::converted, MetadataReread::written};
         const auto converted =
             trackknife::metadata::carry_staged_patches(*cached, drafts, *other, moved);
         CHECK(converted.has_value());
-        CHECK(converted && converted->carried >= 1U);
+        CHECK(converted && converted->carried == 2U && converted->dropped == 0U);
+        CHECK(converted && converted->patches.patch(0U, *other->field_index("title")));
+        CHECK(converted && !converted->patches.patch(1U, *other->field_index("title")));
+        CHECK(drafts.patch_count() == 4U);
+        const std::array incomplete{MetadataReread::written};
+        CHECK(!trackknife::metadata::carry_staged_patches(*cached, drafts, *other, incomplete));
     }
 }
 

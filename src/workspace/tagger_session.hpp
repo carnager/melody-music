@@ -376,17 +376,11 @@ class TaggerSession final : public QObject {
     // nothing else is being staged. proposalsSettled says when one was.
     [[nodiscard]] bool canStageProposals() const;
 
-    // A file a write changed, read again -- at its new path, when moved --
-    // the draft of the rest kept, its own having been written.
+    // Which row to read again and where to find it after writing or conversion.
     struct Rewritten {
         std::size_t item{0U};
         std::string raw_path;
     };
-    // Apply found these files changed since they were read --
-    // another tagger, another window. Read again, the draft carried onto
-    // what they now hold, for the person to look at and apply again.
-    void readChangedAgain(std::vector<std::size_t> items);
-
     // Apply.
     void startWritePlan();
     // The folder images a plan writes were seen (accepted) or not.
@@ -404,7 +398,7 @@ class TaggerSession final : public QObject {
     [[nodiscard]] bool undoingWrite() const { return undoing_write_; }
     // The files a write changed being read again.
     [[nodiscard]] bool readingWritten() const {
-        return reading_written_ || !written_items_.empty();
+        return reread_reason_ == metadata::MetadataReread::written || !written_items_.empty();
     }
     void undoWrite();
 
@@ -630,8 +624,8 @@ class TaggerSession final : public QObject {
     // The grid shows cached tags while the files are read; scripts,
     // suggestions and Save wait for the files' own.
     bool provisional_{false};
-    // Reading again files Apply found changed: done, the person is told.
-    bool reading_changed_{false};
+    metadata::MetadataReread reread_reason_{metadata::MetadataReread::original};
+    std::vector<metadata::MetadataReread> reread_rows_;
     // What this tagger's writes kept to undo, oldest first, each
     // write's newest first.
     std::vector<std::vector<operations::UndoRequest>> writes_;
@@ -639,11 +633,11 @@ class TaggerSession final : public QObject {
     // The files the last Apply changed, to read again once it is told; and
     // reading them, what the status says after.
     std::vector<Rewritten> written_items_;
-    bool reading_written_{false};
     QString written_status_;
     void rememberWrite(std::vector<operations::UndoRequest> requests);
     void readWrittenAgain();
-    void readAgain(std::vector<Rewritten> written, std::vector<std::size_t> stale);
+    void readAgain(metadata::MetadataReread reason, std::vector<Rewritten> files,
+                   const QString& status);
     void writeUndone(std::shared_ptr<core::Result<std::vector<operations::UndoOutcome>>> outcome);
     void releaseUndoCopies();
     // Proposals waiting for the automatic scripts to finish staging, and
@@ -665,9 +659,6 @@ class TaggerSession final : public QObject {
     bool converting_{false};
     std::shared_ptr<std::atomic_size_t> convert_completed_;
     std::shared_ptr<std::atomic_size_t> convert_total_;
-    bool reading_converted_{false};
-    std::vector<std::size_t> converted_items_;
-    bool apply_after_convert_{false};
     // Converted once in this editor: what it holds is what was made.
     bool converted_{false};
     QString converted_status_;
@@ -675,8 +666,6 @@ class TaggerSession final : public QObject {
     [[nodiscard]] std::optional<convert::EncoderPreset> chosenEncoderPreset() const;
     void startConversion();
     void finishConversion();
-    // Read again after a write: their drafts were written.
-    std::vector<std::size_t> rewritten_items_;
     // The files that could not be read, one a line, for a tooltip.
     QString unreadable_details_;
     QTimer reading_progress_timer_;

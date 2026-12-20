@@ -522,6 +522,37 @@ void routesCueReplayGainIntoSheetPlans() {
     CHECK(unparseable && has_cue_issue(unparseable->cue_sheets.front(),
                                        MetadataWritePlanIssueKind::unsupported_field_mapping));
 
+    // Reading the first sheet can run user code. The second sheet must
+    // still use the same snapshot even if the live draft is discarded.
+    auto other = bound_source(0U, *cue_revision);
+    other.cue_sheet->raw_cue_path = (root / "second.cue").native();
+    auto two = StagedMetadataSelection::create({bound_source(0U, *cue_revision), other});
+    CHECK(two.has_value());
+    if (two) {
+        const auto gain =
+            two->ensure_missing_field("REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_GAIN");
+        CHECK(gain.has_value());
+        StagedMetadataPatchSet live;
+        CHECK(gain && live.replace_values(*two, 0U, *gain, {"1 dB"}).value_or(false));
+        CHECK(gain && live.replace_values(*two, 1U, *gain, {"2 dB"}).value_or(false));
+        const auto snapshot = build_metadata_write_plan(*two, live,
+                                                        MetadataFileAccess{
+                                                            .read = reader,
+                                                            .revision =
+                                                                [&](const std::string&) {
+                                                                    live.clear();
+                                                                    return cue_revision;
+                                                                },
+                                                            .read_many = {},
+                                                        });
+        CHECK(live.empty());
+        CHECK(snapshot && snapshot->ready() && snapshot->cue_sheets.size() == 2U &&
+              snapshot->cue_sheets.back().tracks.size() == 1U &&
+              snapshot->cue_sheets.back().tracks.front().fields.size() == 1U &&
+              snapshot->cue_sheets.back().tracks.front().fields.front().values ==
+                  std::vector<std::string>{"2 dB"});
+    }
+
     // A sheet that changed since capture blocks with source_changed.
     auto stale_revision = *cue_revision;
     ++stale_revision.size;

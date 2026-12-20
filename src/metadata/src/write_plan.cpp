@@ -192,7 +192,7 @@ using IdentityKey = std::tuple<int, int, std::int64_t, std::int64_t>;
             identity.start_sample.value_or(-1), identity.end_sample.value_or(-1)};
 }
 
-// Group references into staged_patches. A field owns its values only once
+// Group references into the draft snapshot. A field owns its values only once
 // the plan is built, even when many occurrences agree on the same edit.
 using GainFields = std::map<std::string, std::vector<const StagedMetadataPatch*>>;
 struct GainTrack {
@@ -379,8 +379,8 @@ core::Result<MetadataWritePlan> build_metadata_write_plan(
 }
 
 core::Result<MetadataWritePlan>
-build_metadata_write_plan(const StagedMetadataSelection& selection,
-                          const StagedMetadataPatchSet& patches, const MetadataFileAccess& access,
+build_metadata_write_plan(const StagedMetadataSelection& selection, StagedMetadataPatchSet patches,
+                          const MetadataFileAccess& access,
                           const core::CancellationToken& cancellation,
                           const MetadataWritePlanOptions& options) {
     const auto& reader = access.read;
@@ -403,8 +403,7 @@ build_metadata_write_plan(const StagedMetadataSelection& selection,
     std::map<std::string, CueEdits> cue_buckets;
     std::map<std::string, SidecarEdits> sidecar_buckets;
 
-    const auto staged_patches = patches.patches();
-    for (const auto& patch : staged_patches) {
+    for (const auto& patch : patches.ordered()) {
         if (cancellation.is_cancellation_requested()) {
             return cancelled();
         }

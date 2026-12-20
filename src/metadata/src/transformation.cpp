@@ -1380,8 +1380,6 @@ core::Result<MetadataTransformationPreview> plan_metadata_transformation(
 
     std::vector<MetadataTransformationCellPreview> cells;
     cells.reserve(item_indexes.size() * targets.size());
-    const auto draft_patches = current_draft.patches();
-    std::size_t draft_position = 0U;
     std::size_t changed_item_count = 0U;
     std::size_t unchanged_present_cell_count = 0U;
     std::size_t unchanged_missing_cell_count = 0U;
@@ -1394,61 +1392,40 @@ core::Result<MetadataTransformationPreview> plan_metadata_transformation(
             return std::unexpected(transformation_error(core::ErrorCode::cancelled,
                                                         "metadata transformation was cancelled"));
         }
-        while (draft_position < draft_patches.size() &&
-               draft_patches[draft_position].item_index < item_index) {
-            ++draft_position;
-        }
-        const auto item_draft_begin = draft_position;
-        while (draft_position < draft_patches.size() &&
-               draft_patches[draft_position].item_index == item_index) {
-            ++draft_position;
-        }
         const auto present_fields = selection.present_field_indexes(item_index);
         WorkingDocument document;
-        document.reserve(present_fields.size() + (draft_position - item_draft_begin) +
-                         targets.size());
-        WorkingNativeDocument native_document;
-        const auto native_fields = selection.source(item_index).baseline.effective_native_fields();
-        native_document.reserve(native_fields.size() + (draft_position - item_draft_begin));
-        for (std::size_t native_index = 0U; native_index < native_fields.size(); ++native_index) {
-            const auto& field = native_fields[native_index];
-            native_document.emplace(canonicalize_native_field_name(field.native_name),
-                                    WorkingNativeField{.canonical_field = field.canonical_name,
-                                                       .values = field.values,
-                                                       .provenance = field.provenance,
-                                                       .order = native_index});
-        }
-        std::size_t present_position = 0U;
-        auto item_draft_position = item_draft_begin;
-        std::vector<std::string> exact_draft_logical_fields;
-        while (present_position < present_fields.size() || item_draft_position < draft_position) {
-            const auto baseline_field = present_position < present_fields.size()
-                                            ? present_fields[present_position]
-                                            : std::numeric_limits<std::size_t>::max();
-            const auto patch_field = item_draft_position < draft_position
-                                         ? draft_patches[item_draft_position].field_index
-                                         : std::numeric_limits<std::size_t>::max();
-            if (patch_field <= baseline_field) {
-                const auto& patch = draft_patches[item_draft_position++];
-                const auto& staged_field = selection.field(patch.field_index);
-                apply_draft_to_native(native_document, staged_field, patch);
-                if (staged_field.exact_native_name) {
-                    exact_draft_logical_fields.push_back(staged_field.canonical_name);
-                }
-                if (patch.kind == StagedMetadataPatchKind::replace_values) {
-                    document.emplace(staged_field.canonical_name, patch.values);
-                }
-                if (patch_field == baseline_field) {
-                    ++present_position;
-                }
-                continue;
+        document.reserve(present_fields.size() + targets.size());
+        for (const auto field_index : present_fields) {
+            const auto& field = selection.field(field_index);
+            if (!field.exact_native_name) {
+                document.emplace(field.canonical_name,
+                                 selection.cell(item_index, field_index)->values);
             }
-            const auto field_index = present_fields[present_position++];
-            if (const auto* cell = selection.cell(item_index, field_index)) {
-                const auto& staged_field = selection.field(field_index);
-                if (!staged_field.exact_native_name) {
-                    document.emplace(staged_field.canonical_name, cell->values);
-                }
+        }
+        WorkingNativeDocument native_document;
+        auto native_fields = selection.source(item_index).baseline.effective_native_fields();
+        native_document.reserve(native_fields.size());
+        for (std::size_t native_index = 0U; native_index < native_fields.size(); ++native_index) {
+            auto& field = native_fields[native_index];
+            native_document.emplace(
+                canonicalize_native_field_name(field.native_name),
+                WorkingNativeField{.canonical_field = std::move(field.canonical_name),
+                                   .values = std::move(field.values),
+                                   .provenance = field.provenance,
+                                   .order = native_index});
+        }
+        // The file's fields need not follow grid order. Apply the draft
+        // after loading them so a removed field cannot reappear.
+        std::vector<std::string> exact_draft_logical_fields;
+        for (const auto& patch : current_draft.for_item(item_index)) {
+            const auto& field = selection.field(patch.field_index);
+            apply_draft_to_native(native_document, field, patch);
+            if (field.exact_native_name) {
+                exact_draft_logical_fields.push_back(field.canonical_name);
+            } else if (patch.kind == StagedMetadataPatchKind::replace_values) {
+                document.insert_or_assign(field.canonical_name, patch.values);
+            } else {
+                document.erase(field.canonical_name);
             }
         }
         std::ranges::sort(exact_draft_logical_fields);

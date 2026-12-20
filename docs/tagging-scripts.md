@@ -1,8 +1,12 @@
 # Tagging scripts as text
 
-A tagging script is a list of steps run in order, each seeing the result of
-the ones before. The **Steps** tab builds it one step at a time; the **Raw
-script** tab shows the same script as text and accepts it typed or pasted. Both edit one script: a change on either is the change on both.
+A tagging script starts with the current draft. A field you removed in the
+grid is already absent when the first step runs. Each step sees the result
+of the ones before it.
+
+The **Steps** tab builds a script one step at a time. The **Raw script** tab
+shows the same script as text and accepts it typed or pasted. Changes in
+either tab appear in both.
 
 Each line is one step, written as a `$`-call. Values, conditions and groups
 are **tkfmt-1** expressions ([tkfmt-1 reference](title-formatting.md));

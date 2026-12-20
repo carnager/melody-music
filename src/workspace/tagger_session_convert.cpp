@@ -238,28 +238,8 @@ void TaggerSession::finishConversion() {
             .arg(converted.size())
             .arg(pluralized(converted.size(), QStringLiteral("file"), QStringLiteral("files")));
     // Read where they were made, the draft kept for them; Apply goes on.
-    const auto& current = grid_model_->selection();
-    sources_.clear();
-    sources_.reserve(current.item_count());
-    for (std::size_t item = 0U; item < current.item_count(); ++item) {
-        sources_.push_back(current.source(item));
-    }
-    converted_items_.clear();
-    for (auto& item : moved) {
-        converted_items_.push_back(item.item);
-        auto& source = sources_[item.item];
-        source.raw_path = std::move(item.raw_path);
-        source.source_revision.reset();
-        source.needs_metadata_capture = true;
-    }
-    rewritten_items_.clear();
-    reading_converted_ = true;
-    apply_after_convert_ = true;
-    provisional_ = true;
-    updateApplySummary();
-    setStatus(converted_status_ + QStringLiteral(" · reading them…"));
-    emit changed();
-    startSelection();
+    readAgain(metadata::MetadataReread::converted, std::move(moved),
+              converted_status_ + QStringLiteral(" · reading them…"));
 }
 
 } // namespace trackknife::bench

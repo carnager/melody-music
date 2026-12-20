@@ -381,8 +381,8 @@ void TaggerSession::closeWhenIdle() {
     QTimer::singleShot(0, this, [this] {
         close_check_queued_ = false;
         const bool busy = (artwork_ != nullptr && artwork_->isWritingFiles()) ||
-                          write_plan_running_ || apply_running_ || reading_written_ ||
-                          undoing_write_;
+                          write_plan_running_ || apply_running_ ||
+                          reread_reason_ == metadata::MetadataReread::written || undoing_write_;
         if (close_waiting_ && !busy) {
             close_waiting_ = false;
             // A blocked or partial save needs attention in the editor.
@@ -917,20 +917,14 @@ void TaggerSession::finishSelection() {
                                             "them read -- open the editor again to read them")
                                  .arg(why);
             setStatus(sticky_status_);
-            rewritten_items_.clear();
-            reading_written_ = false;
-            reading_converted_ = false;
-            converted_items_.clear();
-            apply_after_convert_ = false;
+            reread_rows_.clear();
+            reread_reason_ = metadata::MetadataReread::original;
             emit changed();
             return;
         }
-        const auto rewritten = std::exchange(rewritten_items_, {});
-        const auto after_own_write = std::exchange(reading_written_, false);
-        const auto changed_since = std::exchange(reading_changed_, false);
-        // Rows read at what was converted from their files.
-        const auto converted = std::exchange(converted_items_, {});
-        auto adopted = grid_model_->adoptReadSelection(std::move(**result), rewritten, converted);
+        const auto reason = std::exchange(reread_reason_, metadata::MetadataReread::original);
+        const auto rows = std::exchange(reread_rows_, {});
+        auto adopted = grid_model_->adoptReadSelection(std::move(**result), rows);
         if (!adopted) {
             sticky_status_ = QStringLiteral("The tags read could not replace the cached ones · %1")
                                  .arg(display_utf8(adopted.error().message));
@@ -939,7 +933,7 @@ void TaggerSession::finishSelection() {
             return;
         }
         provisional_ = false;
-        if (std::exchange(reading_converted_, false)) {
+        if (reason == metadata::MetadataReread::converted) {
             // What was converted, read, its draft carried: Apply
             // goes on with it.
             describeSelection(grid_model_->selection());
@@ -948,12 +942,10 @@ void TaggerSession::finishSelection() {
             reportUnreadable();
             updateTechnicalSummary();
             emit changed();
-            if (std::exchange(apply_after_convert_, false)) {
-                startWritePlan();
-            }
+            startWritePlan();
             return;
         }
-        if (after_own_write) {
+        if (reason == metadata::MetadataReread::written) {
             // Written here; what it said stays said.
             sticky_status_.clear();
             setStatus(std::exchange(written_status_, {}));
@@ -962,7 +954,7 @@ void TaggerSession::finishSelection() {
             emit changed();
             return;
         }
-        if (changed_since) {
+        if (reason == metadata::MetadataReread::changed) {
             // Its scripts ran when it was opened; the draft is the person's.
             describeSelection(grid_model_->selection());
             selectAllRows();
@@ -2063,60 +2055,33 @@ bool TaggerSession::canStageProposals() const {
            !automatic_stage_running_ && !waiting_proposals_;
 }
 
-void TaggerSession::readAgain(std::vector<Rewritten> written, std::vector<std::size_t> stale) {
-    // Read again as when opened over cached tags: nothing saved
-    // until read, and the draft carried onto what the files now hold.
+void TaggerSession::readAgain(metadata::MetadataReread reason, std::vector<Rewritten> files,
+                              const QString& status) {
     const auto& selection = grid_model_->selection();
     sources_.clear();
     sources_.reserve(selection.item_count());
     for (std::size_t item = 0U; item < selection.item_count(); ++item) {
         sources_.push_back(selection.source(item));
     }
-    rewritten_items_.clear();
-    for (auto& rewritten : written) {
-        if (rewritten.item >= sources_.size()) {
+    reread_reason_ = reason;
+    reread_rows_.assign(sources_.size(), metadata::MetadataReread::original);
+    for (auto& file : files) {
+        if (file.item >= sources_.size()) {
             continue;
         }
-        auto& source = sources_[rewritten.item];
-        source.raw_path = std::move(rewritten.raw_path);
+        reread_rows_[file.item] = reason;
+        auto& source = sources_[file.item];
+        if (reason != metadata::MetadataReread::changed) {
+            source.raw_path = std::move(file.raw_path);
+        }
         source.source_revision.reset();
         source.needs_metadata_capture = true;
-        rewritten_items_.push_back(rewritten.item);
-    }
-    for (const auto item : stale) {
-        if (item < sources_.size()) {
-            sources_[item].source_revision.reset();
-            sources_[item].needs_metadata_capture = true;
-        }
     }
     provisional_ = true;
-    setStatus(QStringLiteral("Reading the files written…"));
-    emit changed();
-    startSelection();
-}
-
-void TaggerSession::readChangedAgain(std::vector<std::size_t> items) {
-    if (grid_model_ == nullptr || items.empty()) {
-        return;
+    if (reason == metadata::MetadataReread::converted) {
+        updateApplySummary();
     }
-    const auto& selection = grid_model_->selection();
-    sources_.clear();
-    sources_.reserve(selection.item_count());
-    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-        sources_.push_back(selection.source(item));
-    }
-    for (const auto item : items) {
-        if (item < sources_.size()) {
-            sources_[item].source_revision.reset();
-            sources_[item].needs_metadata_capture = true;
-        }
-    }
-    rewritten_items_.clear();
-    reading_changed_ = true;
-    provisional_ = true;
-    setStatus(QStringLiteral("%L1 %2 changed since read · reading again, the draft kept…")
-                  .arg(items.size())
-                  .arg(items.size() == 1U ? QStringLiteral("file") : QStringLiteral("files")));
+    setStatus(status);
     emit changed();
     startSelection();
 }
@@ -3170,15 +3135,19 @@ void TaggerSession::finishWritePlan() {
             }
         }
         if (changed_only && !other && !changed.empty()) {
-            std::vector<std::size_t> items;
+            std::vector<Rewritten> items;
             const auto& selection = grid_model_->selection();
             for (std::size_t item = 0U; item < selection.item_count(); ++item) {
                 if (changed.contains(selection.source(item).raw_path)) {
-                    items.push_back(item);
+                    items.push_back({.item = item, .raw_path = {}});
                 }
             }
             if (!items.empty()) {
-                readChangedAgain(std::move(items));
+                const auto status =
+                    QStringLiteral("%L1 %2 changed since read · reading again, the draft kept…")
+                        .arg(items.size())
+                        .arg(items.size() == 1U ? QStringLiteral("file") : QStringLiteral("files"));
+                readAgain(metadata::MetadataReread::changed, std::move(items), status);
                 return;
             }
         }
@@ -3745,8 +3714,9 @@ void TaggerSession::finishFileApply() {
 // Closing.
 
 TaggerSession::CloseAnswer TaggerSession::requestClose() {
-    if (reading_written_ || (artwork_ != nullptr && artwork_->hasPendingChanges() &&
-                             (write_plan_running_ || (apply_running_ && !converting_)))) {
+    if (reread_reason_ == metadata::MetadataReread::written ||
+        (artwork_ != nullptr && artwork_->hasPendingChanges() &&
+         (write_plan_running_ || (apply_running_ && !converting_)))) {
         close_waiting_ = true;
         emit changed();
         return CloseAnswer::wait;
@@ -3816,8 +3786,8 @@ void TaggerSession::readWrittenAgain() {
         emit changed();
         return;
     }
-    reading_written_ = true;
-    readAgain(std::move(written), {});
+    readAgain(metadata::MetadataReread::written, std::move(written),
+              QStringLiteral("Reading the files written…"));
 }
 
 bool TaggerSession::canUndoWrite() const {
