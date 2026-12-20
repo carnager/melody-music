@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -1108,116 +1109,190 @@ core::Result<void> ListRepository::remove_metadata_transformation_chain(const co
     return remove_preset(connection_->db, transformations, id);
 }
 
+namespace {
+
+bool read_field(sqlite3_stmt* row, int column, std::string& value) {
+    value = column_blob(row, column);
+    return true;
+}
+
+template <std::integral T> bool read_field(sqlite3_stmt* row, int column, T& value) {
+    if (sqlite3_column_type(row, column) != SQLITE_INTEGER)
+        return false;
+    const auto number = sqlite3_column_int64(row, column);
+    if constexpr (std::same_as<T, bool>) {
+        if (number != 0 && number != 1)
+            return false;
+    } else if (!std::in_range<T>(number)) {
+        return false;
+    }
+    value = static_cast<T>(number);
+    return true;
+}
+
+template <std::integral T> bool read_field(sqlite3_stmt* row, int column, std::optional<T>& value) {
+    if (sqlite3_column_type(row, column) == SQLITE_NULL) {
+        value.reset();
+        return true;
+    }
+    return read_field(row, column, value.emplace());
+}
+
+template <class T> bool bind_field(sqlite3_stmt* row, int index, const T& value) {
+    if constexpr (std::same_as<T, std::string>)
+        return bind_blob(row, index, value);
+    else if constexpr (std::integral<T>)
+        return sqlite3_bind_int64(row, index, value) == SQLITE_OK;
+    else
+        return bind_optional_int(row, index, value);
+}
+
+// Each field list pairs fixed SQL column names with the members they store.
+// Use that order for both statements and both directions of data transfer.
+template <class Saved, class Fields> struct PresetRows {
+    const PresetTable& kind;
+    const char* record;
+    core::Result<void> (*validate)(const Saved&);
+    Fields fields;
+
+    core::Result<std::vector<Saved>> load(sqlite3* database) const {
+        std::string query = "SELECT id";
+        Saved empty;
+        fields(empty, [&](const char* name, const auto&) {
+            query += ',';
+            query += name;
+            return true;
+        });
+        query += std::string{" FROM "} + kind.table + " ORDER BY " + kind.name_column + ",id";
+        auto statement = prepare(database, query.c_str());
+        if (!statement)
+            return std::unexpected(std::move(statement.error()));
+
+        auto* row = statement->get();
+        std::vector<Saved> saved;
+        int result = SQLITE_ROW;
+        while ((result = sqlite3_step(row)) == SQLITE_ROW) {
+            const auto id_text = column_text(row, 0);
+            const auto id = core::StableId::parse(id_text);
+            Saved item;
+            int column = 1;
+            if (!id || id->is_nil() || saved.size() >= maximum_presets ||
+                !fields(item, [&](const char*, auto& value) {
+                    return read_field(row, column++, value);
+                })) {
+                return core::fail(core::ErrorCode::database,
+                                  std::string{"Invalid persisted "} + record,
+                                  {{kind.id_key, id_text}});
+            }
+            item.id = *id;
+            if (auto valid = validate(item); !valid) {
+                return core::fail(core::ErrorCode::database,
+                                  std::string{"Persisted "} + kind.label +
+                                      " failed validation: " + valid.error().message,
+                                  {{kind.id_key, id_text}});
+            }
+            saved.push_back(std::move(item));
+        }
+        if (result != SQLITE_DONE)
+            return std::unexpected(
+                database_error(database, std::string{"Could not load "} + kind.plural));
+        return saved;
+    }
+
+    core::Result<void> upsert(sqlite3* database, const Saved& item, const std::string& name) const {
+        if (auto valid = validate(item); !valid)
+            return valid;
+
+        std::string columns = "id";
+        std::string values = "?";
+        std::string updates;
+        fields(item, [&](const char* column, const auto&) {
+            columns += ',';
+            columns += column;
+            values += ",?";
+            if (!updates.empty())
+                updates += ',';
+            updates += column;
+            updates += "=excluded.";
+            updates += column;
+            return true;
+        });
+        const auto query = std::string{"INSERT INTO "} + kind.table + "(" + columns + ") VALUES(" +
+                           values + ") ON CONFLICT(id) DO UPDATE SET " + updates;
+
+        sql::Transaction transaction{database};
+        if (auto result = transaction.begin(); !result)
+            return result;
+        const auto id = item.id.to_string();
+        if (auto valid = check_preset(database, kind, id, name); !valid)
+            return valid;
+        auto statement = prepare(database, query.c_str());
+        if (!statement)
+            return std::unexpected(std::move(statement.error()));
+        auto* row = statement->get();
+        int index = 2;
+        if (!bind_text(row, 1, id) || !fields(item, [&](const char*, const auto& value) {
+                return bind_field(row, index++, value);
+            })) {
+            return std::unexpected(
+                database_error(database, std::string{"Could not bind "} + record));
+        }
+        if (auto result = step_done(database, row, std::string{"Could not store "} + record);
+            !result)
+            return result;
+        return transaction.commit();
+    }
+};
+
+constexpr PresetRows layout_rows{
+    layouts, "output layout profile", validate_saved_output_layout_profile,
+    [](auto& saved, auto field) {
+        auto& p = saved.profile;
+        return field("schema_version", p.schema_version) && field("name", p.name) &&
+               field("dialect", p.dialect.dialect) &&
+               field("dialect_version", p.dialect.dialect_version) &&
+               field("compiler_schema", p.dialect.compiler_schema) &&
+               field("relative_directory_expression", p.relative_directory_expression) &&
+               field("basename_expression", p.basename_expression) &&
+               field("sanitization_policy", p.sanitization_policy.name) &&
+               field("sanitization_version", p.sanitization_policy.version);
+    }};
+
+constexpr PresetRows destination_rows{
+    destinations, "destination profile", validate_saved_destination_profile,
+    [](auto& saved, auto field) {
+        auto& p = saved.profile;
+        return field("schema_version", p.schema_version) && field("name", p.name) &&
+               field("root_raw_path", p.root_raw_path) &&
+               field("containment_policy", p.containment_policy.name) &&
+               field("containment_version", p.containment_policy.version);
+    }};
+
+constexpr PresetRows encoder_rows{
+    encoders, "encoder preset", validate_saved_encoder_preset, [](auto& saved, auto field) {
+        auto& p = saved.preset;
+        return field("preset_id", p.id) && field("preset_version", p.version) &&
+               field("display_name", p.display_name) && field("codec_name", p.codec_name) &&
+               field("container_name", p.container_name) &&
+               field("file_extension", p.file_extension) && field("lossless", p.lossless) &&
+               field("bit_rate", p.bit_rate) && field("vbr_quality", p.vbr_quality) &&
+               field("sample_format_hint", p.sample_format_hint) &&
+               field("target_sample_rate", p.target_sample_rate) &&
+               field("sample_rate_cap", p.sample_rate_cap) &&
+               field("target_bit_depth", p.target_bit_depth) &&
+               field("keep_source_bit_depth", p.keep_source_bit_depth);
+    }};
+
+} // namespace
+
 core::Result<std::vector<SavedOutputLayoutProfile>>
 ListRepository::load_output_layout_profiles() const {
-    auto* database = connection_->db;
-    auto statement = prepare(
-        database, "SELECT id, schema_version, name, dialect, dialect_version, compiler_schema, "
-                  "relative_directory_expression, basename_expression, sanitization_policy, "
-                  "sanitization_version FROM output_layout_profiles ORDER BY name, id");
-    if (!statement) {
-        return std::unexpected(std::move(statement.error()));
-    }
-    std::vector<SavedOutputLayoutProfile> profiles;
-    int result = SQLITE_ROW;
-    while ((result = sqlite3_step(statement->get())) == SQLITE_ROW) {
-        const auto id_text = column_text(statement->get(), 0);
-        auto id = core::StableId::parse(id_text);
-        const auto schema_version = sqlite3_column_int64(statement->get(), 1);
-        const auto dialect_version = sqlite3_column_int64(statement->get(), 4);
-        const auto compiler_schema = sqlite3_column_int64(statement->get(), 5);
-        const auto sanitization_version = sqlite3_column_int64(statement->get(), 9);
-        if (!id || id->is_nil() || schema_version < 0 || dialect_version < 0 ||
-            compiler_schema < 0 || sanitization_version < 0 ||
-            schema_version > std::numeric_limits<std::uint32_t>::max() ||
-            dialect_version > std::numeric_limits<std::uint32_t>::max() ||
-            compiler_schema > std::numeric_limits<std::uint32_t>::max() ||
-            sanitization_version > std::numeric_limits<std::uint32_t>::max() ||
-            profiles.size() >= maximum_presets) {
-            return core::fail(core::ErrorCode::database, "Invalid persisted output layout profile",
-                              {{"profile_id", id_text}});
-        }
-        SavedOutputLayoutProfile profile{
-            .id = *id,
-            .profile =
-                operations::OutputLayoutProfile{
-                    .schema_version = static_cast<std::uint32_t>(schema_version),
-                    .name = column_blob(statement->get(), 2),
-                    .dialect =
-                        titleformat::DialectVersion{
-                            .dialect = column_blob(statement->get(), 3),
-                            .dialect_version = static_cast<std::uint32_t>(dialect_version),
-                            .compiler_schema = static_cast<std::uint32_t>(compiler_schema),
-                        },
-                    .relative_directory_expression = column_blob(statement->get(), 6),
-                    .basename_expression = column_blob(statement->get(), 7),
-                    .sanitization_policy =
-                        operations::PolicyVersion{
-                            .name = column_blob(statement->get(), 8),
-                            .version = static_cast<std::uint32_t>(sanitization_version),
-                        },
-                },
-        };
-        if (auto valid = validate_saved_output_layout_profile(profile); !valid) {
-            return core::fail(core::ErrorCode::database,
-                              "Persisted output layout failed validation: " + valid.error().message,
-                              {{"profile_id", id_text}});
-        }
-        profiles.push_back(std::move(profile));
-    }
-    if (result != SQLITE_DONE) {
-        return std::unexpected(database_error(database, "Could not load output layout profiles"));
-    }
-    return profiles;
+    return layout_rows.load(connection_->db);
 }
 
 core::Result<void>
-ListRepository::upsert_output_layout_profile(const SavedOutputLayoutProfile& saved_profile) {
-    if (auto valid = validate_saved_output_layout_profile(saved_profile); !valid) {
-        return valid;
-    }
-    auto* database = connection_->db;
-    sql::Transaction transaction{database};
-    if (auto result = transaction.begin(); !result) {
-        return result;
-    }
-    const auto id = saved_profile.id.to_string();
-    if (auto valid = check_preset(database, layouts, id, saved_profile.profile.name); !valid)
-        return valid;
-    const auto& profile = saved_profile.profile;
-    auto statement = prepare(
-        database,
-        "INSERT INTO output_layout_profiles(id, schema_version, name, dialect, dialect_version, "
-        "compiler_schema, relative_directory_expression, basename_expression, "
-        "sanitization_policy, sanitization_version) VALUES(?,?,?,?,?,?,?,?,?,?) "
-        "ON CONFLICT(id) DO UPDATE SET schema_version=excluded.schema_version, "
-        "name=excluded.name, dialect=excluded.dialect, "
-        "dialect_version=excluded.dialect_version, compiler_schema=excluded.compiler_schema, "
-        "relative_directory_expression=excluded.relative_directory_expression, "
-        "basename_expression=excluded.basename_expression, "
-        "sanitization_policy=excluded.sanitization_policy, "
-        "sanitization_version=excluded.sanitization_version");
-    if (!statement || !bind_text(statement->get(), 1, id) ||
-        sqlite3_bind_int64(statement->get(), 2, profile.schema_version) != SQLITE_OK ||
-        !bind_blob(statement->get(), 3, profile.name) ||
-        !bind_blob(statement->get(), 4, profile.dialect.dialect) ||
-        sqlite3_bind_int64(statement->get(), 5, profile.dialect.dialect_version) != SQLITE_OK ||
-        sqlite3_bind_int64(statement->get(), 6, profile.dialect.compiler_schema) != SQLITE_OK ||
-        !bind_blob(statement->get(), 7, profile.relative_directory_expression) ||
-        !bind_blob(statement->get(), 8, profile.basename_expression) ||
-        !bind_blob(statement->get(), 9, profile.sanitization_policy.name) ||
-        sqlite3_bind_int64(statement->get(), 10, profile.sanitization_policy.version) !=
-            SQLITE_OK) {
-        return std::unexpected(
-            statement ? database_error(database, "Could not bind output layout profile")
-                      : std::move(statement.error()));
-    }
-    if (auto result =
-            step_done(database, statement->get(), "Could not store output layout profile");
-        !result) {
-        return result;
-    }
-    return transaction.commit();
+ListRepository::upsert_output_layout_profile(const SavedOutputLayoutProfile& saved) {
+    return layout_rows.upsert(connection_->db, saved, saved.profile.name);
 }
 
 core::Result<void> ListRepository::remove_output_layout_profile(const core::StableId& id) {
@@ -1226,90 +1301,12 @@ core::Result<void> ListRepository::remove_output_layout_profile(const core::Stab
 
 core::Result<std::vector<SavedDestinationProfile>>
 ListRepository::load_destination_profiles() const {
-    auto* database = connection_->db;
-    auto statement =
-        prepare(database, "SELECT id, schema_version, name, root_raw_path, containment_policy, "
-                          "containment_version FROM destination_profiles ORDER BY name, id");
-    if (!statement) {
-        return std::unexpected(std::move(statement.error()));
-    }
-    std::vector<SavedDestinationProfile> profiles;
-    int result = SQLITE_ROW;
-    while ((result = sqlite3_step(statement->get())) == SQLITE_ROW) {
-        const auto id_text = column_text(statement->get(), 0);
-        auto id = core::StableId::parse(id_text);
-        const auto schema_version = sqlite3_column_int64(statement->get(), 1);
-        const auto containment_version = sqlite3_column_int64(statement->get(), 5);
-        if (!id || id->is_nil() || schema_version < 0 || containment_version < 0 ||
-            schema_version > std::numeric_limits<std::uint32_t>::max() ||
-            containment_version > std::numeric_limits<std::uint32_t>::max() ||
-            profiles.size() >= maximum_presets) {
-            return core::fail(core::ErrorCode::database, "Invalid persisted destination profile",
-                              {{"profile_id", id_text}});
-        }
-        SavedDestinationProfile profile{
-            .id = *id,
-            .profile =
-                operations::DestinationProfile{
-                    .schema_version = static_cast<std::uint32_t>(schema_version),
-                    .name = column_blob(statement->get(), 2),
-                    .root_raw_path = column_blob(statement->get(), 3),
-                    .containment_policy =
-                        operations::PolicyVersion{
-                            .name = column_blob(statement->get(), 4),
-                            .version = static_cast<std::uint32_t>(containment_version),
-                        },
-                },
-        };
-        if (auto valid = validate_saved_destination_profile(profile); !valid) {
-            return core::fail(core::ErrorCode::database,
-                              "Persisted destination failed validation: " + valid.error().message,
-                              {{"profile_id", id_text}});
-        }
-        profiles.push_back(std::move(profile));
-    }
-    if (result != SQLITE_DONE) {
-        return std::unexpected(database_error(database, "Could not load destination profiles"));
-    }
-    return profiles;
+    return destination_rows.load(connection_->db);
 }
 
 core::Result<void>
-ListRepository::upsert_destination_profile(const SavedDestinationProfile& saved_profile) {
-    if (auto valid = validate_saved_destination_profile(saved_profile); !valid) {
-        return valid;
-    }
-    auto* database = connection_->db;
-    sql::Transaction transaction{database};
-    if (auto result = transaction.begin(); !result) {
-        return result;
-    }
-    const auto id = saved_profile.id.to_string();
-    if (auto valid = check_preset(database, destinations, id, saved_profile.profile.name); !valid)
-        return valid;
-    const auto& profile = saved_profile.profile;
-    auto statement = prepare(
-        database, "INSERT INTO destination_profiles(id, schema_version, name, root_raw_path, "
-                  "containment_policy, containment_version) VALUES(?,?,?,?,?,?) "
-                  "ON CONFLICT(id) DO UPDATE SET schema_version=excluded.schema_version, "
-                  "name=excluded.name, root_raw_path=excluded.root_raw_path, "
-                  "containment_policy=excluded.containment_policy, "
-                  "containment_version=excluded.containment_version");
-    if (!statement || !bind_text(statement->get(), 1, id) ||
-        sqlite3_bind_int64(statement->get(), 2, profile.schema_version) != SQLITE_OK ||
-        !bind_blob(statement->get(), 3, profile.name) ||
-        !bind_blob(statement->get(), 4, profile.root_raw_path) ||
-        !bind_blob(statement->get(), 5, profile.containment_policy.name) ||
-        sqlite3_bind_int64(statement->get(), 6, profile.containment_policy.version) != SQLITE_OK) {
-        return std::unexpected(statement
-                                   ? database_error(database, "Could not bind destination profile")
-                                   : std::move(statement.error()));
-    }
-    if (auto result = step_done(database, statement->get(), "Could not store destination profile");
-        !result) {
-        return result;
-    }
-    return transaction.commit();
+ListRepository::upsert_destination_profile(const SavedDestinationProfile& saved) {
+    return destination_rows.upsert(connection_->db, saved, saved.profile.name);
 }
 
 core::Result<void> ListRepository::remove_destination_profile(const core::StableId& id) {
@@ -1317,139 +1314,11 @@ core::Result<void> ListRepository::remove_destination_profile(const core::Stable
 }
 
 core::Result<std::vector<SavedEncoderPreset>> ListRepository::load_encoder_presets() const {
-    auto* database = connection_->db;
-    auto statement =
-        prepare(database, "SELECT id, preset_id, preset_version, display_name, codec_name, "
-                          "container_name, file_extension, lossless, bit_rate, vbr_quality, "
-                          "sample_format_hint, target_sample_rate, sample_rate_cap, "
-                          "target_bit_depth, keep_source_bit_depth FROM encoder_presets "
-                          "ORDER BY display_name, id");
-    if (!statement) {
-        return std::unexpected(std::move(statement.error()));
-    }
-    std::vector<SavedEncoderPreset> presets;
-    int result = SQLITE_ROW;
-    while ((result = sqlite3_step(statement->get())) == SQLITE_ROW) {
-        const auto id_text = column_text(statement->get(), 0);
-        auto id = core::StableId::parse(id_text);
-        const auto preset_version = sqlite3_column_int64(statement->get(), 2);
-        const auto lossless = sqlite3_column_int64(statement->get(), 7);
-        const auto optional_column =
-            [&statement](const int column) -> std::optional<sqlite3_int64> {
-            return sqlite3_column_type(statement->get(), column) == SQLITE_NULL
-                       ? std::nullopt
-                       : std::optional{sqlite3_column_int64(statement->get(), column)};
-        };
-        const auto rate = optional_column(11);
-        const auto cap = optional_column(12);
-        const auto depth = optional_column(13);
-        const auto keep_depth = sqlite3_column_int64(statement->get(), 14);
-        const auto in_range = [](const std::optional<sqlite3_int64> value,
-                                 const sqlite3_int64 most) {
-            return !value || (*value >= 0 && *value <= most);
-        };
-        if (!id || id->is_nil() || preset_version < 1 ||
-            preset_version > std::numeric_limits<int>::max() || (lossless != 0 && lossless != 1) ||
-            !in_range(rate, 768'000) || !in_range(cap, 768'000) || !in_range(depth, 32) ||
-            (keep_depth != 0 && keep_depth != 1) || presets.size() >= maximum_presets) {
-            return core::fail(core::ErrorCode::database, "Invalid persisted encoder preset",
-                              {{"preset_id", id_text}});
-        }
-        SavedEncoderPreset preset{
-            .id = *id,
-            .preset =
-                convert::EncoderPreset{
-                    .id = column_blob(statement->get(), 1),
-                    .version = static_cast<int>(preset_version),
-                    .display_name = column_blob(statement->get(), 3),
-                    .codec_name = column_blob(statement->get(), 4),
-                    .container_name = column_blob(statement->get(), 5),
-                    .file_extension = column_blob(statement->get(), 6),
-                    .lossless = lossless == 1,
-                    .bit_rate = sqlite3_column_type(statement->get(), 8) == SQLITE_NULL
-                                    ? std::nullopt
-                                    : std::optional{static_cast<std::int64_t>(
-                                          sqlite3_column_int64(statement->get(), 8))},
-                    .vbr_quality = sqlite3_column_type(statement->get(), 9) == SQLITE_NULL
-                                       ? std::nullopt
-                                       : std::optional{static_cast<int>(
-                                             sqlite3_column_int64(statement->get(), 9))},
-                    .sample_format_hint = column_blob(statement->get(), 10),
-                    .carries_artwork = true,
-                    .target_sample_rate =
-                        rate ? std::optional{static_cast<int>(*rate)} : std::nullopt,
-                    .sample_rate_cap = cap ? std::optional{static_cast<int>(*cap)} : std::nullopt,
-                    .target_bit_depth =
-                        depth ? std::optional{static_cast<int>(*depth)} : std::nullopt,
-                    .keep_source_bit_depth = keep_depth == 1,
-                },
-        };
-        if (auto valid = validate_saved_encoder_preset(preset); !valid) {
-            return core::fail(core::ErrorCode::database,
-                              "Persisted encoder preset failed validation: " +
-                                  valid.error().message,
-                              {{"preset_id", id_text}});
-        }
-        presets.push_back(std::move(preset));
-    }
-    if (result != SQLITE_DONE) {
-        return std::unexpected(database_error(database, "Could not load encoder presets"));
-    }
-    return presets;
+    return encoder_rows.load(connection_->db);
 }
 
-core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPreset& saved_preset) {
-    if (auto valid = validate_saved_encoder_preset(saved_preset); !valid) {
-        return valid;
-    }
-    auto* database = connection_->db;
-    sql::Transaction transaction{database};
-    if (auto result = transaction.begin(); !result) {
-        return result;
-    }
-    const auto id = saved_preset.id.to_string();
-    if (auto valid = check_preset(database, encoders, id, saved_preset.preset.display_name); !valid)
-        return valid;
-    const auto& preset = saved_preset.preset;
-    auto statement = prepare(
-        database,
-        "INSERT INTO encoder_presets(id, preset_id, preset_version, display_name, codec_name, "
-        "container_name, file_extension, lossless, bit_rate, vbr_quality, sample_format_hint, "
-        "target_sample_rate, sample_rate_cap, target_bit_depth, keep_source_bit_depth) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-        "ON CONFLICT(id) DO UPDATE SET preset_id=excluded.preset_id, "
-        "preset_version=excluded.preset_version, display_name=excluded.display_name, "
-        "codec_name=excluded.codec_name, container_name=excluded.container_name, "
-        "file_extension=excluded.file_extension, lossless=excluded.lossless, "
-        "bit_rate=excluded.bit_rate, vbr_quality=excluded.vbr_quality, "
-        "sample_format_hint=excluded.sample_format_hint, "
-        "target_sample_rate=excluded.target_sample_rate, "
-        "sample_rate_cap=excluded.sample_rate_cap, target_bit_depth=excluded.target_bit_depth, "
-        "keep_source_bit_depth=excluded.keep_source_bit_depth");
-    if (!statement || !bind_text(statement->get(), 1, id) ||
-        !bind_blob(statement->get(), 2, preset.id) ||
-        sqlite3_bind_int64(statement->get(), 3, preset.version) != SQLITE_OK ||
-        !bind_blob(statement->get(), 4, preset.display_name) ||
-        !bind_blob(statement->get(), 5, preset.codec_name) ||
-        !bind_blob(statement->get(), 6, preset.container_name) ||
-        !bind_blob(statement->get(), 7, preset.file_extension) ||
-        sqlite3_bind_int64(statement->get(), 8, preset.lossless ? 1 : 0) != SQLITE_OK ||
-        !bind_optional_int(statement->get(), 9, preset.bit_rate) ||
-        !bind_optional_int(statement->get(), 10, preset.vbr_quality) ||
-        !bind_blob(statement->get(), 11, preset.sample_format_hint) ||
-        !bind_optional_int(statement->get(), 12, preset.target_sample_rate) ||
-        !bind_optional_int(statement->get(), 13, preset.sample_rate_cap) ||
-        !bind_optional_int(statement->get(), 14, preset.target_bit_depth) ||
-        sqlite3_bind_int64(statement->get(), 15, preset.keep_source_bit_depth ? 1 : 0) !=
-            SQLITE_OK) {
-        return std::unexpected(statement ? database_error(database, "Could not bind encoder preset")
-                                         : std::move(statement.error()));
-    }
-    if (auto result = step_done(database, statement->get(), "Could not store encoder preset");
-        !result) {
-        return result;
-    }
-    return transaction.commit();
+core::Result<void> ListRepository::upsert_encoder_preset(const SavedEncoderPreset& saved) {
+    return encoder_rows.upsert(connection_->db, saved, saved.preset.display_name);
 }
 
 core::Result<void> ListRepository::remove_encoder_preset(const core::StableId& id) {

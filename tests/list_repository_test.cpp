@@ -649,6 +649,28 @@ void encoder_presets_round_trip_transactionally() {
                 "both encoder presets survive a restart");
         require(loaded && loaded->front() == custom_flac && loaded->back() == custom_opus,
                 "encoder presets reload exactly, ordered by name");
+        auto vbr = custom_opus;
+        vbr.preset.bit_rate.reset();
+        vbr.preset.vbr_quality = -2;
+        require(reopened->upsert_encoder_preset(vbr).has_value(), "replace a bit rate with VBR");
+        const auto edited = reopened->load_encoder_presets();
+        require(edited && edited->size() == 2U && edited->back() == vbr,
+                "negative quality and a cleared bit rate reload exactly");
+
+        sqlite3* raw = nullptr;
+        require(sqlite3_open(database_path.c_str(), &raw) == SQLITE_OK, "open the preset table");
+        for (const auto* value : {"4294967297", "1.5", "'broken'"}) {
+            const auto update = std::string{"UPDATE encoder_presets SET vbr_quality="} + value +
+                                " WHERE vbr_quality IS NOT NULL";
+            require(sqlite3_exec(raw, update.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK &&
+                        sqlite3_changes(raw) == 1,
+                    "damage just the VBR preset");
+            const auto invalid = reopened->load_encoder_presets();
+            require(!invalid && invalid.error().code == core::ErrorCode::database,
+                    "a damaged VBR quality must not become a valid integer");
+        }
+        sqlite3_close(raw);
+
         require(reopened->remove_encoder_preset(opus_id).has_value(),
                 "encoder preset removal must succeed");
         const auto missing = reopened->remove_encoder_preset(opus_id);

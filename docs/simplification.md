@@ -63,6 +63,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Private engine state | 194,848 | 8,110 |
 | Scrobbling queues and account changes | 194,754 | 8,204 |
 | Scrobbling settings requests | 194,708 | 8,250 |
+| Conversion preset storage | 194,577 | 8,381 |
 
 ## Catalogue and file requests
 
@@ -614,6 +615,14 @@ The desktop uses that answer directly for Last.fm options, saving a
 second connection. Each settings row sends changes in click order and
 shows the latest reply. Different engines still work independently.
 Window tests toggle both options rapidly and check the engine's reply.
+
+## Conversion preset storage
+
+Output layouts, destinations and encoder presets each list their SQLite
+columns alongside the members they store. Reads, inserts and updates use
+the same list. Integers must fit before conversion. A stored VBR quality
+of 4294967297 used to reload as 1. The repository test checks that case,
+a fraction and malformed text, and round-trips a valid quality of -2.
 
 ## Build sample
 
