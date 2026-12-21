@@ -10,8 +10,10 @@
 - **The engine**, `melodyd`, owns the library and playback: the queues,
   Up Next, ratings, listening history and scrobbling. It runs whether or not
   anything is connected to it.
-- **Clients** control it: Melody, the Android app, `melody-cli`. They
-  hold nothing of their own; close them and the music goes on.
+- **Clients** such as Melody, the Android app and `melody-cli` control
+  playback. Clients controlling the same queue see each other's changes.
+  [Melody Tagger](standalone-tagger.md) also uses the engine to read and
+  edit files.
 - **Outputs** are where the sound comes out: the engine's own speakers, an
   *agent* on a machine or phone, or an optional UPnP network renderer. Click a
   speaker to move your music there mid-track. Choose **Control** beside it to play
@@ -180,7 +182,11 @@ Playing opens over it, and the queue over Now Playing.
   and album lead to the library, the line under them to the queue. The words
   button shows the track's lyrics, lit line by line when they are synced.
   The options button names Single, Consume, ReplayGain and the sleep timer.
-- **Volume keys** change the engine's volume, unless it plays on this phone.
+- In **Speakers**, tap a name to move playback. Use **⋮ → Control this
+  output** to [switch queues](independent-playback.md) without moving music.
+- **Volume keys** adjust the phone's media volume while the phone itself
+  plays, even if you're controlling another room. When the phone is only
+  a remote, they adjust the selected speaker with a track loaded.
 - **Outside the app**: a home-screen widget and a quick settings tile play,
   pause and skip.
 
@@ -209,7 +215,9 @@ melody-cli upnext                     # Up Next, in the order it plays
 melody-cli play list road trip        # one of them, by name or its words
 melody-cli dynamic                    # the engine's dynamic playlists
 melody-cli play dynamic random album  # one, picked and played by the engine
-melody-cli output "Pixel 10 Pro"
+melody-cli outputs                    # list speakers
+melody-cli --control Office status    # check the Office queue
+melody-cli output "Pixel 10 Pro"      # move the current queue to the phone
 melody-cli rating 8                   # what plays, 1-10; 0 clears
 melody-cli albumrating 9              # its album
 melody-cli cover --size 512 /tmp/cover.jpg  # its cover, 512 pixels across at most

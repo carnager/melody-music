@@ -23,10 +23,12 @@ when only compilation succeeds.
 
 ## Packaged workflow acceptance
 
-- Install into a clean test account using the package artifacts, not the
-  build tree: `melody-git`, `melodyd-git`, `melody-agent-git`,
-  `melody-cli-git`, `melody-watch-git`. Confirm the desktop entry, file
-  opening, and that a second start hands its files to the running window.
+- In a clean test account, install [Melody Tagger](standalone-tagger.md)
+  alone. Confirm it pulls in the engine, opens an album folder from the
+  file manager and can apply and undo a tag edit without the desktop player.
+- Install the other [Arch packages](install.md#arch-linux). Confirm the
+  desktop entry, file opening, and that a second start hands its files to
+  the running window.
 - This computer's engine: `melodyd.socket` starts it on Melody's first
   connection (on macOS Melody does); it keeps playing with the window
   closed. An engine an older Melody started is handed to the socket once. Library folders, Refresh, browsing, search, kept searches,
@@ -36,8 +38,10 @@ when only compilation succeeds.
   connection lost and regained from both ends, an engine of an older level
   said as such, and its library panel following changes made by another
   client or reported by `melody-watch`.
-- Outputs: the engine's own speakers, an agent on another machine, a UPnP
-  renderer, and moving playback between them.
+- Try the engine's own speakers, an agent and a UPnP renderer. Play
+  [two queues](independent-playback.md) at once. Switch control without
+  interrupting either, move one to an idle speaker, then swap two busy
+  speakers and resume the displaced queue.
 - File work on each engine, on a local disk and on the NAS: open folders,
   files and CUE logical tracks; edit and identify tags, one album and many;
   edit artwork; scan and store ReplayGain; rename and move; Undo this batch;

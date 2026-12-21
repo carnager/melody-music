@@ -1,19 +1,20 @@
 # Arch Linux packages
 
-Each directory here contains an Arch package recipe.
+For prebuilt x86_64 packages, follow the [Arch installation guide](../../docs/install.md#arch-linux).
+The recipes here build the following packages.
 
 | Package | What |
 | --- | --- |
-| `melody-git` | the desktop app, Melody (Trackknife's `trackknife-git` before) |
+| `melody-git` | the desktop app and `melody-pick`, with the engine as a dependency |
 | `melody-tagger-git` | standalone tag editor, requires the engine and works without the player |
 | `melodyd-git` | the engine (`melodyd-git`) and speakers (`melody-agent-git`) |
 | `melody-cli-git` | `melody-cli`, built without the engine |
 | `melody-watch-git` | `melody-watch`, for a NAS that cannot run the engine |
+| `melody-together-git` | the server for [listening together](../../docs/together.md) |
 
-Published recipes are the AUR repositories' files, kept here so the packaging changes
-with the code. Change a package in both places: here, and in its AUR
-repository (`ssh://aur@aur.archlinux.org/<package>.git`), with `.SRCINFO`
-regenerated there by `makepkg --printsrcinfo > .SRCINFO`.
+For recipes also published in the AUR, keep the copy here and the AUR
+repository (`ssh://aur@aur.archlinux.org/<package>.git`) in sync. Regenerate
+`.SRCINFO` there with `makepkg --printsrcinfo > .SRCINFO`.
 
 No binary is built by two packages. The split used to be one PKGBUILD
 building everything, and the AUR's `melody-git` once built `melody-cli-git`
@@ -32,10 +33,11 @@ checkout.
 
 ## Melody's own repository
 
-`repo/publish` builds these packages on one machine and publishes them as a
-signed pacman repository, so the others install binaries with `pacman -Syu`
-instead of compiling. It builds what is on GitHub, exactly as above, and does
-nothing when GitHub has not moved on since it last published.
+To host your own pacman repository, `repo/publish` builds the engine, agent,
+desktop app, CLI and watcher on one machine. Other machines install the
+binaries with `pacman -Syu`. The script skips builds when GitHub has not
+changed since the last publication. Set `MELODY_REPO_KEY` to sign the
+packages and database.
 
 Once, where it is served -- a folder the publishing user may write, and the
 web server pointed at it (Caddy here):

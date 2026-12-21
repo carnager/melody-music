@@ -6,22 +6,26 @@ https://github.com/user-attachments/assets/b9a632b7-b762-4c15-878f-834c84856879
 
 ![The main window: the library, an album playing, and the About panel beside it](Screenshots/main.png)
 
-Melody is two programs: **`melody`**, the desktop app, and **`melodyd`**, the
-engine that keeps the library and plays the music. Around them are a few
-small ones: `melody-agent` for speakers elsewhere, `melody-cli` for scripts
-and status bars, `melody-pick` for picking an album from a launcher,
-`melody-watch` for a NAS that can't run the engine, and an Android app.
+**Melody** is the desktop player. **`melodyd`** keeps the library and plays
+the music, on the same computer or on a server. Control it from the desktop,
+your Android phone or the command line. If you just want to edit an album,
+open its folder in [Melody Tagger](docs/standalone-tagger.md).
+
+[Install Melody](docs/install.md) · [Set up your library](docs/setup.md) ·
+[Browse the docs](docs/README.md)
 
 ## What's different
 
-- **Playback runs in its own engine.** `melodyd` plays the music and
-  Melody is one of its clients. Close the window and the music keeps
-  going. Run the engine on a server and every client shares its library,
-  queue, playlists and history.
-- **Computers, phones, and UPnP speakers are outputs.** Another computer, a
-  Raspberry Pi, your phone, or a network renderer can play for the engine,
-  each with its own volume and ReplayGain.
-- **A proper tag editor.** Edit many files at once, look albums up on
+- **One library, independent queues.** Play an album on your phone while
+  the living room keeps playing something else. Everyone shares the library,
+  saved playlists and history. Close the desktop window and playback continues.
+- **Take the music with you.** Choose a speaker's name to move your music
+  there mid-track. Choose **Control** beside it to [control that speaker's
+  queue](docs/independent-playback.md) without moving anything. A computer,
+  Raspberry Pi, phone or UPnP receiver can be a speaker.
+- **The same tag editor inside and outside Melody.** Open files or folders
+  directly from your file manager with `melody-tagger`, or press
+  **Alt+Return** in Melody. Edit many files at once, look albums up on
   MusicBrainz, fix covers, scan ReplayGain, convert and rename. You see every
   change before it's written, and can undo it while the editor is open.
 - **Identify albums, one or many.** Melody finds the release your files
@@ -72,6 +76,9 @@ and status bars, `melody-pick` for picking an album from a launcher,
 - [Setup](docs/setup.md)
 - [How the engine, agents and phone connect](docs/melody.md), including a
   headless `melodyd`
+- [Independent playback](docs/independent-playback.md) on desktop, Android
+  and the command line
+- [Melody Tagger](docs/standalone-tagger.md) for your file manager or another player
 - [Listening together](docs/together.md)
 - [Writing a plugin](docs/plugins.md), and the [plugins that come with
   Melody](plugins/README.md)

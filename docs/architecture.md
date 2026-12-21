@@ -11,9 +11,10 @@ its files. Everything else is a client of one or more engines over protocol v1
 -- a Unix socket on the same machine, TCP with a password from elsewhere.
 
 ```text
- melody (window)   melody-cli   melody-pick   Android app   melody-watch
-        \               |            |            |             /
-         \--------------+---- protocol v1 --------+------------/
+ melody    melody-tagger   melody-cli   melody-pick   Android   melody-watch
+    |            |             |             |           |            |
+    +------------+-------------+-------------+-----------+------------+
+                               protocol v1
                                      |
                                melodyd (engine)
              catalogue · lists · playback · file work · journals
@@ -30,6 +31,9 @@ its files. Everything else is a client of one or more engines over protocol v1
 - **melody** (`src/bench`, `src/workspace`, `src/uicommon`): the desktop
   window, Qt Widgets. It starts this computer's engine when none is running and holds a
   connection to every engine configured.
+- **melody-tagger** (`src/bench/tagger_main.cpp`) opens the
+  [shared tag editor](standalone-tagger.md#shared-editing-api) directly
+  on files or folders. Each window uses one engine for its file operations.
 - **melody-cli** (`src/cli`) and **melody-pick** (`src/bench/pick_main.cpp`):
   command-line and key-binding clients.
 - **melody-agent** (`src/agent`): an output on another machine; engines find

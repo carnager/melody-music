@@ -1,7 +1,10 @@
 # Setup
 
-Three ways to set it up, each a few steps. How it all fits together, and
-everything these leave out: [Engines, agents and the phone](melody.md).
+For tagging alone, [install Melody Tagger](install.md) and open an album
+folder in it. You can [edit the files](standalone-tagger.md) without
+setting up a library.
+
+For playback, start with the computer that holds your music.
 
 ## On one computer
 
@@ -17,8 +20,8 @@ you left it.
 
 ## The library on a server
 
-**On the server**, install `melodyd` and give it a password -- one for all
-your engines:
+**On the server**, [install `melodyd` and `melody-cli`](install.md).
+Use the same password for all your engines.
 
 ```sh
 melody-cli config password 'the one all your engines share'
@@ -44,11 +47,11 @@ take the password are added by themselves as they are found; one forgotten
 there stays forgotten, and one the network does not find -- through a VPN --
 is added by its address.
 
-The library's tabs play on the server. The tagger, ReplayGain and Convert
-work on its files there; nothing needs mounting. Files on this computer move
-into the library with the tagger's **Move**: choose one of the library's
-destinations and they are sent to the server -- **Undo** takes them back
-while the tagger is open.
+The server plays the library's tabs through the speaker you choose. It can
+edit tags and scan ReplayGain without a network mount. To send files from
+this computer to the server, open the tag editor in Melody, choose **Move**
+and pick a destination in the server's library. **Undo** brings them back
+while the editor is open.
 
 The sidebar's **This computer** shows this computer's own folders. Tabs of
 those files are marked with a computer and play here, on this computer's
@@ -60,7 +63,17 @@ network ([how](melody.md#a-nas-that-cant-run-the-engine)).
 
 ## Speakers and the phone
 
-Pick where it plays from the output menu in Melody's header.
+Open the speaker menu beside the volume control. Choose a speaker's name
+to move your music there. To play something else in another room, choose
+**Control** beside that room and start an album. The check mark shows
+which queue you're controlling.
+
+On Android, open **Speakers** and choose **⋮ → Control this output** beside
+your phone. You can now listen on headphones while the living room keeps
+playing. [Independent playback](independent-playback.md) explains what
+happens when you move music to a busy speaker.
+
+### Adding speakers
 
 - **Another computer with an engine** plays for the others by default, when
   it has the same password. In Melody that is **Settings → Engines → Let
@@ -69,7 +82,7 @@ Pick where it plays from the output menu in Melody's header.
   FILE`.
 - **A UPnP receiver**: `upnp = yes` in the server's `melodyd.conf`
   ([more](melody.md#upnp-speakers)).
-- **The phone**: install the APK ([Installation](install.md#android)). It
+- [Install the Android app](install.md#android) on **the phone**. It
   finds engines on your network, or takes a host and port under **Or by
   address**, and offers itself as a speaker. On mobile data it streams Opus
   instead of the original files; the download button on an album keeps it

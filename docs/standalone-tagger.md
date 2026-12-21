@@ -42,12 +42,13 @@ to manage engine connections or to send files to a different library.
 ## Installation
 
 The tagger needs `melodyd`. It reuses Melody's local engine and can start it
-on first use. The desktop player is optional. The Arch recipe is
-[melody-tagger-git](../packaging/arch/melody-tagger-git/PKGBUILD). To build
-the tagger in a [configured checkout](install.md) with Qt enabled, run
+on first use. The desktop player is optional. On Arch Linux,
+[install `melody-tagger-git`](install.md#arch-linux) to get the tagger and
+engine together. To build both in a [configured checkout](install.md#from-source)
+with Qt enabled, run
 
 ```sh
-cmake --build build/release --target melody_tagger
+cmake --build --preset release --target melody_tagger trackknife_engine_daemon
 build/release/src/bench/melody-tagger
 ```
 

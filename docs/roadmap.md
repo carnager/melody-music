@@ -8,14 +8,14 @@ come before adding more features to it.
 
 ## Where things are
 
-The engine is in place. `melodyd` owns the library, the lists and
-playback; Melody, the Android app and `melody-cli` are its clients; it
-plays on its own speakers, on output agents and on UPnP renderers. Melody holds a connection to every engine you
-list, each with its own library and lists, and keeps no lists of
-its own. File work -- tagging,
-ReplayGain, conversion, moves -- is done by the engine whose files they are,
-on its machine; what a write replaced can be undone while the tag editor
-that made it is open. What shows a library follows its changes as they happen.
+Each `melodyd` engine owns its library, lists and playback. Melody, the
+Android app and `melody-cli` control it. The engine plays on its own speakers,
+on output agents and on UPnP renderers. On Linux it watches music folders
+for changes. [`melody-watch`](melody.md#a-nas-that-cant-run-the-engine) can
+report changes from a NAS.
+
+The engine that owns the files handles tagging, ReplayGain and moves.
+You can undo writes while the editor that made them is open.
 
 [Melody Tagger](standalone-tagger.md) opens the same editor directly from
 a file manager or another player.
@@ -25,7 +25,7 @@ different music. Click a speaker to move music or use **Control** to operate it.
 
 ## Toward 1.0
 
-1.0 is the first tagged release, cut when these are done:
+These checks remain before 1.0.
 
 - [ ] Try independent playback with a phone, desktop and UPnP speaker.
   Check the move confirmation, media keys, phone widget and reconnection
@@ -40,18 +40,12 @@ different music. Click a speaker to move music or use **Control** to operate it.
 - [ ] **Optimised builds** pass the suite again, as they did on 2026-10-03.
 - [ ] **The release checklist** ([release-checklist.md](release-checklist.md))
   walked and recorded, in its engine-era form.
-- [ ] **Packaging** settled: the `melody-git` recipe builds the engine
-  packages under a name of the old Go daemon, and its own package is an
-  empty metapackage.
 
 ## 1. Engine and clients
 
 - [ ] **Online radio** (asked for): internet streams as something to play.
   To be decided first: where stations live (the engine, like lists), playing
   a stream with no end, stream titles (ICY), what is scrobbled, and the phone.
-- [ ] The engine watching its own music folders. `melody-watch`
-  tells an engine about changes on a NAS; an engine noticing them itself is
-  still open.
 - [ ] A terminal client (`melody-tui`). `melody-cli` covers scripting.
 - [ ] Phase 5, the MPD bridge: the engine answering MPD clients. Low
   priority; nothing waits for it.
