@@ -69,6 +69,7 @@ class ProbeEngine final : public QIconEngine {
 class StyleIconCacheTest final : public QObject {
     Q_OBJECT
   private slots:
+    void collapsedToolButtonsSkipIconRendering();
     void repeatedPaintsReusePixels();
     void repeatedPaintsReusePixelsUnderAnOwnPalette();
     void paletteChangesDoNotAccumulateInTheSource();
@@ -96,6 +97,22 @@ QStyleOptionToolButton button(const std::shared_ptr<Rendered>& rendered) {
     option.state = QStyle::State_Enabled;
     option.icon = QIcon(new ProbeEngine(rendered));
     return option;
+}
+
+void StyleIconCacheTest::collapsedToolButtonsSkipIconRendering() {
+#ifndef Q_OS_MACOS
+    QSKIP("Qt's macOS native icon engine");
+#endif
+    trackknife::bench::TrackknifeStyle style;
+    auto rendered = std::make_shared<Rendered>();
+    auto option = button(rendered);
+    option.toolButtonStyle = Qt::ToolButtonTextBesideIcon;
+    option.rect.setHeight(1);
+    paint(style, option, 2.0);
+    QCOMPARE(rendered->calls, 0);
+    option.rect.setHeight(28);
+    paint(style, option, 2.0);
+    QCOMPARE(rendered->calls, 1);
 }
 
 void StyleIconCacheTest::repeatedPaintsReusePixels() {
