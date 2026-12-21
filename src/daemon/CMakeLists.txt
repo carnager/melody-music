@@ -26,14 +26,12 @@ if(MELODY_CLI_ONLY)
     return()
 endif()
 
-add_executable(trackknife_engine_daemon main.cpp config_methods.cpp)
+add_executable(trackknife_engine_daemon main.cpp config_methods.cpp streaming.cpp)
 target_link_libraries(
     trackknife_engine_daemon
     PRIVATE trackknife_daemon_settings Trackknife::Agent Trackknife::Engine Trackknife::Protocol Trackknife::Core Threads::Threads
             trackknife_project_options trackknife_project_warnings
 )
-# melodyd is the Go daemon's name until the Phase 6 migration is
-# proven. Both must be installable side by side until then.
 set_target_properties(trackknife_engine_daemon PROPERTIES OUTPUT_NAME melodyd)
 
 # Packaged as "engine": the daemon and its systemd user unit.

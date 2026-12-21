@@ -290,6 +290,9 @@ and uploads nothing.
 
 ## When something doesn't work
 
+- **The engine cannot open its database.** The local socket stays available
+  so Melody can show the error. Check the engine log and the permissions
+  on its state directory, then restart the engine after fixing the problem.
 - **The engine isn't found by name.** Multicast DNS needs 5353/udp between
   the machines and doesn't cross a Docker bridge (use host networking).
   Connecting by address always works.

@@ -1,29 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The engine as a process, melodyd.
-//
-// It was built as tkengine while the Go daemon of that name was meant to keep
-// running beside it. No install of the Go melodyd exists to be replaced, so
-// the engine took the name early.
-
-#include "agent/agent.hpp"
 #include "agent/guests.hpp"
-#include "agent/speaker_arbiter.hpp"
 #include "config_methods.hpp"
 #include "settings.hpp"
-#include "trackknife/core/posix.hpp"
-#include "trackknife/core/stable_id.hpp"
-#include "trackknife/discovery/mdns.hpp"
-#include "trackknife/engine/local_catalogue.hpp"
-#if MELODY_ENABLE_UPNP
-#include "trackknife/discovery/upnp.hpp"
-#endif
+#include "streaming.hpp"
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/core/environment.hpp"
+#include "trackknife/core/stable_id.hpp"
+#include "trackknife/discovery/mdns.hpp"
 #include "trackknife/engine/album_arrivals.hpp"
 #include "trackknife/engine/artist_images.hpp"
 #include "trackknife/engine/catalogue_methods.hpp"
 #include "trackknife/engine/change_batch.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #ifdef MELODY_ENABLE_LIBRARY_WATCH
 #include "trackknife/engine/library_watch.hpp"
 #endif
@@ -35,25 +24,18 @@
 #include "trackknife/engine/list_continuation.hpp"
 #include "trackknife/engine/list_methods.hpp"
 #include "trackknife/engine/listenbrainz.hpp"
-#include "trackknife/engine/media_streams.hpp"
 #include "trackknife/engine/metadata_services.hpp"
 #include "trackknife/engine/naming_methods.hpp"
 #include "trackknife/engine/now_playing_methods.hpp"
-#include "trackknife/engine/outputs.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/playback_store.hpp"
 #include "trackknife/engine/playlist_folder.hpp"
 #include "trackknife/engine/rating_tags.hpp"
-#include "trackknife/engine/receptions.hpp"
 #include "trackknife/engine/recorder.hpp"
 #include "trackknife/engine/sending.hpp"
 #include "trackknife/engine/server.hpp"
-#include "trackknife/engine/stream_server.hpp"
 #include "trackknife/engine/together.hpp"
-#include "trackknife/engine/token.hpp"
-#include "trackknife/engine/transcode_cache.hpp"
 #include "trackknife/engine/workspace.hpp"
-#include "trackknife/formats/probe.hpp"
 #include "trackknife/operations/undo_copies.hpp"
 #include "trackknife/protocol/client.hpp"
 #include "trackknife/protocol/version.hpp"
@@ -63,23 +45,27 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
+#include <vector>
 
+namespace trackknife::daemon {
 namespace {
 
 // SIGINT and SIGTERM write a byte here and main() blocks reading it, so a
@@ -108,8 +94,8 @@ void request_stop(int) {
 // handed over as descriptor 3 -- sd_listen_fds(3), read without libsystemd.
 // The variables go, so nothing this engine starts takes them for its own.
 [[nodiscard]] std::optional<int> activated_socket() {
-    const auto* pid = trackknife::core::environment_variable("LISTEN_PID");
-    const auto* fds = trackknife::core::environment_variable("LISTEN_FDS");
+    const auto* pid = core::environment_variable("LISTEN_PID");
+    const auto* fds = core::environment_variable("LISTEN_FDS");
     std::optional<int> socket;
     if (pid != nullptr && fds != nullptr && std::string_view{pid} == std::to_string(::getpid()) &&
         std::string_view{fds} != "0") {
@@ -139,42 +125,39 @@ void wait_for_stop() {
     }
 }
 
-// An engine whose database will not open -- from a Melody too old to
-// upgrade, or a newer one -- stays up on its socket and says why to every
-// request, engine.info included, for the window to say it. Exiting, it was
-// started again on every connection and said nothing.
-int serve_unopened(const std::string& name, const std::string& id,
-                   const std::filesystem::path& socket_path, const std::string& problem) {
+// Binding a socket and accepting clients are separate. A healthy engine
+// registers all its methods before accepting. A failed catalogue still
+// answers engine.info and reports its problem for every other request.
+[[nodiscard]] std::unique_ptr<engine::Server> local_listener(protocol::Dispatcher& dispatcher,
+                                                             const Settings& settings,
+                                                             const std::string& id,
+                                                             const std::string& problem = {}) {
     const auto activated = activated_socket();
-    const bool service =
-        activated.has_value() || trackknife::core::environment_variable("INVOCATION_ID") != nullptr;
-    trackknife::protocol::Dispatcher dispatcher;
-    dispatcher.on("engine.info",
-                  [&](const trackknife::protocol::Json&)
-                      -> trackknife::core::Result<trackknife::protocol::Json> {
-                      return trackknife::protocol::Json{
-                          {"name", name},
-                          {"id", id},
-                          {"protocol", trackknife::protocol::protocol_version},
-                          {"level", trackknife::protocol::protocol_level},
-                          {"release", MELODY_RELEASE},
-                          {"service", service},
-                          {"problem", problem}};
-                  });
-    dispatcher.otherwise([&problem](const trackknife::protocol::Json&)
-                             -> trackknife::core::Result<trackknife::protocol::Json> {
-        return trackknife::core::fail(trackknife::core::ErrorCode::database, problem);
-    });
-    auto server = activated ? trackknife::engine::Server::adopt(*activated, dispatcher)
-                            : trackknife::engine::Server::listen(socket_path, dispatcher);
-    if (!server) {
-        std::cerr << "melodyd: could not listen on " << socket_path.string() << ": "
-                  << server.error().message << "\n";
-        return EXIT_FAILURE;
+    protocol::Json info{{"name", settings.engine_name},
+                        {"id", id},
+                        {"protocol", protocol::protocol_version},
+                        {"level", protocol::protocol_level},
+                        {"release", MELODY_RELEASE},
+                        {"service", activated.has_value() ||
+                                        core::environment_variable("INVOCATION_ID") != nullptr}};
+    if (!problem.empty()) {
+        info["problem"] = problem;
+        dispatcher.otherwise([problem](const protocol::Json&) -> core::Result<protocol::Json> {
+            return core::fail(core::ErrorCode::database, problem);
+        });
     }
-    wait_for_stop();
-    (*server)->stop();
-    return exit_status.load();
+    dispatcher.on("engine.info",
+                  [info = std::move(info)](const protocol::Json&) -> core::Result<protocol::Json> {
+                      return info;
+                  });
+    auto server = activated ? engine::Server::adopt(*activated, dispatcher)
+                            : engine::Server::listen(settings.socket_path, dispatcher);
+    if (!server) {
+        std::cerr << "melodyd: could not listen on " << settings.socket_path.string() << ": "
+                  << server.error().message << "\n";
+        return nullptr;
+    }
+    return std::move(*server);
 }
 
 // Who this engine is, across restarts -- minted once and kept in
@@ -185,11 +168,11 @@ int serve_unopened(const std::string& name, const std::string& id,
     if (std::ifstream in{path}; in) {
         std::string text;
         std::getline(in, text);
-        if (auto kept = trackknife::core::StableId::parse(text); kept) {
+        if (auto kept = core::StableId::parse(text); kept) {
             return kept->to_string();
         }
     }
-    auto minted = trackknife::core::StableId::random().to_string();
+    auto minted = core::StableId::random().to_string();
     const auto partial = state_directory / "engine-id.partial";
     std::error_code error;
     if (std::ofstream out{partial, std::ios::trunc};
@@ -228,7 +211,7 @@ constexpr std::string_view database_filename{"lists.sqlite"};
 }
 
 [[nodiscard]] std::filesystem::path default_socket_path() {
-    if (const auto* runtime = trackknife::core::environment_variable("XDG_RUNTIME_DIR")) {
+    if (const auto* runtime = core::environment_variable("XDG_RUNTIME_DIR")) {
         return std::filesystem::path{runtime} / "melodyd.sock";
     }
     return std::filesystem::temp_directory_path() / "melodyd.sock";
@@ -238,17 +221,299 @@ constexpr const char* default_listen = "0.0.0.0:6603";
 constexpr const char* default_http = "0.0.0.0:6604";
 
 // The rates given, each else its default.
-[[nodiscard]] trackknife::agent::StreamChoice stream_choice(const std::optional<int> nearby_kbps,
-                                                            const std::optional<int> away_kbps) {
-    trackknife::agent::StreamChoice choice;
+[[nodiscard]] agent::StreamChoice stream_choice(const std::optional<int> nearby_kbps,
+                                                const std::optional<int> away_kbps) {
+    agent::StreamChoice choice;
     if (nearby_kbps) {
-        choice.nearby = trackknife::agent::format_for_kbps(*nearby_kbps);
+        choice.nearby = agent::format_for_kbps(*nearby_kbps);
     }
     if (away_kbps) {
-        choice.away = trackknife::agent::format_for_kbps(*away_kbps);
+        choice.away = agent::format_for_kbps(*away_kbps);
     }
     return choice;
 }
+
+using GuestEndpoints = std::vector<std::pair<PlayFor, protocol::Endpoint>>;
+
+// Resolve credentials and explicit destinations before opening the database.
+[[nodiscard]] std::optional<GuestEndpoints> prepare(Settings& settings) {
+    const auto load = [](const std::string& path, std::string& password) {
+        if (path.empty()) {
+            return true;
+        }
+        auto read = protocol::read_password_file(path);
+        if (!read) {
+            std::cerr << "melodyd: " << read.error().message << "\n";
+            return false;
+        }
+        password = std::move(*read);
+        return true;
+    };
+    auto& defaults = settings.play_for_defaults;
+    const auto load_targets = [&load](auto& targets) {
+        for (auto& target : targets) {
+            if (!load(target.password_file, target.password)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!load(settings.password_file, settings.password) ||
+        !load(defaults.password_file, defaults.password) ||
+        !load(settings.agent_password_file, settings.agent_password) ||
+        !load_targets(settings.play_fors) || !load_targets(settings.engines)) {
+        return std::nullopt;
+    }
+    if (!settings.listen_address.empty() && settings.password.empty()) {
+        std::cerr << "melodyd: --listen needs --password or --password-file: every TCP "
+                     "connection must give it\n";
+        return std::nullopt;
+    }
+    if (defaults.password.empty()) {
+        defaults.password = settings.password;
+    }
+    GuestEndpoints guest_endpoints;
+    for (auto target : settings.play_fors) {
+        if (target.name.empty()) {
+            target.name = defaults.name;
+        }
+        if (target.password.empty()) {
+            target.password = defaults.password;
+        }
+        if (!target.nearby_kbps) {
+            target.nearby_kbps = defaults.nearby_kbps;
+        }
+        if (!target.away_kbps) {
+            target.away_kbps = defaults.away_kbps;
+        }
+        auto endpoint = protocol::Endpoint::parse(target.address, target.password);
+        if (!endpoint) {
+            std::cerr << "melodyd: --play-for wants HOST:PORT or a socket path\n";
+            return std::nullopt;
+        }
+        if (endpoint->tcp() && target.password.empty()) {
+            // Not fatal: the engine is still this machine's player. But the
+            // other one will refuse it, and that should be said here.
+            std::cerr << "melodyd: --play-for " << target.address
+                      << " has no password; that engine will refuse this one\n";
+        }
+        guest_endpoints.emplace_back(std::move(target), std::move(*endpoint));
+    }
+
+    if (settings.engine_name.empty()) {
+        // What clients call this engine: its machine, unless told otherwise.
+        std::array<char, 256> host{};
+        settings.engine_name =
+            ::gethostname(host.data(), host.size()) == 0 ? host.data() : "melodyd";
+    }
+
+    return guest_endpoints;
+}
+
+// Explicit ports must bind. If the default TCP port is taken, keep
+// serving the local socket and skip the default HTTP listener too.
+struct Network {
+    std::unique_ptr<engine::Server> local;
+
+    std::unique_ptr<engine::Server> tcp_server{};
+    bool listen_by_default{false};
+
+    engine::EventSink sink() const {
+        if (!tcp_server) {
+            return local->sink();
+        }
+        return [unix_sink = local->sink(), tcp_sink = tcp_server->sink()](const auto& event) {
+            unix_sink(event);
+            tcp_sink(event);
+        };
+    }
+
+    // Only the client that started a job sees its result. Every client sees completion.
+    engine::AddressedSink addressed() const {
+        return
+            [this](const auto& everyone, const std::uint64_t recipient, const auto& for_recipient) {
+                local->publish_addressed(everyone, recipient, for_recipient);
+                if (tcp_server) {
+                    tcp_server->publish_addressed(everyone, recipient, for_recipient);
+                }
+            };
+    }
+
+    std::unique_ptr<discovery::Announcer> announce(const std::string& engine_name,
+                                                   const std::string& engine_id,
+                                                   const engine::StreamServer* streams) const {
+        if (tcp_server) {
+            auto announced = discovery::Announcer::start(discovery::Advertisement{
+                .instance = engine_name,
+                .port = tcp_server->port(),
+                .txt = {{"id", engine_id},
+                        {"proto", "1"},
+                        // Always wanted now; kept for clients that read it.
+                        {"auth", "1"},
+                        {"http", streams ? std::to_string(streams->port()) : std::string{}}}});
+            if (announced) {
+                return std::move(*announced);
+            }
+            std::cerr << "melodyd: not announced on the network: " << announced.error().message
+                      << "\n";
+        }
+        return {};
+    }
+
+    bool bind(Settings& settings, protocol::Dispatcher& dispatcher) {
+        auto& listen_address = settings.listen_address;
+        auto& http_address = settings.http_address;
+        auto& local_only = settings.local_only;
+        const auto& password = settings.password;
+        if (!local_only && listen_address.empty() && password.empty()) {
+            std::cerr << "melodyd: no --password, so not on the network; this machine only\n";
+            local_only = true;
+        }
+        listen_by_default = !local_only && listen_address.empty();
+        if (listen_by_default) {
+            listen_address = default_listen;
+            if (http_address.empty()) {
+                http_address = default_http;
+            }
+        }
+        if (listen_address.empty()) {
+            return true;
+        }
+        const auto endpoint = protocol::Endpoint::parse(listen_address, {});
+        if (!endpoint || !endpoint->tcp()) {
+            std::cerr << "melodyd: --listen wants HOST:PORT, got " << listen_address << "\n";
+            return false;
+        }
+        auto listening =
+            engine::Server::listen_tcp(endpoint->host, endpoint->port, dispatcher, password);
+        if (!listening && listen_by_default) {
+            std::cerr << "melodyd: " << listen_address << " is taken (" << listening.error().message
+                      << "); this machine only\n";
+            http_address.clear();
+        } else if (!listening) {
+            std::cerr << "melodyd: could not listen on " << listen_address << ": "
+                      << listening.error().message << "\n";
+            return false;
+        } else {
+            tcp_server = std::move(*listening);
+            std::cerr << "melodyd: listening on " << endpoint->describe() << " (with a password)\n";
+        }
+        return true;
+    }
+};
+
+// Explicit and discovered guests share this player's speakers. The
+// arbiter must stop polling them before any of the agents goes away.
+struct GuestPlayback {
+    explicit GuestPlayback(engine::Player& player) : arbiter(&player) {}
+
+    std::vector<std::pair<std::string, std::unique_ptr<agent::Agent>>> guest_agents;
+    agent::SpeakerArbiter arbiter;
+    std::unique_ptr<agent::Guests> guests;
+
+    bool configure(const Settings& settings, const std::string& engine_id,
+                   const GuestEndpoints& guest_endpoints) {
+        const auto agent_for_all = settings.agent.value_or(!settings.password.empty());
+        const auto agent_nearby_kbps = settings.agent_nearby_kbps;
+        const auto agent_away_kbps = settings.agent_away_kbps;
+        const auto& engine_name = settings.engine_name;
+        for (const auto& [target, endpoint] : guest_endpoints) {
+            auto audition = audio::LocalAuditionService::create();
+            if (!audition) {
+                std::cerr << "melodyd: no audio here to play " << target.address
+                          << " on: " << audition.error().message << "\n";
+                continue;
+            }
+            static_cast<void>((*audition)->refresh_output_devices());
+            auto made = agent::Agent::create(
+                agent::AgentConfig{.server = endpoint,
+                                   .name = engine_name,
+                                   .stream = stream_choice(target.nearby_kbps, target.away_kbps)},
+                std::move(*audition));
+            if (!made) {
+                std::cerr << "melodyd: cannot play for " << target.address << ": "
+                          << made.error().message << "\n";
+                continue;
+            }
+            arbiter.add_guest(target.name.empty() ? endpoint.describe() : target.name, **made);
+            guest_agents.emplace_back(endpoint.describe(), std::move(*made));
+        }
+
+        // Listed engines, played for -- by their address while the
+        // network does not find them -- or left out.
+        std::vector<agent::ListedEngine> listed;
+        for (const auto& engine : settings.engines) {
+            std::optional<protocol::Endpoint> address;
+            if (engine.address) {
+                address = protocol::Endpoint::parse(*engine.address, engine.password);
+                if (!address || !address->tcp()) {
+                    std::cerr << "melodyd: " << engine.where << ": [engine " << engine.name
+                              << "] wants its address as HOST:PORT, got " << *engine.address
+                              << "\n";
+                    return false;
+                }
+            }
+            std::optional<agent::StreamChoice> stream;
+            if (engine.nearby_kbps || engine.away_kbps) {
+                stream = stream_choice(engine.nearby_kbps ? engine.nearby_kbps : agent_nearby_kbps,
+                                       engine.away_kbps ? engine.away_kbps : agent_away_kbps);
+            }
+            listed.push_back(agent::ListedEngine{
+                .name = engine.name,
+                .address = std::move(address),
+                .stream = stream,
+                .password = engine.password,
+                // An engine listed with its address is one to play for; one
+                // without is played for as every other is, unless it says.
+                .play = engine.agent.value_or(engine.address.has_value() || agent_for_all)});
+        }
+        const bool any_listed_played = std::ranges::any_of(
+            listed, [](const auto& engine) { return engine.play && engine.address; });
+        if (agent_for_all || any_listed_played) {
+            std::vector<std::string> addresses;
+            addresses.reserve(settings.play_fors.size());
+            for (const auto& target : settings.play_fors) {
+                addresses.push_back(target.address);
+            }
+            guests = std::make_unique<agent::Guests>(
+                agent::Guests::Config{.name = engine_name,
+                                      .password = settings.agent_password.empty()
+                                                      ? settings.play_for_defaults.password
+                                                      : settings.agent_password,
+                                      .own_id = engine_id,
+                                      .already = std::move(addresses),
+                                      .stream = stream_choice(agent_nearby_kbps, agent_away_kbps),
+                                      .listed = std::move(listed),
+                                      .play_found = agent_for_all},
+                arbiter);
+        }
+        return true;
+    }
+
+    void start(const std::string& engine_name) {
+        if (guests && guests->start()) {
+            std::cerr << "melodyd: playing for the engines on the network as \"" << engine_name
+                      << "\"\n";
+        }
+        if (guests || !guest_agents.empty()) {
+            arbiter.start();
+        }
+        for (const auto& [described, agent] : guest_agents) {
+            agent->start();
+            std::cerr << "melodyd: playing for " << described << " as \"" << engine_name << "\"\n";
+        }
+    }
+
+    void stop() {
+        arbiter.stop();
+        if (guests) {
+            guests->stop();
+        }
+        for (const auto& guest : guest_agents) {
+            guest.second->stop();
+        }
+    }
+};
 
 void usage() {
     std::cerr
@@ -267,7 +532,7 @@ void usage() {
         << "as an [engine NAME] section with its address. An option given here wins.\n"
         << "\n"
         << "  --config FILE  the settings to read (default $MELODYD_CONFIG, else\n"
-        << "                 " << trackknife::daemon::default_config_path().string() << ")\n"
+        << "                 " << default_config_path().string() << ")\n"
         << "  --socket PATH  where to listen (default $XDG_RUNTIME_DIR/melodyd.sock)\n"
         << "  --state DIR    where the database lives (default $MELODY_STATE_DIR, else\n"
         << "                 $XDG_DATA_HOME/melody/engine)\n"
@@ -338,9 +603,299 @@ void usage() {
         << "to say.\n";
 }
 
+// Only watch and release old undo copies while clients can be served.
+// Join both workers before shutting down the services they notify.
+void watch_until_stopped([[maybe_unused]] engine::LocalCatalogue& catalogue, bool watch_library,
+                         const std::filesystem::path& database,
+                         const std::vector<operations::UndoRequest>& left_undo_copies) {
+#ifdef MELODY_ENABLE_LIBRARY_WATCH
+    engine::LibraryWatch library_watch{catalogue};
+    if (watch_library) {
+        library_watch.start();
+    }
+#else
+    if (watch_library) {
+        std::cerr << "melodyd: the library is not watched for changes on this system; "
+                     "Refresh finds them\n";
+    }
+#endif
+
+    core::CancellationSource tidying_stopped;
+    std::thread tidying{[&database, &left_undo_copies, token = tidying_stopped.token()] {
+        engine::tidy_undo_copies(database, left_undo_copies, token);
+    }};
+
+    wait_for_stop();
+
+    tidying_stopped.request_cancellation();
+    tidying.join();
+}
+
+int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
+    const auto& state_directory = settings.state_directory;
+    const auto& socket_path = settings.socket_path;
+    const auto& engine_name = settings.engine_name;
+    std::error_code ignored;
+    std::filesystem::create_directories(state_directory, ignored);
+    if (!hold_lock(state_directory / "engine.lock")) {
+        std::cerr << "melodyd: another engine is using " << state_directory.string() << "\n";
+        return EXIT_FAILURE;
+    }
+    if (!hold_lock(std::filesystem::path{socket_path.string() + ".lock"})) {
+        std::cerr << "melodyd: another engine is starting on " << socket_path.string() << "\n";
+        return EXIT_FAILURE;
+    }
+
+    // Both views of the one database are opened eagerly, so a migration
+    // failure surfaces now rather than in the response to some client's first
+    // request.
+    const auto database = state_directory / database_filename;
+    protocol::Dispatcher dispatcher;
+    engine::LocalCatalogue catalogue{database};
+    if (const auto prepared = catalogue.prepare(); !prepared) {
+        std::cerr << "melodyd: could not open the catalogue: " << prepared.error().message << "\n";
+        const auto problem = "The engine on " + engine_name +
+                             " cannot open its database: " + prepared.error().message;
+        auto listener =
+            local_listener(dispatcher, settings, stable_engine_id(state_directory), problem);
+        if (!listener) {
+            return EXIT_FAILURE;
+        }
+        listener->start();
+        wait_for_stop();
+        listener->stop();
+        return exit_status.load();
+    }
+    auto workspace = engine::Workspace::open(database);
+    if (!workspace) {
+        std::cerr << "melodyd: could not open the workspace: " << workspace.error().message << "\n";
+        return EXIT_FAILURE;
+    }
+
+    const auto engine_id = stable_engine_id(state_directory);
+    Network network{local_listener(dispatcher, settings, engine_id)};
+    if (!network.local || !network.bind(settings, dispatcher)) {
+        return EXIT_FAILURE;
+    }
+
+    // A machine with no audio device still plays: through output agents.
+    // Its player keeps the queue and plays nothing until one is
+    // chosen, rather than the engine going without playback at all.
+    std::unique_ptr<engine::Player> player;
+    if (auto local = engine::Player::create()) {
+        player = std::move(*local);
+    } else {
+        std::cerr << "melodyd: no audio output here (" << local.error().message
+                  << "); playing through output agents only\n";
+        player = engine::Player::create_without_audio();
+    }
+    // Its melodyd.conf over the protocol, and a restart to use it:
+    // a stop, answered first, for the service manager to start it again.
+    register_config_methods(dispatcher, settings, [](const bool for_good) {
+        exit_status.store(for_good ? stopped_on_request : EXIT_SUCCESS);
+        std::thread{[] {
+            std::this_thread::sleep_for(std::chrono::milliseconds{200});
+            request_stop(0);
+        }}.detach();
+    });
+
+    const auto sink = network.sink();
+    // Install the observer before the first writer starts. All writers join
+    // before the batch and album workers, which in turn join before the servers.
+    const auto* named = core::environment_variable("MELODY_ALBUM_SETTLE_SECONDS");
+    const auto seconds = named != nullptr ? std::atoi(named) : 30;
+    engine::AlbumArrivals arrivals{catalogue, sink,
+                                   std::chrono::seconds{std::clamp(seconds, 0, 3'600)}};
+    engine::CatalogueChangeBatch batch{sink};
+    catalogue.observe([&batch, &arrivals](const engine::CatalogueChange& change) {
+        batch.add(change);
+        arrivals.changed();
+    });
+
+    engine::RatingTags rating_tags{database, catalogue, *workspace};
+    engine::register_rating_tag_methods(dispatcher, rating_tags);
+    engine::register_catalogue_methods(
+        dispatcher, catalogue, sink,
+        [&player](const std::string& raw_path) { return player->holds(raw_path); },
+        [&rating_tags](const std::string& hash, bool album, unsigned rating) {
+            rating_tags.rated(hash, album, rating);
+        });
+    engine::register_playback_methods(dispatcher, *player, &catalogue);
+    engine::register_now_playing_methods(dispatcher, catalogue, *player);
+
+    // Last.fm for what this engine plays, with its session handed over by a
+    // client (lastfm.set_session); it scrobbles with every window closed.
+    // Made before the jobs, which ask it and are stopped first.
+    engine::LastFm lastfm{*player, catalogue, state_directory / "lastfm.json"};
+    // ListenBrainz, or a server speaking its API, likewise
+    // (listenbrainz.set_account).
+    engine::ListenBrainz listenbrainz{*player, catalogue, state_directory / "listenbrainz.json"};
+    // What a dynamic playlist's rule picks -- from the library, or
+    // what Last.fm suggests that the library has.
+    engine::DynamicPicker dynamic_picker{
+        *workspace, catalogue,
+        [&lastfm](const std::string& method,
+                  const std::vector<std::pair<std::string, std::string>>& params,
+                  const std::size_t limit) { return lastfm.suggestions(method, params, limit); }};
+    engine::JobCatalog job_catalogue;
+    engine::register_dynamic_rule_jobs(job_catalogue, dynamic_picker);
+    engine::register_catalogue_jobs(job_catalogue, catalogue);
+    // The saved lists are the files in the playlist folder; every
+    // change to a list is written to its file, so lists announce through it.
+    engine::PlaylistFolder playlist_folder{*workspace, catalogue,
+                                           state_directory / "playlists.json", sink};
+    const auto list_sink = playlist_folder.list_sink();
+    // A file moved here is followed, in the same commit, by the
+    // workspace, the library, the lists and the queue.
+    const auto follow_moves = engine::follow_moves(*workspace, catalogue, player.get(), list_sink);
+    engine::register_file_work_jobs(job_catalogue, database, catalogue, follow_moves);
+    // Conversion where the files are, as melody-cli convert asks it.
+    engine::register_convert_jobs(job_catalogue, catalogue);
+    engine::register_convert_methods(dispatcher);
+    // Restore the configured backup location before recovering any interrupted writes.
+    operations::set_undo_copy_folder(engine::undo_copy_folder(*workspace, database));
+    auto file_work_recovery = engine::recover_file_work(database, catalogue, follow_moves);
+    // Undo copies left from before -- by a tagger that never said
+    // it closed -- are let go of once clients are answered, not before.
+    const auto left_undo_copies = engine::kept_undo_copies(database);
+    // How long the files writes replaced are kept, as clients set it.
+    engine::register_backup_methods(dispatcher, database, *workspace);
+    if (file_work_recovery.error) {
+        std::cerr << "melodyd: could not recover interrupted file work: "
+                  << file_work_recovery.error->message << "\n";
+    } else if (file_work_recovery.recovered > 0U) {
+        std::cerr << "melodyd: recovered " << file_work_recovery.recovered
+                  << " interrupted file operation(s)\n";
+    }
+    // Artwork a client hands over is kept here until written.
+    engine::clean_artwork_staging(state_directory / "artwork-staging");
+    engine::register_artwork_methods(dispatcher, state_directory / "artwork-staging");
+    // The tagger's online lookups, made here for this engine's files.
+    engine::MetadataServices metadata_services{database, state_directory};
+    engine::ArtistImages artist_images{
+        state_directory, metadata_services, catalogue, *workspace, {}, sink};
+    engine::register_metadata_service_jobs(job_catalogue, metadata_services);
+    engine::register_artist_image_methods(dispatcher, artist_images);
+    engine::register_artist_image_jobs(job_catalogue, artist_images);
+    engine::register_metadata_service_methods(dispatcher, metadata_services, &artist_images);
+    engine::register_file_work_methods(dispatcher, database, std::move(file_work_recovery));
+    // Files on their way to another engine's library, and those arriving.
+    engine::register_send_jobs(job_catalogue);
+    engine::register_outbox_methods(dispatcher, state_directory / "outbox");
+    // The engine's lists, working and saved, for every client.
+    engine::register_list_methods(dispatcher, *workspace, list_sink, *player, &catalogue);
+    engine::register_playlist_folder_methods(dispatcher, playlist_folder);
+    // The favourite tracks, a playlist like any other.
+    engine::register_favorite_methods(dispatcher, *workspace, list_sink, *player, &catalogue);
+    playlist_folder.start(std::chrono::seconds{5});
+    // Lists continue by their rules even with every window closed.
+    engine::DynamicRules dynamic_rules{*workspace, sink};
+    // Jobs join on destruction. Keep every service they call alive until then.
+    engine::JobRegistry jobs{sink, network.addressed()};
+    engine::register_job_methods(dispatcher, jobs, job_catalogue);
+    engine::register_dynamic_rule_methods(dispatcher, dynamic_rules, dynamic_picker, catalogue,
+                                          *player, jobs);
+    engine::ListContinuation continuation{*workspace, catalogue, dynamic_rules, sink};
+    engine::register_list_continuation_methods(dispatcher, continuation);
+    // Naming layouts (Trackknife's, copied here) and this engine's
+    // move destinations.
+    engine::register_naming_methods(dispatcher, *workspace, sink, &catalogue);
+
+    engine::PlaybackWatcher watcher{*player, sink};
+    watcher.set_tick([&continuation, &player] { static_cast<void>(continuation.tick(*player)); });
+    watcher.start();
+    engine::Recorder recorder{
+        *player, *workspace, std::chrono::milliseconds{1000}, [sink](const std::string& raw_path) {
+            sink(protocol::Event{
+                .name = "catalogue.listened",
+                .data = protocol::Json{{"path", protocol::encode_raw_path(raw_path)}}});
+        }};
+    recorder.start();
+    engine::PlaybackStore playback_store{*player, *workspace};
+    if (playback_store.restore()) {
+        std::cerr << "melodyd: restored " << player->queue().size() << " queued entries, paused\n";
+    }
+    playback_store.start();
+    // Restore the queue before following its rule and choosing an output.
+    engine::follow_queue_rule(dynamic_rules, *player);
+
+    const auto& tcp_server = network.tcp_server;
+    Streaming streaming{catalogue};
+    if (!streaming.bind(settings, network.listen_by_default, tcp_server.get(), dispatcher,
+                        *player)) {
+        return EXIT_FAILURE;
+    }
+    // What the engine plays on -- its own audio and any output
+    // agents. After the queue is restored, so the chosen output takes it up.
+    engine::Outputs outputs{*player, std::move(streaming.agent_paths), &*workspace, sink,
+                            engine_name};
+    engine::register_output_methods(dispatcher, outputs);
+    const auto admit = [&outputs](const protocol::Json& params, const int descriptor) {
+        outputs.admit(params, descriptor);
+    };
+    network.local->on_agent(admit);
+    if (tcp_server) {
+        tcp_server->on_agent(admit);
+    }
+    if (!streaming.configure(outputs)) {
+        return EXIT_FAILURE;
+    }
+    outputs.restore();
+
+    engine::register_lastfm_methods(dispatcher, lastfm);
+    lastfm.start();
+    engine::register_listenbrainz_methods(dispatcher, listenbrainz);
+    listenbrainz.start();
+
+    // Listening together -- hosting a room, or following one --
+    // with every window closed.
+    engine::Together together{*player, catalogue, sink, state_directory / "together",
+                              streaming.transcodes.get()};
+    engine::register_together_methods(dispatcher, together);
+    // Back into the room it was in when it stopped -- an update, a restart.
+    together.resume();
+
+    GuestPlayback guests{*player};
+    if (!guests.configure(settings, engine_id, guest_endpoints)) {
+        return EXIT_FAILURE;
+    }
+    auto announcer = network.announce(engine_name, engine_id, streaming.streams.get());
+    network.local->start();
+    if (tcp_server) {
+        tcp_server->start();
+    }
+    streaming.start();
+    guests.start(engine_name);
+    std::cerr << "melodyd: listening on " << socket_path.string() << "\n"
+              << "melodyd: database " << database.string() << "\n";
+
+    watch_until_stopped(catalogue, settings.watch_library, database, left_undo_copies);
+
+    std::cerr << "melodyd: stopping\n";
+    streaming.stop_discovery();
+    announcer.reset();
+    guests.stop();
+    // Stop sampling before the player goes away. The store saves the last position.
+    recorder.stop();
+    playback_store.stop();
+    watcher.stop();
+    lastfm.stop();
+    listenbrainz.stop();
+    // Kept, not left: an engine restarting comes back into its room.
+    together.suspend();
+    if (streaming.streams) {
+        streaming.streams->stop();
+    }
+    if (tcp_server) {
+        tcp_server->stop();
+    }
+    network.local->stop();
+    return exit_status.load();
+}
+
 } // namespace
 
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
     // A stop is heard from the first moment: one that came while the engine
     // was still starting -- a restart, systemctl -- killed it outright, before
     // it could save anything, take its socket away or let its lock go. Now it
@@ -357,10 +912,10 @@ int main(int argc, char** argv) {
 
     // melodyd.conf, then the command line over it.
     const std::vector<std::string_view> arguments(argv + 1, argv + argc);
-    trackknife::daemon::Settings defaults;
+    Settings defaults;
     defaults.socket_path = default_socket_path();
-    defaults.state_directory = trackknife::core::default_engine_state_directory();
-    auto given = trackknife::daemon::read_settings(arguments, std::move(defaults));
+    defaults.state_directory = core::default_engine_state_directory();
+    auto given = read_settings(arguments, std::move(defaults));
     if (!given) {
         std::cerr << "melodyd: " << given.error().message << "\n";
         if (given.error().message.starts_with("unrecognised argument")) {
@@ -380,858 +935,24 @@ int main(int argc, char** argv) {
     if (settings.config_file) {
         std::cerr << "melodyd: settings from " << settings.config_file->string() << "\n";
     }
-    auto& socket_path = settings.socket_path;
-    auto& state_directory = settings.state_directory;
-    auto& listen_address = settings.listen_address;
-    auto& http_address = settings.http_address;
-    const auto transcode_cache_mb = settings.transcode_cache_mb;
-    auto& local_only = settings.local_only;
-    const bool watch_library = settings.watch_library;
-#if MELODY_ENABLE_UPNP
-    const bool upnp_enabled = settings.upnp_enabled;
-    const auto& upnp_interface = settings.upnp_interface;
-#else
+#if !MELODY_ENABLE_UPNP
     if (settings.upnp_enabled) {
         std::cerr << "melodyd: built without UPnP; upnp is left out\n";
     }
 #endif
-    auto& password = settings.password;
-    auto& password_file = settings.password_file;
-    auto& engine_name = settings.engine_name;
-    using trackknife::daemon::PlayFor;
-    auto& play_fors = settings.play_fors;
-    auto& play_for_defaults = settings.play_for_defaults;
-    auto& agent_password = settings.agent_password;
-    auto& agent_password_file = settings.agent_password_file;
-    const auto agent_nearby_kbps = settings.agent_nearby_kbps;
-    const auto agent_away_kbps = settings.agent_away_kbps;
-    // The [engine NAME] sections, each password file read below.
-    auto& listed_engines = settings.engines;
+    auto endpoints = prepare(settings);
+    return endpoints ? serve(settings, *endpoints) : EXIT_FAILURE;
+}
 
-    std::vector<std::pair<std::string*, std::string*>> password_files{
-        {&password_file, &password},
-        {&play_for_defaults.password_file, &play_for_defaults.password},
-        {&agent_password_file, &agent_password}};
-    for (auto& target : play_fors) {
-        password_files.emplace_back(&target.password_file, &target.password);
-    }
-    for (auto& engine : listed_engines) {
-        password_files.emplace_back(&engine.password_file, &engine.password);
-    }
-    for (const auto& [file, password_read] : password_files) {
-        if (file->empty()) {
-            continue;
-        }
-        auto read = trackknife::protocol::read_password_file(*file);
-        if (!read) {
-            std::cerr << "melodyd: " << read.error().message << "\n";
-            return EXIT_FAILURE;
-        }
-        *password_read = std::move(*read);
-    }
-    // Every TCP connection gives a password, so a listener asked
-    // for without one is refused before anything is opened.
-    if (!listen_address.empty() && password.empty()) {
-        std::cerr << "melodyd: --listen needs --password or --password-file: every TCP "
-                     "connection must give it\n";
-        return EXIT_FAILURE;
-    }
-    // Every engine plays for every other, given the password they
-    // share; without one no other engine would take it.
-    const bool agent_for_all = settings.agent.value_or(!password.empty());
-    // One password set everywhere is the usual case, as for --agent-password.
-    if (play_for_defaults.password.empty()) {
-        play_for_defaults.password = password;
-    }
-    std::vector<std::pair<PlayFor, trackknife::protocol::Endpoint>> guest_endpoints;
-    for (auto target : play_fors) {
-        if (target.name.empty()) {
-            target.name = play_for_defaults.name;
-        }
-        if (target.password.empty()) {
-            target.password = play_for_defaults.password;
-        }
-        if (!target.nearby_kbps) {
-            target.nearby_kbps = play_for_defaults.nearby_kbps;
-        }
-        if (!target.away_kbps) {
-            target.away_kbps = play_for_defaults.away_kbps;
-        }
-        auto endpoint = trackknife::protocol::Endpoint::parse(target.address, target.password);
-        if (!endpoint) {
-            std::cerr << "melodyd: --play-for wants HOST:PORT or a socket path\n";
-            return EXIT_FAILURE;
-        }
-        if (endpoint->tcp() && target.password.empty()) {
-            // Not fatal: the engine is still this machine's player. But the
-            // other one will refuse it, and that should be said here.
-            std::cerr << "melodyd: --play-for " << target.address
-                      << " has no password; that engine will refuse this one\n";
-        }
-        guest_endpoints.emplace_back(std::move(target), std::move(*endpoint));
-    }
+} // namespace trackknife::daemon
 
-    if (engine_name.empty()) {
-        // What clients call this engine: its machine, unless told otherwise.
-        std::array<char, 256> host{};
-        engine_name = ::gethostname(host.data(), host.size()) == 0 ? host.data() : "melodyd";
+int main(int argc, char** argv) {
+    try {
+        return trackknife::daemon::run(argc, argv);
+    } catch (const std::exception& error) {
+        std::cerr << "melodyd: " << error.what() << "\n";
+    } catch (...) {
+        std::cerr << "melodyd: an unknown error\n";
     }
-
-    std::error_code ignored;
-    std::filesystem::create_directories(state_directory, ignored);
-    if (!hold_lock(state_directory / "engine.lock")) {
-        std::cerr << "melodyd: another engine is using " << state_directory.string() << "\n";
-        return EXIT_FAILURE;
-    }
-    if (!hold_lock(std::filesystem::path{socket_path.string() + ".lock"})) {
-        std::cerr << "melodyd: another engine is starting on " << socket_path.string() << "\n";
-        return EXIT_FAILURE;
-    }
-
-    // Both views of the one database are opened eagerly, so a migration
-    // failure surfaces now rather than in the response to some client's first
-    // request.
-    const auto database = state_directory / database_filename;
-    trackknife::engine::LocalCatalogue catalogue{database};
-    if (const auto prepared = catalogue.prepare(); !prepared) {
-        std::cerr << "melodyd: could not open the catalogue: " << prepared.error().message << "\n";
-        return serve_unopened(engine_name, stable_engine_id(state_directory), socket_path,
-                              "The engine on " + engine_name +
-                                  " cannot open its database: " + prepared.error().message);
-    }
-    auto workspace = trackknife::engine::Workspace::open(database);
-    if (!workspace) {
-        std::cerr << "melodyd: could not open the workspace: " << workspace.error().message << "\n";
-        return EXIT_FAILURE;
-    }
-
-    trackknife::protocol::Dispatcher dispatcher;
-    // A rating is told to every client, through the listeners -- which are
-    // made further down, once the dispatcher has its methods. Until then
-    // there is no one to tell, and the relay drops it.
-    struct EventRelay {
-        std::mutex lock;
-        trackknife::engine::EventSink sink;
-    };
-    const auto relay = std::make_shared<EventRelay>();
-
-    // A machine with no audio device still plays: through output agents.
-    // Its player keeps the queue and plays nothing until one is
-    // chosen, rather than the engine going without playback at all.
-    std::unique_ptr<trackknife::engine::Player> player;
-    if (auto local = trackknife::engine::Player::create()) {
-        player = std::move(*local);
-    } else {
-        std::cerr << "melodyd: no audio output here (" << local.error().message
-                  << "); playing through output agents only\n";
-        player = trackknife::engine::Player::create_without_audio();
-    }
-    // A cover is given for what this engine may stream -- what it holds to
-    // play -- as well as for its library: a list of files it does not index
-    // shows its covers too, as does an engine with no library at all.
-    // Ratings copied into the files, when that is on.
-    trackknife::engine::RatingTags rating_tags{database, catalogue, *workspace};
-    trackknife::engine::register_rating_tag_methods(dispatcher, rating_tags);
-    trackknife::engine::register_catalogue_methods(
-        dispatcher, catalogue,
-        [relay](const trackknife::protocol::Event& event) {
-            const std::scoped_lock held{relay->lock};
-            if (relay->sink) {
-                relay->sink(event);
-            }
-        },
-        [&player](const std::string& raw_path) { return player->holds(raw_path); },
-        [&rating_tags](const std::string& hash, const bool album, const unsigned rating) {
-            rating_tags.rated(hash, album, rating);
-        });
-    trackknife::engine::register_playback_methods(dispatcher, *player, &catalogue);
-    trackknife::engine::register_now_playing_methods(dispatcher, catalogue, *player);
-    // Who this is, for a client to show rather than an address -- and its
-    // id, the one it is announced with, so a client that reaches it both
-    // here and over the network knows it is one engine, and one that stores
-    // the id finds it again after a restart.
-    const auto engine_id = stable_engine_id(state_directory);
-    // Started by a service manager -- systemd's socket or unit --
-    // so a client knows it is not one an older Trackknife started itself.
-    const auto activated = activated_socket();
-    const bool service =
-        activated.has_value() || trackknife::core::environment_variable("INVOCATION_ID") != nullptr;
-    dispatcher.on("engine.info",
-                  [&engine_name, engine_id, service](const trackknife::protocol::Json&)
-                      -> trackknife::core::Result<trackknife::protocol::Json> {
-                      // What it speaks, for a client to decide
-                      // once whether and how it can work with it.
-                      return trackknife::protocol::Json{
-                          {"name", engine_name},
-                          {"id", engine_id},
-                          {"protocol", trackknife::protocol::protocol_version},
-                          {"level", trackknife::protocol::protocol_level},
-                          {"release", MELODY_RELEASE},
-                          {"service", service}};
-                  });
-    // Its melodyd.conf over the protocol, and a restart to use it:
-    // a stop, answered first, for the service manager to start it again.
-    trackknife::daemon::register_config_methods(dispatcher, settings, [](const bool for_good) {
-        exit_status.store(for_good ? stopped_on_request : EXIT_SUCCESS);
-        std::thread{[] {
-            std::this_thread::sleep_for(std::chrono::milliseconds{200});
-            request_stop(0);
-        }}.detach();
-    });
-
-    auto server = activated ? trackknife::engine::Server::adopt(*activated, dispatcher)
-                            : trackknife::engine::Server::listen(socket_path, dispatcher);
-    if (!server) {
-        std::cerr << "melodyd: could not listen on " << socket_path.string() << ": "
-                  << server.error().message << "\n";
-        return EXIT_FAILURE;
-    }
-
-    // TCP always wants a password.
-    std::unique_ptr<trackknife::engine::Server> tcp_server;
-    // On the network unless told otherwise, when it has a password: an engine
-    // is there to be played from and on, and found by name. Without one it
-    // stays on this machine rather than refusing to start, and says why; a
-    // --listen asked for without one is refused below. The ports asked for
-    // must be had; the default ones are given up quietly for local-only when
-    // taken.
-    if (!local_only && listen_address.empty() && password.empty()) {
-        std::cerr << "melodyd: no --password, so not on the network; this machine only\n";
-        local_only = true;
-    }
-    const bool listen_by_default = !local_only && listen_address.empty();
-    if (listen_by_default) {
-        listen_address = default_listen;
-        if (http_address.empty()) {
-            http_address = default_http;
-        }
-    }
-    if (!listen_address.empty()) {
-        const auto endpoint = trackknife::protocol::Endpoint::parse(listen_address, {});
-        if (!endpoint || !endpoint->tcp()) {
-            std::cerr << "melodyd: --listen wants HOST:PORT, got " << listen_address << "\n";
-            return EXIT_FAILURE;
-        }
-        auto listening = trackknife::engine::Server::listen_tcp(endpoint->host, endpoint->port,
-                                                                dispatcher, password);
-        if (!listening && listen_by_default) {
-            std::cerr << "melodyd: " << listen_address << " is taken (" << listening.error().message
-                      << "); this machine only\n";
-            http_address.clear();
-        } else if (!listening) {
-            std::cerr << "melodyd: could not listen on " << listen_address << ": "
-                      << listening.error().message << "\n";
-            return EXIT_FAILURE;
-        } else {
-            tcp_server = std::move(*listening);
-            std::cerr << "melodyd: listening on " << endpoint->describe() << " (with a password)\n";
-        }
-    }
-
-    // Every listener hears every event. A client on TCP is as much a client
-    // as one on the socket, and a job started from one must report to both.
-    const auto unix_sink = (*server)->sink();
-    const auto tcp_sink = tcp_server ? tcp_server->sink() : trackknife::engine::EventSink{};
-    const trackknife::engine::EventSink sink = [unix_sink, tcp_sink](const auto& event) {
-        unix_sink(event);
-        if (tcp_sink) {
-            tcp_sink(event);
-        }
-    };
-
-    {
-        const std::scoped_lock held{relay->lock};
-        relay->sink = sink;
-    }
-
-    // What changed in the library, told to every client so that what shows
-    // it follows: the paths, the albums they touched, or everything.
-    // New albums, said once each when whole -- for a script to act on
-    // (melody-cli watch albums). $MELODY_ALBUM_SETTLE_SECONDS: how long no
-    // track of one may come before it counts as whole (default 30).
-    const auto settle = [] {
-        const auto* named =
-            std::getenv("MELODY_ALBUM_SETTLE_SECONDS"); // NOLINT(concurrency-mt-unsafe)
-        const auto seconds = named != nullptr ? std::atoi(named) : 30;
-        return std::chrono::seconds{std::clamp(seconds, 0, 3'600)};
-    }();
-    // Held weakly by the catalogue, which may say a change while the engine
-    // stops, after this has gone.
-    auto arrivals = std::make_shared<trackknife::engine::AlbumArrivals>(catalogue, sink, settle);
-    // Told once a write's files are all re-read, not file by file.
-    auto batch = std::make_shared<trackknife::engine::CatalogueChangeBatch>(sink);
-    catalogue.observe(
-        [batch, weak = std::weak_ptr{arrivals}](const trackknife::engine::CatalogueChange& change) {
-            batch->add(change);
-            if (const auto alive = weak.lock()) {
-                alive->changed();
-            }
-        });
-
-    // Jobs report through the sockets, so the registry is given its sink and
-    // must be destroyed before the servers it writes to.
-    // A job's outcome to the client that asked, on whichever
-    // server it is connected to; the others hear only that it finished.
-    auto* const unix_server = server->get();
-    auto* const tcp_server_raw = tcp_server ? &*tcp_server : nullptr;
-    const trackknife::engine::AddressedSink addressed =
-        [unix_server, tcp_server_raw](const auto& everyone, const std::uint64_t recipient,
-                                      const auto& for_recipient) {
-            unix_server->publish_addressed(everyone, recipient, for_recipient);
-            if (tcp_server_raw != nullptr) {
-                tcp_server_raw->publish_addressed(everyone, recipient, for_recipient);
-            }
-        };
-    // Last.fm for what this engine plays, with its session handed over by a
-    // client (lastfm.set_session); it scrobbles with every window closed.
-    // Made before the jobs, which ask it and are stopped first.
-    trackknife::engine::LastFm lastfm{*player, catalogue, state_directory / "lastfm.json"};
-    // ListenBrainz, or a server speaking its API, likewise
-    // (listenbrainz.set_account).
-    trackknife::engine::ListenBrainz listenbrainz{*player, catalogue,
-                                                  state_directory / "listenbrainz.json"};
-    // What a dynamic playlist's rule picks -- from the library, or
-    // what Last.fm suggests that the library has.
-    trackknife::engine::DynamicPicker dynamic_picker{
-        *workspace, catalogue,
-        [&lastfm](const std::string& method,
-                  const std::vector<std::pair<std::string, std::string>>& params,
-                  const std::size_t limit) { return lastfm.suggestions(method, params, limit); }};
-    trackknife::engine::JobRegistry jobs{sink, addressed};
-    trackknife::engine::JobCatalog job_catalogue;
-    trackknife::engine::register_dynamic_rule_jobs(job_catalogue, dynamic_picker);
-    trackknife::engine::register_catalogue_jobs(job_catalogue, catalogue);
-    // The saved lists are the files in the playlist folder; every
-    // change to a list is written to its file, so lists announce through it.
-    trackknife::engine::PlaylistFolder playlist_folder{*workspace, catalogue,
-                                                       state_directory / "playlists.json", sink};
-    const auto list_sink = playlist_folder.list_sink();
-    // A file moved here is followed, in the same commit, by the
-    // workspace, the library, the lists and the queue.
-    const auto follow_moves =
-        trackknife::engine::follow_moves(*workspace, catalogue, player.get(), list_sink);
-    trackknife::engine::register_file_work_jobs(job_catalogue, database, catalogue, follow_moves);
-    // Conversion where the files are, as melody-cli convert asks it.
-    trackknife::engine::register_convert_jobs(job_catalogue, catalogue);
-    trackknife::engine::register_convert_methods(dispatcher);
-    // File work a crash interrupted is finished or rolled back before anyone
-    // connects, and what could not be is kept for Trackknife to show.
-    // Where the files writes replace are kept, before anything is
-    // written or recovered.
-    trackknife::operations::set_undo_copy_folder(
-        trackknife::engine::undo_copy_folder(*workspace, database));
-    auto file_work_recovery =
-        trackknife::engine::recover_file_work(database, catalogue, follow_moves);
-    // Undo copies left from before -- by a tagger that never said
-    // it closed -- are let go of once clients are answered, not before.
-    const auto left_undo_copies = trackknife::engine::kept_undo_copies(database);
-    // How long the files writes replaced are kept, as clients set it.
-    trackknife::engine::register_backup_methods(dispatcher, database, *workspace);
-    if (file_work_recovery.error) {
-        std::cerr << "melodyd: could not recover interrupted file work: "
-                  << file_work_recovery.error->message << "\n";
-    } else if (file_work_recovery.recovered > 0U) {
-        std::cerr << "melodyd: recovered " << file_work_recovery.recovered
-                  << " interrupted file operation(s)\n";
-    }
-    // Artwork a client hands over is kept here until written.
-    trackknife::engine::clean_artwork_staging(state_directory / "artwork-staging");
-    trackknife::engine::register_artwork_methods(dispatcher, state_directory / "artwork-staging");
-    // The tagger's online lookups, made here for this engine's files.
-    trackknife::engine::MetadataServices metadata_services{database, state_directory};
-    trackknife::engine::ArtistImages artist_images{
-        state_directory, metadata_services, catalogue, *workspace, {}, sink};
-    trackknife::engine::register_metadata_service_jobs(job_catalogue, metadata_services);
-    trackknife::engine::register_artist_image_methods(dispatcher, artist_images);
-    trackknife::engine::register_artist_image_jobs(job_catalogue, artist_images);
-    trackknife::engine::register_metadata_service_methods(dispatcher, metadata_services,
-                                                          &artist_images);
-    trackknife::engine::register_file_work_methods(dispatcher, database,
-                                                   std::move(file_work_recovery));
-    // Files on their way to another engine's library, and those arriving.
-    trackknife::engine::register_send_jobs(job_catalogue);
-    trackknife::engine::register_outbox_methods(dispatcher, state_directory / "outbox");
-    trackknife::engine::register_job_methods(dispatcher, jobs, job_catalogue);
-    // The engine's lists, working and saved, for every client.
-    trackknife::engine::register_list_methods(dispatcher, *workspace, list_sink, *player,
-                                              &catalogue);
-    trackknife::engine::register_playlist_folder_methods(dispatcher, playlist_folder);
-    // The favourite tracks, a playlist like any other.
-    trackknife::engine::register_favorite_methods(dispatcher, *workspace, list_sink, *player,
-                                                  &catalogue);
-    playlist_folder.start(std::chrono::seconds{5});
-    // A list that ends continues with its rule, from this engine's
-    // library, whether or not a window is open.
-    // The dynamic playlist rules are the engine's, for every
-    // client -- the window, the phone, Home Assistant.
-    trackknife::engine::DynamicRules dynamic_rules{*workspace, sink};
-    trackknife::engine::register_dynamic_rule_methods(dispatcher, dynamic_rules, dynamic_picker,
-                                                      catalogue, *player, jobs);
-    trackknife::engine::ListContinuation continuation{*workspace, catalogue, dynamic_rules, sink};
-    trackknife::engine::register_list_continuation_methods(dispatcher, continuation);
-    // Naming layouts (Trackknife's, copied here) and this engine's
-    // move destinations.
-    trackknife::engine::register_naming_methods(dispatcher, *workspace, sink, &catalogue);
-
-    // Pushed state, so a client learns a track changed without asking.
-    std::optional<trackknife::engine::PlaybackWatcher> watcher;
-    // And the counters the player accumulates are written down, rather than
-    // computed and discarded. Without this the engine plays but remembers
-    // nothing -- no play counts, no resume.
-    std::optional<trackknife::engine::Recorder> recorder;
-    // The queue is the engine's, so the engine brings it back. Without
-    // this the first client to connect after a restart decides what the engine
-    // is playing, which is the client owning the queue with extra steps.
-    std::optional<trackknife::engine::PlaybackStore> playback_store;
-    {
-        watcher.emplace(*player, sink);
-        watcher->set_tick(
-            [&continuation, &player] { static_cast<void>(continuation.tick(*player)); });
-        watcher->start();
-        // A listen recorded is told, so play counts shown follow.
-        recorder.emplace(*player, *workspace, std::chrono::milliseconds{1000},
-                         [sink](const std::string& raw_path) {
-                             sink(trackknife::protocol::Event{
-                                 .name = "catalogue.listened",
-                                 .data = trackknife::protocol::Json{
-                                     {"path", trackknife::protocol::encode_raw_path(raw_path)}}});
-                         });
-        recorder->start();
-        playback_store.emplace(*player, *workspace);
-        if (playback_store->restore()) {
-            std::cerr << "melodyd: restored " << player->queue().size()
-                      << " queued entries, paused\n";
-        }
-        playback_store->start();
-        // After the restore, so a queue whose rule went meanwhile
-        // comes back as no rule's.
-        trackknife::engine::follow_queue_rule(dynamic_rules, *player);
-    }
-
-    // The files an agent without its own copy fetches -- only
-    // what the player holds, with a token that lives as long as this run and
-    // reaches agents only in the URLs the engine gives them.
-#if MELODY_ENABLE_UPNP
-    // Discovery starts before the streams, for its address: an
-    // engine kept to this machine serves its renderers there only, not on
-    // every network it is on. Renderers reach the outputs once it begins.
-    std::shared_ptr<trackknife::discovery::UpnpDiscovery> upnp;
-    trackknife::engine::Outputs* upnp_outputs = nullptr;
-    if (upnp_enabled) {
-        auto found = trackknife::discovery::UpnpDiscovery::start(
-            [&upnp_outputs](const auto& renderer) {
-                if (upnp_outputs != nullptr) {
-                    upnp_outputs->renderer_changed(renderer);
-                }
-            },
-            upnp_interface);
-        if (!found) {
-            std::cerr << found.error().message << "\n";
-            return EXIT_FAILURE;
-        }
-        upnp = std::move(*found);
-        if (const auto endpoint = trackknife::protocol::Endpoint::parse(http_address, {});
-            local_only && endpoint && endpoint->tcp() &&
-            (endpoint->host == "0.0.0.0" || endpoint->host == "::" || endpoint->host.empty()) &&
-            !upnp->address().empty()) {
-            http_address = upnp->address() + ":" + std::to_string(endpoint->port);
-        }
-    }
-#endif
-    std::unique_ptr<trackknife::engine::TranscodeCache> transcodes;
-    std::unique_ptr<trackknife::engine::MediaStreams> media;
-    // Before the stream server, which hands it what arrives: gone after it.
-    trackknife::engine::Receptions receptions{catalogue};
-    std::unique_ptr<trackknife::engine::StreamServer> streams;
-    trackknife::output::AgentPaths agent_paths{
-        .stream_port = 0U, .stream_host = {}, .stream_token = {}};
-    if (!http_address.empty()) {
-        const auto endpoint = trackknife::protocol::Endpoint::parse(http_address, {});
-        auto token = trackknife::engine::random_token();
-        if (!endpoint || !endpoint->tcp() || !token) {
-            std::cerr << "melodyd: --http wants HOST:PORT, got " << http_address << "\n";
-            return EXIT_FAILURE;
-        }
-        transcodes = std::make_unique<trackknife::engine::TranscodeCache>(
-            state_directory / "transcodes", transcode_cache_mb * 1024U * 1024U);
-        media = std::make_unique<trackknife::engine::MediaStreams>(
-            *token, [&player](const std::string& raw_path) { return player->holds(raw_path); },
-            transcodes.get());
-        // The protocol as a WebSocket at /protocol, for clients
-        // behind an HTTP proxy -- a connection to the TCP listener, asking
-        // its password; none without one, as TCP needs one.
-        trackknife::engine::StreamServer::Connect connect;
-        if (tcp_server) {
-            connect = [&tcp_server]() -> int {
-                std::array<int, 2> pair{-1, -1};
-                if (trackknife::core::socketpair_cloexec(AF_UNIX, SOCK_STREAM, 0, pair.data()) <
-                    0) {
-                    return -1;
-                }
-                tcp_server->attach(pair[0], false);
-                return pair[1];
-            };
-        }
-        auto listening = trackknife::engine::StreamServer::listen(
-            endpoint->host, endpoint->port,
-            [&media](const std::string_view query) { return media->resolve(query); },
-            std::move(connect));
-        if (!listening && listen_by_default) {
-            std::cerr << "melodyd: " << http_address << " is taken (" << listening.error().message
-                      << "); output agents cannot be streamed to\n";
-        } else if (!listening) {
-            std::cerr << "melodyd: could not serve streams on " << http_address << ": "
-                      << listening.error().message << "\n";
-            return EXIT_FAILURE;
-        } else {
-            streams = std::move(*listening);
-            agent_paths.stream_port = streams->port();
-            trackknife::engine::register_stream_methods(dispatcher, *media, catalogue,
-                                                        streams->port());
-            streams->on_receive([&receptions](const std::string_view query,
-                                              const std::int64_t length,
-                                              const trackknife::engine::StreamServer::Body& body) {
-                return receptions.write(query, length, body);
-            });
-            trackknife::engine::register_reception_methods(dispatcher, receptions, streams->port());
-            agent_paths.stream_token = std::move(*token);
-            // Served on every address, each agent fetches from the one it
-            // reached the engine at; on one address, from that one.
-            if (endpoint->host != "0.0.0.0" && endpoint->host != "::" && !endpoint->host.empty()) {
-                agent_paths.stream_host = endpoint->host;
-            }
-            std::cerr << "melodyd: serving streams to agents on " << endpoint->describe() << "\n";
-        }
-    }
-
-    // What the engine plays on -- its own audio and any output
-    // agents. After the queue is restored, so the chosen output takes it up.
-    trackknife::engine::Outputs outputs{*player, std::move(agent_paths), &*workspace, sink,
-                                        engine_name};
-    trackknife::engine::register_output_methods(dispatcher, outputs);
-    const auto admit = [&outputs](const trackknife::protocol::Json& params, const int descriptor) {
-        outputs.admit(params, descriptor);
-    };
-    (*server)->on_agent(admit);
-    if (tcp_server) {
-        tcp_server->on_agent(admit);
-    }
-#if MELODY_ENABLE_UPNP
-    if (upnp) {
-        if (!streams) {
-            std::cerr << "melodyd: --upnp needs --http bound to a LAN address\n";
-            return EXIT_FAILURE;
-        }
-        upnp_outputs = &outputs;
-        outputs.configure_upnp(
-            upnp,
-            [&media, &transcodes, &streams](const trackknife::output::StreamRequest& request,
-                                            const trackknife::discovery::UpnpRenderer& renderer)
-                -> trackknife::core::Result<trackknife::output::RendererTrack> {
-                using namespace trackknife;
-                if (renderer.address.empty() || renderer.address.starts_with("127.")) {
-                    return core::fail(core::ErrorCode::unsupported,
-                                      "renderer has no reachable engine address");
-                }
-                auto probe = formats::probe_local_media(request.raw_path);
-                if (!probe) {
-                    return std::unexpected(probe.error());
-                }
-                std::int64_t duration = probe->duration_ms.value_or(0);
-                auto mime = output::stream_content_type(request.raw_path);
-                int source_sample_rate = 0;
-                const auto selected_stream = request.selection.stream_index
-                                                 ? request.selection.stream_index
-                                                 : probe->best_audio_stream;
-                if (selected_stream && *selected_stream >= 0) {
-                    const auto chosen = std::ranges::find(probe->audio_streams, *selected_stream,
-                                                          &formats::AudioStreamInfo::stream_index);
-                    if (chosen != probe->audio_streams.end()) {
-                        source_sample_rate = chosen->sample_rate;
-                    }
-                }
-                const auto delivery =
-                    output::renderer_compatible_request(request, renderer, source_sample_rate);
-                if (delivery.format) {
-                    auto converted =
-                        transcodes->ensure(engine::TranscodeSource{.raw_path = delivery.raw_path,
-                                                                   .selection = delivery.selection,
-                                                                   .segment = delivery.segment},
-                                           *delivery.format);
-                    if (!converted) {
-                        return std::unexpected(converted.error());
-                    }
-                    mime = output::stream_content_type(converted->native());
-                    if (auto converted_probe = formats::probe_local_media(converted->native())) {
-                        duration = converted_probe->duration_ms.value_or(duration);
-                    }
-                }
-                const auto base = "http://" + renderer.address + ":" +
-                                  std::to_string(streams->port()) + "/stream?";
-                // Long enough to play the track and pause a while; the output
-                // prepares it again before a resume or seek past this.
-                const auto lifetime = std::chrono::duration_cast<std::chrono::seconds>(
-                    std::chrono::hours{6} +
-                    std::chrono::milliseconds{std::max<std::int64_t>(0, duration)});
-                const auto expires = std::chrono::system_clock::now() + lifetime;
-                // Distinct URLs also distinguish two consecutive occurrences of the same song.
-                const auto url = base + media->ticket(delivery, lifetime) +
-                                 "&occurrence=" + core::StableId::random().to_string();
-                std::string title = std::filesystem::path{request.raw_path}.stem().string(), artist,
-                            album, artwork;
-                for (const auto& tag : probe->tags) {
-                    auto name = tag.name;
-                    std::ranges::transform(name, name.begin(), [](unsigned char c) {
-                        return static_cast<char>(std::tolower(c));
-                    });
-                    if (name == "title") {
-                        title = tag.value;
-                    }
-                    if (name == "artist") {
-                        artist = tag.value;
-                    }
-                    if (name == "album") {
-                        album = tag.value;
-                    }
-                }
-                if (transcodes->artwork(request.raw_path)) {
-                    output::StreamRequest cover{.raw_path = request.raw_path,
-                                                .format = {},
-                                                .selection = {},
-                                                .segment = {},
-                                                .artwork = true};
-                    artwork = base + media->ticket(cover, lifetime);
-                }
-                return output::RendererTrack{
-                    .source = request,
-                    .url = url,
-                    .metadata =
-                        output::renderer_didl(url, mime, duration, title, artist, album, artwork),
-                    .duration_ms = duration,
-                    .expires = expires};
-            });
-    }
-#endif
-    outputs.restore();
-
-    trackknife::engine::register_lastfm_methods(dispatcher, lastfm);
-    lastfm.start();
-    trackknife::engine::register_listenbrainz_methods(dispatcher, listenbrainz);
-    listenbrainz.start();
-
-    // Listening together -- hosting a room, or following one --
-    // with every window closed.
-    trackknife::engine::Together together{*player, catalogue, sink, state_directory / "together",
-                                          transcodes.get()};
-    trackknife::engine::register_together_methods(dispatcher, together);
-    // Back into the room it was in when it stopped -- an update, a restart.
-    together.resume();
-
-    // Another engine on these speakers, through an agent built in: newest
-    // wins them.
-    // One agent each, with audio of its own; they share the speakers
-    // through the arbiter as agents found on the network do.
-    std::vector<std::pair<std::string, std::unique_ptr<trackknife::agent::Agent>>> guest_agents;
-    std::unique_ptr<trackknife::agent::SpeakerArbiter> arbiter;
-    for (const auto& [target, endpoint] : guest_endpoints) {
-        auto audition = trackknife::audio::LocalAuditionService::create();
-        if (!audition) {
-            std::cerr << "melodyd: no audio here to play " << target.address
-                      << " on: " << audition.error().message << "\n";
-            continue;
-        }
-        static_cast<void>((*audition)->refresh_output_devices());
-        auto made = trackknife::agent::Agent::create(
-            trackknife::agent::AgentConfig{.server = endpoint,
-                                           .name = engine_name,
-                                           .stream =
-                                               stream_choice(target.nearby_kbps, target.away_kbps)},
-            std::move(*audition));
-        if (!made) {
-            std::cerr << "melodyd: cannot play for " << target.address << ": "
-                      << made.error().message << "\n";
-            continue;
-        }
-        if (!arbiter) {
-            arbiter = std::make_unique<trackknife::agent::SpeakerArbiter>(&*player);
-        }
-        arbiter->add_guest(target.name.empty() ? endpoint.describe() : target.name, **made);
-        guest_agents.emplace_back(endpoint.describe(), std::move(*made));
-    }
-
-    // This run's identity among engines on the network: what an engine that
-    // plays for others looks for, so it does not play for itself.
-    // Listed engines, played for -- by their address while the
-    // network does not find them -- or left out.
-    std::vector<trackknife::agent::ListedEngine> listed;
-    for (const auto& engine : listed_engines) {
-        std::optional<trackknife::protocol::Endpoint> address;
-        if (engine.address) {
-            address = trackknife::protocol::Endpoint::parse(*engine.address, engine.password);
-            if (!address || !address->tcp()) {
-                std::cerr << "melodyd: " << engine.where << ": [engine " << engine.name
-                          << "] wants its address as HOST:PORT, got " << *engine.address << "\n";
-                return EXIT_FAILURE;
-            }
-        }
-        std::optional<trackknife::agent::StreamChoice> stream;
-        if (engine.nearby_kbps || engine.away_kbps) {
-            stream = stream_choice(engine.nearby_kbps ? engine.nearby_kbps : agent_nearby_kbps,
-                                   engine.away_kbps ? engine.away_kbps : agent_away_kbps);
-        }
-        listed.push_back(trackknife::agent::ListedEngine{
-            .name = engine.name,
-            .address = std::move(address),
-            .stream = stream,
-            .password = engine.password,
-            // An engine listed with its address is one to play for; one
-            // without is played for as every other is, unless it says.
-            .play = engine.agent.value_or(engine.address.has_value() || agent_for_all)});
-    }
-    const bool any_listed_played = std::ranges::any_of(
-        listed, [](const auto& engine) { return engine.play && engine.address; });
-    std::unique_ptr<trackknife::agent::Guests> guests;
-    if (agent_for_all || any_listed_played) {
-        if (!arbiter) {
-            arbiter = std::make_unique<trackknife::agent::SpeakerArbiter>(player.get());
-        }
-        guests = std::make_unique<trackknife::agent::Guests>(
-            trackknife::agent::Guests::Config{
-                .name = engine_name,
-                // Asked for, else the one given for --play-for, else this
-                // engine's own: one password set everywhere is the usual case.
-                .password = !agent_password.empty()               ? agent_password
-                            : !play_for_defaults.password.empty() ? play_for_defaults.password
-                                                                  : password,
-                .own_id = engine_id,
-                .already =
-                    [&play_fors] {
-                        std::vector<std::string> addresses;
-                        addresses.reserve(play_fors.size());
-                        for (const auto& target : play_fors) {
-                            addresses.push_back(target.address);
-                        }
-                        return addresses;
-                    }(),
-                .stream = stream_choice(agent_nearby_kbps, agent_away_kbps),
-                .listed = std::move(listed),
-                .play_found = agent_for_all},
-            *arbiter);
-    }
-    // Listening on the network, it says so there: agents and clients find it
-    // by name without being told where it is.
-    std::unique_ptr<trackknife::discovery::Announcer> announcer;
-    if (tcp_server) {
-        auto announced =
-            trackknife::discovery::Announcer::start(trackknife::discovery::Advertisement{
-                .instance = engine_name,
-                .port = tcp_server->port(),
-                .txt = {{"id", engine_id},
-                        {"proto", "1"},
-                        // Always wanted now; kept for clients that read it.
-                        {"auth", "1"},
-                        {"http", streams ? std::to_string(streams->port()) : std::string{}}}});
-        if (announced) {
-            announcer = std::move(*announced);
-        } else {
-            std::cerr << "melodyd: not announced on the network: " << announced.error().message
-                      << "\n";
-        }
-    }
-
-    (*server)->start();
-    if (tcp_server) {
-        tcp_server->start();
-    }
-    if (streams) {
-        streams->start();
-    }
-#if MELODY_ENABLE_UPNP
-    if (upnp) {
-        upnp->begin();
-    }
-#endif
-    if (guests && guests->start()) {
-        std::cerr << "melodyd: playing for the engines on the network as \"" << engine_name
-                  << "\"\n";
-    }
-    if (arbiter) {
-        arbiter->start();
-    }
-    for (const auto& [described, agent] : guest_agents) {
-        agent->start();
-        std::cerr << "melodyd: playing for " << described << " as \"" << engine_name << "\"\n";
-    }
-    std::cerr << "melodyd: listening on " << socket_path.string() << "\n"
-              << "melodyd: database " << database.string() << "\n";
-
-    // The library's folders watched, unless told not to.
-#ifdef MELODY_ENABLE_LIBRARY_WATCH
-    std::unique_ptr<trackknife::engine::LibraryWatch> library_watch;
-    if (watch_library) {
-        library_watch = std::make_unique<trackknife::engine::LibraryWatch>(catalogue);
-        library_watch->start();
-    }
-#else
-    if (watch_library) {
-        std::cerr << "melodyd: the library is not watched for changes on this system; "
-                     "Refresh finds them\n";
-    }
-#endif
-
-    trackknife::core::CancellationSource tidying_stopped;
-    std::thread tidying{[&database, &left_undo_copies, token = tidying_stopped.token()] {
-        trackknife::engine::tidy_undo_copies(database, left_undo_copies, token);
-    }};
-
-    wait_for_stop();
-
-    tidying_stopped.request_cancellation();
-    tidying.join();
-#ifdef MELODY_ENABLE_LIBRARY_WATCH
-    library_watch.reset();
-#endif
-
-    std::cerr << "melodyd: stopping\n";
-#if MELODY_ENABLE_UPNP
-    if (upnp) {
-        upnp->stop();
-    }
-#endif
-    announcer.reset();
-    if (arbiter) {
-        arbiter->stop();
-    }
-    if (guests) {
-        guests->stop();
-    }
-    for (const auto& [described, agent] : guest_agents) {
-        static_cast<void>(described);
-        agent->stop();
-    }
-    // Both sample the player, so they stop before it and before the server
-    // the watcher writes to.
-    if (recorder) {
-        recorder->stop();
-    }
-    if (playback_store) {
-        // Stopping writes one last time, so a clean shutdown does not lose the
-        // seconds since the last tick.
-        playback_store->stop();
-    }
-    if (watcher) {
-        watcher->stop();
-    }
-    lastfm.stop();
-    listenbrainz.stop();
-    // Kept, not left: an engine restarting comes back into its room.
-    together.suspend();
-    if (streams) {
-        streams->stop();
-    }
-    if (tcp_server) {
-        tcp_server->stop();
-    }
-    (*server)->stop();
-    return exit_status.load();
+    return EXIT_FAILURE;
 }

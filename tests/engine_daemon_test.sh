@@ -110,6 +110,25 @@ stop_ms=$(( ($(date +%s%N) - stop_started) / 1000000 ))
 daemon_pid=""
 [ -S "${socket}" ] && fail "the socket must be removed on shutdown"
 
+# A broken catalogue still answers so the client can show the problem.
+mkdir -p "${work}/broken/lists.sqlite"
+"${binary}" --socket "${socket}" --state "${work}/broken" --local-only --name "test player" 2>"${work}/broken.txt" &
+daemon_pid=$!
+for _ in $(seq 1 100); do
+    [ -S "${socket}" ] && break
+    sleep 0.05
+done
+[ -S "${socket}" ] || fail "a catalogue error must leave the local listener available"
+problem="$(ask '"id":1' '{"id":1,"method":"engine.info"}\n' -U "${socket}")"
+echo "${problem}" | matches '"name":"test player"' || fail "an unavailable engine must identify itself"
+echo "${problem}" | matches '"problem":.*cannot open its database' || fail "the client needs the database error"
+failure="$(ask '"id":2' '{"id":2,"method":"catalogue.roots"}\n' -U "${socket}")"
+echo "${failure}" | matches '"error":.*cannot open its database' || fail "other requests must report the same problem"
+kill "${daemon_pid}"
+wait "${daemon_pid}"
+daemon_pid=""
+[ ! -S "${socket}" ] || fail "the error listener must also clean up its socket"
+
 # TCP -- on by default when there is a password, --local-only
 # turning it off -- always with a password. Also typed by hand: the handshake is one more
 # line in nc, not a binary preamble. (The default ports are not bound here:

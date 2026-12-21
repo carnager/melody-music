@@ -83,6 +83,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Plugin triggers and status buttons | 193,671 | 9,287 |
 | Plugin programs and provider fallback | 193,617 | 9,341 |
 | Playlist selections and drops | 193,349 | 9,609 |
+| Daemon startup and shutdown | 193,344 | 9,614 |
 
 ## Catalogue and file requests
 
@@ -923,6 +924,16 @@ row shifts and removal. Views find their live tab without an untyped pointer.
 One scratch-list constructor sets the engine and initial state. Library
 requests from menus and drops share the same path into Up Next. Track and
 album rating menus use the same star actions and selection rules.
+
+## Daemon startup and shutdown
+
+The daemon binds listeners before accepting requests. Even if the catalogue
+cannot open, a local client gets the database error and the engine removes
+its socket on shutdown. A regression test exercises both requests and exit.
+Streaming, guest playback and network listeners now own their resources.
+The catalogue observer is ready before the first background writer. Jobs
+join before the services they use are destroyed, and notification workers
+finish while their listeners still exist.
 
 ## Build sample
 
