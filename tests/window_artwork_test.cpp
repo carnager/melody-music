@@ -14,6 +14,7 @@
 #include "workspace/tab_store.hpp"
 
 #include <QCheckBox>
+#include <QSemaphore>
 
 #include <algorithm>
 
@@ -24,6 +25,7 @@ class BenchMainWindowTest::Artwork final : public window_test::Fixture {
 
   private slots:
     void coversAreResizedBeforeTheyTravel();
+    void leavingArtworkAndClosingCancelPendingReads();
     void artworkFetchesCoverArtFromArchiveAndAddsFront();
     void closingWaitsForACoverThenCloses();
     void coverThumbnailAppliesPolicy_data();
@@ -33,6 +35,39 @@ class BenchMainWindowTest::Artwork final : public window_test::Fixture {
     void artworkOfAWholeReleaseIsOneRowAndSkipsFilesWithoutCovers();
     void removingEmbeddedCoversKeepsTheOneBesideTheFiles();
 };
+
+void BenchMainWindowTest::Artwork::leavingArtworkAndClosingCancelPendingReads() {
+    auto started = std::make_shared<QSemaphore>();
+    auto resume = std::make_shared<QSemaphore>();
+    auto cancelled = std::make_shared<QSemaphore>();
+    FileWorkTools tools;
+    tools.artwork.inventory = [started, resume, cancelled](const auto&, const auto&,
+                                                           const core::CancellationToken& token) {
+        started->release();
+        if (resume->tryAcquire(1, 5000) && token.is_cancellation_requested()) {
+            cancelled->release();
+        }
+        return metadata::LocalArtworkInventory{};
+    };
+    {
+        ArtworkSession session;
+        session.setFileWorkTools(std::move(tools));
+        MetadataArtworkScopeSource source;
+        source.raw_path = "/pending.flac";
+        session.setScope({source});
+        session.setActive(true);
+        QTRY_COMPARE(started->available(), 1);
+        // Same scope, but the cancelled read can no longer supply a preview.
+        session.setActive(false);
+        session.setActive(true);
+        resume->release();
+        QTRY_COMPARE(started->available(), 2);
+        QCOMPARE(cancelled->available(), 1);
+    }
+    // A worker still waiting for the engine must not hold up close.
+    resume->release();
+    QTRY_COMPARE(cancelled->available(), 2);
+}
 
 // A cover picked on this computer for an engine's files is resized here, to
 // the largest size any destination keeps, before it travels: what the engine

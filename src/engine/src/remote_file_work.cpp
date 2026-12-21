@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
 #include <iterator>
 #include <unordered_map>
@@ -41,6 +42,28 @@ template <typename Report, typename Decode> auto report_steps(const Report& repo
     return core::Error{.code = core::ErrorCode::backend,
                        .message = "the engine answered " + what + " with something unexpected",
                        .context = {}};
+}
+
+// A single path uses the same reply as a batch. Keep the file's own error
+// separate from a broken connection or an invalid reply.
+[[nodiscard]] core::Result<Json> single_file(core::Result<Json> answer, const std::string& method) {
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    const auto files = answer->find("files");
+    if (files == answer->end() || !files->is_array() || files->size() != 1U) {
+        return std::unexpected(unexpected_answer(method));
+    }
+    return std::move(files->front());
+}
+
+[[nodiscard]] std::unexpected<core::Error> file_error(const Json& file, const std::string& method) {
+    const auto error = file.find("error");
+    if (error == file.end()) {
+        return std::unexpected(unexpected_answer(method));
+    }
+    auto decoded = wire::decode_error(*error);
+    return std::unexpected(decoded ? std::move(*decoded) : std::move(decoded.error()));
 }
 
 // A job's outcome: its {result} decoded, or its {error}.
@@ -100,39 +123,48 @@ core::Result<FileTechnicals> probe_local_technicals(const std::string& raw_path,
                           .duration_ms = probe->duration_ms.value_or(-1)};
 }
 
-RemoteFileWork::RemoteFileWork(protocol::Endpoint endpoint) : endpoint_(std::move(endpoint)) {}
+struct RemoteFileWork::Link {
+    explicit Link(protocol::Endpoint target) : endpoint(std::move(target)) {}
 
-RemoteFileWork::~RemoteFileWork() = default;
+    requests::Connection client();
+    core::Result<Json> read_one(const std::string& raw_path,
+                                const core::CancellationToken& cancellation);
+    core::Result<std::vector<core::Result<metadata::LocalMetadataRead>>>
+    read_many(const std::vector<std::string>& raw_paths,
+              const core::CancellationToken& cancellation);
 
-core::Result<std::shared_ptr<protocol::Client>> RemoteFileWork::client() {
-    const std::lock_guard guard{mutex_};
-    if (client_ && client_->connected()) {
-        return client_;
+    protocol::Endpoint endpoint;
+    std::mutex mutex;
+    std::shared_ptr<protocol::Client> connection;
+};
+
+RemoteFileWork::RemoteFileWork(protocol::Endpoint endpoint)
+    : link_(std::make_shared<Link>(std::move(endpoint))) {}
+
+requests::Connection RemoteFileWork::client() { return link_->client(); }
+
+requests::Connection RemoteFileWork::Link::client() {
+    const std::lock_guard guard{mutex};
+    if (connection && connection->connected()) {
+        return connection;
     }
-    auto connected = protocol::Client::connect(endpoint_);
+    auto connected = protocol::Client::connect(endpoint);
     if (!connected) {
         return std::unexpected(std::move(connected.error()));
     }
-    client_ = std::shared_ptr<protocol::Client>{std::move(*connected)};
-    return client_;
+    connection = std::shared_ptr<protocol::Client>{std::move(*connected)};
+    return connection;
 }
 
-core::Result<Json> RemoteFileWork::read_one(const std::string& raw_path,
-                                            const core::CancellationToken& cancellation) {
+core::Result<Json> RemoteFileWork::Link::read_one(const std::string& raw_path,
+                                                  const core::CancellationToken& cancellation) {
     if (cancellation.is_cancellation_requested()) {
         return core::fail(core::ErrorCode::cancelled, "reading cancelled");
     }
-    auto answer =
+    return single_file(
         requests::call(client(), "metadata.read",
-                       Json{{"paths", Json::array({protocol::encode_raw_path(raw_path)})}});
-    if (!answer) {
-        return std::unexpected(std::move(answer.error()));
-    }
-    const auto files = answer->find("files");
-    if (files == answer->end() || !files->is_array() || files->size() != 1U) {
-        return std::unexpected(unexpected_answer("metadata.read"));
-    }
-    return files->front();
+                       Json{{"paths", Json::array({protocol::encode_raw_path(raw_path)})}}),
+        "metadata.read");
 }
 
 namespace {
@@ -142,19 +174,14 @@ namespace {
     if (const auto read = file.find("read"); read != file.end()) {
         return wire::decode_metadata_read(*read);
     }
-    const auto error = file.find("error");
-    auto decoded =
-        error != file.end()
-            ? wire::decode_error(*error)
-            : core::Result<core::Error>{std::unexpected(unexpected_answer("metadata.read"))};
-    return std::unexpected(decoded ? std::move(*decoded) : std::move(decoded.error()));
+    return file_error(file, "metadata.read");
 }
 
 } // namespace
 
 core::Result<std::vector<core::Result<metadata::LocalMetadataRead>>>
-RemoteFileWork::read_many(const std::vector<std::string>& raw_paths,
-                          const core::CancellationToken& cancellation) {
+RemoteFileWork::Link::read_many(const std::vector<std::string>& raw_paths,
+                                const core::CancellationToken& cancellation) {
     using Reads = std::vector<core::Result<metadata::LocalMetadataRead>>;
     if (raw_paths.empty()) {
         return Reads{};
@@ -172,16 +199,14 @@ RemoteFileWork::read_many(const std::vector<std::string>& raw_paths,
 
 metadata::MetadataFileAccess RemoteFileWork::access() {
     return metadata::MetadataFileAccess{
-        .read = [this](const std::string& raw_path, const core::CancellationToken& cancellation)
+        .read = [link = link_](const std::string& raw_path,
+                               const core::CancellationToken& cancellation)
             -> core::Result<metadata::LocalMetadataRead> {
-            auto file = read_one(raw_path, cancellation);
-            if (!file) {
-                return std::unexpected(std::move(file.error()));
-            }
-            return read_of(*file);
+            return link->read_one(raw_path, cancellation).and_then(read_of);
         },
-        .revision = [this](const std::string& raw_path) -> core::Result<core::LocalSourceRevision> {
-            auto file = read_one(raw_path, {});
+        .revision =
+            [link = link_](const std::string& raw_path) -> core::Result<core::LocalSourceRevision> {
+            auto file = link->read_one(raw_path, {});
             if (!file) {
                 return std::unexpected(std::move(file.error()));
             }
@@ -196,16 +221,12 @@ metadata::MetadataFileAccess RemoteFileWork::access() {
                 return wire::decode_revision(*revision);
             }
             // Not there at all: the engine's error says why.
-            const auto error = file->find("error");
-            auto decoded = error != file->end() ? wire::decode_error(*error)
-                                                : core::Result<core::Error>{std::unexpected(
-                                                      unexpected_answer("metadata.read"))};
-            return std::unexpected(decoded ? std::move(*decoded) : std::move(decoded.error()));
+            return file_error(*file, "metadata.read");
         },
         .read_many =
-            [this](const std::vector<std::string>& raw_paths,
-                   const core::CancellationToken& cancellation) {
-                return read_many(raw_paths, cancellation);
+            [link = link_](const std::vector<std::string>& raw_paths,
+                           const core::CancellationToken& cancellation) {
+                return link->read_many(raw_paths, cancellation);
             }};
 }
 
@@ -434,17 +455,14 @@ core::Result<FileTechnicals> RemoteFileWork::probe(const std::string& raw_path,
     if (cancellation.is_cancellation_requested()) {
         return core::fail(core::ErrorCode::cancelled, "probe cancelled");
     }
-    auto answer =
+    auto answer = single_file(
         requests::call(client(), "media.probe",
-                       Json{{"paths", Json::array({protocol::encode_raw_path(raw_path)})}});
+                       Json{{"paths", Json::array({protocol::encode_raw_path(raw_path)})}}),
+        "media.probe");
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
-    const auto files = answer->find("files");
-    if (files == answer->end() || !files->is_array() || files->size() != 1U) {
-        return std::unexpected(unexpected_answer("media.probe"));
-    }
-    const auto& file = files->front();
+    const auto& file = *answer;
     if (const auto facts = file.find("technicals"); facts != file.end() && facts->is_object()) {
         return FileTechnicals{.codec = facts->value("codec", std::string{}),
                               .sample_rate = facts->value("sample_rate", 0),
@@ -453,12 +471,7 @@ core::Result<FileTechnicals> RemoteFileWork::probe(const std::string& raw_path,
                               .bit_rate = facts->value("bit_rate", std::int64_t{0}),
                               .duration_ms = facts->value("duration_ms", std::int64_t{-1})};
     }
-    const auto error = file.find("error");
-    auto decoded =
-        error != file.end()
-            ? wire::decode_error(*error)
-            : core::Result<core::Error>{std::unexpected(unexpected_answer("media.probe"))};
-    return std::unexpected(decoded ? std::move(*decoded) : std::move(decoded.error()));
+    return file_error(file, "media.probe");
 }
 
 core::Result<operations::MetadataApplyResult>
@@ -656,47 +669,41 @@ namespace {
 
 operations::ArtworkFileAccess RemoteFileWork::artwork_access() {
     return operations::ArtworkFileAccess{
-        .inventory = [this](const std::string& raw_path,
-                            const metadata::ArtworkInventoryPolicy& policy,
-                            const core::CancellationToken& cancellation)
+        .inventory = [link = link_](const std::string& raw_path,
+                                    const metadata::ArtworkInventoryPolicy& policy,
+                                    const core::CancellationToken& cancellation)
             -> core::Result<metadata::LocalArtworkInventory> {
             if (cancellation.is_cancellation_requested()) {
                 return core::fail(core::ErrorCode::cancelled, "reading cancelled");
             }
-            auto answer =
-                artwork_call(client(), "artwork.inventory",
+            auto answer = single_file(
+                artwork_call(link->client(), "artwork.inventory",
                              Json{{"paths", Json::array({protocol::encode_raw_path(raw_path)})},
-                                  {"policy", wire::encode(policy)}});
+                                  {"policy", wire::encode(policy)}}),
+                "artwork.inventory");
             if (!answer) {
                 return std::unexpected(std::move(answer.error()));
             }
-            const auto files = answer->find("files");
-            if (files == answer->end() || !files->is_array() || files->size() != 1U) {
-                return std::unexpected(unexpected_answer("artwork.inventory"));
-            }
-            const auto& file = files->front();
+            const auto& file = *answer;
             if (const auto inventory = file.find("inventory"); inventory != file.end()) {
                 return wire::decode_inventory(*inventory);
             }
-            const auto error = file.find("error");
-            auto decoded = error != file.end() ? wire::decode_error(*error)
-                                               : core::Result<core::Error>{std::unexpected(
-                                                     unexpected_answer("artwork.inventory"))};
-            return std::unexpected(decoded ? std::move(*decoded) : std::move(decoded.error()));
+            return file_error(file, "artwork.inventory");
         },
         .image_file =
-            [this](const std::string& raw_path, const std::uint64_t maximum_bytes,
-                   const core::CancellationToken&) {
-                return image_of(artwork_call(client(), "artwork.image_file",
+            [link = link_](const std::string& raw_path, const std::uint64_t maximum_bytes,
+                           const core::CancellationToken&) {
+                return image_of(artwork_call(link->client(), "artwork.image_file",
                                              Json{{"path", protocol::encode_raw_path(raw_path)},
                                                   {"maximum_bytes", maximum_bytes}}),
                                 "artwork.image_file");
             },
         .image_bytes =
-            [this](const metadata::ArtworkImageFile& image, const std::uint64_t maximum_bytes,
-                   const core::CancellationToken&) -> core::Result<std::vector<unsigned char>> {
+            [link = link_](
+                const metadata::ArtworkImageFile& image, const std::uint64_t maximum_bytes,
+                const core::CancellationToken&) -> core::Result<std::vector<unsigned char>> {
             auto answer = artwork_call(
-                client(), "artwork.image_bytes",
+                link->client(), "artwork.image_bytes",
                 Json{{"image", wire::encode(image)}, {"maximum_bytes", maximum_bytes}});
             if (!answer) {
                 return std::unexpected(std::move(answer.error()));
@@ -712,9 +719,9 @@ operations::ArtworkFileAccess RemoteFileWork::artwork_access() {
             return std::vector<unsigned char>(decoded->begin(), decoded->end());
         },
         .revision = access().revision,
-        .destination = [this](const std::string& raw_path, const core::CancellationToken&)
+        .destination = [link = link_](const std::string& raw_path, const core::CancellationToken&)
             -> core::Result<std::optional<metadata::ArtworkImageFile>> {
-            auto answer = artwork_call(client(), "artwork.destination",
+            auto answer = artwork_call(link->client(), "artwork.destination",
                                        Json{{"path", protocol::encode_raw_path(raw_path)}});
             if (!answer) {
                 return std::unexpected(std::move(answer.error()));
@@ -909,7 +916,7 @@ core::Result<void> RemoteFileWork::download_original(const std::string& raw_path
     }
     // The stream port is beside the one this connection uses; an engine
     // reached through its socket is this machine's.
-    auto host = endpoint_.host.empty() ? std::string{"127.0.0.1"} : endpoint_.host;
+    auto host = link_->endpoint.host.empty() ? std::string{"127.0.0.1"} : link_->endpoint.host;
     if (host.find(':') != std::string::npos) {
         host = "[" + host + "]";
     }
@@ -1249,7 +1256,7 @@ core::Result<Json> RemoteFileWork::interrupted() {
 
 bool RemoteFileWork::reached() {
     {
-        const std::lock_guard guard{mutex_};
+        const std::lock_guard guard{link_->mutex};
         if (reached_) {
             return true;
         }
@@ -1259,7 +1266,7 @@ bool RemoteFileWork::reached() {
     if (!interrupted()) {
         return false;
     }
-    const std::lock_guard guard{mutex_};
+    const std::lock_guard guard{link_->mutex};
     reached_ = true;
     return true;
 }

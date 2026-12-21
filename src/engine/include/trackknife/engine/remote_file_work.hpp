@@ -25,7 +25,6 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -61,7 +60,6 @@ class RemoteFileWork final {
     explicit RemoteFileWork(protocol::Endpoint endpoint);
     RemoteFileWork(const RemoteFileWork&) = delete;
     RemoteFileWork& operator=(const RemoteFileWork&) = delete;
-    ~RemoteFileWork();
 
     // read: the file's tags as the engine reads them. revision: a file's
     // revision there -- one with no tags to read, a CUE sheet.
@@ -282,17 +280,10 @@ class RemoteFileWork final {
 
   private:
     [[nodiscard]] core::Result<std::shared_ptr<protocol::Client>> client();
-    // Files read a batch to a request, in order, one result each.
-    [[nodiscard]] core::Result<std::vector<core::Result<metadata::LocalMetadataRead>>>
-    read_many(const std::vector<std::string>& raw_paths,
-              const core::CancellationToken& cancellation);
-    [[nodiscard]] core::Result<protocol::Json>
-    read_one(const std::string& raw_path, const core::CancellationToken& cancellation);
-
-    protocol::Endpoint endpoint_;
+    // Metadata and artwork readers can finish after the window releases its tools.
+    struct Link;
+    std::shared_ptr<Link> link_;
     std::size_t job_bytes_{remote_job_bytes};
-    std::mutex mutex_;
-    std::shared_ptr<protocol::Client> client_;
     bool reached_{false};
 };
 

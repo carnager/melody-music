@@ -1674,10 +1674,11 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
     }
     (*server)->start();
 
-    engine::RemoteFileWork remote{
-        protocol::Endpoint{.socket = socket, .host = {}, .port = 0, .token = {}}};
+    const protocol::Endpoint endpoint{.socket = socket, .host = {}, .port = 0, .token = {}};
+    engine::RemoteFileWork remote{endpoint};
     require(remote.reached(), "the engine answers");
-    const auto access = remote.access();
+    // A worker can still use its readers after the editor releases its tools.
+    const auto access = engine::RemoteFileWork{endpoint}.access();
     const auto here = metadata::read_local_metadata(flac);
     const auto there = access.read(flac, {});
     require(here && there && *here == *there,
@@ -1917,7 +1918,7 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
         const auto art = materialize(fixtures, "art-tone-flac", directory / "art.flac").string();
         const auto cover_path =
             materialize(fixtures, "external-blue-jpeg", directory / "cover.jpg");
-        const auto remote_access = remote.artwork_access();
+        const auto remote_access = engine::RemoteFileWork{endpoint}.artwork_access();
         const auto local_access = operations::local_artwork_file_access();
         const auto policy = metadata::default_artwork_inventory_policy();
         const auto art_there = remote_access.inventory(art, policy, {});

@@ -75,6 +75,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Tag editor audio details | 194,097 | 8,861 |
 | Tag lookups and playlist columns | 194,070 | 8,888 |
 | Search and Quick Pick | 194,047 | 8,911 |
+| Artwork reads on close | 194,019 | 8,939 |
 
 ## Catalogue and file requests
 
@@ -804,6 +805,20 @@ For 24,000 rows with 12 fields each, the median from first snapshot request
 to results ready fell from 804 ms at `fc912997` to 58 ms. This local debug
 sample used unsorted ALL for five runs after warmup and excluded the typing
 delay and drawing the window.
+
+## Artwork reads on close
+
+Metadata and artwork callbacks now own the file-work connection they use.
+The inventory and preview workers can finish after the editor closes.
+Thumbnail decoding borrows the encoded bytes for the duration of the read.
+Saves, exports and draft writes still finish before their owner goes away.
+
+Leaving Artwork and returning to the same selection used to let a cancelled
+reply count as current. A test held the engine reply during that switch and
+saw one inventory read where two were needed. Check cancellation as well as
+the selected files. The test now observes the replacement read and closes
+the editor while that second read is still held. Engine tests read a FLAC
+and its pictures after the original file tools have been destroyed.
 
 ## Build sample
 

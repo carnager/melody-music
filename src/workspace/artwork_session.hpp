@@ -60,9 +60,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     [[nodiscard]] std::vector<metadata::ArtworkWritePlanIntent> pendingIntents() const override {
         return pending_intents_;
     }
-    [[nodiscard]] bool isBusy() const override {
-        return plan_running_ || apply_progress_ || export_running_ || cover_fetch_running_;
-    }
+    [[nodiscard]] bool isBusy() const override { return isWritingFiles() || cover_fetch_running_; }
     [[nodiscard]] bool isWritingFiles() const override {
         return plan_running_ || apply_progress_ || export_running_;
     }
@@ -172,7 +170,6 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     };
 
     void setCoverFetchRunning(bool running);
-    [[nodiscard]] bool operationIdle() const;
     [[nodiscard]] bool mutationIdle() const;
     [[nodiscard]] std::vector<int> selectedItemRows() const;
     void scheduleInventory();
@@ -216,7 +213,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     void showFront(const QImage& image, bool mixed);
     void setStatus(const QString& text);
 
-    QFutureWatcher<std::shared_ptr<BatchResult>> watcher_;
+    QFutureWatcher<std::unique_ptr<BatchResult>> watcher_;
     QFutureWatcher<std::shared_ptr<core::Result<metadata::ArtworkWritePlan>>> plan_watcher_;
     QFutureWatcher<std::shared_ptr<core::Result<operations::ArtworkApplyResult>>> apply_watcher_;
     QFutureWatcher<std::shared_ptr<core::Result<operations::ArtworkExportResult>>> export_watcher_;
@@ -225,8 +222,6 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     QImage front_image_;
     bool front_mixed_{false};
     core::CancellationSource preview_cancellation_;
-    std::size_t preview_generation_{0U};
-    std::size_t preview_job_generation_{0U};
     bool preview_running_{false};
     QTimer debounce_;
     QTimer apply_progress_timer_;
@@ -274,7 +269,6 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     QString picker_status_;
     int picker_suggested_{-1};
     std::size_t generation_{0U};
-    std::size_t job_generation_{0U};
     std::size_t displayed_generation_{0U};
     bool active_{false};
     bool job_running_{false};

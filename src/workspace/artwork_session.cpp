@@ -247,7 +247,14 @@ constexpr std::uint64_t maximum_thumbnail_source_bytes = 16U * 1024U * 1024U;
 
 // A thumbnail of encoded image bytes, refusing oversized decode surfaces
 // even for small compressed inputs.
-[[nodiscard]] QImage decode_thumbnail(QByteArray encoded) {
+[[nodiscard]] QImage decode_thumbnail(const core::Result<std::vector<unsigned char>>& bytes,
+                                      const core::CancellationToken& token) {
+    if (!bytes || bytes->empty() || token.is_cancellation_requested()) {
+        return {};
+    }
+    // The reader is synchronous. Borrow the encoded image until it finishes.
+    auto encoded = QByteArray::fromRawData(reinterpret_cast<const char*>(bytes->data()),
+                                           static_cast<qsizetype>(bytes->size()));
     QBuffer buffer{&encoded};
     buffer.open(QIODevice::ReadOnly);
     QImageReader reader{&buffer};
@@ -275,7 +282,6 @@ struct ArtworkSession::BatchResult {
 
     std::size_t generation{0U};
     std::vector<SourceResult> sources;
-    bool cancelled{false};
 };
 
 ArtworkSession::ArtworkSession(QObject* parent)
@@ -330,13 +336,11 @@ ArtworkSession::ArtworkSession(QObject* parent)
 }
 
 ArtworkSession::~ArtworkSession() {
-    paste_watcher_.waitForFinished();
+    // Inventory and preview workers own their inputs, including the engine link.
     preview_cancellation_.request_cancellation();
     cancellation_.request_cancellation();
     mutation_cancellation_.request_cancellation();
-    if (job_running_) {
-        watcher_.waitForFinished();
-    }
+    paste_watcher_.waitForFinished();
     if (plan_running_) {
         plan_watcher_.waitForFinished();
     }
@@ -346,7 +350,6 @@ ArtworkSession::~ArtworkSession() {
     if (export_running_) {
         export_watcher_.waitForFinished();
     }
-    preview_watcher_.waitForFinished();
 }
 
 void ArtworkSession::setStatus(const QString& text) { status_ = text; }
@@ -367,12 +370,8 @@ void ArtworkSession::setCoverFetchRunning(const bool running) {
     emit operationRunningChanged(running);
 }
 
-bool ArtworkSession::operationIdle() const {
-    return !plan_running_ && !apply_progress_ && !export_running_ && !cover_fetch_running_;
-}
-
 bool ArtworkSession::mutationIdle() const {
-    return !working_ && static_cast<bool>(applier_factory_) && operationIdle() && !job_running_ &&
+    return !working_ && static_cast<bool>(applier_factory_) && !isBusy() && !job_running_ &&
            displayed_generation_ == generation_;
 }
 
@@ -386,10 +385,10 @@ std::vector<int> ArtworkSession::selectedItemRows() const {
 
 bool ArtworkSession::canSave() const { return hasPendingChanges() && mutationIdle(); }
 
-bool ArtworkSession::canDiscard() const { return hasPendingChanges() && operationIdle(); }
+bool ArtworkSession::canDiscard() const { return hasPendingChanges() && !isBusy(); }
 
 bool ArtworkSession::canUndoSelected() const {
-    return operationIdle() && pending_selection_->hasSelection();
+    return !isBusy() && pending_selection_->hasSelection();
 }
 
 bool ArtworkSession::canAdd() const { return add_available_ && mutationIdle(); }
@@ -425,10 +424,9 @@ bool ArtworkSession::canReplace() const {
 
 bool ArtworkSession::canExport() const {
     const auto selected = selectedItemRows();
-    return !selected.empty() && operationIdle() &&
-           std::ranges::all_of(selected, [this](const int row) {
-               return row >= 0 && static_cast<std::size_t>(row) < inventory_rows_.size();
-           });
+    return !selected.empty() && !isBusy() && std::ranges::all_of(selected, [this](const int row) {
+        return row >= 0 && static_cast<std::size_t>(row) < inventory_rows_.size();
+    });
 }
 
 bool ArtworkSession::canRemoveFront() const {
@@ -605,7 +603,6 @@ void ArtworkSession::startInventory() {
     clearPresentation();
     cancellation_ = core::CancellationSource{};
     const auto token = cancellation_.token();
-    job_generation_ = generation_;
     job_running_ = true;
     setStatus(QStringLiteral("Reading artwork for %1 %2…")
                   .arg(scope_.size())
@@ -625,71 +622,61 @@ void ArtworkSession::startInventory() {
             }
         }
     }
-    watcher_.setFuture(QtConcurrent::run([scope = scope_, generation = job_generation_, token,
-                                          inventory_policy, artwork = tools_.artwork]() mutable {
-        auto batch = std::make_shared<BatchResult>();
-        batch->generation = generation;
-        batch->sources.reserve(scope.size());
-        // An album carries one cover in every file: drawn once, not per file.
-        std::unordered_map<std::string, QImage> drawn;
-        for (auto& source : scope) {
-            if (token.is_cancellation_requested()) {
-                batch->cancelled = true;
-                break;
-            }
-            auto read = artwork.inventory(source.raw_path, inventory_policy, token);
-            if (!read && read.error().code == core::ErrorCode::cancelled) {
-                batch->cancelled = true;
-                break;
-            }
-            BatchResult::SourceResult result{
-                .scope = std::move(source), .inventory = {}, .thumbnails = {}, .error = {}};
-            if (read) {
-                result.inventory = std::move(*read);
-                result.thumbnails.reserve(result.inventory->items.size());
-                for (const auto& item : result.inventory->items) {
-                    if (token.is_cancellation_requested()) {
-                        batch->cancelled = true;
-                        break;
-                    }
-                    const auto key = metadata::artwork_fingerprint_hex(item.content_fingerprint);
-                    auto known = drawn.find(key);
-                    if (known == drawn.end()) {
-                        QImage thumbnail;
-                        if (auto bytes = artwork.image_bytes(
-                                item.image_file(), maximum_thumbnail_source_bytes, token)) {
-                            thumbnail = decode_thumbnail(
-                                QByteArray{reinterpret_cast<const char*>(bytes->data()),
-                                           static_cast<qsizetype>(bytes->size())});
-                        }
-                        known = drawn.emplace(key, std::move(thumbnail)).first;
-                    }
-                    result.thumbnails.push_back(known->second);
+    watcher_.setFuture(
+        QtConcurrent::run([scope = scope_, generation = generation_, token, inventory_policy,
+                           artwork = tools_.artwork]() mutable -> std::unique_ptr<BatchResult> {
+            auto batch = std::make_unique<BatchResult>();
+            batch->generation = generation;
+            batch->sources.reserve(scope.size());
+            // An album carries one cover in every file: drawn once, not per file.
+            std::unordered_map<std::string, QImage> drawn;
+            for (auto& source : scope) {
+                if (token.is_cancellation_requested()) {
+                    return {};
                 }
-            } else {
-                result.error = std::move(read.error());
+                auto read = artwork.inventory(source.raw_path, inventory_policy, token);
+                if (!read && read.error().code == core::ErrorCode::cancelled) {
+                    return {};
+                }
+                BatchResult::SourceResult result{
+                    .scope = std::move(source), .inventory = {}, .thumbnails = {}, .error = {}};
+                if (read) {
+                    result.inventory = std::move(*read);
+                    result.thumbnails.reserve(result.inventory->items.size());
+                    for (const auto& item : result.inventory->items) {
+                        if (token.is_cancellation_requested()) {
+                            return {};
+                        }
+                        const auto key =
+                            metadata::artwork_fingerprint_hex(item.content_fingerprint);
+                        const auto [known, inserted] = drawn.try_emplace(key);
+                        if (inserted) {
+                            known->second = decode_thumbnail(
+                                artwork.image_bytes(item.image_file(),
+                                                    maximum_thumbnail_source_bytes, token),
+                                token);
+                        }
+                        result.thumbnails.push_back(known->second);
+                    }
+                } else {
+                    result.error = std::move(read.error());
+                }
+                batch->sources.push_back(std::move(result));
             }
-            batch->sources.push_back(std::move(result));
-            if (batch->cancelled) {
-                break;
-            }
-        }
-        return batch;
-    }));
+            return batch;
+        }));
 }
 
 void ArtworkSession::finishInventory() {
     job_running_ = false;
-    const auto result = watcher_.result();
-    if (!result || !reading() || result->generation != generation_) {
+    const auto result = watcher_.future().takeResult();
+    // Leaving and reopening the same scope cancels the read without changing its generation.
+    if (!result || !reading() || cancellation_.is_cancellation_requested() ||
+        result->generation != generation_) {
         if (reading() && displayed_generation_ != generation_) {
             scheduleInventory();
         }
         emit changed();
-        return;
-    }
-    if (result->cancelled) {
-        scheduleInventory();
         return;
     }
     present(*result);
@@ -1567,7 +1554,6 @@ void ArtworkSession::undoSelectedPending() {
 }
 
 void ArtworkSession::updatePendingPresentation() {
-    ++preview_generation_;
     preview_cancellation_.request_cancellation();
     pending_model_->removeRows(0, pending_model_->rowCount());
     pending_rows_.clear();
@@ -1656,7 +1642,6 @@ void ArtworkSession::startPendingPreviews() {
         return;
     }
     preview_running_ = true;
-    preview_job_generation_ = preview_generation_;
     preview_cancellation_ = core::CancellationSource{};
     preview_watcher_.setFuture(QtConcurrent::run(
         [rows = pending_rows_, token = preview_cancellation_.token(), artwork = tools_.artwork] {
@@ -1684,12 +1669,7 @@ void ArtworkSession::startPendingPreviews() {
                           : metadata::read_picked_artwork_bytes(
                                 intent.replacement_raw_path.value_or(""),
                                 maximum_thumbnail_source_bytes, token);
-                QImage thumbnail;
-                if (bytes && !token.is_cancellation_requested()) {
-                    thumbnail =
-                        decode_thumbnail(QByteArray{reinterpret_cast<const char*>(bytes->data()),
-                                                    static_cast<qsizetype>(bytes->size())});
-                }
+                auto thumbnail = decode_thumbnail(bytes, token);
                 cache.emplace(key, thumbnail);
                 images[index] = std::move(thumbnail);
             }
@@ -1699,11 +1679,11 @@ void ArtworkSession::startPendingPreviews() {
 
 void ArtworkSession::finishPendingPreviews() {
     preview_running_ = false;
-    if (preview_job_generation_ != preview_generation_) {
+    const auto images = preview_watcher_.future().takeResult();
+    if (preview_cancellation_.is_cancellation_requested()) {
         startPendingPreviews();
         return;
     }
-    const auto images = preview_watcher_.result();
     for (std::size_t index = 0; index < images.size() && index < pending_rows_.size(); ++index) {
         if (pending_rows_[index].kind == metadata::ArtworkWritePlanIntentKind::remove) {
             continue;
