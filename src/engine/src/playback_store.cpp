@@ -2,6 +2,8 @@
 
 #include "trackknife/engine/playback_store.hpp"
 
+#include "trackknife/engine/list_methods.hpp"
+#include "trackknife/engine/outputs.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 
 #include <algorithm>
@@ -53,11 +55,145 @@ using protocol::Json;
     return document.dump();
 }
 
+using Items = std::vector<persistence::EngineListItem>;
+
+[[nodiscard]] core::Result<void> recover_queue(Workspace& workspace, const std::string& slot,
+                                               const std::string& output) {
+    const bool main = slot == "main";
+    const auto key = std::string{PlaybackStore::queue_key} + (main ? "" : "." + slot);
+    const auto stored = workspace.load_engine_state(key);
+    if (!stored) {
+        return std::unexpected(stored.error());
+    }
+    if (!*stored) {
+        return {};
+    }
+    auto doc = Json::parse(**stored, nullptr, false);
+    if (!doc.is_object() || !doc.contains("queue") || !doc["queue"].is_array()) {
+        return core::fail(core::ErrorCode::invalid_argument, "Cannot read stored queue " + key);
+    }
+    const auto speaker = output.starts_with("agent:") ? output.substr(6)
+                         : output == "local"          ? std::string{"This computer"}
+                                                      : output;
+
+    // Record the intended ID before creating a playlist. A crash between
+    // writes can then be retried without creating duplicate tabs.
+    const auto save = [&](const char* field, const std::string& name,
+                          const Items& items) -> core::Result<core::StableId> {
+        if (!doc.contains(field)) {
+            doc[field] = core::StableId::random().to_string();
+            if (auto noted = workspace.save_engine_state(key, doc.dump(), now_ms()); !noted) {
+                return std::unexpected(noted.error());
+            }
+        }
+        const auto id = core::StableId::parse(doc.value(field, std::string{}));
+        if (!id) {
+            return std::unexpected(id.error());
+        }
+        const auto existing = workspace.load_engine_list(*id);
+        if (!existing) {
+            return std::unexpected(existing.error());
+        }
+        if (!*existing) {
+            auto saved = workspace.save_engine_list(*id, name, persistence::EngineListKind::working,
+                                                    items, 0, now_ms());
+            if (!saved) {
+                return std::unexpected(saved.error());
+            }
+        }
+        return *id;
+    };
+
+    Items tracks;
+    for (const auto& value : doc["queue"]) {
+        auto item = list_item_from_json(value);
+        if (!item) {
+            return std::unexpected(item.error());
+        }
+        tracks.push_back(std::move(*item));
+    }
+    bool shared = false;
+    if (const auto id = core::StableId::parse(doc.value("list", std::string{}))) {
+        const auto list = workspace.load_engine_list(*id);
+        if (!list) {
+            return std::unexpected(list.error());
+        }
+        shared =
+            *list && std::ranges::equal((*list)->items, tracks, [](const auto& a, const auto& b) {
+                return a.entry_id == b.entry_id && a.raw_path == b.raw_path;
+            });
+    }
+    if (!tracks.empty() && !shared && (!main || doc.value("dynamic_rule", "").empty())) {
+        const auto& album = tracks.front().album;
+        const bool one_album =
+            !album.empty() &&
+            std::ranges::all_of(tracks, [&](const auto& track) { return track.album == album; });
+        auto id = save("recovered_queue", one_album ? album : "Queue — " + speaker, tracks);
+        if (!id) {
+            return std::unexpected(id.error());
+        }
+        if (main) {
+            doc["list"] = id->to_string();
+            return workspace.save_engine_state(key, doc.dump(), now_ms());
+        }
+    }
+
+    // The main player's Up Next and position still restore normally. Preserve
+    // requests from the retired players in order, including repeated tracks.
+    if (!main && doc.contains("requests") && doc["requests"].is_array()) {
+        for (const auto& value : doc["asks"]) {
+            auto item = list_item_from_json(value);
+            if (!item) {
+                return std::unexpected(item.error());
+            }
+            tracks.push_back(std::move(*item));
+        }
+        Items requests;
+        for (const auto& request : doc["requests"]) {
+            const auto match = std::ranges::find_if(
+                tracks, [&](const auto& item) { return request == item.entry_id.to_string(); });
+            if (match != tracks.end()) {
+                requests.push_back(*match);
+                requests.back().entry_id = core::StableId::random();
+            }
+        }
+        if (!requests.empty()) {
+            if (auto id = save("recovered_requests", "Up Next — " + speaker, requests); !id) {
+                return std::unexpected(id.error());
+            }
+        }
+    }
+    return {};
+}
+
 } // namespace
 
+core::Result<void> PlaybackStore::consolidate(Workspace& workspace) {
+    const auto stored = workspace.load_engine_state(Outputs::selection_key);
+    if (!stored) {
+        return std::unexpected(stored.error());
+    }
+    if (!*stored || !(**stored).starts_with('{')) {
+        return {};
+    }
+    const auto routes = Json::parse(**stored, nullptr, false);
+    if (!routes.is_object()) {
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "Cannot read stored speaker assignments");
+    }
+    for (const auto& [slot, output] : routes.items()) {
+        if (output.is_string()) {
+            if (auto result = recover_queue(workspace, slot, output.get<std::string>()); !result) {
+                return result;
+            }
+        }
+    }
+    return workspace.save_engine_state(Outputs::selection_key, routes.value("main", ""), now_ms());
+}
+
 PlaybackStore::PlaybackStore(Player& player, Workspace& workspace,
-                             const std::chrono::milliseconds interval, std::string suffix)
-    : suffix_(std::move(suffix)), player_(&player), workspace_(&workspace), interval_(interval) {}
+                             const std::chrono::milliseconds interval)
+    : player_(&player), workspace_(&workspace), interval_(interval) {}
 
 PlaybackStore::~PlaybackStore() {
     // Stopping joins the writer; a destructor has nowhere to send a failure
@@ -89,7 +225,7 @@ bool PlaybackStore::restore() {
         written_output_ = output_document(*settings);
     }
 
-    auto stored = workspace_->load_engine_state(queue_key + suffix_);
+    auto stored = workspace_->load_engine_state(queue_key);
     if (!stored || !*stored) {
         return false;
     }
@@ -171,8 +307,7 @@ bool PlaybackStore::restore() {
 
     // The position is a separate record because it is written far more often.
     // Its absence just means the queue comes back with nothing loaded.
-    if (auto position = workspace_->load_engine_state(position_key + suffix_);
-        position && *position) {
+    if (auto position = workspace_->load_engine_state(position_key); position && *position) {
         const auto where = Json::parse(**position, nullptr, false);
         if (!where.is_discarded() && where.is_object()) {
             // Only trust a position recorded against the entry that is still
@@ -194,7 +329,6 @@ bool PlaybackStore::restore() {
 }
 
 void PlaybackStore::persist() {
-    const std::lock_guard guard{writer_};
     const auto snapshot = player_->checkpoint(written_revision_);
     const auto& place = snapshot.position;
 
@@ -226,7 +360,7 @@ void PlaybackStore::persist() {
         document["modes"] = to_json(state.modes);
         document["replay_gain"] =
             gain_settings_json(state.replay_gain_mode, state.replay_gain_preamps);
-        if (workspace_->save_engine_state(queue_key + suffix_, document.dump(), now_ms())) {
+        if (workspace_->save_engine_state(queue_key, document.dump(), now_ms())) {
             written_revision_ = snapshot.revision;
         }
     }
@@ -237,7 +371,7 @@ void PlaybackStore::persist() {
     Json where{{"entry", place.entry.to_string()},
                {"position_ms", place.position_ms},
                {"revision", revision_to_json(place.revision)}};
-    if (workspace_->save_engine_state(position_key + suffix_, where.dump(), now_ms())) {
+    if (workspace_->save_engine_state(position_key, where.dump(), now_ms())) {
         written_position_ = place;
     }
 }

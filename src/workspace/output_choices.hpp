@@ -49,12 +49,6 @@ class OutputChoices final {
             // an engine's own audio, which has an icon of its own.
             std::string icon;
             bool local{false};
-            QString detail;
-            QString source_name;
-            std::string source_stamp;
-            std::string destination_stamp;
-            bool confirm{false};
-            bool control_only{false};
         };
         struct Device {
             std::optional<std::string> target;
@@ -78,7 +72,7 @@ class OutputChoices final {
     [[nodiscard]] static QString bufferProfileLabel(const QString& profile);
     [[nodiscard]] static PlaybackBufferPreference loadPlaybackBufferPreference();
     void configurePlaybackBuffer(const QString& profile, int capacity_ms, int start_threshold_ms);
-    void selectOutput(const OutputMenu::Speaker& speaker, bool control);
+    void selectOutput(const std::string& id);
     void setOutputDevice(const std::optional<std::string>& target);
     void refreshOutputs();
 
@@ -87,7 +81,7 @@ class OutputChoices final {
     std::optional<std::string> selected_device_;
     std::optional<std::string> default_device_;
     bool selected_device_available_{true};
-    // Online speakers and the one under control, in the engine's order.
+    // The engine's outputs, as last reported.
     std::vector<EnginePlayback::State::Output> output_choices_;
     // Whether those are an engine elsewhere's, which names its own audio
     // differently.

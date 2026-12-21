@@ -154,15 +154,14 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
         saveLocalPlaybackModes();
         view_->refreshLocalPlaybackControls();
     }
-    // Consume belongs to this speaker. Other speakers can still be playing
-    // the consumed entry, so it remains in a shared playlist.
+    // Consume shortens the remaining queue without editing a shared playlist.
     if (state.list.isEmpty() && !state.consumed.isEmpty() && state.consumed != engine_consumed_) {
         engine_consumed_ = state.consumed;
         // The engine dropped it from its queue; the list it came from drops it
         // too. Told rather than deduced, so the two cannot disagree.
         if (const auto dropped = core::StableId::parse(state.consumed.toStdString())) {
             auto* tab = tabForDocument(playback_.anchors.document);
-            const auto row = tab ? tab->model->rowOfEntry(*dropped, -1) : -1;
+            const auto row = tab && tab->queue_view ? tab->model->rowOfEntry(*dropped, -1) : -1;
             if (row >= 0) {
                 consuming_row_ = true;
                 tab->model->removeRowIndexes({row}, false);
@@ -231,7 +230,7 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
             }
         } else if (tabForDocument(playback_.anchors.document) != nullptr) {
             adoptEngineQueue();
-        } else if (!state.entry.isEmpty() && lists_restored_) {
+        } else if (state.queue_size && lists_restored_) {
             reattachToEngine();
         }
     } else if (entry_changed && !state.entry.isEmpty() && playback_.anchors.document.is_nil() &&

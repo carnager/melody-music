@@ -39,8 +39,8 @@ class LibraryBrowser;
 
 struct ListTab {
     persistence::ListDocument document;
-    // A temporary view of this player's queue. Empty for a user-owned list.
-    std::string queue_playback;
+    // A live view of a queue with no associated playlist.
+    bool queue_view{false};
     LocalListModel* model{nullptr};
     QTableView* view{nullptr};
     ui::TrackViewLayout view_layout;
@@ -129,7 +129,6 @@ struct EngineLink {
     QPointer<LibraryBrowser> browser;
     // What it was last seen doing, to tell a start elsewhere.
     SeenEngine seen;
-    QHash<QString, QStringList> speakers_by_list;
     // A move is being told to it.
     bool relocating{false};
     // Its last list.all, for the lists pane; empty, not known.

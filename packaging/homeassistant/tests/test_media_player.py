@@ -90,12 +90,6 @@ async def test_what_plays_shows(
     assert state.attributes[ATTR_INPUT_SOURCE_LIST] == ["This computer", "bedside"]
     assert state.attributes[ATTR_INPUT_SOURCE] == "This computer"
 
-    # A different playback cannot change the default player's volume.
-    engine.emit("playback.changed", {**engine.snapshot(), "playback": "kitchen", "volume_percent": 5})
-    engine.emit("outputs.changed", {"outputs": engine.outputs})
-    await _until(hass, lambda: sum(method == "outputs.list" for method, _ in engine.calls) >= 2)
-    assert hass.states.get(PLAYER).attributes[ATTR_MEDIA_VOLUME_LEVEL] == 0.5
-
     engine.play(
         "/music/Shalom Hanoch/06.flac",
         "entry-1",

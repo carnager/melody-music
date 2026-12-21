@@ -2,11 +2,7 @@
 
 #include "trackknife/engine/outputs.hpp"
 
-#include "trackknife/core/local_sources.hpp"
 #include "trackknife/engine/media_streams.hpp"
-#include "trackknife/engine/playback_methods.hpp"
-#include "trackknife/engine/playback_store.hpp"
-#include "trackknife/engine/recorder.hpp"
 #include "trackknife/engine/token.hpp"
 #include "trackknife/protocol/client.hpp"
 
@@ -98,148 +94,9 @@ constexpr std::string_view agent_prefix{"agent:"};
 
 } // namespace
 
-struct Outputs::Playback {
-    std::unique_ptr<Player> owned;
-    Player* player{};
-    protocol::Dispatcher methods;
-    std::unique_ptr<PlaybackStore> store;
-    std::unique_ptr<Recorder> recorder;
-    std::unique_ptr<PlaybackWatcher> watcher;
-};
-
-Player* Outputs::player(const std::string& id) const {
-    const std::shared_lock lock{routing_};
-    if (id == "main")
-        return player_;
-    return routes_.contains(id) ? playbacks_.at(id)->player : nullptr;
-}
-
-std::vector<Player*> Outputs::players() const {
-    const std::lock_guard guard{mutex_};
-    std::vector<Player*> result{player_};
-    for (const auto& [id, playback] : playbacks_) {
-        if (playback->owned)
-            result.push_back(playback->player);
-    }
-    return result;
-}
-
-Outputs::Playback* Outputs::create(const std::string& id) {
-    if (const auto existing = playbacks_.find(id); existing != playbacks_.end())
-        return existing->second.get();
-    auto part = std::make_unique<Playback>();
-    if (id != "main")
-        part->owned = Player::create_without_audio();
-    auto* player = part->owned ? part->owned.get() : player_;
-    part->player = player;
-    if (workspace_) {
-        part->store = std::make_unique<PlaybackStore>(*player, *workspace_, std::chrono::seconds{5},
-                                                      id == "main" ? "" : "." + id);
-        static_cast<void>(part->store->restore());
-        part->recorder = std::make_unique<Recorder>(
-            *player, *workspace_, std::chrono::seconds{1}, [this](const std::string& path) {
-                if (sink_)
-                    sink_(protocol::Event{.name = "catalogue.listened",
-                                          .data = Json{{"path", protocol::encode_raw_path(path)}}});
-            });
-    }
-    bind_(part->methods, *player, id);
-    player->on_output_settings([this, player] { remember(*player); });
-    part->watcher = std::make_unique<PlaybackWatcher>(*player, [this, id](protocol::Event event) {
-        if (!sink_)
-            return;
-        const std::shared_lock lock{routing_};
-        event.data["playback"] = id;
-        sink_(event);
-        announce();
-    });
-    if (tick_)
-        part->watcher->set_tick([this, player] { tick_(*player); });
-    auto* made = part.get();
-    {
-        const std::lock_guard guard{mutex_};
-        playbacks_.emplace(id, std::move(part));
-    }
-    if (made->recorder)
-        made->recorder->start();
-    if (made->store)
-        made->store->start();
-    made->watcher->start();
-    return made;
-}
-
-void Outputs::enable_playbacks(protocol::Dispatcher& dispatcher, Bind bind,
-                               std::function<void(Player&)> tick, MediaStreams* streams) {
-    bind_ = std::move(bind);
-    tick_ = std::move(tick);
-    streams_ = streams;
-    const auto* main = create("main");
-    for (const auto& method : main->methods.methods()) {
-        if (!protocol::targets_playback(method)) {
-            dispatcher.on(method, main->methods.handler(method));
-            continue;
-        }
-        dispatcher.on(method, [this, method](const Json& params) -> core::Result<Json> {
-            const std::shared_lock lock{routing_};
-            if (params.contains("playback") && !params.at("playback").is_string())
-                return core::fail(core::ErrorCode::invalid_argument, "a playback id is a string");
-            if (params.contains("require_empty") && !params.at("require_empty").is_boolean())
-                return core::fail(core::ErrorCode::invalid_argument, "require_empty is a boolean");
-            const auto id = params.value("playback", std::string{"main"});
-            const auto found = playbacks_.find(id);
-            if (found == playbacks_.end() || !routes_.contains(id))
-                return core::fail(core::ErrorCode::not_found, "no such playback");
-            auto answer = found->second->methods.handler(method)(params);
-            if (answer && answer->is_object())
-                (*answer)["playback"] = id;
-            return answer;
-        });
-    }
-}
-
-void Outputs::stop() {
-    for (auto& [id, part] : playbacks_) {
-        part->watcher->stop();
-        if (part->recorder)
-            part->recorder->stop();
-        if (part->store)
-            part->store->stop();
-    }
-}
-
-Player* Outputs::owner(const std::string& output) const {
-    for (const auto& [id, route] : routes_) {
-        if (route == output)
-            return id == "main" ? player_ : playbacks_.at(id)->player;
-    }
-    return nullptr;
-}
-
-void Outputs::describe(Listed& output, Player& player) const {
-    const auto state = player.state();
-    output.occupied = state.queue_size != 0 || state.requests != 0 || !state.entry.is_nil();
-    output.status = state.status;
-    output.list = state.queue_list;
-    output.stamp = output.id + "/" + output.playback + "/" + std::to_string(state.queue_revision) +
-                   "/" + std::to_string(state.requests_revision) + "/" + state.entry.to_string() +
-                   "/" + state.status;
-    if (state.entry.is_nil())
-        return;
-    if (auto entry = player.entry(state.entry)) {
-        const auto& artist =
-            entry->group.artist.empty() ? entry->group.album_artist : entry->group.artist;
-        output.track = entry->title.empty()
-                           ? core::display_raw_path(
-                                 std::filesystem::path(entry->source.raw_path).filename().native())
-                           : entry->title;
-        if (!artist.empty())
-            output.track = artist + " — " + output.track;
-    }
-}
-
 Outputs::Outputs(Player& player, output::AgentPaths paths, Workspace* workspace, EventSink sink,
-                 std::string own_name)
-    : player_(&player), own_name_(std::move(own_name)), paths_(std::move(paths)),
+                 std::string own_name, MediaStreams* streams)
+    : player_(&player), streams_(streams), own_name_(std::move(own_name)), paths_(std::move(paths)),
       workspace_(workspace), sink_(std::move(sink)) {
     // What each output was last set to.
     if (workspace_ != nullptr) {
@@ -294,7 +151,7 @@ Outputs::Outputs(Player& player, output::AgentPaths paths, Workspace* workspace,
             }
         }
     }
-    player_->on_output_settings([this] { remember(*player_); });
+    player_->on_output_settings([this] { remember(); });
 }
 
 std::vector<Outputs::Listed> Outputs::shown(std::vector<Listed> listed,
@@ -316,7 +173,7 @@ std::vector<Outputs::Listed> Outputs::shown(std::vector<Listed> listed,
             output.hidden = found->second.hidden;
             output.icon = found->second.icon;
         }
-        if (all || !output.hidden || output.selected || output.occupied) {
+        if (all || !output.hidden || output.selected) {
             visible.push_back(std::move(output));
         }
     }
@@ -451,25 +308,23 @@ void Outputs::keep_custom() {
     }
 }
 
-void Outputs::remember(Player& player) {
+void Outputs::remember() {
     if (recalling_) {
         return;
     }
     std::string id;
     {
         const std::lock_guard guard{mutex_};
-        for (const auto& [key, output] : routes_)
-            if (owner(output) == &player)
-                id = output;
+        id = selected_;
     }
     if (id.empty()) {
         return;
     }
-    const auto state = player.state();
+    const auto state = player_->state();
     auto stored = Json::object();
     {
         const std::lock_guard guard{mutex_};
-        if (owner(id) != &player) {
+        if (id != selected_) {
             return;
         }
         remembered_[id] =
@@ -490,7 +345,7 @@ void Outputs::remember(Player& player) {
     }
 }
 
-void Outputs::recall(Player& player, const std::string& id) {
+void Outputs::recall(const std::string& id) {
     Remembered kept;
     {
         const std::lock_guard guard{mutex_};
@@ -502,23 +357,17 @@ void Outputs::recall(Player& player, const std::string& id) {
     }
     recalling_ = true;
     if (kept.replay_gain) {
-        static_cast<void>(player.set_replay_gain_mode(*kept.replay_gain));
+        static_cast<void>(player_->set_replay_gain_mode(*kept.replay_gain));
     }
     if (kept.volume) {
         // An agent away takes it when it is back (admit).
-        static_cast<void>(player.set_volume_percent(*kept.volume));
+        static_cast<void>(player_->set_volume_percent(*kept.volume));
     }
     recalling_ = false;
 }
 
 Outputs::~Outputs() {
-    stop();
-    for (auto* player : players()) {
-        player->on_output_settings({});
-        static_cast<void>(player->set_output(nullptr, true));
-    }
-    for (auto& [name, agent] : agents_)
-        agent->on_offline({});
+    player_->on_output_settings({});
     // The player must not be left pointing at an agent about to go.
     static_cast<void>(player_->set_output(player_->local_output()));
 }
@@ -530,9 +379,9 @@ void Outputs::admit(const Json& params, const int descriptor) {
         ::close(descriptor);
         return;
     }
-    const std::unique_lock lock{routing_};
+    const std::lock_guard route{routing_};
     output::AgentAudition* agent = nullptr;
-    Player* selected = nullptr;
+    bool selected = false;
     bool adopt_first = false;
     std::optional<output::AgentAudition::LastHeard> heard;
     {
@@ -545,8 +394,8 @@ void Outputs::admit(const Json& params, const int descriptor) {
         // An engine with nothing to play on -- no audio of its own, no
         // agent chosen yet -- plays on the first agent there is, rather than
         // into silence until someone thinks to choose it.
-        adopt_first = routes_.at("main").empty();
-        selected = owner(std::string{agent_prefix} + name);
+        adopt_first = selected_.empty();
+        selected = selected_ == std::string{agent_prefix} + name;
         // Before the new connection wipes it: where it was when it dropped.
         heard = agent->last_heard();
     }
@@ -561,39 +410,40 @@ void Outputs::admit(const Json& params, const int descriptor) {
     const bool kept = agent->attach(protocol::Client::adopt(descriptor), std::move(reached),
                                     output::StreamWishes::from_json(params), std::move(returning));
     if (adopt_first) {
-        static_cast<void>(move_locked(Json{{"id", std::string{agent_prefix} + name}}));
+        static_cast<void>(select_locked(std::string{agent_prefix} + name));
         return;
     }
     // An agent started again starts at its own volume; the one
     // playing is given back what it was set to.
     if (selected) {
-        recall(*selected, std::string{agent_prefix} + name);
+        recall(std::string{agent_prefix} + name);
     }
     // Back having played on from its buffer, and still on what the
     // engine plays: taken as it is, not wound back to where it dropped.
-    if (selected && kept && selected->keep_output(agent->snapshot().raw_path)) {
+    if (selected && kept && player_->keep_output(agent->snapshot().raw_path)) {
         announce();
         return;
     }
     if (selected) {
         // The music was here when the agent went away; it takes up there.
         static_cast<void>(
-            selected->resume_output(heard ? std::optional{heard->position_ms} : std::nullopt,
-                                    heard ? std::optional{heard->playing} : std::nullopt));
+            player_->resume_output(heard ? std::optional{heard->position_ms} : std::nullopt,
+                                   heard ? std::optional{heard->playing} : std::nullopt));
     }
     announce();
 }
 
 std::unique_ptr<output::AgentAudition> Outputs::make_agent(const std::string& name) {
     auto paths = paths_;
-    if (streams_)
+    if (streams_) {
         paths.stream_token = random_token().value_or("");
+    }
     auto agent = std::make_unique<output::AgentAudition>(name, paths);
     if (streams_) {
-        streams_->grant(paths.stream_token, [this, on = agent.get()](const std::string& path) {
-            return std::ranges::any_of(players(),
-                                       [&](Player* player) { return player->holds(path, on); });
-        });
+        streams_->grant(paths.stream_token,
+                        [player = player_, on = agent.get()](const std::string& path) {
+                            return player->holds(path, on);
+                        });
     }
     // Gone is worth telling every client: it is listed offline from now.
     agent->on_offline([this] { announce(); });
@@ -601,14 +451,14 @@ std::unique_ptr<output::AgentAudition> Outputs::make_agent(const std::string& na
 }
 
 std::vector<Outputs::Listed> Outputs::list() const {
-    std::unique_lock guard{mutex_};
+    const std::lock_guard guard{mutex_};
     std::vector<Listed> listed;
     if (player_->local_output() != nullptr) {
         listed.push_back(Listed{.id = local_id,
                                 .name = own_name_,
                                 .local = true,
                                 .online = true,
-                                .selected = routes_.at("main") == local_id});
+                                .selected = selected_ == local_id});
     }
     for (const auto& [name, agent] : agents_) {
         const auto id = std::string{agent_prefix} + name;
@@ -616,7 +466,7 @@ std::vector<Outputs::Listed> Outputs::list() const {
                                 .name = name,
                                 .local = false,
                                 .online = agent->online(),
-                                .selected = routes_.at("main") == id});
+                                .selected = selected_ == id});
     }
 #if MELODY_ENABLE_UPNP
     for (const auto& [udn, renderer] : renderers_) {
@@ -625,254 +475,94 @@ std::vector<Outputs::Listed> Outputs::list() const {
                                 .name = renderer->name(),
                                 .local = false,
                                 .online = renderer->online(),
-                                .selected = routes_.at("main") == id,
+                                .selected = selected_ == id,
                                 .replay_gain = true});
     }
 #endif
-    std::vector<Player*> held;
-    for (auto& item : listed) {
-        for (const auto& [key, output] : routes_)
-            if (item.id == output)
-                item.playback = key;
-        held.push_back(owner(item.id));
-    }
-    guard.unlock();
-    for (std::size_t n = 0; n < listed.size(); ++n)
-        if (held[n])
-            describe(listed[n], *held[n]);
     return listed;
 }
 
-audio::Audition* Outputs::device(const std::string& id) const {
-    if (id == local_id)
-        return player_->local_output();
-#if MELODY_ENABLE_UPNP
-    if (id.starts_with("upnp:")) {
-        const auto found = renderers_.find(id.substr(5));
-        return found == renderers_.end() ? nullptr : found->second.get();
-    }
-#endif
-    if (id.starts_with(agent_prefix)) {
-        const auto found = agents_.find(id.substr(agent_prefix.size()));
-        return found == agents_.end() ? nullptr : found->second.get();
-    }
-    return nullptr;
+core::Result<void> Outputs::select(const std::string& id) {
+    const std::lock_guard route{routing_};
+    return select_locked(id);
 }
 
-core::Result<void> Outputs::save_routes(const std::map<std::string, std::string>& routes) {
-    // All assignments are one record. The queue and position records never
-    // change keys when two players trade speakers.
-    if (workspace_) {
-        auto saved = workspace_->save_engine_state(selection_key, Json(routes).dump(), now_ms());
-        if (!saved)
-            return std::unexpected(saved.error());
-    }
-    const std::lock_guard guard{mutex_};
-    routes_ = routes;
-    return {};
-}
-
-core::Result<Json> Outputs::control(const std::string& output) {
-    const std::unique_lock lock{routing_};
+core::Result<void> Outputs::select_locked(const std::string& id) {
     audio::Audition* chosen = nullptr;
     {
         const std::lock_guard guard{mutex_};
-        chosen = device(output);
-        if (!chosen)
-            return std::unexpected(not_found(output));
-        for (const auto& [id, route] : routes_) {
-            if (route == output)
-                return Json{{"playback", id}};
+        if (id == local_id) {
+            chosen = player_->local_output();
+            if (chosen == nullptr) {
+                return core::fail(core::ErrorCode::unsupported, "this machine has no audio output");
+            }
+#if MELODY_ENABLE_UPNP
+        } else if (id.starts_with("upnp:")) {
+            auto found = renderers_.find(id.substr(5));
+            if (found == renderers_.end()) {
+                return std::unexpected(not_found(id));
+            }
+            chosen = found->second.get();
+#endif
+        } else if (id.starts_with(agent_prefix)) {
+            const auto found = agents_.find(id.substr(agent_prefix.size()));
+            if (found == agents_.end()) {
+                return std::unexpected(not_found(id));
+            }
+            chosen = found->second.get();
+        } else {
+            return std::unexpected(not_found(id));
         }
+        selected_ = id;
     }
-    if (routes_.at("main").empty())
-        return move_locked(Json{{"id", output}});
-    if (!bind_)
-        return core::fail(core::ErrorCode::unsupported, "independent playback unavailable");
-    if (routes_.size() >= 16U)
-        return core::fail(core::ErrorCode::conflict, "all 16 playbacks are assigned");
-    std::size_t next = 1;
-    while (routes_.contains(std::to_string(next)))
-        ++next;
-    const auto id = std::to_string(next);
-    auto routes = routes_;
-    routes[id] = output;
-    auto* player = create(id)->player;
-    static_cast<void>(player->set_output(chosen));
-    if (auto saved = save_routes(routes); !saved) {
-        static_cast<void>(player->set_output(nullptr));
-        return std::unexpected(saved.error());
+    if (workspace_ != nullptr) {
+        static_cast<void>(workspace_->save_engine_state(selection_key, id, now_ms()));
     }
-    recall(*player, output);
+    // An agent chosen while it is away is where playback waits; switching
+    // reports that it could not take the music up yet, which is not a
+    // refusal of the choice.
+    if (auto moved = player_->set_output(chosen); !moved) {
+        std::cerr << "melodyd: selected output " << id
+                  << " but could not move playback yet: " << moved.error().message << '\n';
+    }
+    // As loud, and with the gain, it was last set to.
+    recall(id);
     announce();
-    return Json{{"playback", id}};
-}
-
-core::Result<void> Outputs::select(const std::string& id) {
-    auto result = move(Json{{"id", id}});
-    if (!result)
-        return std::unexpected(result.error());
     return {};
 }
 
-core::Result<Json> Outputs::move(const Json& params) {
-    const std::unique_lock lock{routing_};
-    return move_locked(params);
-}
-
-core::Result<Json> Outputs::move_locked(const Json& params) {
-    const auto id = params.value("id", std::string{});
-    if (params.contains("playback") && !params.at("playback").is_string())
-        return core::fail(core::ErrorCode::invalid_argument, "a playback id is a string");
-    const auto from = params.value("playback", std::string{"main"});
-    auto routes = routes_;
-    if (!routes.contains(from))
-        return core::fail(core::ErrorCode::not_found, "no such playback");
-    const auto origin = routes.at(from);
-    if (id == origin && !id.empty())
-        return Json{{"playback", from}};
-    auto* source = from == "main" ? player_ : playbacks_.at(from)->player;
-    Player* displaced = nullptr;
-    audio::Audition* target = nullptr;
-    audio::Audition* previous = nullptr;
-    {
-        const std::lock_guard guard{mutex_};
-        target = device(id);
-        if (!target)
-            return std::unexpected(not_found(id));
-        previous = device(origin);
-        displaced = owner(id);
-    }
-    Listed current{.id = origin, .name = {}, .playback = from};
-    describe(current, *source);
-    if (params.contains("source") && params.at("source") != current.stamp)
-        return core::fail(core::ErrorCode::conflict,
-                          "The source changed. Choose the output again.");
-    std::string other;
-    if (displaced) {
-        for (const auto& [key, route] : routes)
-            if (route == id)
-                other = key;
-        Listed destination{.id = id, .name = {}, .playback = other};
-        describe(destination, *displaced);
-        if (!current.occupied && destination.occupied)
-            return Json{{"playback", other}};
-        if ((destination.occupied &&
-             (!params.contains("source") || !params.contains("destination"))) ||
-            (params.contains("destination") && params.at("destination") != destination.stamp))
-            return core::fail(core::ErrorCode::conflict,
-                              "This output already has music. Review both queues before moving.");
-        if (!previous)
-            return core::fail(core::ErrorCode::conflict, "No speaker for the other queue");
-        routes[other] = origin;
-    }
-    if (params.contains("destination") && !displaced)
-        return core::fail(core::ErrorCode::conflict,
-                          "The destination changed. Choose the output again.");
-    routes[from] = id;
-    for (const auto& key : {from, other}) {
-        const auto found = playbacks_.find(key);
-        if (found != playbacks_.end() && found->second->store)
-            found->second->store->persist();
-    }
-    const bool online = [&] {
-        for (const auto& item : list())
-            if (item.id == id)
-                return item.online;
-        return false;
-    }();
-    const auto rollback = [&] {
-        static_cast<void>(source->set_output(previous));
-        if (displaced)
-            static_cast<void>(displaced->set_output(target, true));
-        recall(*source, origin);
-        if (displaced)
-            recall(*displaced, id);
-    };
-    if (displaced)
-        static_cast<void>(displaced->set_output(nullptr, true));
-    if (auto moved = source->set_output(target); !moved && online) {
-        rollback();
-        return std::unexpected(moved.error());
-    }
-    if (displaced) {
-        const auto taken = displaced->set_output(previous, true);
-        if (!taken) {
-            for (const auto& item : list()) {
-                if (item.id == origin && item.online) {
-                    static_cast<void>(displaced->set_output(nullptr, true));
-                    rollback();
-                    return std::unexpected(taken.error());
-                }
-            }
-        }
-    }
-    if (auto saved = save_routes(routes); !saved) {
-        if (displaced)
-            static_cast<void>(displaced->set_output(nullptr, true));
-        rollback();
-        return std::unexpected(saved.error());
-    }
-    recall(*source, id);
-    if (displaced)
-        recall(*displaced, origin);
-    announce();
-    return Json{{"playback", from}};
-}
-
 void Outputs::restore() {
-    const std::unique_lock lock{routing_};
-    std::map<std::string, std::string> routes;
-    if (workspace_) {
+    std::string id;
+    if (workspace_ != nullptr) {
         if (auto stored = workspace_->load_engine_state(selection_key); stored && *stored) {
-            const auto saved = Json::parse(**stored, nullptr, false);
-            if (saved.is_object()) {
-                for (const auto& [id, output] : saved.items()) {
-                    if (output.is_string())
-                        routes[id] = output.get<std::string>();
-                }
-            } else
-                routes["main"] = **stored;
+            id = **stored;
         }
     }
-    if (!routes.contains("main"))
-        routes["main"] = player_->local_output() ? local_id : "";
-    for (std::size_t n = 0; n < 16; ++n) {
-        const auto key = n == 0 ? std::string{"main"} : std::to_string(n);
-        if (!routes.contains(key) || (n && !bind_))
-            continue;
-        const auto& id = routes.at(key);
-        if (id.empty())
-            continue;
-        audio::Audition* chosen = nullptr;
-        {
-            const std::lock_guard guard{mutex_};
-            if (id.starts_with(agent_prefix)) {
-                auto& slot = agents_[id.substr(agent_prefix.size())];
-                if (!slot)
-                    slot = make_agent(id.substr(agent_prefix.size()));
-            }
+    if (id.empty()) {
+        id = player_->local_output() != nullptr ? std::string{local_id} : std::string{};
+    }
+    if (id.starts_with(agent_prefix)) {
+        // Not connected yet after a restart: known by name, so the choice
+        // holds until it registers.
+        const std::lock_guard guard{mutex_};
+        auto& slot = agents_[id.substr(agent_prefix.size())];
+        if (!slot) {
+            slot = make_agent(id.substr(agent_prefix.size()));
+        }
+    }
 #if MELODY_ENABLE_UPNP
-            if (id.starts_with("upnp:")) {
-                auto& slot = renderers_[id.substr(5)];
-                if (!slot)
-                    slot = std::make_unique<output::UpnpAudition>(id.substr(5), upnp_control_,
-                                                                  upnp_prepare_);
-            }
-#endif
-            chosen = device(id);
-            if (!chosen || owner(id))
-                continue;
+    if (id.starts_with("upnp:")) {
+        const std::lock_guard guard{mutex_};
+        auto& slot = renderers_[id.substr(5)];
+        if (!slot) {
+            slot =
+                std::make_unique<output::UpnpAudition>(id.substr(5), upnp_control_, upnp_prepare_);
         }
-        auto* player = n == 0 ? player_ : create(key)->player;
-        {
-            const std::lock_guard guard{mutex_};
-            routes_[key] = id;
-        }
-        static_cast<void>(player->set_output(chosen, true));
-        recall(*player, id);
     }
-    announce();
+#endif
+    if (!id.empty()) {
+        static_cast<void>(select(id));
+    }
 }
 
 #if MELODY_ENABLE_UPNP
@@ -884,9 +574,9 @@ void Outputs::configure_upnp(std::shared_ptr<discovery::UpnpControl> control,
 }
 
 void Outputs::renderer_changed(const discovery::UpnpRenderer& renderer) {
-    const std::unique_lock lock{routing_};
+    const std::lock_guard route{routing_};
     output::UpnpAudition* audition = nullptr;
-    Player* selected = nullptr;
+    bool selected = false;
     bool reconnect = false;
     {
         const std::lock_guard guard{mutex_};
@@ -897,17 +587,17 @@ void Outputs::renderer_changed(const discovery::UpnpRenderer& renderer) {
         }
         audition = slot.get();
         reconnect = !audition->online() && renderer.online;
-        selected = owner("upnp:" + renderer.udn);
+        selected = selected_ == "upnp:" + renderer.udn;
     }
     const auto before = audition->snapshot();
     audition->update(renderer);
     if (selected && reconnect) {
         if (before.format && before.format->sample_rate > 0) {
             static_cast<void>(
-                selected->resume_output(before.position_sample * 1000 / before.format->sample_rate,
-                                        audition->wants_playing()));
+                player_->resume_output(before.position_sample * 1000 / before.format->sample_rate,
+                                       audition->wants_playing()));
         } else {
-            static_cast<void>(selected->resume_output(std::nullopt, std::nullopt));
+            static_cast<void>(player_->resume_output(std::nullopt, std::nullopt));
         }
     }
     announce();
@@ -927,12 +617,6 @@ namespace {
                                {"local", output.local},
                                {"online", output.online},
                                {"selected", output.selected},
-                               {"playback", output.playback},
-                               {"list", output.list.empty() ? Json(nullptr) : Json(output.list)},
-                               {"status", output.status},
-                               {"track", output.track},
-                               {"stamp", output.stamp},
-                               {"occupied", output.occupied},
                                {"replay_gain", output.replay_gain}});
     }
     return outputs;
@@ -959,14 +643,8 @@ void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs)
     // `all` lists hidden outputs too, for whoever names and hides
     // them; otherwise they are left out, unless one is playing.
     dispatcher.on("outputs.list", [&outputs](const Json& params) -> core::Result<Json> {
-        if (params.contains("playback") && !params.at("playback").is_string())
-            return core::fail(core::ErrorCode::invalid_argument, "a playback id is a string");
         const auto all = params.is_object() && params.value("all", false);
-        auto listed = outputs.visible(all);
-        const auto playback = params.value("playback", std::string{"main"});
-        for (auto& item : listed)
-            item.selected = item.playback == playback;
-        return Json{{"outputs", described(listed)}};
+        return Json{{"outputs", described(outputs.visible(all))}};
     });
     dispatcher.on("outputs.configure", [&outputs](const Json& params) -> core::Result<Json> {
         const auto id = params.find("id");
@@ -1029,18 +707,17 @@ void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs)
         }
         return Json::object();
     });
-    dispatcher.on("outputs.control", [&outputs](const Json& params) -> core::Result<Json> {
-        if (!params.contains("id") || !params.at("id").is_string())
-            return core::fail(core::ErrorCode::invalid_argument, "an output id is required");
-        return outputs.control(params.at("id").get<std::string>());
-    });
     dispatcher.on("outputs.select", [&outputs](const Json& params) -> core::Result<Json> {
         const auto id = params.find("id");
         if (id == params.end() || !id->is_string()) {
             return core::fail(core::ErrorCode::invalid_argument, "an output id is required",
                               {{.key = "param", .value = "id"}});
         }
-        return outputs.move(params);
+        auto selected = outputs.select(id->get<std::string>());
+        if (!selected) {
+            return std::unexpected(std::move(selected.error()));
+        }
+        return Json::object();
     });
 }
 

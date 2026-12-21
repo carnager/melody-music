@@ -5,8 +5,8 @@
 - [Installation](install.md) and [setup](setup.md).
 - [Engines, agents and the phone](melody.md): how they connect, a headless
   `melodyd`, and `melody-cli`.
-- [Independent playback](independent-playback.md) explains how to move
-  music or control another speaker while your music keeps playing.
+- [Choosing a speaker](outputs.md) explains how to move playback between
+  speakers and control it from any client.
 - [The library](local-library.md#using-the-library): add folders, browse albums,
   search, and save searches.
 - [ListenBrainz](listenbrainz.md): listens to ListenBrainz, or a server of

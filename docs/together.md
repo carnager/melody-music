@@ -112,10 +112,8 @@ melody-cli together status
 melody-cli together leave
 ```
 
-The session is the engine's: it goes on with Melody's window closed, and
-follows the queue that hosted or joined the room, even if the music
-moves to another speaker. Switching which speaker you control leaves the
-room alone. An engine can belong to one room at a time.
+The session continues when you close the window or switch speakers.
+An engine can belong to one room at a time.
 
 ## A party
 

@@ -10,6 +10,18 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 46 (2026-12-21)
+
+[One output per engine](outputs.md). All clients address the same player.
+
+- `outputs.select {id}` switches that player to the chosen speaker.
+  `outputs.control`, playback IDs and swap confirmations are removed.
+  Output listings report the selected speaker and availability.
+- `playback.state` and `playback.changed` identify the active playlist
+  with `list`. Queue revisions and sequence numbers belong to the engine.
+- Working and saved playlists keep the level 45 editing methods.
+  `require_empty` applies to `list.play` only.
+
 ### Level 45 (2026-12-21)
 
 [Shared playlists](playback-library-conversion.md#lists) and independent playback.
@@ -29,7 +41,7 @@ client keeps a path for what an older engine lacked.
 
 ### Level 44 (2026-12-21)
 
-[Independent playback](independent-playback.md) on one engine.
+Independent playback on one engine, superseded by level 46.
 
 - `playback.*`, `list.play`, `dynamic.play`, `favorites.toggle`, `lastfm.love`,
   `listenbrainz.love`, `together.host` and `together.join` accept a string

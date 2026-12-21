@@ -476,7 +476,6 @@ class Workspace final : public QObject {
 
     // The engines connected: this computer's first, as the workspace
     // starts; then each engine elsewhere in Settings.
-    void watchPlayback(EngineLink& link);
     void connectLocalEngine();
     void connectRemoteEngine(const RemoteEngineSetting& setting);
     // Settings changed: engines no longer listed let go, new ones connected.
@@ -568,9 +567,7 @@ class Workspace final : public QObject {
     // the window, the music is still going.
     void reattachToEngine();
     void attachSharedList(const QString& id, bool reveal);
-    ListTab* listHoldingEntry(const EngineKey& engine, const core::StableId& entry) const;
     void activatePlayingList(ListTab& tab);
-    void refreshPlayingTabs(const EngineKey& engine, const EnginePlayback::State& state);
     void adoptEngineRow(ListTab& tab, int row, const core::StableId& entry, bool jump);
     // The engine's queue and the playing list kept in step, both ways; and
     // Up Next stated to it.
@@ -581,7 +578,7 @@ class Workspace final : public QObject {
     // Up Next as the playing engine holds it, taken as this
     // window's -- what another client added, reordered or cleared shows.
     void adoptEngineRequests();
-    void adoptEngineQueue(std::vector<LocalTrackRow> held, const std::string& list, bool jump);
+    void adoptEngineQueue(std::vector<LocalTrackRow> held, bool jump);
     void mergeQueueRows(ListTab& tab, std::vector<LocalTrackRow> rows);
     // The playing entry's row in `tab`, or -1.
     [[nodiscard]] int resolvePlaybackRow(const ListTab* tab) const;

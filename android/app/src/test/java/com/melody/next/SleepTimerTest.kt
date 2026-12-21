@@ -14,7 +14,7 @@ import org.junit.Test
 class SleepTimerTest {
     private val scope = TestScope(StandardTestDispatcher())
     private var paused = 0
-    private val timer = SleepTimer(scope, clock = { scope.testScheduler.currentTime }) { { paused++ } }
+    private val timer = SleepTimer(scope, clock = { scope.testScheduler.currentTime }) { paused++ }
 
     @Test
     fun pausesOnceWhenTheTimeIsUp() {

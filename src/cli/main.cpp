@@ -55,7 +55,6 @@ struct Options final {
     // parsed, and only if no --password came after it.
     std::string password_file;
     std::string engine;
-    std::string control;
     // --local: this computer's engine, whatever $MELODY_SERVER says.
     bool local{false};
     bool json{false};
@@ -108,46 +107,14 @@ using trackknife::cli::queue_entries;
     return std::move(*client);
 }
 
-// One CLI invocation follows one queue, even when it changes rooms.
-std::string controlled = "main";
 [[nodiscard]] Json call(Client& client, const std::string& method,
                         const Json& params = Json::object(),
                         const std::chrono::milliseconds timeout = std::chrono::seconds{10}) {
-    const bool targeted = controlled != "main" && trackknife::protocol::targets_playback(method);
-    auto target = Json::object();
-    if (targeted) {
-        target = params;
-        target["playback"] = controlled;
-    }
-    auto answer = client.call(method, targeted ? target : params, timeout);
+    auto answer = client.call(method, params, timeout);
     if (!answer) {
         fail(method + ": " + answer.error().message);
     }
     return std::move(*answer);
-}
-
-[[nodiscard]] std::string output_id(Client& client, const std::string& name) {
-    // Hidden outputs too, and by the name the user gave, the
-    // output's own or its id -- what was written before a rename still
-    // finds it. An engine older than level 37 ignores `all`.
-    const auto outputs =
-        call(client, "outputs.list", Json{{"all", true}}).value("outputs", std::vector<Json>{});
-    auto found = outputs.end();
-    for (const auto* key : {"id", "name", "reported_name"}) {
-        const auto matches = [&name, key](const Json& output) {
-            return text_of(output, key) == name;
-        };
-        found = std::ranges::find_if(outputs, matches);
-        if (found != outputs.end() && std::any_of(std::next(found), outputs.end(), matches))
-            fail("Several outputs match " + name + ". Use an output id.");
-        if (found != outputs.end()) {
-            break;
-        }
-    }
-    if (found == outputs.end()) {
-        fail("no output called \"" + name + "\"; see melody-cli outputs");
-    }
-    return text_of(*found, "id");
 }
 
 [[nodiscard]] std::string clock(const std::int64_t milliseconds) {
@@ -746,8 +713,7 @@ int watch_all(const Options& options) {
                 return;
             }
             const std::scoped_lock held{lock};
-            if (event.name == "playback.changed" &&
-                event.data.value("playback", std::string{"main"}) == controlled) {
+            if (event.name == "playback.changed") {
                 take(*watched, event.data);
             } else if (event.name == "catalogue.rating_changed") {
                 watched->fresh = true;
@@ -1032,17 +998,10 @@ int run(const Options& options) {
     }
 
     if (command == "watch" && words.size() == 2U && words[1] == "--all") {
-        if (!options.control.empty())
-            fail("--control needs one engine");
         return watch_all(options);
     }
 
     auto client = connect(options);
-    if (!options.control.empty())
-        controlled =
-            call(*client, "outputs.control", Json{{"id", output_id(*client, options.control)}})
-                .at("playback")
-                .get<std::string>();
     const auto show = [&options, &client](const Json& answer) {
         if (options.json) {
             std::cout << answer.dump() << "\n";
@@ -1327,7 +1286,7 @@ int run(const Options& options) {
                                : command == "add"    ? Placement::add
                                : command == "insert" ? Placement::insert
                                                      : Placement::upnext;
-        auto placed = trackknife::cli::place(*client, placement, entries, controlled);
+        auto placed = trackknife::cli::place(*client, placement, entries);
         if (!placed) {
             fail(placed.error().message);
         }
@@ -1549,9 +1508,23 @@ int run(const Options& options) {
         if (name.empty()) {
             fail("output wants the name of the speakers, as outputs lists them");
         }
-        controlled = call(*client, "outputs.select", Json{{"id", output_id(*client, name)}})
-                         .at("playback")
-                         .get<std::string>();
+        // Hidden outputs too, and by the name the user gave, the
+        // output's own or its id -- what was written before a rename still
+        // finds it. An engine older than level 37 ignores `all`.
+        const auto outputs = call(*client, "outputs.list", Json{{"all", true}})
+                                 .value("outputs", std::vector<Json>{});
+        auto found = outputs.end();
+        for (const auto* key : {"name", "reported_name", "id"}) {
+            found = std::ranges::find_if(
+                outputs, [&name, key](const Json& output) { return text_of(output, key) == name; });
+            if (found != outputs.end()) {
+                break;
+            }
+        }
+        if (found == outputs.end()) {
+            fail("no output called \"" + name + "\"; see melody-cli outputs");
+        }
+        static_cast<void>(call(*client, "outputs.select", Json{{"id", text_of(*found, "id")}}));
         show(state());
     } else if (command == "watch" && words.size() >= 2U && words[1] == "albums") {
         return watch_albums(*client, options, words);
@@ -1569,8 +1542,7 @@ int run(const Options& options) {
         bool gone = false;
         client->on_event([&](const trackknife::protocol::Event& event) {
             const std::scoped_lock held{lock};
-            if (event.name == "playback.changed" &&
-                event.data.value("playback", std::string{"main"}) == controlled) {
+            if (event.name == "playback.changed") {
                 latest = event.data;
             } else if (event.name == "catalogue.rating_changed") {
                 rated = true;
@@ -2195,11 +2167,7 @@ int run(int argc, char** argv) {
         };
         // Anywhere on the line: `find QUERY --format ... --keys` reads
         // naturally.
-        if (argument == "--control") {
-            options.control = value();
-            if (options.control.empty())
-                fail("--control needs an output name");
-        } else if (argument == "--format") {
+        if (argument == "--format") {
             options.format = value();
         } else if (argument == "--json") {
             options.json = true;

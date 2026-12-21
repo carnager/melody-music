@@ -76,13 +76,12 @@ configuration methods.
   window uses for every engine, this computer's included.
 - **Workspace** (`workspace.hpp`) owns working and saved playlists, their
   revisions and ordered entries, favourites and dynamic playlists. Saved
-  playlists also have files in the playlist folder. Each player following
-  a playlist applies its edits by entry ID.
-- **Player and outputs** (`player.hpp`, `outputs.hpp`): each [independent
-  queue](independent-playback.md) has a player, numbered states and Up Next.
-  `Outputs` assigns players to the engine's own speakers through PipeWire,
-  agents and UPnP renderers. Clients address the player by a stable ID
-  that follows the music when it moves.
+  playlists also have files in the playlist folder. The player applies edits to the
+  active playlist by entry ID.
+- **Player and outputs** (`player.hpp`, `outputs.hpp`) keep one queue,
+  numbered states and Up Next per engine. `Outputs` routes that player
+  to [one speaker](outputs.md) at a time through the local audio system,
+  an agent or a UPnP renderer.
 - **File work** (`file_work_methods.hpp`, `job_methods.hpp`): reads
   (`metadata.read`, `files.open`, `playlists.read`, `media.probe`), loudness
   scans, and the journaled writes -- `metadata.apply`, `artwork.apply`,

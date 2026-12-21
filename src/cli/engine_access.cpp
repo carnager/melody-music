@@ -183,11 +183,7 @@ core::Result<std::vector<Json>> picked_tracks(protocol::Client& client, const bo
 }
 
 core::Result<Json> place(protocol::Client& client, const Placement placement,
-                         const std::vector<Json>& entries, const std::string& playback) {
-    const auto send = [&](const std::string& method, Json params = Json::object()) {
-        params["playback"] = playback;
-        return call(client, method, params);
-    };
+                         const std::vector<Json>& entries) {
     const auto select = [&](const bool start) -> core::Result<Json> {
         if (entries.empty()) {
             return std::unexpected(failure("nothing to play"));
@@ -203,11 +199,11 @@ core::Result<Json> place(protocol::Client& client, const Placement placement,
         if (!created)
             return created;
         auto played =
-            send("list.play",
+            call(client, "list.play",
                  Json{{"id", created->at("id")}, {"start", start}, {"require_empty", !start}});
         if (!played)
             return played;
-        return send("playback.state");
+        return call(client, "playback.state");
     };
     if (placement == Placement::play) {
         return select(true);
@@ -215,7 +211,7 @@ core::Result<Json> place(protocol::Client& client, const Placement placement,
     if (placement == Placement::add) {
         // After what is there, which keeps its identities: what plays now
         // plays on.
-        auto queue = send("playback.queue");
+        auto queue = call(client, "playback.queue");
         if (!queue) {
             return queue;
         }
@@ -233,20 +229,20 @@ core::Result<Json> place(protocol::Client& client, const Placement placement,
                                     {"edits", Json::array({insert})}});
             if (!edited)
                 return edited;
-            return send("playback.state");
+            return call(client, "playback.state");
         }
         auto held = queue->value("entries", std::vector<Json>{});
         if (held.empty()) {
             return select(false);
         }
         held.insert(held.end(), entries.begin(), entries.end());
-        return send("playback.replace_queue", Json{{"entries", held}});
+        return call(client, "playback.replace_queue", Json{{"entries", held}});
     }
     // Up Next: handed to the engine to hold, then asked for in order.
-    if (auto enqueued = send("playback.enqueue", Json{{"entries", entries}}); !enqueued) {
+    if (auto enqueued = call(client, "playback.enqueue", Json{{"entries", entries}}); !enqueued) {
         return enqueued;
     }
-    auto requested = send("playback.requests");
+    auto requested = call(client, "playback.requests");
     if (!requested) {
         return requested;
     }
@@ -258,7 +254,7 @@ core::Result<Json> place(protocol::Client& client, const Placement placement,
     }
     requests.insert(placement == Placement::insert ? requests.begin() : requests.end(),
                     asked.begin(), asked.end());
-    return send("playback.set_requests", Json{{"entries", requests}});
+    return call(client, "playback.set_requests", Json{{"entries", requests}});
 }
 
 } // namespace trackknife::cli

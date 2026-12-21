@@ -113,8 +113,9 @@ audio::LocalAuditionService* Player::local_output() const noexcept { return loca
 
 bool Player::holds(const std::string& raw_path, const audio::Audition* on) const {
     const std::lock_guard guard{mutex_};
-    if (on && on != audition_)
+    if (on && on != audition_) {
         return false;
+    }
     const auto named = [&raw_path](const QueueEntry& entry) {
         return entry.source.raw_path == raw_path;
     };
@@ -126,15 +127,14 @@ audio::Audition* Player::current_output() const {
     return audition_ == silent_.get() ? nullptr : audition_;
 }
 
-core::Result<void> Player::set_output(audio::Audition* output, bool pause) {
+core::Result<void> Player::set_output(audio::Audition* output) {
     const std::lock_guard guard{mutex_};
     auto* next = output != nullptr ? output : silent_.get();
     if (next == audition_) {
         return {};
     }
     const auto before = audition_->snapshot();
-    const bool was_playing =
-        !pause && (sounding(before.state) || (pending_resume_ && pending_resume_->playing));
+    const bool was_playing = sounding(before.state);
     std::int64_t position_ms = 0;
     if (before.format && before.format->sample_rate > 0 && !before.raw_path.empty()) {
         position_ms = audio::resume_position_ms(before);
@@ -159,17 +159,6 @@ core::Result<void> Player::set_output(audio::Audition* output, bool pause) {
     seen_transitions_ = audition_->snapshot().chain_transitions;
     asked_volume_.reset();
     asked_place_.reset();
-    if (before.source_revision && !anchors_.current.is_nil()) {
-        restored_position_ = Position{.entry = anchors_.current,
-                                      .position_ms = position_ms,
-                                      .revision = before.source_revision};
-    }
-    if (!output && !anchors_.current.is_nil()) {
-        // Parked during a two-output handoff. No device may play this
-        // queue until the other player has released its destination.
-        pending_resume_ = PendingResume{.position_ms = position_ms, .playing = was_playing};
-        return {};
-    }
     return take_up_locked(position_ms, was_playing,
                           restored_position_ ? restored_position_->revision
                                              : before.source_revision);
@@ -178,12 +167,9 @@ core::Result<void> Player::set_output(audio::Audition* output, bool pause) {
 core::Result<void> Player::resume_output(std::optional<std::int64_t> position_ms,
                                          std::optional<bool> playing) {
     const std::lock_guard guard{mutex_};
-    // A disconnected device can report where its previous queue stopped.
-    // The handoff carries the position and intent of its new queue.
-    if (pending_resume_)
-        return take_up_locked(pending_resume_->position_ms, pending_resume_->playing,
-                              restored_position_ ? restored_position_->revision : std::nullopt);
-    return take_up_locked(position_ms.value_or(0), playing.value_or(false), std::nullopt);
+    const auto pending = pending_resume_;
+    return take_up_locked(position_ms.value_or(pending ? pending->position_ms : 0),
+                          playing.value_or(pending && pending->playing), std::nullopt);
 }
 
 bool Player::keep_output(const std::string& raw_path) {
@@ -319,7 +305,6 @@ std::optional<core::Result<void>> Player::start_next_request_locked() {
 
 core::Result<void> Player::start_locked(const QueueEntry& entry, const bool from_request) {
     const auto before = audition_->snapshot();
-    pending_resume_.reset();
     // Started afresh, from its beginning: where a restart left it is past.
     restored_position_.reset();
     auto started = audition_->load_and_play(entry.source, gain_of(entry));
@@ -337,7 +322,6 @@ core::Result<void> Player::start_locked(const QueueEntry& entry, const bool from
 }
 
 void Player::anchor_playback_locked(const QueueEntry& entry, const bool from_request) {
-    ++playthrough_;
     if (from_request && !playing_request_) {
         // Record the return point before moving the anchors to the request.
         const auto resume_at = audio::adjacent_playback_row(rows_.resolve(anchors_, row_), modes_,
@@ -802,15 +786,12 @@ core::Result<void> Player::resume() {
 
 core::Result<void> Player::pause() {
     const std::lock_guard guard{mutex_};
-    if (pending_resume_)
-        pending_resume_->playing = false;
     return audition_->pause();
 }
 
 core::Result<void> Player::stop() {
     const std::lock_guard guard{mutex_};
     auto stopped = audition_->stop();
-    pending_resume_.reset();
     if (!anchors_.current.is_nil()) {
         ++revision_;
     }
@@ -943,9 +924,7 @@ Player::Observations Player::observe(const std::int64_t monotonic_ms) {
     // A moment counts only while the
     // output is actually carrying audio, and only against a playback instance
     // that distinguishes replaying a file from continuing it.
-    auto observation = audio::listen_observation(snapshot);
-    if (observation.qualified())
-        observation.identity = std::to_string(playthrough_);
+    const auto observation = audio::listen_observation(snapshot);
     if (listening_.observe(observation.identity, observation.duration_seconds,
                            observation.position_seconds, observation.playing, monotonic_ms) &&
         !anchors_.current.is_nil()) {
@@ -1006,7 +985,6 @@ bool Player::restore(SavedQueue state, const Position& position) {
     anchors_.request_return = state.request_return;
     playing_request_ = state.playing_request;
     anchors_.current = position.entry;
-    ++playthrough_;
     consumed_ = core::StableId{};
     ++revision_;
 
@@ -1111,7 +1089,7 @@ Player::State Player::state() const {
         }
     }
     current.gapless_entry = gapless_entry_.value_or(core::StableId{});
-    current.instance = playthrough_;
+    current.instance = snapshot.playback_instance;
     current.consumed = consumed_;
     current.queue_revision = revision_;
     current.replay_gain_mode = replay_gain_mode_;

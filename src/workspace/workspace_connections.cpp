@@ -44,33 +44,6 @@ void Workspace::sayVersion(EnginePlayback& playback) {
             [this](const QString& message) { view_->showMessage(message, 15'000); });
 }
 
-void Workspace::watchPlayback(EngineLink& link) {
-    auto* playback = link.playback;
-    connect(playback, &EnginePlayback::playbackSwitched, this, [this, playback] {
-        if (transport_ != playback) {
-            return;
-        }
-        if (auto* tab = tabForDocument(playback_.anchors.document)) {
-            tab->model->setCurrentSource({}, -1);
-        }
-        playback_.requests = {};
-        view_->refreshUpNext();
-        resetPlaybackTracking();
-        const auto state = playback->state();
-        engine_consumed_ = state.consumed;
-        engine_queue_revision_ = state.queue_revision;
-        rememberEngineState(playback);
-        reattachToEngine();
-    });
-    connect(playback, &EnginePlayback::changed, this, [this, playback] {
-        followIfStartedElsewhere(playback);
-        if (transport_ == playback) {
-            view_->refreshTransport();
-        }
-    });
-    followContinuations(link);
-}
-
 void Workspace::connectLocalEngine() {
     // Built once, before anything that needs a catalogue: the panel, the
     // search dialog and dynamic playlists all take this rather than a path.
@@ -81,9 +54,13 @@ void Workspace::connectLocalEngine() {
     sayVersion(*localEngine().playback);
     watchFileWork(localEngine());
     watchTogether(localEngine());
-    watchPlayback(localEngine());
+    followContinuations(localEngine());
     transport_ = localPlayback();
     connect(localPlayback(), &EnginePlayback::changed, this, [this] {
+        followIfStartedElsewhere(localPlayback());
+        if (transport_ == localPlayback()) {
+            view_->refreshTransport();
+        }
         // An outdated engine left alone while it played is renewed once it
         // has stopped.
         if (engine_renewal_pending_ &&
@@ -316,7 +293,13 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
             view_->engineListsChanged();
         });
     }
-    watchPlayback(*link);
+    connect(link->playback, &EnginePlayback::changed, this, [this, link] {
+        followIfStartedElsewhere(link->playback);
+        if (transport_ == link->playback) {
+            view_->refreshTransport();
+        }
+    });
+    followContinuations(*link);
     connect(link->playback, &EnginePlayback::ratingChanged, this,
             [this, link](const QString& hash, const unsigned rating) {
                 adoptEngineRating(link->key, hash, rating);

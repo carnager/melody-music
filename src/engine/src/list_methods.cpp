@@ -3,7 +3,6 @@
 #include "trackknife/engine/list_methods.hpp"
 
 #include "trackknife/engine/local_catalogue.hpp"
-#include "trackknife/engine/outputs.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/revision_wire.hpp"
 #include "trackknife/engine/track_description.hpp"
@@ -429,8 +428,7 @@ void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& playe
 }
 
 void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspace, EventSink sink,
-                           Player& player, const LocalCatalogue* catalogue,
-                           const Outputs* outputs) {
+                           Player& player, const LocalCatalogue* catalogue) {
     // Every client hears of every change, so a list open in two places is
     // refreshed -- or, with unsaved edits, flagged -- in both.
     const auto changed = [sink](const persistence::EngineListSummary* summary,
@@ -499,15 +497,8 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         return rendered;
     });
 
-    const auto followers = [&player, outputs](const core::StableId& id) {
-        auto following = outputs ? outputs->players() : std::vector<Player*>{&player};
-        std::erase_if(following, [list = id.to_string()](Player* candidate) {
-            return candidate->queue_list() != list;
-        });
-        return following;
-    };
     dispatcher.on(
-        "list.save", [&workspace, changed, followers](const Json& params) -> core::Result<Json> {
+        "list.save", [&workspace, changed, &player](const Json& params) -> core::Result<Json> {
             // Without an id it is a new list, and the engine names it.
             core::StableId id = core::StableId::random();
             if (params.contains("id")) {
@@ -559,23 +550,17 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             if (!saved) {
                 return std::unexpected(std::move(saved.error()));
             }
-            const auto following = followers(id);
             if (saved->revision == 1) {
-                // A new playlist cannot already have followers. Its ID may
-                // have named a tab in a client's playback.replace_queue.
-                for (auto* candidate : following) {
-                    candidate->forget_queue_list(id.to_string());
-                }
-            } else if (!following.empty()) {
-                const auto rows = queue_of(std::move(parsed));
+                // A new playlist cannot already have a player following it.
+                player.forget_queue_list(id.to_string());
+            } else if (player.queue_list() == id.to_string()) {
+                auto rows = queue_of(std::move(parsed));
                 std::vector<core::StableId> entries;
                 entries.reserve(rows.size());
                 for (const auto& row : rows) {
                     entries.push_back(row.entry_id);
                 }
-                for (auto* candidate : following) {
-                    candidate->follow_list(id.to_string(), rows, entries);
-                }
+                player.follow_list(id.to_string(), std::move(rows), entries);
             }
             changed(&*saved, saved->id);
             return summary_json(*saved);
@@ -584,7 +569,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
     // What changed, not the list again. The queue played from the
     // list follows it in the same request.
     dispatcher.on(
-        "list.edit", [&workspace, changed, followers](const Json& params) -> core::Result<Json> {
+        "list.edit", [&workspace, changed, &player](const Json& params) -> core::Result<Json> {
             auto id = required_id(params);
             if (!id) {
                 return std::unexpected(std::move(id.error()));
@@ -636,8 +621,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             // The items come back only for a queue to follow: reading a long
             // list back for every batch it is made in would cost its length each
             // time.
-            auto following = followers(*id);
-            const bool played = !following.empty();
+            const bool played = player.queue_list() == id->to_string();
             auto edited = workspace.edit_engine_list(
                 *id, revision->get<std::uint64_t>(), parsed, now_ms(),
                 name ? std::optional<std::string_view>{*name} : std::nullopt, kind, played);
@@ -645,12 +629,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                 return std::unexpected(std::move(edited.error()));
             }
             if (played) {
-                auto rows = queue_of(std::move(edited->items));
-                auto* last = following.back();
-                following.pop_back();
-                for (auto* candidate : following)
-                    candidate->follow_list(id->to_string(), rows, fresh);
-                last->follow_list(id->to_string(), std::move(rows), fresh);
+                player.follow_list(id->to_string(), queue_of(std::move(edited->items)), fresh);
             }
             changed(&edited->summary, *id);
             return summary_json(edited->summary);
@@ -678,7 +657,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
     });
 
     dispatcher.on(
-        "list.delete", [&workspace, changed, followers](const Json& params) -> core::Result<Json> {
+        "list.delete", [&workspace, changed, &player](const Json& params) -> core::Result<Json> {
             auto id = required_id(params);
             if (!id) {
                 return std::unexpected(std::move(id.error()));
@@ -701,9 +680,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                 return std::unexpected(std::move(deleted.error()));
             }
             if (*deleted) {
-                for (auto* candidate : followers(*id)) {
-                    candidate->forget_queue_list(id->to_string());
-                }
+                player.forget_queue_list(id->to_string());
                 changed(nullptr, *id);
                 if (draft) {
                     changed(nullptr, *draft);
@@ -927,8 +904,7 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         return Json{{"changed", std::move(ids)}};
     });
 
-    // A speaker follows this playlist. Adding to an idle speaker can
-    // prepare it without starting the music.
+    // A client can fill an empty queue without starting playback.
     dispatcher.on("list.play", [&workspace, &player](const Json& params) -> core::Result<Json> {
         auto id = required_id(params);
         if (!id) {

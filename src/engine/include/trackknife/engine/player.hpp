@@ -188,7 +188,7 @@ class Player final {
     // keeps playing if it was: the music moves rooms rather than restarting.
     [[nodiscard]] audio::LocalAuditionService* local_output() const noexcept;
     // Null chooses no output: the queue stays, nothing plays.
-    [[nodiscard]] core::Result<void> set_output(audio::Audition* output, bool pause = false);
+    [[nodiscard]] core::Result<void> set_output(audio::Audition* output);
     [[nodiscard]] audio::Audition* current_output() const;
     // Whether a path is in the queue or among the asks: what the engine will
     // stream to an agent, and nothing else.
@@ -432,9 +432,6 @@ class Player final {
     void follow_gapless_locked(const audio::LocalAuditionSnapshot& snapshot);
 
     mutable std::mutex mutex_;
-    // A playthrough belongs to the queue. An output's decoder can
-    // restart or use the same instance number as another device.
-    std::uint64_t playthrough_{0};
     mutable std::uint64_t state_sequence_{0};
     // What this engine told its output and the output has not yet shown:
     // an output applies a command on its own thread -- an agent, over the

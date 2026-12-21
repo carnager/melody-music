@@ -101,7 +101,7 @@ async def test_the_real_engine(hass: HomeAssistant, real_engine: int) -> None:
     state = hass.states.get(player)
     assert state.state == STATE_IDLE
     assert state.attributes[ATTR_INPUT_SOURCE_LIST]
-    assert await entry.runtime_data.call("playback.now_playing") == {"playback": "main", "track": None}
+    assert await entry.runtime_data.call("playback.now_playing") == {"track": None}
     await hass.services.async_call(
         MEDIA_PLAYER,
         SERVICE_VOLUME_SET,

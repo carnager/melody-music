@@ -164,7 +164,7 @@ class MelodyPlayer(MediaPlayerEntity):
 
     @callback
     def _event(self, name: str, data: dict[str, Any]) -> None:
-        if name == "playback.changed" and data.get("playback", "main") == "main":
+        if name == "playback.changed":
             self._apply_state(data)
             self.async_write_ha_state()
         elif name == "outputs.changed":

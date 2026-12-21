@@ -173,7 +173,7 @@ core::Result<void> ListContinuation::set(const std::string& list,
         }
         // Looked at again at the next tick: a list whose last track already
         // plays continues as soon as it is told to.
-        starts_.clear();
+        last_entry_.clear();
         store_locked();
     }
     announce();
@@ -185,12 +185,11 @@ bool ListContinuation::tick(Player& player) {
     const auto key = state.entry.to_string() + "/" + std::to_string(state.queue_revision);
     {
         const std::lock_guard guard{mutex_};
-        auto& [last_entry, last_instance] = starts_[&player];
-        if (state.entry.is_nil() || (key == last_entry && state.instance == last_instance)) {
+        if (state.entry.is_nil() || (key == last_entry_ && state.instance == last_instance_)) {
             return false;
         }
-        last_entry = key;
-        last_instance = state.instance;
+        last_entry_ = key;
+        last_instance_ = state.instance;
     }
     return continue_if_ending(player) > 0U;
 }

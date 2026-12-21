@@ -86,7 +86,7 @@ void ListsCatalog::present() {
         // What is open here is as this window has it: newer than the engine's
         // until it is sent, and there even with the engine away.
         for (const auto* tab : open_tabs) {
-            if (!tab->queue_playback.empty() || EngineKey::of(tab->document) != engine->key) {
+            if (tab->queue_view || EngineKey::of(tab->document) != engine->key) {
                 continue;
             }
             const auto id = document_text(tab->document.id);

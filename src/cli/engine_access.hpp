@@ -76,7 +76,6 @@ enum class Placement {
 // `entries` put where `placement` says. The answer is the last call's:
 // playback.play's for play.
 [[nodiscard]] core::Result<Json> place(protocol::Client& client, Placement placement,
-                                       const std::vector<Json>& entries,
-                                       const std::string& playback = "main");
+                                       const std::vector<Json>& entries);
 
 } // namespace trackknife::cli

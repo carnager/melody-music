@@ -43,8 +43,9 @@ private data class Playing(
 /**
  * Whether hardware volume keys should control the engine's remote volume
  * (exposed to Android as a cast/remote session) instead of this phone's own
- * media volume. While the phone is loaded, only switch to remote volume
- * once the engine confirms a separate queue here and another under control.
+ * media volume. Only true when a track is playing on another output -- never
+ * while idle, while outputs are still unknown, or while this phone's speaker
+ * is selected or loaded locally.
  */
 internal fun isRemoteOutput(
     outputs: List<com.melody.next.engine.Output>,
@@ -52,12 +53,9 @@ internal fun isRemoteOutput(
     phoneLoaded: Boolean,
     hasTrack: Boolean,
 ): Boolean {
-    if (!hasTrack) return false
+    if (!hasTrack || phoneLoaded) return false
     val selected = outputs.firstOrNull { it.selected } ?: return false
-    if (!selected.online || selected.isThisPhone(speakerName)) return false
-    return !phoneLoaded || outputs.any {
-        it.isThisPhone(speakerName) && it.online && it.hasTransport && it.playback != selected.playback
-    }
+    return !selected.isThisPhone(speakerName)
 }
 
 @UnstableApi
@@ -142,6 +140,9 @@ private class EnginePlayer(
         )
         if (hasAfter) commands.addAll(COMMAND_SEEK_TO_NEXT, COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
         if (entry != null) commands.addAll(COMMAND_SEEK_TO_PREVIOUS, COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+        // The engine's volume is what the phone's volume keys change, as
+        // they would a cast device's -- only when the engine plays on another
+        // speaker, never when this phone plays locally or outputs are unknown.
         val remote = remoteVolume
         if (remote) {
             commands.addAll(COMMAND_GET_DEVICE_VOLUME, COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS, COMMAND_ADJUST_DEVICE_VOLUME_WITH_FLAGS)
@@ -150,7 +151,7 @@ private class EnginePlayer(
         // resumes once the speaker is back. Shown as buffering, wanting to
         // play -- which keeps this service in front, and with it the network
         // the speaker needs to get back at all.
-        val waiting = speakerReconnecting.value && !remote
+        val waiting = speakerReconnecting.value
         val builder = State.Builder()
             .setAvailableCommands(commands.build())
             .setPlayWhenReady(state.playing || waiting, PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
@@ -197,7 +198,7 @@ private class EnginePlayer(
         // Paused by hand while waiting for the speaker: it plays on from its
         // buffer meanwhile, so it is paused here, and the waiting
         // stops; the engine hears it when the speaker is back.
-        if (!playWhenReady && speakerReconnecting.value && !remoteVolume) {
+        if (!playWhenReady && speakerReconnecting.value) {
             stopWaiting()
             return Futures.immediateVoidFuture()
         }

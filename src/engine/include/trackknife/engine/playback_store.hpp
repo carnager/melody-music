@@ -8,7 +8,6 @@
 #include "trackknife/engine/workspace.hpp"
 
 #include <chrono>
-#include <mutex>
 #include <string>
 
 namespace trackknife::engine {
@@ -35,9 +34,11 @@ class PlaybackStore final {
     static constexpr auto output_key = "playback.output.v1";
 
     PlaybackStore(Player& player, Workspace& workspace,
-                  std::chrono::milliseconds interval = std::chrono::seconds{5},
-                  std::string suffix = {});
+                  std::chrono::milliseconds interval = std::chrono::seconds{5});
     ~PlaybackStore();
+
+    // Convert the former per-speaker queues once, before accepting clients.
+    [[nodiscard]] static core::Result<void> consolidate(Workspace& workspace);
 
     // Reads what was stored and hands it to the player, paused where it left
     // off. Answers whether anything was restored; an engine that has never run
@@ -53,8 +54,6 @@ class PlaybackStore final {
     void stop();
 
   private:
-    std::mutex writer_;
-    std::string suffix_;
     Player* player_;
     Workspace* workspace_;
     std::chrono::milliseconds interval_;

@@ -10,6 +10,7 @@
 #include "trackknife/audio/audition.hpp"
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/engine/list_methods.hpp"
+#include "trackknife/engine/outputs.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/playback_store.hpp"
 #include "trackknife/engine/player.hpp"
@@ -1125,6 +1126,75 @@ void requests_follow_the_same_entries_after_a_handover() {
     }
 }
 
+void speaker_queues_become_playlists(const std::filesystem::path& directory) {
+    using trackknife::protocol::Json;
+    using Store = engine::PlaybackStore;
+    auto workspace = engine::Workspace::open(directory / "speakers.sqlite3");
+    require(workspace.has_value(), "the workspace opens");
+    const auto put = [&](const std::string& key, const Json& value) {
+        require(workspace->save_engine_state(key, value.dump(), 1).has_value(), "saved state");
+    };
+    const auto track = entry("/music/main.flac");
+    const auto other = entry("/music/other.flac");
+    const auto ask = entry("/music/request.flac");
+    const auto selection = engine::Outputs::selection_key;
+    const auto routes = Json{{"main", "agent:Phone"}, {"1", "local"}, {"2", "agent:Desk"}};
+    put(selection, routes);
+    put(Store::queue_key,
+        Json{{"queue", engine::queue_json({track})}, {"entry", track.entry_id.to_string()}});
+    put(Store::position_key, Json{{"entry", track.entry_id.to_string()},
+                                  {"position_ms", 32000},
+                                  {"revision", Json{{"device", 1}, {"inode", 2}, {"size", 3}}}});
+    put(std::string{Store::queue_key} + ".1",
+        Json{{"queue", engine::queue_json({other})},
+             {"asks", engine::queue_json({ask})},
+             {"requests", Json::array({ask.entry_id.to_string(), other.entry_id.to_string()})}});
+    const auto existing = core::StableId::random();
+    const auto item = engine::list_item_from_json(engine::queue_json({other}).at(0));
+    require(item && workspace->save_engine_list(existing, "Keep",
+                                                trackknife::persistence::EngineListKind::saved,
+                                                {*item}, 0, 0),
+            "shared list");
+    put(std::string{Store::queue_key} + ".2",
+        Json{{"queue", engine::queue_json({other})}, {"list", existing.to_string()}});
+
+    require(Store::consolidate(*workspace).has_value(), "speaker queues consolidated");
+    // Simulate interruption just before the final selection write.
+    put(selection, routes);
+    require(Store::consolidate(*workspace) && Store::consolidate(*workspace),
+            "recovery can resume and a normal restart does nothing");
+    const auto selected = workspace->load_engine_state(selection);
+    require(selected && *selected == "agent:Phone", "the main speaker remains selected");
+    auto player = engine::Player::create_without_audio();
+    Store reader{*player, *workspace};
+    require(reader.restore() && player->queue().size() == 1 &&
+                player->state().entry == track.entry_id &&
+                player->checkpoint().position.position_ms == 32000,
+            "the main queue keeps its position");
+    const auto lists = workspace->load_engine_lists();
+    require(lists && lists->size() == 4, "shared playlists and resumed imports are not duplicated");
+    bool active = false;
+    bool recovered = false;
+    bool requests = false;
+    for (const auto& summary : *lists) {
+        if (summary.id == existing) {
+            continue;
+        }
+        const auto list = workspace->load_engine_list(summary.id);
+        require(list && *list, "the recovered playlist opens");
+        const auto& items = (**list).items;
+        if (summary.id.to_string() == player->queue_list()) {
+            active = items.size() == 1 && items.front().entry_id == track.entry_id;
+        } else if (items.size() == 2) {
+            requests = items.front().raw_path == ask.source.raw_path &&
+                       items.back().raw_path == other.source.raw_path;
+        } else {
+            recovered = items.size() == 1 && items.front().entry_id == other.entry_id;
+        }
+    }
+    require(active && recovered && requests, "playlists preserve the queue and Up Next order");
+}
+
 void saving_a_position_only_copies_a_changed_queue(const std::filesystem::path& directory) {
     auto workspace = engine::Workspace::open(directory / "positions.sqlite3");
     require(workspace.has_value(), "the workspace opens");
@@ -1459,6 +1529,7 @@ int main(int argc, char** argv) {
     play_reloads_a_failed_track();
     what_the_output_was_told_shows_until_it_catches_up();
     requests_follow_the_same_entries_after_a_handover();
+    speaker_queues_become_playlists(directory);
     saving_a_position_only_copies_a_changed_queue(directory);
     a_restored_place_survives_the_output_chosen_after_it();
     a_failure_to_play_says_why();

@@ -220,21 +220,10 @@ data class Output(
     val local: Boolean,
     val online: Boolean,
     val selected: Boolean,
-    val playback: String = "",
-    val stamp: String = "",
-    val track: String = "",
-    val status: String = "",
-    val occupied: Boolean = false,
-    val listId: String = "",
 ) {
-    // Keep the controlled queue reachable so it can move to another speaker.
-    val showInSelector: Boolean get() = online || selected
-
-    val hasTransport: Boolean get() = playback.isNotEmpty() && (status == "playing" || status == "paused")
-
     /** Whether this output is this phone's own speaker, even if renamed on the engine. */
     fun isThisPhone(speakerName: String): Boolean =
-        id == "agent:$speakerName"
+        !local && (id == "agent:$speakerName" || name == speakerName)
 
     companion object {
         fun from(json: JSONObject) = Output(
@@ -243,12 +232,6 @@ data class Output(
             local = json.optBoolean("local"),
             online = json.optBoolean("online", true),
             selected = json.optBoolean("selected"),
-            playback = json.text("playback"),
-            stamp = json.text("stamp"),
-            track = json.text("track"),
-            status = json.text("status"),
-            occupied = json.optBoolean("occupied"),
-            listId = json.text("list"),
         )
     }
 }
@@ -442,6 +425,5 @@ data class QueueSnapshot(
     val entry: String,
     val positionMs: Long,
     val playing: Boolean,
-    val playback: String = "main",
     val listId: String = "",
 )

@@ -71,16 +71,14 @@ void register_service(protocol::Dispatcher& dispatcher, Service& service,
     }
     dispatcher.on(prefix + "love", [&service](const Json& params) {
         const auto loved = params.value("loved", true);
-        const auto playback =
-            params.contains("playback") ? text(params, "playback").value_or("") : "main";
         const auto done = [] { return Json::object(); };
         if constexpr (lastfm) {
-            return service.love(text(params, "artist"), text(params, "title"), loved, playback)
+            return service.love(text(params, "artist"), text(params, "title"), loved)
                 .transform(done);
         } else {
             return service
                 .love(text(params, "artist"), text(params, "title"), text(params, "recording_mbid"),
-                      loved, playback)
+                      loved)
                 .transform(done);
         }
     });

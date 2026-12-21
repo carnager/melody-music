@@ -29,7 +29,6 @@
 #include "trackknife/protocol/version.hpp"
 #include "uicommon/track_row_roles.hpp"
 #include "workspace/desktop_presence.hpp"
-#include "workspace/output_choices.hpp"
 #include "workspace/workspace.hpp"
 
 #include <QAction>
@@ -179,9 +178,6 @@ class EnginePlaybackTest final : public QObject {
   private slots:
     void initTestCase();
     void cleanup();
-    void onlyTheControlledSpeakerStaysVisibleOffline();
-    void controlShowsTheSpeakersPlaylistOnce();
-    void temporaryTabsFollowTheirQueues();
     void playingATrackDrivesTheEnginesPlayer();
     void modesAndReplayGainReachTheEngine();
     void upNextDecidesWhatTheEnginePlaysNext();
@@ -221,190 +217,6 @@ void EnginePlaybackTest::cleanup() {
     settings.clear();
     settings.sync();
     QDir{QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)}.removeRecursively();
-}
-
-void EnginePlaybackTest::onlyTheControlledSpeakerStaysVisibleOffline() {
-    Workspace workspace;
-    auto& choices = *workspace.outputs_;
-    EnginePlayback::State state;
-    state.outputs.resize(2);
-    auto& local = state.outputs.front();
-    local.id = "local";
-    local.local = true;
-    local.selected = true;
-    local.online = true;
-    auto& phone = state.outputs.back();
-    phone.id = "agent:Phone";
-    phone.name = "Phone";
-    phone.occupied = true;
-    phone.stamp = "phone-queue";
-
-    QVERIFY(choices.takeOutputs(state).shown.isEmpty());
-    QVERIFY(!choices.outputMenu().speakers_shown);
-    phone.online = true;
-    QVERIFY(choices.takeOutputs(state).menu_changed);
-    QCOMPARE(choices.outputMenu().speakers.size(), 2U);
-    phone.online = false;
-    QVERIFY(choices.takeOutputs(state).menu_changed);
-    QVERIFY(choices.outputMenu().speakers.empty());
-    QVERIFY(!choices.takeOutputs(state).menu_changed);
-
-    // Reopening a queue on a disconnected phone must still allow moving it.
-    local.selected = false;
-    phone.selected = true;
-    QVERIFY(choices.takeOutputs(state).shown.contains(QStringLiteral("offline")));
-    const auto menu = choices.outputMenu();
-    QCOMPARE(menu.speakers.size(), 2U);
-    QVERIFY(menu.speakers.back().checked);
-    QCOMPARE(menu.speakers.front().source_stamp, phone.stamp);
-}
-
-void EnginePlaybackTest::controlShowsTheSpeakersPlaylistOnce() {
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const std::filesystem::path socket{
-        directory.filePath(QStringLiteral("engine.sock")).toStdString()};
-    auto player = engine::Player::create();
-    QVERIFY(player.has_value());
-    RecordingEngine recorder{**player};
-    LocalTrackRow track;
-    track.raw_path = "/shared.flac";
-    recorder.dispatcher().on("outputs.control", [](const protocol::Json& params) {
-        return core::Result<protocol::Json>{protocol::Json{{"playback", params.at("id")}}};
-    });
-    recorder.dispatcher().on(
-        "playback.state", [entry = track.entry_id.to_string()](const protocol::Json& params) {
-            if (params.value("playback", std::string{}) == "caprica") {
-                return core::Result<protocol::Json>{protocol::Json{{"playback", "caprica"},
-                                                                   {"status", "paused"},
-                                                                   {"entry", entry},
-                                                                   {"queue_size", 2}}};
-            }
-            return core::Result<protocol::Json>{
-                protocol::Json{{"playback", "main"}, {"status", "stopped"}}};
-        });
-    auto server = engine::Server::listen(socket, recorder.dispatcher());
-    QVERIFY(server.has_value());
-    (*server)->start();
-    QSettings{}.setValue(QLatin1String(SettingsDialog::library_local_engine_socket_key),
-                         QString::fromStdString(socket.string()));
-
-    BenchMainWindow window;
-    window.show();
-    auto& workspace = window.workspace();
-    QTRY_VERIFY(workspace.lists_restored_ && workspace.playingOnEngine());
-    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
-    QVERIFY(tabs != nullptr);
-    // The same song in two lists, and twice in the one Caprica is playing.
-    LocalTrackRow other;
-    other.raw_path = track.raw_path;
-    auto* browsing = workspace.addScratchList("Browsing", EngineKey::local(), true);
-    browsing->model->replaceRows({other});
-    auto* album = workspace.addScratchList("Album", EngineKey::local(), false);
-    album->model->replaceRows({other, track});
-    QCOMPARE(tabs->currentWidget(), browsing->view);
-    const auto count = tabs->count();
-
-    workspace.transport_->selectOutput("caprica", true);
-    QTRY_COMPARE(tabs->currentWidget(), album->view);
-    QCOMPARE(tabs->count(), count);
-    QVERIFY(workspace.tabChrome(*album).playing);
-    QCOMPARE(album->view->currentIndex().row(), 1);
-    QVERIFY(album->model->index(1, 0).data(ui::track_current_role).toBool());
-
-    tabs->setCurrentWidget(browsing->view);
-    emit workspace.transport_->changed();
-    QCOMPARE(tabs->currentWidget(), browsing->view);
-    workspace.transport_->selectOutput("main", true);
-    QTRY_VERIFY(workspace.transport_->state().entry.isEmpty());
-    QCOMPARE(tabs->currentWidget(), browsing->view);
-    QVERIFY(!workspace.tabChrome(*album).playing);
-    QVERIFY(!album->model->index(1, 0).data(ui::track_current_role).toBool());
-    (*server)->stop();
-}
-
-void EnginePlaybackTest::temporaryTabsFollowTheirQueues() {
-    QTemporaryDir directory;
-    QVERIFY(directory.isValid());
-    const std::filesystem::path socket{
-        directory.filePath(QStringLiteral("engine.sock")).toStdString()};
-    auto player = engine::Player::create();
-    QVERIFY(player.has_value());
-    RecordingEngine recorder{**player};
-    engine::QueueEntry track;
-    track.source.raw_path = "/shared.flac";
-    (*player)->replace_queue({track});
-    auto& dispatcher = recorder.dispatcher();
-    dispatcher.on("outputs.control", [](const protocol::Json& params) {
-        return core::Result<protocol::Json>{protocol::Json{{"playback", params.at("id")}}};
-    });
-    // Both queues share the very same entry. Only the player identifies a temporary tab.
-    dispatcher.on("playback.state",
-                  [entry = track.entry_id.to_string()](const protocol::Json& params) {
-                      const auto id = params.value("playback", std::string{"main"});
-                      protocol::Json state{{"playback", id}};
-                      if (id != "main") {
-                          state["status"] = "paused";
-                          state["entry"] = entry;
-                          state["queue_size"] = 1;
-                      }
-                      return core::Result<protocol::Json>{std::move(state)};
-                  });
-    std::atomic_bool moved{false};
-    dispatcher.on("outputs.select", [&moved](const protocol::Json& params) {
-        moved.store(true);
-        return core::Result<protocol::Json>{protocol::Json{{"playback", params.at("playback")}}};
-    });
-    dispatcher.on("outputs.list", [&moved](const protocol::Json&) {
-        const bool swapped = moved.load();
-        const auto speakers = protocol::Json::array({{{"id", "a"},
-                                                      {"name", "Caprica"},
-                                                      {"online", true},
-                                                      {"playback", swapped ? "two" : "one"}},
-                                                     {{"id", "b"},
-                                                      {"name", "Phone"},
-                                                      {"online", true},
-                                                      {"playback", swapped ? "one" : "two"}}});
-        return core::Result<protocol::Json>{protocol::Json{{"outputs", speakers}}};
-    });
-    auto server = engine::Server::listen(socket, dispatcher);
-    QVERIFY(server.has_value());
-    (*server)->start();
-    QSettings{}.setValue(QLatin1String(SettingsDialog::library_local_engine_socket_key),
-                         QString::fromStdString(socket.string()));
-    BenchMainWindow window;
-    window.show();
-    auto& workspace = window.workspace();
-    QTRY_VERIFY(workspace.lists_restored_ && workspace.playingOnEngine());
-    auto* mine = workspace.addScratchList("Playing on Caprica", EngineKey::local(), true);
-    const auto count = workspace.list_tabs_.size();
-    auto* playback = workspace.transport_;
-    playback->selectOutput("one", true);
-    QTRY_COMPARE(workspace.list_tabs_.size(), count + 1);
-    auto* first = workspace.list_tabs_.back().get();
-    QCOMPARE(first->document.name, "Playing on Caprica");
-    QVERIFY(!first->document.dirty);
-    QCOMPARE(mine->model->rowCount(), 0);
-    playback->selectOutput("two", true);
-    QTRY_COMPARE(workspace.list_tabs_.size(), count + 2);
-    auto* second = workspace.list_tabs_.back().get();
-    QCOMPARE(second->document.name, "Playing on Phone");
-    QCOMPARE(workspace.collectWrites().size(), count);
-
-    playback->selectOutput("a");
-    QTRY_COMPARE(second->document.name, "Playing on Caprica");
-    QCOMPARE(first->document.name, "Playing on Phone");
-    QCOMPARE(mine->document.name, "Playing on Caprica");
-    workspace.renameList(*second, QStringLiteral("Favorites"));
-    QCOMPARE(workspace.collectWrites().size(), count + 1);
-    QVERIFY(second->queue_playback.empty());
-    // On the other speaker, a real playlist now holds what plays.
-    playback->selectOutput("one", true);
-    QTRY_COMPARE(workspace.list_tabs_.size(), count + 1);
-    QCOMPARE(workspace.list_tabs_.back().get(), second);
-    QCOMPARE(second->document.name, "Favorites");
-    QCOMPARE(second->model->rowCount(), 1);
-    (*server)->stop();
 }
 
 void EnginePlaybackTest::playingATrackDrivesTheEnginesPlayer() {
@@ -666,31 +478,24 @@ void EnginePlaybackTest::aSameSizeReplacementElsewhereReachesTheList() {
     third.source.raw_path = raw_paths[2];
     engine::QueueEntry fourth;
     fourth.source.raw_path = raw_paths[3];
+    const auto changed = (*server)->sink();
     (*player)->replace_queue({third, fourth});
-    (*server)->sink()(
-        protocol::Event{.name = "playback.changed", .data = engine::to_json((*player)->state())});
+    changed({.name = "playback.changed", .data = engine::to_json((*player)->state())});
 
-    auto& workspace = window.workspace();
     QTRY_COMPARE_WITH_TIMEOUT(tabs->count(), 2, 10'000);
-    auto* temporary = workspace.list_tabs_.back().get();
-    QCOMPARE(tabs->currentWidget(), temporary->view);
-    QCOMPARE(temporary->model->rowCount(), 2);
-    QCOMPARE(temporary->model->rowOfEntry(third.entry_id, -1), 0);
-    QCOMPARE(temporary->model->rowOfEntry(fourth.entry_id, -1), 1);
+    QTRY_VERIFY(tabs->currentWidget() != view);
+    auto* live = qobject_cast<QTableView*>(tabs->currentWidget());
+    QVERIFY(live);
+    auto* queue = qobject_cast<LocalListModel*>(live->model());
+    QVERIFY(queue);
+    QTRY_VERIFY(queue->rowOfEntry(third.entry_id, -1) >= 0 &&
+                queue->rowOfEntry(fourth.entry_id, -1) >= 0);
     QCOMPARE(model->rowCount(), 2);
-    QCOMPARE(model->rows().front().raw_path, raw_paths[0]);
-
-    // Replacing a temporary queue reuses that tab. Starting the original
-    // playlist again retires it, without a discard dialog.
-    (*player)->replace_queue({fourth, third});
-    (*server)->sink()(
-        protocol::Event{.name = "playback.changed", .data = engine::to_json((*player)->state())});
-    QTRY_COMPARE(temporary->model->rowOfEntry(fourth.entry_id, -1), 0);
-    QCOMPARE(tabs->count(), 2);
-    tabs->setCurrentWidget(view);
-    emit view->doubleClicked(model->index(0, 0));
-    QTRY_COMPARE(tabs->count(), 1);
-    QCOMPARE(tabs->currentWidget(), view);
+    QCOMPARE(model->rowOfEntry(third.entry_id, -1), -1);
+    (*player)->replace_queue({});
+    changed({.name = "playback.changed", .data = engine::to_json((*player)->state())});
+    QTRY_COMPARE(queue->rowCount(), 0);
+    QCOMPARE(model->rowCount(), 2);
 
     (*server)->stop();
 }

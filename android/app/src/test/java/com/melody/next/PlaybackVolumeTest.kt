@@ -30,14 +30,6 @@ class PlaybackVolumeTest {
     )
 
     @Test
-    fun onlyTheControlledSpeakerStaysInTheSelectorWhileOffline() {
-        val away = phone.copy(online = false, occupied = true)
-        assertTrue(away.showInSelector)
-        assertFalse(away.copy(selected = false).showInSelector)
-        assertTrue(away.copy(selected = false, online = true).showInSelector)
-    }
-
-    @Test
     fun staysLocalBeforeOutputsArrive() {
         assertFalse(
             isRemoteOutput(
@@ -97,14 +89,6 @@ class PlaybackVolumeTest {
                 hasTrack = true,
             ),
         )
-    }
-
-    @Test
-    fun volumeFollowsTheControlledRoomWhenThisPhoneHasItsOwnQueue() {
-        val here = phone.copy(selected = false, playback = "phone", status = "playing")
-        val room = receiver.copy(playback = "main", status = "playing")
-        assertTrue(isRemoteOutput(listOf(here, room), phone.name, phoneLoaded = true, hasTrack = true))
-        assertFalse(isRemoteOutput(listOf(here, room.copy(online = false)), phone.name, phoneLoaded = true, hasTrack = true))
     }
 
     @Test

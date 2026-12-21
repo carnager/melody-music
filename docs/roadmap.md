@@ -20,18 +20,17 @@ You can undo writes while the editor that made them is open.
 [Melody Tagger](standalone-tagger.md) opens the same editor directly from
 a file manager or another player.
 
-[Independent playback](independent-playback.md) lets several speakers play
-different music. You can control a speaker or move music to it mid-track.
+Each engine shares its playlists and queue across clients. You can
+[switch speakers](outputs.md) mid-track.
 
 ## Toward 1.0
 
 These checks remain before 1.0.
 
-- [ ] Try independent playback with a phone, desktop and UPnP speaker.
-  Check the move confirmation, media keys, phone widget and reconnection
-  while two queues are playing.
+- [ ] Switch playback between a phone, desktop and UPnP speaker.
+  Check media keys, the phone widget and reconnection from both clients.
 - [ ] **The quiet period:** a few weeks of everyday use with no protocol or
-  schema change, counted from the last level bump (level 45 on 2026-12-21;
+  schema change, counted from the last level bump (level 46 on 2026-12-21;
   schema 53 on 2026-10-04).
 - [ ] **Measure again on the real setup** what changed since the measurements
   of 2026-10-03 (`docs/release-measurements.md`): a tag write on the NAS with

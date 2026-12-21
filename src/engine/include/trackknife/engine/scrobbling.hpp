@@ -12,7 +12,6 @@
 #include <deque>
 #include <filesystem>
 #include <functional>
-#include <map>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -114,17 +113,13 @@ struct ListenReply final {
     std::string message;
 };
 
-// Each service has one sampler per playback, a bounded queue and a worker. Only the
+// Each service has its own sampler, bounded queue and worker. Only the
 // submission itself runs outside the lock. A reply belongs to the account
 // that sent it, even across sign-out and sign-in with identical credentials.
 template <class Account> class ListenOutbox final {
   public:
     using Submit = std::function<ListenReply(const Account&, std::span<const HeardListen>, bool)>;
     ListenOutbox(Player& player, Catalogue& catalogue, std::filesystem::path file, Submit submit);
-    void add_player(const std::string& id, Player& player, Catalogue& catalogue) {
-        const std::lock_guard guard{mutex_};
-        samplers_.try_emplace(id, player, catalogue);
-    }
     void start();
     void stop() { worker_.stop(); }
     void tick(std::int64_t now_ms, std::int64_t wall_s);
@@ -136,8 +131,7 @@ template <class Account> class ListenOutbox final {
                                                std::optional<std::uint64_t> validated = {});
     [[nodiscard]] core::Result<void> set_library_only(bool on);
     [[nodiscard]] core::Result<std::pair<Account, HeardTrack>>
-    feedback(std::optional<std::string> artist, std::optional<std::string> title,
-             const std::string& playback);
+    feedback(std::optional<std::string> artist, std::optional<std::string> title);
     [[nodiscard]] std::string api_key() const
         requires std::same_as<Account, LastFmSession>;
 
@@ -149,7 +143,7 @@ template <class Account> class ListenOutbox final {
     std::mutex sending_;
     std::filesystem::path file_;
     Submit submit_;
-    std::map<std::string, ListenSampler> samplers_;
+    ListenSampler sampler_;
     std::optional<Account> account_;
     std::deque<HeardListen> pending_;
     std::string message_;

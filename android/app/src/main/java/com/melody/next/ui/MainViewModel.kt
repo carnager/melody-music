@@ -90,7 +90,6 @@ fun QueueEntry.toLibraryEntry() = LibraryEntry(
 class MainViewModel : ViewModel() {
     val app = MelodyApp.instance
     val client = app.client
-    var speakerSheet by mutableStateOf<EngineClient?>(null)
 
     // --- Where the screen is ---
     /** The library's home shows search -- its field has been tapped. */
@@ -195,7 +194,6 @@ class MainViewModel : ViewModel() {
                 if (level == LibraryLevel.Lists) reload()
                 kotlinx.coroutines.coroutineScope {
                     others.forEach { other ->
-                        launch { other.problems.collect { say(it) } }
                         launch { other.listsChanged.collect { id -> listChanged(id) } }
                         launch {
                             other.connection.collect { state ->
@@ -583,12 +581,11 @@ class MainViewModel : ViewModel() {
     // --- The queue ---
 
     fun removeFromQueue(engine: EngineClient, entry: QueueEntry) {
-        val playback = engine.playback
         val before = engine.queue.value
         val playlist = engine.state.value.listId
         engine.removeFromQueue(entry.entry)
         offerUndo("${entry.title}: removed") {
-            if (engine.playback == playback && engine.state.value.listId == playlist &&
+            if (engine.state.value.listId == playlist &&
                 engine.queue.value.map { it.entry } == before.map { it.entry }.filterNot { it == entry.entry }
             ) engine.replaceQueue(before)
         }
@@ -601,17 +598,15 @@ class MainViewModel : ViewModel() {
     }
 
     fun removeRequest(engine: EngineClient, entry: QueueEntry) {
-        val playback = engine.playback
         val before = engine.upNext.value
         engine.removeRequest(entry.entry)
-        offerUndo("${entry.title}: taken out of Up Next") { if (engine.playback == playback) engine.restoreRequests(before) }
+        offerUndo("${entry.title}: taken out of Up Next") { engine.restoreRequests(before) }
     }
 
     fun clearRequests(engine: EngineClient) {
-        val playback = engine.playback
         val before = engine.upNext.value
         engine.clearRequests()
-        offerUndo("Up Next was cleared") { if (engine.playback == playback) engine.restoreRequests(before) }
+        offerUndo("Up Next was cleared") { engine.restoreRequests(before) }
     }
 
     /** The queue kept as a saved list on its engine. */

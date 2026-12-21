@@ -80,7 +80,8 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
     chrome.mark = library            ? TabChrome::Mark::none
                   : engine.isLocal() ? TabChrome::Mark::this_computer
                                      : TabChrome::Mark::elsewhere;
-    const auto kind = tab.document.kind == persistence::ListKind::saved
+    const auto kind = tab.queue_view ? tr("Current queue on %1").arg(engineName(engine))
+                      : tab.document.kind == persistence::ListKind::saved
                           ? tr("Saved playlist on %1").arg(engineName(engine))
                           : tr("Working playlist on %1").arg(engineName(engine));
     const auto where = chrome.mark == TabChrome::Mark::this_computer
@@ -92,12 +93,6 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
         QStringLiteral("%1%2%3%4")
             .arg(kind, where, tab.document.pinned ? QStringLiteral(" · pinned") : QString{},
                  tab.document.dirty ? QStringLiteral(" · modified") : QString{});
-    if (const auto* owner = link(engine)) {
-        const auto speakers = owner->speakers_by_list.value(document_text(tab.document.id));
-        if (!speakers.isEmpty()) {
-            chrome.tooltip += tr(" · Playing on %1").arg(speakers.join(QStringLiteral(", ")));
-        }
-    }
     if (const auto continuation = continuationOf(tab)) {
         chrome.continues =
             continuation->name.isEmpty() ? tr("a dynamic playlist") : continuation->name;
@@ -250,7 +245,7 @@ Workspace::ModeTexts Workspace::modeTexts() const {
                                         "Click to cycle Off / On / One-shot."));
     texts.consume =
         cycle(playback_.modes.consume, QStringLiteral("Consume"),
-              QStringLiteral("Remove finished or skipped entries from the local list. Files stay "
+              QStringLiteral("Remove finished or skipped entries from the queue. Files stay "
                              "on disk. Click to cycle Off / On / One-shot."));
     for (const auto& [label, value] : replayGainModes()) {
         if (value == local_replaygain_) {

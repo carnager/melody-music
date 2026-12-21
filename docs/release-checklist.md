@@ -38,10 +38,9 @@ when only compilation succeeds.
   connection lost and regained from both ends, an engine of an older level
   said as such, and its library panel following changes made by another
   client or reported by `melody-watch`.
-- Try the engine's own speakers, an agent and a UPnP renderer. Play
-  [two queues](independent-playback.md) at once. Switch control without
-  interrupting either, move one to an idle speaker, then swap two busy
-  speakers and resume the displaced queue.
+- [Switch speakers](outputs.md) between local audio, an agent and UPnP.
+  Check the previous speaker stops, playback keeps its position and
+  Up Next, and all clients show the same playlist. Try it paused too.
 - File work on each engine, on a local disk and on the NAS: open folders,
   files and CUE logical tracks; edit and identify tags, one album and many;
   edit artwork; scan and store ReplayGain; rename and move; Undo this batch;

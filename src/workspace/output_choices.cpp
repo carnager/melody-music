@@ -116,19 +116,9 @@ void OutputChoices::configurePlaybackBuffer(const QString& profile, const int ca
         5'000);
 }
 
-void OutputChoices::selectOutput(const OutputMenu::Speaker& speaker, bool control) {
-    // The destination may have gone away while the move was being confirmed.
-    const auto target =
-        std::ranges::find(output_choices_, speaker.id, &EnginePlayback::State::Output::id);
-    if (target == output_choices_.end() || !target->online) {
-        workspace_.view()->showMessage(QObject::tr("%1 is no longer available").arg(speaker.label),
-                                       5'000);
-        return;
-    }
+void OutputChoices::selectOutput(const std::string& id) {
     if (workspace_.playingOnEngine()) {
-        workspace_.transport_->selectOutput(
-            speaker.id, control || speaker.control_only, speaker.source_stamp,
-            speaker.confirm ? speaker.destination_stamp : std::string{});
+        workspace_.transport_->selectOutput(id);
     }
 }
 
@@ -182,8 +172,10 @@ OutputChoices::OutputSummary OutputChoices::takeOutputs(const EnginePlayback::St
         return found == outputs.end() ? std::optional<EnginePlayback::State::Output>{}
                                       : std::optional{*found};
     };
+    auto available = state.outputs;
+    std::erase_if(available, [](const auto& output) { return !output.online && !output.selected; });
     const auto was = chosen(output_choices_);
-    const auto now = chosen(state.outputs);
+    const auto now = chosen(available);
     if (engine_output_seen_ && was && now && was->id == now->id && !now->local &&
         was->online != now->online) {
         workspace_.view()->showMessage(
@@ -194,14 +186,8 @@ OutputChoices::OutputSummary OutputChoices::takeOutputs(const EnginePlayback::St
     }
     const auto* playing = workspace_.linkOf(workspace_.transport_);
     const auto engine = playing != nullptr ? playing->key : EngineKey::local();
-    // Keep the controlled queue reachable even if its speaker disconnects.
-    auto speakers = state.outputs | std::views::filter([](const auto& output) {
-                        return output.online || output.selected;
-                    });
-    const bool outputs_changed =
-        engine != output_choices_engine_ || !std::ranges::equal(speakers, output_choices_);
-    if (outputs_changed)
-        output_choices_.assign(speakers.begin(), speakers.end());
+    const bool outputs_changed = available != output_choices_ || engine != output_choices_engine_;
+    output_choices_ = std::move(available);
     output_choices_engine_ = engine;
     engine_output_seen_ = true;
     summary.menu_changed = outputs_changed || choices != device_choices_ ||
@@ -306,46 +292,31 @@ OutputChoices::OutputSummary OutputChoices::takeOutputs(const EnginePlayback::St
 
 OutputChoices::OutputMenu OutputChoices::outputMenu() const {
     OutputMenu menu;
-    // With only local audio, the sound devices are the entire menu.
+    // Which of the engine's outputs plays -- shown once there is a
+    // choice, which is when an agent has ever registered.
     menu.speakers_shown =
         std::ranges::any_of(output_choices_, [](const auto& output) { return !output.local; });
     if (menu.speakers_shown) {
-        const auto chosen =
-            std::ranges::find_if(output_choices_, &EnginePlayback::State::Output::selected);
-        const bool occupied = chosen != output_choices_.end() && chosen->occupied;
         for (const auto& output : output_choices_) {
             auto label = outputLabel(output);
-            QString tooltip;
             if (!output.online) {
                 label += QStringLiteral(" (offline)");
-                tooltip =
-                    QObject::tr("Playback waits for this speaker. Choose another to move it.");
             }
-            QString detail;
-            if (output.occupied) {
-                detail = displayText(output.track);
-                if (detail.isEmpty())
-                    detail = QObject::tr("Queued tracks");
-                else if (output.status != "playing")
-                    detail = QObject::tr("%1 · %2").arg(
-                        output.status == "paused" ? QObject::tr("Paused") : QObject::tr("Queued"),
-                        detail);
+            QString tooltip;
+            // An offline agent can still be chosen: the music waits there
+            // and starts when it is back.
+            if (!output.online) {
+                tooltip = QStringLiteral("Not connected. Chosen, it plays as soon as it is back.");
             }
-            menu.speakers.push_back(OutputMenu::Speaker{
-                .id = output.id,
-                .label = std::move(label),
-                .tooltip = std::move(tooltip),
-                .checked = output.selected,
-                .icon = output.icon,
-                .local = output.local,
-                .detail = detail,
-                .source_name = chosen != output_choices_.end() ? outputLabel(*chosen) : QString{},
-                .source_stamp = chosen != output_choices_.end() ? chosen->stamp : std::string{},
-                .destination_stamp = output.stamp,
-                .confirm = occupied && output.occupied && !output.selected,
-                .control_only = !occupied && output.occupied});
+            menu.speakers.push_back(OutputMenu::Speaker{.id = output.id,
+                                                        .label = std::move(label),
+                                                        .tooltip = std::move(tooltip),
+                                                        .checked = output.selected,
+                                                        .icon = output.icon,
+                                                        .local = output.local});
         }
-
+        const auto chosen =
+            std::ranges::find_if(output_choices_, &EnginePlayback::State::Output::selected);
         menu.devices_heading = chosen != output_choices_.end()
                                    ? QStringLiteral("Sound device on %1").arg(outputLabel(*chosen))
                                    : QStringLiteral("Sound device");

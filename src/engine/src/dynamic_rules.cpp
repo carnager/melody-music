@@ -121,7 +121,7 @@ struct LastFmAsk {
 // The queue replaced with `paths`, playing from the first.
 [[nodiscard]] core::Result<Json> play_paths(const Catalogue& catalogue, Player& player,
                                             const std::vector<std::string>& paths,
-                                            const std::string& id, bool require_empty) {
+                                            const std::string& id) {
     if (paths.empty()) {
         return std::unexpected(finds_nothing(id));
     }
@@ -136,9 +136,7 @@ struct LastFmAsk {
     const auto count = entries->size();
     // The queue is this rule's selection until it is replaced or
     // edited.
-    if (!player.replace_queue(std::move(*entries), {}, id, require_empty))
-        return core::fail(core::ErrorCode::conflict,
-                          "Another controller started a queue here. Check it before replacing it.");
+    player.replace_queue(std::move(*entries), {}, id);
     if (auto played = player.play_entry(start); !played) {
         return std::unexpected(std::move(played.error()));
     }
@@ -445,7 +443,6 @@ void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRule
         "dynamic.play",
         [&rules, &picker, &catalogue, &player, &jobs](const Json& params) -> core::Result<Json> {
             const auto id = params.value("id", std::string{});
-            const bool require_empty = params.value("require_empty", false);
             auto rule = rules.find(id);
             if (!rule) {
                 return core::fail(core::ErrorCode::not_found, "there is no such rule",
@@ -456,7 +453,7 @@ void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRule
                 if (!picked) {
                     return std::unexpected(std::move(picked.error()));
                 }
-                return play_paths(catalogue, player, picked->paths, id, require_empty);
+                return play_paths(catalogue, player, picked->paths, id);
             }
             // Last.fm takes seconds to answer.
             if (auto ask = lastfm_ask(*rule); !ask) {
@@ -464,13 +461,12 @@ void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRule
             }
             const auto job =
                 jobs.submit("dynamic.play",
-                            [&picker, &catalogue, &player, require_empty,
+                            [&picker, &catalogue, &player,
                              rule = std::move(*rule)](const core::CancellationToken& cancellation,
                                                       const JobRegistry::Reporter&) -> Json {
                                 auto picked = picker.pick(rule, cancellation);
                                 auto played =
-                                    picked ? play_paths(catalogue, player, picked->paths, rule.id,
-                                                        require_empty)
+                                    picked ? play_paths(catalogue, player, picked->paths, rule.id)
                                            : core::Result<Json>{std::unexpected(picked.error())};
                                 if (!played) {
                                     return Json{{"error", played.error().message}};

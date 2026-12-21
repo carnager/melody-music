@@ -98,12 +98,6 @@ class EngineClient(
     private val coversOpening = Mutex()
     private var session: Job? = null
     private var endpoint: Endpoint? = null
-    var playback = "main"
-        private set
-    private enum class SpeakerChoice { Pending, Automatic, Explicit }
-    private var speakerChoice = SpeakerChoice.Pending
-    val speakerChosen get() = speakerChoice == SpeakerChoice.Explicit
-    private var changingOutput = false
     private var queueRevision = -1L
     private var requestsRevision = -1L
 
@@ -113,11 +107,6 @@ class EngineClient(
      */
     fun connect(to: Endpoint, id: String? = null) {
         session?.cancel()
-        if (id?.let { it != _engineId.value } ?: (endpoint?.sameAddress(to) != true)) {
-            playback = "main"
-            speakerChoice = SpeakerChoice.Pending
-            _outputs.value = emptyList()
-        }
         if (endpoint?.sameAddress(to) != true || id != null) _engineId.value = id
         endpoint = to
         covers?.close()
@@ -178,14 +167,7 @@ class EngineClient(
                     queueRevision = -1
                     requestsRevision = -1
                     sequence = 0
-                    val state = try {
-                        opened.call("playback.state", JSONObject().put("playback", playback))
-                    } catch (failure: EngineError) {
-                        if (failure.code != "not_found") throw failure
-                        playback = "main"
-                        opened.call("playback.state")
-                    }
-                    adoptState(state)
+                    adoptState(opened.call("playback.state"))
                     refreshOutputs()
                     _connection.value = ConnectionState.Connected(via, name, verdict.message)
                     lastError = ""
@@ -231,7 +213,7 @@ class EngineClient(
         while (connection.isOpen) {
             delay(if (_state.value.playing) 5_000 else 15_000)
             try {
-                adoptState(connection.call("playback.state", JSONObject().put("playback", playback)))
+                adoptState(connection.call("playback.state"))
                 if (_outputs.value.isEmpty()) refreshOutputs()
             } catch (unanswered: TimeoutCancellationException) {
                 connection.close()
@@ -250,7 +232,7 @@ class EngineClient(
     private suspend fun handle(event: EngineEvent) {
         when (event.name) {
             "playback.changed" -> adoptState(event.data)
-            "outputs.changed" -> adoptOutputs(event.data)
+            "outputs.changed" -> _outputs.value = event.data.optJSONArray("outputs").objects().map(Output::from)
             "catalogue.rating_changed" -> event.data.optString("hash").takeIf { it.isNotEmpty() }?.let { hash ->
                 _ratings.tryEmit(RatingChange(hash, event.data.optInt("rating")))
             }
@@ -269,7 +251,7 @@ class EngineClient(
     private var sequence = 0L
 
     private suspend fun adoptState(json: JSONObject) {
-        if (!json.has("status") || json.optString("playback", "main") != playback) return
+        if (!json.has("status")) return
         if (json.has("sequence")) {
             val made = json.optLong("sequence")
             if (made <= sequence) return
@@ -290,23 +272,17 @@ class EngineClient(
 
     private suspend fun refreshQueue() {
         val connection = control ?: return
-        val target = playback
-        val revision = queueRevision to requestsRevision
         runCatching {
-            val queue = connection.call("playback.queue", JSONObject().put("playback", target))
+            _queue.value = connection.call("playback.queue").optJSONArray("entries").objects().map(::QueueEntry)
+            // Without details the engine answers only the entries' ids.
+            _upNext.value = connection.call("playback.requests", JSONObject().put("details", true))
                 .optJSONArray("entries").objects().map(::QueueEntry)
-            val requests = connection.call("playback.requests", JSONObject().put("details", true).put("playback", target))
-                .optJSONArray("entries").objects().map(::QueueEntry)
-            if (connection !== control || playback != target || revision != (queueRevision to requestsRevision)) return
-            _queue.value = queue
-            _upNext.value = requests
         }
         resolvePlaying()
     }
 
     /** What plays, found or described (see [playing]). */
     private suspend fun resolvePlaying() {
-        val target = playback
         val now = _state.value
         if (now.entry.isEmpty() || now.path.isEmpty()) {
             _playing.value = null
@@ -322,25 +298,17 @@ class EngineClient(
         // Named by its file meanwhile, and should the engine not say more.
         _playing.value = QueueEntry(JSONObject().put("entry", now.entry).put("path", now.path))
         val described = runCatching {
-            control?.call("playback.now_playing", JSONObject().put("playback", target))?.optJSONObject("track")
+            control?.call("playback.now_playing")?.optJSONObject("track")
         }.getOrNull()
-        if (target == playback && described != null && described.text("entry") == _state.value.entry) {
+        if (described != null && described.text("entry") == _state.value.entry) {
             _playing.value = QueueEntry.described(described)
-        }
-    }
-
-    private fun adoptOutputs(answer: JSONObject) {
-        _outputs.value = answer.optJSONArray("outputs").objects().map { json ->
-            val output = Output.from(json)
-            if (output.playback.isEmpty()) output else output.copy(selected = output.playback == playback)
         }
     }
 
     private suspend fun refreshOutputs() {
         val connection = control ?: return
         runCatching {
-            val answer = connection.call("outputs.list")
-            if (control === connection) adoptOutputs(answer)
+            _outputs.value = connection.call("outputs.list").optJSONArray("outputs").objects().map(Output::from)
         }
     }
 
@@ -370,15 +338,6 @@ class EngineClient(
     /** A request whose answer is wanted; throws when not connected or refused. */
     suspend fun call(method: String, params: JSONObject? = null): JSONObject {
         val connection = control ?: throw IOException("not connected to an engine")
-        if (method.startsWith("playback.") || method in listOf("dynamic.play", "list.play", "favorites.toggle")) {
-            val targeted = (params ?: JSONObject()).put("playback", playback)
-            val current = _state.value
-            if ((method == "playback.replace_queue" || method == "list.play" || method == "dynamic.play") &&
-                current.queueSize == 0 && current.requests == 0 && current.entry.isEmpty()) {
-                targeted.put("require_empty", true)
-            }
-            return connection.call(method, targeted)
-        }
         return connection.call(method, params)
     }
 
@@ -386,25 +345,8 @@ class EngineClient(
      * A request made for its effect. A playback answer is the new state,
      * adopted at once rather than waiting for the event; a refusal is said.
      */
-    private fun editPlayback(block: suspend (suspend (String, JSONObject?) -> JSONObject) -> Unit) {
-        val target = playback
-        val connection = control
-        if (changingOutput) {
-            _problems.tryEmit("Switching speakers, try again in a moment")
-            return
-        }
-        if (speakerChoice == SpeakerChoice.Pending) speakerChoice = SpeakerChoice.Automatic
-        scope.launch {
-            if (target != playback || control !== connection) return@launch
-            block { method, params ->
-                if (target != playback || control !== connection) throw CancellationException("Playback switched")
-                call(method, params)
-            }
-        }
-    }
-
     fun command(method: String, params: JSONObject? = null, after: suspend () -> Unit = {}) {
-        editPlayback { call ->
+        scope.launch {
             try {
                 adoptState(call(method, params))
                 after()
@@ -445,104 +387,7 @@ class EngineClient(
     fun cycleSingle() = setModes(JSONObject().put("single", (_state.value.modes.single + 1) % 3))
     fun cycleConsume() = setModes(JSONObject().put("consume", (_state.value.modes.consume + 1) % 3))
 
-    /**
-     * Once per engine, when the library first opens. True asks the user to
-     * choose between several playing rooms. The agent can register after
-     * the first outputs.list, so wait for it when the house is quiet.
-     */
-    fun chooseInitialSpeaker(phone: String?): Boolean {
-        if (speakerChoice != SpeakerChoice.Pending || connection.value !is ConnectionState.Connected) return false
-        val online = outputs.value.filter { it.online }
-        if (online.isEmpty()) return false
-        val playing = online.filter { it.status == "playing" }
-        val here = online.firstOrNull { phone != null && it.isThisPhone(phone) }
-        if (playing.isEmpty() && here == null && phone != null) return false
-        speakerChoice = SpeakerChoice.Automatic
-        val target = when {
-            here?.status == "playing" -> here
-            playing.size > 1 -> return true
-            else -> playing.singleOrNull() ?: here
-        }
-        if (target != null) switchSpeaker(target, null)
-        return false
-    }
-
-    /** Address this row's queue without adopting it or changing the sleep timer. */
-    fun roomTransport(output: Output, stop: Boolean = false) {
-        val connection = control ?: return
-        if (!output.hasTransport || !output.online) return
-        val method = when {
-            stop -> "playback.stop"
-            output.status == "playing" -> "playback.pause"
-            else -> "playback.resume"
-        }
-        scope.launch {
-            val current = outputs.value.firstOrNull { it.id == output.id }
-            if (control !== connection || current?.online != true ||
-                current.playback != output.playback || current.status != output.status) return@launch
-            try {
-                val answer = connection.call(method, JSONObject().put("playback", output.playback))
-                if (control === connection && playback == output.playback) adoptState(answer)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                _problems.tryEmit(failure.message ?: "Could not control ${output.name}")
-            }
-        }
-    }
-
-    /** Tapping a name only takes control. A move supplies the reviewed source. */
-    fun selectOutput(output: Output, source: Output? = null) {
-        speakerChoice = SpeakerChoice.Explicit
-        switchSpeaker(output, source)
-    }
-
-    private fun switchSpeaker(output: Output, source: Output?) {
-        val connection = control ?: return
-        if (changingOutput || output.selected || !output.online) return
-        changingOutput = true
-        val params = JSONObject().put("id", output.id).put("playback", playback)
-        if (source != null) {
-            params.put("source", source.stamp)
-            if (output.occupied) params.put("destination", output.stamp)
-        }
-        scope.launch {
-            try {
-                val result = connection.call(if (source == null) "outputs.control" else "outputs.select", params)
-                val target = result.getString("playback")
-                val state = connection.call("playback.state", JSONObject().put("playback", target))
-                if (control !== connection) return@launch
-                if (target != playback) {
-                    playback = target
-                    sequence = 0
-                    queueRevision = -1
-                    requestsRevision = -1
-                    _queue.value = emptyList()
-                    _upNext.value = emptyList()
-                    _playing.value = null
-                    _outputs.value = _outputs.value.map { it.copy(selected = it.playback == target) }
-                }
-                adoptState(state)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                _problems.tryEmit(failure.message ?: "Could not switch speakers")
-            } finally {
-                changingOutput = false
-                refreshOutputs()
-            }
-        }
-    }
-
-    fun pauseAtExpiry(): () -> Unit {
-        val target = playback
-        val owner = _engineId.value
-        return {
-            if (_engineId.value == owner) scope.launch {
-                runCatching { control?.call("playback.pause", JSONObject().put("playback", target)) }
-            }
-        }
-    }
+    fun selectOutput(id: String) = command("outputs.select", JSONObject().put("id", id), after = { refreshOutputs() })
 
     // --- The queue and Up Next ---------------------------------------------
 
@@ -556,7 +401,7 @@ class EngineClient(
 
     private fun selectPlaylist(entries: List<QueueEntry>, startAt: Int, start: Boolean) {
         val first = entries.getOrNull(startAt) ?: return
-        editPlayback { call ->
+        scope.launch {
             try {
                 val name = first.album.takeIf { it.isNotBlank() && entries.all { track -> track.album == it } }
                     ?: first.title.ifBlank { "Selection" }
@@ -585,10 +430,10 @@ class EngineClient(
     /** Up Next: handed to the engine to hold, then asked for, first or last. */
     fun request(entries: List<QueueEntry>, first: Boolean) {
         if (entries.isEmpty()) return
-        editPlayback { call ->
+        scope.launch {
             try {
-                val waiting = _upNext.value.map { it.entry }
                 call("playback.enqueue", JSONObject().put("entries", entries(entries)))
+                val waiting = _upNext.value.map { it.entry }
                 val asked = entries.map { it.entry }
                 val order = if (first) asked + waiting else waiting + asked
                 adoptState(call("playback.set_requests", JSONObject().put("entries", JSONArray(order))))
@@ -608,7 +453,7 @@ class EngineClient(
             return
         }
         val before = _queue.value.map { it.entry }
-        editPlayback { call ->
+        scope.launch {
             try {
                 val list = call("list.get", JSONObject().put("id", id))
                 val current = list.optJSONArray("items").objects().map { it.text("entry") }
@@ -646,9 +491,9 @@ class EngineClient(
     }
 
     fun clearQueue() {
-        editPlayback { call ->
+        scope.launch {
             try {
-                call("playback.stop", null)
+                call("playback.stop")
                 adoptState(call("playback.replace_queue", JSONObject().put("entries", JSONArray())))
                 refreshQueue()
             } catch (cancelled: CancellationException) {
@@ -795,13 +640,12 @@ class EngineClient(
     /** The queue and what plays in it, to be put back as it was. */
     fun snapshot(): QueueSnapshot {
         val now = _state.value
-        return QueueSnapshot(_queue.value, now.entry, now.positionAt(clock()), now.playing, playback, now.listId)
+        return QueueSnapshot(_queue.value, now.entry, now.positionAt(clock()), now.playing, now.listId)
     }
 
     /** The queue as it was taken, and playing again where it was, if it played. */
     fun restore(snapshot: QueueSnapshot) {
-        if (snapshot.playback != playback) return
-        editPlayback { call ->
+        scope.launch {
             try {
                 if (snapshot.listId.isNotEmpty()) {
                     val params = JSONObject().put("id", snapshot.listId)
@@ -811,7 +655,7 @@ class EngineClient(
                     if (!snapshot.playing && snapshot.entry.isNotEmpty()) call("playback.pause", null)
                     if (snapshot.entry.isNotEmpty()) call("playback.seek", JSONObject().put("position_ms", snapshot.positionMs.coerceAtLeast(0)))
                     adoptState(call("playback.state", null))
-                    return@editPlayback
+                    return@launch
                 }
                 adoptState(call("playback.replace_queue", JSONObject().put("entries", entries(snapshot.queue))))
                 if (snapshot.playing && snapshot.queue.any { it.entry == snapshot.entry }) {
@@ -830,7 +674,7 @@ class EngineClient(
     /** Entries put back into Up Next where they were. */
     fun restoreRequests(entries: List<QueueEntry>) {
         if (entries.isEmpty()) return
-        editPlayback { call ->
+        scope.launch {
             try {
                 val known = _upNext.value.map { it.entry }.toSet()
                 val missing = entries.filter { it.entry !in known }
@@ -953,7 +797,7 @@ internal fun playlistEdits(before: List<String>, wanted: List<QueueEntry>, playl
     if (removed.isNotEmpty()) edits.put(JSONObject().put("remove", JSONArray(removed)))
     val existing = ids.filter { it in old }
     if (existing != before.filter { it in kept }) {
-        // Keep consumed entries in their original slots for other speakers.
+        // Keep consumed entries in their original playlist slots.
         val reordered = existing.iterator()
         val order = playlist.mapNotNull { id ->
             when {

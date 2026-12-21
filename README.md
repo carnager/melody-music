@@ -16,14 +16,12 @@ open its folder in [Melody Tagger](docs/standalone-tagger.md).
 
 ## What's different
 
-- **One library, independent queues.** Play an album on your phone while
-  the living room keeps playing something else. Everyone shares the library,
+- **Shared playlists.** Open, edit and play the same
   [working and saved playlists](docs/playback-library-conversion.md#lists)
-  and history. Two speakers can play the same playlist at different positions.
-  Close the desktop window and playback continues.
-- **Take the music with you.** [Move playback](docs/independent-playback.md)
-  mid-track between computers, phones, Raspberry Pis and UPnP receivers.
-  On Android you can pause or stop another room right above the mini-player.
+  from desktop or Android. Close the window and playback continues.
+- **Take the music with you.** Each engine plays on one speaker at a time.
+  [Switch speakers](docs/outputs.md) mid-track between computers, phones,
+  Raspberry Pis and UPnP receivers. Every client controls the same queue.
 - **The same tag editor inside and outside Melody.** Open files or folders
   directly from your file manager with `melody-tagger`, or press
   **Alt+Return** in Melody. Edit many files at once, look albums up on
@@ -77,7 +75,7 @@ open its folder in [Melody Tagger](docs/standalone-tagger.md).
 - [Setup](docs/setup.md)
 - [How the engine, agents and phone connect](docs/melody.md), including a
   headless `melodyd`
-- [Independent playback](docs/independent-playback.md) on desktop, Android
+- [Choosing a speaker](docs/outputs.md) on desktop, Android
   and the command line
 - [Melody Tagger](docs/standalone-tagger.md) for your file manager or another player
 - [Listening together](docs/together.md)

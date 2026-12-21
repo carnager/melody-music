@@ -54,7 +54,6 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -304,22 +303,7 @@ fun BackgroundBanner(vm: MainViewModel) {
  */
 @Composable
 fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
-    val face = currentFace(vm)
-    val engine by vm.app.followed.collectAsState()
-    val outputs by engine.outputs.collectAsState()
-    val selected = outputs.firstOrNull { it.selected }
-    val phone = vm.app.settings.speakerName
-    val openSpeakers = { vm.speakerSheet = engine }
-    if (face == null || face.engine != null) OtherSpeakers(engine, outputs, phone, openSpeakers)
-    if (face == null) {
-        if (outputs.any { it.showInSelector }) {
-            Surface(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
-                shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                SpeakerButton(selected, phone, openSpeakers, idle = true)
-            }
-        }
-        return
-    }
+    val face = currentFace(vm) ?: return
     // Now Playing in small, in its colours: the cover's dark tone, light text.
     val colours = coverColours(face.coverIdentity, face.loadCover)
     val density = LocalDensity.current
@@ -356,9 +340,8 @@ fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
         contentColor = colours.text,
     ) {
         Column {
-            if (face.engine != null) SpeakerButton(selected, phone, openSpeakers)
             Row(
-                Modifier.padding(start = 8.dp, end = 4.dp, top = if (face.engine == null) 8.dp else 0.dp, bottom = 8.dp).graphicsLayer { translationX = shift },
+                Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).graphicsLayer { translationX = shift },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 face.cover(40.dp, 8.dp)
@@ -383,9 +366,6 @@ fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
                     Icon(if (face.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", Modifier.size(28.dp))
                 }
                 IconButton(onClick = face.next) { Icon(Icons.Default.SkipNext, "Next") }
-                if (face.engine != null) {
-                    IconButton(onClick = face.engine::stop) { Icon(Icons.Default.Stop, "Stop") }
-                }
             }
             MiniProgress(if (face.durationMs > 0) (face.positionMs.toFloat() / face.durationMs).coerceIn(0f, 1f) else 0f, colours)
         }
@@ -492,7 +472,7 @@ private fun TopBar(
             // Where it plays, as a chip: tapping it is how to change it.
             Chip(
                 Icons.Default.Speaker,
-                outputs.firstOrNull { it.selected }?.speakerLabel(vm.app.settings.speakerName) ?: "Speakers",
+                outputs.firstOrNull { it.selected }?.name ?: "Outputs",
                 colours,
                 onOutputs,
             )
@@ -746,7 +726,6 @@ private fun ColumnScope.Controls(vm: MainViewModel, face: Face, colours: CoverCo
             Repeat()
             Random()
             Spacer(Modifier.weight(1f))
-            if (engine != null) IconButton(onClick = engine::stop) { Icon(Icons.Default.Stop, "Stop") }
             Options()
         }
         if (engine != null) {

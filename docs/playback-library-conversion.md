@@ -9,8 +9,8 @@ the queue in [Up Next](up-next.md), and gain in [ReplayGain](replaygain.md).
 
 The engine plays; the window, `melody-cli` and the phone only ask it to.
 Closing the window never interrupts playback, and an engine that restarts
-restores each [independent queue](independent-playback.md) and its position
-paused. Each queue has its own modes, Up Next and continuation.
+restores its queue and position paused. [Changing speakers](outputs.md)
+keeps the active playlist, position, modes, Up Next and continuation.
 A file that changed or is missing is not resumed.
 
 If reading or decoding a seekable HTTP stream fails, Melody tries once to
@@ -78,26 +78,22 @@ is a safety buffer of decoded PCM, not a claim about device latency.
 
 Each tab opens a playlist on the engine that owns its music. A playlist
 can hold the same file twice. Each occurrence has its own identity, so a
-speaker can follow it even when you change the order.
+player can follow it even when you change the order.
 
 - A **working playlist** is kept on the engine. Open **Playlists** on
   desktop or **Lists** on Android to find it from another client. The
   desktop's empty startup tab appears on the engine once you edit it.
-  When an existing tab first becomes shared, speakers keep their earlier
-  queues until you choose a playlist for them.
 - **Save** gives the playlist a file in the engine's playlist folder.
   Its identity stays the same and later edits also update the file.
 - **Close** hides a tab on this desktop. **Delete** removes the playlist
   for everyone on that engine. Its file, if any, moves to `.deleted/`.
-  Speakers already playing it keep their current queues. Music files
-  stay in place.
+  The current queue and music files stay in place.
 - Edits use the revision you saw. If another client edited the playlist
   first, the engine refuses the stale edit. The desktop lets you resolve
   the conflict. If someone deletes the playlist while you have pending
   edits, the desktop keeps your changes in a copy.
-- Each speaker has its own playback position, modes and Up Next.
-  Consume removes an entry from that speaker's remaining queue and
-  leaves it in the shared playlist.
+- Consume removes an entry from the remaining queue and leaves it in
+  the shared playlist.
 
 ### Editing a list
 

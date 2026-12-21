@@ -103,7 +103,7 @@ class MelodyApp : Application() {
                             engine.state.collect { state ->
                                 val started = state.playing && !was
                                 was = state.playing
-                                if (started && !followed.value.speakerChosen) following.started(engine)
+                                if (started) following.started(engine)
                             }
                         }
                     }
@@ -171,11 +171,9 @@ class MelodyApp : Application() {
         offlinePlayer = com.melody.next.offline.OfflinePlayer(this)
         controls = HomeControls(this).also { it.start() }
         sleep = SleepTimer(scope) {
-            if (offlinePlayer.player.isPlaying) {
-                { offlinePlayer.player.pause() }
-            } else {
-                followed.value.pauseAtExpiry()
-            }
+            Diagnostics.note("sleep timer ran out")
+            followed.value.let { if (it.state.value.playing) it.togglePlay() }
+            offlinePlayer.player.pause()
         }
         audition = PhoneAudition(this, localCopy = { path -> offline.fileFor(path) }) { speaker.changed() }
         speaker = SharedSpeaker(audition)

@@ -46,9 +46,6 @@ class LastFm final {
            std::string endpoint = "https://ws.audioscrobbler.com/2.0/");
 
     // Samples the player and sends what is due, about once a second.
-    void add_player(const std::string& id, Player& player, Catalogue& catalogue) {
-        outbox_.add_player(id, player, catalogue);
-    }
     void start() { outbox_.start(); }
     void stop() { outbox_.stop(); }
 
@@ -68,8 +65,7 @@ class LastFm final {
     [[nodiscard]] Status status() const { return outbox_.status(); }
     // Loves or unloves a track; with no artist and title, the one playing.
     [[nodiscard]] core::Result<void> love(std::optional<std::string> artist,
-                                          std::optional<std::string> title, bool loved,
-                                          const std::string& playback = "main");
+                                          std::optional<std::string> title, bool loved);
     // What `method` -- track.getSimilar, user.getLovedTracks,
     // user.getTopTracks, tag.getTopTracks -- suggests with `params`, at most
     // `limit`. Read with the API key of the account handed over: without

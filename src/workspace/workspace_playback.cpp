@@ -153,9 +153,9 @@ void Workspace::syncEngineQueue() {
     if (tab == nullptr) {
         return;
     }
-    if (tab->queue_playback.empty()) {
-        // One revision-checked edit updates every speaker following this
-        // playlist. A failed edit must never turn into a queue replacement.
+    if (!tab->queue_view) {
+        // The engine updates its queue when the playlist edit succeeds. A failed edit must never
+        // turn into a queue replacement.
         list_sync_->sendNow(tab->document, [](bool) {});
         return;
     }
@@ -172,16 +172,6 @@ void Workspace::syncEngineQueue() {
     }
 }
 
-ListTab* Workspace::listHoldingEntry(const EngineKey& engine, const core::StableId& entry) const {
-    for (const auto& tab : list_tabs_) {
-        if (tab->queue_playback.empty() && EngineKey::of(tab->document) == engine &&
-            tab->model->rowOfEntry(entry, -1) >= 0) {
-            return tab.get();
-        }
-    }
-    return nullptr;
-}
-
 void Workspace::reattachToEngine() {
     const auto* engine = linkOf(transport_);
     if (!lists_restored_ || !playingOnEngine() || !engine) {
@@ -192,15 +182,9 @@ void Workspace::reattachToEngine() {
         attachSharedList(state.list, true);
         return;
     }
-    const auto playing = core::StableId::parse(state.entry.toStdString());
-    if (!playing) {
+    if (!state.queue_size) {
         return;
     }
-    if (auto* tab = listHoldingEntry(engine->key, *playing)) {
-        adoptEngineRow(*tab, tab->model->rowOfEntry(*playing, -1), *playing, true);
-        return;
-    }
-    // A temporary view can have changed while we controlled another speaker.
     engine_entry_ = state.entry;
     engine_queue_revision_ = state.queue_revision;
     adoptEngineQueue(true);
@@ -242,7 +226,7 @@ void Workspace::attachSharedList(const QString& id, const bool reveal) {
         return;
     }
     // A controller opens the actual playlist, including its identity and revision.
-    // An answer to a previous speaker selection cannot take the tab back.
+    // Ignore a late answer if playback has moved to another playlist.
     player->request(QStringLiteral("list.get"), protocol::Json{{"id", id.toStdString()}},
                     [this, window = QPointer{this}, player, key = engine->key, id, asked,
                      attach](const core::Result<protocol::Json>& answer) {
@@ -275,47 +259,27 @@ void Workspace::adoptEngineQueue(const bool jump) {
     const auto asked = ++engine_queue_asked_;
     const QPointer<Workspace> window{this};
     auto* playback = transport_;
-    playback->queueEntries(
-        [window, asked, playback, jump](std::vector<LocalTrackRow> held, const std::string& list) {
-            if (window && asked == window->engine_queue_asked_ && playback == window->transport_) {
-                window->adoptEngineQueue(std::move(held), list, jump);
-            }
-        });
+    playback->queueEntries([window, asked, playback, jump](std::vector<LocalTrackRow> held) {
+        if (window && asked == window->engine_queue_asked_ && playback == window->transport_) {
+            window->adoptEngineQueue(std::move(held), jump);
+        }
+    });
 }
 
-void Workspace::adoptEngineQueue(std::vector<LocalTrackRow> held, const std::string& list,
-                                 const bool jump) {
+void Workspace::adoptEngineQueue(std::vector<LocalTrackRow> held, const bool jump) {
     auto* previous = tabForDocument(playback_.anchors.document);
     const auto* engine = linkOf(transport_);
-    if (!engine || held.empty() || (!previous && !jump)) {
+    if (!engine || (!previous && !jump)) {
         return;
     }
     const auto state = transport_->state();
-    const auto playing = core::StableId::parse(state.entry.toStdString());
-    if (jump && !playing) {
+    if (held.empty() && (state.queue_size || !previous || !previous->queue_view)) {
         return;
     }
-    // A different list may have started elsewhere. Never pour its tracks into
-    // the previous playlist, even if both have the same number of rows.
-    auto* tab = playing ? listHoldingEntry(engine->key, *playing) : nullptr;
-    if (!tab && !list.empty()) {
-        if (auto id = core::StableId::parse(list)) {
-            auto* open = tabForDocument(*id);
-            if (open && EngineKey::of(open->document) == engine->key &&
-                open->queue_playback.empty()) {
-                tab = open;
-            }
-        }
-    }
-    if (!tab && previous && list.empty() && previous->queue_playback.empty() &&
-        std::ranges::any_of(held, [previous](const auto& row) {
-            return previous->model->rowOfEntry(row.entry_id, -1) >= 0;
-        })) {
-        tab = previous;
-    }
-    if (!tab) {
-        tab = playingTab(engine->key);
-    }
+    const auto playing = core::StableId::parse(state.entry.toStdString());
+    // A dynamic selection or an unbound queue has a single live view.
+    // Never infer playlist ownership from a matching track.
+    auto* tab = playingTab(engine->key);
     if (!tab) {
         return;
     }
@@ -329,14 +293,14 @@ void Workspace::adoptEngineQueue(std::vector<LocalTrackRow> held, const std::str
         playback_.anchors.document = tab->document.id;
         playback_.row = -1;
     }
-    // A regular playlist we just switched to has its own edits and sync.
-    if (tab == previous || !tab->queue_playback.empty()) {
-        mergeQueueRows(*tab, std::move(held));
-    }
+    mergeQueueRows(*tab, std::move(held));
     const auto row = playing ? tab->model->rowOfEntry(*playing, -1) : -1;
     if (row >= 0) {
         adoptEngineRow(*tab, row, *playing, reveal);
-    } else if (tab != previous) {
+    } else if (tab == previous) {
+        tab->model->setCurrentSource({}, -1);
+        playback_.row = -1;
+    } else {
         activatePlayingList(*tab);
         if (reveal) {
             view_->showList(*tab);
@@ -380,16 +344,12 @@ void Workspace::mergeQueueRows(ListTab& tab, std::vector<LocalTrackRow> held) {
 
 void Workspace::activatePlayingList(ListTab& tab) {
     setActiveLocalList(document_text(tab.document.id));
-    if (!tab.queue_playback.empty()) {
+    if (tab.queue_view) {
         return;
     }
-    // Only the temporary tab for this queue is superseded. Other speakers
-    // can still be playing through the same engine.
-    const auto playback = transport_->playbackId();
     const auto engine = EngineKey::of(tab.document);
     const auto old = std::ranges::find_if(list_tabs_, [&](const auto& candidate) {
-        return candidate->queue_playback == playback &&
-               EngineKey::of(candidate->document) == engine;
+        return candidate->queue_view && EngineKey::of(candidate->document) == engine;
     });
     if (old != list_tabs_.end()) {
         closeList(**old);
@@ -474,21 +434,6 @@ void Workspace::followIfStartedElsewhere(EnginePlayback* playback) {
         return;
     }
     const auto state = playback->state();
-    QHash<QString, QStringList> speakers;
-    for (const auto& output : state.outputs) {
-        if (!output.list.empty() && output.status != "stopped") {
-            speakers[QString::fromStdString(output.list)].append(outputs_->outputLabel(output));
-        }
-    }
-    if (speakers != engine->speakers_by_list) {
-        engine->speakers_by_list = std::move(speakers);
-        for (const auto& tab : list_tabs_) {
-            if (EngineKey::of(tab->document) == engine->key) {
-                view_->refreshTabChrome(*tab);
-            }
-        }
-    }
-    refreshPlayingTabs(engine->key, state);
     auto& seen = engine->seen;
     // Started: playing where it was not, or on another entry of a queue
     // someone changed -- replaced, as a picker does. Moving on to the next
@@ -552,15 +497,6 @@ void Workspace::playRow(ListTab& tab, const int row) {
     if (row < 0 || static_cast<std::size_t>(row) >= rows.size()) {
         return;
     }
-    // Starting another speaker's temporary list copies the music to this
-    // player. The original view still belongs to the other speaker.
-    if (!tab.queue_playback.empty() && tab.queue_playback != target->playbackId()) {
-        auto* destination = playingTab(EngineKey::of(tab.document));
-        destination->model->replaceRows(rows, true);
-        view_->showList(*destination);
-        playRow(*destination, row);
-        return;
-    }
     // The engine owns the queue, so it plays the whole list rather than one
     // track: skipping, shuffling and gapless are its decisions, and it cannot
     // make them from a single entry. The list is on the engine
@@ -581,12 +517,10 @@ void Workspace::playRow(ListTab& tab, const int row) {
     playback_.row = row;
     activatePlayingList(tab);
     tab.model->setCurrentSource(tab.model->source(row), row);
-    if (tab.queue_playback.empty()) {
-        list_sync_->sendNow(tab.document, [this, id, entry, playback,
-                                           target_id = target->playbackId()](bool ready) {
-            if (!playback || playback != transport_ || playback->playbackId() != target_id ||
-                !tabForDocument(id) || playback_.anchors.document != id ||
-                playback_.anchors.current != entry) {
+    if (!tab.queue_view) {
+        list_sync_->sendNow(tab.document, [this, id, entry, playback](bool ready) {
+            if (!playback || playback != transport_ || !tabForDocument(id) ||
+                playback_.anchors.document != id || playback_.anchors.current != entry) {
                 return;
             }
             if (ready) {
@@ -675,41 +609,14 @@ ListTab* Workspace::remoteQueueTab() {
     return remote != nullptr ? engineTab(*remote) : nullptr;
 }
 
-// A playback ID stays with the music when two speakers swap queues. Titles
-// are only labels, including when a user has chosen the very same title.
-void Workspace::refreshPlayingTabs(const EngineKey& engine, const EnginePlayback::State& state) {
-    for (const auto& tab : list_tabs_) {
-        if (tab->queue_playback.empty() || EngineKey::of(tab->document) != engine) {
-            continue;
-        }
-        const auto output = std::ranges::find(state.outputs, tab->queue_playback,
-                                              &EnginePlayback::State::Output::playback);
-        if (output == state.outputs.end()) {
-            continue;
-        }
-        const auto name = utf8Bytes(tr("Playing on %1").arg(outputs_->outputLabel(*output)));
-        if (tab->document.name != name) {
-            tab->document.name = name;
-            view_->refreshTabChrome(*tab);
-        }
-    }
-}
-
 ListTab* Workspace::playingTab(const EngineKey& engine) {
-    auto* playback = playbackOf(engine);
-    if (!playback) {
-        return nullptr;
-    }
-    const auto id = playback->playbackId();
     for (const auto& tab : list_tabs_) {
-        if (tab->queue_playback == id && EngineKey::of(tab->document) == engine) {
+        if (tab->queue_view && EngineKey::of(tab->document) == engine) {
             return tab.get();
         }
     }
-    auto* tab =
-        addScratchList(utf8Bytes(tr("Playing on %1").arg(engineName(engine))), engine, false);
-    tab->queue_playback = id;
-    refreshPlayingTabs(engine, playback->state());
+    auto* tab = addScratchList(utf8Bytes(tr("Now playing")), engine, false);
+    tab->queue_view = true;
     return tab;
 }
 
@@ -717,7 +624,7 @@ ListTab* Workspace::engineTab(EngineLink& engine) {
     // Its own, by its key: a list of an engine the address led to before
     // is not its tab.
     for (const auto& tab : list_tabs_) {
-        if (tab->queue_playback.empty() && EngineKey::of(tab->document) == engine.key) {
+        if (!tab->queue_view && EngineKey::of(tab->document) == engine.key) {
             return tab.get();
         }
     }

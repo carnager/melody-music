@@ -3,21 +3,20 @@
 ```
   Melody ──┐                         ┌──► its own speakers
   phone app  ──┼──►  melodyd (engine)  ──┼──► agent: another computer, a Pi
-  melody-cli ──┘     library, queues,    ├──► agent: the phone
+  melody-cli ──┘     library, queue,     ├──► agent: the phone
                      history, Last.fm    └──► UPnP network speaker
 ```
 
-- **The engine**, `melodyd`, owns the library and playback: the queues,
+- **The engine**, `melodyd`, owns the library and playback: the queue,
   Up Next, ratings, listening history and scrobbling. It runs whether or not
   anything is connected to it.
 - **Clients** such as Melody, the Android app and `melody-cli` control
-  playback. Clients controlling the same queue see each other's changes.
+  playback. All clients of an engine see the same queue.
   [Melody Tagger](standalone-tagger.md) also uses the engine to read and
   edit files.
 - **Outputs** are where the sound comes out: the engine's own speakers, an
-  *agent* on a machine or phone, or an optional UPnP network renderer. On desktop, click a
-  speaker to move your music there mid-track. Choose **Control** beside it to play
-  [different music on each speaker](independent-playback.md).
+  *agent* on a machine or phone, or an optional UPnP network renderer. [Choose a
+  speaker](outputs.md) to move the music there mid-track.
 
 ## Finding each other
 
@@ -186,11 +185,10 @@ Playing opens over it, and the queue over Now Playing.
   and album lead to the library, the line under them to the queue. The words
   button shows the track's lyrics, lit line by line when they are synced.
   The options button names Single, Consume, ReplayGain and the sleep timer.
-- In [**Speakers**](independent-playback.md#on-android), tap a name to control
-  that room. Choose **Move music from …** to take the queue elsewhere.
-  Pause, resume or stop another room directly from its row.
-- **Volume keys** follow the room you control when it has a track loaded.
-  When controlling this phone they adjust its media volume.
+- Tap the [speaker name](outputs.md#on-android) to move playback to
+  your phone or another output.
+- **Volume keys** adjust the selected speaker when a track is loaded.
+  When the phone is the speaker they adjust its media volume.
 - **Outside the app**: a home-screen widget and a quick settings tile play,
   pause and skip.
 
@@ -225,7 +223,7 @@ melody-cli play list road trip        # one of them, by name or its words
 melody-cli dynamic                    # the engine's dynamic playlists
 melody-cli play dynamic random album  # one, picked and played by the engine
 melody-cli outputs                    # list speakers
-melody-cli --control Office status    # check the Office queue
+melody-cli status                     # check the engine’s queue
 melody-cli output "Pixel 10 Pro"      # move the current queue to the phone
 melody-cli rating 8                   # what plays, 1-10; 0 clears
 melody-cli albumrating 9              # its album

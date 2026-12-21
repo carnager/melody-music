@@ -26,7 +26,7 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 - **Paths stay raw bytes in SQLite, M3U8 and on the wire.** Escaped or lossy text is for showing only, because Linux paths need not be UTF-8.
 - **A list belongs to the engine that has its files**, because a path means a file only there. Up Next holds one engine's tracks for the same reason.
 - **No path is translated between machines.** There is no mount setting: another engine's files are reached through it, speakers always stream, and this computer's files reach the library by being sent (`files.send`), not moved through a share. A mapping made every setup a puzzle and every path a guess.
-- **Working and saved playlists live on their engine.** A tab is a client's view of a playlist. Closing the tab leaves the playlist intact. Saving adds a file while preserving the playlist ID and entry IDs. Each player follows that ID with its own position, consumed entries and Up Next.
+- **Working and saved playlists live on their engine.** A tab is a client's view of a playlist. Closing the tab leaves the playlist intact. Saving adds a file while preserving the playlist ID and entry IDs. The engine follows that ID when applying edits to the current queue.
 - **Lists travel as edits against a revision.** A stale revision is refused whole as `conflict`, so two clients never overwrite each other.
 - **A saved list is its file in the playlist folder.** Its style of paths is kept, and `#MELODY-LIST:` and `#MELODY:` carry what a playlist cannot say; other players skip them, so they must stay comments.
 - **A missing playlist folder drops no list, and a chosen folder is never made**, because a share may not be mounted. Deleting a list moves its file to `.deleted/`.
@@ -107,11 +107,10 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 
 ## Playback and outputs
 
-- **A playback ID follows the queue.** Moving music changes one saved map
-  of speaker assignments. Both queues keep their own storage keys, so a
-  swap cannot overwrite a queue or redirect a controller or sleep timer.
-  The original playback keeps its queue and position keys and is called
-  `main` on the wire.
+- **One player per engine.** Each client controls the same playback.
+  Switching speakers changes the output and keeps the queue, position
+  and Up Next. Playlist identities belong to the engine, so selecting
+  a speaker never changes which playlist a client edits.
 - **Outputs implement `audio::Audition`; the player decides everything.** An agent is a device without a queue, so nothing can fall out of step.
 - **The audio callback never allocates, locks, decodes or does I/O.**
 - **Positions are samples on one contiguous timeline**, not container timestamps, because gapless and CUE ranges need exact boundaries.

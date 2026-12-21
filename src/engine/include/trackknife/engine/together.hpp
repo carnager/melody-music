@@ -11,7 +11,6 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -87,8 +86,7 @@ class Together final {
 
     // `directory`: where a listener keeps the host's copies it fetched, and
     // the host its own transcodes when the engine keeps none (`transcodes`).
-    using Resolve = std::function<Player*(const std::string&)>;
-    Together(Resolve resolve, Catalogue& catalogue, EventSink sink, std::filesystem::path directory,
+    Together(Player& player, Catalogue& catalogue, EventSink sink, std::filesystem::path directory,
              TranscodeCache* transcodes = nullptr);
     Together(const Together&) = delete;
     Together(Together&&) = delete;
@@ -103,11 +101,9 @@ class Together final {
     // is made; `name`: the host's, at a party.
     [[nodiscard]] core::Result<std::string>
     host(const std::string& server, const std::string& password, const std::string& name = {},
-         const std::string& room = {}, const std::string& room_password = {},
-         const std::string& playback = "main");
+         const std::string& room = {}, const std::string& room_password = {});
     // Into the room an invite names, as `name`.
-    [[nodiscard]] core::Result<void> join(const std::string& invite, const std::string& name,
-                                          const std::string& playback = "main");
+    [[nodiscard]] core::Result<void> join(const std::string& invite, const std::string& name);
     // Out of the room -- closing it, as its host.
     void leave();
     // The engine stops: the session ends here without a word to the room, and
@@ -162,7 +158,7 @@ class Together final {
     void changed();
     void say(std::string message);
 
-    Resolve resolve_;
+    Player* player_;
     Catalogue* catalogue_;
     EventSink sink_;
     std::filesystem::path directory_;

@@ -106,9 +106,8 @@ browser or file manager. An APK signed with a different key, such as a
 debug build, cannot update an existing installation in place.
 
 Open Melody and select your engine on the local network. If the latest
-release predates a feature you need, such as
-[independent playback](independent-playback.md), use the same revision as
-your engine to [build the Android app](#android-from-source).
+release predates [shared playlists](playback-library-conversion.md#lists),
+use the same revision as your engine to [build the Android app](#android-from-source).
 
 ## macOS
 

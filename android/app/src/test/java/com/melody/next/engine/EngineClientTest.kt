@@ -47,7 +47,6 @@ private class FakeEngine(private val password: String = "", port: Int = 0, priva
     val lists = mutableMapOf<String, JSONObject>()
     /** `playback.play` plays, rather than finding no such entry. */
     var plays = false
-    var outputs = JSONArray()
 
     init {
         thread(isDaemon = true) {
@@ -99,9 +98,7 @@ private class FakeEngine(private val password: String = "", port: Int = 0, priva
                     ),
                 )
                 method == "playback.now_playing" -> answer.put("result", JSONObject().put("track", nowPlaying ?: JSONObject.NULL))
-                method == "outputs.select" -> answer.put("result", JSONObject().put("playback", params.getString("playback")))
-                method == "outputs.control" -> answer.put("result", JSONObject().put("playback", "office"))
-                method == "outputs.list" -> answer.put("result", JSONObject().put("outputs", outputs))
+                method == "outputs.list" -> answer.put("result", JSONObject().put("outputs", JSONArray()))
                 method == "playback.play" && plays -> answer.put("result", state)
                 method == "playback.play" -> answer.put("error", JSONObject().put("code", "not_found").put("message", "no such entry"))
                 method == "list.save" -> answer.put("result", JSONObject().put("id", "new").put("revision", 1))
@@ -149,122 +146,6 @@ class EngineClientTest {
             }
         } catch (_: Throwable) {
             fail("never: $what (last ${read()})"); throw IllegalStateException()
-        }
-    }
-
-    private fun room(id: String, playback: String, status: String) = JSONObject()
-        .put("id", "agent:$id").put("name", id).put("online", true).put("playback", playback)
-        .put("status", status).put("occupied", status != "stopped").put("stamp", "$id-$status")
-
-    @Test
-    fun firstSpeakerFollowsThePhoneOrTheOnlyPlayingRoomWithoutMovingAnything() = runBlocking {
-        suspend fun check(phone: String, office: String, expected: String, ask: Boolean = false) {
-            FakeEngine().use { engine ->
-                engine.outputs = JSONArray().put(room("Office", "office", office))
-                    .put(room("Living room", "main", "stopped"))
-                    .put(room("Pixel", "phone", phone).put("name", "Renamed"))
-                if (ask) engine.outputs.getJSONObject(1).put("status", "playing")
-                val client = EngineClient(scope, clock = { 0L })
-                client.connect(engine.endpoint)
-                eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
-                assertEquals(ask, client.chooseInitialSpeaker("Pixel"))
-                assertFalse(client.chooseInitialSpeaker("Pixel"))
-                if (ask) {
-                    assertFalse(engine.asked.any { it.getString("method") == "outputs.control" })
-                } else {
-                    val request = eventually("initial control", {
-                        engine.asked.firstOrNull { it.getString("method") == "outputs.control" }
-                    }) { it != null }
-                    assertEquals("agent:$expected", request!!.getJSONObject("params").getString("id"))
-                }
-                assertFalse(engine.asked.any { it.getString("method") == "outputs.select" })
-                client.disconnect()
-            }
-        }
-        check("stopped", "paused", "Pixel")
-        check("playing", "playing", "Pixel")
-        check("stopped", "playing", "Office")
-        check("stopped", "playing", "", ask = true)
-    }
-
-    @Test
-    fun explicitChoiceSurvivesLatePhoneRegistration() = runBlocking {
-        FakeEngine().use { engine ->
-            engine.outputs = JSONArray().put(room("Office", "main", "stopped"))
-            val client = EngineClient(scope, clock = { 0L })
-            client.connect(engine.endpoint)
-            eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
-            assertFalse(client.chooseInitialSpeaker("Pixel"))
-            client.selectOutput(client.outputs.value.single())
-            val both = JSONArray().put(engine.outputs.get(0)).put(room("Pixel", "phone", "playing"))
-            engine.push("outputs.changed", JSONObject().put("outputs", both))
-            eventually("phone", { client.outputs.value.size }) { it == 2 }
-            assertFalse(client.chooseInitialSpeaker("Pixel"))
-            assertTrue(client.speakerChosen)
-            assertEquals("main", client.playback)
-            assertFalse(engine.asked.any { it.getString("method") == "outputs.control" })
-            client.disconnect()
-        }
-    }
-
-    @Test
-    fun quickControlsTargetOnlyTheOtherQueueAndMovesCarryBothStamps() = runBlocking {
-        FakeEngine().use { engine ->
-            val home = room("Home", "main", "playing")
-            val office = room("Office", "office", "playing")
-            engine.outputs = JSONArray().put(home).put(office)
-            val client = EngineClient(scope, clock = { 0L })
-            client.connect(engine.endpoint)
-            eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
-            val row = client.outputs.value.last()
-            client.roomTransport(row)
-            client.roomTransport(row, stop = true)
-            eventually("both taps arrived", { engine.asked.count {
-                it.getString("method") in listOf("playback.pause", "playback.stop")
-            } }) { it == 2 }
-            val paused = JSONArray().put(home).put(room("Office", "office", "paused"))
-            engine.push("outputs.changed", JSONObject().put("outputs", paused))
-            eventually("paused", { client.outputs.value.last().status }) { it == "paused" }
-            val now = client.outputs.value.last()
-            client.roomTransport(now)
-            for (method in listOf("playback.pause", "playback.resume", "playback.stop")) {
-                val request = eventually(method, { engine.asked.firstOrNull { it.getString("method") == method } }) { it != null }
-                assertEquals("office", request!!.getJSONObject("params").getString("playback"))
-            }
-            assertEquals("main", client.playback)
-            assertTrue(client.outputs.value.first().selected)
-            assertFalse(engine.asked.any { it.getString("method") in listOf("outputs.control", "outputs.select") })
-            client.selectOutput(now, client.outputs.value.first())
-            val move = eventually("move", { engine.asked.firstOrNull { it.getString("method") == "outputs.select" } }) { it != null }
-            val params = move!!.getJSONObject("params")
-            assertEquals("Home-playing", params.getString("source"))
-            assertEquals("Office-paused", params.getString("destination"))
-            client.disconnect()
-        }
-    }
-
-    @Test
-    fun switchingSpeakersIsolatesTransportAndKeepsTheOriginalTimerTarget() = runBlocking {
-        FakeEngine(engineId = "E1").use { engine ->
-            val client = EngineClient(scope, clock = { 0L })
-            client.connect(engine.endpoint)
-            eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
-            val pause = client.pauseAtExpiry()
-            engine.state = JSONObject().put("status", "paused").put("playback", "office").put("sequence", 1)
-            engine.queue = JSONArray().put(FakeEngine.entry("b", "Beta"))
-            client.selectOutput(Output("agent:Office", "Office", false, true, false))
-            eventually("office queue", { client.queue.value.firstOrNull()?.title }) { it == "Beta" }
-            assertEquals("office", client.playback)
-            engine.push("playback.changed", JSONObject().put("status", "playing").put("playback", "main").put("sequence", 200))
-            client.next()
-            pause()
-            fun target(method: String) = engine.asked.lastOrNull { it.optString("method") == method }
-                ?.optJSONObject("params")?.optString("playback")
-            eventually("transport targets office", { target("playback.next") }) { it == "office" }
-            eventually("timer targets original", { target("playback.pause") }) { it == "main" }
-            assertEquals("paused", client.state.value.status)
-            assertFalse(engine.asked.any { it.optString("method") == "outputs.select" })
-            client.disconnect()
         }
     }
 

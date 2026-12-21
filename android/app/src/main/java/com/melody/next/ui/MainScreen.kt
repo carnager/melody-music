@@ -73,16 +73,10 @@ import com.melody.next.engine.ConnectionState
 @Composable
 fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
     var settings by rememberSaveable { mutableStateOf(false) }
+    var outputs by remember { mutableStateOf(false) }
     var savingQueue by remember { mutableStateOf(false) }
     val connection by vm.client.connection.collectAsState()
     val followed by vm.app.followed.collectAsState()
-    val known by vm.client.outputs.collectAsState()
-    val phone = vm.app.settings.speakerName
-    val offered = phone.takeIf { vm.app.settings.speaker }
-    LaunchedEffect(connection, known, offered, followed) {
-        if (followed === vm.client && !vm.app.offlinePlayer.state.value.active &&
-            vm.client.chooseInitialSpeaker(offered)) vm.speakerSheet = vm.client
-    }
     val snackbar = remember { SnackbarHostState() }
     val drilling = vm.levels.size > 1
 
@@ -129,7 +123,7 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
                             SearchField(vm, engineName, Modifier.weight(1f))
                             if (!vm.searchOpen) {
                                 val tones = LocalTones.current
-                                IconButton(onClick = { vm.speakerSheet = followed }) { Icon(Icons.Default.Speaker, "Speakers", tint = tones.secondary) }
+                                IconButton(onClick = { outputs = true }) { Icon(Icons.Default.Speaker, "Where it plays", tint = tones.secondary) }
                                 IconButton(onClick = { settings = true }) { Icon(Icons.Default.Tune, "Settings", tint = tones.secondary) }
                             } else {
                                 Spacer(Modifier.width(12.dp))
@@ -159,10 +153,10 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
         }
         vm.acting?.let { ActionSheet(vm, it) }
         vm.addingToList?.let { AddToListSheet(vm, it) }
-        vm.speakerSheet?.let { engine -> OutputsSheet(engine, phone) { vm.speakerSheet = null } }
+        if (outputs) OutputsSheet(vm) { outputs = false }
 
         AnimatedVisibility(vm.nowPlaying, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-            NowPlayingScreen(vm, onOutputs = { vm.speakerSheet = followed }) { vm.nowPlaying = false }
+            NowPlayingScreen(vm, onOutputs = { outputs = true }) { vm.nowPlaying = false }
         }
         AnimatedVisibility(vm.queueOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             QueuePage(vm, onSave = { savingQueue = true }) { vm.queueOpen = false }

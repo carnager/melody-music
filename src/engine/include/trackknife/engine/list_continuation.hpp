@@ -87,7 +87,8 @@ class ListContinuation final {
     // List identity -> the id of its rule.
     std::map<std::string, std::string> lists_;
     // What was last seen playing, so a track's start is acted on once.
-    std::map<const Player*, std::pair<std::string, std::uint64_t>> starts_;
+    std::string last_entry_;
+    std::uint64_t last_instance_{0};
     std::mt19937 random_{std::random_device{}()};
 };
 
