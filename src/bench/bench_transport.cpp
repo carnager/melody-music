@@ -57,6 +57,7 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QWidgetAction>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -73,6 +74,59 @@ namespace trackknife::bench {
 namespace {
 
 constexpr int transport_refresh_ms = 33;
+
+QToolButton* speakerButton(const OutputChoices::OutputMenu::Speaker& speaker, QWidget* parent) {
+    auto* button = new QToolButton(parent);
+    button->setAutoRaise(true);
+    button->setAccessibleName(speaker.label);
+    button->setAccessibleDescription(speaker.detail);
+    button->setToolTip(speaker.tooltip);
+    button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+
+    auto* line = new QHBoxLayout(button);
+    line->setContentsMargins(8, 5, 8, 5);
+    line->setSpacing(9);
+    auto* icon = new QLabel(button);
+    auto colours = button->palette();
+    if (speaker.checked)
+        colours.setColor(QPalette::WindowText, colours.color(QPalette::Link));
+    icon->setPixmap(outputIcon(outputIconName(speaker.icon, speaker.local), colours)
+                        .pixmap(QSize{16, 16}, button->devicePixelRatioF()));
+    icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+    line->addWidget(icon);
+
+    auto* text = new QVBoxLayout;
+    text->setSpacing(1);
+    line->addLayout(text, 1);
+    auto* name = new ui::ElidingLabel(button);
+    name->setAttribute(Qt::WA_TransparentForMouseEvents);
+    name->setText(speaker.label);
+    if (speaker.checked) {
+        auto font = name->font();
+        font.setWeight(QFont::DemiBold);
+        name->setFont(font);
+        auto* check = new QLabel(QStringLiteral("✓"), button);
+        check->setAttribute(Qt::WA_TransparentForMouseEvents);
+        check->setForegroundRole(QPalette::Link);
+        check->setFont(font);
+        line->addWidget(check);
+    }
+    text->addWidget(name);
+    if (!speaker.detail.isEmpty()) {
+        auto* detail = new ui::ElidingLabel(button);
+        detail->setAttribute(Qt::WA_TransparentForMouseEvents);
+        auto small = detail->font();
+        small.setPointSizeF(small.pointSizeF() * 0.9);
+        detail->setFont(small);
+        detail->setForegroundRole(QPalette::PlaceholderText);
+        detail->setText(speaker.detail);
+        text->addWidget(detail);
+    }
+    // Reserve room for a track without letting a long title resize the menu.
+    const auto em = button->fontMetrics().height();
+    button->setMinimumSize(em * (speaker.detail.isEmpty() ? 13 : 20), line->minimumSize().height());
+    return button;
+}
 } // namespace
 
 BenchMainWindow::BenchMainWindow(QWidget* parent)
@@ -631,23 +685,18 @@ void BenchMainWindow::rebuildDeviceMenu() {
             action->setChecked(speaker.checked);
             auto* row = new QWidget(device_menu_);
             auto* layout = new QHBoxLayout(row);
-            layout->setContentsMargins(6, 1, 6, 1);
-            auto* move = new QToolButton(row);
-            move->setAutoRaise(true);
-            move->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-            move->setIcon(outputIcon(outputIconName(speaker.icon, speaker.local), palette()));
-            const auto title =
-                (speaker.checked ? QStringLiteral("✓  ") : QString{}) + speaker.label;
-            const auto detail = fontMetrics().elidedText(speaker.detail, Qt::ElideRight, 280);
-            move->setText(detail.isEmpty() ? title : title + QChar{'\n'} + detail);
-            move->setToolTip(speaker.tooltip);
-            move->setAccessibleName(speaker.label);
-            move->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-            move->setMinimumWidth(140);
+            layout->setContentsMargins(2, 1, 2, 1);
+            layout->setSpacing(3);
+            auto* move = speakerButton(speaker, row);
             layout->addWidget(move, 1);
             auto* control = new QToolButton(row);
             control->setText(tr("Control"));
             control->setAutoRaise(true);
+            auto colours = control->palette();
+            colours.setColor(QPalette::ButtonText, colours.color(QPalette::Link));
+            control->setPalette(colours);
+            control->setMinimumSize(control->sizeHint().width() + 8,
+                                    move->fontMetrics().height() + 8);
             control->setAccessibleName(tr("Control %1").arg(speaker.label));
             control->setToolTip(tr("Control this output without moving music"));
             control->setFocusPolicy(Qt::StrongFocus);
@@ -843,16 +892,20 @@ void BenchMainWindow::styleHeader() {
     // Where the sound goes and what is waiting: pills, so they read as
     // places to click rather than as more labels: background at 6 % toward
     // the text, a 1 px edge at 16 %, the accent edge under the pointer.
-    const auto pill =
-        QStringLiteral("QToolButton { background: %1; border: 1px solid %2; border-radius: 13px;"
-                       " padding: 0; }"
-                       "QToolButton[chevron=\"true\"] { padding: 0 24px 0 10px; }"
-                       "QToolButton:hover { border-color: palette(highlight); }"
-                       "QToolButton:pressed, QToolButton:checked { background: %2; }"
-                       "QToolButton::menu-indicator { image: none; width: 0; }")
-            .arg(shade(0.06), shade(0.16));
+    // The device menu is a child of its button. Keep the header style off its rows.
+    const auto style_pill = [&](QToolButton* button) {
+        button->setStyleSheet(
+            QStringLiteral(
+                "QToolButton#%1 { background: %2; border: 1px solid %3; border-radius: 13px;"
+                " padding: 0; }"
+                "QToolButton#%1[chevron=\"true\"] { padding: 0 24px 0 10px; }"
+                "QToolButton#%1:hover { border-color: palette(highlight); }"
+                "QToolButton#%1:pressed, QToolButton#%1:checked { background: %3; }"
+                "QToolButton#%1::menu-indicator { image: none; width: 0; }")
+                .arg(button->objectName(), shade(0.06), shade(0.16)));
+    };
     if (device_button_ != nullptr) {
-        device_button_->setStyleSheet(pill);
+        style_pill(device_button_);
         device_button_->setIcon(outputIcon(device_icon_name_, palette()));
     }
     if (device_chevron_ != nullptr) {
@@ -863,7 +916,7 @@ void BenchMainWindow::styleHeader() {
                 .pixmap(QSize{12, 12}, devicePixelRatioF()));
     }
     if (up_next_button_ != nullptr) {
-        up_next_button_->setStyleSheet(pill);
+        style_pill(up_next_button_);
     }
     if (up_next_icon_ != nullptr) {
         up_next_icon_->setPixmap(
@@ -871,7 +924,7 @@ void BenchMainWindow::styleHeader() {
                 .pixmap(QSize{15, 15}, devicePixelRatioF()));
     }
     if (panels_button_ != nullptr) {
-        panels_button_->setStyleSheet(pill);
+        style_pill(panels_button_);
         panels_button_->setIcon(
             svgIcon(QStringLiteral(":/melody/panels/panel-right.svg"), palette()));
     }
