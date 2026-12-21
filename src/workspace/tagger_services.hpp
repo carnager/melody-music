@@ -18,6 +18,9 @@
 #include <QByteArray>
 #include <QString>
 
+#include <span>
+#include <string_view>
+
 namespace trackknife::bench {
 
 struct MetadataPropertiesSource {
@@ -110,5 +113,18 @@ struct TaggerOpening {
     // The engine whose files they are, whose destinations it moves to.
     EngineKey engine;
 };
+
+class PresetService;
+struct LocalTrackRow;
+[[nodiscard]] std::span<const std::string_view> taggerFields();
+[[nodiscard]] MetadataPropertiesSourceReader taggerFileSources(std::vector<LocalTrackRow> files);
+
+// An editor that owns no playlist. Keep the preset service alive until the
+// last editor closes. The engine is fixed for the lifetime of the selection.
+[[nodiscard]] TaggerOpening taggerForEngine(PresetService& presets, const EngineKey& key,
+                                            const QString& name,
+                                            const std::shared_ptr<engine::RemoteFileWork>& work);
+[[nodiscard]] EngineFolderLister taggerFolders(QObject* context,
+                                               const std::shared_ptr<engine::RemoteFileWork>& work);
 
 } // namespace trackknife::bench

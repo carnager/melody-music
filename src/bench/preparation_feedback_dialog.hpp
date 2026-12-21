@@ -13,6 +13,10 @@ class QWidget;
 
 namespace trackknife::bench {
 
+struct EngineInterruption;
+[[nodiscard]] QDialog* interruptedFilesDialog(const std::vector<EngineInterruption>& interruptions,
+                                              QWidget* parent);
+
 // Compact window used only when an Apply cannot finish silently: a blocked
 // preparation, a stopped run, or per-file failures. Success never opens it.
 [[nodiscard]] QDialog*

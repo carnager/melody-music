@@ -21,6 +21,10 @@ namespace trackknife::bench {
 
 class Workspace;
 
+// Run on a worker. Folder traversal and CUE expansion belong to the engine.
+[[nodiscard]] DiscoveryOutcome discoverFiles(const std::shared_ptr<engine::RemoteFileWork>& work,
+                                             const std::vector<std::string>& paths);
+
 class FileOpening final : public QObject {
     Q_OBJECT
 

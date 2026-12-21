@@ -154,6 +154,10 @@ struct EngineInterruption {
     bool move{false};
 };
 
+// Read engine settings and recovery reports off the UI thread.
+void configureTaggerLookups(engine::RemoteFileWork& work, bool include_cleared = false);
+[[nodiscard]] std::vector<EngineInterruption> interruptedFiles(const protocol::Json& answer);
+
 // How a playback mode's button reads.
 struct ModeText {
     QString text;

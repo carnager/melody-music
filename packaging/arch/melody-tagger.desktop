@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-only
+[Desktop Entry]
+Type=Application
+Name=Melody Tagger
+GenericName=Audio tag editor
+Comment=Edit tags, covers and filenames with Melody
+Exec=melody-tagger -- %F
+Icon=melody-tagger
+Categories=AudioVideo;Audio;Qt;
+MimeType=audio/flac;audio/x-flac;audio/mpeg;audio/ogg;audio/opus;audio/x-wavpack;audio/mp4;audio/x-m4a;application/x-cue;inode/directory;
+Terminal=false

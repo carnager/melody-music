@@ -19,6 +19,8 @@
   reference is [tkfmt.md](tkfmt.md).
 - [Tagging and artwork](metadata-and-files.md#reviewing-fields-and-identifying-untagged-albums):
   review edits, match MusicBrainz tracks, and manage covers.
+- [Melody Tagger](standalone-tagger.md) opens the editor directly from a
+  file manager or another player.
 
 The more technical documents below describe how the features work and where
 their limits are.

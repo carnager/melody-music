@@ -53,6 +53,7 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
 
   public:
     using Page = SettingsPage;
+    enum class Scope { player, tagger };
     // A row's watch and output controls follow the selection. Its folder
     // controls follow the engine chosen to hold the library.
     struct EnginePages {
@@ -69,7 +70,8 @@ class SettingsDialog final : public QDialog, public SettingsKeys {
                             BuildEnginePages build_pages = {},
                             std::function<QWidget*(QWidget*)> scrobbling = {},
                             QList<QAction*> shortcuts = {},
-                            std::function<QWidget*(QWidget*)> undo_locations = {});
+                            std::function<QWidget*(QWidget*)> undo_locations = {},
+                            Scope scope = Scope::player);
     ~SettingsDialog() override;
     void showPage(Page page);
     // The Naming page, with the move destinations of the engine

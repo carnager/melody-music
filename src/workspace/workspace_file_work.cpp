@@ -184,9 +184,7 @@ ConvertPresetStore Workspace::convertPresets() {
     };
 }
 
-std::span<const std::string_view> Workspace::taggerFields() {
-    return std::span{default_metadata_fields};
-}
+std::span<const std::string_view> taggerFields() { return std::span{default_metadata_fields}; }
 
 void Workspace::refreshLocalLibrary() {
     if (auto* browser = localEngine().browser.data()) {
@@ -212,7 +210,7 @@ struct SentToLibrary {
     core::LocalSourceRevision revision;
     std::string outbox_path;
 };
-class Workspace::SentLedger final {
+class SentLedger final {
   public:
     void put(const core::StableId& journal, SentToLibrary sent);
     [[nodiscard]] std::optional<SentToLibrary> take(const core::StableId& journal);
@@ -251,89 +249,35 @@ committedTags(const std::vector<operations::MetadataApplySourceResult>& sources)
 }
 } // namespace
 
-TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> work) {
-    // The engine holding the files does all the work on them. One
-    // elsewhere moves files to its own destinations; this computer's go to
-    // the library elsewhere through its outbox, and are sent from there.
-    const auto* work_link = linkOfWork(work.get());
-    const bool elsewhere = work_link == nullptr || !work_link->key.isLocal();
-    const auto work_engine = work_link != nullptr ? work_link->key : EngineKey::local();
-    auto ledger = std::make_shared<SentLedger>();
-    TaggerOpening opening{
+namespace {
+TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engine,
+                             const std::shared_ptr<engine::RemoteFileWork>& work,
+                             OutputProfileStore profiles,
+                             const std::shared_ptr<SentLedger>& ledger) {
+    return TaggerOpening{
         .services = TaggerServices{
             // The tagger keeps what its writes replace, to undo
             // them while it is open.
             .plan_applier_factory = taggerApplier(work, &engine::RemoteFileWork::apply),
-            .apply_observer = metadataApplyObserver(),
-            .transformation_store = MetadataTransformationStore{
-                .load = presetAction(preset_service_, &PresetService::loadMetadataTransformationChains),
-                .save = presetAction(preset_service_, &PresetService::saveMetadataTransformationChain),
-                .remove = presetAction(preset_service_, &PresetService::removeMetadataTransformationChain),
-            },
-            .output_profile_store = buildOutputProfileStore(work_engine),
-            .file_plan_applier_factory =
-                taggerApplier(work, &engine::RemoteFileWork::publish),
-            .file_apply_observer =
-                [this, elsewhere, work_engine, work,
-                 ledger](const operations::FilePublicationApplyResult& result) {
-                    auto committed = false;
-                    // Moved on this computer: what went into the outbox is
-                    // sent on to the library.
-                    std::vector<operations::FilePublicationCommitResult> moved_here;
-                    for (const auto& source : result.sources) {
-                        if (source.metadata_commit) {
-                            applyCommittedMetadata({&*source.metadata_commit});
-                            committed = true;
-                        }
-                        if (!source.commit) {
-                            continue;
-                        }
-                        applyCommittedRelocation(*source.commit, elsewhere ? work_engine : EngineKey{});
-                        if (!elsewhere) {
-                            moved_here.push_back(*source.commit);
-                        }
-                        if (source.published_metadata) {
-                            const auto& move = *source.commit;
-                            const LocalListModel::PublishedTags tags{*source.published_metadata,
-                                                                    move.target_revision};
-                            if (applyTagsToLists({{move.target_raw_path, tags}}, true)) {
-                                invalidateArtwork(move.target_raw_path);
-                            }
-                        } else {
-                            readRowsAgain(source.commit->target_raw_path);
-                        }
-                        committed = true;
-                    }
-                    sendToLibrary(std::move(moved_here), work, ledger);
-                    if (committed) {
-                        schedulePersist();
-                    }
+            .apply_observer = {},
+            .transformation_store =
+                MetadataTransformationStore{
+                    .load = presetAction(presets, &PresetService::loadMetadataTransformationChains),
+                    .save = presetAction(presets, &PresetService::saveMetadataTransformationChain),
+                    .remove =
+                        presetAction(presets, &PresetService::removeMetadataTransformationChain),
                 },
-            .layout_store = MetadataDialogLayoutStore{
-                .load = presetAction(preset_service_, &PresetService::loadUiState),
-                .save = presetAction(preset_service_, &PresetService::saveUiState),
-            },
-            .musicbrainz = engineLookupService(work, this),
+            .output_profile_store = std::move(profiles),
+            .file_plan_applier_factory = taggerApplier(work, &engine::RemoteFileWork::publish),
+            .file_apply_observer = {},
+            .layout_store =
+                MetadataDialogLayoutStore{
+                    .load = presetAction(presets, &PresetService::loadUiState),
+                    .save = presetAction(presets, &PresetService::saveUiState),
+                },
+            .musicbrainz = engineLookupService(work, presets),
             .tools = engineFileWorkTools(work),
-            .library_elsewhere =
-                elsewhere ? std::function<std::vector<TaggerServices::LibraryFolder>()>{}
-                          : [this] {
-                                std::vector<TaggerServices::LibraryFolder> folders;
-                                const auto* library = libraryElsewhere();
-                                if (library == nullptr || !library->browser) {
-                                    return folders;
-                                }
-                                const auto name = library->catalogue != nullptr
-                                                      ? library->catalogue->name()
-                                                      : QString{};
-                                for (auto& root : library->browser->rootPaths()) {
-                                    auto here = outboxFolderOf(root);
-                                    folders.push_back({.engine = name,
-                                                       .root = std::move(root),
-                                                       .here = std::move(here)});
-                                }
-                                return folders;
-                            },
+            .library_elsewhere = {},
             .undo = [work, ledger](std::vector<operations::UndoRequest> requests,
                                    const core::CancellationToken& cancellation)
                 -> core::Result<std::vector<operations::UndoOutcome>> {
@@ -391,20 +335,88 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
                               const core::CancellationToken& cancellation)
                 -> core::Result<engine::ConvertedFiles> {
                 if (!work) {
-                    return core::fail(core::ErrorCode::unsupported, "No engine to convert the files");
+                    return core::fail(core::ErrorCode::unsupported,
+                                      "No engine to convert the files");
                 }
                 return work->convert_beside(paths, preset, report, cancellation);
             },
-            .load_encoder_presets = convertPresets().load,
+            .load_encoder_presets = presetAction(presets, &PresetService::loadEncoderPresets),
         },
         .artwork_applier = taggerApplier(work, &engine::RemoteFileWork::artwork_apply),
-        .artwork_observer =
-            [this](const operations::ArtworkApplyResult& result) {
-                if (applyCommittedMetadata(committedTags(result.sources))) {
-                    schedulePersist();
-                }
-            },
+        .artwork_observer = {},
         .engine = work_engine,
+    };
+}
+
+} // namespace
+
+TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> work) {
+    // The engine holding the files does all the work on them. One
+    // elsewhere moves files to its own destinations; this computer's go to
+    // the library elsewhere through its outbox, and are sent from there.
+    const auto* work_link = linkOfWork(work.get());
+    const bool elsewhere = work_link == nullptr || !work_link->key.isLocal();
+    const auto work_engine = work_link != nullptr ? work_link->key : EngineKey::local();
+    auto ledger = std::make_shared<SentLedger>();
+    auto opening = editorServices(preset_service_, work_engine, work,
+                                  buildOutputProfileStore(work_engine), ledger);
+    opening.services.apply_observer = metadataApplyObserver();
+    opening.services.file_apply_observer =
+        [this, elsewhere, work_engine, work,
+         ledger](const operations::FilePublicationApplyResult& result) {
+            auto committed = false;
+            // Moved on this computer: what went into the outbox is
+            // sent on to the library.
+            std::vector<operations::FilePublicationCommitResult> moved_here;
+            for (const auto& source : result.sources) {
+                if (source.metadata_commit) {
+                    applyCommittedMetadata({&*source.metadata_commit});
+                    committed = true;
+                }
+                if (!source.commit) {
+                    continue;
+                }
+                applyCommittedRelocation(*source.commit, elsewhere ? work_engine : EngineKey{});
+                if (!elsewhere) {
+                    moved_here.push_back(*source.commit);
+                }
+                if (source.published_metadata) {
+                    const auto& move = *source.commit;
+                    const LocalListModel::PublishedTags tags{*source.published_metadata,
+                                                             move.target_revision};
+                    if (applyTagsToLists({{move.target_raw_path, tags}}, true)) {
+                        invalidateArtwork(move.target_raw_path);
+                    }
+                } else {
+                    readRowsAgain(source.commit->target_raw_path);
+                }
+                committed = true;
+            }
+            sendToLibrary(std::move(moved_here), work, ledger);
+            if (committed) {
+                schedulePersist();
+            }
+        };
+    opening.services.library_elsewhere =
+        elsewhere ? std::function<std::vector<TaggerServices::LibraryFolder>()>{} : [this] {
+            std::vector<TaggerServices::LibraryFolder> folders;
+            const auto* library = libraryElsewhere();
+            if (library == nullptr || !library->browser) {
+                return folders;
+            }
+            const auto name =
+                library->catalogue != nullptr ? library->catalogue->name() : QString{};
+            for (auto& root : library->browser->rootPaths()) {
+                auto here = outboxFolderOf(root);
+                folders.push_back(
+                    {.engine = name, .root = std::move(root), .here = std::move(here)});
+            }
+            return folders;
+        };
+    opening.artwork_observer = [this](const operations::ArtworkApplyResult& result) {
+        if (applyCommittedMetadata(committedTags(result.sources))) {
+            schedulePersist();
+        }
     };
     return opening;
 }
@@ -558,13 +570,13 @@ void Workspace::sendToLibrary(std::vector<operations::FilePublicationCommitResul
         });
 }
 
-EngineFolderLister
-Workspace::engineFolderLister(const std::shared_ptr<engine::RemoteFileWork>& work) {
+EngineFolderLister taggerFolders(QObject* context,
+                                 const std::shared_ptr<engine::RemoteFileWork>& work) {
     EngineFolderLister lister;
     // Browsing goes into folders that are links too, said as such.
-    lister.list = [this, work](std::string path, EngineFolderListingCompletion done) {
+    lister.list = [context, work](std::string path, EngineFolderListingCompletion done) {
         offThread(
-            this, [work, path] { return work->folders(path, true); },
+            context, [work, path] { return work->folders(path, true); },
             [done = std::move(done)](auto listed) {
                 if (!listed) {
                     done(std::unexpected(std::move(listed.error())));
@@ -578,13 +590,86 @@ Workspace::engineFolderLister(const std::shared_ptr<engine::RemoteFileWork>& wor
                                          .roots = std::move(listed->roots)});
             });
     };
-    lister.make = [this, work](std::string path, std::string name,
-                               EngineFolderMadeCompletion done) {
+    lister.make = [context, work](std::string path, std::string name,
+                                  EngineFolderMadeCompletion done) {
         offThread(
-            this, [work, path, name] { return work->make_folder(path, name); },
+            context, [work, path, name] { return work->make_folder(path, name); },
             [done = std::move(done)](auto made) { done(std::move(made)); });
     };
     return lister;
+}
+
+EngineFolderLister
+Workspace::engineFolderLister(const std::shared_ptr<engine::RemoteFileWork>& work) {
+    return taggerFolders(this, work);
+}
+
+namespace {
+MetadataPropertiesSource taggerSource(const LocalTrackRow& row, QString label, bool capture) {
+    if (!row.artist.empty()) {
+        label = QStringLiteral("%1 — %2").arg(displayText(row.artist), label);
+    }
+    // CUE-bound occurrences capture their sheet identity
+    // and revision so ReplayGain drafts can resolve to a sheet
+    // rewrite instead of blocked whole-file tags.
+    auto cue_binding = [&row]() -> std::optional<metadata::StagedCueSheetBinding> {
+        if (!row.logical_reference) {
+            return std::nullopt;
+        }
+        auto parts = parse_cue_logical_reference(*row.logical_reference);
+        if (!parts) {
+            return std::nullopt;
+        }
+        // Its revision is observed by the engine, when the tags are read.
+        return metadata::StagedCueSheetBinding{
+            .raw_cue_path = std::move(parts->raw_cue_path),
+            .cue_revision = std::nullopt,
+            .file_index = parts->file_index,
+            .track_index = parts->track_index,
+        };
+    }();
+    const auto logical = row.logical_reference.has_value() || row.segment ||
+                         row.selection.stream_index || row.selection.subsong_index;
+    // non-CUE logical occurrences carry their in-file
+    // identity so loudness drafts can resolve to the sidecar.
+    const auto logical_identity = logical ? std::optional{row.logicalIdentity()} : std::nullopt;
+    // The file is read in the background, what the row holds
+    // shown meanwhile -- always, whatever the row knows of the file. Its
+    // revision and tags are of the file as it was when the row learned
+    // them, and the file may have changed since, through another tagger
+    // or another window: the draft must start from the file.
+    const auto to_read = capture && !logical;
+    return MetadataPropertiesSource{
+        .source =
+            metadata::StagedMetadataSource{
+                .raw_path = row.raw_path,
+                .source_revision = to_read ? std::nullopt : row.source_revision,
+                .baseline = row.metadata,
+                .logical_track = logical,
+                .cue_sheet = std::move(cue_binding),
+                .logical_identity = logical_identity,
+                .needs_metadata_capture = to_read,
+            },
+        .track_label = std::move(label),
+        .audio = {.selection = row.selection, .range = row.segment},
+        .duration_ms = row.duration_ms,
+    };
+}
+} // namespace
+
+MetadataPropertiesSourceReader taggerFileSources(std::vector<LocalTrackRow> files) {
+    // files.open returns bare paths for ordinary tracks. Read their tags
+    // even though they never passed through a playlist's background probe.
+    return [files = std::make_shared<const std::vector<LocalTrackRow>>(std::move(files))](
+               std::size_t index) -> std::optional<MetadataPropertiesSource> {
+        if (index >= files->size())
+            return std::nullopt;
+        const auto& row = files->at(index);
+        return taggerSource(row,
+                            row.title.empty() ? displayText(core::display_raw_path(row.raw_path))
+                                              : displayText(row.title),
+                            true);
+    };
 }
 
 MetadataPropertiesSourceReader
@@ -622,54 +707,7 @@ Workspace::selectionSourceReader(LocalListModel* source_model,
             frozen ? (*frozen)[selected_index] : model->rows()[static_cast<std::size_t>(row_index)];
         auto label = frozen ? displayText(row.title.empty() ? row.raw_path : row.title)
                             : model->index(row_index, local_title_column).data().toString();
-        if (!row.artist.empty()) {
-            label = QStringLiteral("%1 — %2").arg(displayText(row.artist), label);
-        }
-        // CUE-bound occurrences capture their sheet identity
-        // and revision so ReplayGain drafts can resolve to a sheet
-        // rewrite instead of blocked whole-file tags.
-        auto cue_binding = [&row]() -> std::optional<metadata::StagedCueSheetBinding> {
-            if (!row.logical_reference) {
-                return std::nullopt;
-            }
-            auto parts = parse_cue_logical_reference(*row.logical_reference);
-            if (!parts) {
-                return std::nullopt;
-            }
-            // Its revision is observed by the engine, when the tags are read.
-            return metadata::StagedCueSheetBinding{
-                .raw_cue_path = std::move(parts->raw_cue_path),
-                .cue_revision = std::nullopt,
-                .file_index = parts->file_index,
-                .track_index = parts->track_index,
-            };
-        }();
-        const auto logical = row.logical_reference.has_value() || row.segment ||
-                             row.selection.stream_index || row.selection.subsong_index;
-        // non-CUE logical occurrences carry their in-file
-        // identity so loudness drafts can resolve to the sidecar.
-        const auto logical_identity = logical ? std::optional{row.logicalIdentity()} : std::nullopt;
-        // The file is read in the background, what the row holds
-        // shown meanwhile -- always, whatever the row knows of the file. Its
-        // revision and tags are of the file as it was when the row learned
-        // them, and the file may have changed since, through another tagger
-        // or another window: the draft must start from the file.
-        const auto to_read = row.probed && !logical;
-        return MetadataPropertiesSource{
-            .source =
-                metadata::StagedMetadataSource{
-                    .raw_path = row.raw_path,
-                    .source_revision = to_read ? std::nullopt : row.source_revision,
-                    .baseline = row.metadata,
-                    .logical_track = logical,
-                    .cue_sheet = std::move(cue_binding),
-                    .logical_identity = logical_identity,
-                    .needs_metadata_capture = to_read,
-                },
-            .track_label = std::move(label),
-            .audio = {.selection = row.selection, .range = row.segment},
-            .duration_ms = row.duration_ms,
-        };
+        return taggerSource(row, std::move(label), row.probed);
     };
 }
 
@@ -737,7 +775,7 @@ const EngineLink* Workspace::linkOfWork(const engine::RemoteFileWork* const work
     return nullptr;
 }
 
-void Workspace::SentLedger::put(const core::StableId& journal, SentToLibrary sent) {
+void SentLedger::put(const core::StableId& journal, SentToLibrary sent) {
     const std::lock_guard guard{mutex_};
     if (released_.erase(journal) > 0U) {
         late_.push_back(std::move(sent.outbox_path));
@@ -746,14 +784,13 @@ void Workspace::SentLedger::put(const core::StableId& journal, SentToLibrary sen
     sent_.insert_or_assign(journal, std::move(sent));
 }
 
-std::optional<SentToLibrary> Workspace::SentLedger::take(const core::StableId& journal) {
+std::optional<SentToLibrary> SentLedger::take(const core::StableId& journal) {
     const std::lock_guard guard{mutex_};
     auto found = sent_.extract(journal);
     return found.empty() ? std::nullopt : std::optional{std::move(found.mapped())};
 }
 
-std::vector<std::string>
-Workspace::SentLedger::letGo(const std::vector<operations::UndoRequest>& requests) {
+std::vector<std::string> SentLedger::letGo(const std::vector<operations::UndoRequest>& requests) {
     const std::lock_guard guard{mutex_};
     std::vector<std::string> paths;
     for (const auto& request : requests) {
@@ -766,48 +803,76 @@ Workspace::SentLedger::letGo(const std::vector<operations::UndoRequest>& request
     return paths;
 }
 
-std::vector<std::string> Workspace::SentLedger::letGoLate() {
+std::vector<std::string> SentLedger::letGoLate() {
     const std::lock_guard guard{mutex_};
     return std::exchange(late_, {});
 }
 
-OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinations_of) {
-    // Every engine keeps its own move destinations, this computer's too.
-    const auto place_of = [this](const EngineLink& engine) -> DestinationPlace {
-        const auto work = engine.file_work;
-        return DestinationPlace{
-            .key = engine.key.text(),
-            .name = engineName(engine.key),
-            .load =
-                [this, work](DestinationPlace::LoadCompletion done) {
-                    offThread(
-                        this, [work] { return work->destinations(); },
-                        [done = std::move(done)](auto listed) {
-                            if (!listed) {
-                                done({}, QString::fromStdString(listed.error().message));
-                                return;
-                            }
-                            done(std::move(*listed), {});
-                        });
-                },
-            .save =
-                [this, work](persistence::SavedDestinationProfile profile,
-                             DestinationPlace::Completion done) {
-                    offThread(
-                        this, [work, profile] { return work->save_destination(profile); },
-                        [done = std::move(done)](auto saved) { done(failure(saved)); });
-                },
-            .remove =
-                [this, work](core::StableId id, DestinationPlace::Completion done) {
-                    offThread(
-                        this, [work, id] { return work->remove_destination(id); },
-                        [done = std::move(done)](auto removed) { done(failure(removed)); });
-                },
-            // This computer's folders are chosen in its own file dialog.
-            .folders = engine.key.isLocal() ? EngineFolderLister{} : engineFolderLister(work),
-        };
+namespace {
+DestinationPlace destinationPlace(QObject* context, const EngineKey& key, const QString& name,
+                                  const std::shared_ptr<engine::RemoteFileWork>& work) {
+    return DestinationPlace{
+        .key = key.text(),
+        .name = name,
+        .load =
+            [context, work](DestinationPlace::LoadCompletion done) {
+                offThread(
+                    context, [work] { return work->destinations(); },
+                    [done = std::move(done)](auto listed) {
+                        if (!listed) {
+                            done({}, QString::fromStdString(listed.error().message));
+                            return;
+                        }
+                        done(std::move(*listed), {});
+                    });
+            },
+        .save =
+            [context, work](persistence::SavedDestinationProfile profile,
+                            DestinationPlace::Completion done) {
+                offThread(
+                    context, [work, profile] { return work->save_destination(profile); },
+                    [done = std::move(done)](auto saved) { done(failure(saved)); });
+            },
+        .remove =
+            [context, work](core::StableId id, DestinationPlace::Completion done) {
+                offThread(
+                    context, [work, id] { return work->remove_destination(id); },
+                    [done = std::move(done)](auto removed) { done(failure(removed)); });
+            },
+        // This computer's folders are chosen in its own file dialog.
+        .folders = key.isLocal() ? EngineFolderLister{} : taggerFolders(context, work),
     };
+}
 
+OutputProfileStore profileStore(PresetService* presets, DestinationPlace destinations,
+                                std::vector<DestinationPlace> places) {
+    const bool elsewhere =
+        !destinations.key.isEmpty() && destinations.key != EngineKey::local().text();
+    return OutputProfileStore{
+        .load = profileLoader(presets, std::move(destinations.load)),
+        .save_layout = presetAction(presets, &PresetService::saveOutputLayoutProfile),
+        .remove_layout = presetAction(presets, &PresetService::removeOutputLayoutProfile),
+        .save_destination = destinations.save,
+        .remove_destination = destinations.remove,
+        .destinations_on = elsewhere ? destinations.name : QString{},
+        .destinations_key = destinations.key,
+        .places = std::move(places),
+    };
+}
+
+} // namespace
+
+TaggerOpening taggerForEngine(PresetService& presets, const EngineKey& key, const QString& name,
+                              const std::shared_ptr<engine::RemoteFileWork>& work) {
+    auto place = destinationPlace(&presets, key, name, work);
+    return editorServices(&presets, key, work, profileStore(&presets, place, {place}),
+                          std::make_shared<SentLedger>());
+}
+
+OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinations_of) {
+    const auto place_of = [this](const EngineLink& engine) {
+        return destinationPlace(this, engine.key, engineName(engine.key), engine.file_work);
+    };
     const auto ready = [](const EngineLink* engine) {
         return engine != nullptr && engine->does_file_work && engine->file_work;
     };
@@ -838,8 +903,6 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
                       },
                   .folders = {},
               };
-    const bool elsewhere =
-        !destinations.key.isEmpty() && destinations.key != EngineKey::local().text();
     // This computer's, for copying to an engine whose mount reaches them.
     if (ready(&localEngine())) {
         offThread(
@@ -850,16 +913,7 @@ OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinati
                 }
             });
     }
-    return OutputProfileStore{
-        .load = profileLoader(preset_service_, std::move(destinations.load)),
-        .save_layout = presetAction(preset_service_, &PresetService::saveOutputLayoutProfile),
-        .remove_layout = presetAction(preset_service_, &PresetService::removeOutputLayoutProfile),
-        .save_destination = destinations.save,
-        .remove_destination = destinations.remove,
-        .destinations_on = elsewhere ? destinations.name : QString{},
-        .destinations_key = destinations.key,
-        .places = std::move(places),
-    };
+    return profileStore(preset_service_, std::move(destinations), std::move(places));
 }
 
 bool Workspace::applyCommittedMetadata(

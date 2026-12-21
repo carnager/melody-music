@@ -2,11 +2,16 @@
 
 #include "bench/preparation_feedback_dialog.hpp"
 
+#include "trackknife/core/local_sources.hpp"
+#include "workspace/workspace_types.hpp"
+
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QHeaderView>
 #include <QLabel>
 #include <QPushButton>
+#include <QSet>
+#include <QSettings>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -60,6 +65,53 @@ QDialog* createPreparationFeedbackDialog(const QString& window_title, const QStr
     QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::close);
     layout->addWidget(buttons);
     return dialog;
+}
+
+QDialog* interruptedFilesDialog(const std::vector<EngineInterruption>& interruptions,
+                                QWidget* parent) {
+    if (interruptions.empty()) {
+        return nullptr;
+    }
+    constexpr auto acknowledged_key = "workspace/acknowledged-interrupted-operations-v2";
+    QSettings settings;
+    auto acknowledged_list = settings.value(QLatin1String{acknowledged_key})
+                                 .toString()
+                                 .split(QChar{','}, Qt::SkipEmptyParts);
+    QSet<QString> acknowledged{acknowledged_list.begin(), acknowledged_list.end()};
+    std::vector<PreparationFeedbackRow> rows;
+    const auto collect = [&acknowledged, &rows](const core::StableId& id,
+                                                const std::string& raw_path, QString detail) {
+        const auto key = QString::fromStdString(id.to_string());
+        if (acknowledged.contains(key)) {
+            return;
+        }
+        acknowledged.insert(key);
+        rows.push_back(PreparationFeedbackRow{
+            .file = QString::fromStdString(core::display_raw_path(raw_path)),
+            .detail = std::move(detail),
+        });
+    };
+    for (const auto& interruption : interruptions) {
+        collect(interruption.id, interruption.raw_path, interruption.detail);
+    }
+    // Keep acknowledgements even when a transient database/open error omits an
+    // incident from one startup scan. Replacing the list with only the current
+    // scan made old terminal journal entries reappear later. Sync before the
+    // dialog is shown so even a forced shutdown after Close cannot lose it.
+    acknowledged_list = acknowledged.values();
+    acknowledged_list.sort(Qt::CaseInsensitive);
+    settings.setValue(QLatin1String{acknowledged_key}, acknowledged_list.join(QChar{','}));
+    settings.sync();
+    if (rows.empty()) {
+        return nullptr;
+    }
+    return createPreparationFeedbackDialog(
+        QStringLiteral("Interrupted file work"),
+        QStringLiteral("Melody could not finish or safely undo %1 earlier %2. The listed "
+                       "files were left as they are — check them before editing further.")
+            .arg(rows.size())
+            .arg(rows.size() == 1U ? QStringLiteral("operation") : QStringLiteral("operations")),
+        rows, parent);
 }
 
 } // namespace trackknife::bench

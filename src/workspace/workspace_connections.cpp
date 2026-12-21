@@ -634,6 +634,72 @@ void Workspace::watchTogether(EngineLink& link) {
             });
 }
 
+void configureTaggerLookups(engine::RemoteFileWork& work, bool include_cleared) {
+    // Connecting leaves unconfigured keys alone. Saving an empty key must
+    // also clear the old value on the engine.
+    const QSettings chosen;
+    const auto send = [&](const char* setting, auto method) {
+        const auto key = QLatin1String(setting);
+        const auto value = chosen.value(key).toString().trimmed();
+        if (!value.isEmpty() || (include_cleared && chosen.contains(key)))
+            static_cast<void>((work.*method)(value.toStdString()));
+    };
+    send(SettingsKeys::acoustid_client_key, &engine::RemoteFileWork::set_acoustid_key);
+    send(SettingsKeys::discogs_token_key, &engine::RemoteFileWork::set_discogs_token);
+    send(SettingsKeys::fanart_api_key, &engine::RemoteFileWork::set_fanart_key);
+    if (chosen.contains(QLatin1String(SettingsKeys::artist_image_store_key)) ||
+        chosen.contains(QLatin1String(SettingsKeys::artist_image_location_key))) {
+        static_cast<void>(work.set_artist_image_storage(
+            chosen.value(QLatin1String(SettingsKeys::artist_image_store_key), false).toBool(),
+            chosen
+                .value(QLatin1String(SettingsKeys::artist_image_location_key),
+                       QStringLiteral("artist-folder"))
+                .toString()
+                .toStdString()));
+    }
+}
+
+std::vector<EngineInterruption> interruptedFiles(const protocol::Json& answer) {
+    std::vector<EngineInterruption> interrupted;
+    for (const auto& entry : answer.value("interrupted", protocol::Json::array())) {
+        auto id = core::StableId::parse(entry.value("id", std::string{}));
+        auto path = protocol::decode_raw_path(entry.value("path", std::string{}));
+        if (!id || !path) {
+            continue;
+        }
+        const auto message = entry.find("message");
+        const bool has_message = message != entry.end() && message->is_string();
+        // A move names where it was going, as this window's
+        // own interrupted moves do.
+        std::optional<std::string> target;
+        if (const auto encoded = entry.value("target", std::string{}); !encoded.empty()) {
+            if (auto decoded = protocol::decode_raw_path(encoded)) {
+                target = std::move(*decoded);
+            }
+        }
+        QString detail;
+        if (has_message) {
+            detail = QString::fromStdString(message->get<std::string>());
+        } else if (target) {
+            detail = QStringLiteral("An interrupted move could not be finished or "
+                                    "safely rolled back");
+        } else {
+            detail = QStringLiteral("An interrupted tag write could not be "
+                                    "finished or safely rolled back; the file "
+                                    "was left untouched");
+        }
+        if (target) {
+            detail += QStringLiteral(" · planned target %1")
+                          .arg(QString::fromStdString(core::display_raw_path(*target)));
+        }
+        interrupted.push_back(EngineInterruption{.id = *id,
+                                                 .raw_path = std::move(*path),
+                                                 .detail = std::move(detail),
+                                                 .move = target.has_value()});
+    }
+    return interrupted;
+}
+
 void Workspace::watchFileWork(EngineLink& link) {
     if (link.playback == nullptr) {
         return;
@@ -654,41 +720,8 @@ void Workspace::watchFileWork(EngineLink& link) {
             std::vector<EngineInterruption> interrupted;
             std::size_t recovered = 0U;
             if (does) {
-                // The engine looks things up with the key kept in
-                // Settings; handed over whenever it connects.
-                const auto key = QSettings{}
-                                     .value(QLatin1String(SettingsKeys::acoustid_client_key))
-                                     .toString()
-                                     .trimmed();
-                if (!key.isEmpty()) {
-                    static_cast<void>(work->set_acoustid_key(key.toStdString()));
-                }
-                // And the Discogs token, the same way.
-                const auto token = QSettings{}
-                                       .value(QLatin1String(SettingsKeys::discogs_token_key))
-                                       .toString()
-                                       .trimmed();
-                if (!token.isEmpty()) {
-                    static_cast<void>(work->set_discogs_token(token.toStdString()));
-                }
-                // And the fanart.tv key and artist-image storage preference.
+                configureTaggerLookups(*work);
                 const QSettings chosen;
-                const auto fanart =
-                    chosen.value(QLatin1String(SettingsKeys::fanart_api_key)).toString().trimmed();
-                if (!fanart.isEmpty()) {
-                    static_cast<void>(work->set_fanart_key(fanart.toStdString()));
-                }
-                if (chosen.contains(QLatin1String(SettingsKeys::artist_image_store_key)) ||
-                    chosen.contains(QLatin1String(SettingsKeys::artist_image_location_key))) {
-                    static_cast<void>(work->set_artist_image_storage(
-                        chosen.value(QLatin1String(SettingsKeys::artist_image_store_key), false)
-                            .toBool(),
-                        chosen
-                            .value(QLatin1String(SettingsKeys::artist_image_location_key),
-                                   QStringLiteral("artist-folder"))
-                            .toString()
-                            .toStdString()));
-                }
                 // Once chosen in Settings, whether ratings go into the files
                 // is the same on every engine this window reaches.
                 if (chosen.contains(QLatin1String(SettingsKeys::ratings_in_tags_key))) {
@@ -710,45 +743,7 @@ void Workspace::watchFileWork(EngineLink& link) {
                 if (auto answer = work->interrupted()) {
                     // What it finished or rolled back at its start, itself.
                     recovered = answer->value("recovered", std::size_t{0U});
-                    for (const auto& entry :
-                         answer->value("interrupted", protocol::Json::array())) {
-                        auto id = core::StableId::parse(entry.value("id", std::string{}));
-                        auto path = protocol::decode_raw_path(entry.value("path", std::string{}));
-                        if (!id || !path) {
-                            continue;
-                        }
-                        const auto message = entry.find("message");
-                        const bool has_message = message != entry.end() && message->is_string();
-                        // A move names where it was going, as this window's
-                        // own interrupted moves do.
-                        std::optional<std::string> target;
-                        if (const auto encoded = entry.value("target", std::string{});
-                            !encoded.empty()) {
-                            if (auto decoded = protocol::decode_raw_path(encoded)) {
-                                target = std::move(*decoded);
-                            }
-                        }
-                        QString detail;
-                        if (has_message) {
-                            detail = QString::fromStdString(message->get<std::string>());
-                        } else if (target) {
-                            detail = QStringLiteral("An interrupted move could not be finished or "
-                                                    "safely rolled back");
-                        } else {
-                            detail = QStringLiteral("An interrupted tag write could not be "
-                                                    "finished or safely rolled back; the file "
-                                                    "was left untouched");
-                        }
-                        if (target) {
-                            detail +=
-                                QStringLiteral(" · planned target %1")
-                                    .arg(QString::fromStdString(core::display_raw_path(*target)));
-                        }
-                        interrupted.push_back(EngineInterruption{.id = *id,
-                                                                 .raw_path = std::move(*path),
-                                                                 .detail = std::move(detail),
-                                                                 .move = target.has_value()});
-                    }
+                    interrupted = interruptedFiles(*answer);
                 }
             }
             postBack(workspace, [workspace, work, does, recovered, outbox = std::move(outbox),

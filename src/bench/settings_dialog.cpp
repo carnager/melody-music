@@ -288,7 +288,7 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
                                BuildEnginePages build_pages,
                                std::function<QWidget*(QWidget*)> scrobbling,
                                QList<QAction*> shortcuts,
-                               std::function<QWidget*(QWidget*)> undo_locations)
+                               std::function<QWidget*(QWidget*)> undo_locations, const Scope scope)
     : QDialog(parent) {
     setWindowTitle(QStringLiteral("Settings"));
     setObjectName(QStringLiteral("bench-settings-dialog"));
@@ -316,8 +316,9 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     body->addWidget(pages_);
     body->addWidget(stack, 1);
     root->addLayout(body, 1);
-    const auto add_page = [this, stack](const QString& title, QWidget* page) {
-        pages_->addItem(title);
+    const auto add_page = [this, stack](Page id, const QString& title, QWidget* page) {
+        auto* choice = new QListWidgetItem(title, pages_);
+        choice->setData(Qt::UserRole, static_cast<int>(id));
         for (auto* form : page->findChildren<QFormLayout*>()) {
             if (form->rowWrapPolicy() != QFormLayout::WrapAllRows)
                 form->setRowWrapPolicy(QFormLayout::WrapLongRows);
@@ -360,38 +361,53 @@ SettingsDialog::SettingsDialog(QWidget* parent, OutputProfileStore profile_store
     };
     connect(pages_, &QListWidget::currentRowChanged, stack, &QStackedWidget::setCurrentIndex);
 
-    add_page(QStringLiteral("General"), generalPage());
-    add_page(QStringLiteral("Playback"), playbackPage());
-    add_page(QStringLiteral("Engines"), enginesPage(build_pages));
-    add_page(QStringLiteral("File operations"),
+    if (scope == Scope::player) {
+        add_page(Page::general, QStringLiteral("General"), generalPage());
+        add_page(Page::playback, QStringLiteral("Playback"), playbackPage());
+        add_page(Page::engine, QStringLiteral("Engines"), enginesPage(build_pages));
+    }
+    add_page(Page::file_operations, QStringLiteral("File operations"),
              fileOperationsPage(std::move(profile_store), undo_locations));
-    add_page(QStringLiteral("Ratings"), ratingsPage());
-    add_page(QStringLiteral("Covers"), coversPage());
-    add_page(QStringLiteral("Metadata services"), metadataServicesPage());
-    add_page(QStringLiteral("Plugins"), pluginsPage());
+    if (scope == Scope::player) {
+        add_page(Page::ratings, QStringLiteral("Ratings"), ratingsPage());
+    }
+    add_page(Page::covers, QStringLiteral("Covers"), coversPage());
+    add_page(Page::metadata_services, QStringLiteral("Metadata services"), metadataServicesPage());
+    if (scope == Scope::player) {
+        add_page(Page::plugins, QStringLiteral("Plugins"), pluginsPage());
+    }
     if (scrobbling)
-        add_page(QStringLiteral("Scrobbling"), scrobbling(this));
+        add_page(Page::scrobbling, QStringLiteral("Scrobbling"), scrobbling(this));
     if (!shortcuts.isEmpty()) {
         if (!scrobbling)
-            add_page(QStringLiteral("Scrobbling"), new QWidget(this));
+            add_page(Page::scrobbling, QStringLiteral("Scrobbling"), new QWidget(this));
         shortcuts_ = new ShortcutSettings(shortcuts, this);
-        add_page(tr("Shortcuts"), shortcuts_);
+        add_page(Page::shortcuts, tr("Shortcuts"), shortcuts_);
     }
 
     auto* save_note = settingsNote({}, this);
     save_note->setObjectName(QStringLiteral("bench-settings-save-note"));
     root->addWidget(save_note);
-    connect(pages_, &QListWidget::currentRowChanged, save_note, [save_note](int row) {
-        save_note->setText(SettingsSession::saveNote(static_cast<Page>(row)));
-        // Said only where a page does not wait for Save.
-        save_note->setVisible(!save_note->text().isEmpty());
-    });
+    connect(pages_, &QListWidget::currentItemChanged, save_note,
+            [save_note](QListWidgetItem* item) {
+                if (!item)
+                    return;
+                save_note->setText(
+                    SettingsSession::saveNote(static_cast<Page>(item->data(Qt::UserRole).toInt())));
+                // Said only where a page does not wait for Save.
+                save_note->setVisible(!save_note->text().isEmpty());
+            });
     save_note->hide();
     pages_->setCurrentRow(0);
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
     buttons->setObjectName(QStringLiteral("bench-settings-buttons"));
-    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+    connect(buttons, &QDialogButtonBox::accepted, this, [this, scope, before = session_->values()] {
+        if (scope == Scope::tagger) {
+            session_->saveChanges(before);
+            accept();
+            return;
+        }
         if (shortcuts_ && !shortcuts_->apply()) {
             showPage(Page::shortcuts);
             return;
@@ -1489,10 +1505,14 @@ void SettingsDialog::showPage(const Page page) {
     }
     if (tab != nullptr) {
         file_operations_->setCurrentWidget(tab);
-        pages_->setCurrentRow(static_cast<int>(Page::file_operations));
-        return;
     }
-    pages_->setCurrentRow(static_cast<int>(page));
+    const auto id = static_cast<int>(tab ? Page::file_operations : page);
+    for (int row = 0; row < pages_->count(); ++row) {
+        if (pages_->item(row)->data(Qt::UserRole).toInt() == id) {
+            pages_->setCurrentRow(row);
+            break;
+        }
+    }
 }
 
 void SettingsDialog::refreshEngines() {

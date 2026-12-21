@@ -18,6 +18,29 @@
 #include <vector>
 
 namespace trackknife::bench {
+DiscoveryOutcome discoverFiles(const std::shared_ptr<engine::RemoteFileWork>& work,
+                               const std::vector<std::string>& paths) {
+    DiscoveryOutcome outcome;
+    if (!work) {
+        outcome.failure = QObject::tr("this computer's engine is not reached");
+        return outcome;
+    }
+    auto opened = work->open_paths(paths);
+    if (!opened) {
+        outcome.failure = QString::fromStdString(opened.error().message);
+        return outcome;
+    }
+    outcome.unopened = opened->unopened;
+    outcome.truncated = opened->truncated;
+    std::vector<persistence::ListItem> items;
+    items.reserve(opened->items.size());
+    for (auto& item : opened->items) {
+        items.push_back(list_item_for_tab(std::move(item), metadata::FieldProvenance::sidecar));
+    }
+    outcome.rows = rowsOfItems(items);
+    return outcome;
+}
+
 FileOpening::FileOpening(Workspace& workspace) : QObject(&workspace), workspace_(workspace) {}
 
 void FileOpening::open(std::vector<std::string> raw_paths, QString target_document_id,
@@ -56,28 +79,9 @@ void FileOpening::openNext() {
             Qt::SingleShotConnection);
     // What was opened is this computer's, walked and read by its
     // engine; the rows then fill as every tab's do.
-    watcher_.setFuture(QtConcurrent::run([work = workspace_.fileWorkOf(EngineKey::local()),
-                                          paths = std::move(raw_paths)] {
-        DiscoveryOutcome outcome;
-        if (!work) {
-            outcome.failure = tr("this computer's engine is not reached");
-            return outcome;
-        }
-        auto opened = work->open_paths(paths);
-        if (!opened) {
-            outcome.failure = QString::fromStdString(opened.error().message);
-            return outcome;
-        }
-        outcome.unopened = opened->unopened;
-        outcome.truncated = opened->truncated;
-        std::vector<persistence::ListItem> items;
-        items.reserve(opened->items.size());
-        for (auto& item : opened->items) {
-            items.push_back(list_item_for_tab(std::move(item), metadata::FieldProvenance::sidecar));
-        }
-        outcome.rows = rowsOfItems(items);
-        return outcome;
-    }));
+    watcher_.setFuture(
+        QtConcurrent::run([work = workspace_.fileWorkOf(EngineKey::local()),
+                           paths = std::move(raw_paths)] { return discoverFiles(work, paths); }));
 }
 
 void FileOpening::finish() {

@@ -31,8 +31,6 @@
 #include <QProgressDialog>
 #include <QPromise>
 #include <QPushButton>
-#include <QSet>
-#include <QSettings>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTableView>
@@ -271,12 +269,7 @@ BenchMainWindow::openMetadataProperties(const std::size_t selected_row_count,
     auto opening = workspace_->taggerServices(std::move(work));
     const auto work_engine = opening.engine;
     auto* properties =
-        new MetadataPropertiesDialog(selected_row_count, std::move(reader),
-                                     Workspace::taggerFields(), std::move(opening.services), tabs_);
-    // Observable for tests and diagnostics: which did the work.
-    properties->setProperty("trackknife-file-work", QStringLiteral("engine"));
-    properties->setArtworkMutationServices(std::move(opening.artwork_applier),
-                                           std::move(opening.artwork_observer));
+        createTaggerWindow(selected_row_count, std::move(reader), std::move(opening), tabs_);
     connect(properties, &MetadataPropertiesDialog::statusMessage, this,
             [this](const QString& message) { statusBar()->showMessage(message, 12'000); });
     connect(properties, &MetadataPropertiesDialog::openSettingsRequested, this,
@@ -293,22 +286,6 @@ BenchMainWindow::openMetadataProperties(const std::size_t selected_row_count,
                     settings->showDestinationsOf(work_engine.text());
                 }
             });
-    // The tagger is a window, not a tab. Every tab is a list of
-    // playable tracks; this is an editing surface holding staged, uncommitted
-    // state with its own commit/cancel lifecycle, and tabs get closed
-    // casually. As a window it keeps its own file list in its splitter, several
-    // can stand open over different selections, and it survives being pointed
-    // at a remote engine in Phase 2, where applying tags becomes a job rather
-    // than a local write.
-    properties->setWindowFlags(Qt::Window);
-    // The dialog titles itself "Edit tags"; the selection size is appended so
-    // several open taggers stay tellable apart in a window list.
-    properties->setWindowTitle(
-        QStringLiteral("%1 · %2 %3")
-            .arg(properties->windowTitle())
-            .arg(selected_row_count)
-            .arg(selected_row_count == 1U ? QStringLiteral("track") : QStringLiteral("tracks")));
-    properties->setAttribute(Qt::WA_DeleteOnClose);
     connect(properties, &QObject::destroyed, this, [this] {
         QTimer::singleShot(0, this, [this] {
             if (workspace_->list_tabs_.empty()) {
@@ -339,56 +316,15 @@ BenchMainWindow::openMetadataProperties(const std::size_t selected_row_count,
 // journal ids are remembered so a known incident does not reopen the window on
 // every start.
 void BenchMainWindow::presentInterruptedOperations() {
-    if (workspace_->engine_interruptions_.empty()) {
-        return;
-    }
-    constexpr auto acknowledged_key = "workspace/acknowledged-interrupted-operations-v2";
-    QSettings settings;
-    auto acknowledged_list = settings.value(QLatin1String{acknowledged_key})
-                                 .toString()
-                                 .split(QChar{','}, Qt::SkipEmptyParts);
-    QSet<QString> acknowledged{acknowledged_list.begin(), acknowledged_list.end()};
-    std::vector<PreparationFeedbackRow> rows;
-    const auto collect = [&acknowledged, &rows](const core::StableId& id,
-                                                const std::string& raw_path, QString detail) {
-        const auto key = QString::fromStdString(id.to_string());
-        if (acknowledged.contains(key)) {
-            return;
+    if (auto* dialog = interruptedFilesDialog(workspace_->engine_interruptions_, this)) {
+        if (interrupted_operations_dialog_ != nullptr) {
+            interrupted_operations_dialog_->close();
         }
-        acknowledged.insert(key);
-        rows.push_back(PreparationFeedbackRow{
-            .file = QString::fromStdString(core::display_raw_path(raw_path)),
-            .detail = std::move(detail),
-        });
-    };
-    for (const auto& interruption : workspace_->engine_interruptions_) {
-        collect(interruption.id, interruption.raw_path, interruption.detail);
+        interrupted_operations_dialog_ = dialog;
+        dialog->show();
+        dialog->raise();
+        dialog->activateWindow();
     }
-    // Keep acknowledgements even when a transient database/open error omits an
-    // incident from one startup scan. Replacing the list with only the current
-    // scan made old terminal journal entries reappear later. Sync before the
-    // dialog is shown so even a forced shutdown after Close cannot lose it.
-    acknowledged_list = acknowledged.values();
-    acknowledged_list.sort(Qt::CaseInsensitive);
-    settings.setValue(QLatin1String{acknowledged_key}, acknowledged_list.join(QChar{','}));
-    settings.sync();
-    if (rows.empty()) {
-        return;
-    }
-    if (interrupted_operations_dialog_ != nullptr) {
-        interrupted_operations_dialog_->close();
-    }
-    auto* dialog = createPreparationFeedbackDialog(
-        QStringLiteral("Interrupted file work"),
-        QStringLiteral("Melody could not finish or safely undo %1 earlier %2. The listed "
-                       "files were left as they are — check them before editing further.")
-            .arg(rows.size())
-            .arg(rows.size() == 1U ? QStringLiteral("operation") : QStringLiteral("operations")),
-        rows, this);
-    interrupted_operations_dialog_ = dialog;
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
 }
 
 } // namespace trackknife::bench

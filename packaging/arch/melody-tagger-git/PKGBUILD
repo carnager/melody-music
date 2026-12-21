@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-only
+pkgname=melody-tagger-git
+pkgver=r1486.g5491a146
+pkgrel=1
+pkgdesc='Standalone audio tag editor for files and folders, using the Melody engine'
+arch=(x86_64 aarch64)
+url='https://github.com/carnager/melody-music'
+license=(GPL-3.0-only)
+depends=(melodyd-git qt6-base qt6-svg
+         curl ffmpeg libebur128 libopenmpt libpipewire libupnp libutf8proc openssl sqlite taglib)
+makedepends=(cmake git ninja nlohmann-json)
+optdepends=('chromaprint: AcoustID fingerprinting')
+provides=(melody-tagger)
+conflicts=(melody-tagger)
+source=("melody-music::git+https://github.com/carnager/melody-music.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd melody-music
+  printf 'r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd melody-music
+  cmake --preset release -DCMAKE_INSTALL_PREFIX=/usr \
+    -DBUILD_TESTING=OFF -DMELODY_BUILD_BENCHMARKS=OFF -DMELODY_WARNINGS_AS_ERRORS=OFF \
+    -DMELODY_ENABLE_UPNP=ON
+  cmake --build build/release --target melody_tagger
+}
+
+package() {
+  cd melody-music
+  DESTDIR="$pkgdir" cmake --install build/release --component tagger
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 THIRD_PARTY.md "$pkgdir/usr/share/doc/$pkgname/THIRD_PARTY.md"
+}

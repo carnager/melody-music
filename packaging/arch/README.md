@@ -1,15 +1,16 @@
 # Arch Linux packages
 
-Each directory here is one AUR package, as published:
+Each directory here contains an Arch package recipe.
 
 | Package | What |
 | --- | --- |
 | `melody-git` | the desktop app, Melody (Trackknife's `trackknife-git` before) |
+| `melody-tagger-git` | standalone tag editor, requires the engine and works without the player |
 | `melodyd-git` | the engine (`melodyd-git`) and speakers (`melody-agent-git`) |
 | `melody-cli-git` | `melody-cli`, built without the engine |
 | `melody-watch-git` | `melody-watch`, for a NAS that cannot run the engine |
 
-They are the AUR repositories' files, kept here so the packaging changes
+Published recipes are the AUR repositories' files, kept here so the packaging changes
 with the code. Change a package in both places: here, and in its AUR
 repository (`ssh://aur@aur.archlinux.org/<package>.git`), with `.SRCINFO`
 regenerated there by `makepkg --printsrcinfo > .SRCINFO`.

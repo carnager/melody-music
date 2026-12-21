@@ -17,15 +17,14 @@ ReplayGain, conversion, moves -- is done by the engine whose files they are,
 on its machine; what a write replaced can be undone while the tag editor
 that made it is open. What shows a library follows its changes as they happen.
 
+[Melody Tagger](standalone-tagger.md) opens the same editor directly from
+a file manager or another player.
+
 ## Proposed features
 
-These are design proposals in implementation order. Neither has a release date.
-
-1. [Standalone tagger](standalone-tagger.md). Open files straight into the
-   same editor Melody uses, with one API for editing and applying changes.
-2. [Independent playback](independent-playback.md). Let several outputs
-   play different music. Keep the existing click to move playback and add
-   a separate way to control an output.
+[Independent playback](independent-playback.md) would let several outputs
+play different music. Keep the existing click to move playback and add
+a separate way to control an output.
 
 ## Toward 1.0
 

@@ -85,6 +85,8 @@ class SettingsSession final : public QObject {
 
     // Written; or the page whose value Save refuses, untouched.
     [[nodiscard]] std::optional<Page> save();
+    // A standalone editor must leave other settings and the engine list alone.
+    void saveChanges(const QVariantMap& before);
 
   signals:
     // A value changed (by the user, or a preset).

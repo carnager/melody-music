@@ -179,7 +179,7 @@ void BenchMainWindowTest::Panels::lyricsPanelActionsAndTaggerPrefill() {
                 index == 0U ? QStringLiteral("Them Bones") : QStringLiteral("Dam That River"),
         };
     };
-    MetadataPropertiesDialog dialog(1U, reader, Workspace::taggerFields(), TaggerServices{});
+    MetadataPropertiesDialog dialog(1U, reader, taggerFields(), TaggerServices{});
     dialog.resize(760, 520);
     dialog.show();
     const auto expected = QStringLiteral("  First line  \n\n\nSecond line  ");

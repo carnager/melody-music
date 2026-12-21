@@ -783,6 +783,31 @@ void MetadataPropertiesDialog::reloadOutputProfiles() { session_->reloadOutputPr
 
 QTableView* MetadataPropertiesDialog::fileListView() { return file_list_; }
 
+void MetadataPropertiesDialog::enableStandaloneActions(QObject* file_drop_filter) {
+    auto* open = buttons_->addButton(tr("Open…"), QDialogButtonBox::ActionRole);
+    open->setAutoDefault(false);
+    open->setShortcut(QKeySequence::Open);
+    connect(open, &QPushButton::clicked, this, &MetadataPropertiesDialog::openFilesRequested);
+    auto* settings = buttons_->addButton(tr("Settings…"), QDialogButtonBox::ActionRole);
+    settings->setObjectName(QStringLiteral("tagger-settings"));
+    settings->setAutoDefault(false);
+    connect(settings, &QPushButton::clicked, this,
+            [this] { emit openSettingsRequested(SettingsPage::file_operations); });
+
+    // The grid appears asynchronously. Only the file list takes a new
+    // selection. Artwork drops still belong to the artwork editor.
+    const auto enable = [this, file_drop_filter] {
+        auto* viewport = file_list_->viewport();
+        viewport->setAcceptDrops(true);
+        viewport->installEventFilter(file_drop_filter);
+    };
+    if (file_list_)
+        enable();
+    else
+        connect(session_, &TaggerSession::gridReady, file_drop_filter, enable,
+                Qt::SingleShotConnection);
+}
+
 void MetadataPropertiesDialog::buildGrid() {
     auto* grid_model = session_->gridModel();
     auto* aggregate_model = session_->aggregateModel();
@@ -1551,6 +1576,27 @@ void MetadataPropertiesDialog::closeEvent(QCloseEvent* event) {
     }
     persistLayoutState();
     event->accept();
+}
+
+MetadataPropertiesDialog* createTaggerWindow(std::size_t selected_row_count,
+                                             MetadataPropertiesSourceReader reader,
+                                             TaggerOpening opening, QWidget* parent) {
+    auto* properties = new MetadataPropertiesDialog(
+        selected_row_count, std::move(reader), taggerFields(), std::move(opening.services), parent);
+    // Observable for tests and diagnostics: which did the work.
+    properties->setProperty("trackknife-file-work", QStringLiteral("engine"));
+    properties->setArtworkMutationServices(std::move(opening.artwork_applier),
+                                           std::move(opening.artwork_observer));
+    properties->setWindowFlags(Qt::Window);
+    // The dialog titles itself "Edit tags"; the selection size is appended so
+    // several open taggers stay tellable apart in a window list.
+    properties->setWindowTitle(
+        QStringLiteral("%1 · %2 %3")
+            .arg(properties->windowTitle())
+            .arg(selected_row_count)
+            .arg(selected_row_count == 1U ? QStringLiteral("track") : QStringLiteral("tracks")));
+    properties->setAttribute(Qt::WA_DeleteOnClose);
+    return properties;
 }
 
 } // namespace trackknife::bench

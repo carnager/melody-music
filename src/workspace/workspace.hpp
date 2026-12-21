@@ -69,6 +69,7 @@ struct PluginLibrary;
 struct PluginEngine;
 class PluginTriggers;
 class PresetService;
+class SentLedger;
 struct TaggerOpening;
 struct ConvertDialogItem;
 struct ConvertPresetStore;
@@ -213,7 +214,6 @@ class Workspace final : public QObject {
     // The engines, by key; the parts of one, null when absent.
     [[nodiscard]] EngineLink* link(const EngineKey& key) const;
 
-    [[nodiscard]] static std::span<const std::string_view> taggerFields();
     [[nodiscard]] TaggerOpening taggerServices(std::shared_ptr<engine::RemoteFileWork> work);
     // The engine that does the file work for `engine`'s files, if one does.
     [[nodiscard]] std::shared_ptr<engine::RemoteFileWork> fileWorkOf(const EngineKey& engine) const;
@@ -227,7 +227,6 @@ class Workspace final : public QObject {
     [[nodiscard]] ReplayGainItemReader replayGainItems(LocalListModel* model,
                                                        std::vector<QPersistentModelIndex> rows);
     [[nodiscard]] MetadataApplyObserver metadataApplyObserver();
-    class SentLedger;
     // Where in this computer's outbox a library folder's files wait to be
     // sent: a folder for each, made by its engine when the library's
     // folders are known (makeOutboxFolders); nothing until it is.

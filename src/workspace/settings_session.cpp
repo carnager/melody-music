@@ -288,6 +288,18 @@ void SettingsSession::removeEngine() {
 
 // Saving.
 
+void SettingsSession::saveChanges(const QVariantMap& before) {
+    QSettings settings;
+    for (auto entry = values_.cbegin(); entry != values_.cend(); ++entry) {
+        if (entry.value() == before.value(entry.key()))
+            continue;
+        const auto& value = entry.value();
+        settings.setValue(entry.key(), value.typeId() == QMetaType::QString
+                                           ? QVariant(value.toString().trimmed())
+                                           : value);
+    }
+}
+
 std::optional<SettingsSession::Page> SettingsSession::save() {
     QSettings settings;
     const auto trimmed = [this](const QString& key) {
