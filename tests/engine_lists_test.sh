@@ -236,6 +236,18 @@ check(renamed["name"] == "Kept" and renamed["kind"] == "saved" and
 check(a.call("list.edit", {"id": edited["id"], "edits": []})["error"]["code"] == "invalid_argument",
       "an edit names the revision it was worked out from")
 
+# Uploading a tab for the first time must not take over a speaker that
+# still holds an independent snapshot with the same tab ID.
+tab_id = str(uuid.uuid4())
+original = a.call("playback.queue")["result"]["entries"]
+check("result" in a.call("playback.replace_queue", {"list": tab_id, "entries": original}),
+      "speaker has a private tab snapshot")
+created_tab = b.call("list.save", {"id": tab_id, "name": "Tab", "kind": "working", "items": []})["result"]
+check("result" in b.call("list.edit", {"id": tab_id, "revision": created_tab["revision"],
+      "edits": [{"insert": [{"path": encode(f"{work}/one.wav"), "entry": str(uuid.uuid4())}]}]}),
+      "subsequent edit to the new playlist")
+unchanged = a.call("playback.queue")["result"]
+check(unchanged["list"] is None and unchanged["entries"] == original, "the speaker keeps its original tracks")
 # Two controllers edit the same working playlist. Saving keeps its identity.
 working = a.call("list.save", {"name": "Scratch", "kind": "working", "items": items})["result"]
 wid = working["id"]

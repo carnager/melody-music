@@ -83,6 +83,8 @@ speaker can follow it even when you change the order.
 - A **working playlist** is kept on the engine. Open **Playlists** on
   desktop or **Lists** on Android to find it from another client. The
   desktop's empty startup tab appears on the engine once you edit it.
+  When an existing tab first becomes shared, speakers keep their earlier
+  queues until you choose a playlist for them.
 - **Save** gives the playlist a file in the engine's playlist folder.
   Its identity stays the same and later edits also update the file.
 - **Close** hides a tab on this desktop. **Delete** removes the playlist

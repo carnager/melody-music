@@ -560,7 +560,13 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                 return std::unexpected(std::move(saved.error()));
             }
             const auto following = followers(id);
-            if (!following.empty()) {
+            if (saved->revision == 1) {
+                // A new playlist cannot already have followers. Its ID may
+                // have named a tab in a client's playback.replace_queue.
+                for (auto* candidate : following) {
+                    candidate->forget_queue_list(id.to_string());
+                }
+            } else if (!following.empty()) {
                 const auto rows = queue_of(std::move(parsed));
                 std::vector<core::StableId> entries;
                 entries.reserve(rows.size());

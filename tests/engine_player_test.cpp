@@ -1133,7 +1133,7 @@ void saving_a_position_only_copies_a_changed_queue(const std::filesystem::path& 
     require(player->set_output(&output).has_value(), "a speaker connects");
     engine::PlaybackStore store{*player, *workspace};
     const auto track = entry("/music/long.flac");
-    player->replace_queue({track});
+    player->replace_queue({track}, core::StableId::random().to_string());
     require(player->play_entry(track.entry_id).has_value(), "the track plays");
     const auto first = player->checkpoint();
     require(first.contents && first.contents->queue.size() == 1,
@@ -1163,6 +1163,7 @@ void saving_a_position_only_copies_a_changed_queue(const std::filesystem::path& 
     engine::PlaybackStore reader{*restarted, *workspace};
     require(reader.restore() && restarted->queue().size() == 2 && restarted->state().entry.is_nil(),
             "a restart keeps the edit and leaves the stopped track unloaded");
+    require(restarted->queue_list().empty(), "a private tab ID is not a shared playlist");
 }
 
 // A restart restores the queue paused where it was. An output chosen before

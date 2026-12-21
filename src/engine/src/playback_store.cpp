@@ -4,6 +4,7 @@
 
 #include "trackknife/engine/playback_methods.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -123,7 +124,15 @@ bool PlaybackStore::restore() {
         return value != document.end() && value->is_string() ? value->get<std::string>()
                                                              : std::string{};
     };
-    state.queue_list = text("list");
+    // A client can have sent its tab ID with a private queue. Several
+    // speakers can carry different snapshots of that tab. Only a playlist
+    // already on the engine can own a restored queue.
+    if (const auto id = core::StableId::parse(text("list"))) {
+        if (const auto lists = workspace_->load_engine_lists();
+            lists && std::ranges::contains(*lists, *id, &persistence::EngineListSummary::id)) {
+            state.queue_list = id->to_string();
+        }
+    }
     state.queue_rule = text("dynamic_rule");
     Player::Position place;
     place.entry = core::StableId::parse(text("entry")).value_or(core::StableId{});
