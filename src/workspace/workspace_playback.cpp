@@ -378,7 +378,8 @@ void Workspace::followPlayback(EnginePlayback* playback, const bool stop_other) 
 }
 
 void Workspace::resetPlaybackTracking() {
-    // What the window knew about the other engine says nothing about this one.
+    // The new player may have no current track to replace the old tab's marker.
+    setActiveLocalList({});
     playback_.anchors = {};
     playback_.row = -1;
     engine_entry_.clear();

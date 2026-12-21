@@ -26,10 +26,14 @@ removes its shortcut and keeps its queue.
 
 ## On desktop
 
-Use **Control** beside a speaker in the output menu. The check mark shows
-which speaker the controls, queue and Up Next belong to. Anyone else
-controlling the same music sees the changes. Your library, tabs and
-selection stay put.
+Choose **Control** beside a speaker in the output menu. Melody switches to
+the tab with that speaker’s playing or paused track and selects the track.
+If the track isn’t in an open tab, Melody opens the speaker’s queue in a
+**Playing on …** tab. With no current track, your tab stays put.
+
+You can then browse other tabs freely. The check mark in the output menu
+shows which speaker the controls, queue and Up Next belong to. Anyone else
+controlling the same music sees the changes.
 
 ## When a speaker disconnects
 

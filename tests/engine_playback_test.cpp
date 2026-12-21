@@ -176,6 +176,7 @@ class EnginePlaybackTest final : public QObject {
     void initTestCase();
     void cleanup();
     void onlyTheControlledSpeakerStaysVisibleOffline();
+    void controlShowsTheSpeakersPlaylistOnce();
     void playingATrackDrivesTheEnginesPlayer();
     void modesAndReplayGainReachTheEngine();
     void upNextDecidesWhatTheEnginePlaysNext();
@@ -251,6 +252,70 @@ void EnginePlaybackTest::onlyTheControlledSpeakerStaysVisibleOffline() {
     QCOMPARE(menu.speakers.size(), 2U);
     QVERIFY(menu.speakers.back().checked);
     QCOMPARE(menu.speakers.front().source_stamp, phone.stamp);
+}
+
+void EnginePlaybackTest::controlShowsTheSpeakersPlaylistOnce() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const std::filesystem::path socket{
+        directory.filePath(QStringLiteral("engine.sock")).toStdString()};
+    auto player = engine::Player::create();
+    QVERIFY(player.has_value());
+    RecordingEngine recorder{**player};
+    LocalTrackRow track;
+    track.raw_path = "/shared.flac";
+    recorder.dispatcher().on("outputs.control", [](const protocol::Json& params) {
+        return core::Result<protocol::Json>{protocol::Json{{"playback", params.at("id")}}};
+    });
+    recorder.dispatcher().on(
+        "playback.state", [entry = track.entry_id.to_string()](const protocol::Json& params) {
+            if (params.value("playback", std::string{}) == "caprica") {
+                return core::Result<protocol::Json>{protocol::Json{{"playback", "caprica"},
+                                                                   {"status", "paused"},
+                                                                   {"entry", entry},
+                                                                   {"queue_size", 2}}};
+            }
+            return core::Result<protocol::Json>{
+                protocol::Json{{"playback", "main"}, {"status", "stopped"}}};
+        });
+    auto server = engine::Server::listen(socket, recorder.dispatcher());
+    QVERIFY(server.has_value());
+    (*server)->start();
+    QSettings{}.setValue(QLatin1String(SettingsDialog::library_local_engine_socket_key),
+                         QString::fromStdString(socket.string()));
+
+    BenchMainWindow window;
+    window.show();
+    auto& workspace = window.workspace();
+    QTRY_VERIFY(workspace.lists_restored_ && workspace.playingOnEngine());
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    QVERIFY(tabs != nullptr);
+    // The same song in two lists, and twice in the one Caprica is playing.
+    LocalTrackRow other;
+    other.raw_path = track.raw_path;
+    auto* browsing = workspace.addScratchList("Browsing", EngineKey::local(), true);
+    browsing->model->replaceRows({other});
+    auto* album = workspace.addScratchList("Album", EngineKey::local(), false);
+    album->model->replaceRows({other, track});
+    QCOMPARE(tabs->currentWidget(), browsing->view);
+    const auto count = tabs->count();
+
+    workspace.transport_->selectOutput("caprica", true);
+    QTRY_COMPARE(tabs->currentWidget(), album->view);
+    QCOMPARE(tabs->count(), count);
+    QVERIFY(workspace.tabChrome(*album).playing);
+    QCOMPARE(album->view->currentIndex().row(), 1);
+    QVERIFY(album->model->index(1, 0).data(ui::track_current_role).toBool());
+
+    tabs->setCurrentWidget(browsing->view);
+    emit workspace.transport_->changed();
+    QCOMPARE(tabs->currentWidget(), browsing->view);
+    workspace.transport_->selectOutput("main", true);
+    QTRY_VERIFY(workspace.transport_->state().entry.isEmpty());
+    QCOMPARE(tabs->currentWidget(), browsing->view);
+    QVERIFY(!workspace.tabChrome(*album).playing);
+    QVERIFY(!album->model->index(1, 0).data(ui::track_current_role).toBool());
+    (*server)->stop();
 }
 
 void EnginePlaybackTest::playingATrackDrivesTheEnginesPlayer() {

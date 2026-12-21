@@ -478,6 +478,7 @@ class Workspace final : public QObject {
 
     // The engines connected: this computer's first, as the workspace
     // starts; then each engine elsewhere in Settings.
+    void watchPlayback(EngineLink& link);
     void connectLocalEngine();
     // The working lists an engine set aside, offered once a run.
     void connectRemoteEngine(const RemoteEngineSetting& setting);
