@@ -39,6 +39,8 @@ class LibraryBrowser;
 
 struct ListTab {
     persistence::ListDocument document;
+    // A temporary view of this player's queue. Empty for a user-owned list.
+    std::string queue_playback;
     LocalListModel* model{nullptr};
     QTableView* view{nullptr};
     ui::TrackViewLayout view_layout;

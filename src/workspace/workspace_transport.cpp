@@ -159,11 +159,9 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
         // The engine dropped it from its queue; the list it came from drops it
         // too. Told rather than deduced, so the two cannot disagree.
         if (const auto dropped = core::StableId::parse(state.consumed.toStdString())) {
-            for (const auto& tab : list_tabs_) {
-                const auto row = tab->model->rowOfEntry(*dropped, -1);
-                if (row < 0) {
-                    continue;
-                }
+            auto* tab = tabForDocument(playback_.anchors.document);
+            const auto row = tab ? tab->model->rowOfEntry(*dropped, -1) : -1;
+            if (row >= 0) {
                 consuming_row_ = true;
                 tab->model->removeRowIndexes({row}, false);
                 consuming_row_ = false;
@@ -175,11 +173,11 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
                                   [&dropped](const auto& held) { return held.entry == *dropped; });
                 }
                 schedulePersist();
-                break;
             }
         }
     }
-    if (state.entry != engine_entry_) {
+    const bool entry_changed = state.entry != engine_entry_;
+    if (entry_changed) {
         engine_entry_ = state.entry;
         // The engine consumes a request by playing it, so the panel has to let
         // go of it too or it would be re-stated on the next sync and play
@@ -224,7 +222,13 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
         engine_queue_revision_ = state.queue_revision;
         if (tabForDocument(playback_.anchors.document) != nullptr) {
             adoptEngineQueue();
+        } else if (!state.entry.isEmpty() && lists_restored_) {
+            reattachToEngine();
         }
+    } else if (entry_changed && !state.entry.isEmpty() && playback_.anchors.document.is_nil() &&
+               lists_restored_ && !transport_->settling()) {
+        // Another client can fill a stopped queue and start it in separate reports.
+        reattachToEngine();
     }
     // Up Next is the engine's. When it moves -- another client, or
     // a request played -- what the engine holds is shown; this window's own

@@ -27,9 +27,18 @@ removes its shortcut and keeps its queue.
 ## On desktop
 
 Choose **Control** beside a speaker in the output menu. Melody switches to
-the tab with that speaker’s playing or paused track and selects the track.
-If the track isn’t in an open tab, Melody opens the speaker’s queue in a
-**Playing on …** tab. With no current track, your tab stays put.
+the tab with that speaker's playing or paused track and selects the track.
+With no current track, your tab stays put.
+
+If you start an album on your phone and its tracks aren't in an open list,
+Melody shows a temporary tab such as **Playing on Caprica**. Another album
+on the same queue replaces the tracks in that tab. Move the music to your
+phone and the title changes to **Playing on Pixel 10 Pro**.
+
+Start a regular playlist on that speaker and the temporary tab closes.
+Other speakers keep their own tabs. To keep a temporary tab as a regular
+playlist, rename, save or pin it. Melody keeps regular playlists under the
+names you chose, even when two speakers play the same list.
 
 You can then browse other tabs freely. The check mark in the output menu
 shows which speaker the controls, queue and Up Next belong to. Anyone else

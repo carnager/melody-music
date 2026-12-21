@@ -53,8 +53,6 @@ void Workspace::watchPlayback(EngineLink& link) {
         if (auto* tab = tabForDocument(playback_.anchors.document)) {
             tab->model->setCurrentSource({}, -1);
         }
-        ++engine_queue_asked_;
-        ++engine_reattach_asked_;
         playback_.requests = {};
         view_->refreshUpNext();
         resetPlaybackTracking();

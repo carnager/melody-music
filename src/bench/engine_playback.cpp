@@ -441,10 +441,21 @@ void EnginePlayback::retire() {
 
 bool EnginePlayback::active() const { return client_ != nullptr && client_->connected(); }
 
+std::string EnginePlayback::playbackId() const {
+    const std::lock_guard guard{mutex_};
+    return playback_;
+}
+
 void EnginePlayback::queueEntries(QueueAnswer answer) {
     request(QStringLiteral("playback.queue"), protocol::Json::object(),
             [answer = std::move(answer)](const core::Result<protocol::Json>& result) {
-                answer(result ? queueRows(*result) : std::vector<LocalTrackRow>{});
+                if (!result) {
+                    return;
+                }
+                const auto list = result->find("list");
+                answer(queueRows(*result), list != result->end() && list->is_string()
+                                               ? list->get<std::string>()
+                                               : std::string{});
             });
 }
 

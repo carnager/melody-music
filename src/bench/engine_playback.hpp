@@ -72,11 +72,13 @@ class EnginePlayback final : public QObject {
     // transport commands into a dead socket.
     [[nodiscard]] bool active() const;
 
+    [[nodiscard]] std::string playbackId() const;
+
     // The engine's queue, asked for rather than remembered. Used when a window
     // attaches to an engine that is already playing: the queue is the engine's
     // and this client has never seen it. Answered on this object's thread,
-    // in order with the commands; empty when there is no answer.
-    using QueueAnswer = std::function<void(std::vector<LocalTrackRow>)>;
+    // in order with the commands, on a successful reply.
+    using QueueAnswer = std::function<void(std::vector<LocalTrackRow>, std::string list)>;
     void queueEntries(QueueAnswer answer);
 
     // What plays, as the engine reads it from its library: the tags of the

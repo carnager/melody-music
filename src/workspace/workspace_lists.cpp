@@ -428,6 +428,10 @@ std::vector<persistence::ListDocumentWrite> Workspace::collectWrites() {
     const auto shown = view_->listsInOrder();
     writes.reserve(shown.size());
     for (auto* tab : shown) {
+        // Queue views are rebuilt from the player, never restored as ordinary playlists.
+        if (!tab->queue_playback.empty()) {
+            continue;
+        }
         // Unchanged since it was last saved: its header only. A save costs
         // what changed, not the size of every list.
         if (tab->saved && *tab->saved == savedStateOf(*tab)) {
@@ -443,6 +447,9 @@ std::vector<persistence::TrackViewPreset> Workspace::collectTrackViewLayouts() {
     std::vector<persistence::TrackViewPreset> layouts;
     layouts.reserve(list_tabs_.size());
     for (const auto& tab : list_tabs_) {
+        if (!tab->queue_playback.empty()) {
+            continue;
+        }
         const auto id = QString::fromStdString(tab->document.id.to_string());
         const auto bytes = tab->view_layout_persistence_protected
                                ? tab->preserved_view_layout
@@ -488,6 +495,9 @@ void Workspace::persistNow(const bool wait) {
     const auto shown = view_->listsInOrder();
     state.tabs.reserve(shown.size());
     for (const auto* tab : shown) {
+        if (!tab->queue_playback.empty()) {
+            continue;
+        }
         TabStore::Tab kept{.id = tab->document.id,
                            .engine = tab->document.engine,
                            .name = tab->document.name,
@@ -505,7 +515,8 @@ void Workspace::persistNow(const bool wait) {
         }
         state.tabs.push_back(std::move(kept));
     }
-    if (const auto* current = view_->currentList(); current != nullptr) {
+    if (const auto* current = view_->currentList();
+        current != nullptr && current->queue_playback.empty()) {
         state.active = current->document.id;
     }
     for (auto& write : writes) {
@@ -600,7 +611,8 @@ bool Workspace::openLocalPathsInList(const QString& name, std::vector<std::strin
     }
     const auto wanted = name.trimmed().toStdString();
     const auto found = std::ranges::find_if(list_tabs_, [&wanted](const auto& candidate) {
-        return EngineKey::of(candidate->document).isLocal() && candidate->document.name == wanted;
+        return candidate->queue_playback.empty() && EngineKey::of(candidate->document).isLocal() &&
+               candidate->document.name == wanted;
     });
     auto* tab =
         found != list_tabs_.end() ? found->get() : addScratchList(wanted, EngineKey::local(), true);
@@ -702,12 +714,20 @@ bool Workspace::replayCrossTabMove(const bool undo) {
 }
 
 void Workspace::takeEngineChange(ListTab& tab) {
+    if (!tab.queue_playback.empty()) {
+        return;
+    }
     tab.document.dirty = true;
     view_->refreshTabChrome(tab);
     schedulePersist();
 }
 
 void Workspace::markTabDirty(ListTab& tab) {
+    // An edit to a different player's tab cannot be sent to that player.
+    // Keep it as a working list rather than losing it on the next refresh.
+    if (tab.document.id != playback_.anchors.document) {
+        tab.queue_playback.clear();
+    }
     takeEngineChange(tab);
     // An edit to the list that is playing is an edit to the engine's queue.
     // Without this the engine keeps playing the list as it was when play was
@@ -726,6 +746,7 @@ void Workspace::setActiveLocalList(const QString& id) {
 }
 
 void Workspace::closeList(ListTab& tab) {
+    view_->removeListView(tab);
     if (playback_.requests.active() && tab.document.id == playback_.anchors.document) {
         if (detached_playback_)
             detached_playback_->model->deleteLater();
@@ -907,6 +928,7 @@ ListTab* Workspace::duplicateList(const ListTab& tab) {
 }
 
 void Workspace::togglePinned(ListTab& tab) {
+    tab.queue_playback.clear();
     tab.document.pinned = !tab.document.pinned;
     view_->refreshTabChrome(tab);
     schedulePersist();
@@ -917,6 +939,7 @@ void Workspace::saveList(ListTab& tab, const QString& name) {
         if (name.trimmed().isEmpty()) {
             return;
         }
+        tab.queue_playback.clear();
         tab.document.name = utf8Bytes(name.trimmed());
         tab.document.kind = persistence::ListKind::saved;
     }
@@ -930,8 +953,9 @@ void Workspace::renameList(ListTab& tab, const QString& name) {
     if (trimmed.isEmpty() || trimmed == displayText(tab.document.name)) {
         return;
     }
+    tab.queue_playback.clear();
     tab.document.name = utf8Bytes(trimmed);
-    markTabDirty(tab);
+    takeEngineChange(tab);
 }
 
 ListTab* Workspace::transferRowsToNewList(ListTab* source_tab, LocalListModel* source_model,

@@ -37,6 +37,7 @@ class WorkspaceView {
     // The lists as the window shows them. A list added is drawn, and shown
     // at once when `select`; the list on show is the current one.
     virtual void listAdded(ListTab& tab, bool select) = 0;
+    virtual void removeListView(ListTab& tab) = 0;
     virtual void showList(ListTab& tab) = 0;
     [[nodiscard]] virtual ListTab* currentList() = 0;
     [[nodiscard]] virtual std::vector<ListTab*> listsInOrder() = 0;

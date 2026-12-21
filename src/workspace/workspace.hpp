@@ -157,10 +157,8 @@ class Workspace final : public QObject {
     // The engine's Up Next revision last taken; none, not yet --
     // the next state is taken whatever it says.
     std::optional<quint64> engine_requests_revision_;
-    // The last ask for the engine's queue, per purpose: only its answer is
-    // taken, an earlier one being out of date by the time it comes.
+    // A queue read is obsolete after another read, edit or change of player.
     quint64 engine_queue_asked_{0};
-    quint64 engine_reattach_asked_{0};
     QTimer* persistence_timer_{nullptr};
     // What of its tabs this window keeps -- not the lists.
     std::unique_ptr<TabStore> tab_store_;
@@ -570,18 +568,21 @@ class Workspace final : public QObject {
     // Adopts whatever the engine is already playing -- after a restart of
     // the window, the music is still going.
     void reattachToEngine();
-    void reattachToQueue(std::vector<LocalTrackRow> rows);
-    void adoptEngineRow(ListTab& tab, int row, const core::StableId& entry);
+    ListTab* listHoldingEntry(const EngineKey& engine, const core::StableId& entry) const;
+    void activatePlayingList(ListTab& tab);
+    void refreshPlayingTabs(const EngineKey& engine, const EnginePlayback::State& state);
+    void adoptEngineRow(ListTab& tab, int row, const core::StableId& entry, bool jump);
     // The engine's queue and the playing list kept in step, both ways; and
     // Up Next stated to it.
     void syncEngineQueue();
     void syncEngineRequests(bool files_moved = false);
     void requestsChanged();
-    void adoptEngineQueue();
+    void adoptEngineQueue(bool jump = false);
     // Up Next as the playing engine holds it, taken as this
     // window's -- what another client added, reordered or cleared shows.
     void adoptEngineRequests();
-    void adoptEngineQueue(std::vector<LocalTrackRow> held);
+    void adoptEngineQueue(std::vector<LocalTrackRow> held, const std::string& list, bool jump);
+    void mergeQueueRows(ListTab& tab, std::vector<LocalTrackRow> rows);
     // The playing entry's row in `tab`, or -1.
     [[nodiscard]] int resolvePlaybackRow(const ListTab* tab) const;
     // The row for an entry the engine plays, wherever it is held.

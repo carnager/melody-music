@@ -112,6 +112,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // WorkspaceView
     void showMessage(const QString& text, int timeout_ms) override;
     void listAdded(ListTab& tab, bool select) override;
+    void removeListView(ListTab& tab) override;
     void showList(ListTab& tab) override;
     [[nodiscard]] ListTab* currentList() override;
     [[nodiscard]] std::vector<ListTab*> listsInOrder() override;

@@ -610,6 +610,11 @@ void BenchMainWindow::openSearchDialog() {
 
 ListTab* BenchMainWindow::currentList() { return currentListTab(); }
 
+void BenchMainWindow::removeListView(ListTab& tab) {
+    tabs_->removeTab(tabs_->indexOf(tab.view));
+    tab.view->deleteLater();
+}
+
 void BenchMainWindow::showList(ListTab& tab) {
     if (tab.view != nullptr) {
         tabs_->setCurrentWidget(tab.view);
@@ -977,8 +982,6 @@ void BenchMainWindow::closeTabAt(const int index) {
         if (current_tab == nullptr || current_tab->document.pinned) {
             return;
         }
-        tabs_->removeTab(current_index);
-        view_guard->deleteLater();
         workspace_->closeList(*current_tab);
         refreshTabActions();
     };
