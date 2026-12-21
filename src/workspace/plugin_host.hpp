@@ -40,10 +40,18 @@ class PluginHost final : public QObject {
     [[nodiscard]] const std::vector<Plugin>& enabledPlugins() const noexcept { return plugins_; }
     [[nodiscard]] const Plugin* plugin(const QString& name) const;
     [[nodiscard]] QJsonObject settingsFor(const Plugin& plugin) const;
-    [[nodiscard]] std::vector<Provided> providersFor(const QString& provides) const;
+    [[nodiscard]] std::deque<Provided> providersFor(const QString& provides) const;
+
+    // Ask in manifest order until a reply is accepted or the caller goes away.
+    struct ProviderQuery {
+        std::function<QByteArray(const Provided&, const QJsonObject&)> input;
+        std::function<bool(const QString& title, const PluginOutcome&)> accept;
+        std::function<void()> exhausted;
+    };
+    void askProviders(std::deque<Provided> providers, QObject& context, ProviderQuery query);
 
     void enqueueAction(const Plugin& plugin, const PluginAction& action, QByteArray input,
-                       QObject* context, std::function<void(PluginOutcome)> done);
+                       QObject& context, std::function<void(PluginOutcome)> done);
 
     [[nodiscard]] int activeActionCount() const noexcept { return active_actions_; }
     [[nodiscard]] int queuedActionCount() const noexcept {
@@ -52,11 +60,9 @@ class PluginHost final : public QObject {
 
   private:
     struct QueuedAction {
-        Plugin plugin;
-        PluginAction action;
+        PluginProgram program;
         QByteArray input;
         QPointer<QObject> context;
-        bool has_context{false};
         std::function<void(PluginOutcome)> done;
     };
 

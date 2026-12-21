@@ -1927,13 +1927,6 @@ std::optional<std::optional<QJsonObject>> parsePluginDiscography(const QByteArra
                     {QStringLiteral("albums"), albums}}};
 }
 
-namespace {
-
-void runPluginProgram(const Plugin& plugin, const QStringList& run, const int timeout_seconds,
-                      QByteArray input, QObject* context, std::function<void(PluginOutcome)> done);
-
-} // namespace
-
 QString melodyCliProgram() {
     if (const auto explicit_cli = qEnvironmentVariable("MELODY_CLI").trimmed();
         !explicit_cli.isEmpty()) {
@@ -2021,36 +2014,6 @@ QProcessEnvironment pluginProcessEnvironment(QProcessEnvironment env, const QStr
     return env;
 }
 
-void runPluginAction(const Plugin& plugin, const PluginAction& action, QByteArray input,
-                     QObject* context, std::function<void(PluginOutcome)> done) {
-    runPluginProgram(plugin, action.run, action.timeout_seconds, std::move(input), context,
-                     std::move(done));
-}
-
-void runPluginPanel(const Plugin& plugin, const PluginPanel& panel, QByteArray input,
-                    QObject* context, std::function<void(PluginOutcome)> done) {
-    runPluginProgram(plugin, panel.run, panel.timeout_seconds, std::move(input), context,
-                     std::move(done));
-}
-
-void runPluginTrigger(const Plugin& plugin, const PluginTrigger& trigger, QByteArray input,
-                      QObject* context, std::function<void(PluginOutcome)> done) {
-    runPluginProgram(plugin, trigger.run, trigger.timeout_seconds, std::move(input), context,
-                     std::move(done));
-}
-
-void runPluginProvider(const Plugin& plugin, const PluginProvider& provider, QByteArray input,
-                       QObject* context, std::function<void(PluginOutcome)> done) {
-    runPluginProgram(plugin, provider.run, provider.timeout_seconds, std::move(input), context,
-                     std::move(done));
-}
-
-void runPluginStatus(const Plugin& plugin, const PluginStatus& status, QByteArray input,
-                     QObject* context, std::function<void(PluginOutcome)> done) {
-    runPluginProgram(plugin, status.run, status.timeout_seconds, std::move(input), context,
-                     std::move(done));
-}
-
 namespace {
 
 void killProcessTree(QProcess* process) {
@@ -2071,6 +2034,8 @@ void killProcessTree(QProcess* process) {
 class PluginProcess final : public QProcess {
   public:
     using QProcess::QProcess;
+    // Completion, timeout and cancellation compete for the same reply.
+    std::function<void(PluginOutcome)> reply;
     PluginProcess(const PluginProcess&) = delete;
     PluginProcess& operator=(const PluginProcess&) = delete;
     ~PluginProcess() override {
@@ -2082,21 +2047,23 @@ class PluginProcess final : public QProcess {
     }
 };
 
-void runPluginProgram(const Plugin& plugin, const QStringList& run, const int timeout_seconds,
-                      QByteArray input, QObject* context, std::function<void(PluginOutcome)> done) {
+} // namespace
+
+void PluginProgram::start(QByteArray input, QObject& context,
+                          std::function<void(PluginOutcome)> done) const {
     auto* process = new PluginProcess(QCoreApplication::instance());
-    process->setWorkingDirectory(plugin.folder);
+    process->setWorkingDirectory(folder);
     auto program = run.front();
     const auto melody_cli = melodyCliProgram();
     if (program.startsWith(QStringLiteral("./"))) {
-        program = QDir{plugin.folder}.filePath(program.mid(2));
+        program = QDir{folder}.filePath(program.mid(2));
     } else if (program == QStringLiteral("melody-cli") && !melody_cli.isEmpty()) {
         program = melody_cli;
     }
     process->setProgram(program);
     process->setArguments(run.mid(1));
-    const auto state_dir = pluginStateDir(plugin.name);
-    const auto cache_dir = pluginCacheDir(plugin.name);
+    const auto state_dir = pluginStateDir(name);
+    const auto cache_dir = pluginCacheDir(name);
     QString engine_address;
     if (const auto doc = QJsonDocument::fromJson(input); doc.isObject()) {
         auto object = doc.object();
@@ -2120,34 +2087,25 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
 #endif
     auto* timer = new QTimer(process);
     timer->setSingleShot(true);
-    auto finished = std::make_shared<bool>(false);
-    const QPointer<QObject> guard{context};
-    const bool has_context = context != nullptr;
-    auto finish = [process, timer, finished, guard, has_context,
-                   done = std::move(done)](PluginOutcome outcome) {
-        if (*finished) {
-            return;
-        }
-        *finished = true;
+    process->reply = std::move(done);
+    auto finish = [process, timer, guard = QPointer{&context}](PluginOutcome outcome) {
         timer->stop();
-        if (!has_context || !guard.isNull()) {
-            done(std::move(outcome));
+        if (auto reply = std::exchange(process->reply, {}); reply && guard) {
+            reply(std::move(outcome));
         }
         if (process->state() == QProcess::NotRunning) {
             process->deleteLater();
         }
     };
-    if (context != nullptr) {
-        QObject::connect(context, &QObject::destroyed, process, [process, timer, finished] {
-            *finished = true;
-            timer->stop();
-            if (process->state() == QProcess::NotRunning) {
-                process->deleteLater();
-            } else {
-                killProcessTree(process);
-            }
-        });
-    }
+    QObject::connect(&context, &QObject::destroyed, process, [process, timer] {
+        process->reply = {};
+        timer->stop();
+        if (process->state() == QProcess::NotRunning) {
+            process->deleteLater();
+        } else {
+            killProcessTree(process);
+        }
+    });
     QObject::connect(
         timer, &QTimer::timeout, process, [process, finish, seconds = timeout_seconds] {
             killProcessTree(process);
@@ -2165,8 +2123,8 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
         });
     QObject::connect(
         process, &QProcess::finished, process,
-        [process, finish, finished](const int code, const QProcess::ExitStatus status) {
-            if (*finished) {
+        [process, finish](const int code, const QProcess::ExitStatus status) {
+            if (!process->reply) {
                 process->deleteLater();
                 return;
             }
@@ -2187,7 +2145,5 @@ void runPluginProgram(const Plugin& plugin, const QStringList& run, const int ti
     process->closeWriteChannel();
     timer->start(timeout_seconds * 1000);
 }
-
-} // namespace
 
 } // namespace trackknife::bench

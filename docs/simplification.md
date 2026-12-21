@@ -81,6 +81,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Catalogue and desktop build dependencies | 193,702 | 9,256 |
 | Up Next selection and queue edits | 193,693 | 9,265 |
 | Plugin triggers and status buttons | 193,671 | 9,287 |
+| Plugin programs and provider fallback | 193,617 | 9,341 |
 
 ## Catalogue and file requests
 
@@ -901,6 +902,16 @@ its refresh and only looks up the playing engine. It no longer needs to read
 the playing row or copy the engine's music folders. A test blocks a real
 program across settings reload, verifies both queued albums arrive together
 and checks that disabling the plugin stops the next run and clears its queue.
+
+## Plugin programs and provider fallback
+
+Actions, panels, providers, triggers and status buttons start the same
+program type. Each queued album action keeps the command and its input,
+without copying every panel, provider and setting in the manifest. Each
+process owns a single reply, consumed by completion or cleared on cancellation.
+The plugin host tries providers in order for lyrics and discographies.
+Tests cover the first match, running out of providers, closing the caller
+between replies and cancelling both active and queued album actions.
 
 ## Build sample
 

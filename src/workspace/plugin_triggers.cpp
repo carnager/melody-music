@@ -23,7 +23,7 @@ struct PluginTriggers::Run final : QObject {
     }
 
     Workspace& workspace;
-    Plugin plugin;
+    PluginProgram program;
     PluginTrigger trigger;
     QJsonObject settings;
     QTimer every;
@@ -48,11 +48,11 @@ void PluginTriggers::reload(const PluginHost& host) {
     for (const auto& plugin : host.enabledPlugins()) {
         for (const auto& trigger : plugin.triggers) {
             const auto found = std::ranges::find_if(runs_, [&](const auto& old) {
-                return old && old->plugin.name == plugin.name && old->trigger.id == trigger.id;
+                return old && old->program.name == plugin.name && old->trigger.id == trigger.id;
             });
             auto& run = kept.emplace_back(found == runs_.end() ? std::make_unique<Run>(workspace_)
                                                                : std::move(*found));
-            run->plugin = plugin;
+            run->program = pluginProgram(plugin, trigger);
             run->trigger = trigger;
             run->settings = host.settingsFor(plugin);
             run->every.stop();
@@ -83,7 +83,7 @@ void PluginTriggers::albumsAdded(const std::vector<AlbumArrival>& albums) {
 
 void PluginTriggers::runByHand(const QString& plugin, const QString& id) {
     for (const auto& run : runs_) {
-        if (run->plugin.name == plugin && run->trigger.id == id &&
+        if (run->program.name == plugin && run->trigger.id == id &&
             std::ranges::contains(run->trigger.on, When::hand)) {
             run->request(When::hand);
             return;
@@ -122,21 +122,19 @@ void PluginTriggers::Run::request(const When when, const std::vector<AlbumArriva
     auto input = pluginTriggerInput(trigger, when, engine, pluginAlbums(std::move(tracks), folders),
                                     folders, settings);
     const bool by_hand = when == When::hand;
-    const auto label = trigger.label.isEmpty() ? plugin.title : trigger.label;
+    const auto label = trigger.label.isEmpty() ? program.title : trigger.label;
     if (by_hand) {
         workspace.view()->showMessage(QStringLiteral("%1…").arg(label), 0);
     }
-    runPluginTrigger(plugin, trigger, std::move(input), this,
-                     [this, label, by_hand](const PluginOutcome& outcome) {
-                         running = false;
-                         report(outcome, label, by_hand);
-                         if (const auto next = std::exchange(again, std::nullopt)) {
-                             QTimer::singleShot(0, this,
-                                                [this, next, queued = std::exchange(waiting, {})] {
-                                                    request(*next, queued);
-                                                });
-                         }
-                     });
+    program.start(std::move(input), *this, [this, label, by_hand](const PluginOutcome& outcome) {
+        running = false;
+        report(outcome, label, by_hand);
+        if (const auto next = std::exchange(again, std::nullopt)) {
+            QTimer::singleShot(0, this, [this, next, queued = std::exchange(waiting, {})] {
+                request(*next, queued);
+            });
+        }
+    });
 }
 
 void PluginTriggers::Run::report(const PluginOutcome& outcome, const QString& label, bool by_hand) {
@@ -144,7 +142,7 @@ void PluginTriggers::Run::report(const PluginOutcome& outcome, const QString& la
         const auto message = QStringLiteral("%1 failed: %2").arg(label, outcome.text);
         workspace.view()->showMessage(message, 10'000);
         if (workspace.notifier_ != nullptr) {
-            workspace.notifier_->announce(plugin.title, message);
+            workspace.notifier_->announce(program.title, message);
         }
         return;
     }
@@ -152,7 +150,7 @@ void PluginTriggers::Run::report(const PluginOutcome& outcome, const QString& la
         QGuiApplication::clipboard()->setText(outcome.text);
     }
     if (trigger.notify && workspace.notifier_ != nullptr && !outcome.text.isEmpty()) {
-        workspace.notifier_->announce(plugin.title,
+        workspace.notifier_->announce(program.title,
                                       trigger.copy ? QStringLiteral("%1 (copied)").arg(outcome.text)
                                                    : outcome.text);
     }

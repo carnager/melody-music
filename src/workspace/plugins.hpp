@@ -535,23 +535,24 @@ pluginProcessEnvironment(QProcessEnvironment base, const QString& state_dir,
                          const QString& melody_cli, const QString& engine_address = {},
                          const QString& engine_password = {});
 
-// Runs the action once with `input`, off the UI thread, and answers on
-// `context`'s: its stdout, or its failure -- a non-zero exit with what it
-// said on stderr, a program not found, its time limit. Stopped when
-// `context` goes.
-void runPluginAction(const Plugin& plugin, const PluginAction& action, QByteArray input,
-                     QObject* context, std::function<void(PluginOutcome)> done);
-// The same for a panel. Deleting `context` stops it.
-void runPluginPanel(const Plugin& plugin, const PluginPanel& panel, QByteArray input,
-                    QObject* context, std::function<void(PluginOutcome)> done);
-// And for a provider.
-void runPluginProvider(const Plugin& plugin, const PluginProvider& provider, QByteArray input,
-                       QObject* context, std::function<void(PluginOutcome)> done);
-// And for a trigger.
-void runPluginTrigger(const Plugin& plugin, const PluginTrigger& trigger, QByteArray input,
-                      QObject* context, std::function<void(PluginOutcome)> done);
-// And for a status.
-void runPluginStatus(const Plugin& plugin, const PluginStatus& status, QByteArray input,
-                     QObject* context, std::function<void(PluginOutcome)> done);
+// Everything a queued program needs from the manifest, even after a reload.
+// Destroying its context stops the process and discards the reply.
+struct PluginProgram {
+    QString name;
+    QString title;
+    QString folder;
+    QStringList run;
+    int timeout_seconds{};
+
+    void start(QByteArray input, QObject& context, std::function<void(PluginOutcome)> done) const;
+};
+
+[[nodiscard]] inline PluginProgram pluginProgram(const Plugin& plugin, const auto& command) {
+    return {.name = plugin.name,
+            .title = plugin.title,
+            .folder = plugin.folder,
+            .run = command.run,
+            .timeout_seconds = command.timeout_seconds};
+}
 
 } // namespace trackknife::bench

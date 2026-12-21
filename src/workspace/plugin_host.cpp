@@ -3,7 +3,6 @@
 #include "workspace/plugin_host.hpp"
 
 #include <algorithm>
-#include <memory>
 #include <utility>
 
 namespace trackknife::bench {
@@ -29,8 +28,8 @@ QJsonObject PluginHost::settingsFor(const Plugin& plugin) const {
     return pluginSettings(plugin);
 }
 
-std::vector<PluginHost::Provided> PluginHost::providersFor(const QString& provides) const {
-    std::vector<Provided> matches;
+std::deque<PluginHost::Provided> PluginHost::providersFor(const QString& provides) const {
+    std::deque<Provided> matches;
     for (const auto& plugin : plugins_) {
         for (const auto& provider : plugin.providers) {
             if (provider.provides == provides) {
@@ -41,13 +40,38 @@ std::vector<PluginHost::Provided> PluginHost::providersFor(const QString& provid
     return matches;
 }
 
+void PluginHost::askProviders(std::deque<Provided> providers, QObject& context,
+                              ProviderQuery query) {
+    if (providers.empty()) {
+        query.exhausted();
+        return;
+    }
+    const auto& first = providers.front();
+    const auto program = pluginProgram(first.plugin, first.provider);
+    const QPointer self{this};
+    const QPointer guard{&context};
+    auto input = query.input(first, settingsFor(first.plugin));
+    if (!self || !guard) {
+        return;
+    }
+    providers.pop_front();
+    program.start(std::move(input), context,
+                  [self, guard, title = program.title, remaining = std::move(providers),
+                   query = std::move(query)](const PluginOutcome& outcome) mutable {
+                      if (!self || query.accept(title, outcome)) {
+                          return;
+                      }
+                      if (self && guard) {
+                          self->askProviders(std::move(remaining), *guard, std::move(query));
+                      }
+                  });
+}
+
 void PluginHost::enqueueAction(const Plugin& plugin, const PluginAction& action, QByteArray input,
-                               QObject* context, std::function<void(PluginOutcome)> done) {
-    action_queue_.push_back(QueuedAction{.plugin = plugin,
-                                         .action = action,
+                               QObject& context, std::function<void(PluginOutcome)> done) {
+    action_queue_.push_back(QueuedAction{.program = pluginProgram(plugin, action),
                                          .input = std::move(input),
-                                         .context = context,
-                                         .has_context = context != nullptr,
+                                         .context = &context,
                                          .done = std::move(done)});
     pumpActions();
 }
@@ -56,32 +80,28 @@ void PluginHost::pumpActions() {
     while (active_actions_ < max_concurrent_actions_ && !action_queue_.empty()) {
         auto next = std::move(action_queue_.front());
         action_queue_.pop_front();
-        if (next.has_context && next.context.isNull()) {
+        if (next.context.isNull()) {
             continue;
         }
         ++active_actions_;
-        auto released = std::make_shared<bool>(false);
-        const QPointer<PluginHost> self{this};
-        auto release = [self, released] {
-            if (*released) {
-                return;
-            }
-            *released = true;
-            if (!self.isNull()) {
-                self->active_actions_ = std::max(0, self->active_actions_ - 1);
+        const auto release = [self = QPointer{this}] {
+            if (self) {
+                --self->active_actions_;
                 self->pumpActions();
             }
         };
-        if (next.has_context && !next.context.isNull()) {
-            connect(next.context.data(), &QObject::destroyed, this, release);
-        }
-        runPluginAction(next.plugin, next.action, std::move(next.input), next.context.data(),
-                        [release, done = std::move(next.done)](PluginOutcome outcome) mutable {
-                            release();
-                            if (done) {
-                                done(std::move(outcome));
-                            }
-                        });
+        // A cancelled program never answers. On normal completion, drop the
+        // cancellation handler before returning the slot to the queue.
+        const auto cancelled = connect(next.context.data(), &QObject::destroyed, this, release);
+        next.program.start(
+            std::move(next.input), *next.context,
+            [cancelled, release, done = std::move(next.done)](PluginOutcome outcome) mutable {
+                disconnect(cancelled);
+                release();
+                if (done) {
+                    done(std::move(outcome));
+                }
+            });
     }
 }
 

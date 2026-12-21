@@ -207,12 +207,23 @@ void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
         QFile manifest{folder + QStringLiteral("/plugin.json")};
         QVERIFY(manifest.open(QIODevice::WriteOnly));
         manifest.write(R"({"schema": 1, "name": "Told", "panels": [{"id": "told",
-                          "label": "Told", "run": ["./told"], "library": ["artist-albums"]}]})");
+                          "label": "Told", "run": ["./told"], "library": ["artist-albums"],
+                          "provided": ["discography"]}], "providers": [
+                          {"id": "empty", "provides": "discography", "run": ["./told", "empty"]},
+                          {"id": "known", "provides": "discography", "run": ["./told", "known"]}]})");
         QFile script{folder + QStringLiteral("/told")};
         QVERIFY(script.open(QIODevice::WriteOnly));
-        // What it was given, kept for the test to read.
-        script.write(QStringLiteral("#!/bin/sh\ncat > '%1'\n"
-                                    "printf '{\"title\": \"Told\", \"parts\": []}'\n")
+        // Only the second provider knows this artist. Both need the library tags.
+        script.write(QStringLiteral(R"sh(#!/bin/sh
+if [ -n "$1" ]; then
+    grep -q musicbrainzalbumartistid || exit 1
+    echo "$1" >> '%1.providers'
+    if [ "$1" = empty ]; then echo '{}'; else echo '{"source":"known","albums":[]}'; fi
+else
+    cat > '%1'
+    echo '{"title": "Told", "parts": []}'
+fi
+)sh")
                          .arg(input)
                          .toUtf8());
         script.close();
@@ -264,6 +275,14 @@ void BenchMainWindowTest::Plugins::aPluginPanelIsToldTheLibrary() {
     QFile told_file{input};
     QVERIFY(told_file.open(QIODevice::ReadOnly));
     const auto told = QJsonDocument::fromJson(told_file.readAll()).object();
+    QFile providers{input + QStringLiteral(".providers")};
+    QVERIFY(providers.open(QIODevice::ReadOnly));
+    QCOMPARE(providers.readAll(), QByteArray("empty\nknown\n"));
+    QCOMPARE(told.value(QStringLiteral("discography"))
+                 .toObject()
+                 .value(QStringLiteral("source"))
+                 .toString(),
+             QStringLiteral("known"));
     const auto tags =
         told.value(QStringLiteral("playing")).toObject().value(QStringLiteral("tags")).toObject();
     QCOMPARE(tags.value(QStringLiteral("musicbrainzalbumartistid")).toArray().first().toString(),

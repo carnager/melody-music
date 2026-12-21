@@ -21,7 +21,7 @@ class PluginStatusButton final : public QAbstractButton {
                        QJsonObject settings, QWidget* parent);
 
     void refresh();
-    [[nodiscard]] const QString& pluginName() const noexcept { return plugin_.name; }
+    [[nodiscard]] const QString& pluginName() const noexcept { return program_.name; }
     [[nodiscard]] int count() const noexcept { return count_; }
     [[nodiscard]] QSize sizeHint() const override;
     [[nodiscard]] QSize minimumSizeHint() const override { return sizeHint(); }
@@ -41,7 +41,7 @@ class PluginStatusButton final : public QAbstractButton {
     void showOutcome(const PluginOutcome& outcome);
 
     Workspace& workspace_;
-    Plugin plugin_;
+    PluginProgram program_;
     PluginStatus status_;
     QJsonObject settings_;
     bool running_{false};

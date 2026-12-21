@@ -27,8 +27,7 @@
 #include <QUrlQuery>
 
 #include <algorithm>
-#include <functional>
-#include <memory>
+#include <utility>
 
 namespace trackknife::bench {
 
@@ -256,72 +255,56 @@ void BenchMainWindow::refreshLyrics(const EnginePlayback::State& state) {
 
 void BenchMainWindow::askLyricsProviders(const QString& entry, const EnginePlayback::State& state,
                                          const QString& otherwise) {
-    auto providers = std::make_shared<std::vector<PluginHost::Provided>>(
-        plugin_host_->providersFor(QStringLiteral("lyrics")));
-    if (providers->empty()) {
+    auto providers = plugin_host_->providersFor(QStringLiteral("lyrics"));
+    if (providers.empty()) {
         lyrics_panel_->showNoLyrics(otherwise);
         return;
     }
-    const auto told = std::make_shared<PluginPlaying>(pluginPlaying(state));
     auto* context = new QObject(this);
     lyrics_provider_run_ = context;
-    // Each in turn, the next asked when one finds nothing or fails.
-    auto ask = std::make_shared<std::function<void(std::size_t)>>();
-    *ask = [this, providers, told, context, entry, otherwise,
-            weak = std::weak_ptr{ask}](const std::size_t at) {
-        if (lyrics_provider_run_ != context || entry != lyrics_entry_) {
-            return;
-        }
-        if (at >= providers->size()) {
-            lyrics_provider_run_ = nullptr;
-            context->deleteLater();
-            lyrics_panel_->showNoLyrics(otherwise);
-            return;
-        }
-        const auto& asked = (*providers)[at];
-        lyrics_panel_->showLoading(QStringLiteral("Asking %1\u2026").arg(asked.plugin.title));
-        const auto settings = plugin_host_->settingsFor(asked.plugin);
-        runPluginProvider(
-            asked.plugin, asked.provider,
-            pluginProviderInput(asked.provider, told->engine, told->track, told->duration_ms,
-                                told->music_folders, settings),
-            context,
-            [this, providers, context, entry, at,
-             next = weak.lock()](const PluginOutcome& outcome) {
-                if (lyrics_provider_run_ != context || entry != lyrics_entry_ || !next) {
-                    return;
-                }
-                const auto& from = (*providers)[at];
-                std::optional<std::optional<PluginLyrics>> found;
-                QString problem;
-                if (outcome.succeeded) {
-                    found = parsePluginLyrics(outcome.text.toUtf8(), &problem);
-                } else {
-                    problem = outcome.text;
-                }
-                if (!found) {
-                    qWarning().noquote()
-                        << QStringLiteral("Lyrics from %1: %2").arg(from.plugin.title, problem);
-                }
-                if (found && *found) {
-                    auto lyrics = metadata::parse_lyrics((*found)->text.toStdString());
-                    if (!lyrics.lines.empty()) {
-                        lyrics.source = "plugin:" + ((*found)->source.isEmpty() ? from.plugin.title
-                                                                                : (*found)->source)
-                                                        .toStdString();
-                        lyrics_provider_run_ = nullptr;
-                        context->deleteLater();
-                        current_lyrics_ = lyrics;
-                        current_lyrics_raw_ = (*found)->text;
-                        lyrics_panel_->showLyrics(lyrics);
-                        return;
-                    }
-                }
-                (*next)(at + 1);
-            });
+    const auto finish = [this, context] {
+        lyrics_provider_run_ = nullptr;
+        context->deleteLater();
     };
-    // Held from here by the run on its way, which holds the next turn.
-    (*ask)(0);
+    PluginHost::ProviderQuery query;
+    query.input = [this, told = pluginPlaying(state)](const PluginHost::Provided& asked,
+                                                      const QJsonObject& settings) {
+        lyrics_panel_->showLoading(QStringLiteral("Asking %1\u2026").arg(asked.plugin.title));
+        return pluginProviderInput(asked.provider, told.engine, told.track, told.duration_ms,
+                                   told.music_folders, settings);
+    };
+    query.accept = [this, context, entry, finish](const QString& title,
+                                                  const PluginOutcome& outcome) {
+        if (lyrics_provider_run_ != context || entry != lyrics_entry_) {
+            return true;
+        }
+        QString problem;
+        const auto found =
+            outcome.succeeded ? parsePluginLyrics(outcome.text.toUtf8(), &problem) : std::nullopt;
+        if (!found) {
+            qWarning().noquote() << QStringLiteral("Lyrics from %1: %2")
+                                        .arg(title, outcome.succeeded ? problem : outcome.text);
+        }
+        if (!found || !*found) {
+            return false;
+        }
+        auto lyrics = metadata::parse_lyrics((*found)->text.toStdString());
+        if (lyrics.lines.empty()) {
+            return false;
+        }
+        lyrics.source =
+            "plugin:" + ((*found)->source.isEmpty() ? title : (*found)->source).toStdString();
+        finish();
+        current_lyrics_ = lyrics;
+        current_lyrics_raw_ = (*found)->text;
+        lyrics_panel_->showLyrics(lyrics);
+        return true;
+    };
+    query.exhausted = [this, finish, otherwise] {
+        finish();
+        lyrics_panel_->showNoLyrics(otherwise);
+    };
+    plugin_host_->askProviders(std::move(providers), *context, std::move(query));
 }
 
 void BenchMainWindow::metadataCommitted(const std::string& raw_path) {
