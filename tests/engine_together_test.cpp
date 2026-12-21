@@ -249,8 +249,9 @@ struct Engine final {
         trackknife::persistence::LibraryScanProgress progress;
         require(catalogue.scan({}, progress).has_value(), "and scanned");
         require(player->set_output(&audition).has_value(), "the player plays on the test's output");
-        together =
-            std::make_unique<engine::Together>(*player, catalogue, nullptr, directory / "together");
+        together = std::make_unique<engine::Together>(
+            [this](const std::string& id) { return id == "office" ? player.get() : nullptr; },
+            catalogue, nullptr, directory / "together");
     }
     [[nodiscard]] std::int64_t position() const { return player->state().position_ms; }
 };
@@ -327,17 +328,21 @@ int main(int argc, char** argv) {
     Engine host{directory / "host"};
     Engine friend_{directory / "friend"};
 
-    require(!host.together->host(server.url(), "wrong").has_value(),
+    require(!host.together->host(server.url(), "wrong", {}, {}, {}, "office").has_value(),
             "a wrong server password makes no room");
-    const auto invite = host.together->host(server.url(), "friends", {}, "friday-doom", "letmein");
+    const auto invite =
+        host.together->host(server.url(), "friends", {}, "friday-doom", "letmein", "office");
     require(invite.has_value(), "the host makes a room");
     require(*invite == server.url() + "/rooms/friday-doom#letmein",
             "named as asked, joined with the password chosen");
     require(host.together->status().role == "host", "and is its host");
-    require(!friend_.together->join(*invite + "x", "Ana").has_value(),
+    require(!friend_.together->join(*invite + "x", "Ana", "office").has_value(),
             "a wrong invite opens nothing");
-    require(friend_.together->join(*invite, "Ana").has_value(), "the friend joins");
+    require(friend_.together->join(*invite, "Ana", "office").has_value(), "the friend joins");
 
+    require(!friend_.together->join(*invite, "Ana", "missing") &&
+                friend_.together->status().role == "listener",
+            "an unknown playback leaves the current session alone");
     // The host plays its copy, a minute in.
     engine::QueueEntry album;
     album.source.raw_path = (directory / "host/music/Album/01.flac").string();
@@ -498,7 +503,7 @@ int main(int argc, char** argv) {
     require(friend_.together->status().role.empty(), "she has left");
     require(eventually([&] { return host.together->status().listeners.empty(); }),
             "and the host sees it");
-    require(friend_.together->join(*invite, "Bo").has_value(), "a friend comes back");
+    require(friend_.together->join(*invite, "Bo", "office").has_value(), "a friend comes back");
     host.together->leave();
     require(eventually(
                 [&] { return friend_.together->status().message == "the host closed the room"; }),

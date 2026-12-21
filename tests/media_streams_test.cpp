@@ -143,8 +143,8 @@ int main(int argc, char** argv) {
 
     engine::TranscodeCache cache{directory / "transcodes", 64U * 1024U * 1024U};
     std::string playing;
-    engine::MediaStreams media{
-        "agent-token", [&playing](const std::string& path) { return path == playing; }, &cache};
+    engine::MediaStreams media{&cache};
+    media.grant("agent-token", [&playing](const std::string& path) { return path == playing; });
     auto server = engine::StreamServer::listen(
         "127.0.0.1", 0, [&media](const std::string_view query) { return media.resolve(query); });
     require(server.has_value(), "the stream port opens");

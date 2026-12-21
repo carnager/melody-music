@@ -8,6 +8,7 @@
 #include "trackknife/engine/workspace.hpp"
 
 #include <chrono>
+#include <mutex>
 #include <string>
 
 namespace trackknife::engine {
@@ -34,7 +35,8 @@ class PlaybackStore final {
     static constexpr auto output_key = "playback.output.v1";
 
     PlaybackStore(Player& player, Workspace& workspace,
-                  std::chrono::milliseconds interval = std::chrono::seconds{5});
+                  std::chrono::milliseconds interval = std::chrono::seconds{5},
+                  std::string suffix = {});
     ~PlaybackStore();
 
     // Reads what was stored and hands it to the player, paused where it left
@@ -51,6 +53,8 @@ class PlaybackStore final {
     void stop();
 
   private:
+    std::mutex writer_;
+    std::string suffix_;
     Player* player_;
     Workspace* workspace_;
     std::chrono::milliseconds interval_;

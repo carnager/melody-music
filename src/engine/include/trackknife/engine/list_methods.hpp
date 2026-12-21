@@ -11,6 +11,7 @@ namespace trackknife::engine {
 
 class LocalCatalogue;
 class Player;
+class Outputs;
 class Workspace;
 
 // Saved lists shared by every client.
@@ -44,7 +45,8 @@ class Workspace;
 // description (track_description.hpp), from `catalogue`; an item's own
 // title, artist and album are only for a file it does not.
 void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspace, EventSink sink,
-                           Player& player, const LocalCatalogue* catalogue = nullptr);
+                           Player& player, const LocalCatalogue* catalogue = nullptr,
+                           const Outputs* outputs = nullptr);
 
 // playback.edit_queue alone: what changes the queue in place needs only the
 // player. Registered with the list methods; a dispatcher of playback alone

@@ -57,15 +57,14 @@ bool SpeakerArbiter::playing(const Party& party) const {
     // Only this machine's own audio competes; its engine playing on an agent
     // elsewhere leaves these speakers free.
     const auto* local = player_->local_output();
-    return local != nullptr && player_->current_output() == local &&
-           player_->state().status == "playing";
+    return local != nullptr && local->snapshot().state == audio::LocalAuditionState::playing;
 }
 
 void SpeakerArbiter::pause(const Party& party) const {
     if (party.guest != nullptr) {
         static_cast<void>(party.guest->audition().pause());
     } else {
-        static_cast<void>(player_->pause());
+        static_cast<void>(player_->local_output()->pause());
     }
 }
 

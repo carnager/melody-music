@@ -31,6 +31,9 @@ class ListenBrainz final {
     ListenBrainz(Player& player, Catalogue& catalogue, std::filesystem::path state_file);
 
     // Samples the player and sends what is due, about once a second.
+    void add_player(const std::string& id, Player& player, Catalogue& catalogue) {
+        outbox_.add_player(id, player, catalogue);
+    }
     void start() { outbox_.start(); }
     void stop() { outbox_.stop(); }
 
@@ -55,7 +58,8 @@ class ListenBrainz final {
     // may refuse.
     [[nodiscard]] core::Result<void> love(std::optional<std::string> artist,
                                           std::optional<std::string> title,
-                                          std::optional<std::string> recording_mbid, bool loved);
+                                          std::optional<std::string> recording_mbid, bool loved,
+                                          const std::string& playback = "main");
 
     // One round of what the worker does, at `now_ms` on a monotonic clock
     // and `wall_s` in Unix seconds: for tests, which cannot wait out a track.

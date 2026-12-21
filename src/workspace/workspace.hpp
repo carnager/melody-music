@@ -564,6 +564,7 @@ class Workspace final : public QObject {
     void followPlayback(EnginePlayback* playback, bool stop_other = true);
     // Another client started the engine not followed: followed now.
     void followIfStartedElsewhere(EnginePlayback* playback);
+    void resetPlaybackTracking();
     void rememberEngineState(EnginePlayback* playback);
     // Adopts whatever the engine is already playing -- after a restart of
     // the window, the music is still going.

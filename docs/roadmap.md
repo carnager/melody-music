@@ -20,18 +20,18 @@ that made it is open. What shows a library follows its changes as they happen.
 [Melody Tagger](standalone-tagger.md) opens the same editor directly from
 a file manager or another player.
 
-## Proposed features
-
-[Independent playback](independent-playback.md) would let several outputs
-play different music. Keep the existing click to move playback and add
-a separate way to control an output.
+[Independent playback](independent-playback.md) lets several speakers play
+different music. Click a speaker to move music or use **Control** to operate it.
 
 ## Toward 1.0
 
 1.0 is the first tagged release, cut when these are done:
 
+- [ ] Try independent playback with a phone, desktop and UPnP speaker.
+  Check the move confirmation, media keys, phone widget and reconnection
+  while two queues are playing.
 - [ ] **The quiet period:** a few weeks of everyday use with no protocol or
-  schema change, counted from the last level bump (level 8 on 2026-10-06;
+  schema change, counted from the last level bump (level 44 on 2026-12-21;
   schema 53 on 2026-10-04).
 - [ ] **Measure again on the real setup** what changed since the measurements
   of 2026-10-03 (`docs/release-measurements.md`): a tag write on the NAS with

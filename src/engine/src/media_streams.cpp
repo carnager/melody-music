@@ -29,12 +29,10 @@ namespace {
 
 } // namespace
 
-MediaStreams::MediaStreams(std::string agent_token, Holds holds, TranscodeCache* cache)
-    : agent_token_(std::move(agent_token)), holds_(std::move(holds)), cache_(cache) {
+MediaStreams::MediaStreams(TranscodeCache* cache) : cache_(cache) {
     if (RAND_bytes(key_.data(), static_cast<int>(key_.size())) != 1) {
         // No randomness is no tickets: a key nobody knows, not a known one.
         key_.fill(0);
-        agent_token_.clear();
     }
 }
 
@@ -60,6 +58,12 @@ std::string MediaStreams::ticket(const output::StreamRequest& request,
     return signed_text + "&ticket=" + signature(signed_text);
 }
 
+void MediaStreams::grant(std::string token, Holds holds) {
+    const std::lock_guard guard{agents_mutex_};
+    if (!token.empty())
+        agents_.insert_or_assign(std::move(token), std::move(holds));
+}
+
 core::Result<std::string> MediaStreams::resolve(const std::string_view query) const {
     auto request = output::parse_stream_query(query);
     if (!request) {
@@ -67,10 +71,20 @@ core::Result<std::string> MediaStreams::resolve(const std::string_view query) co
     }
     const auto token = output::query_value(query, "token");
     const auto ticket = output::query_value(query, "ticket");
-    if (token && !agent_token_.empty() && same(*token, agent_token_)) {
+    Holds authorized;
+    if (token) {
+        const std::lock_guard guard{agents_mutex_};
+        for (const auto& [expected, check] : agents_) {
+            if (same(*token, expected)) {
+                authorized = check;
+                break;
+            }
+        }
+    }
+    if (authorized) {
         // Not being played is the same answer as not existing: the token
         // opens what the engine plays, and says nothing about anything else.
-        if (!holds_(request->raw_path)) {
+        if (!authorized(request->raw_path)) {
             return core::fail(core::ErrorCode::not_found, "not being played");
         }
     } else if (ticket) {

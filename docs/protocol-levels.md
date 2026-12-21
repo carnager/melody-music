@@ -10,6 +10,32 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 44 (2026-12-21)
+
+[Independent playback](independent-playback.md) on one engine.
+
+- `playback.*`, `list.play`, `dynamic.play`, `favorites.toggle`, `lastfm.love`,
+  `listenbrainz.love`, `together.host` and `together.join` accept a string
+  `playback`, defaulting to `main`.
+  Playback replies and `playback.changed` identify the playback. Compare
+  sequence numbers and queue revisions within that playback only.
+- `outputs.list {all?, playback?}` marks the output of the requested playback
+  as `selected`. Each output includes `playback` (empty if unassigned),
+  `status`, `track`, `occupied` and an opaque `stamp`. On `outputs.changed`,
+  match `playback` to the client's current ID. The event's `selected` is
+  relative to `main`.
+- `outputs.control {id} -> {playback}` returns the player assigned to the
+  output, creating an empty one if needed. The client then requests
+  `playback.state` with that ID.
+- `outputs.select {id, playback?, source?, destination?} -> {playback}`
+  moves music. An empty source targeting an occupied speaker takes control
+  of the destination. Exchanging two occupied queues requires the reviewed
+  `stamp` of each as `source` and `destination`. A stale review returns
+  `conflict`. Refresh the output list before asking again.
+- `playback.replace_queue`, `dynamic.play` and `list.play` accept `require_empty: true`.
+  A second controller attempting to start music on a previously empty
+  queue gets `conflict` if another controller has filled it.
+
 ### Level 43 (2026-12-11)
 
 Library artist avatars: instant local/cached lookup, live change events, and batch fetching.

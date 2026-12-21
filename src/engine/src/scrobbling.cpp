@@ -216,7 +216,8 @@ HeardListen read_listen(const Json& item, bool scrobble) {
 template <class Account>
 ListenOutbox<Account>::ListenOutbox(Player& player, Catalogue& catalogue,
                                     std::filesystem::path file, Submit submit)
-    : file_(std::move(file)), submit_(std::move(submit)), sampler_(player, catalogue) {
+    : file_(std::move(file)), submit_(std::move(submit)) {
+    add_player("main", player, catalogue);
     static const auto initialised = curl_global_init(CURL_GLOBAL_DEFAULT);
     static_cast<void>(initialised);
     load();
@@ -345,7 +346,8 @@ core::Result<void> ListenOutbox<Account>::configure(std::optional<Account> accou
     auth_failed_ = one_by_one_ = false;
     failures_ = 0;
     retry_at_ms_ = 0;
-    sampler_.reset();
+    for (auto& [id, sampler] : samplers_)
+        sampler.reset();
     message_ = enabled_          ? "Connected"
                : lastfm<Account> ? "Signed out; unsent scrobbles dropped"
                                  : "Signed out; unsent listens dropped";
@@ -391,8 +393,8 @@ std::string ListenOutbox<Account>::api_key() const
 
 template <class Account>
 core::Result<std::pair<Account, HeardTrack>>
-ListenOutbox<Account>::feedback(std::optional<std::string> artist,
-                                std::optional<std::string> title) {
+ListenOutbox<Account>::feedback(std::optional<std::string> artist, std::optional<std::string> title,
+                                const std::string& playback) {
     const std::lock_guard guard{mutex_};
     if (!account_) {
         return core::fail(core::ErrorCode::unsupported,
@@ -403,7 +405,10 @@ ListenOutbox<Account>::feedback(std::optional<std::string> artist,
         track.artist = std::move(*artist);
         track.title = std::move(*title);
     } else {
-        auto playing = sampler_.playing();
+        const auto sampler = samplers_.find(playback);
+        if (sampler == samplers_.end())
+            return core::fail(core::ErrorCode::not_found, "no such playback");
+        auto playing = sampler->second.playing();
         if (!playing || playing->artist.empty() || playing->title.empty()) {
             return core::fail(core::ErrorCode::not_found, "nothing is playing to love");
         }
@@ -425,7 +430,10 @@ void ListenOutbox<Account>::tick(std::int64_t now_ms, std::int64_t wall_s) {
     if (!enabled_) {
         return;
     }
-    if (auto listen = sampler_.sample(now_ms, wall_s, library_only_)) {
+    for (auto& [id, sampler] : samplers_) {
+        auto listen = sampler.sample(now_ms, wall_s, library_only_);
+        if (!listen)
+            continue;
         if (pending_.size() >= capacity) {
             message_ = lastfm<Account> ? "Scrobble outbox is full" : "Listen outbox is full";
         } else {
@@ -440,7 +448,13 @@ void ListenOutbox<Account>::tick(std::int64_t now_ms, std::int64_t wall_s) {
         return;
     }
     std::vector<HeardListen> batch;
-    auto playing = sampler_.take_now_playing();
+    // One account has one now-playing field. Submit every eligible
+    // listen, but only the latest start in this round for that field.
+    std::optional<HeardTrack> playing;
+    for (auto& [id, sampler] : samplers_) {
+        if (auto started = sampler.take_now_playing())
+            playing = std::move(started);
+    }
     if (playing) {
         batch.push_back({.track = std::move(*playing), .started = 0});
     } else if (!pending_.empty()) {

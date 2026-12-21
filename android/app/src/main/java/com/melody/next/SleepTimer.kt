@@ -12,13 +12,13 @@ import kotlinx.coroutines.launch
 /**
  * Pauses what plays after a while: kept by the phone, since it is the
  * phone's owner who falls asleep. It counts on the monotonic clock, and
- * pauses whatever plays when it runs out -- the engine followed, or the
+ * remembers what to pause when set, on the engine followed or the
  * phone's own player.
  */
 class SleepTimer(
     private val scope: CoroutineScope,
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
-    private val pause: () -> Unit,
+    private val capture: () -> (() -> Unit),
 ) {
     private val _endsAt = MutableStateFlow<Long?>(null)
     /** When it runs out, on the monotonic clock; null when it is off. */
@@ -32,6 +32,7 @@ class SleepTimer(
             _endsAt.value = null
             return
         }
+        val pause = capture()
         val ends = clock() + minutes * 60_000L
         _endsAt.value = ends
         running = scope.launch {

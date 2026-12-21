@@ -283,6 +283,33 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
             view_->engineListsChanged();
         });
     }
+    connect(link->playback, &EnginePlayback::playbackSwitched, this, [this, link] {
+        if (transport_ != link->playback)
+            return;
+        if (auto* tab = tabForDocument(playback_.anchors.document))
+            tab->model->setCurrentSource({}, -1);
+        ++engine_queue_asked_;
+        ++engine_reattach_asked_;
+        playback_.requests = {};
+        view_->refreshUpNext();
+        resetPlaybackTracking();
+        const auto state = transport_->state();
+        engine_consumed_ = state.consumed;
+        engine_queue_revision_ = state.queue_revision;
+        if (auto entry = core::StableId::parse(state.entry.toStdString())) {
+            for (const auto& tab : list_tabs_) {
+                const auto row = tab->model->rowOfEntry(*entry, -1);
+                if (row < 0)
+                    continue;
+                playback_.anchors.document = tab->document.id;
+                playback_.anchors.current = *entry;
+                playback_.row = row;
+                tab->model->setCurrentSource(tab->model->source(row), row);
+                break;
+            }
+        }
+        rememberEngineState(transport_);
+    });
     connect(link->playback, &EnginePlayback::changed, this, [this, link] {
         followIfStartedElsewhere(link->playback);
         if (transport_ == link->playback) {

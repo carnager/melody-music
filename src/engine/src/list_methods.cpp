@@ -3,6 +3,7 @@
 #include "trackknife/engine/list_methods.hpp"
 
 #include "trackknife/engine/local_catalogue.hpp"
+#include "trackknife/engine/outputs.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/revision_wire.hpp"
 #include "trackknife/engine/track_description.hpp"
@@ -423,7 +424,8 @@ void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& playe
 }
 
 void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspace, EventSink sink,
-                           Player& player, const LocalCatalogue* catalogue) {
+                           Player& player, const LocalCatalogue* catalogue,
+                           const Outputs* outputs) {
     // Every client hears of every change, so a list open in two places is
     // refreshed -- or, with unsaved edits, flagged -- in both.
     const auto changed = [sink](const persistence::EngineListSummary* summary,
@@ -547,7 +549,8 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
     // What changed, not the list again. The queue played from the
     // list follows it in the same request.
     dispatcher.on(
-        "list.edit", [&workspace, &player, changed](const Json& params) -> core::Result<Json> {
+        "list.edit",
+        [&workspace, &player, changed, outputs](const Json& params) -> core::Result<Json> {
             auto id = required_id(params);
             if (!id) {
                 return std::unexpected(std::move(id.error()));
@@ -598,7 +601,11 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             // The items come back only for a queue to follow: reading a long
             // list back for every batch it is made in would cost its length each
             // time.
-            const bool played = player.queue_list() == id->to_string();
+            auto following = outputs ? outputs->players() : std::vector<Player*>{&player};
+            std::erase_if(following, [&](Player* candidate) {
+                return candidate->queue_list() != id->to_string();
+            });
+            const bool played = !following.empty();
             auto edited = workspace.edit_engine_list(
                 *id, revision->get<std::uint64_t>(), parsed, now_ms(),
                 name ? std::optional<std::string_view>{*name} : std::nullopt, kind, played);
@@ -606,7 +613,12 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                 return std::unexpected(std::move(edited.error()));
             }
             if (played) {
-                player.follow_list(id->to_string(), queue_of(std::move(edited->items)), fresh);
+                auto rows = queue_of(std::move(edited->items));
+                auto* last = following.back();
+                following.pop_back();
+                for (auto* candidate : following)
+                    candidate->follow_list(id->to_string(), rows, fresh);
+                last->follow_list(id->to_string(), std::move(rows), fresh);
             }
             changed(&edited->summary, *id);
             return summary_json(edited->summary);
@@ -904,7 +916,11 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
             start = *parsed;
         }
         // The queue knows its list, for the list's continuation.
-        player.replace_queue(queue_of(std::move((*list)->items)), id->to_string());
+        if (!player.replace_queue(queue_of(std::move((*list)->items)), id->to_string(), {},
+                                  params.value("require_empty", false)))
+            return core::fail(
+                core::ErrorCode::conflict,
+                "Another controller started a queue here. Check it before replacing it.");
         if (auto played = player.play_entry(start); !played) {
             return std::unexpected(std::move(played.error()));
         }

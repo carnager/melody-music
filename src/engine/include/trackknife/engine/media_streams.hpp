@@ -9,6 +9,8 @@
 #include <array>
 #include <chrono>
 #include <functional>
+#include <map>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -16,7 +18,7 @@ namespace trackknife::engine {
 
 // What the stream port serves, and to whom. Two keys open it:
 //
-//  - the agents' token, for what the player holds -- an output agent
+//  - each agent's token, for what its player holds -- an output agent
 //    fetching the track it was told to play, and nothing else;
 //  - a ticket, for one track in one form until a time: signed by this
 //    engine for a client that asked over the control connection, where it
@@ -29,7 +31,10 @@ class MediaStreams final {
   public:
     using Holds = std::function<bool(const std::string& raw_path)>;
 
-    MediaStreams(std::string agent_token, Holds holds, TranscodeCache* cache);
+    explicit MediaStreams(TranscodeCache* cache);
+
+    // Each agent only sees tracks held by the player attached to it.
+    void grant(std::string token, Holds holds);
 
     // The file to send for a request's query string, or why not: an
     // unauthorized request, one for something not served, or a conversion
@@ -44,8 +49,8 @@ class MediaStreams final {
   private:
     [[nodiscard]] std::string signature(const std::string& signed_text) const;
 
-    std::string agent_token_;
-    Holds holds_;
+    mutable std::mutex agents_mutex_;
+    std::map<std::string, Holds> agents_;
     TranscodeCache* cache_;
     // Made at start: tickets live no longer than the engine that signed
     // them, which is as long as a download needs.

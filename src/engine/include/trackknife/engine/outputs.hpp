@@ -17,13 +17,16 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <string>
 #include <vector>
 
 namespace trackknife::engine {
 
+class MediaStreams;
+
 // What the engine can play on -- its own audio, if it has any, and
-// every output agent that has registered -- and which one it plays on now.
+// every output agent that has registered -- and which queue each one plays.
 //
 // An agent is kept by name once seen. One that drops is the same output when
 // it comes back, and if it was the one playing, the music takes up where it
@@ -57,6 +60,18 @@ class Outputs final {
     Outputs& operator=(Outputs&&) = delete;
     ~Outputs();
 
+    using Bind = std::function<void(protocol::Dispatcher&, Player&, const std::string&)>;
+    // Bind playback methods once per player. Untargeted calls keep using
+    // the original player, including after it has moved to another output.
+    void enable_playbacks(protocol::Dispatcher& dispatcher, Bind bind,
+                          std::function<void(Player&)> tick = {}, MediaStreams* streams = nullptr);
+    void stop();
+    [[nodiscard]] std::vector<Player*> players() const;
+    // Players keep their identity and live until the engine shuts down.
+    [[nodiscard]] Player* player(const std::string& id) const;
+    [[nodiscard]] core::Result<protocol::Json> control(const std::string& output);
+    [[nodiscard]] core::Result<protocol::Json> move(const protocol::Json& params);
+
     // A connection that sent agent.register: the server's agent handler.
     void admit(const protocol::Json& params, int descriptor);
 
@@ -75,6 +90,11 @@ class Outputs final {
         bool online{false};
         bool selected{false};
         bool replay_gain{true};
+        std::string playback{};
+        std::string status{};
+        std::string track{};
+        std::string stamp{};
+        bool occupied{false};
     };
     // Every output, hidden ones too, as each calls itself.
     [[nodiscard]] std::vector<Listed> list() const;
@@ -125,8 +145,23 @@ class Outputs final {
     void keep_order();
     // The volume and ReplayGain mode just set, kept for the output
     // playing; and those kept for `id`, given back to it.
-    void remember();
-    void recall(const std::string& id);
+    void remember(Player& player);
+    void recall(Player& player, const std::string& id);
+    struct Playback;
+    [[nodiscard]] Player* owner(const std::string& output) const;
+    [[nodiscard]] audio::Audition* device(const std::string& id) const;
+    [[nodiscard]] core::Result<protocol::Json> move_locked(const protocol::Json& params);
+    [[nodiscard]] Playback* create(const std::string& id);
+    [[nodiscard]] core::Result<void> save_routes(const std::map<std::string, std::string>& routes);
+    void describe(Listed& output, Player& player) const;
+    // A move excludes commands while both devices change hands. The
+    // device map mutex is never held across a player or network call.
+    mutable std::shared_mutex routing_;
+    std::map<std::string, std::unique_ptr<Playback>> playbacks_;
+    std::map<std::string, std::string> routes_{{"main", {}}};
+    Bind bind_;
+    std::function<void(Player&)> tick_;
+    MediaStreams* streams_{nullptr};
 
     struct Remembered final {
         std::optional<int> volume;
@@ -141,7 +176,7 @@ class Outputs final {
     mutable std::mutex mutex_;
     // Stable addresses: the player holds a pointer to whichever is playing.
     std::map<std::string, std::unique_ptr<output::AgentAudition>> agents_;
-    std::string selected_;
+
     std::map<std::string, Remembered> remembered_;
     std::map<std::string, Custom> custom_;
     std::vector<std::string> order_;

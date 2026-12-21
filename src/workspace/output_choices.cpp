@@ -116,9 +116,11 @@ void OutputChoices::configurePlaybackBuffer(const QString& profile, const int ca
         5'000);
 }
 
-void OutputChoices::selectOutput(const std::string& id) {
+void OutputChoices::selectOutput(const OutputMenu::Speaker& speaker, bool control) {
     if (workspace_.playingOnEngine()) {
-        workspace_.transport_->selectOutput(id);
+        workspace_.transport_->selectOutput(
+            speaker.id, control || speaker.control_only, speaker.source_stamp,
+            speaker.confirm ? speaker.destination_stamp : std::string{});
     }
 }
 
@@ -296,6 +298,9 @@ OutputChoices::OutputMenu OutputChoices::outputMenu() const {
     menu.speakers_shown =
         std::ranges::any_of(output_choices_, [](const auto& output) { return !output.local; });
     if (menu.speakers_shown) {
+        const auto chosen =
+            std::ranges::find_if(output_choices_, &EnginePlayback::State::Output::selected);
+        const bool occupied = chosen != output_choices_.end() && chosen->occupied;
         for (const auto& output : output_choices_) {
             auto label = outputLabel(output);
             if (!output.online) {
@@ -307,15 +312,31 @@ OutputChoices::OutputMenu OutputChoices::outputMenu() const {
             if (!output.online) {
                 tooltip = QStringLiteral("Not connected. Chosen, it plays as soon as it is back.");
             }
-            menu.speakers.push_back(OutputMenu::Speaker{.id = output.id,
-                                                        .label = std::move(label),
-                                                        .tooltip = std::move(tooltip),
-                                                        .checked = output.selected,
-                                                        .icon = output.icon,
-                                                        .local = output.local});
+            QString detail;
+            if (output.occupied) {
+                detail = displayText(output.track);
+                if (detail.isEmpty())
+                    detail = QObject::tr("Queued tracks");
+                else if (output.status != "playing")
+                    detail = QObject::tr("%1 · %2").arg(
+                        output.status == "paused" ? QObject::tr("Paused") : QObject::tr("Queued"),
+                        detail);
+            }
+            menu.speakers.push_back(OutputMenu::Speaker{
+                .id = output.id,
+                .label = std::move(label),
+                .tooltip = std::move(tooltip),
+                .checked = output.selected,
+                .icon = output.icon,
+                .local = output.local,
+                .detail = detail,
+                .source_name = chosen != output_choices_.end() ? outputLabel(*chosen) : QString{},
+                .source_stamp = chosen != output_choices_.end() ? chosen->stamp : std::string{},
+                .destination_stamp = output.stamp,
+                .confirm = occupied && output.occupied && !output.selected,
+                .control_only = !occupied && output.occupied});
         }
-        const auto chosen =
-            std::ranges::find_if(output_choices_, &EnginePlayback::State::Output::selected);
+
         menu.devices_heading = chosen != output_choices_.end()
                                    ? QStringLiteral("Sound device on %1").arg(outputLabel(*chosen))
                                    : QStringLiteral("Sound device");

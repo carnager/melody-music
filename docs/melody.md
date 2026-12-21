@@ -3,18 +3,19 @@
 ```
   Melody ──┐                         ┌──► its own speakers
   phone app  ──┼──►  melodyd (engine)  ──┼──► agent: another computer, a Pi
-  melody-cli ──┘     library, queue,     ├──► agent: the phone
+  melody-cli ──┘     library, queues,    ├──► agent: the phone
                      history, Last.fm    └──► UPnP network speaker
 ```
 
-- **The engine**, `melodyd`, owns the library and playback: the queue,
+- **The engine**, `melodyd`, owns the library and playback: the queues,
   Up Next, ratings, listening history and scrobbling. It runs whether or not
   anything is connected to it.
 - **Clients** control it: Melody, the Android app, `melody-cli`. They
   hold nothing of their own; close them and the music goes on.
 - **Outputs** are where the sound comes out: the engine's own speakers, an
-  *agent* on a machine or phone, or an optional UPnP network renderer. You
-  pick one output at a time, and can switch mid-track.
+  *agent* on a machine or phone, or an optional UPnP network renderer. Click a
+  speaker to move your music there mid-track. Choose **Control** beside it to play
+  [different music on each speaker](independent-playback.md).
 
 ## Finding each other
 

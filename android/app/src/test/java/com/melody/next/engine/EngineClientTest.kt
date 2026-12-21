@@ -98,6 +98,7 @@ private class FakeEngine(private val password: String = "", port: Int = 0, priva
                     ),
                 )
                 method == "playback.now_playing" -> answer.put("result", JSONObject().put("track", nowPlaying ?: JSONObject.NULL))
+                method == "outputs.control" -> answer.put("result", JSONObject().put("playback", "office"))
                 method == "outputs.list" -> answer.put("result", JSONObject().put("outputs", JSONArray()))
                 method == "playback.play" && plays -> answer.put("result", state)
                 method == "playback.play" -> answer.put("error", JSONObject().put("code", "not_found").put("message", "no such entry"))
@@ -145,6 +146,31 @@ class EngineClientTest {
             }
         } catch (_: Throwable) {
             fail("never: $what (last ${read()})"); throw IllegalStateException()
+        }
+    }
+
+    @Test
+    fun switchingSpeakersIsolatesTransportAndKeepsTheOriginalTimerTarget() = runBlocking {
+        FakeEngine(engineId = "E1").use { engine ->
+            val client = EngineClient(scope, clock = { 0L })
+            client.connect(engine.endpoint)
+            eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
+            val pause = client.pauseAtExpiry()
+            engine.state = JSONObject().put("status", "paused").put("playback", "office").put("sequence", 1)
+            engine.queue = JSONArray().put(FakeEngine.entry("b", "Beta"))
+            client.selectOutput(Output("agent:Office", "Office", false, true, false), null, true)
+            eventually("office queue", { client.queue.value.firstOrNull()?.title }) { it == "Beta" }
+            assertEquals("office", client.playback)
+            engine.push("playback.changed", JSONObject().put("status", "playing").put("playback", "main").put("sequence", 200))
+            client.next()
+            pause()
+            fun target(method: String) = engine.asked.lastOrNull { it.optString("method") == method }
+                ?.optJSONObject("params")?.optString("playback")
+            eventually("transport targets office", { target("playback.next") }) { it == "office" }
+            eventually("timer targets original", { target("playback.pause") }) { it == "main" }
+            assertEquals("paused", client.state.value.status)
+            assertFalse(engine.asked.any { it.optString("method") == "outputs.select" })
+            client.disconnect()
         }
     }
 

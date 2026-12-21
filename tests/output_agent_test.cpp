@@ -213,6 +213,160 @@ start_agent(const std::uint16_t port, const std::string& token = "agent-test-tok
     return std::move(*agent);
 }
 
+void independent(const std::filesystem::path& music, engine::Workspace& workspace) {
+    using protocol::Json;
+    const auto first = entry(music / "one.wav");
+    const auto second = entry(music / "long.wav");
+    const auto waiting = entry(music / "two.wav");
+    const auto bind = [](protocol::Dispatcher& d, engine::Player& player, const std::string&) {
+        engine::register_playback_methods(d, player);
+    };
+    std::string other;
+    {
+        auto primary = engine::Player::create_without_audio();
+        protocol::Dispatcher methods;
+        auto server = engine::Server::listen_tcp("127.0.0.1", 0, methods, "two-agents");
+        require(server.has_value(), "two agents have a server");
+        engine::MediaStreams media{nullptr};
+        auto streams = engine::StreamServer::listen(
+            "127.0.0.1", 0, [&](std::string_view query) { return media.resolve(query); });
+        require(streams.has_value(), "two streams can be served");
+        engine::Outputs outputs{*primary,
+                                output::AgentPaths{.stream_port = (*streams)->port(),
+                                                   .stream_host = {},
+                                                   .stream_token = {}},
+                                &workspace, (*server)->sink()};
+        outputs.enable_playbacks(methods, bind, {}, &media);
+        engine::register_output_methods(methods, outputs);
+        outputs.restore();
+        (*server)->on_agent([&outputs](const Json& params, int fd) { outputs.admit(params, fd); });
+        (*streams)->start();
+        (*server)->start();
+        const auto call = [&](const std::string& method, const Json& params) {
+            return methods.dispatch(protocol::Request{.id = 1, .method = method, .params = params});
+        };
+        auto office = start_agent((*server)->port(), "two-agents", "Office", {}, 1.0);
+        require(office && eventually([&] {
+                    return office->registered() && !outputs.list().empty() &&
+                           outputs.list().front().selected;
+                }),
+                "the first speaker is the default");
+        auto kitchen = start_agent((*server)->port(), "two-agents", "Kitchen", {}, 1.0);
+        require(kitchen &&
+                    eventually([&] { return kitchen->registered() && outputs.list().size() == 2; }),
+                "both speakers appear once");
+        primary->replace_queue({first});
+        require(primary->play_entry(first.entry_id).has_value(), "first playback starts");
+        const auto target = Json{{"id", "agent:Kitchen"}};
+        const auto control = call("outputs.control", target);
+        require(control.result.has_value(), "control idle kitchen");
+        other = control.result->at("playback").get<std::string>();
+        require(other != "main" && call("outputs.control", target).result == control.result,
+                "another controller follows the same queue");
+        const auto routed = Json{{"playback", other}};
+        require(call("playback.state", routed).result->at("queue_size") == 0,
+                "kitchen starts empty");
+        require(call("playback.replace_queue",
+                     Json{{"playback", other}, {"entries", engine::queue_json({second})}})
+                    .result.has_value(),
+                "second queue accepted");
+        require(
+            call("playback.play", Json{{"playback", other}, {"entry", second.entry_id.to_string()}})
+                .result.has_value(),
+            "second playback starts");
+        require(eventually([&] {
+                    return primary->state().status == "playing" &&
+                           call("playback.state", routed).result->at("status") == "playing";
+                }),
+                "both agents play simultaneously");
+        const auto kitchen_url = kitchen->audition().snapshot().raw_path;
+        const auto office_url = office->audition().snapshot().raw_path;
+        const auto kitchen_token =
+            output::query_value(kitchen_url.substr(kitchen_url.find('?') + 1), "token");
+        require(kitchen_token && office_url.find(*kitchen_token) == std::string::npos,
+                "speakers get different tokens");
+        require(fetch((*streams)->port(), stream_request(music / "one.wav", *kitchen_token))
+                    .starts_with("HTTP/1.1 404"),
+                "the other speaker's file is out of scope");
+        require(call("outputs.select", target).error.has_value(),
+                "an occupied output requires review");
+        const auto reviewed = [&] {
+            auto move = target;
+            for (const auto& item : outputs.list())
+                move[item.selected ? "source" : "destination"] = item.stamp;
+            return move;
+        };
+        require(call("playback.replace_queue", Json{{"playback", other},
+                                                    {"require_empty", true},
+                                                    {"entries", engine::queue_json({first})}})
+                    .error.has_value(),
+                "the second controller cannot overwrite a just-started queue");
+        auto* kitchen_player = outputs.player(other);
+        kitchen_player->enqueue({waiting});
+        require(kitchen_player->request(waiting.entry_id).has_value() &&
+                    primary->request_entries().empty(),
+                "Up Next belongs to the controlled queue");
+        const auto stale = reviewed();
+        require(call("playback.pause", routed).result.has_value(), "pause the second queue");
+        require(eventually([&] {
+                    return call("playback.state", routed).result->at("status") == "paused";
+                }) &&
+                    primary->state().status == "playing",
+                "the first keeps playing");
+        require(call("outputs.select", stale).error.has_value(),
+                "a changed destination needs a new review");
+        const auto original_instance = primary->state().instance;
+        require(call("outputs.select", reviewed()).result.has_value(),
+                "a reviewed exchange succeeds");
+        require(eventually([&] {
+                    return primary->state().status == "playing" &&
+                           call("playback.state", routed).result->at("status") == "paused" &&
+                           kitchen->audition().snapshot().raw_path.find(
+                               percent_encoded(protocol::encode_raw_path(first.source.raw_path))) !=
+                               std::string::npos;
+                }),
+                "music moves and the displaced queue waits");
+        require(primary->state().instance == original_instance,
+                "switching devices continues one listen");
+        require(fetch((*streams)->port(), stream_request(music / "long.wav", *kitchen_token))
+                    .starts_with("HTTP/1.1 404"),
+                "a moved agent loses access to the displaced queue");
+        require(call("playback.state", Json{{"playback", "missing"}}).error.has_value(),
+                "stale targets cannot act on the original queue");
+        require(call("playback.state", Json{{"playback", 1}}).error.has_value() &&
+                    call("outputs.control", Json{{"id", false}}).error.has_value(),
+                "invalid ids never fall back to the original queue");
+        outputs.stop();
+        office->stop();
+        kitchen->stop();
+        (*server)->stop();
+        (*streams)->stop();
+    }
+    {
+        auto primary = engine::Player::create_without_audio();
+        protocol::Dispatcher methods;
+        engine::Outputs outputs{*primary, {}, &workspace, {}};
+        outputs.enable_playbacks(methods, bind);
+        outputs.restore();
+        require(outputs.players().size() == 2 && primary->queue().size() == 1 &&
+                    primary->queue().front().entry_id == first.entry_id,
+                "original queue restored");
+        auto* restored = outputs.players().back();
+        require(restored->queue().size() == 1 &&
+                    restored->queue().front().entry_id == second.entry_id,
+                "other queue restored");
+        require(outputs.control("agent:Office")->at("playback") == other &&
+                    outputs.control("agent:Kitchen")->at("playback") == "main",
+                "both assignments restored together");
+        const auto requests = restored->request_entries();
+        require(requests.size() == 1 && requests.front().entry_id == waiting.entry_id &&
+                    primary->request_entries().empty(),
+                "Up Next follows the displaced queue through restart");
+        require(primary->state().status != "playing" && restored->state().status != "playing",
+                "restart is silent");
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -233,6 +387,11 @@ int main(int argc, char** argv) {
                    protocol::encode_raw_path((engine_root / name).string()))) != std::string::npos;
     };
 
+    {
+        auto other = engine::Workspace::open(directory / "independent.sqlite");
+        require(other.has_value(), "independent workspace opens");
+        independent(engine_root, *other);
+    }
     auto workspace = engine::Workspace::open(directory / "lists.sqlite");
     require(workspace.has_value(), "the workspace must open");
     auto player = engine::Player::create_without_audio();
@@ -244,9 +403,9 @@ int main(int argc, char** argv) {
     // Streams for an agent with no copy: whatever the player holds, nothing
     // else.
     const std::string stream_token{"stream-test-token"};
-    engine::MediaStreams media{
-        stream_token, [&player](const std::string& raw_path) { return player->holds(raw_path); },
-        nullptr};
+    engine::MediaStreams media{nullptr};
+    media.grant(stream_token,
+                [&player](const std::string& raw_path) { return player->holds(raw_path); });
     auto streams = engine::StreamServer::listen(
         "127.0.0.1", 0, [&media](const std::string_view query) { return media.resolve(query); });
     require(streams.has_value(), "the engine must serve streams");
@@ -662,6 +821,6 @@ int main(int argc, char** argv) {
     (*streams)->stop();
     (*server)->stop();
     std::filesystem::remove_all(directory);
-    std::cout << "output agent: 4 scenarios\n";
+    std::cout << "output agent: 5 scenarios\n";
     return EXIT_SUCCESS;
 }

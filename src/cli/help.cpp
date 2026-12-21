@@ -283,6 +283,7 @@ const std::array<Entry, 29> entries{{
 constexpr std::string_view engine_choice =
     "Which engine: --local for this computer's, --server HOST:PORT (or\n"
     "$MELODY_SERVER) for one by address, --engine NAME for one found nearby.\n"
+    "  --control NAME targets a speaker without moving music, e.g. --control Office pause.\n"
     "Without any, $MELODY_SERVER, else this computer's engine, else the one\n"
     "nearby. status says which one answered. --password PASS (or\n"
     "$MELODY_PASSWORD) or --password-file FILE ($MELODY_PASSWORD_FILE) for an\n"

@@ -130,7 +130,7 @@ class PhoneAgentTest {
             assertEquals("session.authenticate", engine.registration[0].getString("method"))
             val register = engine.registration[1].getJSONObject("params")
             assertEquals("Pixel", register.getString("name"))
-            assertEquals(false, register.getBoolean("files"))
+            assertTrue(!register.has("files"))
             assertEquals(1, register.getInt("protocol"))
             assertTrue(register.getString("instance").isNotEmpty())
             eventually("registered") { agent.status.value is PhoneAgent.Status.Registered }

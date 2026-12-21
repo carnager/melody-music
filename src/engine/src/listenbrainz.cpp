@@ -189,8 +189,9 @@ core::Result<void> ListenBrainz::set_account(std::string server, std::string tok
 
 core::Result<void> ListenBrainz::love(std::optional<std::string> artist,
                                       std::optional<std::string> title,
-                                      std::optional<std::string> recording_mbid, const bool loved) {
-    auto target = outbox_.feedback(std::move(artist), std::move(title));
+                                      std::optional<std::string> recording_mbid, const bool loved,
+                                      const std::string& playback) {
+    auto target = outbox_.feedback(std::move(artist), std::move(title), playback);
     if (!target) {
         return std::unexpected(std::move(target.error()));
     }

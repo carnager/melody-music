@@ -712,16 +712,24 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
         arrivals.changed();
     });
 
+    const auto& tcp_server = network.tcp_server;
+    Streaming streaming{catalogue};
+    if (!streaming.bind(settings, network.listen_by_default, tcp_server.get(), dispatcher)) {
+        return EXIT_FAILURE;
+    }
+    engine::Outputs outputs{*player, std::move(streaming.agent_paths), &*workspace, sink,
+                            engine_name};
     engine::RatingTags rating_tags{database, catalogue, *workspace};
     engine::register_rating_tag_methods(dispatcher, rating_tags);
     engine::register_catalogue_methods(
         dispatcher, catalogue, sink,
-        [&player](const std::string& raw_path) { return player->holds(raw_path); },
+        [&outputs](const std::string& raw_path) {
+            return std::ranges::any_of(outputs.players(),
+                                       [&](auto* playing) { return playing->holds(raw_path); });
+        },
         [&rating_tags](const std::string& hash, bool album, unsigned rating) {
             rating_tags.rated(hash, album, rating);
         });
-    engine::register_playback_methods(dispatcher, *player, &catalogue);
-    engine::register_now_playing_methods(dispatcher, catalogue, *player);
 
     // Last.fm for what this engine plays, with its session handed over by a
     // client (lastfm.set_session); it scrobbles with every window closed.
@@ -747,7 +755,16 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     const auto list_sink = playlist_folder.list_sink();
     // A file moved here is followed, in the same commit, by the
     // workspace, the library, the lists and the queue.
-    const auto follow_moves = engine::follow_moves(*workspace, catalogue, player.get(), list_sink);
+    const engine::MoveFollower follow_moves =
+        [&outputs, follow = engine::follow_moves(*workspace, catalogue, nullptr, list_sink)](
+            const auto& moved, const auto* published) {
+            auto result = follow(moved, published);
+            if (result && core::is_audio_path(moved.source_raw_path)) {
+                for (auto* playing : outputs.players())
+                    playing->relocate(moved.source_raw_path, moved.target_raw_path);
+            }
+            return result;
+        };
     engine::register_file_work_jobs(job_catalogue, database, catalogue, follow_moves);
     // Conversion where the files are, as melody-cli convert asks it.
     engine::register_convert_jobs(job_catalogue, catalogue);
@@ -783,52 +800,41 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     engine::register_send_jobs(job_catalogue);
     engine::register_outbox_methods(dispatcher, state_directory / "outbox");
     // The engine's lists, working and saved, for every client.
-    engine::register_list_methods(dispatcher, *workspace, list_sink, *player, &catalogue);
     engine::register_playlist_folder_methods(dispatcher, playlist_folder);
-    // The favourite tracks, a playlist like any other.
-    engine::register_favorite_methods(dispatcher, *workspace, list_sink, *player, &catalogue);
     playlist_folder.start(std::chrono::seconds{5});
     // Lists continue by their rules even with every window closed.
     engine::DynamicRules dynamic_rules{*workspace, sink};
     // Jobs join on destruction. Keep every service they call alive until then.
     engine::JobRegistry jobs{sink, network.addressed()};
     engine::register_job_methods(dispatcher, jobs, job_catalogue);
-    engine::register_dynamic_rule_methods(dispatcher, dynamic_rules, dynamic_picker, catalogue,
-                                          *player, jobs);
     engine::ListContinuation continuation{*workspace, catalogue, dynamic_rules, sink};
     engine::register_list_continuation_methods(dispatcher, continuation);
     // Naming layouts (Trackknife's, copied here) and this engine's
     // move destinations.
     engine::register_naming_methods(dispatcher, *workspace, sink, &catalogue);
 
-    engine::PlaybackWatcher watcher{*player, sink};
-    watcher.set_tick([&continuation, &player] { static_cast<void>(continuation.tick(*player)); });
-    watcher.start();
-    engine::Recorder recorder{
-        *player, *workspace, std::chrono::milliseconds{1000}, [sink](const std::string& raw_path) {
-            sink(protocol::Event{
-                .name = "catalogue.listened",
-                .data = protocol::Json{{"path", protocol::encode_raw_path(raw_path)}}});
-        }};
-    recorder.start();
-    engine::PlaybackStore playback_store{*player, *workspace};
-    if (playback_store.restore()) {
-        std::cerr << "melodyd: restored " << player->queue().size() << " queued entries, paused\n";
-    }
-    playback_store.start();
-    // Restore the queue before following its rule and choosing an output.
-    engine::follow_queue_rule(dynamic_rules, *player);
-
-    const auto& tcp_server = network.tcp_server;
-    Streaming streaming{catalogue};
-    if (!streaming.bind(settings, network.listen_by_default, tcp_server.get(), dispatcher,
-                        *player)) {
-        return EXIT_FAILURE;
-    }
-    // What the engine plays on -- its own audio and any output
-    // agents. After the queue is restored, so the chosen output takes it up.
-    engine::Outputs outputs{*player, std::move(streaming.agent_paths), &*workspace, sink,
-                            engine_name};
+    outputs.enable_playbacks(
+        dispatcher,
+        [&](protocol::Dispatcher& methods, engine::Player& current, const std::string& playback) {
+            engine::register_playback_methods(methods, current, &catalogue);
+            engine::register_now_playing_methods(methods, catalogue, current);
+            engine::register_list_methods(methods, *workspace, list_sink, current, &catalogue,
+                                          &outputs);
+            engine::register_favorite_methods(methods, *workspace, list_sink, current, &catalogue);
+            engine::register_dynamic_rule_methods(methods, dynamic_rules, dynamic_picker, catalogue,
+                                                  current, jobs);
+            engine::follow_queue_rule(dynamic_rules, current);
+            if (&current != player.get()) {
+                lastfm.add_player(playback, current, catalogue);
+                listenbrainz.add_player(playback, current, catalogue);
+            }
+        },
+        [&continuation](engine::Player& current) { static_cast<void>(continuation.tick(current)); },
+        streaming.media.get());
+    struct StopPlayback {
+        engine::Outputs& outputs;
+        ~StopPlayback() { outputs.stop(); }
+    } stop_playback{outputs};
     engine::register_output_methods(dispatcher, outputs);
     const auto admit = [&outputs](const protocol::Json& params, const int descriptor) {
         outputs.admit(params, descriptor);
@@ -849,7 +855,8 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
 
     // Listening together -- hosting a room, or following one --
     // with every window closed.
-    engine::Together together{*player, catalogue, sink, state_directory / "together",
+    engine::Together together{[&outputs](const std::string& id) { return outputs.player(id); },
+                              catalogue, sink, state_directory / "together",
                               streaming.transcodes.get()};
     engine::register_together_methods(dispatcher, together);
     // Back into the room it was in when it stopped -- an update, a restart.
@@ -875,10 +882,6 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     streaming.stop_discovery();
     announcer.reset();
     guests.stop();
-    // Stop sampling before the player goes away. The store saves the last position.
-    recorder.stop();
-    playback_store.stop();
-    watcher.stop();
     lastfm.stop();
     listenbrainz.stop();
     // Kept, not left: an engine restarting comes back into its room.

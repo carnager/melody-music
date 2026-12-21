@@ -49,6 +49,12 @@ class OutputChoices final {
             // an engine's own audio, which has an icon of its own.
             std::string icon;
             bool local{false};
+            QString detail;
+            QString source_name;
+            std::string source_stamp;
+            std::string destination_stamp;
+            bool confirm{false};
+            bool control_only{false};
         };
         struct Device {
             std::optional<std::string> target;
@@ -72,7 +78,7 @@ class OutputChoices final {
     [[nodiscard]] static QString bufferProfileLabel(const QString& profile);
     [[nodiscard]] static PlaybackBufferPreference loadPlaybackBufferPreference();
     void configurePlaybackBuffer(const QString& profile, int capacity_ms, int start_threshold_ms);
-    void selectOutput(const std::string& id);
+    void selectOutput(const OutputMenu::Speaker& speaker, bool control);
     void setOutputDevice(const std::optional<std::string>& target);
     void refreshOutputs();
 

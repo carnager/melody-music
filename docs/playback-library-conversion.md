@@ -9,7 +9,8 @@ the queue in [Up Next](up-next.md), and gain in [ReplayGain](replaygain.md).
 
 The engine plays; the window, `melody-cli` and the phone only ask it to.
 Closing the window never interrupts playback, and an engine that restarts
-restores its queue and position paused, without opening an output until Play.
+restores each [independent queue](independent-playback.md) and its position
+paused. Each queue has its own modes, Up Next and continuation.
 A file that changed or is missing is not resumed.
 
 If reading or decoding a seekable HTTP stream fails, Melody tries once to

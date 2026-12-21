@@ -352,6 +352,8 @@ class Errands final {
 // One per room joined: its layout is kept readable, not packed.
 // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 struct Together::Session final {
+    std::string playback;
+    Player* player{};
     Invite invite;
     bool hosting{false};
     std::string name;
@@ -489,9 +491,9 @@ std::vector<std::string> Together::track_queries(const Json& track) {
     return queries;
 }
 
-Together::Together(Player& player, Catalogue& catalogue, EventSink sink,
+Together::Together(Resolve resolve, Catalogue& catalogue, EventSink sink,
                    std::filesystem::path directory, TranscodeCache* transcodes)
-    : player_(&player), catalogue_(&catalogue), sink_(std::move(sink)),
+    : resolve_(std::move(resolve)), catalogue_(&catalogue), sink_(std::move(sink)),
       directory_(std::move(directory)), transcodes_(transcodes) {
     // An engine that streams to no agent keeps no transcodes; the host's
     // copies are made in a cache of their own.
@@ -523,6 +525,7 @@ void Together::suspend() {
 
 void Together::remember(const Session& session, const std::string& invite) const {
     const Json document{{"version", 1},
+                        {"playback", session.playback},
                         {"role", session.hosting ? "host" : "listener"},
                         {"server", session.invite.server},
                         {"room", session.invite.room},
@@ -558,6 +561,10 @@ void Together::resume() {
         return;
     }
     auto session = std::make_shared<Session>();
+    session->playback = document.contains("playback") ? text(document, "playback") : "main";
+    session->player = resolve_(session->playback);
+    if (!session->player)
+        return;
     session->invite = Invite{.server = text(document, "server"),
                              .room = text(document, "room"),
                              .key = text(document, "key")};
@@ -586,8 +593,8 @@ void Together::resume() {
 
 void Together::gone(Session& session, std::string message) {
     session.ended = true;
-    if (!session.hosting && session.found && player_->state().entry == session.ours) {
-        static_cast<void>(player_->stop());
+    if (!session.hosting && session.found && session.player->state().entry == session.ours) {
+        static_cast<void>(session.player->stop());
     }
     forget();
     {
@@ -625,10 +632,15 @@ core::Result<void> Together::measure_clock(Session& session) {
 
 core::Result<std::string> Together::host(const std::string& server, const std::string& password,
                                          const std::string& name, const std::string& room,
-                                         const std::string& room_password) {
+                                         const std::string& room_password,
+                                         const std::string& playback) {
     const std::lock_guard control{control_};
-    end();
     auto session = std::make_shared<Session>();
+    session->playback = playback;
+    session->player = resolve_(playback);
+    if (!session->player)
+        return core::fail(core::ErrorCode::not_found, "no such playback");
+    end();
     const auto base = normalize_server(server);
     if (base.empty()) {
         return std::unexpected(
@@ -691,9 +703,9 @@ core::Result<std::string> Together::host(const std::string& server, const std::s
     return invite;
 }
 
-core::Result<void> Together::join(const std::string& invite, const std::string& name) {
+core::Result<void> Together::join(const std::string& invite, const std::string& name,
+                                  const std::string& playback) {
     const std::lock_guard control{control_};
-    end();
     auto parsed = parse_invite(invite);
     if (!parsed) {
         return std::unexpected(
@@ -701,6 +713,11 @@ core::Result<void> Together::join(const std::string& invite, const std::string& 
                            core::ErrorCode::invalid_argument));
     }
     auto session = std::make_shared<Session>();
+    session->playback = playback;
+    session->player = resolve_(playback);
+    if (!session->player)
+        return core::fail(core::ErrorCode::not_found, "no such playback");
+    end();
     session->invite = *parsed;
     session->name = name;
     session->downloads = directory_ / "downloads";
@@ -768,8 +785,8 @@ void Together::end(const bool leaving) {
     } else if (!session->ended.load()) {
         static_cast<void>(request("POST", session->url("/leave?name=" + escaped(session->name)),
                                   session->invite.key, {}, 3'000L));
-        if (session->found && player_->state().entry == session->ours) {
-            static_cast<void>(player_->stop());
+        if (session->found && session->player->state().entry == session->ours) {
+            static_cast<void>(session->player->stop());
         }
     }
     if (!session->downloads.empty()) {
@@ -857,21 +874,21 @@ Json Together::describe(Session& session, const QueueEntry& entry) {
 }
 
 void Together::host_round(Session& session) {
-    const auto state = player_->state();
+    const auto state = session.player->state();
     const bool playing = state.status == "playing";
     const bool paused = state.status == "paused";
-    const auto current = playing || paused ? player_->entry(state.entry) : std::nullopt;
+    const auto current = playing || paused ? session.player->entry(state.entry) : std::nullopt;
     // What follows: armed to play without a gap, else the next in the queue.
     std::optional<QueueEntry> following;
     if (current) {
         // Up Next first -- where the room's turn waits -- then what is armed
         // to follow without a gap, then the queue.
-        if (const auto asked = player_->request_entries(); !asked.empty()) {
+        if (const auto asked = session.player->request_entries(); !asked.empty()) {
             following = asked.front();
         } else if (!state.gapless_entry.is_nil()) {
-            following = player_->entry(state.gapless_entry);
+            following = session.player->entry(state.gapless_entry);
         } else {
-            const auto queue = player_->queue();
+            const auto queue = session.player->queue();
             const auto here = std::ranges::find(queue, state.entry, &QueueEntry::entry_id);
             if (here != queue.end() && std::next(here) != queue.end()) {
                 following = *std::next(here);
@@ -881,8 +898,8 @@ void Together::host_round(Session& session) {
     // What plays after it -- Up Next, then the queue -- the room's to see.
     std::vector<QueueEntry> upcoming;
     if (current) {
-        upcoming = player_->request_entries();
-        const auto queue = player_->queue();
+        upcoming = session.player->request_entries();
+        const auto queue = session.player->queue();
         const auto here = std::ranges::find(queue, state.entry, &QueueEntry::entry_id);
         for (auto after = here == queue.end() ? queue.end() : std::next(here);
              after != queue.end() && upcoming.size() < 5U; ++after) {
@@ -1082,8 +1099,8 @@ void Together::follow(Session& session, const Json& state) {
     }
     const auto track = state.find("track");
     if (track == state.end() || !track->is_object()) {
-        if (session.found && player_->state().entry == session.ours) {
-            static_cast<void>(player_->stop());
+        if (session.found && session.player->state().entry == session.ours) {
+            static_cast<void>(session.player->stop());
         }
         session.applied_key.clear();
         session.found = false;
@@ -1120,8 +1137,8 @@ void Together::follow(Session& session, const Json& state) {
     // Not here: the host's copy, when there is one -- play_what_is_due.
     session.found = false;
     session.waiting = true;
-    if (player_->state().entry == session.ours) {
-        static_cast<void>(player_->stop());
+    if (session.player->state().entry == session.ours) {
+        static_cast<void>(session.player->stop());
     }
 }
 
@@ -1214,8 +1231,8 @@ void Together::start(Session& session, const std::string& path) {
     session.found = true;
     session.waiting = false;
     session.last_seek = {};
-    player_->replace_queue({entry});
-    if (auto played = player_->play_entry(session.ours); !played) {
+    session.player->replace_queue({entry});
+    if (auto played = session.player->play_entry(session.ours); !played) {
         say("could not play " + text(track, "title") + ": " + played.error().message);
         return;
     }
@@ -1369,10 +1386,10 @@ void Together::take_turn(Session& session, const Player::State& state) {
         session.suggestion_files[id] = coming.file;
         session.suggestion_tracks[id] = coming.track;
         session.suggestion_by[id] = coming.by;
-        player_->enqueue({entry});
+        session.player->enqueue({entry});
         // The host's queue ran out: it plays now; else it is next.
-        static_cast<void>(state.status == "stopped" ? player_->play_entry(entry.entry_id)
-                                                    : player_->request(entry.entry_id));
+        static_cast<void>(state.status == "stopped" ? session.player->play_entry(entry.entry_id)
+                                                    : session.player->request(entry.entry_id));
         session.coming.reset();
         return;
     }
@@ -1389,7 +1406,7 @@ void Together::take_turn(Session& session, const Player::State& state) {
         return;
     }
     // Something chosen already waits in Up Next: the room's turn is that.
-    if (sounding && !player_->request_entries().empty()) {
+    if (sounding && !session.player->request_entries().empty()) {
         return;
     }
     // The most wanted whose copy has come: the room lists it first.
@@ -1549,7 +1566,7 @@ void Together::keep_in_step(Session& session) {
     if (!session.found) {
         return;
     }
-    const auto state = player_->state();
+    const auto state = session.player->state();
     // Something else plays -- chosen here, by hand -- and is left alone.
     if (state.entry != session.ours) {
         return;
@@ -1559,9 +1576,9 @@ void Together::keep_in_step(Session& session) {
     const auto target = paused ? number(desired, "position_ms")
                                : session.server_now() - number(desired, "anchor_ms");
     if (paused && state.status == "playing") {
-        static_cast<void>(player_->pause());
+        static_cast<void>(session.player->pause());
     } else if (!paused && state.status == "paused") {
-        static_cast<void>(player_->resume());
+        static_cast<void>(session.player->resume());
     }
     if (state.status == "stopped" || target < 0 ||
         (state.duration_ms > 0 && target >= state.duration_ms)) {
@@ -1571,7 +1588,7 @@ void Together::keep_in_step(Session& session) {
         steady_clock::now() - session.last_seek < settle) {
         return;
     }
-    if (player_->seek_ms(paused ? target : target + seek_lead_ms)) {
+    if (session.player->seek_ms(paused ? target : target + seek_lead_ms)) {
         session.last_seek = steady_clock::now();
     }
 }
@@ -1623,7 +1640,8 @@ void register_together_methods(protocol::Dispatcher& dispatcher, Together& toget
         }
         auto invite = together.host(
             server, params.value("password", std::string{}), params.value("name", std::string{}),
-            params.value("room", std::string{}), params.value("room_password", std::string{}));
+            params.value("room", std::string{}), params.value("room_password", std::string{}),
+            params.contains("playback") ? text(params, "playback") : "main");
         if (!invite) {
             return std::unexpected(invite.error());
         }
@@ -1643,7 +1661,8 @@ void register_together_methods(protocol::Dispatcher& dispatcher, Together& toget
                                  .room = params.value("room", std::string{}),
                                  .key = params.value("password", std::string{})});
         }
-        auto joined = together.join(invite, name);
+        auto joined = together.join(
+            invite, name, params.contains("playback") ? text(params, "playback") : "main");
         if (!joined) {
             return std::unexpected(joined.error());
         }

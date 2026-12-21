@@ -578,9 +578,10 @@ class MainViewModel : ViewModel() {
     // --- The queue ---
 
     fun removeFromQueue(engine: EngineClient, entry: QueueEntry) {
+        val playback = engine.playback
         val before = engine.queue.value
         engine.removeFromQueue(entry.entry)
-        offerUndo("${entry.title}: removed") { engine.replaceQueue(before) }
+        offerUndo("${entry.title}: removed") { if (engine.playback == playback) engine.replaceQueue(before) }
     }
 
     fun clearQueue(engine: EngineClient) {
@@ -590,15 +591,17 @@ class MainViewModel : ViewModel() {
     }
 
     fun removeRequest(engine: EngineClient, entry: QueueEntry) {
+        val playback = engine.playback
         val before = engine.upNext.value
         engine.removeRequest(entry.entry)
-        offerUndo("${entry.title}: taken out of Up Next") { engine.restoreRequests(before) }
+        offerUndo("${entry.title}: taken out of Up Next") { if (engine.playback == playback) engine.restoreRequests(before) }
     }
 
     fun clearRequests(engine: EngineClient) {
+        val playback = engine.playback
         val before = engine.upNext.value
         engine.clearRequests()
-        offerUndo("Up Next was cleared") { engine.restoreRequests(before) }
+        offerUndo("Up Next was cleared") { if (engine.playback == playback) engine.restoreRequests(before) }
     }
 
     /** The queue kept as a saved list on its engine. */

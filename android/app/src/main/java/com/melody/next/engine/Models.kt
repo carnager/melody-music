@@ -218,6 +218,11 @@ data class Output(
     val local: Boolean,
     val online: Boolean,
     val selected: Boolean,
+    val playback: String = "",
+    val stamp: String = "",
+    val track: String = "",
+    val status: String = "",
+    val occupied: Boolean = false,
 ) {
     /** Whether this output is this phone's own speaker, even if renamed on the engine. */
     fun isThisPhone(speakerName: String): Boolean =
@@ -230,6 +235,11 @@ data class Output(
             local = json.optBoolean("local"),
             online = json.optBoolean("online", true),
             selected = json.optBoolean("selected"),
+            playback = json.text("playback"),
+            stamp = json.text("stamp"),
+            track = json.text("track"),
+            status = json.text("status"),
+            occupied = json.optBoolean("occupied"),
         )
     }
 }
@@ -421,4 +431,5 @@ data class QueueSnapshot(
     val entry: String,
     val positionMs: Long,
     val playing: Boolean,
+    val playback: String = "main",
 )

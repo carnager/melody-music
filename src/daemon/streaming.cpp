@@ -6,7 +6,6 @@
 #include "trackknife/core/posix.hpp"
 #include "trackknife/core/stable_id.hpp"
 #include "trackknife/engine/server.hpp"
-#include "trackknife/engine/token.hpp"
 #include "trackknife/formats/probe.hpp"
 #include "trackknife/protocol/client.hpp"
 
@@ -23,7 +22,7 @@
 namespace trackknife::daemon {
 
 bool Streaming::bind(Settings& settings, const bool listen_by_default, engine::Server* tcp_server,
-                     protocol::Dispatcher& dispatcher, engine::Player& player) {
+                     protocol::Dispatcher& dispatcher) {
     auto& http_address = settings.http_address;
 #if MELODY_ENABLE_UPNP
     // Discovery starts before the streams, for its address: an
@@ -54,16 +53,13 @@ bool Streaming::bind(Settings& settings, const bool listen_by_default, engine::S
         return true;
     }
     const auto endpoint = protocol::Endpoint::parse(http_address, {});
-    auto token = engine::random_token();
-    if (!endpoint || !endpoint->tcp() || !token) {
+    if (!endpoint || !endpoint->tcp()) {
         std::cerr << "melodyd: --http wants HOST:PORT, got " << http_address << "\n";
         return false;
     }
     transcodes = std::make_unique<engine::TranscodeCache>(
         settings.state_directory / "transcodes", settings.transcode_cache_mb * 1024U * 1024U);
-    media = std::make_unique<engine::MediaStreams>(
-        *token, [&player](const std::string& raw_path) { return player.holds(raw_path); },
-        transcodes.get());
+    media = std::make_unique<engine::MediaStreams>(transcodes.get());
     // The protocol as a WebSocket at /protocol, for clients
     // behind an HTTP proxy -- a connection to the TCP listener, asking
     // its password; none without one, as TCP needs one.
@@ -99,7 +95,7 @@ bool Streaming::bind(Settings& settings, const bool listen_by_default, engine::S
         return receptions.write(query, length, body);
     });
     engine::register_reception_methods(dispatcher, receptions, streams->port());
-    agent_paths.stream_token = std::move(*token);
+
     // Served on every address, each agent fetches from the one it
     // reached the engine at; on one address, from that one.
     if (endpoint->host != "0.0.0.0" && endpoint->host != "::" && !endpoint->host.empty()) {

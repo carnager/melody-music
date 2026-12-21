@@ -311,9 +311,12 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
     });
 
     // Asked once, so the workspace is correct before the first event arrives.
-    if (auto answer = client->call("playback.state")) {
-        adopt(*answer);
+    auto snapshot = client->call("playback.state", protocol::Json{{"playback", playback_}});
+    if (!snapshot && playback_ != "main" && snapshot.error().code == core::ErrorCode::not_found) {
+        snapshot = client->call("playback.state");
     }
+    if (snapshot)
+        adopt(*snapshot, true);
     if (auto answer = client->call("outputs.list")) {
         adoptOutputs(*answer);
     }
@@ -388,11 +391,15 @@ void EnginePlayback::request(const QString& method, protocol::Json params, Answe
         return;
     }
     const QPointer self{this};
+    const bool targeted = protocol::targets_playback(method.toStdString());
+    if (targeted)
+        params["playback"] = playback_;
+    const auto target = targeted ? playback_ : std::string{};
     if (settles) {
         ++in_flight_;
     }
     static_cast<void>(QtConcurrent::run(&pool_, [self, this, method, params = std::move(params),
-                                                 answer = std::move(answer), settles] {
+                                                 answer = std::move(answer), settles, target] {
         if (!self || client_ == nullptr) {
             if (settles) {
                 --in_flight_;
@@ -405,10 +412,12 @@ void EnginePlayback::request(const QString& method, protocol::Json params, Answe
         }
         QMetaObject::invokeMethod(
             self,
-            [self, answer, result = std::move(result), settles] {
+            [self, answer, result = std::move(result), settles, target] {
                 if (!self) {
                     return;
                 }
+                if (!target.empty() && target != self->playback_)
+                    return;
                 answer(result);
                 // A state skipped while this was on its way is looked at
                 // again now.
@@ -527,8 +536,17 @@ EnginePlayback::~EnginePlayback() {
     }
 }
 
-void EnginePlayback::adopt(const protocol::Json& payload) {
+void EnginePlayback::adopt(const protocol::Json& payload, bool switching) {
     const std::lock_guard guard{mutex_};
+    const auto id = payload.value("playback", std::string{"main"});
+    if (id != playback_) {
+        if (!switching)
+            return;
+        playback_ = id;
+        sequence_ = 0;
+        for (auto& output : state_.outputs)
+            output.selected = output.playback == id;
+    }
     // An engine from before sequences has none, and every state is taken.
     if (const auto sequence = payload.find("sequence");
         sequence != payload.end() && sequence->is_number_integer()) {
@@ -633,38 +651,54 @@ void EnginePlayback::adoptOutputs(const protocol::Json& payload) {
                 .local = output.value("local", false),
                 .online = output.value("online", false),
                 .selected = output.value("selected", false),
-                .icon = output.value("icon", std::string{})});
+                .icon = output.value("icon", std::string{}),
+                .playback = output.value("playback", std::string{}),
+                .stamp = output.value("stamp", std::string{}),
+                .track = output.value("track", std::string{}),
+                .status = output.value("status", std::string{}),
+                .occupied = output.value("occupied", false)});
         }
     }
     const std::lock_guard guard{mutex_};
+    for (auto& output : outputs)
+        if (!output.playback.empty())
+            output.selected = output.playback == playback_;
     state_.outputs = std::move(outputs);
 }
 
-void EnginePlayback::selectOutput(const std::string& id) {
-    if (!client_) {
+void EnginePlayback::selectOutput(const std::string& id, bool control, const std::string& source,
+                                  const std::string& destination) {
+    if (!client_ || switching_)
         return;
-    }
-    // Not through send(): the answer is no state document. The outputs and
-    // the playback state are asked for after, so the menu and the transport
-    // are right without waiting for the events.
+    switching_ = true;
+    protocol::Json params{{"id", id}, {"playback", playback_}};
+    if (!source.empty())
+        params["source"] = source;
+    if (!destination.empty())
+        params["destination"] = destination;
     const QPointer self{this};
-    static_cast<void>(QtConcurrent::run(&pool_, [self, this, id] {
-        if (!self || client_ == nullptr) {
+    static_cast<void>(QtConcurrent::run(&pool_, [self, this, params = std::move(params), control] {
+        if (!self || !client_)
             return;
-        }
-        static_cast<void>(client_->call("outputs.select", protocol::Json{{"id", id}}));
-        if (auto listed = client_->call("outputs.list")) {
-            adoptOutputs(*listed);
-        }
-        if (auto state = client_->call("playback.state")) {
-            adopt(*state);
-        }
+        auto result = client_->call(control ? "outputs.control" : "outputs.select", params);
+        if (result)
+            result = client_->call("playback.state",
+                                   protocol::Json{{"playback", result->at("playback")}});
+        auto listed = client_->call("outputs.list");
         QMetaObject::invokeMethod(
-            self,
-            [self] {
-                if (self) {
-                    emit self->changed();
-                }
+            this,
+            [this, result = std::move(result), listed = std::move(listed)] {
+                switching_ = false;
+                const auto before = playback_;
+                if (listed)
+                    adoptOutputs(*listed);
+                if (result)
+                    adopt(*result, true);
+                else
+                    emit failed(QString::fromStdString(result.error().message));
+                if (before != playback_)
+                    emit playbackSwitched();
+                emit changed();
             },
             Qt::QueuedConnection);
     }));
@@ -682,7 +716,7 @@ void EnginePlayback::send(const QString& method, protocol::Json params) {
 }
 
 void EnginePlayback::send(std::vector<std::pair<QString, protocol::Json>> calls) {
-    if (!client_ || calls.empty()) {
+    if (!client_ || calls.empty() || switching_) {
         return;
     }
     // Off the UI thread: a call blocks on a round trip, and a transport
@@ -693,6 +727,14 @@ void EnginePlayback::send(std::vector<std::pair<QString, protocol::Json>> calls)
     // A sequence travels as one task rather than as several, so nothing can be
     // interleaved between a queue and the play that names it.
     const QPointer self{this};
+    const auto before = state();
+    for (auto& [method, params] : calls) {
+        params["playback"] = playback_;
+        if ((method == QStringLiteral("playback.replace_queue") ||
+             method == QStringLiteral("list.play")) &&
+            before.queue_size == 0 && before.requests == 0 && before.entry.isEmpty() && !settling())
+            params["require_empty"] = true;
+    }
     ++in_flight_;
     static_cast<void>(QtConcurrent::run(&pool_, [self, this, calls = std::move(calls)] {
         if (!self || client_ == nullptr) {
@@ -718,7 +760,7 @@ void EnginePlayback::send(std::vector<std::pair<QString, protocol::Json>> calls)
                         },
                         Qt::QueuedConnection);
                 }
-                continue;
+                break;
             }
             // Only a state is taken as one: list.play answers what it
             // started, and the state asked for after it says the rest.

@@ -42,6 +42,7 @@
 #include <QLabel>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QSet>
@@ -436,6 +437,7 @@ void BenchMainWindow::buildTransport() {
     device_chevron_->hide();
     device_layout->addWidget(device_chevron_);
     device_menu_ = new QMenu(device_button_);
+    connect(device_menu_, &QMenu::aboutToShow, this, &BenchMainWindow::rebuildDeviceMenu);
     device_menu_->setObjectName(QStringLiteral("bench-device-menu"));
     device_group_ = new QActionGroup(device_menu_);
     device_group_->setExclusive(true);
@@ -594,12 +596,6 @@ void BenchMainWindow::refreshPlaybackBufferChecks() {
 
 void BenchMainWindow::rebuildDeviceMenu() {
     device_menu_->clear();
-    // The previous rebuild's output group, whose actions clear() just took.
-    for (auto* group : device_menu_->findChildren<QActionGroup*>(Qt::FindDirectChildrenOnly)) {
-        if (group != device_group_) {
-            group->deleteLater();
-        }
-    }
     device_menu_->setToolTipsVisible(true);
 
     device_group_->setExclusive(true);
@@ -626,23 +622,72 @@ void BenchMainWindow::rebuildDeviceMenu() {
     const auto menu = workspace_->outputs_->outputMenu();
     if (menu.speakers_shown) {
         add_heading(QStringLiteral("Speakers"));
-        auto* outputs = new QActionGroup(device_menu_);
-        outputs->setExclusive(true);
         for (const auto& speaker : menu.speakers) {
-            auto* action = device_menu_->addAction(speaker.label);
+            auto* action = new QWidgetAction(device_menu_);
+            action->setText(speaker.label);
             action->setObjectName(
                 QStringLiteral("action-output-%1").arg(QString::fromStdString(speaker.id)));
             action->setCheckable(true);
             action->setChecked(speaker.checked);
-            // The icon chosen for it, or one for what it is.
-            action->setIcon(outputIcon(outputIconName(speaker.icon, speaker.local), palette()));
-            action->setIconVisibleInMenu(true);
-            if (!speaker.tooltip.isEmpty()) {
-                action->setToolTip(speaker.tooltip);
-            }
-            outputs->addAction(action);
-            connect(action, &QAction::triggered, this,
-                    [this, id = speaker.id] { workspace_->outputs_->selectOutput(id); });
+            auto* row = new QWidget(device_menu_);
+            auto* layout = new QHBoxLayout(row);
+            layout->setContentsMargins(6, 1, 6, 1);
+            auto* move = new QToolButton(row);
+            move->setAutoRaise(true);
+            move->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+            move->setIcon(outputIcon(outputIconName(speaker.icon, speaker.local), palette()));
+            const auto title =
+                (speaker.checked ? QStringLiteral("✓  ") : QString{}) + speaker.label;
+            const auto detail = fontMetrics().elidedText(speaker.detail, Qt::ElideRight, 280);
+            move->setText(detail.isEmpty() ? title : title + QChar{'\n'} + detail);
+            move->setToolTip(speaker.tooltip);
+            move->setAccessibleName(speaker.label);
+            move->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+            move->setMinimumWidth(140);
+            layout->addWidget(move, 1);
+            auto* control = new QToolButton(row);
+            control->setText(tr("Control"));
+            control->setAutoRaise(true);
+            control->setAccessibleName(tr("Control %1").arg(speaker.label));
+            control->setToolTip(tr("Control this output without moving music"));
+            control->setFocusPolicy(Qt::StrongFocus);
+            control->setVisible(!speaker.checked && menu.speakers.size() > 1);
+            layout->addWidget(control);
+            action->setDefaultWidget(row);
+            device_menu_->addAction(action);
+            connect(move, &QToolButton::clicked, action, &QAction::trigger);
+            connect(control, &QToolButton::clicked, this, [this, speaker] {
+                device_menu_->close();
+                workspace_->outputs_->selectOutput(speaker, true);
+            });
+            connect(action, &QAction::triggered, this, [this, speaker] {
+                device_menu_->close();
+                if (speaker.checked)
+                    return;
+                if (!speaker.confirm) {
+                    workspace_->outputs_->selectOutput(speaker, false);
+                    return;
+                }
+                auto* question = new QMessageBox(QMessageBox::Question, tr("Move playback?"),
+                                                 tr("%1 · %2").arg(speaker.label, speaker.detail),
+                                                 QMessageBox::Cancel, this);
+                question->setTextFormat(Qt::PlainText);
+                question->setInformativeText(tr("Moving here will pause this queue and leave it in "
+                                                "%1. You can resume it there.")
+                                                 .arg(speaker.source_name));
+                auto* follow = question->addButton(tr("Control %1").arg(speaker.label),
+                                                   QMessageBox::AcceptRole);
+                auto* transfer = question->addButton(tr("Move here"), QMessageBox::ActionRole);
+                question->setDefaultButton(follow);
+                question->setEscapeButton(QMessageBox::Cancel);
+                question->setAttribute(Qt::WA_DeleteOnClose);
+                connect(question, &QMessageBox::buttonClicked, this,
+                        [this, speaker, follow, transfer](QAbstractButton* chosen) {
+                            if (chosen == follow || chosen == transfer)
+                                workspace_->outputs_->selectOutput(speaker, chosen == follow);
+                        });
+                question->open();
+            });
         }
         device_menu_->addSeparator();
         add_heading(menu.devices_heading);
@@ -1142,7 +1187,7 @@ void BenchMainWindow::refreshTransport() {
 // machine's: for an engine on a NAS they are the NAS's, which is the point.
 void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) {
     const auto outputs = workspace_->outputs_->takeOutputs(state);
-    if (outputs.menu_changed) {
+    if (outputs.menu_changed && !device_menu_->isVisible()) {
         rebuildDeviceMenu();
     }
     device_button_->setEnabled(true);

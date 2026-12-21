@@ -113,7 +113,9 @@ melody-cli together leave
 ```
 
 The session is the engine's: it goes on with Melody's window closed, and
-plays through whatever speakers the engine plays on.
+follows the queue that hosted or joined the room, even if the music
+moves to another speaker. Switching which speaker you control leaves the
+room alone. An engine can belong to one room at a time.
 
 ## A party
 

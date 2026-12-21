@@ -74,9 +74,11 @@ configuration methods.
   order -- their edits,
   playlists as files in the playlist folder, favourites, dynamic
   playlists.
-- **Player and outputs** (`player.hpp`, `outputs.hpp`): one playback state
-  machine, numbered states, Up Next, and outputs: the
-  engine's own speakers through PipeWire, agents, UPnP renderers, streams.
+- **Player and outputs** (`player.hpp`, `outputs.hpp`): each [independent
+  queue](independent-playback.md) has a player, numbered states and Up Next.
+  `Outputs` assigns players to the engine's own speakers through PipeWire,
+  agents and UPnP renderers. Clients address the player by a stable ID
+  that follows the music when it moves.
 - **File work** (`file_work_methods.hpp`, `job_methods.hpp`): reads
   (`metadata.read`, `files.open`, `playlists.read`, `media.probe`), loudness
   scans, and the journaled writes -- `metadata.apply`, `artwork.apply`,

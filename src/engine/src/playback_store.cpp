@@ -55,8 +55,8 @@ using protocol::Json;
 } // namespace
 
 PlaybackStore::PlaybackStore(Player& player, Workspace& workspace,
-                             const std::chrono::milliseconds interval)
-    : player_(&player), workspace_(&workspace), interval_(interval) {}
+                             const std::chrono::milliseconds interval, std::string suffix)
+    : suffix_(std::move(suffix)), player_(&player), workspace_(&workspace), interval_(interval) {}
 
 PlaybackStore::~PlaybackStore() {
     // Stopping joins the writer; a destructor has nowhere to send a failure
@@ -88,7 +88,7 @@ bool PlaybackStore::restore() {
         written_output_ = output_document(*settings);
     }
 
-    auto stored = workspace_->load_engine_state(queue_key);
+    auto stored = workspace_->load_engine_state(queue_key + suffix_);
     if (!stored || !*stored) {
         return false;
     }
@@ -162,7 +162,8 @@ bool PlaybackStore::restore() {
 
     // The position is a separate record because it is written far more often.
     // Its absence just means the queue comes back with nothing loaded.
-    if (auto position = workspace_->load_engine_state(position_key); position && *position) {
+    if (auto position = workspace_->load_engine_state(position_key + suffix_);
+        position && *position) {
         const auto where = Json::parse(**position, nullptr, false);
         if (!where.is_discarded() && where.is_object()) {
             // Only trust a position recorded against the entry that is still
@@ -184,6 +185,7 @@ bool PlaybackStore::restore() {
 }
 
 void PlaybackStore::persist() {
+    const std::lock_guard guard{writer_};
     const auto snapshot = player_->checkpoint(written_revision_);
     const auto& place = snapshot.position;
 
@@ -215,7 +217,7 @@ void PlaybackStore::persist() {
         document["modes"] = to_json(state.modes);
         document["replay_gain"] =
             gain_settings_json(state.replay_gain_mode, state.replay_gain_preamps);
-        if (workspace_->save_engine_state(queue_key, document.dump(), now_ms())) {
+        if (workspace_->save_engine_state(queue_key + suffix_, document.dump(), now_ms())) {
             written_revision_ = snapshot.revision;
         }
     }
@@ -226,7 +228,7 @@ void PlaybackStore::persist() {
     Json where{{"entry", place.entry.to_string()},
                {"position_ms", place.position_ms},
                {"revision", revision_to_json(place.revision)}};
-    if (workspace_->save_engine_state(position_key, where.dump(), now_ms())) {
+    if (workspace_->save_engine_state(position_key + suffix_, where.dump(), now_ms())) {
         written_position_ = place;
     }
 }

@@ -282,7 +282,11 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
         if (!list.empty() && !core::StableId::parse(list)) {
             return std::unexpected(bad_params("a list is named by its identity", "list"));
         }
-        player.replace_queue(std::move(*queue), std::move(list));
+        if (!player.replace_queue(std::move(*queue), std::move(list), {},
+                                  params.value("require_empty", false)))
+            return core::fail(
+                core::ErrorCode::conflict,
+                "Another controller started a queue here. Check it before replacing it.");
         return to_json(player.state());
     });
 

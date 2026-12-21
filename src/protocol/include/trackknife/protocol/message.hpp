@@ -9,11 +9,20 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
 namespace trackknife::protocol {
 
 using Json = nlohmann::json;
+
+// Clients follow the queue even when a different speaker takes it over.
+[[nodiscard]] constexpr bool targets_playback(std::string_view method) {
+    return method.starts_with("playback.") || method == "list.play" || method == "dynamic.play" ||
+           method == "favorites.toggle" || method == "together.host" || method == "together.join" ||
+           method == "listenbrainz.love" || method == "lastfm.love" || method == "outputs.list" ||
+           method == "outputs.select";
+}
 
 // Four shapes, distinguished by which keys are present.
 

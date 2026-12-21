@@ -171,9 +171,11 @@ class MelodyApp : Application() {
         offlinePlayer = com.melody.next.offline.OfflinePlayer(this)
         controls = HomeControls(this).also { it.start() }
         sleep = SleepTimer(scope) {
-            Diagnostics.note("sleep timer ran out")
-            followed.value.let { if (it.state.value.playing) it.togglePlay() }
-            offlinePlayer.player.pause()
+            if (offlinePlayer.player.isPlaying) {
+                { offlinePlayer.player.pause() }
+            } else {
+                followed.value.pauseAtExpiry()
+            }
         }
         audition = PhoneAudition(this, localCopy = { path -> offline.fileFor(path) }) { speaker.changed() }
         speaker = SharedSpeaker(audition)

@@ -4,10 +4,13 @@
 // moved up and down, dragged into order, given an icon -- and the engine
 // keeping each as the widget says it.
 
+#include "bench/catalogue_source.hpp"
+#include "bench/engine_playback.hpp"
 #include "bench/output_icons.hpp"
 #include "bench/output_names_widget.hpp"
 #include "trackknife/core/stable_id.hpp"
 #include "trackknife/engine/outputs.hpp"
+#include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/server.hpp"
 #include "trackknife/engine/workspace.hpp"
@@ -32,6 +35,7 @@ class OutputNamesWidgetTest final : public QObject {
   private slots:
     void outputsAreMovedAndGivenIcons();
     void everyIconIsBuiltIn();
+    void controllersFollowDifferentQueues();
 };
 
 namespace {
@@ -53,6 +57,60 @@ namespace {
 }
 
 } // namespace
+
+void OutputNamesWidgetTest::controllersFollowDifferentQueues() {
+    QTemporaryDir directory;
+    auto workspace =
+        engine::Workspace::open(directory.filePath(QStringLiteral("lists.sqlite")).toStdString());
+    QVERIFY(workspace);
+    auto player = engine::Player::create_without_audio();
+    protocol::Dispatcher methods;
+    auto server = engine::Server::listen_tcp("127.0.0.1", 0, methods, "token");
+    QVERIFY(server);
+    engine::Outputs outputs{*player, {}, &*workspace, (*server)->sink()};
+    outputs.enable_playbacks(
+        methods, [](protocol::Dispatcher& d, engine::Player& current, const std::string&) {
+            engine::register_playback_methods(d, current);
+        });
+    engine::register_output_methods(methods, outputs);
+    for (const auto* chosen : {"agent:kitchen", "agent:porch"}) {
+        QVERIFY(workspace->save_engine_state(engine::Outputs::selection_key, chosen, 1));
+        outputs.restore();
+    }
+    (*server)->start();
+    CatalogueSource source{QStringLiteral("127.0.0.1:%1").arg((*server)->port()),
+                           QStringLiteral("token")};
+    EnginePlayback first{source};
+    EnginePlayback second{source};
+    QTRY_VERIFY(first.active() && second.active());
+    QSignalSpy switches{&second, &EnginePlayback::playbackSwitched};
+    second.selectOutput("agent:kitchen", true);
+    QTRY_COMPARE(switches.count(), 1);
+    const auto selected = [](const EnginePlayback& client) {
+        for (const auto& item : client.state().outputs)
+            if (item.selected)
+                return item.id;
+        return std::string{};
+    };
+    QCOMPARE(selected(first), "agent:porch");
+    QCOMPARE(selected(second), "agent:kitchen");
+    auto modes = second.state().modes;
+    modes.repeat = true;
+    second.setModes(modes);
+    QTRY_VERIFY(second.state().modes.repeat);
+    QVERIFY(!first.state().modes.repeat);
+    engine::QueueEntry entry;
+    entry.source.raw_path = "/music/song.flac";
+    player->replace_queue({entry});
+    QTRY_COMPARE(first.state().queue_size, 1U);
+    QCOMPARE(second.state().queue_size, 0U);
+    second.selectOutput("agent:porch", true);
+    QTRY_COMPARE(switches.count(), 2);
+    QCOMPARE(second.state().queue_size, 1U);
+    QVERIFY(!second.state().modes.repeat);
+    QCOMPARE(selected(second), "agent:porch");
+    (*server)->stop();
+}
 
 void OutputNamesWidgetTest::everyIconIsBuiltIn() {
     // Every name the engine accepts is drawn, and Melody offers each.

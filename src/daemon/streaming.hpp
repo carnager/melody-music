@@ -23,7 +23,7 @@ struct Streaming {
     explicit Streaming(engine::Catalogue& source) : catalogue(source), receptions(source) {}
 
     bool bind(Settings& settings, bool listen_by_default, engine::Server* tcp_server,
-              protocol::Dispatcher& dispatcher, engine::Player& player);
+              protocol::Dispatcher& dispatcher);
     bool configure(engine::Outputs& outputs);
     void start();
     void stop_discovery();

@@ -369,6 +369,15 @@ void Workspace::followPlayback(EnginePlayback* playback, const bool stop_other) 
         }
     }
     transport_ = playback;
+    resetPlaybackTracking();
+    view_->refreshTransport();
+    // The modes and ReplayGain are offered by the engine that plays: drawn
+    // for this one, not left as they were drawn for the last -- or for none,
+    // before any was connected, which left them greyed out.
+    view_->refreshLocalPlaybackControls();
+}
+
+void Workspace::resetPlaybackTracking() {
     // What the window knew about the other engine says nothing about this one.
     playback_.anchors = {};
     playback_.row = -1;
@@ -379,11 +388,6 @@ void Workspace::followPlayback(EnginePlayback* playback, const bool stop_other) 
     engine_consumed_.clear();
     engine_queue_revision_ = 0;
     engine_requests_revision_.reset();
-    view_->refreshTransport();
-    // The modes and ReplayGain are offered by the engine that plays: drawn
-    // for this one, not left as they were drawn for the last -- or for none,
-    // before any was connected, which left them greyed out.
-    view_->refreshLocalPlaybackControls();
 }
 
 void Workspace::rememberEngineState(EnginePlayback* playback) {

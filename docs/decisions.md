@@ -101,12 +101,17 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 - **The Unix socket is trusted; every TCP and WebSocket peer gives the password**, loopback included, because any local user can reach it.
 - **The engine has no TLS.** A VPN or reverse proxy does that.
 - **Unauthenticated peers get no events and 1 MiB lines; admitted ones 64 MiB.**
-- **Stream URLs open little**: the agents' token opens only what the player holds, a ticket one library track for an hour. UPnP renderers never get the token.
+- **Stream URLs open little**. An agent's token opens only files held by the player currently assigned to that agent, a ticket one library track for an hour. UPnP renderers never get the token.
 - **A job's outcome goes to the client that asked**; others hear only that it finished: they can be large.
 - **An engine fetches only its fixed list of metadata hosts over HTTPS**, so a client cannot use it as a proxy. Service keys stay readable by the owner only.
 
 ## Playback and outputs
 
+- **A playback ID follows the queue.** Moving music changes one saved map
+  of speaker assignments. Both queues keep their own storage keys, so a
+  swap cannot overwrite a queue or redirect a controller or sleep timer.
+  The original playback keeps its queue and position keys and is called
+  `main` on the wire.
 - **Outputs implement `audio::Audition`; the player decides everything.** An agent is a device without a queue, so nothing can fall out of step.
 - **The audio callback never allocates, locks, decodes or does I/O.**
 - **Positions are samples on one contiguous timeline**, not container timestamps, because gapless and CUE ranges need exact boundaries.

@@ -146,6 +146,11 @@ class EnginePlayback final : public QObject {
             bool selected{false};
             // The icon chosen for it, or empty.
             std::string icon;
+            std::string playback{};
+            std::string stamp{};
+            std::string track{};
+            std::string status{};
+            bool occupied{false};
             friend bool operator==(const Output&, const Output&) = default;
         };
         std::vector<Output> outputs;
@@ -273,7 +278,8 @@ class EnginePlayback final : public QObject {
     void refreshOutputs();
     // Plays on another of the engine's outputs, taking the music
     // there where it is.
-    void selectOutput(const std::string& id);
+    void selectOutput(const std::string& id, bool control = false, const std::string& source = {},
+                      const std::string& destination = {});
     // Any other request -- one whose answer is not a state document: sent in
     // order with the commands, and answered on this object's thread. With no
     // connection it is answered at once, with the error.
@@ -297,6 +303,7 @@ class EnginePlayback final : public QObject {
   signals:
     // The engine's state changed. Emitted on this object's thread.
     void changed();
+    void playbackSwitched();
     // A connection was established -- at startup, or again after the engine
     // was restarted. Whoever owns this hands over the settings the engine
     // cannot know and attaches to whatever it is already playing.
@@ -368,7 +375,9 @@ class EnginePlayback final : public QObject {
     // execute the wrong sequence.
     void send(std::vector<std::pair<QString, protocol::Json>> calls);
     void send(const QString& method, protocol::Json params);
-    void adopt(const protocol::Json& payload);
+    void adopt(const protocol::Json& payload, bool switching = false);
+    std::string playback_{"main"};
+    bool switching_{false};
     void adoptOutputs(const protocol::Json& payload);
 
     protocol::Endpoint endpoint_;

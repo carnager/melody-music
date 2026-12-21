@@ -198,8 +198,8 @@ core::Result<Json> LastFm::call(const std::string& method,
 }
 
 core::Result<void> LastFm::love(std::optional<std::string> artist, std::optional<std::string> title,
-                                const bool loved) {
-    auto target = outbox_.feedback(std::move(artist), std::move(title));
+                                const bool loved, const std::string& playback) {
+    auto target = outbox_.feedback(std::move(artist), std::move(title), playback);
     if (!target) {
         return std::unexpected(std::move(target.error()));
     }
