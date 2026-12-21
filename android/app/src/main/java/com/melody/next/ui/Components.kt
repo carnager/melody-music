@@ -1,22 +1,31 @@
 package com.melody.next.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.StarHalf
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,15 +39,42 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.melody.next.CoverKey
 import com.melody.next.MelodyApp
+import com.melody.next.engine.EngineClient
+
+/** A null engine means an offline album playing on this phone. */
+@Composable
+fun OutputButton(
+    engine: EngineClient?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val speaker = if (engine == null) "This phone" else {
+        val outputs by engine.outputs.collectAsState()
+        outputs.firstOrNull { it.selected }?.name ?: "Outputs"
+    }
+    Row(
+        modifier.widthIn(max = 160.dp).minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(18.dp)).background(LocalContentColor.current.copy(alpha = 0.08f))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(if (engine == null) Icons.Default.PhoneAndroid else Icons.Default.Speaker, "Output", Modifier.size(18.dp), tint = tint)
+        Text(speaker, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
 
 /**
  * A cover, asked of the engine at the size it is shown -- in pixels, so a
@@ -61,19 +97,19 @@ fun Cover(key: CoverKey?, size: Dp, modifier: Modifier = Modifier, corner: Dp = 
     LaunchedEffect(key, asked, connected, covers) {
         if (key != null && image == null) image = covers.load(key, asked)
     }
-    Box(
-        modifier
-            .size(size)
-            .clip(RoundedCornerShape(corner))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        val shown = image
-        if (shown != null) {
-            Image(shown, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else {
-            NoCover()
-        }
+    CoverImage(image, size, corner, modifier)
+}
+
+@Composable
+fun CoverImage(image: ImageBitmap?, size: Dp, corner: Dp, modifier: Modifier = Modifier) {
+    Crossfade(
+        targetState = image,
+        modifier = modifier.size(size).clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.surfaceVariant),
+        animationSpec = tween(180),
+        label = "Cover art",
+    ) { shown ->
+        if (shown != null) Image(shown, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        else NoCover()
     }
 }
 

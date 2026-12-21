@@ -187,13 +187,18 @@ actions such as adding it to a playlist, Up Next or favourites.
   tap the artist or album to browse, or tap the next track to open Queue.
   The lyrics button switches between cover and words. Stop leaves the
   queue intact. Pull down or tap the down arrow to close the player.
-- Tap the [speaker](outputs.md#on-android) to move playback. The gear
-  opens Settings, where **Playback options** gives access to Single,
-  Consume, ReplayGain and the sleep timer even while stopped.
+- The [speaker button](outputs.md#on-android) shows the current output
+  by name, including in Search, on album pages and in Now Playing. Tap
+  it to move playback. The gear opens Settings, where **Playback options**
+  gives access to Single, Consume, ReplayGain and the sleep timer even
+  while stopped.
 - **Volume keys** adjust the selected speaker when a track is loaded.
   When the phone is the speaker they adjust its media volume.
 - **Outside the app**: a home-screen widget and a quick settings tile play,
   pause and skip.
+
+Page transitions, the slide into Now Playing and the fade between
+cover and lyrics follow Android’s animation duration setting.
 
 ## melody-cli
 

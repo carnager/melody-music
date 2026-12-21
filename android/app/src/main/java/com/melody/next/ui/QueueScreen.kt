@@ -1,5 +1,6 @@
 package com.melody.next.ui
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -107,7 +108,7 @@ fun QueueScreen(vm: MainViewModel, onBrowse: () -> Unit) {
                 }
             }
             items(upNext, key = { "ask:" + it.entry }) { entry ->
-                Swipeable(onRemove = { vm.removeRequest(engine, entry) }) {
+                Swipeable(Modifier.animateItem(), onRemove = { vm.removeRequest(engine, entry) }) {
                     Box(Modifier.padding(horizontal = 20.dp)) {
                         TrackRow(
                             number = 0,
@@ -129,6 +130,7 @@ fun QueueScreen(vm: MainViewModel, onBrowse: () -> Unit) {
             val dragging = reorder.dragged == entry.entry
             Column(
                 Modifier
+                    .animateItem(placementSpec = if (dragging) null else tween(180))
                     .zIndex(if (dragging) 1f else 0f)
                     .graphicsLayer { translationY = if (dragging) reorder.offset else 0f }
                     .background(if (dragging) tones.raised else MaterialTheme.colorScheme.surface),
@@ -287,6 +289,7 @@ private fun AlbumHeader(entry: QueueEntry, covers: com.melody.next.Covers, modif
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Swipeable(
+    modifier: Modifier = Modifier,
     onRemove: () -> Unit,
     background: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surface,
     content: @Composable () -> Unit,
@@ -296,6 +299,7 @@ private fun Swipeable(
         value != SwipeToDismissBoxValue.Settled
     })
     SwipeToDismissBox(
+        modifier = modifier,
         state = swipe,
         backgroundContent = {
             Row(

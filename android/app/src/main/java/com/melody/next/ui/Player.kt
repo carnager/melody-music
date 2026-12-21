@@ -1,7 +1,16 @@
 package com.melody.next.ui
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -26,7 +35,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -44,13 +52,11 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
@@ -59,6 +65,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -314,7 +321,8 @@ fun MiniPlayer(vm: MainViewModel, compact: Boolean = false, onOpen: () -> Unit) 
     val colours = coverColours(face.coverIdentity, face.loadCover)
     val density = LocalDensity.current
     val threshold = with(density) { 72.dp.toPx() }
-    var shift by remember { mutableStateOf(0f) }
+    val shift = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     Surface(
         Modifier
             .fillMaxWidth()
@@ -331,14 +339,15 @@ fun MiniPlayer(vm: MainViewModel, compact: Boolean = false, onOpen: () -> Unit) 
                             dx < -threshold -> face.next()
                             dx > threshold -> face.previous()
                         }
-                        shift = 0f
+                        scope.launch { shift.animateTo(0f) }
                     },
-                    onDragCancel = { shift = 0f },
+                    onDragCancel = { scope.launch { shift.animateTo(0f) } },
                 ) { change, amount ->
                     change.consume()
                     dx += amount.x
                     dy += amount.y
-                    shift = if (abs(dx) > abs(dy)) dx / 3 else 0f
+                    val offset = if (abs(dx) > abs(dy)) dx / 3 else 0f
+                    scope.launch { shift.snapTo(offset) }
                 }
             }
             .clickable(onClickLabel = "Now playing", onClick = onOpen),
@@ -347,7 +356,7 @@ fun MiniPlayer(vm: MainViewModel, compact: Boolean = false, onOpen: () -> Unit) 
     ) {
         Column {
             Row(
-                Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).graphicsLayer { translationX = shift },
+                Modifier.padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).graphicsLayer { translationX = shift.value },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 face.cover(40.dp, 8.dp)
@@ -369,7 +378,7 @@ fun MiniPlayer(vm: MainViewModel, compact: Boolean = false, onOpen: () -> Unit) 
                     }
                 }
                 IconButton(onClick = face.toggle) {
-                    Icon(if (face.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", Modifier.size(28.dp))
+                    PlayPauseIcon(face.playing, 28.dp)
                 }
                 IconButton(onClick = face.next) { Icon(Icons.Default.SkipNext, "Next") }
             }
@@ -419,10 +428,7 @@ fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Un
             val height = maxHeight
             if (wide) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                    Box(Modifier.fillMaxHeight().weight(1f), contentAlignment = Alignment.Center) {
-                        if (showWords) LyricsView(face, colours, Modifier.fillMaxSize())
-                        else SwipeableCover(face, min(height - 24.dp, width / 2 - 40.dp))
-                    }
+                    CoverOrLyrics(face, colours, showWords, Modifier.fillMaxHeight().weight(1f))
                     Column(Modifier.weight(1f).fillMaxHeight()) {
                         TopBar(vm, face, colours, words, onWords = { words = !words }, onOutputs = onOutputs, onClose = onClose)
                         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
@@ -437,14 +443,12 @@ fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Un
                 Column(Modifier.fillMaxSize().padding(horizontal = if (width < 360.dp) 16.dp else 28.dp)) {
                     TopBar(vm, face, colours, words, onWords = { words = !words }, onOutputs = onOutputs, onClose = onClose)
                     Column(Modifier.fillMaxWidth().weight(1f).then(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (showWords) {
-                            val lyrics = if (small) Modifier.height(height * 0.6f) else Modifier.weight(1f)
-                            LyricsView(face, colours, lyrics.fillMaxWidth().padding(vertical = 12.dp))
-                        } else if (!small) {
-                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center) {
-                                SwipeableCover(face, min(maxWidth, maxHeight))
+                        if (small) {
+                            AnimatedVisibility(showWords) {
+                                LyricsView(face, colours, Modifier.height(height * 0.6f).fillMaxWidth().padding(vertical = 12.dp))
                             }
+                        } else {
+                            CoverOrLyrics(face, colours, showWords, Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp))
                         }
                         Details(vm, face, colours, smallCover = small && !showWords)
                         Controls(vm, face, colours)
@@ -470,26 +474,18 @@ private fun TopBar(
         IconButton(onClick = onClose, modifier = Modifier.offset(x = (-12).dp)) {
             Icon(Icons.Default.KeyboardArrowDown, "Close", Modifier.size(30.dp))
         }
-        Spacer(Modifier.weight(1f))
         if (face.engine != null || (face.artist.isNotEmpty() && face.title.isNotEmpty())) {
             IconButton(onClick = onWords) {
                 Icon(Icons.Default.Lyrics, if (words) "Show the cover" else "Show the words", tint = if (words) colours.accent else colours.soft)
             }
         }
-        Box(Modifier.weight(4f, fill = false)) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             if (face.engine != null) {
-                val outputs by face.engine.outputs.collectAsState()
-                // Where it plays, as a chip: tapping it is how to change it.
-                Chip(
-                    Icons.Default.Speaker,
-                    outputs.firstOrNull { it.selected }?.name ?: "Outputs",
-                    colours,
-                    onOutputs,
-                )
+                OutputButton(face.engine, onOutputs, tint = colours.accent)
             } else {
                 var menu by remember { mutableStateOf(false) }
                 Box {
-                    Chip(Icons.Default.PhoneAndroid, "This phone", colours) { menu = true }
+                    OutputButton(null, { menu = true }, tint = colours.accent)
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(
                             text = { Text("Engine outputs") },
@@ -510,20 +506,12 @@ private fun TopBar(
 }
 
 @Composable
-private fun Chip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colours: CoverColours, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .widthIn(max = 180.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(colours.text.copy(alpha = 0.08f))
-            .clickable(onClick = onClick)
-            .padding(start = 10.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(icon, null, Modifier.size(18.dp), tint = colours.soft)
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = colours.soft,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun CoverOrLyrics(face: Face, colours: CoverColours, words: Boolean, modifier: Modifier) {
+    Crossfade(words, modifier, animationSpec = tween(220), label = "Cover or lyrics") { lyrics ->
+        if (lyrics) LyricsView(face, colours, Modifier.fillMaxSize())
+        else BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            SwipeableCover(face, min(maxWidth, maxHeight))
+        }
     }
 }
 
@@ -531,23 +519,24 @@ private fun Chip(icon: androidx.compose.ui.graphics.vector.ImageVector, label: S
 @Composable
 private fun SwipeableCover(face: Face, side: Dp) {
     val threshold = with(LocalDensity.current) { 80.dp.toPx() }
-    var shift by remember { mutableStateOf(0f) }
+    val shift = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     Box(
         Modifier
-            .graphicsLayer { translationX = shift; alpha = 1f - (abs(shift) / (threshold * 4)).coerceAtMost(0.4f) }
+            .graphicsLayer { translationX = shift.value; alpha = 1f - (abs(shift.value) / (threshold * 4)).coerceAtMost(0.4f) }
             .pointerInput(face.engine) {
                 var moved = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { moved = 0f },
                     onDragEnd = {
                         if (moved < -threshold) face.next() else if (moved > threshold) face.previous()
-                        shift = 0f
+                        scope.launch { shift.animateTo(0f) }
                     },
-                    onDragCancel = { shift = 0f },
+                    onDragCancel = { scope.launch { shift.animateTo(0f) } },
                 ) { change, amount ->
                     change.consume()
                     moved += amount
-                    shift = moved / 2
+                    scope.launch { shift.snapTo(moved / 2) }
                 }
             }
             .shadow(28.dp, RoundedCornerShape(16.dp)),
@@ -689,6 +678,21 @@ private fun NextUp(vm: MainViewModel, engine: EngineClient, colours: CoverColour
     }
 }
 
+@Composable
+private fun PlayPauseIcon(playing: Boolean, size: Dp, tint: Color = LocalContentColor.current) {
+    AnimatedContent(
+        targetState = playing,
+        modifier = Modifier.size(size).semantics { contentDescription = "Play or pause" },
+        transitionSpec = {
+            (fadeIn(tween(160)) + scaleIn(tween(160), initialScale = 0.65f)) togetherWith
+                (fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.65f))
+        },
+        label = "Play or pause",
+    ) { active ->
+        Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow, null, Modifier.fillMaxSize(), tint = tint)
+    }
+}
+
 /** The seek bar, the transport, the modes at hand and the volume. */
 @Composable
 private fun Controls(vm: MainViewModel, face: Face, colours: CoverColours) {
@@ -709,8 +713,7 @@ private fun Controls(vm: MainViewModel, face: Face, colours: CoverColours) {
             Modifier.size(76.dp).clip(CircleShape).background(colours.text).clickable(onClick = face.toggle),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(if (face.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause",
-                Modifier.size(36.dp), tint = colours.ground)
+            PlayPauseIcon(face.playing, 36.dp, colours.ground)
         }
         Spacer(Modifier.width(24.dp))
         IconButton(onClick = face.next, modifier = Modifier.size(60.dp)) {

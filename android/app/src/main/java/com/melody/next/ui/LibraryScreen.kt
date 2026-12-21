@@ -64,9 +64,8 @@ import com.melody.next.engine.LibraryEntry
 import com.melody.next.engine.RawPath
 
 @Composable
-fun LibraryScreen(vm: MainViewModel) {
+fun LibraryScreen(vm: MainViewModel, level: LibraryLevel) {
     Column(Modifier.fillMaxSize()) {
-        val level = vm.level
         val top = topLevels.indexOf(level)
         if (top >= 0) {
             TextTabs(listOf("Artists", "Newest", "Played", "Offline"), top) { vm.showTop(topLevels[it]) }

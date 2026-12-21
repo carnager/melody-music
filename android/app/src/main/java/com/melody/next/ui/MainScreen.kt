@@ -2,6 +2,16 @@
 package com.melody.next.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -22,7 +32,6 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speaker
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -33,6 +42,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -49,7 +59,7 @@ import kotlinx.coroutines.flow.onStart
 fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
     val nav = vm.navigation
     val current = nav.destination
-    val playing = current == Destination.Player && !nav.inDetail
+    val screen = Screen(current, nav.page, nav.inDetail)
     val searching = current == Destination.Search && !nav.inDetail
     val connection by vm.client.connection.collectAsState()
     val followed by vm.app.followed.collectAsState()
@@ -104,56 +114,38 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
         focus.clearFocus()
         outputs = true
     }
-    val onSettings = { select(Destination.Settings) }
-    Surface(Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.safeDrawingPadding()) {
-            val wide = maxWidth > maxHeight && maxWidth >= 520.dp
-            // A landscape IME can leave barely enough height for two rows.
-            val short = wide && maxHeight < 250.dp
-            Row(Modifier.fillMaxSize()) {
-                if (wide && !short) Destinations(current, rail = true, select)
-                Scaffold(
-                    modifier = Modifier.weight(1f),
-                    contentWindowInsets = WindowInsets(0),
-                    topBar = {
-                        if (!playing) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (short) {
-                                    Row(Modifier.selectableGroup()) {
-                                        tabs.forEach { tab ->
-                                            IconButton(onClick = { select(tab.destination) }) {
-                                                Icon(tab.icon, tab.destination.name,
-                                                    tint = if (current == tab.destination) MaterialTheme.colorScheme.primary else LocalTones.current.secondary)
-                                            }
-                                        }
-                                    }
-                                    MiniPlayer(vm, compact = true) { select(Destination.Player) }
-                                }
-                                Header(vm, requester, onOutputs, onSettings)
-                            }
+    PhoneLayout(screen, select) { shown, short ->
+        Scaffold(
+            contentWindowInsets = WindowInsets(0),
+            topBar = { if (!shown.player) Header(vm, shown, short, requester, select, onOutputs) },
+            bottomBar = {
+                if (!shown.player && !short) {
+                    Column(Modifier.animateContentSize(tween(200))) {
+                        ConnectionBanner(connection)
+                        BackgroundBanner(vm)
+                        MiniPlayer(vm) { select(Destination.Player) }
+                    }
+                }
+            },
+            snackbarHost = { if (shown.player == screen.player) SnackbarHost(snackbar) },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding).clipToBounds()) {
+                if (shown.player) {
+                    pages.SaveableStateProvider(shown.page.id) {
+                        NowPlayingScreen(vm, onOutputs) {
+                            // A stop while sliding out must not pop the page below.
+                            if (nav.page.id == shown.page.id) vm.back()
                         }
-                    },
-                    bottomBar = {
-                        Column {
-                            if (!playing && !short) {
-                                ConnectionBanner(connection)
-                                BackgroundBanner(vm)
-                                MiniPlayer(vm) { select(Destination.Player) }
-                            }
-                            if (!wide) Destinations(current, rail = false, select)
-                        }
-                    },
-                    snackbarHost = { SnackbarHost(snackbar) },
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ) { padding ->
-                    Box(Modifier.fillMaxSize().padding(padding).clipToBounds()) {
-                        pages.SaveableStateProvider(nav.page.id) {
+                    }
+                } else {
+                    PageContent(shown) {
+                        pages.SaveableStateProvider(shown.page.id) {
                             when {
-                                nav.page.level != null -> LibraryScreen(vm)
-                                searching -> SearchScreen(vm, compact = short)
-                                playing -> NowPlayingScreen(vm, onOutputs, vm::back)
-                                current == Destination.Queue -> QueuePage(vm) { savingQueue = true }
-                                current == Destination.Settings -> SettingsScreen(vm, onChangeEngine)
+                                shown.page.level != null -> LibraryScreen(vm, shown.page.level)
+                                shown.destination == Destination.Search -> SearchScreen(vm, compact = short)
+                                shown.destination == Destination.Queue -> QueuePage(vm) { savingQueue = true }
+                                shown.destination == Destination.Settings -> SettingsScreen(vm, onChangeEngine)
                             }
                         }
                     }
@@ -170,6 +162,69 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
     if (outputs) OutputsSheet(vm) { outputs = false }
 }
 
+private data class Screen(val destination: Destination, val page: Navigation.Page, val detail: Boolean) {
+    val player get() = destination == Destination.Player && !detail
+}
+
+// Keep the navigation bar in place as the player slides over the page.
+@Composable
+private fun PhoneLayout(
+    screen: Screen,
+    select: (Destination) -> Unit,
+    content: @Composable (Screen, Boolean) -> Unit,
+) {
+    Surface(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.safeDrawingPadding()) {
+            val wide = maxWidth > maxHeight && maxWidth >= 520.dp
+            // A landscape IME can leave barely enough height for two rows.
+            val short = wide && maxHeight < 250.dp
+            Row(Modifier.fillMaxSize()) {
+                if (wide && !short) Destinations(screen.destination, rail = true, select)
+                Column(Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = screen,
+                        contentKey = { it.player },
+                        modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                        transitionSpec = {
+                            if (targetState.player) {
+                                slideInVertically(tween(300)) { it } togetherWith fadeOut(tween(300), targetAlpha = 0.6f)
+                            } else {
+                                (fadeIn(tween(240), initialAlpha = 0.6f) togetherWith
+                                    slideOutVertically(tween(240)) { it }).apply { targetContentZIndex = -1f }
+                            }
+                        },
+                        label = "Now playing",
+                    ) { shown ->
+                        content(shown, short)
+                    }
+                    if (!wide) Destinations(screen.destination, rail = false, select)
+                }
+            }
+        }
+    }
+}
+
+// Library pages share one set of results. Retire the old page immediately
+// so it never renders the next page's rows during the transition.
+@Composable
+private fun PageContent(screen: Screen, content: @Composable () -> Unit) {
+    var previous by remember { mutableStateOf(screen) }
+    val direction = remember(screen.page.id) {
+        when {
+            previous.destination != screen.destination -> screen.destination.ordinal.compareTo(previous.destination.ordinal)
+            !previous.detail && !screen.detail -> topLevels.indexOf(screen.page.level).compareTo(topLevels.indexOf(previous.page.level))
+            else -> screen.page.id.compareTo(previous.page.id)
+        }
+    }
+    SideEffect { previous = screen }
+    val progress = remember(screen.page.id) { Animatable(if (direction == 0) 1f else 0f) }
+    LaunchedEffect(progress) { if (direction != 0) progress.animateTo(1f, tween(210)) }
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        alpha = progress.value
+        translationX = direction * 32.dp.toPx() * (1f - progress.value)
+    }) { content() }
+}
+
 private data class Tab(val destination: Destination, val icon: ImageVector)
 
 private val tabs = listOf(
@@ -184,13 +239,18 @@ private fun Destinations(current: Destination, rail: Boolean, select: (Destinati
     @Composable
     fun Item(tab: Tab, modifier: Modifier) {
         val selected = current == tab.destination
-        val color = if (selected) MaterialTheme.colorScheme.primary else LocalTones.current.secondary
+        val color by animateColorAsState(
+            if (selected) MaterialTheme.colorScheme.primary else LocalTones.current.secondary, tween(160), label = "Tab tint",
+        )
+        val highlight by animateColorAsState(
+            MaterialTheme.colorScheme.primary.copy(alpha = if (selected) 0.13f else 0f), tween(180), label = "Tab selection",
+        )
         Column(
             modifier.selectable(selected, role = Role.Tab) { select(tab.destination) }.padding(vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            val shape = if (selected) Modifier.background(color.copy(alpha = 0.13f), RoundedCornerShape(16.dp)) else Modifier
+            val shape = Modifier.background(highlight, RoundedCornerShape(16.dp))
             Box(shape.size(56.dp, 30.dp), contentAlignment = Alignment.Center) {
                 Icon(tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
             }
@@ -212,17 +272,32 @@ private fun Destinations(current: Destination, rail: Boolean, select: (Destinati
 }
 
 @Composable
-private fun Header(vm: MainViewModel, requester: FocusRequester, onOutputs: () -> Unit, onSettings: () -> Unit) {
-    val nav = vm.navigation
+private fun Header(
+    vm: MainViewModel,
+    screen: Screen,
+    short: Boolean,
+    requester: FocusRequester,
+    select: (Destination) -> Unit,
+    onOutputs: () -> Unit,
+) {
     val engine by vm.app.followed.collectAsState()
-    val outputs by engine.outputs.collectAsState()
-    val speaker = outputs.firstOrNull { it.selected }?.name ?: "Outputs"
-    val detail = nav.inDetail
-    val search = nav.destination == Destination.Search && !detail
-    val settings = nav.destination == Destination.Settings
+    val detail = screen.detail
+    val search = screen.destination == Destination.Search && !detail
+    val settings = screen.destination == Destination.Settings
     val arrow = settings || detail
-    Row(Modifier.fillMaxWidth().padding(start = if (arrow) 4.dp else 16.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+    Row(Modifier.fillMaxWidth().padding(start = if (arrow || short) 4.dp else 16.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        if (short) {
+            Row(Modifier.selectableGroup()) {
+                tabs.forEach { tab ->
+                    IconButton(onClick = { select(tab.destination) }) {
+                        Icon(tab.icon, tab.destination.name,
+                            tint = if (screen.destination == tab.destination) MaterialTheme.colorScheme.primary else LocalTones.current.secondary)
+                    }
+                }
+            }
+            MiniPlayer(vm, compact = true) { select(Destination.Player) }
+        }
         if (arrow) {
             IconButton(onClick = vm::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         }
@@ -230,31 +305,19 @@ private fun Header(vm: MainViewModel, requester: FocusRequester, onOutputs: () -
             val connection by vm.client.connection.collectAsState()
             SearchField(vm, (connection as? ConnectionState.Connected)?.name, requester, Modifier.weight(1f))
         } else {
-            val title = when (val level = nav.page.level) {
+            val title = when (val level = screen.page.level) {
                 is LibraryLevel.Albums -> level.artist.label
                 is LibraryLevel.Tracks -> "Album"
                 is LibraryLevel.OfflineAlbum -> "On this phone"
                 is LibraryLevel.ListPage -> "Playlist"
-                else -> nav.destination.name
+                else -> screen.destination.name
             }
             Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = 4.dp))
         }
-        if (search || detail) {
-            IconButton(onClick = onOutputs) { Icon(Icons.Default.Speaker, "Output, $speaker", tint = LocalTones.current.secondary) }
-        } else {
-            Row(
-                Modifier.widthIn(max = 160.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onOutputs).padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Icon(Icons.Default.Speaker, "Output", Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
-                Text(speaker, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        OutputButton(engine, onOutputs, Modifier.padding(start = 6.dp).widthIn(max = if (search || detail) 124.dp else 160.dp))
         if (!settings) {
-            IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = LocalTones.current.secondary) }
+            IconButton(onClick = { select(Destination.Settings) }) { Icon(Icons.Default.Settings, "Settings", tint = LocalTones.current.secondary) }
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.melody.next.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -48,16 +50,18 @@ fun coverColours(key: CoverKey?, covers: com.melody.next.Covers = MelodyApp.inst
 @Composable
 fun coverColours(identity: String?, load: suspend () -> androidx.compose.ui.graphics.ImageBitmap?): CoverColours {
     // No cover (yet): the record itself -- warm black, cream, the label's orange.
-    if (identity == null) return recordColours
     var colours by remember(identity) { mutableStateOf(synchronized(cache) { cache[identity] }) }
     LaunchedEffect(identity) {
-        if (colours != null) return@LaunchedEffect
+        if (identity == null || colours != null) return@LaunchedEffect
         val bitmap = load() ?: return@LaunchedEffect
         val made = withContext(Dispatchers.Default) { fromPalette(Palette.from(bitmap.asAndroidBitmap()).generate()) } ?: return@LaunchedEffect
         synchronized(cache) { cache[identity] = made }
         colours = made
     }
-    return colours ?: recordColours
+    val palette = colours ?: recordColours
+    val ground by animateColorAsState(palette.ground, tween(320), label = "Cover background")
+    val accent by animateColorAsState(palette.accent, tween(320), label = "Cover accent")
+    return palette.copy(ground = ground, accent = accent)
 }
 
 private fun fromPalette(palette: Palette): CoverColours? {
