@@ -29,6 +29,7 @@
 #include "trackknife/protocol/version.hpp"
 #include "uicommon/track_row_roles.hpp"
 #include "workspace/desktop_presence.hpp"
+#include "workspace/output_choices.hpp"
 #include "workspace/workspace.hpp"
 
 #include <QAction>
@@ -174,6 +175,7 @@ class EnginePlaybackTest final : public QObject {
   private slots:
     void initTestCase();
     void cleanup();
+    void onlyTheControlledSpeakerStaysVisibleOffline();
     void playingATrackDrivesTheEnginesPlayer();
     void modesAndReplayGainReachTheEngine();
     void upNextDecidesWhatTheEnginePlaysNext();
@@ -213,6 +215,42 @@ void EnginePlaybackTest::cleanup() {
     settings.clear();
     settings.sync();
     QDir{QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)}.removeRecursively();
+}
+
+void EnginePlaybackTest::onlyTheControlledSpeakerStaysVisibleOffline() {
+    Workspace workspace;
+    auto& choices = *workspace.outputs_;
+    EnginePlayback::State state;
+    state.outputs.resize(2);
+    auto& local = state.outputs.front();
+    local.id = "local";
+    local.local = true;
+    local.selected = true;
+    local.online = true;
+    auto& phone = state.outputs.back();
+    phone.id = "agent:Phone";
+    phone.name = "Phone";
+    phone.occupied = true;
+    phone.stamp = "phone-queue";
+
+    QVERIFY(choices.takeOutputs(state).shown.isEmpty());
+    QVERIFY(!choices.outputMenu().speakers_shown);
+    phone.online = true;
+    QVERIFY(choices.takeOutputs(state).menu_changed);
+    QCOMPARE(choices.outputMenu().speakers.size(), 2U);
+    phone.online = false;
+    QVERIFY(choices.takeOutputs(state).menu_changed);
+    QVERIFY(choices.outputMenu().speakers.empty());
+    QVERIFY(!choices.takeOutputs(state).menu_changed);
+
+    // Reopening a queue on a disconnected phone must still allow moving it.
+    local.selected = false;
+    phone.selected = true;
+    QVERIFY(choices.takeOutputs(state).shown.contains(QStringLiteral("offline")));
+    const auto menu = choices.outputMenu();
+    QCOMPARE(menu.speakers.size(), 2U);
+    QVERIFY(menu.speakers.back().checked);
+    QCOMPARE(menu.speakers.front().source_stamp, phone.stamp);
 }
 
 void EnginePlaybackTest::playingATrackDrivesTheEnginesPlayer() {

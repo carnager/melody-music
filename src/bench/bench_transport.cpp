@@ -1240,7 +1240,7 @@ void BenchMainWindow::refreshTransport() {
 // machine's: for an engine on a NAS they are the NAS's, which is the point.
 void BenchMainWindow::refreshOutputControls(const EnginePlayback::State& state) {
     const auto outputs = workspace_->outputs_->takeOutputs(state);
-    if (outputs.menu_changed && !device_menu_->isVisible()) {
+    if (outputs.menu_changed) {
         rebuildDeviceMenu();
     }
     device_button_->setEnabled(true);

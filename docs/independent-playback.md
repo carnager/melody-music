@@ -10,6 +10,12 @@ On desktop, use **Control** beside a speaker. The check mark shows which
 speaker the controls, queue and Up Next belong to. Anyone else controlling
 the same music sees the changes. Your library, tabs and selection stay put.
 
+The desktop and Android speaker lists show online speakers. If the one
+you're controlling disconnects, it stays checked and marked **offline**.
+You can move its queue to another speaker or wait for it to reconnect.
+Other offline speakers reappear when they reconnect, with their queues
+intact. You can still rename or hide them in desktop Settings while offline.
+
 ## Taking the music with you
 
 Click or tap the **speaker name** to move the music, keeping its position

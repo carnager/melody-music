@@ -224,6 +224,9 @@ data class Output(
     val status: String = "",
     val occupied: Boolean = false,
 ) {
+    // Keep the controlled queue reachable so it can move to another speaker.
+    val showInSelector: Boolean get() = online || selected
+
     /** Whether this output is this phone's own speaker, even if renamed on the engine. */
     fun isThisPhone(speakerName: String): Boolean =
         !local && (id == "agent:$speakerName" || name == speakerName)

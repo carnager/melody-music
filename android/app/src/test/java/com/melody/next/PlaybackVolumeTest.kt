@@ -30,6 +30,14 @@ class PlaybackVolumeTest {
     )
 
     @Test
+    fun onlyTheControlledSpeakerStaysInTheSelectorWhileOffline() {
+        val away = phone.copy(online = false, occupied = true)
+        assertTrue(away.showInSelector)
+        assertFalse(away.copy(selected = false).showInSelector)
+        assertTrue(away.copy(selected = false, online = true).showInSelector)
+    }
+
+    @Test
     fun staysLocalBeforeOutputsArrive() {
         assertFalse(
             isRemoteOutput(

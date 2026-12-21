@@ -472,7 +472,7 @@ private fun TopBar(
             // Where it plays, as a chip: tapping it is how to change it.
             Chip(
                 Icons.Default.Speaker,
-                outputs.firstOrNull { it.selected }?.name ?: "Outputs",
+                outputs.firstOrNull { it.selected }?.speakerLabel ?: "Outputs",
                 colours,
                 onOutputs,
             )

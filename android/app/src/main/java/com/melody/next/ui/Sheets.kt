@@ -39,6 +39,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -158,15 +159,22 @@ fun AddToListSheet(vm: MainViewModel, target: Target) {
     }
 }
 
+internal val Output.speakerLabel: String get() = if (online) name else "$name (offline)"
+
 /** Where the engine plays: its own speakers, or an agent's. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OutputsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     // The followed engine's outputs: the one whose music this is.
     val engine by vm.app.followed.collectAsState()
-    val outputs by engine.outputs.collectAsState()
+    val known by engine.outputs.collectAsState()
+    val outputs = known.filter(Output::showInSelector)
     val source = outputs.firstOrNull { it.selected }
     var review by remember(engine) { mutableStateOf<Pair<Output, Output>?>(null) }
+    LaunchedEffect(outputs) {
+        val (from, to) = review ?: return@LaunchedEffect
+        if (source?.id != from.id || outputs.none { it.id == to.id && it.online }) review = null
+    }
     fun choose(output: Output, control: Boolean, from: Output? = source) {
         engine.selectOutput(output, from, control)
         onDismiss()
@@ -177,7 +185,7 @@ fun OutputsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
             Text("Speakers", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             if (outputs.isEmpty()) {
-                Text("No outputs", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+                Text("No speakers online", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
             }
             outputs.forEach { output ->
                 val phone = output.isThisPhone(vm.app.settings.speakerName)
@@ -190,7 +198,7 @@ fun OutputsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
                             else -> Icons.Default.Wifi
                         }, null)
                     },
-                    headlineContent = { Text(output.name + if (output.online) "" else " (offline)") },
+                    headlineContent = { Text(output.speakerLabel) },
                     supportingContent = if (output.occupied || phone) ({
                         Text(output.description().ifEmpty { "This phone" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }) else null,

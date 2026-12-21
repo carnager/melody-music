@@ -87,7 +87,7 @@ class OutputChoices final {
     std::optional<std::string> selected_device_;
     std::optional<std::string> default_device_;
     bool selected_device_available_{true};
-    // The engine's outputs, as last reported.
+    // Online speakers and the one under control, in the engine's order.
     std::vector<EnginePlayback::State::Output> output_choices_;
     // Whether those are an engine elsewhere's, which names its own audio
     // differently.
