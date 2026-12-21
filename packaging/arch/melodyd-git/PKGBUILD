@@ -42,7 +42,7 @@ _install() {
 
 package_melodyd-git() {
   pkgdesc='Melody music engine: library, playback and outputs, shared on the network'
-  depends=(curl ffmpeg libopenmpt libpipewire libupnp libutf8proc openssl sqlite taglib)
+  depends=(curl ffmpeg libebur128 libopenmpt libpipewire libupnp libutf8proc openssl sqlite taglib)
   provides=(melodyd)
   conflicts=(melodyd)
   install=melody.install

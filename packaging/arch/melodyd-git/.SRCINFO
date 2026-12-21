@@ -28,6 +28,7 @@ pkgname = melodyd-git
 	install = melody.install
 	depends = curl
 	depends = ffmpeg
+	depends = libebur128
 	depends = libopenmpt
 	depends = libpipewire
 	depends = libupnp
