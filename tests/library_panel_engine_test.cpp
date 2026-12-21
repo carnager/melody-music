@@ -14,6 +14,7 @@
 #include "remote_engine_settings.hpp"
 #include "trackknife/engine/catalogue_methods.hpp"
 #include "trackknife/engine/job_methods.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/server.hpp"
 #include "trackknife/protocol/client.hpp"
 #include "uicommon/local_artwork.hpp"
@@ -288,7 +289,7 @@ void LibraryPanelEngineTest::aChangeSaysWhichAlbumsItTouched() {
     engine::register_catalogue_methods(dispatcher, catalogue);
     auto server = engine::Server::listen(socket, dispatcher);
     QVERIFY(server.has_value());
-    catalogue.observe([sink = (*server)->sink()](const engine::LocalCatalogue::Change& change) {
+    catalogue.observe([sink = (*server)->sink()](const engine::CatalogueChange& change) {
         sink(engine::catalogue_change_event(change));
     });
     (*server)->start();

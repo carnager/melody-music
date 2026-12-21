@@ -6,10 +6,8 @@
 // engines are handed to scrobble with. Part of a Workspace, which it reads
 // what plays from.
 
-#include "bench/desktop_media_session.hpp"
 #include "bench/engine_key.hpp"
 #include "bench/engine_playback.hpp"
-#include "bench/lastfm_service.hpp"
 #include "bench/local_list_model.hpp"
 
 #include <QElapsedTimer>
@@ -20,6 +18,9 @@ class QTimer;
 
 namespace trackknife::bench {
 
+class DesktopMediaSession;
+class LastFmService;
+struct MprisPlaybackState;
 class Workspace;
 
 class DesktopPresence final : public QObject {

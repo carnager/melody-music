@@ -2,6 +2,7 @@
 
 #include "bench/bench_main_window.hpp"
 #include "bench/dialog_helpers.hpp"
+#include "bench/engine_list_sync.hpp"
 #include "bench/local_library_panel.hpp"
 #include "bench/local_list_edit_bar.hpp"
 #include "bench/playback_tab_widget.hpp"
@@ -603,13 +604,11 @@ void BenchMainWindow::openSearchDialog() {
             }
             const auto engine = EngineKey::of(tab->document);
             auto* source = workspace_->catalogueOf(engine);
-            return SearchDialog::TabSnapshot{
-                .title = QString::fromUtf8(tab->document.name),
-                .rows = tab->model->rows(),
-                .engine = engine,
-                .catalogue = source != nullptr
-                                 ? std::shared_ptr<engine::Catalogue>{source->openDeferred()}
-                                 : nullptr};
+            return SearchDialog::TabSnapshot{.title = QString::fromUtf8(tab->document.name),
+                                             .rows = tab->model->rows(),
+                                             .engine = engine,
+                                             .catalogue = source != nullptr ? source->openDeferred()
+                                                                            : nullptr};
         },
         this);
     search_dialog_->setAttribute(Qt::WA_DeleteOnClose);

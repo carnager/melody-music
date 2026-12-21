@@ -78,6 +78,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Artwork reads on close | 194,019 | 8,939 |
 | Interrupted tag writes | 193,954 | 9,004 |
 | Interrupted renames and copies | 193,666 | 9,292 |
+| Catalogue and desktop build dependencies | 193,702 | 9,256 |
 
 ## Catalogue and file requests
 
@@ -847,6 +848,32 @@ Another puts a rename and a rewritten file on the same filesystem in one
 journal. Cancelling leaves the work pending, and only the plain rename is
 handled by rename recovery. A failed reconciliation update leaves the
 journal and both paths available for retry.
+
+## Catalogue and desktop build dependencies
+
+The desktop passes catalogue handles to workers. The source now creates
+the shared handle directly, so passing it on no longer requires including
+the catalogue interface. Change notifications and artist image progress
+have their own data definitions. The workspace header no longer pulls in
+the headers for notifications, Last.fm, discovery or playlist sync.
+Playlist sync gets its row reader once at construction. The test checks
+that saving a playlist twice without changing its entries reads the rows
+once. Playback reads them again. Scratch lists skip both reads.
+
+On this Linux dev build, start with both executables up to date, touch one
+header, then time `SCCACHE_RECACHE=1 nice -n 10 ninja -C build/dev -j12 melody melodyd`.
+The compiler cache reported a forced recache for every compilation. The
+catalogue baseline is `36bfb37e`. The Last.fm baseline includes the catalogue
+changes, before trimming the workspace dependencies.
+
+| Header | C++ compilations before | After | Elapsed before | After |
+| --- | ---: | ---: | ---: | ---: |
+| `engine/catalogue.hpp` | 89 | 37 | 44.38 s | 23.64 s |
+| `bench/lastfm_service.hpp` | 45 | 6 | 23.02 s | 8.25 s |
+
+These are single incremental builds, including linking. They measure edits
+to these two interfaces. Clean builds and application speed were outside
+this sample. The extra declarations and direct includes cost 36 lines.
 
 ## Build sample
 

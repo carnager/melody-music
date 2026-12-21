@@ -4,6 +4,8 @@
 // to a plugin's program, its result a notification or the clipboard.
 
 #include "bench/bench_main_window.hpp"
+#include "bench/desktop_notifier.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
 #include "workspace/plugin_host.hpp"
 #include "workspace/workspace.hpp"
@@ -264,7 +266,7 @@ void BenchMainWindow::buildPluginPanels() {
                 done({});
                 return;
             }
-            std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
+            auto catalogue = source->openDeferred();
             const QPointer<QObject> guard{receiver};
             static_cast<void>(QtConcurrent::run([catalogue = std::move(catalogue), queries, guard,
                                                  done = std::move(done)]() mutable {

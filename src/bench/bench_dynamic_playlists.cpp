@@ -47,7 +47,7 @@ void BenchMainWindow::showDynamicPlaylists() {
             }
             link->playback->pickDynamic(
                 rule, cancellation, std::move(progress),
-                [this, catalogue = std::shared_ptr{catalogues->openDeferred()}, cancellation,
+                [this, catalogue = catalogues->openDeferred(), cancellation,
                  completion = std::move(completion)](
                     core::Result<EnginePlayback::DynamicPicked> picked) mutable {
                     if (!picked) {

@@ -16,15 +16,7 @@ class LocalCatalogue final : public Catalogue {
   public:
     explicit LocalCatalogue(std::filesystem::path database) : database_(std::move(database)) {}
 
-    // What changed in the library: the paths re-read or dropped, the albums
-    // they touched before and after (a cover's too), or, after a scan or a
-    // change of folders, everything.
-    struct Change {
-        std::vector<std::string> paths;
-        std::vector<std::string> albums;
-        bool everything{false};
-    };
-    using ChangeObserver = std::function<void(const Change&)>;
+    using ChangeObserver = std::function<void(const CatalogueChange&)>;
     // Told of every change, on the thread that made it.
     void observe(ChangeObserver observer) { observer_ = std::move(observer); }
 
@@ -110,7 +102,7 @@ class LocalCatalogue final : public Catalogue {
     [[nodiscard]] core::Result<std::size_t> import_indexed_tag_ratings();
 
   private:
-    void changed(Change change) const {
+    void changed(CatalogueChange change) const {
         if (observer_) {
             observer_(change);
         }

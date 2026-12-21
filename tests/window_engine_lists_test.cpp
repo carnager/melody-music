@@ -2,6 +2,8 @@
 
 // The window test: lists kept on the engine and changed by other clients.
 
+#include "bench/engine_list_sync.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "window_test.hpp"
 #include "workspace/file_opening.hpp"
 
@@ -699,17 +701,27 @@ void BenchMainWindowTest::EngineLists::aScratchTabNeverReachesItsEngine() {
                                                              .items = {}},
                                    true);
     // Neither autosave nor starting playback needs a second copy for sync.
-    EngineListSync sync;
     int reads = 0;
-    const EngineListSync::ItemsOf snapshot = [&reads](const core::StableId&) {
+    EngineListSync sync{[&reads](const core::StableId&) {
         ++reads;
         return std::vector<persistence::EngineListItem>{};
-    };
-    sync.update({{.document = scratch->document}}, snapshot);
+    }};
+    sync.update({{.document = scratch->document}});
     std::optional<bool> ready;
-    sync.sendNow(scratch->document, snapshot, [&ready](bool sent) { ready = sent; });
+    sync.sendNow(scratch->document, [&ready](bool sent) { ready = sent; });
     QCOMPARE(ready, std::optional{false});
     QCOMPARE(reads, 0);
+
+    // A saved list reads once for consecutive header-only saves. Starting
+    // playback asks for the current rows, including edits since the last save.
+    auto saved = scratch->document;
+    saved.kind = persistence::ListKind::saved;
+    sync.update({{.document = saved, .items = false}});
+    QCOMPARE(reads, 1);
+    sync.update({{.document = saved, .items = false}});
+    QCOMPARE(reads, 1);
+    sync.sendNow(saved, [](bool) {});
+    QCOMPARE(reads, 2);
 
     const auto id = scratch->document.id.to_string();
     LocalTrackRow row;

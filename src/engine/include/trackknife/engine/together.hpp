@@ -2,7 +2,6 @@
 #pragma once
 
 #include "trackknife/core/result.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/interruptible_pause.hpp"
 #include "trackknife/engine/job_registry.hpp"
 #include "trackknife/engine/player.hpp"
@@ -20,6 +19,8 @@
 #include <vector>
 
 namespace trackknife::engine {
+
+class Catalogue;
 
 // Listening together, the engine's part. Hosting, it tells a
 // melody-together server what it plays -- each track, seek and pause --

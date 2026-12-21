@@ -44,7 +44,12 @@ class EngineListSync final : public QObject {
     Q_OBJECT
 
   public:
-    explicit EngineListSync(QObject* parent = nullptr);
+    // A list's entries as its engine stores them, read from the tab when the
+    // sync needs them; none, it is gone.
+    using ItemsOf = std::function<std::optional<std::vector<persistence::EngineListItem>>(
+        const core::StableId& id)>;
+
+    explicit EngineListSync(ItemsOf items_of, QObject* parent = nullptr);
 
     // The connection an engine's lists go to; null, it has none
     // (no longer, or not yet).
@@ -52,20 +57,14 @@ class EngineListSync final : public QObject {
     // An engine known by one key is known by another from now: the remote
     // once it has said who it is. Its lists and pending removals go along.
     void rekey(const EngineKey& from, const EngineKey& to);
-    // A list's entries as its engine stores them, read from the tab when the
-    // sync needs them; none, it is gone.
-    using ItemsOf = std::function<std::optional<std::vector<persistence::EngineListItem>>(
-        const core::StableId& id)>;
     // After every save of the workspace: every list, with whether its items
     // changed since the last save. A list not among them was closed.
-    void update(const std::vector<persistence::ListDocumentWrite>& documents,
-                const ItemsOf& items_of);
+    void update(const std::vector<persistence::ListDocumentWrite>& documents);
     // One list, sent now rather than at the next save, and `then`
     // told once the engine holds it as the window shows it -- true -- or that
     // it will not -- false: no engine, unsaved
     // edits of a saved list, a conflict. What plays the list waits for this.
-    void sendNow(const persistence::ListDocument& document, const ItemsOf& items_of,
-                 std::function<void(bool)> then);
+    void sendNow(const persistence::ListDocument& document, std::function<void(bool)> then);
     // An engine connected, or connected again: compared anew before anything
     // more is sent to it.
     void reconnected(const EnginePlayback* engine);
@@ -158,7 +157,7 @@ class EngineListSync final : public QObject {
     [[nodiscard]] Engine& stateFor(const EngineKey& key);
     [[nodiscard]] EngineKey keyOf(const EnginePlayback* playback) const;
     // Takes in one written document's header and, when it changed, its items.
-    void take(const persistence::ListDocument& document, bool changed, const ItemsOf& items_of);
+    void take(const persistence::ListDocument& document, bool changed);
     // Sends whatever the engine still lacks of one list.
     void sync(const std::string& id);
     // Tells those waiting on a list whether it is in step.
@@ -176,7 +175,7 @@ class EngineListSync final : public QObject {
     std::map<EngineKey, Engine> engines_;
     std::unordered_map<std::string, Known> known_;
     // Read from the tab when a list has to be sent, between saves.
-    ItemsOf items_of_;
+    const ItemsOf items_of_;
     int in_flight_{0};
     // Deletions that raced a write are repeated until acknowledged.
     static constexpr auto removals_key = "lists/pending-removals";

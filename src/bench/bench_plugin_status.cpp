@@ -5,6 +5,7 @@
 // plugin's panel, and files into a list.
 
 #include "bench/bench_main_window.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "workspace/plugin_host.hpp"
 #include "workspace/workspace.hpp"
 
@@ -280,7 +281,7 @@ bool BenchMainWindow::openPluginLink(const QUrl& url, const bool inside) {
         const QString label = !parsed->title.isEmpty()   ? parsed->title
                               : !parsed->album.isEmpty() ? parsed->album
                                                          : parsed->artist;
-        std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
+        auto catalogue = source->openDeferred();
         const QPointer<BenchMainWindow> self{this};
         static_cast<void>(QtConcurrent::run([self, catalogue = std::move(catalogue), library_key,
                                              parsed = *parsed, queries, label] {

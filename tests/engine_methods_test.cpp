@@ -8,6 +8,7 @@
 #include "trackknife/engine/catalogue_methods.hpp"
 #include "trackknife/engine/change_batch.hpp"
 #include "trackknife/engine/job_methods.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #ifdef MELODY_ENABLE_LIBRARY_WATCH
 #include "trackknife/engine/library_watch.hpp"
 #endif
@@ -423,7 +424,7 @@ void the_library_is_watched(const std::filesystem::path& directory,
     require(catalogue.add_root(music.string()).has_value(), "the folder is added");
     std::mutex mutex;
     std::size_t changes = 0;
-    catalogue.observe([&](const engine::LocalCatalogue::Change&) {
+    catalogue.observe([&](const engine::CatalogueChange&) {
         const std::lock_guard lock{mutex};
         ++changes;
     });

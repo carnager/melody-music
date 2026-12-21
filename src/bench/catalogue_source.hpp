@@ -3,15 +3,17 @@
 #pragma once
 
 #include "bench/engine_launcher.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/protocol/client.hpp"
 
 #include <QString>
 
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <optional>
+
+namespace trackknife::engine {
+class Catalogue;
+}
 
 namespace trackknife::bench {
 
@@ -46,12 +48,12 @@ class CatalogueSource final {
     // because it blocks. A dropped connection is made again here -- starting
     // this computer's engine again if that is the one -- so the library comes
     // back after an engine restart without restarting the window.
-    [[nodiscard]] std::unique_ptr<engine::Catalogue> open() const;
+    [[nodiscard]] std::shared_ptr<engine::Catalogue> open() const;
     // For a caller on the window's thread: answers at once, and the
     // catalogue connects on its first question, on whichever thread asks
     // it -- the worker it is handed to. Like open()'s, it holds what it needs
     // of the connection and may outlive this.
-    [[nodiscard]] std::unique_ptr<engine::Catalogue> openDeferred() const;
+    [[nodiscard]] std::shared_ptr<engine::Catalogue> openDeferred() const;
 
     // Where the engine is -- a socket or a TCP address with its token.
     // Empty when no engine is configured.

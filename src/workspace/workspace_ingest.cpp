@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "trackknife/engine/catalogue.hpp"
 #include "workspace/desktop_presence.hpp"
 #include "workspace/workspace.hpp"
 
@@ -12,6 +13,7 @@
 #include "uicommon/local_artwork.hpp"
 #include "workspace/workspace_view.hpp"
 
+#include <QFutureWatcher>
 #include <QSettings>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
@@ -86,7 +88,7 @@ void Workspace::enqueueUnprobedRows(ListTab& tab) {
     }
     // Opened here, used there: it holds its own reference to the connection,
     // and connects there, not on this thread.
-    std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
+    auto catalogue = source->openDeferred();
     using Found = std::vector<persistence::LibraryTrackSnapshot>;
     auto* watcher = new QFutureWatcher<Found>(this);
     const auto id = QString::fromStdString(tab.document.id.to_string());
@@ -166,7 +168,7 @@ void Workspace::syncArtwork(ListTab& tab) {
     if (source == nullptr) {
         return;
     }
-    std::shared_ptr<engine::Catalogue> engine{source->openDeferred()};
+    auto engine = source->openDeferred();
     const auto& rows = tab.model->rows();
     for (int row = 0; row < static_cast<int>(rows.size()); ++row) {
         const auto& track = rows[static_cast<std::size_t>(row)];
@@ -200,8 +202,7 @@ QImage Workspace::coverFor(const LocalTrackRow& track, const EngineKey& engine_k
     // Not in any list: fetched as a tab's would be, from the engine that has
     // the file.
     if (auto* catalogue = catalogueOf(engine_key)) {
-        covers_.request(key, cover_of(std::shared_ptr<engine::Catalogue>{catalogue->openDeferred()},
-                                      track.raw_path));
+        covers_.request(key, cover_of(catalogue->openDeferred(), track.raw_path));
     }
     return {};
 }

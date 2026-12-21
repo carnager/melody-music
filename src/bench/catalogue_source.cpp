@@ -15,6 +15,7 @@
 #include <QSettings>
 
 #include <functional>
+#include <mutex>
 #include <utility>
 
 namespace trackknife::bench {
@@ -194,12 +195,12 @@ engine::RemoteCatalogue::Connection CatalogueSource::Link::open() {
                           .toStdString());
 }
 
-std::unique_ptr<engine::Catalogue> CatalogueSource::open() const {
-    return std::make_unique<engine::RemoteCatalogue>(link_->open());
+std::shared_ptr<engine::Catalogue> CatalogueSource::open() const {
+    return std::make_shared<engine::RemoteCatalogue>(link_->open());
 }
 
-std::unique_ptr<engine::Catalogue> CatalogueSource::openDeferred() const {
-    return std::make_unique<engine::RemoteCatalogue>([link = link_] { return link->open(); });
+std::shared_ptr<engine::Catalogue> CatalogueSource::openDeferred() const {
+    return std::make_shared<engine::RemoteCatalogue>([link = link_] { return link->open(); });
 }
 
 QString CatalogueSource::failure() const {

@@ -141,7 +141,8 @@ persistence::ListDocument document_of(const core::StableId& id, const Json& answ
 }
 } // namespace
 
-EngineListSync::EngineListSync(QObject* parent) : QObject(parent) {
+EngineListSync::EngineListSync(ItemsOf items_of, QObject* parent)
+    : QObject(parent), items_of_(std::move(items_of)) {
     for (const auto& pending : QSettings{}.value(QLatin1String(removals_key)).toStringList()) {
         // "engine<TAB>id".
         if (const auto tab = pending.indexOf(QLatin1Char('\t')); tab > 0) {
@@ -239,8 +240,7 @@ EngineKey EngineListSync::keyOf(const EnginePlayback* playback) const {
     return {};
 }
 
-void EngineListSync::take(const persistence::ListDocument& document, const bool changed,
-                          const ItemsOf& items_of) {
+void EngineListSync::take(const persistence::ListDocument& document, const bool changed) {
     auto& known = known_[document.id.to_string()];
     known.engine = EngineKey::of(document);
     known.dirty = document.dirty;
@@ -248,7 +248,7 @@ void EngineListSync::take(const persistence::ListDocument& document, const bool 
     // Unchanged since the last save, a list keeps the entries read then; one
     // this window has not read yet is read once.
     if (changed || !known.local) {
-        if (auto items = items_of(document.id)) {
+        if (auto items = items_of_(document.id)) {
             known.local = prints_of(*items);
             known.items = std::move(*items);
         }
@@ -271,14 +271,12 @@ void EngineListSync::settle(Known& known, const bool ready) {
     }
 }
 
-void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& documents,
-                            const ItemsOf& items_of) {
-    items_of_ = items_of;
+void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& documents) {
     std::unordered_set<std::string> present;
     for (const auto& write : documents) {
         if (write.document.kind == persistence::ListKind::saved) {
             present.insert(write.document.id.to_string());
-            take(write.document, write.items, items_of);
+            take(write.document, write.items);
         }
     }
     for (const auto& id : present) {
@@ -306,15 +304,14 @@ void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& d
     }
 }
 
-void EngineListSync::sendNow(const persistence::ListDocument& document, const ItemsOf& items_of,
+void EngineListSync::sendNow(const persistence::ListDocument& document,
                              std::function<void(bool)> then) {
     if (document.kind != persistence::ListKind::saved) {
         then(false);
         return;
     }
-    items_of_ = items_of;
     const auto id = document.id.to_string();
-    take(document, true, items_of);
+    take(document, true);
     auto& known = known_[id];
     known.waiting.push_back(std::move(then));
     // Not compared yet -- the window has only just connected: compared now,
@@ -372,7 +369,7 @@ void EngineListSync::sync(const std::string& id) {
     }
     if (!known.items || !known.local) {
         auto list_id = core::StableId::parse(id);
-        auto items = list_id && items_of_ ? items_of_(*list_id) : std::nullopt;
+        auto items = list_id ? items_of_(*list_id) : std::nullopt;
         if (!items) {
             settle(known, false);
             return;

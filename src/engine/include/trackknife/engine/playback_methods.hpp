@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/periodic_worker.hpp"
 
 #include "trackknife/engine/job_registry.hpp"
@@ -13,6 +12,8 @@
 #include <functional>
 
 namespace trackknife::engine {
+
+class Catalogue;
 
 // The player's state as a client sees it. Raw paths are base64, because a
 // path is bytes and a JSON string must be valid UTF-8.

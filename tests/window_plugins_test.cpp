@@ -2,6 +2,8 @@
 
 // The window test: plugins: their panels, actions and triggers.
 
+#include "bench/desktop_notifier.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "window_test.hpp"
 #include "workspace/plugin_host.hpp"
 

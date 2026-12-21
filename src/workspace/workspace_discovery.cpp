@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "trackknife/discovery/mdns.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/post_back.hpp"

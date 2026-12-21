@@ -3,13 +3,8 @@
 #pragma once
 
 #include "bench/catalogue_source.hpp"
-#include "bench/desktop_media_session.hpp"
-#include "bench/desktop_notifier.hpp"
 #include "bench/engine_key.hpp"
-#include "bench/engine_launcher.hpp"
-#include "bench/engine_list_sync.hpp"
 #include "bench/engine_playback.hpp"
-#include "bench/lastfm_service.hpp"
 #include "bench/local_list_model.hpp"
 #include "bench/local_playback_service.hpp"
 #include "bench/output_profile_store.hpp"
@@ -17,7 +12,6 @@
 #include "trackknife/audio/local_playback.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/local_sources.hpp"
-#include "trackknife/discovery/mdns.hpp"
 #include "trackknife/metadata/lyrics.hpp"
 #include "trackknife/persistence/list_edits.hpp"
 #include "trackknife/persistence/list_types.hpp"
@@ -27,9 +21,7 @@
 #include "workspace/file_work_types.hpp"
 #include "workspace/workspace_types.hpp"
 
-#include <QElapsedTimer>
 #include <QFuture>
-#include <QFutureWatcher>
 #include <QHash>
 #include <QImage>
 #include <QObject>
@@ -58,6 +50,11 @@
 // view shows a list and which panel shows a library, never what they are.
 class QTableView;
 
+namespace trackknife::discovery {
+class Browser;
+struct Found;
+} // namespace trackknife::discovery
+
 namespace trackknife::operations {
 struct MetadataCommitResult;
 struct FilePublicationCommitResult;
@@ -79,6 +76,9 @@ enum class LocalLibraryAction;
 class TabStore;
 class WorkspaceView;
 class DesktopPresence;
+class DesktopNotifier;
+class EngineListSync;
+struct LocalEngineSharing;
 class OutputChoices;
 class FileOpening;
 
@@ -396,8 +396,6 @@ class Workspace final : public QObject {
     // queue entry needs that the engine cannot read, so the list plays by
     // reference.
     [[nodiscard]] static std::vector<persistence::EngineListItem> engineItemsOf(const ListTab& tab);
-    // The sync's way of reading them, by list.
-    [[nodiscard]] EngineListSync::ItemsOf engineItems();
     [[nodiscard]] static persistence::ListDocument headerOf(const ListTab& tab);
     [[nodiscard]] static ListTab::Saved savedStateOf(const ListTab& tab);
     // Every list for a save: with items where they changed since the last.

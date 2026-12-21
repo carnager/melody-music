@@ -18,7 +18,7 @@ CatalogueChangeBatch::~CatalogueChangeBatch() {
     woken_.notify_all();
 }
 
-void CatalogueChangeBatch::add(const LocalCatalogue::Change& change) {
+void CatalogueChangeBatch::add(const CatalogueChange& change) {
     {
         const std::scoped_lock held{mutex_};
         for (const auto& path : change.paths) {
@@ -50,9 +50,9 @@ void CatalogueChangeBatch::run(const std::stop_token& stop) {
             woken_.wait_until(held, stop, due, [] { return false; });
             continue;
         }
-        LocalCatalogue::Change batch{.paths = std::exchange(paths_, {}),
-                                     .albums = {albums_.begin(), albums_.end()},
-                                     .everything = std::exchange(everything_, false)};
+        CatalogueChange batch{.paths = std::exchange(paths_, {}),
+                              .albums = {albums_.begin(), albums_.end()},
+                              .everything = std::exchange(everything_, false)};
         seen_paths_.clear();
         albums_.clear();
         first_.reset();

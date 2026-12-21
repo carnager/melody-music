@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "bench/engine_list_sync.hpp"
 #include "workspace/workspace.hpp"
 
 #include "workspace/file_opening.hpp"
@@ -458,7 +459,7 @@ void Workspace::persistNow(const bool wait) {
         }
     }
     if (list_sync_ != nullptr) {
-        list_sync_->update(writes, engineItems());
+        list_sync_->update(writes);
     }
     const auto settle =
         [this](const std::vector<std::pair<core::StableId, ListTab::Saved>>& states) {

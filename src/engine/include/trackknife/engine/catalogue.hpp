@@ -4,12 +4,13 @@
 
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
+#include "trackknife/engine/catalogue_types.hpp"
 #include "trackknife/engine/dynamic_selection.hpp"
 #include "trackknife/metadata/lyrics.hpp"
 #include "trackknife/persistence/library_types.hpp"
 #include "trackknife/query/tkq.hpp"
 
-#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -17,25 +18,6 @@
 #include <vector>
 
 namespace trackknife::engine {
-
-// Live counters fed by `artist.fetch_missing` while it walks the library.
-struct ArtistImageFetchProgress {
-    std::atomic<std::size_t> done{0};
-    std::atomic<std::size_t> total{0};
-    std::atomic<std::size_t> fetched{0};
-    std::atomic<std::size_t> existing{0};
-    std::atomic<std::size_t> missing{0};
-    std::atomic<std::size_t> failed{0};
-};
-
-struct ArtistImageFetchResult {
-    std::size_t total{0};
-    std::size_t fetched{0};
-    std::size_t existing{0};
-    std::size_t missing{0};
-    std::size_t failed{0};
-    bool cancelled{false};
-};
 
 // Catalogue operations are synchronous. Desktop callers run them on workers,
 // including jobs whose progress the UI reads through atomic counters.

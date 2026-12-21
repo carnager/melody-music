@@ -2,8 +2,10 @@
 
 // The window test: the settings dialog, shortcuts, backup and restore.
 
+#include "bench/lastfm_service.hpp"
 #include "window_test.hpp"
 #include "workspace/desktop_presence.hpp"
+#include "workspace/lastfm_settings_session.hpp"
 
 #include "bench/file_scope_view.hpp"
 #include "trackknife/core/engine_state.hpp"

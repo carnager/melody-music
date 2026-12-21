@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/engine/together.hpp"
 #include "trackknife/core/config_file.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/formats/artwork.hpp"
 #include "trackknife/formats/cover_fitting.hpp"
 

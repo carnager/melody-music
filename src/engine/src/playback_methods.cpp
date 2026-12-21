@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/playback_methods.hpp"
+#include "trackknife/engine/catalogue.hpp"
 
 #include "trackknife/output/source_wire.hpp"
 #include "trackknife/protocol/message.hpp"

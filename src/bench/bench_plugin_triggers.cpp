@@ -4,6 +4,7 @@
 // so often, when Melody starts, or from Workspace › Run.
 
 #include "bench/bench_main_window.hpp"
+#include "bench/desktop_notifier.hpp"
 #include "workspace/plugin_host.hpp"
 #include "workspace/workspace.hpp"
 

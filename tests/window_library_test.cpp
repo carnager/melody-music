@@ -2,6 +2,7 @@
 
 // The window test: the library's rows: discs, segments, what the tagger reads, folders opened.
 
+#include "trackknife/engine/catalogue.hpp"
 #include "window_test.hpp"
 
 #include "trackknife/core/engine_state.hpp"

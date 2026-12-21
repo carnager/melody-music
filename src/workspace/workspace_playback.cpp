@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#include "bench/engine_list_sync.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
 #include "workspace/workspace.hpp"
@@ -37,18 +39,6 @@ std::vector<persistence::EngineListItem> Workspace::engineItemsOf(const ListTab&
                          .replay_gain = cueReplayGain(row)});
     }
     return items;
-}
-
-EngineListSync::ItemsOf Workspace::engineItems() {
-    return
-        [this](
-            const core::StableId& id) -> std::optional<std::vector<persistence::EngineListItem>> {
-            const auto* tab = tabForDocument(id);
-            if (tab == nullptr) {
-                return std::nullopt;
-            }
-            return engineItemsOf(*tab);
-        };
 }
 
 namespace {
@@ -223,7 +213,7 @@ void Workspace::syncEngineQueue() {
         }
     };
     if (list_sync_ != nullptr) {
-        list_sync_->sendNow(tab->document, engineItems(), replace);
+        list_sync_->sendNow(tab->document, replace);
     } else {
         replace(false);
     }
@@ -527,7 +517,7 @@ void Workspace::playRow(ListTab& tab, const int row) {
         playback->play(playing->model->rows(), entry, document_text(id));
     };
     if (list_sync_ != nullptr) {
-        list_sync_->sendNow(tab.document, engineItems(), play);
+        list_sync_->sendNow(tab.document, play);
     } else {
         play(false);
     }
@@ -681,7 +671,7 @@ Workspace::lyricsOfPlaying(const EnginePlayback::State& state) {
     if (raw_path.empty()) {
         return std::nullopt;
     }
-    std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
+    auto catalogue = source->openDeferred();
     return QtConcurrent::run([catalogue = std::move(catalogue), raw_path = std::move(raw_path)] {
         return catalogue->lyrics(raw_path);
     });
@@ -695,13 +685,13 @@ std::optional<QFuture<PluginPanelLibrary>> Workspace::pluginLibraryOf(const std:
     if (!playingOnEngine() || source == nullptr || raw_path.empty()) {
         return std::nullopt;
     }
-    std::shared_ptr<engine::Catalogue> catalogue{source->openDeferred()};
+    auto catalogue = source->openDeferred();
     // The artist's albums are the library's, wherever the file plays.
     std::shared_ptr<engine::Catalogue> library;
     std::vector<std::string> folders;
     if (const auto* holder = this->link(libraryKey()); artist_albums && holder != nullptr) {
         if (auto* held = catalogueOf(holder->key)) {
-            library = std::shared_ptr<engine::Catalogue>{held->openDeferred()};
+            library = held->openDeferred();
         }
         if (holder->browser) {
             folders = holder->browser->rootPaths();

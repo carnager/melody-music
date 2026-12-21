@@ -5,12 +5,15 @@
 #include "bench/local_list_model.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/result.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include <QObject>
 #include <QString>
 #include <QVector>
 #include <functional>
 #include <vector>
+
+namespace trackknife::engine {
+class Catalogue;
+}
 
 namespace trackknife::bench {
 

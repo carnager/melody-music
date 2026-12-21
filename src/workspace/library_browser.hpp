@@ -6,7 +6,7 @@
 #include "bench/engine_key.hpp"
 #include "bench/local_list_model.hpp"
 #include "trackknife/core/cancellation.hpp"
-#include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/catalogue_types.hpp"
 #include "trackknife/persistence/library_types.hpp"
 #include "trackknife/query/tkq.hpp"
 #include "workspace/library_tree_model.hpp"

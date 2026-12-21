@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/catalogue_methods.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/revision_wire.hpp"
 #include "trackknife/engine/track_description.hpp"
 #include "trackknife/formats/artwork.hpp"
@@ -79,7 +80,7 @@ render_snapshots(const std::vector<persistence::LibraryTrackSnapshot>& snapshots
 
 } // namespace
 
-protocol::Event catalogue_change_event(const LocalCatalogue::Change& change) {
+protocol::Event catalogue_change_event(const CatalogueChange& change) {
     auto paths = Json::array();
     for (const auto& path : change.paths) {
         paths.push_back(protocol::encode_raw_path(path));

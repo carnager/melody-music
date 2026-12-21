@@ -4,7 +4,6 @@
 
 #include "trackknife/core/listen_accounting.hpp"
 #include "trackknife/core/stable_id.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/periodic_worker.hpp"
 #include "trackknife/engine/player.hpp"
 
@@ -21,6 +20,8 @@
 #include <vector>
 
 namespace trackknife::engine {
+
+class Catalogue;
 
 // What is playing, as a scrobbling service is told it.
 struct HeardTrack final {

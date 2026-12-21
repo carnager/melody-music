@@ -3,7 +3,6 @@
 #pragma once
 
 #include "trackknife/core/result.hpp"
-#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/player.hpp"
 #include "trackknife/engine/scrobbling.hpp"
 #include "trackknife/protocol/dispatch.hpp"

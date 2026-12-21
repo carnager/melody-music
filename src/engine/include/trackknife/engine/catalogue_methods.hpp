@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "trackknife/engine/catalogue_types.hpp"
 #include "trackknife/engine/job_registry.hpp"
-#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/protocol/dispatch.hpp"
 
 #include <functional>
@@ -11,11 +11,13 @@
 
 namespace trackknife::engine {
 
+class Catalogue;
+
 // What changed in the library, as told to every client:
 //   catalogue.changed {paths: [raw path], albums: [album key], everything}
 // paths re-read or dropped, the albums they touched, or after a scan or a
 // change of folders, everything. Keys and paths encoded as raw paths.
-[[nodiscard]] protocol::Event catalogue_change_event(const LocalCatalogue::Change& change);
+[[nodiscard]] protocol::Event catalogue_change_event(const CatalogueChange& change);
 
 // Binds the catalogue's read and rating operations onto a
 // dispatcher. Long operations are deliberately absent -- `catalogue.scan` is a

@@ -198,7 +198,7 @@ core::Result<std::size_t> LocalCatalogue::refresh(const std::vector<std::string>
             }
         }
         auto after = library->albums_touching(present);
-        Change change{.paths = raw_paths, .albums = {}, .everything = false};
+        CatalogueChange change{.paths = raw_paths, .albums = {}, .everything = false};
         if (before) {
             change.albums = std::move(*before);
         }

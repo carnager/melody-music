@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/engine_playback.hpp"
+#include "bench/catalogue_source.hpp"
 
 #include "bench/list_requests.hpp"
 #include "trackknife/engine/playback_methods.hpp"

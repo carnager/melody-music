@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/scrobbling.hpp"
+#include "trackknife/engine/catalogue.hpp"
 
 #include "trackknife/core/config_file.hpp"
 #include "trackknife/protocol/message.hpp"

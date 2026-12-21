@@ -14,6 +14,7 @@
 #include "trackknife/core/posix.hpp"
 #include "trackknife/core/stable_id.hpp"
 #include "trackknife/discovery/mdns.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #if MELODY_ENABLE_UPNP
 #include "trackknife/discovery/upnp.hpp"
 #endif
@@ -659,13 +660,13 @@ int main(int argc, char** argv) {
     auto arrivals = std::make_shared<trackknife::engine::AlbumArrivals>(catalogue, sink, settle);
     // Told once a write's files are all re-read, not file by file.
     auto batch = std::make_shared<trackknife::engine::CatalogueChangeBatch>(sink);
-    catalogue.observe([batch, weak = std::weak_ptr{arrivals}](
-                          const trackknife::engine::LocalCatalogue::Change& change) {
-        batch->add(change);
-        if (const auto alive = weak.lock()) {
-            alive->changed();
-        }
-    });
+    catalogue.observe(
+        [batch, weak = std::weak_ptr{arrivals}](const trackknife::engine::CatalogueChange& change) {
+            batch->add(change);
+            if (const auto alive = weak.lock()) {
+                alive->changed();
+            }
+        });
 
     // Jobs report through the sockets, so the registry is given its sink and
     // must be destroyed before the servers it writes to.

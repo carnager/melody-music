@@ -4,6 +4,9 @@
 // and the window's Last.fm sign-in.
 
 #include "workspace/desktop_presence.hpp"
+#include "bench/desktop_media_session.hpp"
+#include "bench/desktop_notifier.hpp"
+#include "bench/lastfm_service.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "workspace/workspace.hpp"

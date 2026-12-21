@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "bench/catalogue_source.hpp"
 #include "bench/dynamic_playlist_definition.hpp"
 #include "bench/local_list_model.hpp"
 #include "trackknife/audio/local_playback.hpp"
@@ -32,6 +31,8 @@
 #include <vector>
 
 namespace trackknife::bench {
+
+class CatalogueSource;
 
 // Only a CUE sheet's REM values override what the engine reads for itself.
 [[nodiscard]] std::optional<formats::ReplayGainInfo> cueReplayGain(const LocalTrackRow& row);

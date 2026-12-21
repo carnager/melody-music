@@ -630,8 +630,7 @@ void trackknife::bench::BenchMainWindow::openQuickPick(const QuickPickKind kind)
         showMessage(QStringLiteral("The library's engine is not connected"), 4'000);
         return;
     }
-    auto* popup = new QuickPickPopup(kind, std::shared_ptr<engine::Catalogue>{source->open()},
-                                     source->name(), this);
+    auto* popup = new QuickPickPopup(kind, source->open(), source->name(), this);
     connect(popup, &QuickPickPopup::chosen, library,
             [library](std::vector<persistence::LibraryEntry> picked, LocalLibraryAction action) {
                 // Exactly what the library's own menu does with it.

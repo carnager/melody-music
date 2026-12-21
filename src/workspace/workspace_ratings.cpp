@@ -4,6 +4,7 @@
 // each engine's lists read and store theirs there -- one at a time, off the
 // UI thread, through the engine's catalogue.
 
+#include "trackknife/engine/catalogue.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/post_back.hpp"
@@ -54,7 +55,7 @@ void Workspace::refreshNewRatings() {
         }
         const QPointer workspace{this};
         const auto* asking = engine_link.get();
-        auto library = std::shared_ptr<engine::Catalogue>{catalogue->openDeferred()};
+        auto library = catalogue->openDeferred();
         static_cast<void>(QtConcurrent::run(
             &catalogue_work_, [workspace, library, keys = std::move(keys), asking]() mutable {
                 auto values = library->ratings(keys);
@@ -146,7 +147,7 @@ void Workspace::rate(const EngineKey& engine, const QStringList& hashes, const b
         keys.push_back(hash.toStdString());
     }
     const QPointer workspace{this};
-    auto library = std::shared_ptr<engine::Catalogue>{catalogue->openDeferred()};
+    auto library = catalogue->openDeferred();
     static_cast<void>(QtConcurrent::run(
         &catalogue_work_, [workspace, library, keys = std::move(keys), album, rating, engine] {
             QString error;

@@ -5,6 +5,9 @@
 // come and go, and let go of. Nothing here reads the remote files: what they
 // are comes from the engine that has them.
 
+#include "bench/desktop_notifier.hpp"
+#include "bench/engine_list_sync.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
 #include "uicommon/debug_log.hpp"
 #include "workspace/library_browser.hpp"
@@ -90,7 +93,12 @@ void Workspace::connectLocalEngine() {
     connect(localPlayback(), &EnginePlayback::failed, this, [this](const QString& message) {
         view_->showMessage(QStringLiteral("Engine: %1").arg(message), 8'000);
     });
-    list_sync_ = new EngineListSync(this);
+    list_sync_ = new EngineListSync(
+        [this](const core::StableId& id) {
+            const auto* tab = tabForDocument(id);
+            return tab ? std::optional{engineItemsOf(*tab)} : std::nullopt;
+        },
+        this);
     list_sync_->setEngine(EngineKey::local(), localPlayback());
     connect(list_sync_, &EngineListSync::adopted, this, &Workspace::adoptEngineList);
     connect(list_sync_, &EngineListSync::wantsSave, this, &Workspace::schedulePersist);
@@ -402,8 +410,9 @@ void Workspace::loadListHistory(LocalListModel& model, const EngineKey& engine) 
         return;
     }
     // Asked of the list's engine, off the window's thread.
-    QtConcurrent::run([catalogue = std::shared_ptr{catalogues->openDeferred()},
-                       sources = std::move(sources)] { return catalogue->history_facts(sources); })
+    QtConcurrent::run([catalogue = catalogues->openDeferred(), sources = std::move(sources)] {
+        return catalogue->history_facts(sources);
+    })
         .then(this, [loaded = QPointer{&model}, entries = std::move(entries)](
                         core::Result<std::vector<std::array<std::int64_t, 6>>> history) {
             // Its list closed meanwhile.

@@ -3,6 +3,8 @@
 // The window test: engines elsewhere: their tabs, passwords and libraries.
 
 #include "bench/setup_dialog.hpp"
+#include "trackknife/discovery/mdns.hpp"
+#include "trackknife/engine/catalogue.hpp"
 #include "window_test.hpp"
 #include "workspace/file_opening.hpp"
 #include "workspace/settings_session.hpp"

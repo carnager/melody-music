@@ -2,6 +2,7 @@
 
 // The window test: the desktop: notifications, MPRIS, keeping the computer awake.
 
+#include "bench/desktop_notifier.hpp"
 #include "window_test.hpp"
 #include "workspace/desktop_presence.hpp"
 

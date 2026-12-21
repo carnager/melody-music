@@ -9,6 +9,7 @@
 #include "test_checks.hpp"
 #include "trackknife/engine/catalogue_methods.hpp"
 #include "trackknife/engine/job_methods.hpp"
+#include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/remote_catalogue.hpp"
 #include "trackknife/engine/server.hpp"
 #include "trackknife/query/tkq.hpp"
