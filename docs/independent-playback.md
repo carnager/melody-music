@@ -1,14 +1,37 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Independent playback
 
-Music is playing in the living room. On Android, open **Speakers** and
-choose **⋮ → Control this output** beside your phone. Play an album. The
-living room keeps playing. Use the same menu beside **Living room** to turn
-it down while your phone carries on.
+## On Android
 
-On desktop, use **Control** beside a speaker. The check mark shows which
-speaker the controls, queue and Up Next belong to. Anyone else controlling
-the same music sees the changes. Your library, tabs and selection stay put.
+Music is playing in the living room. Open **Speakers** and tap **This
+phone**. Play an album. The living room keeps playing, with its own controls
+above the mini-player. Tap its square **Stop** button to stop just that room.
+
+When you first open the library, Melody looks at what's playing.
+
+- If this phone is playing, its queue stays in the mini-player.
+- If only one other speaker is playing, the phone controls it.
+- If several other speakers are playing, **Speakers** opens so you can choose.
+- If nothing is playing, Melody chooses this phone when it's available as
+  a speaker. Nothing starts until you press Play.
+
+The album's Play button names the destination. Tap the speaker name on the
+mini-player or the speaker icon beside search to change it. Tapping a name
+in **Speakers** switches control and leaves the music where it is.
+
+You can pause, resume or stop any playing room directly in **Speakers**.
+Up to two other playing or paused rooms also appear above the mini-player.
+If space is tight, tap the summary there to see them all. Stopping a room
+removes its shortcut and keeps its queue.
+
+## On desktop
+
+Use **Control** beside a speaker in the output menu. The check mark shows
+which speaker the controls, queue and Up Next belong to. Anyone else
+controlling the same music sees the changes. Your library, tabs and
+selection stay put.
+
+## When a speaker disconnects
 
 The desktop and Android speaker lists show online speakers. If the one
 you're controlling disconnects, it stays checked and marked **offline**.
@@ -18,20 +41,24 @@ intact. You can still rename or hide them in desktop Settings while offline.
 
 ## Taking the music with you
 
-Click or tap the **speaker name** to move the music, keeping its position
-and play or pause state. When the destination is empty, the music moves
-straight there. Volume, ReplayGain mode and device settings belong to
-each speaker.
+On Android, open **Speakers**, choose **Move music from …** above the
+speaker list and tap the destination. The button appears when the queue
+has music and another speaker is online. On desktop, click the destination's
+name in the output menu.
+
+An empty speaker takes over immediately, keeping the track position and
+play or pause state. Volume, ReplayGain and device settings stay with each
+speaker.
 
 If both speakers have music, Melody shows what is on the other speaker.
 Paused and stopped queues and pending requests count too.
 
-- **Control** lets you operate the other speaker. Both queues stay put.
+- On desktop, **Control** lets you operate the other speaker. Both queues stay put.
 - **Move here** swaps the queues. The other queue waits paused on the
   speaker you came from. Resume it there whenever you like.
 - **Cancel** leaves things as they were.
 
-If your current queue is empty, choosing a busy speaker just gives you
+On desktop, if your current queue is empty, choosing a busy speaker just gives you
 control of it. If the queues change while you are deciding, Melody can
 ask you to choose again.
 
@@ -56,8 +83,8 @@ by `melody-cli --json outputs`.
 
 ## What the engine keeps
 
-New clients start on the original queue, as does the Home Assistant media
-player. Choosing **Control** on an unused speaker gives it an empty queue.
+Desktop clients and the Home Assistant media player start on the original
+queue. Taking control of an unused speaker gives it an empty queue.
 This starts no music. One engine keeps up to 16 independent queues,
 including empty ones. They share the catalogue, saved lists, history and
 scrobbling accounts. Each keeps its own position, playback modes and

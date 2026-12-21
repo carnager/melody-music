@@ -100,6 +100,9 @@ class EngineClient(
     private var endpoint: Endpoint? = null
     var playback = "main"
         private set
+    private enum class SpeakerChoice { Pending, Automatic, Explicit }
+    private var speakerChoice = SpeakerChoice.Pending
+    val speakerChosen get() = speakerChoice == SpeakerChoice.Explicit
     private var changingOutput = false
     private var queueRevision = -1L
     private var requestsRevision = -1L
@@ -110,7 +113,11 @@ class EngineClient(
      */
     fun connect(to: Endpoint, id: String? = null) {
         session?.cancel()
-        if (id?.let { it != _engineId.value } ?: (endpoint?.sameAddress(to) != true)) playback = "main"
+        if (id?.let { it != _engineId.value } ?: (endpoint?.sameAddress(to) != true)) {
+            playback = "main"
+            speakerChoice = SpeakerChoice.Pending
+            _outputs.value = emptyList()
+        }
         if (endpoint?.sameAddress(to) != true || id != null) _engineId.value = id
         endpoint = to
         covers?.close()
@@ -332,7 +339,8 @@ class EngineClient(
     private suspend fun refreshOutputs() {
         val connection = control ?: return
         runCatching {
-            adoptOutputs(connection.call("outputs.list"))
+            val answer = connection.call("outputs.list")
+            if (control === connection) adoptOutputs(answer)
         }
     }
 
@@ -379,7 +387,11 @@ class EngineClient(
     private fun editPlayback(block: suspend (suspend (String, JSONObject?) -> JSONObject) -> Unit) {
         val target = playback
         val connection = control
-        if (changingOutput) return
+        if (changingOutput) {
+            _problems.tryEmit("Switching speakers, try again in a moment")
+            return
+        }
+        if (speakerChoice == SpeakerChoice.Pending) speakerChoice = SpeakerChoice.Automatic
         scope.launch {
             if (target != playback || control !== connection) return@launch
             block { method, params ->
@@ -431,18 +443,70 @@ class EngineClient(
     fun cycleSingle() = setModes(JSONObject().put("single", (_state.value.modes.single + 1) % 3))
     fun cycleConsume() = setModes(JSONObject().put("consume", (_state.value.modes.consume + 1) % 3))
 
-    fun selectOutput(output: Output, source: Output?, controlOnly: Boolean) {
+    /**
+     * Once per engine, when the library first opens. True asks the user to
+     * choose between several playing rooms. The agent can register after
+     * the first outputs.list, so wait for it when the house is quiet.
+     */
+    fun chooseInitialSpeaker(phone: String?): Boolean {
+        if (speakerChoice != SpeakerChoice.Pending || connection.value !is ConnectionState.Connected) return false
+        val online = outputs.value.filter { it.online }
+        if (online.isEmpty()) return false
+        val playing = online.filter { it.status == "playing" }
+        val here = online.firstOrNull { phone != null && it.isThisPhone(phone) }
+        if (playing.isEmpty() && here == null && phone != null) return false
+        speakerChoice = SpeakerChoice.Automatic
+        val target = when {
+            here?.status == "playing" -> here
+            playing.size > 1 -> return true
+            else -> playing.singleOrNull() ?: here
+        }
+        if (target != null) switchSpeaker(target, null)
+        return false
+    }
+
+    /** Address this row's queue without adopting it or changing the sleep timer. */
+    fun roomTransport(output: Output, stop: Boolean = false) {
         val connection = control ?: return
-        if (changingOutput || output.selected) return
+        if (!output.hasTransport || !output.online) return
+        val method = when {
+            stop -> "playback.stop"
+            output.status == "playing" -> "playback.pause"
+            else -> "playback.resume"
+        }
+        scope.launch {
+            val current = outputs.value.firstOrNull { it.id == output.id }
+            if (control !== connection || current?.online != true ||
+                current.playback != output.playback || current.status != output.status) return@launch
+            try {
+                val answer = connection.call(method, JSONObject().put("playback", output.playback))
+                if (control === connection && playback == output.playback) adoptState(answer)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                _problems.tryEmit(failure.message ?: "Could not control ${output.name}")
+            }
+        }
+    }
+
+    /** Tapping a name only takes control. A move supplies the reviewed source. */
+    fun selectOutput(output: Output, source: Output? = null) {
+        speakerChoice = SpeakerChoice.Explicit
+        switchSpeaker(output, source)
+    }
+
+    private fun switchSpeaker(output: Output, source: Output?) {
+        val connection = control ?: return
+        if (changingOutput || output.selected || !output.online) return
         changingOutput = true
         val params = JSONObject().put("id", output.id).put("playback", playback)
-        if (!controlOnly && source != null) {
+        if (source != null) {
             params.put("source", source.stamp)
             if (output.occupied) params.put("destination", output.stamp)
         }
         scope.launch {
             try {
-                val result = connection.call(if (controlOnly) "outputs.control" else "outputs.select", params)
+                val result = connection.call(if (source == null) "outputs.control" else "outputs.select", params)
                 val target = result.getString("playback")
                 val state = connection.call("playback.state", JSONObject().put("playback", target))
                 if (control !== connection) return@launch

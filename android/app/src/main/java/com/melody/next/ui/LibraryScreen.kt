@@ -369,6 +369,8 @@ private fun AlbumPage(vm: MainViewModel, album: LibraryEntry, tracks: List<Libra
     val engine by vm.app.followed.collectAsState()
     val state by engine.state.collectAsState()
     val here = engine === vm.client
+    val outputs by vm.client.outputs.collectAsState()
+    val destination = outputs.firstOrNull { it.selected }?.speakerLabel(vm.app.settings.speakerName)
     val tones = LocalTones.current
     // Artists named per track only when they differ from the album's:
     // a compilation shows them, a band's album does not repeat itself.
@@ -388,22 +390,26 @@ private fun AlbumPage(vm: MainViewModel, album: LibraryEntry, tracks: List<Libra
             ) {
                 Button(
                     onClick = { vm.perform(MainViewModel.Action.Play, Target.Album(album)) },
-                    contentPadding = PaddingValues(start = 16.dp, end = 22.dp),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp),
                 ) {
                     Icon(Icons.Default.PlayArrow, null)
                     Spacer(Modifier.width(4.dp))
-                    Text("Play", fontWeight = FontWeight.ExtraBold)
+                    Column {
+                        Text("Play", fontWeight = FontWeight.ExtraBold)
+                        if (destination != null) Text(destination, style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 FilledTonalButton(
                     onClick = { vm.perform(MainViewModel.Action.UpNext, Target.Album(album)) },
-                    contentPadding = PaddingValues(start = 14.dp, end = 18.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(containerColor = tones.raised),
                 ) {
                     Icon(Icons.AutoMirrored.Filled.PlaylistAdd, null)
                     Spacer(Modifier.width(6.dp))
                     Text("Up Next")
                 }
-                Spacer(Modifier.weight(1f))
                 DownloadButton(vm, album)
                 IconButton(onClick = { vm.act(Target.Album(album)) }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
             }

@@ -15,7 +15,7 @@
   [Melody Tagger](standalone-tagger.md) also uses the engine to read and
   edit files.
 - **Outputs** are where the sound comes out: the engine's own speakers, an
-  *agent* on a machine or phone, or an optional UPnP network renderer. Click a
+  *agent* on a machine or phone, or an optional UPnP network renderer. On desktop, click a
   speaker to move your music there mid-track. Choose **Control** beside it to play
   [different music on each speaker](independent-playback.md).
 
@@ -182,11 +182,11 @@ Playing opens over it, and the queue over Now Playing.
   and album lead to the library, the line under them to the queue. The words
   button shows the track's lyrics, lit line by line when they are synced.
   The options button names Single, Consume, ReplayGain and the sleep timer.
-- In **Speakers**, tap a name to move playback. Use **⋮ → Control this
-  output** to [switch queues](independent-playback.md) without moving music.
-- **Volume keys** adjust the phone's media volume while the phone itself
-  plays, even if you're controlling another room. When the phone is only
-  a remote, they adjust the selected speaker with a track loaded.
+- In [**Speakers**](independent-playback.md#on-android), tap a name to control
+  that room. Choose **Move music from …** to take the queue elsewhere.
+  Pause, resume or stop another room directly from its row.
+- **Volume keys** follow the room you control when it has a track loaded.
+  When controlling this phone they adjust its media volume.
 - **Outside the app**: a home-screen widget and a quick settings tile play,
   pause and skip.
 

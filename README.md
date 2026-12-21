@@ -19,10 +19,9 @@ open its folder in [Melody Tagger](docs/standalone-tagger.md).
 - **One library, independent queues.** Play an album on your phone while
   the living room keeps playing something else. Everyone shares the library,
   saved playlists and history. Close the desktop window and playback continues.
-- **Take the music with you.** Choose a speaker's name to move your music
-  there mid-track. Choose **Control** beside it to [control that speaker's
-  queue](docs/independent-playback.md) without moving anything. A computer,
-  Raspberry Pi, phone or UPnP receiver can be a speaker.
+- **Take the music with you.** [Move playback](docs/independent-playback.md)
+  mid-track between computers, phones, Raspberry Pis and UPnP receivers.
+  On Android you can pause or stop another room right above the mini-player.
 - **The same tag editor inside and outside Melody.** Open files or folders
   directly from your file manager with `melody-tagger`, or press
   **Alt+Return** in Melody. Edit many files at once, look albums up on

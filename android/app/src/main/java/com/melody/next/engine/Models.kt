@@ -227,9 +227,11 @@ data class Output(
     // Keep the controlled queue reachable so it can move to another speaker.
     val showInSelector: Boolean get() = online || selected
 
+    val hasTransport: Boolean get() = playback.isNotEmpty() && (status == "playing" || status == "paused")
+
     /** Whether this output is this phone's own speaker, even if renamed on the engine. */
     fun isThisPhone(speakerName: String): Boolean =
-        !local && (id == "agent:$speakerName" || name == speakerName)
+        id == "agent:$speakerName"
 
     companion object {
         fun from(json: JSONObject) = Output(

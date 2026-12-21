@@ -90,6 +90,7 @@ fun QueueEntry.toLibraryEntry() = LibraryEntry(
 class MainViewModel : ViewModel() {
     val app = MelodyApp.instance
     val client = app.client
+    var speakerSheet by mutableStateOf<EngineClient?>(null)
 
     // --- Where the screen is ---
     /** The library's home shows search -- its field has been tapped. */
@@ -194,6 +195,7 @@ class MainViewModel : ViewModel() {
                 if (level == LibraryLevel.Lists) reload()
                 kotlinx.coroutines.coroutineScope {
                     others.forEach { other ->
+                        launch { other.problems.collect { say(it) } }
                         launch { other.listsChanged.collect { id -> listChanged(id) } }
                         launch {
                             other.connection.collect { state ->

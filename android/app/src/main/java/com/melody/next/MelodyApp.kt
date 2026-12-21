@@ -103,7 +103,7 @@ class MelodyApp : Application() {
                             engine.state.collect { state ->
                                 val started = state.playing && !was
                                 was = state.playing
-                                if (started) following.started(engine)
+                                if (started && !followed.value.speakerChosen) following.started(engine)
                             }
                         }
                     }

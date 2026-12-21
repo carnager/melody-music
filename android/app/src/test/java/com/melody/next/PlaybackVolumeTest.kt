@@ -100,6 +100,14 @@ class PlaybackVolumeTest {
     }
 
     @Test
+    fun volumeFollowsTheControlledRoomWhenThisPhoneHasItsOwnQueue() {
+        val here = phone.copy(selected = false, playback = "phone", status = "playing")
+        val room = receiver.copy(playback = "main", status = "playing")
+        assertTrue(isRemoteOutput(listOf(here, room), phone.name, phoneLoaded = true, hasTrack = true))
+        assertFalse(isRemoteOutput(listOf(here, room.copy(online = false)), phone.name, phoneLoaded = true, hasTrack = true))
+    }
+
+    @Test
     fun usesRemoteVolumeWhenPlayingOnAnotherOutput() {
         assertTrue(
             isRemoteOutput(

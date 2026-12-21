@@ -21,7 +21,7 @@ You can undo writes while the editor that made them is open.
 a file manager or another player.
 
 [Independent playback](independent-playback.md) lets several speakers play
-different music. Click a speaker to move music or use **Control** to operate it.
+different music. You can control a speaker or move music to it mid-track.
 
 ## Toward 1.0
 
