@@ -5,6 +5,7 @@
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/local_list_model.hpp"
 #include "trackknife/core/unicode.hpp"
+#include "uicommon/track_grouping.hpp"
 
 #include <QElapsedTimer>
 #include <QtConcurrentRun>
@@ -202,7 +203,7 @@ void ListFind::pump() {
         const auto duration_text = [&owned_texts,
                                     &fields](const std::optional<std::int64_t> milliseconds) {
             if (milliseconds) {
-                owned_texts.push_back(utf8Bytes(formatTime(*milliseconds)));
+                owned_texts.push_back(utf8Bytes(ui::formatTrackMinutes(*milliseconds)));
                 fields.push_back(owned_texts.back());
             }
         };

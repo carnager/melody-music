@@ -141,6 +141,8 @@ struct TrackCell {
 [[nodiscard]] TrackCell trackCell(const QAbstractItemModel& model, int row, int column,
                                   const TrackCellContext& context);
 
+// Lists and playback keep counting minutes past the hour.
+[[nodiscard]] QString formatTrackMinutes(qint64 milliseconds);
 // m:ss, or h:mm:ss with hours.
 [[nodiscard]] QString formatTrackDuration(qint64 milliseconds);
 

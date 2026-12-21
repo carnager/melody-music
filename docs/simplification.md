@@ -73,6 +73,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Tagger selection refresh | 194,185 | 8,773 |
 | Playlist refresh after a write | 194,155 | 8,803 |
 | Tag editor audio details | 194,097 | 8,861 |
+| Tag lookups and playlist columns | 194,070 | 8,888 |
 
 ## Catalogue and file requests
 
@@ -764,6 +765,26 @@ probe replies. Both versions ran 200 probes and reported 2:13:20. From
 session start to the complete summary the median of five runs after warmup
 fell from 1,054 ms at `3798514f` to 18.2 ms. This measures session work,
 excluding disk, network and window rendering.
+
+## Tag lookups and playlist columns
+
+The desktop and engine now pick the first value directly from the winning
+tag layer. A single native lookup collects only the requested spelling.
+Logical and native field lists share the rules for preserving order and
+merging equal layers. A local comparison of the five lookup methods matched
+`d4bd7c08` over 10,000 generated documents with mixed spellings, empty values
+and all six provenance levels.
+
+The playlist uses the same columns and fallbacks when restoring a snapshot
+and refreshing edited tags. Only restoration computes rating keys. Lists,
+Find, playback and identification share the minutes display. The tag editor
+and album headers still show hours for long durations.
+
+With GCC at `-O2`, a 20-field document with four artist values took 31.4 ms
+before and 16.2 ms after for 100,000 sets of six first-value lookups (title,
+artist, album, album artist, date and track number). For 100,000 individual
+native artist lookups the times were 94.6 ms and 4.58 ms. These are local
+medians of five runs after warmup, with the document already in memory.
 
 ## Build sample
 

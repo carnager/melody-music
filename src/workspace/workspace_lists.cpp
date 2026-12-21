@@ -78,6 +78,7 @@ std::vector<LocalTrackRow> rowsOfItems(const std::span<const persistence::ListIt
         row.segment = item.segment;
         row.duration_ms = item.duration_ms;
         row.source_revision = item.source_revision;
+        row.metadata.fields.reserve(item.fields.size());
         for (const auto& field : item.fields) {
             const auto canonical_name =
                 field.name.empty()
@@ -98,7 +99,7 @@ std::vector<LocalTrackRow> rowsOfItems(const std::span<const persistence::ListIt
             }
         }
         remove_shadowed_probed_metadata(row.metadata);
-        project_display_metadata(row);
+        row.restoreSnapshotFields();
         row.probed = row.selection.stream_index.has_value() ||
                      row.selection.subsong_index.has_value() || row.segment.has_value() ||
                      row.duration_ms.has_value() || !item.fields.empty();

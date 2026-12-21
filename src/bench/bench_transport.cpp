@@ -20,6 +20,7 @@
 #include "uicommon/eliding_label.hpp"
 #include "uicommon/line_slider.hpp"
 #include "uicommon/rating_stars.hpp"
+#include "uicommon/track_grouping.hpp"
 #include "workspace/color_scheme.hpp"
 
 #include "uicommon/colour_mix.hpp"
@@ -1072,8 +1073,8 @@ void BenchMainWindow::refreshEngineTransport() {
         const QSignalBlocker blocker{seek_};
         seek_->setValue(static_cast<int>(std::clamp<qint64>(state.position_ms, 0, duration_ms)));
     }
-    elapsed_->setText(formatTime(state.position_ms));
-    duration_->setText(formatTime(duration_ms));
+    elapsed_->setText(ui::formatTrackMinutes(state.position_ms));
+    duration_->setText(ui::formatTrackMinutes(duration_ms));
 
     // The engine owns the output, so the slider shows what the engine has --
     // including a change another client made. Not while this window's own

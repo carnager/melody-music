@@ -9,6 +9,7 @@
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/remote_engines.hpp"
 #include "bench/settings_keys.hpp"
+#include "uicommon/track_grouping.hpp"
 #include "workspace/sources.hpp"
 
 #include <QStringList>
@@ -124,11 +125,12 @@ Workspace::Summary Workspace::selectionSummary(const ListTab* tab,
                 ++unknown_durations;
             }
         }
-        auto summary = tracks.size() == 1U
-                           ? QStringLiteral("1 track · %1").arg(formatTime(total_duration_ms))
-                           : QStringLiteral("%L1 tracks · %2")
-                                 .arg(static_cast<qulonglong>(tracks.size()))
-                                 .arg(formatTime(total_duration_ms));
+        auto summary =
+            tracks.size() == 1U
+                ? QStringLiteral("1 track · %1").arg(ui::formatTrackMinutes(total_duration_ms))
+                : QStringLiteral("%L1 tracks · %2")
+                      .arg(static_cast<qulonglong>(tracks.size()))
+                      .arg(ui::formatTrackMinutes(total_duration_ms));
         if (unknown_durations > 0) {
             summary += QStringLiteral(" · %1 duration unknown").arg(unknown_durations);
         }
@@ -155,7 +157,7 @@ Workspace::Summary Workspace::selectionSummary(const ListTab* tab,
             details.push_back(release);
         }
         if (track.duration_ms) {
-            details.push_back(formatTime(*track.duration_ms));
+            details.push_back(ui::formatTrackMinutes(*track.duration_ms));
         }
         return {.text = details.join(QStringLiteral(" · ")),
                 .tooltip = QString::fromStdString(core::display_raw_path(track.raw_path))};
@@ -175,7 +177,7 @@ Workspace::Summary Workspace::selectionSummary(const ListTab* tab,
     }
     auto summary = QStringLiteral("%1 tracks selected · %2 total")
                        .arg(rows.size())
-                       .arg(formatTime(total_duration_ms));
+                       .arg(ui::formatTrackMinutes(total_duration_ms));
     if (unknown_durations > 0) {
         summary += QStringLiteral(" · %1 duration unknown").arg(unknown_durations);
     }

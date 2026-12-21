@@ -5,6 +5,7 @@
 #include "trackknife/musicbrainz/acoustid.hpp"
 #include "trackknife/musicbrainz/discogs.hpp"
 #include "trackknife/musicbrainz/web_service.hpp"
+#include "uicommon/track_grouping.hpp"
 
 #include <QCollator>
 #include <QDir>
@@ -34,11 +35,8 @@ namespace {
 [[nodiscard]] QString text(const std::string& value) { return QString::fromUtf8(value); }
 
 [[nodiscard]] QString duration(const std::optional<std::int64_t> milliseconds) {
-    if (!milliseconds || *milliseconds < 0) {
-        return QStringLiteral("—");
-    }
-    const auto seconds = *milliseconds / 1'000;
-    return QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char{'0'});
+    return milliseconds && *milliseconds >= 0 ? ui::formatTrackMinutes(*milliseconds)
+                                              : QStringLiteral("—");
 }
 
 [[nodiscard]] QString version_text(const musicbrainz::Release& release) {

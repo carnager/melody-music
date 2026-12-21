@@ -6,7 +6,9 @@
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/formats/cue_sheet.hpp"
 #include "trackknife/operations/loudness_sidecar_apply.hpp"
+#include "trackknife/persistence/rating_identity.hpp"
 #include "uicommon/rating_color.hpp"
+#include "uicommon/track_grouping.hpp"
 #include "uicommon/track_row_roles.hpp"
 
 #include <QBrush>
@@ -15,6 +17,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <map>
 #include <numeric>
@@ -55,17 +58,6 @@ void stamp_distinct_entry_ids(std::vector<LocalTrackRow>& rows,
     return QString::fromStdString(core::display_raw_path(raw));
 }
 
-[[nodiscard]] QString display_utf8(const std::string& utf8) {
-    return QString::fromUtf8(utf8.data(), static_cast<qsizetype>(utf8.size()));
-}
-
-[[nodiscard]] QString format_duration(const std::int64_t milliseconds) {
-    const auto total_seconds = std::max<std::int64_t>(milliseconds, 0) / 1'000;
-    return QStringLiteral("%1:%2")
-        .arg(total_seconds / 60)
-        .arg(total_seconds % 60, 2, 10, QLatin1Char('0'));
-}
-
 [[nodiscard]] bool same_album(const LocalTrackRow& left, const LocalTrackRow& right) {
     const auto& left_artist = left.album_artist.empty() ? left.artist : left.album_artist;
     const auto& right_artist = right.album_artist.empty() ? right.artist : right.album_artist;
@@ -81,15 +73,6 @@ metadata_value(const metadata::MetadataDocument& document,
         }
     }
     return {};
-}
-
-void project_display_metadata(LocalTrackRow& row) {
-    row.title = metadata_value(row.metadata, {"title"});
-    row.artist = metadata_value(row.metadata, {"artist"});
-    row.album = metadata_value(row.metadata, {"album"});
-    row.album_artist = metadata_value(row.metadata, {"albumartist"});
-    row.date = metadata_value(row.metadata, {"date", "year"});
-    row.track_number = metadata_value(row.metadata, {"tracknumber", "track"});
 }
 
 [[nodiscard]] bool replaceable_source_field(const metadata::MetadataField& field) {
@@ -774,7 +757,7 @@ LocalListModel::RefreshResult LocalListModel::applyReadMetadata(const MetadataBy
         row.metadata = std::move(updated);
         row.source_revision = found->second.revision;
         row.probed = true;
-        project_display_metadata(row);
+        row.refreshDisplayFields();
         return true;
     });
     if (blocked.empty()) {
@@ -783,6 +766,24 @@ LocalListModel::RefreshResult LocalListModel::applyReadMetadata(const MetadataBy
     return {changed, core::Error{core::ErrorCode::conflict,
                                  "Logical tracks must be freshly probed before metadata commit",
                                  {{"source_path", *blocked.begin()}}}};
+}
+
+void LocalTrackRow::refreshDisplayFields() {
+    title = metadata_value(metadata, {"title"});
+    artist = metadata_value(metadata, {"artist"});
+    album = metadata_value(metadata, {"album"});
+    album_artist = metadata_value(metadata, {"albumartist"});
+    date = metadata_value(metadata, {"date", "year"});
+    track_number = metadata_value(metadata, {"tracknumber", "track"});
+}
+
+void LocalTrackRow::restoreSnapshotFields() {
+    refreshDisplayFields();
+    if (!raw_path.empty()) {
+        auto identity = persistence::rating_identity(metadata, raw_path);
+        rating_hash = std::move(identity.track_hash);
+        album_rating_hash = std::move(identity.album_hash);
+    }
 }
 
 metadata::StagedLogicalIdentity LocalTrackRow::logicalIdentity() const {
@@ -1032,7 +1033,7 @@ QVariant LocalListModel::data(const QModelIndex& index, const int role) const {
     case ui::track_current_role:
         return index.row() == current_row_;
     case ui::track_album_artist_role:
-        return display_utf8(row.album_artist.empty() ? row.artist : row.album_artist);
+        return QString::fromStdString(row.album_artist.empty() ? row.artist : row.album_artist);
     case ui::track_rating_role:
         return QVariant::fromValue(row.rating);
     case ui::track_album_rating_role:
@@ -1058,18 +1059,18 @@ QVariant LocalListModel::data(const QModelIndex& index, const int role) const {
         case local_artwork_column:
             return {};
         case local_artist_column:
-            return display_utf8(row.artist);
+            return QString::fromStdString(row.artist);
         case local_track_number_column:
-            return display_utf8(row.track_number);
+            return QString::fromStdString(row.track_number);
         case local_title_column:
             return row.title.empty() ? escaped(file_name_of(row.raw_path))
-                                     : display_utf8(row.title);
+                                     : QString::fromStdString(row.title);
         case local_album_column:
-            return display_utf8(row.album);
+            return QString::fromStdString(row.album);
         case local_date_column:
-            return display_utf8(row.date);
+            return QString::fromStdString(row.date);
         case local_length_column:
-            return row.duration_ms ? format_duration(*row.duration_ms) : QString{};
+            return row.duration_ms ? ui::formatTrackMinutes(*row.duration_ms) : QString{};
         case local_rating_column:
             return ui::track_rating_stars(row.rating);
         default:
@@ -1169,10 +1170,10 @@ QString LocalListModel::discStart(const int row) const {
     if (!other) {
         return {};
     }
-    auto label = QStringLiteral("Disc ") + display_utf8(disc);
+    auto label = QStringLiteral("Disc ") + QString::fromStdString(disc);
     if (const auto subtitle = metadata_value(rows_[at].metadata, {"discsubtitle", "setsubtitle"});
         !subtitle.empty()) {
-        label += QStringLiteral(" · ") + display_utf8(subtitle);
+        label += QStringLiteral(" · ") + QString::fromStdString(subtitle);
     }
     return label;
 }
@@ -1188,8 +1189,8 @@ QString LocalListModel::groupKeyOf(const LocalTrackRow& track) {
     // Must mirror the shared delegate's grouping: album artist (with artist
     // fallback), album, and date, null-separated.
     const auto& artist = track.album_artist.empty() ? track.artist : track.album_artist;
-    return display_utf8(artist) + QChar::Null + display_utf8(track.album) + QChar::Null +
-           display_utf8(track.date);
+    return QString::fromStdString(artist) + QChar::Null + QString::fromStdString(track.album) +
+           QChar::Null + QString::fromStdString(track.date);
 }
 
 void LocalListModel::setArtwork(const QString& key, QImage image) {

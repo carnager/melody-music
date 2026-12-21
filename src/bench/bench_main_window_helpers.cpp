@@ -3,12 +3,10 @@
 #include "bench/bench_main_window_helpers.hpp"
 
 #include "trackknife/metadata/flac_mapping.hpp"
-#include "trackknife/persistence/rating_identity.hpp"
 #include <QPainter>
 #include <QPainterPath>
 
 #include <algorithm>
-#include <charconv>
 #include <ranges>
 #include <unordered_set>
 
@@ -147,13 +145,6 @@ std::string utf8Bytes(const QString& text) {
     return {encoded.constData(), static_cast<std::size_t>(encoded.size())};
 }
 
-QString formatTime(const qint64 milliseconds) {
-    const auto total_seconds = std::max<qint64>(0, milliseconds) / 1'000;
-    const auto minutes = total_seconds / 60;
-    const auto seconds = total_seconds % 60;
-    return QStringLiteral("%1:%2").arg(minutes).arg(seconds, 2, 10, QChar{'0'});
-}
-
 void remove_shadowed_probed_metadata(metadata::MetadataDocument& document) {
     std::unordered_set<std::string> embedded_semantic_names;
     embedded_semantic_names.reserve(document.fields.size());
@@ -171,33 +162,10 @@ void remove_shadowed_probed_metadata(metadata::MetadataDocument& document) {
     });
 }
 
-std::string metadata_value(const metadata::MetadataDocument& document,
-                           const std::initializer_list<std::string_view> candidate_names) {
-    for (const auto name : candidate_names) {
-        if (auto value = document.first_effective_value(name)) {
-            return std::move(*value);
-        }
-    }
-    return {};
-}
-
-void project_display_metadata(LocalTrackRow& row) {
-    row.title = metadata_value(row.metadata, {"title"});
-    row.artist = metadata_value(row.metadata, {"artist"});
-    row.album = metadata_value(row.metadata, {"album"});
-    row.album_artist = metadata_value(row.metadata, {"albumartist"});
-    row.date = metadata_value(row.metadata, {"date", "year"});
-    row.track_number = metadata_value(row.metadata, {"tracknumber", "track"});
-    if (!row.raw_path.empty()) {
-        auto identity = persistence::rating_identity(row.metadata, row.raw_path);
-        row.rating_hash = std::move(identity.track_hash);
-        row.album_rating_hash = std::move(identity.album_hash);
-    }
-}
-
 LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot) {
     LocalTrackRow row;
     row.raw_path = std::move(snapshot.raw_path);
+    row.metadata.fields.reserve(snapshot.facts.fields.size());
     for (auto& [name, values] : snapshot.facts.fields) {
         metadata::MetadataField field{.canonical_name = name,
                                       .native_name = name,
@@ -209,7 +177,7 @@ LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot) {
         }
         row.metadata.fields.push_back(std::move(field));
     }
-    project_display_metadata(row);
+    row.restoreSnapshotFields();
     if (row.title.empty())
         row.title = std::move(snapshot.facts.title);
     if (row.artist.empty())

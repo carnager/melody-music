@@ -234,18 +234,20 @@ TrackCell trackCell(const QAbstractItemModel& model, const int row, const int co
     return cell;
 }
 
-QString formatTrackDuration(const qint64 milliseconds) {
+QString formatTrackMinutes(const qint64 milliseconds) {
     const auto seconds = std::max<qint64>(0, milliseconds / 1'000);
-    const auto hours = seconds / 3'600;
-    const auto minutes = (seconds / 60) % 60;
-    const auto remainder = seconds % 60;
-    if (hours > 0) {
-        return QStringLiteral("%1:%2:%3")
-            .arg(hours)
-            .arg(minutes, 2, 10, QLatin1Char('0'))
-            .arg(remainder, 2, 10, QLatin1Char('0'));
+    return QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
+}
+
+QString formatTrackDuration(const qint64 milliseconds) {
+    const auto seconds = milliseconds / 1'000;
+    if (seconds < 3'600) {
+        return formatTrackMinutes(milliseconds);
     }
-    return QStringLiteral("%1:%2").arg(minutes).arg(remainder, 2, 10, QLatin1Char('0'));
+    return QStringLiteral("%1:%2:%3")
+        .arg(seconds / 3'600)
+        .arg((seconds / 60) % 60, 2, 10, QLatin1Char('0'))
+        .arg(seconds % 60, 2, 10, QLatin1Char('0'));
 }
 
 AlbumHeaderText albumHeaderText(const QAbstractItemModel& model, const int first_row,

@@ -50,6 +50,39 @@ void effectiveFieldsRetainOrderAndWinningProvenance() {
     CHECK(effective[1].values == (std::vector<std::string>{"one", "two"}));
 }
 
+void individualLookupsRespectOverlaysAndNativeSpelling() {
+    using namespace trackknife::metadata;
+    MetadataDocument document{
+        .fields = {field("TITLE", {"song"}), field("title", {}, FieldProvenance::sidecar),
+                   field("AlbumArtist", {"logical"}),
+                   field("ALBUM_ARTIST", {"cached"}, FieldProvenance::cached_snapshot)},
+        .unsupported_native_objects = {},
+    };
+    // This adapter preserves the underscored tag as a separate key.
+    document.fields.back().canonical_name = "album_artist";
+    CHECK(!document.first_effective_value("title"));
+    CHECK(document.effective_values("title").empty());
+    document.fields.push_back(field("Title", {"", "second"}, FieldProvenance::sidecar));
+    CHECK(document.first_effective_value("title") == std::optional<std::string>{""});
+    CHECK(document.effective_values("title") == (std::vector<std::string>{"", "second"}));
+    CHECK(document.first_effective_value("Album_Artist") == "cached");
+    CHECK(document.first_effective_value("Album Artist") == "logical");
+
+    document.fields.push_back(field("Album_Artist", {"one"}, FieldProvenance::stream));
+    document.fields.push_back(field("album_artist", {"two"}));
+    const auto native = document.effective_native_fields();
+    CHECK(native.size() == 3U);
+    for (const auto& entry : native) {
+        CHECK(document.effective_native_field(entry.native_name) == entry);
+    }
+    const auto artist = document.effective_native_field("ALBUM_ARTIST");
+    CHECK(artist && artist->canonical_name == "albumartist" &&
+          artist->native_name == "Album_Artist");
+    CHECK(artist && artist->values == (std::vector<std::string>{"one", "two"}));
+    CHECK(!document.effective_native_field("Album Artist"));
+    CHECK(!document.effective_native_field(""));
+}
+
 void selectionStatesAreDeterministicAndSparse() {
     using trackknife::metadata::FieldProvenance;
     using trackknife::metadata::MetadataSelectionFieldState;
@@ -326,6 +359,7 @@ void fieldSuggestionsAreFuzzyDeterministicAndOpenEnded() {
 
 int main() {
     effectiveFieldsRetainOrderAndWinningProvenance();
+    individualLookupsRespectOverlaysAndNativeSpelling();
     selectionStatesAreDeterministicAndSparse();
     emptySelectionStillExposesPreferredMissingFields();
     selectionConstructionIsExplicitlyBounded();

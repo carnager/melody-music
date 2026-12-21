@@ -3,7 +3,6 @@
 #include "trackknife/metadata/document.hpp"
 
 #include <algorithm>
-#include <limits>
 #include <unordered_map>
 #include <utility>
 
@@ -80,31 +79,77 @@ std::string canonicalize_native_field_name(const std::string_view name) {
     return canonical;
 }
 
-std::vector<std::string> MetadataDocument::effective_values(const std::string_view name) const {
-    const auto exact_native = canonicalize_native_field_name(name);
-    const auto logical = canonicalize_field_name(name);
-    const auto exact_exists = std::ranges::any_of(fields, [&exact_native](const auto& field) {
-        return field.canonical_name == exact_native &&
-               canonicalize_native_field_name(field.native_name) == exact_native;
-    });
-    const auto& canonical = exact_exists ? exact_native : logical;
-    auto selected_precedence = std::numeric_limits<unsigned>::max();
-    for (const auto& field : fields) {
-        if (field.canonical_name == canonical) {
-            selected_precedence = selected_precedence == std::numeric_limits<unsigned>::max()
-                                      ? precedence(field.provenance)
-                                      : std::max(selected_precedence, precedence(field.provenance));
-        }
-    }
-    if (selected_precedence == std::numeric_limits<unsigned>::max()) {
-        return {};
+namespace {
+
+// Native keys keep their separators. Only prefer that spelling when an
+// adapter actually exposed it as a separate identity.
+const MetadataField* first_winning_field(const MetadataDocument& document, std::string_view name) {
+    auto canonical = canonicalize_field_name(name);
+    const auto exact = canonicalize_native_field_name(name);
+    if (canonical != exact && std::ranges::any_of(document.fields, [&](const auto& field) {
+            return field.canonical_name == exact &&
+                   canonicalize_native_field_name(field.native_name) == exact;
+        })) {
+        canonical = exact;
     }
 
+    const MetadataField* best = nullptr;
+    for (const auto& field : document.fields) {
+        if (field.canonical_name != canonical) {
+            continue;
+        }
+        // An empty overlay shadows lower layers. Its peers can still supply values.
+        if (!best || precedence(field.provenance) > precedence(best->provenance) ||
+            (best->values.empty() &&
+             precedence(field.provenance) == precedence(best->provenance))) {
+            best = &field;
+        }
+    }
+    return best;
+}
+
+EffectiveMetadataField effective_field(const MetadataField& field) {
+    return {field.canonical_name, field.native_name, field.values, field.provenance};
+}
+
+void merge_field(EffectiveMetadataField& selected, const MetadataField& field) {
+    if (precedence(field.provenance) > precedence(selected.provenance)) {
+        selected = effective_field(field);
+    } else if (precedence(field.provenance) == precedence(selected.provenance)) {
+        selected.values.insert(selected.values.end(), field.values.begin(), field.values.end());
+    }
+}
+
+std::vector<EffectiveMetadataField> group_fields(const MetadataDocument& document, auto identity) {
+    std::vector<EffectiveMetadataField> effective;
+    effective.reserve(document.fields.size());
+    std::unordered_map<std::string, std::size_t> positions;
+    positions.reserve(document.fields.size());
+    for (const auto& field : document.fields) {
+        const auto& key = identity(field);
+        if (key.empty()) {
+            continue;
+        }
+        const auto [position, inserted] = positions.try_emplace(key, effective.size());
+        if (inserted) {
+            effective.push_back(effective_field(field));
+        } else {
+            merge_field(effective[position->second], field);
+        }
+    }
+    return effective;
+}
+
+} // namespace
+
+std::vector<std::string> MetadataDocument::effective_values(const std::string_view name) const {
     std::vector<std::string> values;
-    for (const auto& field : fields) {
-        if (field.canonical_name == canonical &&
-            precedence(field.provenance) == selected_precedence) {
-            values.insert(values.end(), field.values.begin(), field.values.end());
+    if (const auto* best = first_winning_field(*this, name)) {
+        for (const auto& field : fields) {
+            if (field.canonical_name == best->canonical_name &&
+                precedence(field.provenance) == precedence(best->provenance)) {
+                values.insert(values.end(), field.values.begin(), field.values.end());
+            }
         }
     }
     return values;
@@ -112,87 +157,42 @@ std::vector<std::string> MetadataDocument::effective_values(const std::string_vi
 
 std::optional<std::string>
 MetadataDocument::first_effective_value(const std::string_view name) const {
-    auto values = effective_values(name);
-    if (values.empty()) {
+    const auto* best = first_winning_field(*this, name);
+    if (!best || best->values.empty()) {
         return std::nullopt;
     }
-    return std::move(values.front());
+    return best->values.front();
 }
 
 std::vector<EffectiveMetadataField> MetadataDocument::effective_fields() const {
-    std::vector<EffectiveMetadataField> effective;
-    effective.reserve(fields.size());
-    std::unordered_map<std::string, std::size_t> positions;
-    positions.reserve(fields.size());
-    for (const auto& field : fields) {
-        if (field.canonical_name.empty()) {
-            continue;
-        }
-        const auto [position, inserted] = positions.emplace(field.canonical_name, effective.size());
-        if (inserted) {
-            effective.push_back(EffectiveMetadataField{
-                .canonical_name = field.canonical_name,
-                .native_name = field.native_name,
-                .values = field.values,
-                .provenance = field.provenance,
-            });
-            continue;
-        }
-        auto& selected = effective[position->second];
-        if (precedence(field.provenance) > precedence(selected.provenance)) {
-            selected.native_name = field.native_name;
-            selected.values = field.values;
-            selected.provenance = field.provenance;
-        } else if (precedence(field.provenance) == precedence(selected.provenance)) {
-            selected.values.insert(selected.values.end(), field.values.begin(), field.values.end());
-        }
-    }
-    return effective;
+    return group_fields(*this,
+                        [](const auto& field) -> const auto& { return field.canonical_name; });
 }
 
 std::vector<EffectiveMetadataField> MetadataDocument::effective_native_fields() const {
-    std::vector<EffectiveMetadataField> effective;
-    effective.reserve(fields.size());
-    std::unordered_map<std::string, std::size_t> positions;
-    positions.reserve(fields.size());
-    for (const auto& field : fields) {
-        const auto native_identity = canonicalize_native_field_name(field.native_name);
-        if (native_identity.empty()) {
-            continue;
-        }
-        const auto [position, inserted] = positions.emplace(native_identity, effective.size());
-        if (inserted) {
-            effective.push_back(EffectiveMetadataField{
-                .canonical_name = field.canonical_name,
-                .native_name = field.native_name,
-                .values = field.values,
-                .provenance = field.provenance,
-            });
-            continue;
-        }
-        auto& selected = effective[position->second];
-        if (precedence(field.provenance) > precedence(selected.provenance)) {
-            selected.canonical_name = field.canonical_name;
-            selected.native_name = field.native_name;
-            selected.values = field.values;
-            selected.provenance = field.provenance;
-        } else if (precedence(field.provenance) == precedence(selected.provenance)) {
-            selected.values.insert(selected.values.end(), field.values.begin(), field.values.end());
-        }
-    }
-    return effective;
+    return group_fields(
+        *this, [](const auto& field) { return canonicalize_native_field_name(field.native_name); });
 }
 
 std::optional<EffectiveMetadataField>
 MetadataDocument::effective_native_field(const std::string_view native_name) const {
     const auto identity = canonicalize_native_field_name(native_name);
-    auto fields_by_native_name = effective_native_fields();
-    const auto found = std::ranges::find_if(fields_by_native_name, [&identity](const auto& field) {
-        return canonicalize_native_field_name(field.native_name) == identity;
-    });
-    return found == fields_by_native_name.end()
-               ? std::nullopt
-               : std::optional<EffectiveMetadataField>{std::move(*found)};
+    if (identity.empty()) {
+        return std::nullopt;
+    }
+    std::optional<EffectiveMetadataField> selected;
+    for (const auto& field : fields) {
+        if (field.native_name.size() != identity.size() ||
+            canonicalize_native_field_name(field.native_name) != identity) {
+            continue;
+        }
+        if (selected) {
+            merge_field(*selected, field);
+        } else {
+            selected = effective_field(field);
+        }
+    }
+    return selected;
 }
 
 MusicBrainzIdentity project_musicbrainz(const MetadataDocument& document) {

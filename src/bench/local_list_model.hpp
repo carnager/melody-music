@@ -129,6 +129,9 @@ struct LocalTrackRow {
     bool history_requested{false};
     bool history_loaded{false};
 
+    // A snapshot supplies the rating keys. Tag edits refresh only the displayed columns.
+    void restoreSnapshotFields();
+    void refreshDisplayFields();
     [[nodiscard]] metadata::StagedLogicalIdentity logicalIdentity() const;
     [[nodiscard]] persistence::LibraryHistorySource historySource() const;
 

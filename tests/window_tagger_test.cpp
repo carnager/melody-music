@@ -63,7 +63,7 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
         .album_artist = {},
         .date = {},
         .track_number = {},
-        .duration_ms = 1'000,
+        .duration_ms = 3'661'000,
         .metadata =
             metadata::MetadataDocument{
                 .fields = {field("title", "Old", metadata::FieldProvenance::embedded),
@@ -72,6 +72,9 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
         .source_revision = std::nullopt,
         .probed = true,
     };
+    whole.restoreSnapshotFields();
+    QVERIFY(!whole.rating_hash.empty());
+    QVERIFY(!whole.album_rating_hash.empty());
     auto cue = whole;
     cue.logical_reference = std::string{"cue-v1\0sheet\0track", 18U};
     cue.segment = formats::SampleRange{.start_sample = 0, .end_sample = 44'100};
@@ -90,7 +93,9 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
     QSignalSpy changes{&model, &QAbstractItemModel::dataChanged};
     const metadata::MetadataDocument committed{
         .fields = {field("title", "New", metadata::FieldProvenance::embedded),
-                   field("album", "New album", metadata::FieldProvenance::embedded)},
+                   field("album", "New album", metadata::FieldProvenance::embedded),
+                   field("year", "2006", metadata::FieldProvenance::embedded),
+                   field("track", "04", metadata::FieldProvenance::embedded)},
         .unsupported_native_objects = {},
     };
     const core::LocalSourceRevision revision{.device = 1,
@@ -103,6 +108,11 @@ void BenchMainWindowTest::Tagger::committedMetadataRefreshesDuplicatesAndPreserv
     QCOMPARE(refreshed.visible, 2U);
     QCOMPARE(model.rows()[0].title, std::string{"New"});
     QCOMPARE(model.rows()[0].album, std::string{"New album"});
+    QCOMPARE(model.rows()[0].date, std::string{"2006"});
+    QCOMPARE(model.rows()[0].track_number, std::string{"04"});
+    QCOMPARE(model.rows()[0].rating_hash, whole.rating_hash);
+    QCOMPARE(model.rows()[0].album_rating_hash, whole.album_rating_hash);
+    QCOMPARE(model.index(0, local_length_column).data().toString(), QStringLiteral("61:01"));
     QCOMPARE(model.rows()[1].title, std::string{"CUE title"});
     QCOMPARE(model.rows()[1].album, std::string{"New album"});
     QCOMPARE(model.rows()[1].metadata.fields.back().provenance, metadata::FieldProvenance::sidecar);
