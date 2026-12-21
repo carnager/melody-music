@@ -153,8 +153,7 @@ INSERT INTO local_library_revision(id, revision) VALUES (lower(hex(randomblob(8)
 CREATE TABLE engine_lists (
     id TEXT PRIMARY KEY NOT NULL,
     name BLOB NOT NULL,
-    -- 0 a working list, closed and gone with its tab; 1 saved, kept until
-    -- deleted. Saving a working list is changing this.
+    -- 0 a working list, 1 saved to a playlist file. Both outlive their tabs.
     kind INTEGER NOT NULL CHECK(kind IN (0, 1)),
     revision INTEGER NOT NULL CHECK(revision > 0),
     created_ms INTEGER NOT NULL,

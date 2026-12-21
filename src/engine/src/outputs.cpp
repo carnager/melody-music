@@ -219,6 +219,7 @@ void Outputs::describe(Listed& output, Player& player) const {
     const auto state = player.state();
     output.occupied = state.queue_size != 0 || state.requests != 0 || !state.entry.is_nil();
     output.status = state.status;
+    output.list = state.queue_list;
     output.stamp = output.id + "/" + output.playback + "/" + std::to_string(state.queue_revision) +
                    "/" + std::to_string(state.requests_revision) + "/" + state.entry.to_string() +
                    "/" + state.status;
@@ -927,6 +928,7 @@ namespace {
                                {"online", output.online},
                                {"selected", output.selected},
                                {"playback", output.playback},
+                               {"list", output.list.empty() ? Json(nullptr) : Json(output.list)},
                                {"status", output.status},
                                {"track", output.track},
                                {"stamp", output.stamp},

@@ -282,6 +282,7 @@ TabStore::State TabStore::loadState() {
             .dirty = tab.value(QStringLiteral("dirty")).toBool(),
             .layout =
                 QByteArray::fromBase64(tab.value(QStringLiteral("layout")).toString().toLatin1()),
+            .revision = tab.value(QStringLiteral("revision")).toString().toULongLong(),
         });
     }
     if (const auto active =
@@ -303,6 +304,7 @@ void TabStore::saveState(const State& state) {
                                          : QStringLiteral("working")},
             {QStringLiteral("pinned"), tab.pinned},
             {QStringLiteral("dirty"), tab.dirty},
+            {QStringLiteral("revision"), QString::number(tab.revision)},
             {QStringLiteral("layout"), QString::fromLatin1(tab.layout.toBase64())},
         });
     }

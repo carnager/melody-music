@@ -188,11 +188,29 @@ core::Result<Json> place(protocol::Client& client, const Placement placement,
         params["playback"] = playback;
         return call(client, method, params);
     };
-    if (placement == Placement::play) {
-        if (auto replaced = send("playback.replace_queue", Json{{"entries", entries}}); !replaced) {
-            return replaced;
+    const auto select = [&](const bool start) -> core::Result<Json> {
+        if (entries.empty()) {
+            return std::unexpected(failure("nothing to play"));
         }
-        return send("playback.play", Json{{"entry", text_of(entries.front(), "entry")}});
+        const auto group = entries.front().value("group", Json::object());
+        auto name = text_of(group, "album");
+        if (name.empty())
+            name = text_of(entries.front(), "title");
+        auto created = call(client, "list.save",
+                            Json{{"kind", "working"},
+                                 {"name", name.empty() ? "Selection" : name},
+                                 {"items", entries}});
+        if (!created)
+            return created;
+        auto played =
+            send("list.play",
+                 Json{{"id", created->at("id")}, {"start", start}, {"require_empty", !start}});
+        if (!played)
+            return played;
+        return send("playback.state");
+    };
+    if (placement == Placement::play) {
+        return select(true);
     }
     if (placement == Placement::add) {
         // After what is there, which keeps its identities: what plays now
@@ -201,7 +219,26 @@ core::Result<Json> place(protocol::Client& client, const Placement placement,
         if (!queue) {
             return queue;
         }
+        if (const auto id = text_of(*queue, "list"); !id.empty()) {
+            auto list = call(client, "list.get", Json{{"id", id}});
+            if (!list)
+                return list;
+            Json insert{{"insert", entries}};
+            const auto& items = list->at("items");
+            if (!items.empty())
+                insert["after"] = items.back().at("entry");
+            auto edited = call(client, "list.edit",
+                               Json{{"id", id},
+                                    {"revision", list->at("revision")},
+                                    {"edits", Json::array({insert})}});
+            if (!edited)
+                return edited;
+            return send("playback.state");
+        }
         auto held = queue->value("entries", std::vector<Json>{});
+        if (held.empty()) {
+            return select(false);
+        }
         held.insert(held.end(), entries.begin(), entries.end());
         return send("playback.replace_queue", Json{{"entries", held}});
     }

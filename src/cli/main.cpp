@@ -567,8 +567,56 @@ int watch_albums(Client& client, const Options& options, const std::vector<std::
 // The engine's list `words` name from `from` on.
 [[nodiscard]] Json named_list(Client& client, const std::vector<std::string>& words,
                               const std::size_t from) {
+    if (words.size() == from + 1 && trackknife::core::StableId::parse(words[from])) {
+        return Json{{"id", words[from]}, {"name", words[from]}};
+    }
     return named_in(call(client, "list.all").value("lists", std::vector<Json>{}), words, from,
                     "list");
+}
+
+// Changes name an exact id. A fuzzy title match is useful for playing but
+// ambiguous names must never decide which shared playlist to edit or delete.
+Json edit_list(Client& client, const std::vector<std::string>& words) {
+    if (words.size() < 3)
+        fail("see melody-cli help list");
+    const auto& action = words[1];
+    if (action == "create") {
+        return call(
+            client, "list.save",
+            Json{{"name", joined(words, 2)}, {"kind", "working"}, {"items", Json::array()}});
+    }
+    if (!trackknife::core::StableId::parse(words[2]))
+        fail("use a playlist ID from melody-cli --keys lists");
+    const auto list = call(client, "list.get", Json{{"id", words[2]}});
+    Json params{{"id", words[2]}, {"revision", list.at("revision")}};
+    if (action == "delete" && words.size() == 3)
+        return call(client, "list.delete", params);
+    Json edits = Json::array();
+    if (action == "rename" && words.size() >= 4) {
+        params["name"] = joined(words, 3);
+    } else if (action == "save" && words.size() == 3) {
+        params["kind"] = "saved";
+    } else if (action == "add" && words.size() >= 4) {
+        Json insert = Json::array();
+        for (std::size_t i = 3; i < words.size(); ++i) {
+            insert.push_back(Json{{"entry", trackknife::core::StableId::random().to_string()},
+                                  {"path", trackknife::protocol::encode_raw_path(words[i])}});
+        }
+        Json edit{{"insert", std::move(insert)}};
+        if (!list.at("items").empty())
+            edit["after"] = list.at("items").back().at("entry");
+        edits.push_back(std::move(edit));
+    } else if ((action == "remove" && words.size() == 4) ||
+               (action == "move" && (words.size() == 4 || words.size() == 5))) {
+        Json edit{{action, Json::array({words[3]})}};
+        if (words.size() == 5)
+            edit["after"] = words[4];
+        edits.push_back(std::move(edit));
+    } else {
+        fail("see melody-cli help list");
+    }
+    params["edits"] = std::move(edits);
+    return call(client, "list.edit", params);
 }
 
 // The engine's dynamic playlist rule `words` name from `from` on.
@@ -1158,6 +1206,10 @@ int run(const Options& options) {
             }
             std::cout << "\n";
         }
+    } else if (command == "list") {
+        const auto result = edit_list(*client, words);
+        std::cout << (options.json ? result.dump() : result.value("id", std::string{"Deleted"}))
+                  << "\n";
     } else if (command == "lists" && words.size() >= 2U && words[1] == "folder") {
         // The playlist folder, said or chosen.
         Json answer;

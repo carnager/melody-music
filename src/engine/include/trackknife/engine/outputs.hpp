@@ -91,6 +91,7 @@ class Outputs final {
         bool selected{false};
         bool replay_gain{true};
         std::string playback{};
+        std::string list{};
         std::string status{};
         std::string track{};
         std::string stamp{};

@@ -123,8 +123,7 @@ struct EngineListItem {
     friend bool operator==(const EngineListItem&, const EngineListItem&) = default;
 };
 
-// A working list goes with the tab it was open in; a saved one stays until
-// it is deleted. "Save" turns the one into the other.
+// Both live on the engine until deleted. Save gives a working list a playlist file.
 enum class EngineListKind : std::uint8_t { working, saved };
 
 struct EngineListSummary {

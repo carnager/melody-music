@@ -34,6 +34,7 @@ class ListsCatalog final : public QObject {
         bool playing{false};
         // Unknown: -1.
         int tracks{-1};
+        quint64 revision{};
     };
     struct Group {
         QString name;
@@ -58,7 +59,7 @@ class ListsCatalog final : public QObject {
     void save(const EngineKey& engine, const QString& id);
     // Renamed where it is: the tab open here, or the engine's list.
     void rename(const EngineKey& engine, const QString& id, const QString& name);
-    // Deleted from its engine, closed here first; its files untouched.
+    // Deleted from its engine, then closed here; its files untouched.
     void remove(const EngineKey& engine, const QString& id);
 
   signals:
@@ -68,6 +69,7 @@ class ListsCatalog final : public QObject {
     void saveWanted();
 
   private:
+    [[nodiscard]] quint64 revisionOf(const EngineKey& engine, const QString& id) const;
     Workspace& work_;
     std::vector<Group> groups_;
     QTimer fetch_timer_;

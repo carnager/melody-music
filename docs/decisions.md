@@ -26,7 +26,7 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 - **Paths stay raw bytes in SQLite, M3U8 and on the wire.** Escaped or lossy text is for showing only, because Linux paths need not be UTF-8.
 - **A list belongs to the engine that has its files**, because a path means a file only there. Up Next holds one engine's tracks for the same reason.
 - **No path is translated between machines.** There is no mount setting: another engine's files are reached through it, speakers always stream, and this computer's files reach the library by being sent (`files.send`), not moved through a share. A mapping made every setup a puzzle and every path a guess.
-- **Only saved lists live on an engine; unsaved tabs are the window's.**
+- **Working and saved playlists live on their engine.** A tab is a client's view of a playlist. Closing the tab leaves the playlist intact. Saving adds a file while preserving the playlist ID and entry IDs. Each player follows that ID with its own position, consumed entries and Up Next.
 - **Lists travel as edits against a revision.** A stale revision is refused whole as `conflict`, so two clients never overwrite each other.
 - **A saved list is its file in the playlist folder.** Its style of paths is kept, and `#MELODY-LIST:` and `#MELODY:` carry what a playlist cannot say; other players skip them, so they must stay comments.
 - **A missing playlist folder drops no list, and a chosen folder is never made**, because a share may not be mounted. Deleting a list moves its file to `.deleted/`.

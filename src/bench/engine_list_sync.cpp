@@ -160,17 +160,17 @@ std::optional<persistence::ListDocument> EngineListSync::opened(const Json& answ
         return std::nullopt;
     }
     auto items = items_of_answer(answer);
-    if (answer.value("kind", std::string{}) != "saved") {
-        return document_of(*parsed, answer, engine, std::move(items));
-    }
     auto& known = known_[id];
     known.engine = engine;
     known.dirty = false;
+    known.saved = answer.value("kind", std::string{}) == "saved";
     known.name = answer.value("name", std::string{});
     known.local = prints_of(items);
     known.acked = Acked{.revision = answer.value("revision", std::uint64_t{0}),
+                        .saved = known.saved,
                         .name = known.name,
                         .snapshot = known.local};
+    known.base = known.acked->revision;
     known.missing = false;
     // Open again: not to be deleted after all.
     if (removals_.erase({engine, id}) > 0) {
@@ -240,10 +240,30 @@ EngineKey EngineListSync::keyOf(const EnginePlayback* playback) const {
     return {};
 }
 
+void EngineListSync::edited(const core::StableId& id) { known_[id.to_string()].pending = true; }
+
+void EngineListSync::restoreRevision(const core::StableId& id, const quint64 revision) {
+    if (revision) {
+        known_[id.to_string()].base = revision;
+    }
+}
+
+quint64 EngineListSync::revisionOf(const core::StableId& id) const {
+    const auto found = known_.find(id.to_string());
+    if (found == known_.end()) {
+        return 0;
+    }
+    // A conflicting reply describes their version. Keep our cache tied
+    // to the revision we actually edited, including through a restart.
+    return found->second.base;
+}
+
 void EngineListSync::take(const persistence::ListDocument& document, const bool changed) {
     auto& known = known_[document.id.to_string()];
     known.engine = EngineKey::of(document);
     known.dirty = document.dirty;
+    known.saved = document.kind == persistence::ListKind::saved;
+    known.pending = false;
     known.name = document.name;
     // Unchanged since the last save, a list keeps the entries read then; one
     // this window has not read yet is read once.
@@ -261,7 +281,8 @@ bool EngineListSync::Acked::isPrefixOf(const Snapshot& other) const {
 
 bool EngineListSync::inStep(const Known& known) {
     return known.acked && known.local && !known.overwrite && known.acked->name == known.name &&
-           known.acked->count == known.local->size() && known.acked->isPrefixOf(known.local);
+           known.acked->saved == known.saved && known.acked->count == known.local->size() &&
+           known.acked->isPrefixOf(known.local);
 }
 
 void EngineListSync::settle(Known& known, const bool ready) {
@@ -274,10 +295,20 @@ void EngineListSync::settle(Known& known, const bool ready) {
 void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& documents) {
     std::unordered_set<std::string> present;
     for (const auto& write : documents) {
-        if (write.document.kind == persistence::ListKind::saved) {
-            present.insert(write.document.id.to_string());
-            take(write.document, write.items);
+        const auto id = write.document.id.to_string();
+        // Empty placeholders shown on startup are not user-created playlists.
+        if (write.document.kind == persistence::ListKind::scratch && !write.document.dirty &&
+            !known_.contains(id)) {
+            // A restored tab can have a header-only cache write.
+            auto items = items_of_(write.document.id);
+            if (!items || items->empty()) {
+                continue;
+            }
+            known_[id].local = prints_of(*items);
+            known_[id].items = std::move(*items);
         }
+        present.insert(id);
+        take(write.document, write.items);
     }
     for (const auto& id : present) {
         sync(id);
@@ -292,8 +323,7 @@ void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& d
             compare(key);
         }
     }
-    // Gone from the window: a saved list stays on its engine, which is what
-    // saving it was for; a tab was never there.
+    // Closing a tab only releases its local snapshot.
     for (auto entry = known_.begin(); entry != known_.end();) {
         if (present.contains(entry->first)) {
             ++entry;
@@ -306,10 +336,6 @@ void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& d
 
 void EngineListSync::sendNow(const persistence::ListDocument& document,
                              std::function<void(bool)> then) {
-    if (document.kind != persistence::ListKind::saved) {
-        then(false);
-        return;
-    }
     const auto id = document.id.to_string();
     take(document, true);
     auto& known = known_[id];
@@ -338,9 +364,8 @@ void EngineListSync::sync(const std::string& id) {
     if (!stateFor(known.engine).compared) {
         return;
     }
-    // A saved list's unsaved edits stay in this window until Save.
-    if (known.dirty) {
-        settle(known, false);
+    // An edit between two saves has no snapshot yet.
+    if (known.pending) {
         return;
     }
     // Saved here after it changed there: the window settles which stands,
@@ -358,6 +383,10 @@ void EngineListSync::sync(const std::string& id) {
     }
     if (inStep(known)) {
         known.items.reset();
+        if (known.dirty) {
+            known.dirty = false;
+            emit synchronized(QString::fromStdString(id), known.saved);
+        }
         settle(known, true);
         return;
     }
@@ -377,8 +406,7 @@ void EngineListSync::sync(const std::string& id) {
         known.local = prints_of(*items);
         known.items = std::move(*items);
         if (inStep(known)) {
-            known.items.reset();
-            settle(known, true);
+            sync(id);
             return;
         }
     }
@@ -425,6 +453,7 @@ void EngineListSync::write(const std::string& id, Known& known) {
     };
     const bool create = !known.acked;
     Acked sent{.revision = create ? 0 : known.acked->revision,
+               .saved = known.saved,
                .name = known.name,
                .snapshot = known.local};
     Json params{{"id", id}, {"revision", sent.revision}};
@@ -432,6 +461,9 @@ void EngineListSync::write(const std::string& id, Known& known) {
         params["name"] = protocol::displayable_text(known.name);
     }
 
+    if (!create && known.saved && !known.acked->saved) {
+        params["kind"] = "saved";
+    }
     // A long list starts with list.save and continues one batch at a time
     // after its acknowledged tail. Never plan the entire remaining suffix.
     if (create || (known.acked->count < wanted.size() && known.acked->isPrefixOf(known.local))) {
@@ -439,7 +471,7 @@ void EngineListSync::write(const std::string& id, Known& known) {
         auto batch = list_batch(first, wanted.size(), render);
         sent.count = first + batch.size();
         if (create) {
-            params["kind"] = "saved";
+            params["kind"] = known.saved ? "saved" : "working";
             params["items"] = std::move(batch);
         } else {
             auto& insert = params["edits"][0];
@@ -487,9 +519,15 @@ void EngineListSync::written(const std::string& id, const core::Result<Json>& an
     if (answer) {
         // The tab may have changed again while this request was in flight.
         sent.revision = answer->value("revision", std::uint64_t{0});
+        known.base = sent.revision;
         known.acked = std::move(sent);
+        emit wantsSave();
         known.missing = false;
         known.overwrite = false;
+        if (known.notified > known.acked->revision) {
+            fetch(id, known.engine, Fetch::elsewhere);
+            return;
+        }
         // Whatever is left -- the rest of a long list, or what changed while
         // this was on its way -- goes next.
         sync(id);
@@ -563,13 +601,16 @@ void EngineListSync::compare(const EngineKey& key) {
             // At the revision acknowledged: in step, nothing to
             // read. Another: read and compared. Not there: made.
             std::vector<std::string> wanted;
+            std::vector<std::string> removed;
             for (auto& [id, known] : self->known_) {
                 if (known.engine != key) {
                     continue;
                 }
                 const auto there = listed.find(id);
                 if (there == listed.end()) {
-                    if (answer) {
+                    if (answer && (known.acked || known.base)) {
+                        removed.push_back(id);
+                    } else if (answer) {
                         known.acked.reset();
                         known.missing = true;
                     }
@@ -578,6 +619,9 @@ void EngineListSync::compare(const EngineKey& key) {
                 if (!known.acked || known.acked->revision != there->second) {
                     wanted.push_back(id);
                 }
+            }
+            for (const auto& id : removed) {
+                self->listChanged(self->engineFor(key), QString::fromStdString(id), 0, true);
             }
             for (const auto& id : wanted) {
                 self->fetch(id, key, Fetch::compare);
@@ -618,73 +662,90 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
         ++stateFor(key).outstanding;
     }
     const QPointer self{this};
-    engine->request(QStringLiteral("list.get"), Json{{"id", id}},
-                    [self, id, key, why](core::Result<Json> answer) {
-                        if (!self) {
-                            return;
-                        }
-                        --self->in_flight_;
-                        const auto finish = [&self, &key, why] {
-                            if (why == Fetch::compare) {
-                                --self->stateFor(key).outstanding;
-                                self->compared(key);
-                            }
-                        };
-                        const auto held = self->known_.find(id);
-                        if (held == self->known_.end()) {
-                            finish();
-                            return;
-                        }
-                        auto& known = held->second;
-                        known.fetching = false;
-                        if (!answer) {
-                            if (answer.error().code == core::ErrorCode::not_found) {
-                                // Not there: made again, whole.
-                                known.acked.reset();
-                                known.missing = true;
-                                if (why != Fetch::compare) {
-                                    self->sync(id);
-                                }
-                            } else {
-                                self->settle(known, false);
-                            }
-                            finish();
-                            return;
-                        }
-                        const auto parsed = core::StableId::parse(id);
-                        if (!parsed || id_text(*answer) != id ||
-                            answer->value("kind", std::string{}) != "saved") {
-                            self->settle(known, false);
-                            finish();
-                            return;
-                        }
-                        auto items = items_of_answer(*answer);
-                        auto entries = prints_of(items);
-                        const bool same = known.local && *known.local == *entries;
-                        known.acked = Acked{.revision = answer->value("revision", std::uint64_t{0}),
-                                            .name = answer->value("name", std::string{}),
-                                            .snapshot = std::move(entries)};
-                        known.missing = false;
-                        if (why == Fetch::rewrite || same) {
-                            // This window's version goes on from what the
-                            // engine has.
-                            if (why == Fetch::rewrite) {
-                                self->sync(id);
-                            }
-                        } else if (known.dirty) {
-                            // Changed there while edited here: settled when saved.
-                            known.conflict = true;
-                        } else {
-                            known.local = known.acked->snapshot;
-                            known.items.reset();
-                            known.name = known.acked->name;
-                            known.conflict = false;
-                            known.asked = false;
-                            emit self->adopted(
-                                document_of(*parsed, *answer, key, std::move(items)));
-                        }
+    engine->request(
+        QStringLiteral("list.get"), Json{{"id", id}},
+        [self, id, key, why](core::Result<Json> answer) {
+            if (!self) {
+                return;
+            }
+            --self->in_flight_;
+            const auto finish = [&self, &key, why] {
+                if (why == Fetch::compare) {
+                    --self->stateFor(key).outstanding;
+                    self->compared(key);
+                }
+            };
+            const auto held = self->known_.find(id);
+            if (held == self->known_.end()) {
+                finish();
+                return;
+            }
+            auto& known = held->second;
+            known.fetching = false;
+            if (!answer) {
+                if (answer.error().code == core::ErrorCode::not_found) {
+                    if (known.acked || known.base) {
+                        self->listChanged(self->engineFor(key), QString::fromStdString(id), 0,
+                                          true);
                         finish();
-                    });
+                        return;
+                    }
+                    // Only an unpublished list can be created here.
+                    known.acked.reset();
+                    known.missing = true;
+                    if (why != Fetch::compare) {
+                        self->sync(id);
+                    }
+                } else {
+                    self->settle(known, false);
+                }
+                finish();
+                return;
+            }
+            const auto parsed = core::StableId::parse(id);
+            if (!parsed || id_text(*answer) != id) {
+                self->settle(known, false);
+                finish();
+                return;
+            }
+            auto items = items_of_answer(*answer);
+            auto entries = prints_of(items);
+            const auto revision = answer->value("revision", std::uint64_t{0});
+            const bool saved = answer->value("kind", std::string{}) == "saved";
+            const auto name = answer->value("name", std::string{});
+            const bool same = known.local && *known.local == *entries && known.name == name &&
+                              known.saved == saved;
+            const bool changed = revision != (known.acked ? known.acked->revision : known.base);
+            const bool local = known.dirty || known.pending || (known.acked && !inStep(known));
+            known.acked = Acked{
+                .revision = revision, .saved = saved, .name = name, .snapshot = std::move(entries)};
+            known.missing = false;
+            if (known.notified > revision) {
+                self->fetch(id, key, why);
+            } else if (same || known.overwrite || (local && !changed)) {
+                if (same) {
+                    known.base = revision;
+                }
+                if (known.overwrite && saved) {
+                    known.saved = true;
+                }
+                self->sync(id);
+            } else if (local) {
+                known.conflict = true;
+                self->sync(id);
+            } else {
+                known.base = revision;
+                known.local = known.acked->snapshot;
+                known.items.reset();
+                known.name = name;
+                known.saved = saved;
+                known.conflict = false;
+                known.asked = false;
+                emit self->adopted(document_of(*parsed, *answer, key, std::move(items)));
+                self->sync(id);
+            }
+            finish();
+        });
 }
 
 void EngineListSync::listChanged(const EnginePlayback* engine, const QString& id,
@@ -709,6 +770,7 @@ void EngineListSync::listChanged(const EnginePlayback* engine, const QString& id
         return;
     }
     // This window's own write: its answer brings the revision.
+    known.notified = std::max<quint64>(known.notified, revision);
     if (known.in_flight || known.fetching) {
         return;
     }
@@ -742,6 +804,8 @@ void EngineListSync::takeTheirs(const QString& id) {
     found->second.asked = false;
     found->second.dirty = false;
     found->second.local.reset();
+    found->second.pending = false;
+    found->second.acked.reset();
     fetch(id.toStdString(), found->second.engine, Fetch::elsewhere);
 }
 

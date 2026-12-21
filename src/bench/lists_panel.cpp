@@ -105,7 +105,6 @@ void ListsPanel::present(const std::vector<Group>& groups, const std::vector<Oth
                           : list.name.compare(QStringLiteral("Favorites"), Qt::CaseInsensitive) == 0
                               ? favourite_icon
                               : playlist_icon);
-            // A working list is one nobody has named to keep.
             if (!list.saved) {
                 auto font = item->font(0);
                 font.setItalic(true);
@@ -117,7 +116,7 @@ void ListsPanel::present(const std::vector<Group>& groups, const std::vector<Oth
             }
             item->setToolTip(0, QStringLiteral("%1%2%3").arg(
                                     list.saved ? QStringLiteral("Saved list")
-                                               : QStringLiteral("Working list, not saved"),
+                                               : QStringLiteral("Working playlist on the engine"),
                                     list.open ? QStringLiteral(" · open here") : QString{},
                                     list.dirty ? QStringLiteral(" · modified") : QString{}));
             if (list.id == current_id && current_other == nullptr) {
@@ -179,17 +178,22 @@ void ListsPanel::presentFlat(const Group& group, const QString& current_id) {
                          : list.name.compare(QStringLiteral("Favorites"), Qt::CaseInsensitive) == 0
                              ? favourite_icon
                              : playlist_icon);
-        if (list.open) {
+        if (list.open || !list.saved) {
             auto font = item->font(0);
-            font.setWeight(QFont::DemiBold);
+            font.setItalic(!list.saved);
+            if (list.open) {
+                font.setWeight(QFont::DemiBold);
+            }
             item->setFont(0, font);
         }
-        item->setToolTip(0, QStringLiteral("%1%2%3").arg(
-                                list.tracks == 1
-                                    ? QStringLiteral("1 track")
-                                    : QStringLiteral("%1 tracks").arg(std::max(list.tracks, 0)),
-                                list.open ? QStringLiteral(" · open") : QString{},
-                                list.dirty ? QStringLiteral(" · modified") : QString{}));
+        item->setToolTip(0,
+                         QStringLiteral("%1 · %2%3%4")
+                             .arg(list.saved ? tr("Saved playlist") : tr("Working playlist"),
+                                  list.tracks == 1
+                                      ? QStringLiteral("1 track")
+                                      : QStringLiteral("%1 tracks").arg(std::max(list.tracks, 0)),
+                                  list.open ? QStringLiteral(" · open") : QString{},
+                                  list.dirty ? QStringLiteral(" · modified") : QString{}));
         if (list.id == current_id) {
             chosen = item;
         }

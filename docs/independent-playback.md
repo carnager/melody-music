@@ -26,19 +26,21 @@ removes its shortcut and keeps its queue.
 
 ## On desktop
 
-Choose **Control** beside a speaker in the output menu. Melody switches to
-the tab with that speaker's playing or paused track and selects the track.
-With no current track, your tab stays put.
+Choose **Control** beside a speaker in the output menu. Melody opens
+that speaker's playlist or switches to its existing tab. If a track is
+playing or paused, Melody selects that occurrence of the track.
 
-If you start an album on your phone and its tracks aren't in an open list,
-Melody shows a temporary tab such as **Playing on Caprica**. Another album
-on the same queue replaces the tracks in that tab. Move the music to your
-phone and the title changes to **Playing on Pixel 10 Pro**.
+For example, play an album on your phone, then control the phone from
+the desktop. The album is a working playlist on the engine. Add a song
+in the desktop tab and the phone sees the change. Move playback to
+Caprica and the playlist keeps its name and its place in the tab bar.
 
-Start a regular playlist on that speaker and the temporary tab closes.
-Other speakers keep their own tabs. To keep a temporary tab as a regular
-playlist, rename, save or pin it. Melody keeps regular playlists under the
-names you chose, even when two speakers play the same list.
+Two speakers can follow the same playlist. Reorder it once and both
+speakers follow the new order, each staying on its own track. Removing
+a playing entry stops any speaker playing that entry. To change only
+one speaker's music, play a different playlist there or use **Up Next**.
+A queue without a playlist, such as a dynamic selection, can still
+appear in a temporary speaker tab.
 
 You can then browse other tabs freely. The check mark in the output menu
 shows which speaker the controls, queue and Up Next belong to. Anyone else
@@ -99,7 +101,7 @@ by `melody-cli --json outputs`.
 Desktop clients and the Home Assistant media player start on the original
 queue. Taking control of an unused speaker gives it an empty queue.
 This starts no music. One engine keeps up to 16 independent queues,
-including empty ones. They share the catalogue, saved lists, history and
+including empty ones. They share the catalogue, playlists, history and
 scrobbling accounts. Each keeps its own position, playback modes and
 [Up Next](up-next.md). Each eligible listen counts once, however many
 clients are connected.

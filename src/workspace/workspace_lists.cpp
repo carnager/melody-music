@@ -186,6 +186,9 @@ void Workspace::adoptEngineList(const persistence::ListDocument& document) {
     tab->document.name = document.name;
     tab->document.kind = document.kind;
     tab->document.dirty = false;
+    if (transport_ && transport_->state().list == document_text(document.id)) {
+        attachSharedList(transport_->state().list, false);
+    }
     view_->refreshTabChrome(*tab);
     enqueueUnprobedRows(*tab);
     describeEngineRows(*tab);
@@ -504,7 +507,8 @@ void Workspace::persistNow(const bool wait) {
                            .kind = tab->document.kind,
                            .pinned = tab->document.pinned,
                            .dirty = tab->document.dirty,
-                           .layout = {}};
+                           .layout = {},
+                           .revision = list_sync_->revisionOf(tab->document.id)};
         const auto binding = utf8Bytes(
             QStringLiteral("local:%1").arg(QString::fromStdString(tab->document.id.to_string())));
         for (const auto& layout : layouts) {
@@ -718,6 +722,7 @@ void Workspace::takeEngineChange(ListTab& tab) {
         return;
     }
     tab.document.dirty = true;
+    list_sync_->edited(tab.document.id);
     view_->refreshTabChrome(tab);
     schedulePersist();
 }
@@ -901,11 +906,12 @@ ListTab* Workspace::createList(const QString& name) {
     auto* tab = addList(
         persistence::ListDocument{
             .id = core::StableId::random(),
-            .kind = persistence::ListKind::saved,
+            .kind = persistence::ListKind::scratch,
             .name = utf8Bytes(name.trimmed()),
             .pinned = false,
-            .dirty = false,
+            .dirty = true,
             .items = {},
+            .engine = libraryKey().stored(),
         },
         true);
     schedulePersist();
@@ -916,6 +922,10 @@ ListTab* Workspace::duplicateList(const ListTab& tab) {
     auto duplicate = documentOf(tab);
     duplicate.id = core::StableId::random();
     duplicate.name = utf8Bytes(QStringLiteral("%1 copy").arg(displayText(tab.document.name)));
+    duplicate.kind = persistence::ListKind::scratch;
+    for (auto& item : duplicate.items) {
+        item.entry_id = core::StableId::random();
+    }
     duplicate.pinned = false;
     duplicate.dirty = true;
     const auto layout = view_->captureTrackViewLayout(tab);
@@ -943,9 +953,7 @@ void Workspace::saveList(ListTab& tab, const QString& name) {
         tab.document.name = utf8Bytes(name.trimmed());
         tab.document.kind = persistence::ListKind::saved;
     }
-    tab.document.dirty = false;
-    view_->refreshTabChrome(tab);
-    schedulePersist();
+    takeEngineChange(tab);
 }
 
 void Workspace::renameList(ListTab& tab, const QString& name) {

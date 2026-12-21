@@ -478,7 +478,6 @@ class Workspace final : public QObject {
     // starts; then each engine elsewhere in Settings.
     void watchPlayback(EngineLink& link);
     void connectLocalEngine();
-    // The working lists an engine set aside, offered once a run.
     void connectRemoteEngine(const RemoteEngineSetting& setting);
     // Settings changed: engines no longer listed let go, new ones connected.
     void syncRemoteEngines();
@@ -568,6 +567,7 @@ class Workspace final : public QObject {
     // Adopts whatever the engine is already playing -- after a restart of
     // the window, the music is still going.
     void reattachToEngine();
+    void attachSharedList(const QString& id, bool reveal);
     ListTab* listHoldingEntry(const EngineKey& engine, const core::StableId& entry) const;
     void activatePlayingList(ListTab& tab);
     void refreshPlayingTabs(const EngineKey& engine, const EnginePlayback::State& state);

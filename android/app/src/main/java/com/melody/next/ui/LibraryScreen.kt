@@ -444,7 +444,7 @@ fun formatMinutes(ms: Long): String {
 fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier =
     combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
-/** The engine's dynamic playlists, then every engine's saved lists. */
+/** The engine's dynamic playlists, then every engine's playlists. */
 @Composable
 private fun ListsPage(vm: MainViewModel) {
     val tones = LocalTones.current
@@ -452,10 +452,6 @@ private fun ListsPage(vm: MainViewModel) {
     val rules = vm.dynamicRules
     if (vm.loading && groups.all { it.lists.isEmpty() } && rules.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeWidth = 2.dp) }
-        return
-    }
-    if (groups.all { it.lists.isEmpty() && it.problem.isEmpty() } && rules.isEmpty()) {
-        Centered("No lists yet. Lists saved in Melody, or from here with Add to list, show here.")
         return
     }
     // Each engine's lists under its name, the main one's first;
@@ -482,9 +478,21 @@ private fun ListsPage(vm: MainViewModel) {
         }
         groups.forEachIndexed { index, group ->
             if (named || rules.isNotEmpty()) {
-                item(key = "engine:${group.engine ?: "main"}") { Section(if (named) group.name else "Saved") }
+                item(key = "engine:${group.engine ?: "main"}") { Section(if (named) group.name else "Playlists") }
             } else if (index == 0) {
                 item(key = "top") { Spacer(Modifier.height(8.dp)) }
+            }
+            if (group.problem.isEmpty()) {
+                item(key = "create:${group.engine ?: "main"}") {
+                    var creating by remember { mutableStateOf(false) }
+                    TextButton(onClick = { creating = true }, modifier = Modifier.padding(horizontal = 10.dp)) {
+                        Text("New playlist")
+                    }
+                    if (creating) NameDialog("New playlist", confirm = "Create", onDone = {
+                        creating = false
+                        vm.createPlaylist(group.engine, it)
+                    }, onDismiss = { creating = false })
+                }
             }
             if (group.lists.isEmpty()) {
                 item(key = "none:${group.engine ?: "main"}") {
@@ -502,7 +510,7 @@ private fun ListsPage(vm: MainViewModel) {
     }
 }
 
-/** A saved list: opened by a tap, renamed or deleted from its menu. */
+/** A playlist: opened by a tap, renamed or deleted from its menu. */
 @Composable
 private fun ListRow(vm: MainViewModel, list: EngineList, engine: Endpoint?) {
     val tones = LocalTones.current
@@ -517,19 +525,23 @@ private fun ListRow(vm: MainViewModel, list: EngineList, engine: Endpoint?) {
     ) {
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(list.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(tracksCount(list.tracks), style = MaterialTheme.typography.bodySmall, color = tones.muted)
+            val outputs by (vm.clientFor(engine) ?: vm.client).outputs.collectAsState()
+            val rooms = outputs.filter { it.hasTransport && it.listId == list.id }.joinToString { it.name }
+            val details = listOfNotNull(tracksCount(list.tracks), "Working".takeUnless { list.saved }, rooms.takeIf { it.isNotEmpty() })
+            Text(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = tones.muted)
         }
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
-            ListMenu(menu, onDismiss = { menu = false }, onRename = { renaming = true }, onDelete = { deleting = true })
+            ListMenu(menu, onSave = if (list.saved) null else ({ vm.savePlaylist(list, engine) }), onDismiss = { menu = false }, onRename = { renaming = true }, onDelete = { deleting = true })
         }
     }
     ListDialogs(vm, list, engine, renaming, deleting, onDone = { renaming = false; deleting = false })
 }
 
 @Composable
-private fun ListMenu(open: Boolean, onDismiss: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun ListMenu(open: Boolean, onSave: (() -> Unit)?, onDismiss: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
+        if (onSave != null) DropdownMenuItem(text = { Text("Save as playlist file") }, onClick = { onDismiss(); onSave() })
         DropdownMenuItem(text = { Text("Rename") }, onClick = { onDismiss(); onRename() })
         DropdownMenuItem(text = { Text("Delete", color = MaterialTheme.colorScheme.error) }, onClick = { onDismiss(); onDelete() })
     }
@@ -544,7 +556,7 @@ private fun ListDialogs(vm: MainViewModel, list: EngineList, engine: Endpoint?, 
         AlertDialog(
             onDismissRequest = onDone,
             title = { Text("Delete ${list.name}?") },
-            text = { Text("The list goes, and its file in the engine's playlist folder; the music stays.") },
+            text = { Text("Delete this playlist for everyone on this engine? The music files stay in place.") },
             confirmButton = {
                 TextButton(onClick = { onDone(); vm.deleteList(list, engine) }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
@@ -594,7 +606,7 @@ private fun ListPage(vm: MainViewModel, list: EngineList, engine: Endpoint?) {
                     Spacer(Modifier.weight(1f))
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More", tint = tones.secondary) }
-                        ListMenu(menu, onDismiss = { menu = false }, onRename = { renaming = true }, onDelete = { deleting = true })
+                        ListMenu(menu, onSave = if (list.saved) null else ({ vm.savePlaylist(list, engine) }), onDismiss = { menu = false }, onRename = { renaming = true }, onDelete = { deleting = true })
                     }
                 }
             }
@@ -605,7 +617,7 @@ private fun ListPage(vm: MainViewModel, list: EngineList, engine: Endpoint?) {
                 title = entry.title,
                 subtitle = listOf(entry.artist, entry.album).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { null },
                 durationMs = entry.durationMs,
-                playing = followed === owner && entry.path == state.path,
+                playing = followed === owner && list.id == state.listId && entry.entry == state.entry,
                 moving = state.playing,
                 onClick = { vm.playList(list, engine, entry.entry) },
                 onLongClick = { vm.act(Target.Tracks(listOf(entry.toLibraryEntry()), from = FromList(list, engine, listOf(entry.entry)))) },

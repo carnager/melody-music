@@ -94,7 +94,7 @@ class RecordingEngine final {
   public:
     explicit RecordingEngine(engine::Player& player) {
         engine::register_playback_methods(inner_, player);
-        engine::register_queue_edit_methods(inner_, player);
+        engine::register_list_methods(inner_, workspace_, {}, player);
         // Asked of the dispatcher rather than listed here. A hand-written list
         // silently drops a method added later, which reads as the feature not
         // working -- twice while this was being built.
@@ -105,7 +105,7 @@ class RecordingEngine final {
                 auto response = inner_.dispatch(forwarded);
                 if (response.error) {
                     core::Error failure;
-                    failure.code = core::ErrorCode::invariant;
+                    failure.code = protocol::error_code_from_name(response.error->code);
                     failure.message = response.error->message;
                     return core::Result<protocol::Json>{std::unexpected(std::move(failure))};
                 }
@@ -159,6 +159,10 @@ class RecordingEngine final {
     }
 
     QTemporaryDir library_;
+    engine::Workspace workspace_{
+        engine::Workspace::open(
+            std::filesystem::path{library_.filePath(QStringLiteral("lists.sqlite3")).toStdString()})
+            .value()};
     std::unique_ptr<engine::LocalCatalogue> catalogue_;
     protocol::Dispatcher inner_;
     protocol::Dispatcher outer_;
@@ -184,7 +188,7 @@ class EnginePlaybackTest final : public QObject {
     void aNewWindowShowsTheEnginesSavedAsks();
     void editingThePlayingListReachesTheEngine();
     void aSameSizeReplacementElsewhereReachesTheList();
-    void consumeDropsTheRowFromTheList();
+    void consumeOnlyDropsTheRowFromTheSpeaker();
     void aNewWindowAttachesToWhatTheEngineIsPlaying();
     void anEngineQueueNoListHoldsBecomesATab();
     void anOlderStateIsNotTakenOverANewerOne();
@@ -460,10 +464,11 @@ void EnginePlaybackTest::playingATrackDrivesTheEnginesPlayer() {
         const auto found = std::find(seen.begin(), seen.end(), std::string{method});
         return found == seen.end() ? -1 : static_cast<int>(std::distance(seen.begin(), found));
     };
-    QTRY_VERIFY_WITH_TIMEOUT(position("playback.play") >= 0, 5'000);
-    QVERIFY(position("playback.replace_queue") >= 0);
-    QVERIFY2(position("playback.replace_queue") < position("playback.play"),
-             "the engine was asked to play an entry before it was given the queue");
+    QTRY_VERIFY_WITH_TIMEOUT(position("list.play") >= 0, 5'000);
+    QVERIFY(position("list.save") >= 0);
+    QVERIFY2(position("list.save") < position("list.play"),
+             "the playlist must reach the engine before playback");
+    QCOMPARE(position("playback.replace_queue"), -1);
 
     (*server)->stop();
 }
@@ -690,9 +695,8 @@ void EnginePlaybackTest::aSameSizeReplacementElsewhereReachesTheList() {
     (*server)->stop();
 }
 
-// Consume is the engine's decision, and the list it came from has to follow
-// or the window keeps showing a track the engine no longer holds.
-void EnginePlaybackTest::consumeDropsTheRowFromTheList() {
+// Consume on one speaker must not delete an entry from the shared playlist.
+void EnginePlaybackTest::consumeOnlyDropsTheRowFromTheSpeaker() {
     QTemporaryDir directory;
     QVERIFY(directory.isValid());
     std::vector<std::string> raw_paths;
@@ -744,9 +748,11 @@ void EnginePlaybackTest::consumeDropsTheRowFromTheList() {
     QTRY_VERIFY(next->isEnabled());
     next->trigger();
 
-    QTRY_VERIFY2_WITH_TIMEOUT(model->rowOfEntry(first, -1) < 0,
-                              "the list still holds a track the engine has dropped", 5'000);
-    QCOMPARE(model->rowCount(), 1);
+    QTRY_COMPARE_WITH_TIMEOUT(window.workspace().transport_->state().consumed,
+                              QString::fromStdString(first.to_string()), 5'000);
+    QCOMPARE((*player)->queue().size(), 1U);
+    QCOMPARE(model->rowOfEntry(first, -1), 0);
+    QCOMPARE(model->rowCount(), 2);
 
     (*server)->stop();
 }

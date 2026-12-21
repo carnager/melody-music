@@ -124,9 +124,6 @@ items = [{"path": encode(f"{work}/one.wav"), "title": "One", "artist": "Someone"
 created = a.call("list.save", {"name": "Untitled", "items": items})["result"]
 check(created["kind"] == "saved" and created["revision"] == 1 and created["tracks"] == 2,
       "a list saved without a kind is a saved playlist, at revision 1")
-# A working list is a Trackknife tab, not a list here.
-check(a.call("list.save", {"name": "Scratch", "kind": "working", "items": []})["error"]["code"]
-      == "unsupported", "a working list is refused")
 list_id = created["id"]
 event = b.wait_event("list.changed")
 check(event and event["data"]["id"] == list_id and event["data"]["revision"] == 1,
@@ -239,7 +236,29 @@ check(renamed["name"] == "Kept" and renamed["kind"] == "saved" and
 check(a.call("list.edit", {"id": edited["id"], "edits": []})["error"]["code"] == "invalid_argument",
       "an edit names the revision it was worked out from")
 
-# No drafts any more -- a saved list's unsaved edits are its tab's.
+# Two controllers edit the same working playlist. Saving keeps its identity.
+working = a.call("list.save", {"name": "Scratch", "kind": "working", "items": items})["result"]
+wid = working["id"]
+shared = b.call("list.get", {"id": wid})["result"]
+check(shared["kind"] == "working" and shared["tracks"] == 2, "working list shared")
+check(b.call("list.play", {"id": wid, "start": False})["result"]["playing"] is None,
+      "adding to an idle speaker prepares the playlist without starting")
+check(a.call("playback.state")["result"]["list"] == wid, "the idle speaker follows the playlist")
+check("result" in b.call("list.play", {"id": wid}), "play the working list")
+check(a.call("playback.state")["result"]["list"] == wid, "playback identifies its playlist")
+check(a.call("list.save", {"id": wid, "kind": "working", "name": "Again", "items": []})["error"]["code"] == "conflict", "working creation never overwrites")
+changed = b.call("list.edit", {"id": wid, "revision": 1, "edits": [
+    {"remove": [shared["items"][1]["entry"]]}]})["result"]
+check(a.call("playback.queue")["result"]["entries"][0]["entry"] == shared["items"][0]["entry"] and
+      len(a.call("playback.queue")["result"]["entries"]) == 1, "playing queue follows the edit")
+check(a.call("list.edit", {"id": wid, "revision": 1, "edits": []})["error"]["code"] == "conflict",
+      "a second editor cannot overwrite the first")
+promoted = a.call("list.edit", {"id": wid, "revision": changed["revision"], "kind": "saved", "edits": []})["result"]
+check(promoted["kind"] == "saved" and promoted["id"] == wid, "save keeps playlist identity")
+check(b.call("list.delete", {"id": wid})["result"]["deleted"], "delete the playlist")
+detached = a.call("playback.state")["result"]
+check(detached["list"] is None and detached["queue_size"] > 0, "delete leaves a playable queue")
+# There is no separate draft API.
 kept = a.call("list.save", {"name": "Kept", "kind": "saved", "items": [
     {"path": encode(f"{work}/one.wav")}, {"path": encode(f"{work}/two.wav")}]})["result"]
 check(a.call("list.draft", {"of": kept["id"]})["error"]["code"] == "unsupported" and

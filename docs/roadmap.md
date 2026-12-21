@@ -31,7 +31,7 @@ These checks remain before 1.0.
   Check the move confirmation, media keys, phone widget and reconnection
   while two queues are playing.
 - [ ] **The quiet period:** a few weeks of everyday use with no protocol or
-  schema change, counted from the last level bump (level 44 on 2026-12-21;
+  schema change, counted from the last level bump (level 45 on 2026-12-21;
   schema 53 on 2026-10-04).
 - [ ] **Measure again on the real setup** what changed since the measurements
   of 2026-10-03 (`docs/release-measurements.md`): a tag write on the NAS with

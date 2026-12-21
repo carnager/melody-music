@@ -571,6 +571,9 @@ void EnginePlayback::adopt(const protocol::Json& payload, bool switching) {
     state_.entry = payload.contains("entry") && payload.at("entry").is_string()
                        ? QString::fromStdString(payload.at("entry").get<std::string>())
                        : QString{};
+    state_.list = payload.contains("list") && payload.at("list").is_string()
+                      ? QString::fromStdString(payload.at("list").get<std::string>())
+                      : QString{};
     state_.path.clear();
     if (payload.contains("path") && payload.at("path").is_string()) {
         // A raw path is bytes, so it travels base64. Decoded here
@@ -664,6 +667,9 @@ void EnginePlayback::adoptOutputs(const protocol::Json& payload) {
                 .selected = output.value("selected", false),
                 .icon = output.value("icon", std::string{}),
                 .playback = output.value("playback", std::string{}),
+                .list = output.contains("list") && output.at("list").is_string()
+                            ? output.at("list").get<std::string>()
+                            : std::string{},
                 .stamp = output.value("stamp", std::string{}),
                 .track = output.value("track", std::string{}),
                 .status = output.value("status", std::string{}),

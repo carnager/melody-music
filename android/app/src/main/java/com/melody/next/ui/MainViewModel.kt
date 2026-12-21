@@ -347,8 +347,11 @@ class MainViewModel : ViewModel() {
                         }
                         listGroups = groups
                     }
-                    is LibraryLevel.ListPage -> listEntries =
-                        clientFor(shown.engine)?.listEntries(shown.list.id) ?: emptyList()
+                    is LibraryLevel.ListPage -> {
+                        val page = clientFor(shown.engine)?.playlist(shown.list.id)
+                        listEntries = page?.second.orEmpty()
+                        if (page != null && level == shown) levels[levels.lastIndex] = shown.copy(list = page.first)
+                    }
                     else -> Unit
                 }
                 more = false
@@ -550,7 +553,7 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    /** A saved list played on the engine it is on -- another engine's list plays there. */
+    /** A playlist played on the engine it is on -- another engine's list plays there. */
     fun playList(list: EngineList, engine: Endpoint?, entry: String? = null) {
         val owner = clientFor(engine) ?: return
         val before = owner.snapshot()
@@ -582,8 +585,13 @@ class MainViewModel : ViewModel() {
     fun removeFromQueue(engine: EngineClient, entry: QueueEntry) {
         val playback = engine.playback
         val before = engine.queue.value
+        val playlist = engine.state.value.listId
         engine.removeFromQueue(entry.entry)
-        offerUndo("${entry.title}: removed") { if (engine.playback == playback) engine.replaceQueue(before) }
+        offerUndo("${entry.title}: removed") {
+            if (engine.playback == playback && engine.state.value.listId == playlist &&
+                engine.queue.value.map { it.entry } == before.map { it.entry }.filterNot { it == entry.entry }
+            ) engine.replaceQueue(before)
+        }
     }
 
     fun clearQueue(engine: EngineClient) {
@@ -609,9 +617,12 @@ class MainViewModel : ViewModel() {
     /** The queue kept as a saved list on its engine. */
     fun saveQueue(engine: EngineClient, name: String) {
         val paths = engine.queue.value.map { it.path }
+        val id = engine.state.value.listId
         viewModelScope.launch {
             try {
-                engine.createList(name, paths)
+                val list = if (id.isEmpty()) null else engine.playlist(id).first
+                if (list != null && !list.saved) engine.saveList(list, name)
+                else engine.createList(name, paths, saved = true)
                 say("Saved as $name")
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -623,7 +634,7 @@ class MainViewModel : ViewModel() {
 
     // --- Lists ---
 
-    /** The main engine's saved lists, for choosing one to add to. */
+    /** The main engine's playlists, for choosing one to add to. */
     suspend fun mainLists(): List<EngineList> = client.lists()
 
     fun addToList(on: Target, list: EngineList) {
@@ -654,13 +665,54 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    fun removeFromList(from: FromList) {
+    fun editListEntries(from: FromList, moveBy: Int = 0) {
         acting = null
+        if ((level as? LibraryLevel.ListPage)?.list != from.list) {
+            say("The playlist changed. Check it before editing again.")
+            return
+        }
+        val moving = moveBy != 0
+        val after = if (moving) {
+            val index = listEntries.indexOfFirst { it.entry == from.entries.singleOrNull() }
+            val destination = index + moveBy
+            if (index < 0 || destination !in listEntries.indices) return
+            // After removing the source, moving down lands after the old
+            // destination. Moving up lands after its predecessor.
+            listEntries.getOrNull(if (moveBy > 0) destination else destination - 1)?.entry
+        } else null
         val owner = clientFor(from.engine) ?: return
         viewModelScope.launch {
             try {
-                owner.removeFromList(from.list.id, from.entries)
+                owner.editListEntries(from.list, from.entries, moving, after)
                 if ((level as? LibraryLevel.ListPage)?.list?.id == from.list.id) reload()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                say(failure.message)
+            }
+        }
+    }
+
+    fun createPlaylist(engine: Endpoint?, name: String) {
+        val owner = clientFor(engine) ?: return
+        viewModelScope.launch {
+            try {
+                val created = owner.createList(name, emptyList())
+                open(LibraryLevel.ListPage(created, engine))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                say(failure.message)
+            }
+        }
+    }
+
+    fun savePlaylist(list: EngineList, engine: Endpoint?) {
+        val owner = clientFor(engine) ?: return
+        viewModelScope.launch {
+            try {
+                owner.saveList(list)
+                reload()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -673,7 +725,7 @@ class MainViewModel : ViewModel() {
         val owner = clientFor(engine) ?: return
         viewModelScope.launch {
             try {
-                owner.renameList(list.id, name)
+                owner.renameList(list, name)
                 levels.replaceAll { if (it is LibraryLevel.ListPage && it.list.id == list.id) it.copy(list = it.list.copy(name = name)) else it }
                 reload()
             } catch (cancelled: CancellationException) {
@@ -688,7 +740,7 @@ class MainViewModel : ViewModel() {
         val owner = clientFor(engine) ?: return
         viewModelScope.launch {
             try {
-                owner.deleteList(list.id)
+                owner.deleteList(list)
                 if ((level as? LibraryLevel.ListPage)?.list?.id == list.id) back() else reload()
                 say("${list.name} was deleted")
             } catch (cancelled: CancellationException) {

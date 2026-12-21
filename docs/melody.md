@@ -166,16 +166,20 @@ Playing opens over it, and the queue over Now Playing.
 
 - **Library**: Artists, Newest, Played (the albums played last, from the
   engine's listening history), Lists (dynamic playlists, which play at once,
-  and every engine's saved lists) and On this phone. An artist's page plays
+  and every engine's working and saved playlists) and On this phone. An artist's page plays
   or shuffles everything of theirs.
 - **Search**, the field at the top, finds artists, albums and tracks; a
   track plays in its album. Back from what it found returns to the results.
 - **Every row's ⋮** (or a long press) plays, adds to Up Next or the queue,
-  adds to a saved list or a new one, makes a favourite, goes to the album
+  adds to an existing playlist or a new one, makes a favourite, goes to the album
   or artist, and takes the row out of its list or the queue.
-- **Queue**, opened from Now Playing: drag a row by its handle to move it,
-  swipe it away to remove it; the header saves the queue as a list or
-  clears it. Replacing or
+- **Lists** lets you create a playlist on an engine. Use its menu to
+  rename it, save it as a playlist file or delete it for everyone.
+  Long-press a track to move it up or down or remove it, even while
+  another playlist is playing.
+- **Queue** opens from Now Playing. When the header says **Shared playlist**,
+  dragging or swiping a row edits that playlist for everyone. Clearing
+  the queue leaves the playlist available in Lists. Replacing or
   clearing the queue, or removing from it, can be undone from the message
   that follows.
 - **Now Playing**: pull down to close, swipe the cover to skip; the artist
@@ -210,6 +214,11 @@ melody-cli play album doors 1967      # every word must match
 melody-cli insert track riders storm  # plays after the current track
 melody-cli lists                      # the engine's lists, saved and working
 melody-cli lists road trip            # one list's tracks
+melody-cli list create Sunday         # a new working playlist
+melody-cli --keys lists               # playlist IDs for editing
+melody-cli list add ID /music/a.flac  # path on the engine
+melody-cli list rename ID Sunday mix
+melody-cli list save ID               # give the playlist a file
 melody-cli queue                      # the queue, what plays marked
 melody-cli upnext                     # Up Next, in the order it plays
 melody-cli play list road trip        # one of them, by name or its words

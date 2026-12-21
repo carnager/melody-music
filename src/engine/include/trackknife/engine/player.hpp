@@ -88,6 +88,8 @@ class Player final {
     [[nodiscard]] std::vector<QueueEntry> queue() const;
     // The list the queue came from; empty when not known.
     [[nodiscard]] std::string queue_list() const;
+    // A deleted playlist leaves the speaker's current playback intact.
+    void forget_queue_list(const std::string& list);
     // The dynamic playlist rule the queue is the selection of;
     // empty when it is not one.
     [[nodiscard]] std::string queue_rule() const;
@@ -264,6 +266,7 @@ class Player final {
         std::int64_t position_ms{0};
         std::int64_t duration_ms{-1};
         std::size_t queue_size{0};
+        std::string queue_list{};
         // The dynamic playlist rule the queue is the selection of,
         // or empty -- so a client can tell its own selection, paused, from a
         // queue another client has put there since.

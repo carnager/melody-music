@@ -84,8 +84,6 @@ void BenchMainWindow::presentListsPanel() {
         const QSignalBlocker blocker{lists_catalog_};
         lists_catalog_->present();
     }
-    // The library's playlists -- its engine's saved lists only, a
-    // tab not saved is not a playlist -- headed Playlists.
     std::vector<ListsPanel::Group> shown;
     for (const auto& group : lists_catalog_->groups()) {
         if (!(group.engine == playlists_engine_)) {
@@ -96,19 +94,17 @@ void BenchMainWindow::presentListsPanel() {
                                     .lists = {},
                                     .note = group.note};
         for (const auto& list : group.lists) {
-            if (list.saved) {
-                playlists.lists.push_back({.id = list.id,
-                                           .name = list.name,
-                                           .saved = true,
-                                           .open = list.open,
-                                           .dirty = list.dirty,
-                                           .playing = list.playing,
-                                           .tracks = list.tracks});
-            }
+            playlists.lists.push_back({.id = list.id,
+                                       .name = list.name,
+                                       .saved = list.saved,
+                                       .open = list.open,
+                                       .dirty = list.dirty,
+                                       .playing = list.playing,
+                                       .tracks = list.tracks});
         }
         if (playlists.lists.empty() && playlists.note.isEmpty()) {
-            playlists.note = QStringLiteral("None yet: save a tab, or put playlist files in the "
-                                            "playlist folder (Settings › Engines)");
+            playlists.note =
+                QStringLiteral("Create a playlist or open music in a tab to get started.");
         }
         shown.push_back(std::move(playlists));
     }
@@ -158,12 +154,12 @@ void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
                              });
         });
         menu.addAction(QStringLiteral("Delete…"), this, [this, engine, id, name] {
-            auto* question =
-                new QMessageBox(QMessageBox::Question, QStringLiteral("Delete list"),
-                                QStringLiteral("Delete “%1”? Its tracks are not touched; its "
-                                               "playlist file is set aside in .deleted.")
-                                    .arg(name),
-                                QMessageBox::Cancel, this);
+            auto* question = new QMessageBox(
+                QMessageBox::Question, QStringLiteral("Delete list"),
+                QStringLiteral(
+                    "Delete “%1” for everyone on this engine? The music files stay in place.")
+                    .arg(name),
+                QMessageBox::Cancel, this);
             question->setObjectName(QStringLiteral("bench-lists-delete"));
             question->setAttribute(Qt::WA_DeleteOnClose);
             question->setOption(QMessageBox::Option::DontUseNativeDialog);

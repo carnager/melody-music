@@ -125,6 +125,16 @@ void Workspace::connectLocalEngine() {
         this);
     list_sync_->setEngine(EngineKey::local(), localPlayback());
     connect(list_sync_, &EngineListSync::adopted, this, &Workspace::adoptEngineList);
+    connect(list_sync_, &EngineListSync::synchronized, this, [this](const QString& id, bool saved) {
+        if (auto* tab = tabForDocument(id)) {
+            if (saved) {
+                tab->document.kind = persistence::ListKind::saved;
+            }
+            tab->document.dirty = false;
+            view_->refreshTabChrome(*tab);
+            schedulePersist();
+        }
+    });
     connect(list_sync_, &EngineListSync::wantsSave, this, &Workspace::schedulePersist);
     connect(localPlayback(), &EnginePlayback::listChanged, this,
             [this](const QString& id, const quint64 revision, const bool deleted) {
@@ -940,7 +950,4 @@ void Workspace::flushEngineRelocations() {
     }
 }
 
-// The working lists an engine set aside when tabs became this
-// window's -- tabs of earlier, of this window or another -- offered once a
-// run: opened as tabs, or discarded. Neither, they are offered again.
 } // namespace trackknife::bench

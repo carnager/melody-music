@@ -531,6 +531,14 @@ std::string Player::queue_list() const {
     return queue_list_;
 }
 
+void Player::forget_queue_list(const std::string& list) {
+    const std::lock_guard guard{mutex_};
+    if (!list.empty() && queue_list_ == list) {
+        queue_list_.clear();
+        ++revision_;
+    }
+}
+
 std::string Player::queue_rule() const {
     const std::lock_guard guard{mutex_};
     return queue_rule_;
@@ -1070,6 +1078,7 @@ Player::State Player::state() const {
         current.duration_ms = playing->duration_ms.value_or(-1);
     }
     current.queue_size = queue_.size();
+    current.queue_list = queue_list_;
     current.queue_rule = queue_rule_;
     current.requests = requests_.size();
     current.requests_revision = requests_revision_;

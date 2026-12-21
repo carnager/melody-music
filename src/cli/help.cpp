@@ -25,7 +25,7 @@ constexpr std::array<std::string_view, 7> groups{
     "Playing", "The queue",        "The library", "Playlists", "Your music's files",
     "Sharing", "Engines and setup"};
 
-const std::array<Entry, 29> entries{{
+const std::array<Entry, 30> entries{{
     {{"status"},
      "Playing",
      "status",
@@ -100,7 +100,15 @@ const std::array<Entry, 29> entries{{
      "  Next in the order it plays. EXPR is as for current (melody-cli help\n"
      "  current); --json prints the engine's answer.\n"
      "    melody-cli queue --format '%tracknumber%. %title% [%length%]'\n"},
-    {{"list", "play"},
+    {{"list"},
+     "Playlists",
+     "list create NAME... | list rename ID NAME... | list save ID | list delete ID",
+     "create, edit, save or delete a shared playlist",
+     "  list add ID PATH... appends files by their paths on the engine.\n"
+     "  list remove ID ENTRY removes one occurrence. list move ID ENTRY [AFTER]\n"
+     "  puts it at the front or after another entry. Use --keys lists for IDs,\n"
+     "  --json lists ID for entries. Save gives a working list a playlist file.\n"},
+    {{"play"},
      "The queue",
      "play list NAME...",
      "play one of the engine's playlists",
@@ -158,8 +166,8 @@ const std::array<Entry, 29> entries{{
     {{"lists", "playlists", "folder"},
      "Playlists",
      "lists [NAME...] | lists folder [DIR|default [--style S]]",
-     "saved playlists, one's tracks, where they are kept",
-     "  lists names the engine's saved playlists (play list NAME plays one);\n"
+     "shared playlists, one's tracks, where they are kept",
+     "  lists names the engine's shared playlists (play list NAME plays one);\n"
      "  lists NAME prints one's tracks, found as play list finds it, with\n"
      "  --format EXPR as for current.\n"
      "  lists folder says where they are kept: a folder of the engine's, each\n"
@@ -295,7 +303,7 @@ struct Command final {
 };
 
 // Every command run() knows, with what it does in a few words.
-constexpr std::array<Command, 38> commands{{
+constexpr std::array<Command, 39> commands{{
     {"status", "what plays, where, and on which engine"},
     {"current", "the playing track on one line"},
     {"play", "resume, or play what words find"},
@@ -318,7 +326,8 @@ constexpr std::array<Command, 38> commands{{
     {"latest", "the albums added most recently"},
     {"update", "rescan the library, or these folders and files"},
     {"revision", "changes whenever the library does, for caches"},
-    {"lists", "saved playlists, one's tracks, where they are kept"},
+    {"list", "edit a shared playlist by ID"},
+    {"lists", "shared playlists, one's tracks, where they are kept"},
     {"dynamic", "the engine's dynamic playlists"},
     {"fav", "the playing track into Favorites"},
     {"unfav", "the playing track out of Favorites"},

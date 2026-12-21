@@ -93,6 +93,7 @@ class EnginePlayback final : public QObject {
     struct State final {
         QString status{QStringLiteral("stopped")};
         QString entry;
+        QString list;
         QString path;
         qint64 position_ms{0};
         qint64 duration_ms{-1};
@@ -149,6 +150,7 @@ class EnginePlayback final : public QObject {
             // The icon chosen for it, or empty.
             std::string icon;
             std::string playback{};
+            std::string list{};
             std::string stamp{};
             std::string track{};
             std::string status{};

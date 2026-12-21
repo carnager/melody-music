@@ -31,7 +31,7 @@ class BenchMainWindowTest::EngineLists final : public window_test::Fixture {
     void aListFromElsewhereOpensAsATab();
     void aListFromTheEngineCarriesItsLibraryTags();
     void aMoveIsFollowedInListsNotOpenHere();
-    void aScratchTabNeverReachesItsEngine();
+    void workingListsSurviveClosingTheirTabs();
     void aPlayingTabsEditsReachTheQueueAsEdits();
     void aListDeletedElsewhereWhileBeingWrittenStaysDeleted();
     void upNextFromAnotherClientShows();
@@ -103,7 +103,7 @@ void BenchMainWindowTest::EngineLists::upNextFromAnotherClientShows() {
 }
 
 // A saved playlist is on its engine, for the phone and the CLI to see:
-// written with the tab's own id, not while it has unsaved edits, and kept
+// written with the tab's own id, updated as it changes, and kept
 // there when its tab closes.
 void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
     BenchMainWindow window;
@@ -161,12 +161,12 @@ void BenchMainWindowTest::EngineLists::theWindowsListsAreOnItsEngine() {
     QCOMPARE(items->at("items").at(0).value("entry", std::string{}),
              tab->model->rows().front().entry_id.to_string());
 
-    // Edited, unsaved: not written.
+    // Edits are shared without having to press Save.
     tab->model->appendRows(rows(1));
     tab->document.dirty = true;
     window.workspace_->persistNow(false);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    QCOMPARE(listed(id)->value("tracks", 0), 3);
+    QCOMPARE(listed(id)->value("tracks", 0), 4);
 
     // Saved again -- the edits go too -- and then closed, with nothing to ask
     // about: the list stays on the engine.
@@ -300,8 +300,7 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
     }
     QCOMPARE(moved, 7'999U);
 
-    // A tab that is no saved playlist plays as long as it is: its
-    // queue sent in parts, each within a line, and never a list.
+    // A long working list also travels in batches and plays by identity.
     auto* scratch =
         window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
                                                              .kind = persistence::ListKind::scratch,
@@ -330,7 +329,8 @@ void BenchMainWindowTest::EngineLists::listsTravelAsEdits() {
              scratch->model->rows().back().entry_id.to_string());
     QCOMPARE(queue->at("entries").at(5'000).at("group").value("album", std::string{}),
              std::string{"An album of some length"});
-    QVERIFY(summary(scratch->document.id.to_string()).empty());
+    QCOMPARE(summary(scratch->document.id.to_string()).value("kind", std::string{}), "working");
+    QCOMPARE(queue->at("list").get<std::string>(), scratch->document.id.to_string());
     // A middle insertion also spans several writes. Each acknowledgment
     // must describe just the prefix sent so far, with the old tail intact.
     std::vector<LocalTrackRow> extra(160);
@@ -416,19 +416,18 @@ void BenchMainWindowTest::EngineLists::anotherClientsListChangesReachTheWindow()
     LocalTrackRow mine;
     mine.raw_path = "/music/shared/mine.flac";
     tab->model->appendRows({mine});
-    tab->document.dirty = true;
-    window.workspace_->persistNow(false);
-    QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    // Theirs again, meanwhile.
+    window.workspace_->markTabDirty(*tab);
+    // Theirs again, before the next autosave.
     QVERIFY((*other)->call("list.save",
                            protocol::Json{{"id", id},
                                           {"name", "Shared, renamed"},
                                           {"kind", "saved"},
                                           {"items", listItems({"/music/shared/again.flac"})}}));
-    // Saved here: the choice.
-    tab->document.dirty = false;
+    // The competing revision must be resolved.
     window.workspace_->persistNow(false);
     QTRY_VERIFY(window.findChild<QMessageBox*>(QStringLiteral("bench-list-conflict")) != nullptr);
+    // A restart while this question is open must still detect the conflict.
+    QCOMPARE(window.workspace_->list_sync_->revisionOf(tab->document.id), theirs + 1U);
     auto* question = window.findChild<QMessageBox*>(QStringLiteral("bench-list-conflict"));
     question->findChild<QAbstractButton*>(QStringLiteral("bench-list-conflict-copy"))->click();
     // Mine is a list of its own; the tab shows theirs.
@@ -693,10 +692,7 @@ void BenchMainWindowTest::EngineLists::aMoveIsFollowedInListsNotOpenHere() {
     (*other)->close();
 }
 
-// A tab that is no saved playlist is the window's alone: never on
-// its engine -- not after a reconnect, not on closing -- and nothing is left
-// to remove there.
-void BenchMainWindowTest::EngineLists::aScratchTabNeverReachesItsEngine() {
+void BenchMainWindowTest::EngineLists::workingListsSurviveClosingTheirTabs() {
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
@@ -719,29 +715,6 @@ void BenchMainWindowTest::EngineLists::aScratchTabNeverReachesItsEngine() {
                                                              .dirty = false,
                                                              .items = {}},
                                    true);
-    // Neither autosave nor starting playback needs a second copy for sync.
-    int reads = 0;
-    EngineListSync sync{[&reads](const core::StableId&) {
-        ++reads;
-        return std::vector<persistence::EngineListItem>{};
-    }};
-    sync.update({{.document = scratch->document}});
-    std::optional<bool> ready;
-    sync.sendNow(scratch->document, [&ready](bool sent) { ready = sent; });
-    QCOMPARE(ready, std::optional{false});
-    QCOMPARE(reads, 0);
-
-    // A saved list reads once for consecutive header-only saves. Starting
-    // playback asks for the current rows, including edits since the last save.
-    auto saved = scratch->document;
-    saved.kind = persistence::ListKind::saved;
-    sync.update({{.document = saved, .items = false}});
-    QCOMPARE(reads, 1);
-    sync.update({{.document = saved, .items = false}});
-    QCOMPARE(reads, 1);
-    sync.sendNow(saved, [](bool) {});
-    QCOMPARE(reads, 2);
-
     const auto id = scratch->document.id.to_string();
     LocalTrackRow row;
     row.raw_path = "/music/scratch.flac";
@@ -749,17 +722,37 @@ void BenchMainWindowTest::EngineLists::aScratchTabNeverReachesItsEngine() {
     window.workspace_->markTabDirty(*scratch);
     window.workspace_->persistNow(false);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    QVERIFY(!listed(id));
+    QTRY_VERIFY(listed(id));
+    QTRY_VERIFY(!scratch->document.dirty);
+    const auto from_phone =
+        (*engine)->call("list.rename", protocol::Json{{"id", id}, {"name", "Phone"}});
+    QVERIFY(from_phone);
+    QTRY_COMPARE(scratch->document.name, "Phone");
     window.workspace_->list_sync_->reconnected(window.localPlayback());
     window.workspace_->persistNow(false);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    QVERIFY(!listed(id));
-    // Closed with nothing to ask: its contents let go of, as Discard would.
-    scratch->document.dirty = false;
+    QCOMPARE(scratch->document.name, "Phone");
     window.closeTabAt(window.tabs_->indexOf(scratch->view));
     window.workspace_->persistNow(false);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());
-    QVERIFY(!listed(id));
+    QVERIFY(listed(id));
+    // Another client starts it after the tab was closed. Controlling the
+    // speaker opens that exact playlist, still with the original entry.
+    QVERIFY((*engine)->call("list.play", protocol::Json{{"id", id}, {"start", false}}));
+    QTRY_COMPARE(window.localPlayback()->state().list, QString::fromStdString(id));
+    window.workspace_->reattachToEngine();
+    QTRY_VERIFY(window.workspace_->tabForDocument(QString::fromStdString(id)) != nullptr);
+    QCOMPARE(window.workspace_->playback_.anchors.document.to_string(), id);
+    auto* reopened = window.workspace_->tabForDocument(QString::fromStdString(id));
+    QCOMPARE(reopened->document.kind, persistence::ListKind::scratch);
+    QCOMPARE(reopened->model->rows().front().entry_id, row.entry_id);
+    window.workspace_->saveList(*reopened, QStringLiteral("Kept"));
+    window.workspace_->persistNow(false);
+    QTRY_VERIFY(!window.workspace_->list_sync_->busy());
+    auto kept = (*engine)->call("list.get", protocol::Json{{"id", id}});
+    QVERIFY(kept);
+    QCOMPARE(kept->value("kind", std::string{}), "saved");
+    QCOMPARE(kept->value("name", std::string{}), "Kept");
     QVERIFY(QSettings{}.value(QStringLiteral("lists/pending-removals")).toStringList().isEmpty());
     (*engine)->close();
 }
@@ -859,9 +852,9 @@ void BenchMainWindowTest::EngineLists::aPlayingTabsEditsReachTheQueueAsEdits() {
     }
     window.workspace_->playRow(*tab, 1);
     QTRY_VERIFY_WITH_TIMEOUT(queued() == ids, 10'000);
-    // The window knows the queue it handed over.
-    QTRY_VERIFY(window.workspace_->engine_queue_.has_value() &&
-                window.workspace_->engine_queue_->size() == 5U);
+    // The window follows this exact playlist, even as the speaker consumes it.
+    QTRY_COMPARE(window.localPlayback()->state().list,
+                 QString::fromStdString(tab->document.id.to_string()));
 
     // Let go of on the engine -- as consume does -- before the window hears.
     QVERIFY((*other)->call(
@@ -951,6 +944,8 @@ void BenchMainWindowTest::EngineLists::aSaveWritesOnlyListsThatChanged() {
     QCOMPARE(small->model->rows().size(), std::size_t{3});
     QCOMPARE(carries_items(reopened, big_id), std::optional{false});
     QCOMPARE(carries_items(reopened, small_id), std::optional{false});
+    // Header-only writes still sync working playlists restored from the cache.
+    QTRY_VERIFY(reopened.workspace_->list_sync_->revisionOf(small_id) > 0);
     reopened.closeTabAt(reopened.tabs_->indexOf(big->view));
     reopened.closeTabAt(reopened.tabs_->indexOf(small->view));
     reopened.workspace_->persistNow(true);

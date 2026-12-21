@@ -10,6 +10,23 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 45 (2026-12-21)
+
+[Shared playlists](playback-library-conversion.md#lists) and independent playback.
+
+- `list.save` with `kind: "working"` creates a playlist without a file.
+  Its expected revision is zero. Items can carry artist, album, album
+  artist and date under `group` as in queue entries.
+- `list.all`, `list.get`, `list.changed` and the revision-checked editing
+  methods cover both kinds. `list.edit` with `kind: "saved"` promotes a
+  working playlist in place. A saved playlist cannot be demoted.
+- `list.play` accepts `start: false` to load a playlist without playing.
+  A missing requested entry fails before replacing the current queue.
+- `playback.state`, `playback.changed` and each output in `outputs.list`
+  and `outputs.changed` include `list`, the playlist ID or null. Edits
+  update every player following that ID. `list.delete` detaches those
+  players and leaves their queues intact.
+
 ### Level 44 (2026-12-21)
 
 [Independent playback](independent-playback.md) on one engine.

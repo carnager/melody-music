@@ -129,6 +129,7 @@ struct EngineLink {
     QPointer<LibraryBrowser> browser;
     // What it was last seen doing, to tell a start elsewhere.
     SeenEngine seen;
+    QHash<QString, QStringList> speakers_by_list;
     // A move is being told to it.
     bool relocating{false};
     // Its last list.all, for the lists pane; empty, not known.

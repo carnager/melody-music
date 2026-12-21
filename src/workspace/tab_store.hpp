@@ -18,12 +18,9 @@
 
 namespace trackknife::bench {
 
-// The window's tabs -- which are open and how, in its settings;
-// and each tab's rows, kept here. A tab that is no saved playlist is kept
-// nowhere else: this is its only copy, so it lives with the window's data,
-// not in a cache, a file that cannot be read is set aside and said rather
-// than forgotten, and the workspace backup takes the tabs too. A saved
-// playlist's rows here open it at once; its engine has it as well.
+// The window keeps tab order and presentation in its settings and a
+// recovery copy of each playlist's rows here. Pending edits may only
+// exist in this copy, so unreadable files are kept aside and reported.
 class TabStore {
   public:
     struct Tab {
@@ -34,9 +31,10 @@ class TabStore {
         std::string name;
         persistence::ListKind kind{persistence::ListKind::scratch};
         bool pinned{false};
-        // A saved list with edits not saved yet.
+        // Local edits not yet acknowledged by the engine.
         bool dirty{false};
         QByteArray layout;
+        quint64 revision{0};
 
         friend bool operator==(const Tab&, const Tab&) = default;
     };

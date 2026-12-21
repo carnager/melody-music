@@ -14,6 +14,8 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
@@ -49,7 +51,7 @@ fun ActionSheet(vm: MainViewModel, target: Target) {
     val single = tracks?.tracks?.singleOrNull()
     val queued = tracks?.queued
     // Another engine's list, or a queue there: its paths are that engine's,
-    // so only taking the row out is offered -- the rest would ask this one.
+    // so only edits addressed to that engine are offered.
     val elsewhere = tracks?.from?.engine != null || (queued != null && queued.engine !== vm.client)
     val playable = !elsewhere && queued == null
     ModalBottomSheet(onDismissRequest = vm::doneActing) {
@@ -79,7 +81,12 @@ fun ActionSheet(vm: MainViewModel, target: Target) {
                 }
             }
             tracks?.from?.let { from ->
-                SheetAction(Icons.Default.RemoveCircleOutline, "Remove from ${from.list.name}") { vm.removeFromList(from) }
+                val index = vm.listEntries.indexOfFirst { it.entry == from.entries.singleOrNull() }
+                if (index > 0) SheetAction(Icons.Default.ArrowUpward, "Move up") { vm.editListEntries(from, -1) }
+                if (index in 0 until vm.listEntries.lastIndex) {
+                    SheetAction(Icons.Default.ArrowDownward, "Move down") { vm.editListEntries(from, 1) }
+                }
+                SheetAction(Icons.Default.RemoveCircleOutline, "Remove from ${from.list.name}") { vm.editListEntries(from) }
             }
             if (queued != null) {
                 SheetAction(Icons.Default.RemoveCircleOutline, if (queued.upNext) "Take out of Up Next" else "Remove from the queue") {

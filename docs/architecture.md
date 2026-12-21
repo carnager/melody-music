@@ -74,10 +74,10 @@ configuration methods.
   `read_tracks` for any file a list holds. `LocalCatalogue` is the engine's
   own; `RemoteCatalogue` is the same interface over the protocol, which the
   window uses for every engine, this computer's included.
-- **Workspace** (`workspace.hpp`): the lists -- each a set of entries in an
-  order -- their edits,
-  playlists as files in the playlist folder, favourites, dynamic
-  playlists.
+- **Workspace** (`workspace.hpp`) owns working and saved playlists, their
+  revisions and ordered entries, favourites and dynamic playlists. Saved
+  playlists also have files in the playlist folder. Each player following
+  a playlist applies its edits by entry ID.
 - **Player and outputs** (`player.hpp`, `outputs.hpp`): each [independent
   queue](independent-playback.md) has a player, numbered states and Up Next.
   `Outputs` assigns players to the engine's own speakers through PipeWire,

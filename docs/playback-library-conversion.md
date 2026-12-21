@@ -76,15 +76,26 @@ is a safety buffer of decoded PCM, not a claim about device latency.
 
 ## Lists
 
-A tab is an ordered list of entries. An entry is one slot, not a track: the
-same file can be there twice, and an edit keeps each entry's identity. A tab
-belongs to the engine its tracks came from; only saved lists live on that
-engine, as M3U8 files in its playlist folder, and every change to one is an
-edit against its revision, refused whole if another client changed it first.
-Unsaved tabs are the window's.
+Each tab opens a playlist on the engine that owns its music. A playlist
+can hold the same file twice. Each occurrence has its own identity, so a
+speaker can follow it even when you change the order.
 
-Removing an entry, consuming it or deleting a list never deletes a music file.
-A deleted list's file moves to `.deleted/` in the playlist folder.
+- A **working playlist** is kept on the engine. Open **Playlists** on
+  desktop or **Lists** on Android to find it from another client. The
+  desktop's empty startup tab appears on the engine once you edit it.
+- **Save** gives the playlist a file in the engine's playlist folder.
+  Its identity stays the same and later edits also update the file.
+- **Close** hides a tab on this desktop. **Delete** removes the playlist
+  for everyone on that engine. Its file, if any, moves to `.deleted/`.
+  Speakers already playing it keep their current queues. Music files
+  stay in place.
+- Edits use the revision you saw. If another client edited the playlist
+  first, the engine refuses the stale edit. The desktop lets you resolve
+  the conflict. If someone deletes the playlist while you have pending
+  edits, the desktop keeps your changes in a copy.
+- Each speaker has its own playback position, modes and Up Next.
+  Consume removes an entry from that speaker's remaining queue and
+  leaves it in the shared playlist.
 
 ### Editing a list
 

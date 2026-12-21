@@ -76,8 +76,13 @@ void BenchMainWindow::initializePersistence() {
             &BenchMainWindow::settleListConflict);
     connect(workspace_->list_sync_, &EngineListSync::removedElsewhere, this,
             [this](const QString& id) {
-                // Deleted by another client: closed here too, with nothing to ask.
                 if (auto* tab = workspace_->tabForDocument(id); tab != nullptr) {
+                    // A concurrent delete must not take unsent local work with it.
+                    if (tab->document.dirty) {
+                        workspace_->duplicateList(*tab);
+                        statusBar()->showMessage(
+                            tr("Playlist deleted elsewhere. Your edits are in a copy."), 8'000);
+                    }
                     tab->document.dirty = false;
                     tab->document.pinned = false;
                     closeTabAt(tabs_->indexOf(tab->view));
@@ -307,7 +312,8 @@ void BenchMainWindow::settleListConflict(const QString& id) {
     }
     auto* question = new QMessageBox(
         QMessageBox::Question, QStringLiteral("List changed elsewhere"),
-        QStringLiteral("“%1” was saved from somewhere else since you opened it. Keep which?")
+        QStringLiteral(
+            "Someone else edited “%1” while you were working. Which version do you want to keep?")
             .arg(displayText(tab->document.name)),
         QMessageBox::NoButton, this);
     question->setObjectName(QStringLiteral("bench-list-conflict"));
@@ -337,8 +343,8 @@ void BenchMainWindow::settleListConflict(const QString& id) {
                     copied.id = core::StableId::random();
                     copied.name = utf8Bytes(
                         QStringLiteral("%1 (mine)").arg(displayText(conflicting->document.name)));
-                    copied.kind = persistence::ListKind::saved;
-                    copied.dirty = false;
+                    copied.kind = persistence::ListKind::scratch;
+                    copied.dirty = true;
                     copied.pinned = false;
                     copied.items.clear();
                     auto* mine_tab = workspace_->addList(std::move(copied), false);
@@ -986,11 +992,15 @@ void BenchMainWindow::closeTabAt(const int index) {
         refreshTabActions();
     };
     if (tab->document.dirty) {
-        confirmDialog(this, QStringLiteral("Close unsaved list"),
-                      QStringLiteral("Discard the unsaved contents of “%1”?")
-                          .arg(displayText(tab->document.name)),
-                      {}, std::move(finish_close), QMessageBox::Question, {}, {}, QMessageBox::Yes,
-                      QMessageBox::No);
+        // Keep the tab and its recovery cache until the engine has the edit.
+        workspace_->list_sync_->sendNow(tab->document, [this, finish_close](bool ready) {
+            if (ready) {
+                finish_close();
+            } else {
+                statusBar()->showMessage(tr("Playlist kept open until its edits reach the engine."),
+                                         5'000);
+            }
+        });
         return;
     }
     finish_close();

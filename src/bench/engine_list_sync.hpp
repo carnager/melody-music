@@ -30,16 +30,9 @@ class EnginePlayback;
 [[nodiscard]] persistence::ListItem list_item_for_tab(persistence::EngineListItem item,
                                                       metadata::FieldProvenance source);
 
-// Only saved lists are shared. Scratch tabs stay in the window.
-// A list is sent whole once, when it is made, and after that as
-// edits. For each list the sync keeps what the engine acknowledged -- its
-// revision and its entries, each with a fingerprint -- and sends the edits
-// that turn that into what the window shows, in batches well under the
-// engine's line limit. A reconnect sends nothing by itself: the engine's
-// revisions are compared with the acknowledged ones.
-//
-// Unsaved edits stay in the window. A change from another client is
-// adopted unless there are local edits, in which case Save asks which to keep.
+// Every working or saved playlist has an engine revision. The window keeps
+// open tabs and a recovery cache. After the first upload only edits travel.
+// If the revision changed while we edited, the user decides which to keep.
 class EngineListSync final : public QObject {
     Q_OBJECT
 
@@ -60,10 +53,12 @@ class EngineListSync final : public QObject {
     // After every save of the workspace: every list, with whether its items
     // changed since the last save. A list not among them was closed.
     void update(const std::vector<persistence::ListDocumentWrite>& documents);
+    void edited(const core::StableId& id);
+    void restoreRevision(const core::StableId& id, quint64 revision);
+    [[nodiscard]] quint64 revisionOf(const core::StableId& id) const;
     // One list, sent now rather than at the next save, and `then`
     // told once the engine holds it as the window shows it -- true -- or that
-    // it will not -- false: no engine, unsaved
-    // edits of a saved list, a conflict. What plays the list waits for this.
+    // it will not -- false on failure or conflict. What plays the list waits for this.
     void sendNow(const persistence::ListDocument& document, std::function<void(bool)> then);
     // An engine connected, or connected again: compared anew before anything
     // more is sent to it.
@@ -92,7 +87,8 @@ class EngineListSync final : public QObject {
     void adopted(const persistence::ListDocument& document);
     // Deleted by another client.
     void removedElsewhere(const QString& id);
-    // A saved list changed on its engine since this window read it, and this
+    void synchronized(const QString& id, bool saved);
+    // A playlist changed on its engine since this window read it, and this
     // window has changes of its own to it.
     void conflicted(const QString& id);
     // Something is ready to be sent: the window should save.
@@ -103,6 +99,7 @@ class EngineListSync final : public QObject {
     // What the engine holds of a list, as far as this window knows.
     struct Acked {
         std::uint64_t revision{0};
+        bool saved{false};
         std::string name;
         // The acknowledged prefix shares the immutable snapshot with the
         // tab until another edit. Sending a batch advances only the count.
@@ -117,6 +114,10 @@ class EngineListSync final : public QObject {
     struct Known {
         EngineKey engine;
         bool dirty{false};
+        bool saved{false};
+        bool pending{false};
+        quint64 base{0};
+        quint64 notified{0};
         std::string name;
         // The window's entries at its last save; empty, not read yet.
         Snapshot local;

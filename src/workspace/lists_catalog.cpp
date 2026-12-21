@@ -3,6 +3,7 @@
 #include "workspace/lists_catalog.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/engine_list_sync.hpp"
 #include "workspace/workspace.hpp"
 #include "workspace/workspace_view.hpp"
 
@@ -78,13 +79,14 @@ void ListsCatalog::present() {
                     .pinned = false,
                     .playing = false,
                     .tracks = list.value("tracks", -1),
+                    .revision = list.value("revision", quint64{}),
                 });
             }
         }
         // What is open here is as this window has it: newer than the engine's
         // until it is sent, and there even with the engine away.
         for (const auto* tab : open_tabs) {
-            if (EngineKey::of(tab->document) != engine->key) {
+            if (!tab->queue_playback.empty() || EngineKey::of(tab->document) != engine->key) {
                 continue;
             }
             const auto id = document_text(tab->document.id);
@@ -139,6 +141,21 @@ void ListsCatalog::save(const EngineKey& engine, const QString& id) {
     });
 }
 
+quint64 ListsCatalog::revisionOf(const EngineKey& engine, const QString& id) const {
+    if (const auto* tab = work_.tabForDocument(id)) {
+        return work_.list_sync_->revisionOf(tab->document.id);
+    }
+    for (const auto& group : groups_) {
+        if (group.engine == engine) {
+            if (const auto list = std::ranges::find(group.lists, id, &List::id);
+                list != group.lists.end()) {
+                return list->revision;
+            }
+        }
+    }
+    return 0;
+}
+
 void ListsCatalog::rename(const EngineKey& engine, const QString& id, const QString& name) {
     const auto chosen = name.trimmed();
     if (chosen.isEmpty()) {
@@ -155,7 +172,9 @@ void ListsCatalog::rename(const EngineKey& engine, const QString& id, const QStr
     }
     const QPointer self{this};
     playback->request(QStringLiteral("list.rename"),
-                      protocol::Json{{"id", id.toStdString()}, {"name", chosen.toStdString()}},
+                      protocol::Json{{"id", id.toStdString()},
+                                     {"name", chosen.toStdString()},
+                                     {"revision", revisionOf(engine, id)}},
                       [self](const core::Result<protocol::Json>& answer) {
                           if (!self) {
                               return;
@@ -171,23 +190,30 @@ void ListsCatalog::rename(const EngineKey& engine, const QString& id, const QStr
 }
 
 void ListsCatalog::remove(const EngineKey& engine, const QString& id) {
-    if (auto* open = work_.tabForDocument(id); open != nullptr) {
-        // Deleted, so nothing unsaved to ask about.
-        open->document.dirty = false;
-        open->document.pinned = false;
-        emit closeWanted(id);
-    }
     auto* playback = work_.playbackOf(engine);
-    if (playback == nullptr) {
+    if (!playback || !playback->active()) {
+        work_.view()->showMessage(tr("Reconnect to delete this playlist."), 5'000);
         return;
     }
     const QPointer self{this};
-    playback->request(QStringLiteral("list.delete"), protocol::Json{{"id", id.toStdString()}},
-                      [self](const core::Result<protocol::Json>&) {
-                          if (self) {
-                              self->fetch();
-                          }
-                      });
+    playback->request(
+        QStringLiteral("list.delete"),
+        protocol::Json{{"id", id.toStdString()}, {"revision", revisionOf(engine, id)}},
+        [self, id](const core::Result<protocol::Json>& answer) {
+            if (!self) {
+                return;
+            }
+            if (!answer) {
+                self->work_.view()->showMessage(
+                    tr("Could not delete the playlist: %1")
+                        .arg(QString::fromStdString(answer.error().message)),
+                    5'000);
+            } else if (auto* tab = self->work_.tabForDocument(id); tab && !tab->document.dirty) {
+                tab->document.pinned = false;
+                emit self->closeWanted(id);
+            }
+            self->fetch();
+        });
 }
 
 } // namespace trackknife::bench

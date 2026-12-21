@@ -8,6 +8,7 @@
 #include "agent/agent.hpp"
 #include "agent/speaker_arbiter.hpp"
 #include "test_checks.hpp"
+#include "trackknife/engine/list_methods.hpp"
 #include "trackknife/engine/media_streams.hpp"
 #include "trackknife/engine/outputs.hpp"
 #include "trackknife/engine/playback_methods.hpp"
@@ -236,7 +237,13 @@ void independent(const std::filesystem::path& music, engine::Workspace& workspac
                                                    .stream_host = {},
                                                    .stream_token = {}},
                                 &workspace, (*server)->sink()};
-        outputs.enable_playbacks(methods, bind, {}, &media);
+        outputs.enable_playbacks(
+            methods,
+            [&](protocol::Dispatcher& d, engine::Player& player, const std::string& id) {
+                bind(d, player, id);
+                engine::register_list_methods(d, workspace, {}, player, nullptr, &outputs);
+            },
+            {}, &media);
         engine::register_output_methods(methods, outputs);
         outputs.restore();
         (*server)->on_agent([&outputs](const Json& params, int fd) { outputs.admit(params, fd); });
@@ -302,6 +309,31 @@ void independent(const std::filesystem::path& music, engine::Workspace& workspac
                     .error.has_value(),
                 "the second controller cannot overwrite a just-started queue");
         auto* kitchen_player = outputs.player(other);
+        const auto created =
+            call("list.save", Json{{"name", "Together"},
+                                   {"kind", "working"},
+                                   {"items", engine::queue_json({first, second})}});
+        require(created.result.has_value(), "working playlist created");
+        const auto shared = created.result->at("id").get<std::string>();
+        require(call("list.play", Json{{"id", shared}}).result.has_value() &&
+                    call("list.play", Json{{"id", shared},
+                                           {"playback", other},
+                                           {"entry", second.entry_id.to_string()}})
+                        .result.has_value(),
+                "both speakers can play one playlist at different entries");
+        const auto move = Json{{"move", Json::array({second.entry_id.to_string()})}};
+        require(call("list.edit",
+                     Json{{"id", shared}, {"revision", 1U}, {"edits", Json::array({move})}})
+                    .result.has_value(),
+                "shared playlist reordered");
+        require(primary->queue().front().entry_id == second.entry_id &&
+                    kitchen_player->queue().front().entry_id == second.entry_id &&
+                    primary->state().entry == first.entry_id &&
+                    kitchen_player->state().entry == second.entry_id,
+                "the order follows the playlist and the playheads stay independent");
+        // Return to disjoint queues for the access check after moving speakers.
+        primary->replace_queue({first});
+        kitchen_player->replace_queue({second});
         kitchen_player->enqueue({waiting});
         require(kitchen_player->request(waiting.entry_id).has_value() &&
                     primary->request_entries().empty(),

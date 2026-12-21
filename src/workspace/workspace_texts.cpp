@@ -82,7 +82,7 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
                                      : TabChrome::Mark::elsewhere;
     const auto kind = tab.document.kind == persistence::ListKind::saved
                           ? tr("Saved playlist on %1").arg(engineName(engine))
-                          : tr("Tab");
+                          : tr("Working playlist on %1").arg(engineName(engine));
     const auto where = chrome.mark == TabChrome::Mark::this_computer
                            ? tr(" · files on %1, played here").arg(QSysInfo::machineHostName())
                        : chrome.mark == TabChrome::Mark::elsewhere
@@ -92,8 +92,11 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
         QStringLiteral("%1%2%3%4")
             .arg(kind, where, tab.document.pinned ? QStringLiteral(" · pinned") : QString{},
                  tab.document.dirty ? QStringLiteral(" · modified") : QString{});
-    if (chrome.playing) {
-        chrome.tooltip += tr(" · Active playback queue");
+    if (const auto* owner = link(engine)) {
+        const auto speakers = owner->speakers_by_list.value(document_text(tab.document.id));
+        if (!speakers.isEmpty()) {
+            chrome.tooltip += tr(" · Playing on %1").arg(speakers.join(QStringLiteral(", ")));
+        }
     }
     if (const auto continuation = continuationOf(tab)) {
         chrome.continues =

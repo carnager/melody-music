@@ -57,6 +57,7 @@ data class PlaybackState(
     val modes: Modes = Modes(),
     val volume: Int = 100,
     val queueRevision: Long = 0,
+    val listId: String = "",
     /** Up Next's own revision: it changes when Up Next does, not the queue. */
     val requestsRevision: Long = 0,
     val replayGain: String = "off",
@@ -88,6 +89,7 @@ data class PlaybackState(
             modes = Modes.from(json.optJSONObject("modes")),
             volume = json.optInt("volume_percent", 100),
             queueRevision = json.optLong("queue_revision"),
+            listId = json.text("list"),
             requestsRevision = json.optLong("requests_revision"),
             replayGain = json.optJSONObject("replay_gain")?.optString("mode", "off") ?: "off",
             error = json.text("error"),
@@ -223,6 +225,7 @@ data class Output(
     val track: String = "",
     val status: String = "",
     val occupied: Boolean = false,
+    val listId: String = "",
 ) {
     // Keep the controlled queue reachable so it can move to another speaker.
     val showInSelector: Boolean get() = online || selected
@@ -245,6 +248,7 @@ data class Output(
             track = json.text("track"),
             status = json.text("status"),
             occupied = json.optBoolean("occupied"),
+            listId = json.text("list"),
         )
     }
 }
@@ -252,12 +256,13 @@ data class Output(
 /** A track's or an album's rating, 0-10, by the key the library rates it under. */
 data class RatingChange(val hash: String, val rating: Int)
 
-/** One of the engine's saved playlists; tabs are each window's own. */
+/** Working and file-backed playlists share the same identity and editing operations. */
 data class EngineList(
     val id: String,
     val name: String,
     val tracks: Int,
     val revision: Long,
+    val saved: Boolean = false,
 ) {
     companion object {
         fun from(json: JSONObject) = EngineList(
@@ -265,6 +270,7 @@ data class EngineList(
             name = json.optString("name"),
             tracks = json.optInt("tracks"),
             revision = json.optLong("revision"),
+            saved = json.text("kind") == "saved",
         )
     }
 }
@@ -437,4 +443,5 @@ data class QueueSnapshot(
     val positionMs: Long,
     val playing: Boolean,
     val playback: String = "main",
+    val listId: String = "",
 )

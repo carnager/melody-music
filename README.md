@@ -18,7 +18,9 @@ open its folder in [Melody Tagger](docs/standalone-tagger.md).
 
 - **One library, independent queues.** Play an album on your phone while
   the living room keeps playing something else. Everyone shares the library,
-  saved playlists and history. Close the desktop window and playback continues.
+  [working and saved playlists](docs/playback-library-conversion.md#lists)
+  and history. Two speakers can play the same playlist at different positions.
+  Close the desktop window and playback continues.
 - **Take the music with you.** [Move playback](docs/independent-playback.md)
   mid-track between computers, phones, Raspberry Pis and UPnP receivers.
   On Android you can pause or stop another room right above the mini-player.

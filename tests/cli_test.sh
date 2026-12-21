@@ -353,8 +353,8 @@ cli status | matches "up next 2" || fail "status counts them"
 cli --json queue | python3 -c '
 import json, sys
 answer = json.load(sys.stdin)
-assert answer["list"] is None and answer["entries"][0]["text"].endswith("alpha"), answer' \
-    || fail "queue --json is the engine's answer, with no list played from"
+assert answer["list"] and answer["entries"][0]["text"].endswith("alpha"), answer' \
+    || fail "queue --json is the engine's answer, with the working playlist"
 if cli queue extra 2>/dev/null; then
     fail "queue takes no words"
 fi
@@ -611,6 +611,19 @@ if cli play random tracks 0 2>/dev/null; then
     fail "no tracks is refused"
 fi
 cli stop > /dev/null
+
+# Work by identity, including when a title is ambiguous.
+shared=$(cli list create "A shared selection")
+cli list add "$shared" "${work}/music/first/alpha.wav" "${work}/music/second/gamma.wav" >/dev/null
+entry=$(cli --json lists "$shared" | python3 -c 'import json,sys; print(json.load(sys.stdin)["items"][1]["entry"])')
+cli list move "$shared" "$entry" >/dev/null
+cli --json lists "$shared" | python3 -c 'import json,sys; assert json.load(sys.stdin)["items"][0]["entry"] == sys.argv[1]' "$entry"
+cli list remove "$shared" "$entry" >/dev/null
+cli list rename "$shared" "Another selection" >/dev/null
+cli list save "$shared" >/dev/null
+cli --json lists "$shared" | python3 -c 'import json,sys; l=json.load(sys.stdin); assert l["kind"]=="saved" and l["tracks"]==1 and l["name"]=="Another selection"'
+cli list delete "$shared" >/dev/null
+if cli --json lists "$shared" 2>/dev/null; then fail "deleted list still exists"; fi
 
 # The engine's lists, listed and played by name.
 first="$(python3 -c 'import base64,sys; print(base64.b64encode(sys.argv[1].encode()).decode())' "${work}/music/first/alpha.wav")"

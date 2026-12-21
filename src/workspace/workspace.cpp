@@ -15,6 +15,7 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dynamic_playlist_service.hpp"
+#include "bench/engine_list_sync.hpp"
 #include "bench/remote_engines.hpp"
 #include "workspace/preset_service.hpp"
 #include "workspace/startup.hpp"
@@ -31,7 +32,7 @@
 namespace trackknife::bench {
 namespace {
 
-constexpr int persist_debounce_ms = 1'000;
+constexpr int persist_debounce_ms = 300;
 
 } // namespace
 
@@ -83,6 +84,7 @@ void Workspace::restoreFromTabStore() {
     auto state = TabStore::loadState();
     restored_track_view_layouts_.clear();
     for (const auto& tab : state.tabs) {
+        list_sync_->restoreRevision(tab.id, tab.revision);
         if (!tab.layout.isEmpty()) {
             restored_track_view_layouts_.insert(
                 QStringLiteral("local:%1").arg(QString::fromStdString(tab.id.to_string())),
@@ -94,8 +96,7 @@ void Workspace::restoreFromTabStore() {
     connect(preparing, &QFutureWatcherBase::finished, this, [this, preparing] {
         preparing->deleteLater();
         restoreLists(preparing->future().takeResult());
-        // A tab's rows that could not be read are kept aside, and
-        // said: for a tab that is no saved playlist they are its only copy.
+        // A damaged cache might hold edits the engine has not yet seen.
         if (const auto unreadable = tab_store_->takeUnreadable(); !unreadable.empty()) {
             view_->showMessage(
                 QStringLiteral("%1 tab(s) could not be read and open empty; the files are kept "
@@ -113,9 +114,8 @@ void Workspace::restoreFromTabStore() {
             documents.reserve(tabs.size());
             for (const auto& tab : tabs) {
                 auto cached = store->readRows(tab.id);
-                // Its rows gone, a tab is empty -- a saved playlist until its
-                // engine answers -- and not edited: an empty list kept over
-                // the engine's would lose it all.
+                // A missing cache opens clean until the engine answers.
+                // Treating it as a local edit could erase the playlist.
                 auto document = cached.value_or(persistence::ListDocument{.id = tab.id,
                                                                           .kind = tab.kind,
                                                                           .name = tab.name,

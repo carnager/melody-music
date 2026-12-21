@@ -32,8 +32,8 @@ excuse for a weak default.
   the right, and the divider stays where it was left. Up Next is a section
   under the lists, its height kept.
 - The sources are a tab bar, **Library | Playlists**: the library of the
-  engine chosen as the library, and that engine's saved playlists -- the files
-  in its playlist folder. Choosing a playlist shows it; dropping library rows
+  engine chosen as the library, and that engine's working and saved
+  playlists. Working playlists appear in italics. Choosing a playlist shows it; dropping library rows
   or files on one adds them, opening it first if needed; its menu opens,
   closes, saves, renames and deletes.
 - Files from this computer come in through File › Open files… and Open
@@ -72,10 +72,12 @@ Tabs are working surfaces, as in foobar2000, not a way to switch screens.
   tab goes at the end of its engine's group.
 - New, rename, pin, duplicate, save and close, from the menus, the tab's own
   menu or the keyboard. Open tabs, their order, duplicates and view state come
-  back after a restart. A tab that is not a saved playlist lives only in the
-  window's data, so it is part of the workspace backup and a tab file that
-  cannot be read is set aside and reported, never dropped.
-- Closing a list with unsaved contents asks first.
+  back after a restart. This window keeps the order, pins, view settings
+  and a recovery cache. Existing working tabs are shared with their own
+  engines when you connect.
+- Closing a tab sends pending edits first. If the engine is unavailable
+  the tab stays open. Use **Delete** in Playlists to remove a playlist
+  for everyone on its engine.
 - Edit › Sort list (by a shipped key or a custom expression), Reverse list,
   Shuffle albums, Remove duplicate entries, Remove selected.
 - Tag editing, ReplayGain, Identify and Convert take the selected rows, or the
@@ -127,7 +129,7 @@ or edits the list.
 ## How a list is drawn
 
 Every list -- a library search kept as a list, a saved playlist, files opened,
-an unsaved tab -- is the same model and view (`LocalListModel`,
+a working playlist -- is the same model and view (`LocalListModel`,
 `ui::QueueTableView`) over rows from its engine. There is one presentation,
 not one per kind of list.
 

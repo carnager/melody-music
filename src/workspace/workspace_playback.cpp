@@ -153,42 +153,22 @@ void Workspace::syncEngineQueue() {
     if (tab == nullptr) {
         return;
     }
+    if (tab->queue_playback.empty()) {
+        // One revision-checked edit updates every speaker following this
+        // playlist. A failed edit must never turn into a queue replacement.
+        list_sync_->sendNow(tab->document, [](bool) {});
+        return;
+    }
     const auto& rows = tab->model->rows();
     auto stated = EnginePlayback::queuePrints(rows);
     if (engine_queue_ == stated) {
         return;
     }
-    // What the engine held before this, for the edits from it to what shows.
-    auto before = std::exchange(engine_queue_, std::move(stated));
-    // A queue asked for before this edit answers with what the edit changed:
-    // taken up, it would bring a removed row back.
     ++engine_queue_asked_;
-    // The list is edited, now rather than at the next save, and
-    // the engine's queue played from it follows in the same request. The
-    // engine follows identity, so the playing entry survives its row moving
-    // -- or going.
-    const auto id = tab->document.id;
-    const QPointer<EnginePlayback> playback{transport_};
-    const auto replace = [this, id, playback, before = std::move(before)](const bool on_engine) {
-        auto* playing = tabForDocument(id);
-        if (on_engine || playing == nullptr || playback == nullptr || playback != transport_) {
-            return;
-        }
-        // Not on the engine as shown: its rows are the queue. Sent
-        // as the edits from what the engine holds -- only what changed, and
-        // an entry it no longer holds (consumed meanwhile) not brought back;
-        // whole, in parts, when that is not known or the engine is older.
-        const auto& shown = playing->model->rows();
-        if (before) {
-            playback->editQueue(*before, shown, document_text(id));
-        } else {
-            playback->replaceQueue(shown, document_text(id));
-        }
-    };
-    if (list_sync_ != nullptr) {
-        list_sync_->sendNow(tab->document, replace);
+    if (auto before = std::exchange(engine_queue_, std::move(stated))) {
+        transport_->editQueue(*before, rows, {});
     } else {
-        replace(false);
+        transport_->replaceQueue(rows);
     }
 }
 
@@ -208,6 +188,10 @@ void Workspace::reattachToEngine() {
         return;
     }
     const auto state = transport_->state();
+    if (!state.list.isEmpty()) {
+        attachSharedList(state.list, true);
+        return;
+    }
     const auto playing = core::StableId::parse(state.entry.toStdString());
     if (!playing) {
         return;
@@ -220,6 +204,71 @@ void Workspace::reattachToEngine() {
     engine_entry_ = state.entry;
     engine_queue_revision_ = state.queue_revision;
     adoptEngineQueue(true);
+}
+
+void Workspace::attachSharedList(const QString& id, const bool reveal) {
+    auto* player = transport_;
+    const auto* engine = linkOf(player);
+    if (!engine || !lists_restored_) {
+        return;
+    }
+    const auto state = player->state();
+    engine_queue_revision_ = state.queue_revision;
+    engine_entry_ = state.entry;
+    const auto asked = ++engine_queue_asked_;
+    const auto attach = [this, reveal](ListTab& tab) {
+        if (auto* previous = tabForDocument(playback_.anchors.document);
+            previous && previous != &tab) {
+            previous->model->setCurrentSource({}, -1);
+        }
+        playback_.anchors = {};
+        playback_.anchors.document = tab.document.id;
+        playback_.row = -1;
+        engine_queue_.reset();
+        const auto entry = core::StableId::parse(transport_->state().entry.toStdString());
+        if (entry) {
+            if (const int row = tab.model->rowOfEntry(*entry, -1); row >= 0) {
+                adoptEngineRow(tab, row, *entry, reveal);
+                return;
+            }
+        }
+        activatePlayingList(tab);
+        if (reveal) {
+            view_->showList(tab);
+        }
+    };
+    if (auto* open = tabForDocument(id); open && open->view) {
+        attach(*open);
+        return;
+    }
+    // A controller opens the actual playlist, including its identity and revision.
+    // An answer to a previous speaker selection cannot take the tab back.
+    player->request(QStringLiteral("list.get"), protocol::Json{{"id", id.toStdString()}},
+                    [this, window = QPointer{this}, player, key = engine->key, id, asked,
+                     attach](const core::Result<protocol::Json>& answer) {
+                        if (!window || asked != engine_queue_asked_ || player != transport_ ||
+                            player->state().list != id) {
+                            return;
+                        }
+                        if (!answer || answer->value("id", std::string{}) != id.toStdString()) {
+                            // A stream or a queue left playing after its playlist was deleted.
+                            adoptEngineQueue(true);
+                            return;
+                        }
+                        auto* open = tabForDocument(id);
+                        if (!open) {
+                            if (auto document = list_sync_->opened(*answer, key)) {
+                                open = addList(std::move(*document), false);
+                                if (open) {
+                                    describeEngineRows(*open);
+                                    schedulePersist();
+                                }
+                            }
+                        }
+                        if (open && open->view) {
+                            attach(*open);
+                        }
+                    });
 }
 
 void Workspace::adoptEngineQueue(const bool jump) {
@@ -425,6 +474,20 @@ void Workspace::followIfStartedElsewhere(EnginePlayback* playback) {
         return;
     }
     const auto state = playback->state();
+    QHash<QString, QStringList> speakers;
+    for (const auto& output : state.outputs) {
+        if (!output.list.empty() && output.status != "stopped") {
+            speakers[QString::fromStdString(output.list)].append(outputs_->outputLabel(output));
+        }
+    }
+    if (speakers != engine->speakers_by_list) {
+        engine->speakers_by_list = std::move(speakers);
+        for (const auto& tab : list_tabs_) {
+            if (EngineKey::of(tab->document) == engine->key) {
+                view_->refreshTabChrome(*tab);
+            }
+        }
+    }
     refreshPlayingTabs(engine->key, state);
     auto& seen = engine->seen;
     // Started: playing where it was not, or on another entry of a queue
@@ -506,24 +569,6 @@ void Workspace::playRow(ListTab& tab, const int row) {
     const auto id = tab.document.id;
     const auto entry = rows[static_cast<std::size_t>(row)].entry_id;
     const QPointer<EnginePlayback> playback{target};
-    const auto play = [this, id, entry, playback](const bool on_engine) {
-        auto* playing = tabForDocument(id);
-        if (playing == nullptr || playback == nullptr || playback != transport_) {
-            return;
-        }
-        if (on_engine) {
-            playback->playList(document_text(id), entry);
-            return;
-        }
-        // Not on the engine as it is shown here -- a saved list's unsaved
-        // edits, a conflict -- so its rows are the queue.
-        playback->play(playing->model->rows(), entry, document_text(id));
-    };
-    if (list_sync_ != nullptr) {
-        list_sync_->sendNow(tab.document, play);
-    } else {
-        play(false);
-    }
     ++engine_queue_asked_;
     if (playback_.anchors.document != tab.document.id) {
         engine_queue_.reset();
@@ -536,6 +581,23 @@ void Workspace::playRow(ListTab& tab, const int row) {
     playback_.row = row;
     activatePlayingList(tab);
     tab.model->setCurrentSource(tab.model->source(row), row);
+    if (tab.queue_playback.empty()) {
+        list_sync_->sendNow(tab.document, [this, id, entry, playback,
+                                           target_id = target->playbackId()](bool ready) {
+            if (!playback || playback != transport_ || playback->playbackId() != target_id ||
+                !tabForDocument(id) || playback_.anchors.document != id ||
+                playback_.anchors.current != entry) {
+                return;
+            }
+            if (ready) {
+                playback->playList(document_text(id), entry);
+            } else {
+                view_->showMessage(tr("Could not sync this playlist for playback."), 5'000);
+            }
+        });
+    } else {
+        playback->play(rows, entry);
+    }
 }
 
 void Workspace::togglePlayPause() {

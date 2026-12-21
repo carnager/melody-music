@@ -42,6 +42,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.onStart
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -238,13 +240,34 @@ private fun QueuePage(vm: MainViewModel, onSave: () -> Unit, onClose: () -> Unit
     val followed by vm.app.followed.collectAsState()
     val queue by followed.queue.collectAsState()
     val upNext by followed.upNext.collectAsState()
+    val state by followed.state.collectAsState()
+    val listId = state.listId
+    var name by remember(followed, listId) { mutableStateOf("") }
+    LaunchedEffect(followed, listId) {
+        if (listId.isEmpty()) return@LaunchedEffect
+        followed.listsChanged.onStart { emit(listId) }.collect { id ->
+            if (id == listId) {
+                try {
+                    name = followed.lists().firstOrNull { it.id == listId }?.name.orEmpty()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    name = ""
+                }
+            }
+        }
+    }
     val tones = LocalTones.current
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Close", Modifier.size(30.dp)) }
                 Column(Modifier.weight(1f).offset(x = 4.dp)) {
-                    Text("Queue", style = MaterialTheme.typography.titleLarge)
+                    Text(name.ifBlank { "Queue" }, style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (listId.isNotEmpty()) {
+                        Text("Shared playlist", style = MaterialTheme.typography.bodySmall, color = tones.secondary)
+                    }
                     val all = queue.size + upNext.size
                     if (all > 0) {
                         Text(

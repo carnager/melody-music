@@ -154,7 +154,9 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
         saveLocalPlaybackModes();
         view_->refreshLocalPlaybackControls();
     }
-    if (!state.consumed.isEmpty() && state.consumed != engine_consumed_) {
+    // Consume belongs to this speaker. Other speakers can still be playing
+    // the consumed entry, so it remains in a shared playlist.
+    if (state.list.isEmpty() && !state.consumed.isEmpty() && state.consumed != engine_consumed_) {
         engine_consumed_ = state.consumed;
         // The engine dropped it from its queue; the list it came from drops it
         // too. Told rather than deduced, so the two cannot disagree.
@@ -220,7 +222,14 @@ void Workspace::followEngineState(const EnginePlayback::State& state) {
     // revision is left unread so the check runs once they are answered.
     if (state.queue_revision != engine_queue_revision_ && !transport_->settling()) {
         engine_queue_revision_ = state.queue_revision;
-        if (tabForDocument(playback_.anchors.document) != nullptr) {
+        if (!state.list.isEmpty()) {
+            // Shared playlists are updated by list.changed, not by copying a
+            // speaker's remaining queue over the list in the window.
+            if (state.list != document_text(playback_.anchors.document)) {
+                const auto* previous = tabForDocument(playback_.anchors.document);
+                attachSharedList(state.list, !previous || previous == view_->currentList());
+            }
+        } else if (tabForDocument(playback_.anchors.document) != nullptr) {
             adoptEngineQueue();
         } else if (!state.entry.isEmpty() && lists_restored_) {
             reattachToEngine();
