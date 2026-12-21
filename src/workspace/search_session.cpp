@@ -4,8 +4,6 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "trackknife/engine/catalogue.hpp"
-#include "trackknife/formats/probe.hpp"
-#include "trackknife/metadata/document.hpp"
 #include "trackknife/persistence/library_types.hpp"
 #include "trackknife/persistence/tkq_row.hpp"
 #include "uicommon/track_row_roles.hpp"
@@ -17,9 +15,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
-#include <map>
 #include <ranges>
-#include <set>
 #include <utility>
 
 namespace trackknife::bench {
@@ -41,21 +37,26 @@ constexpr auto result_format = "$if2($getmulti(artist,0),Unknown artist) — "
                                "$if($if2($getmulti(tracknumber,0),$getmulti(track,0)),"
                                "$if2($getmulti(tracknumber,0),$getmulti(track,0)). ,)%title%";
 
-[[nodiscard]] std::string result_label(const LocalTrackRow& row) {
-    auto label = row.artist.empty() ? std::string{"Unknown artist"} : row.artist;
-    label += " — ";
-    if (!row.track_number.empty()) {
-        label += row.track_number + ". ";
+[[nodiscard]] std::vector<std::string> result_labels(const std::vector<LocalTrackRow>& rows) {
+    std::vector<std::string> labels;
+    labels.reserve(std::min<std::size_t>(rows.size(), result_display_limit));
+    for (const auto& row : rows | std::views::take(result_display_limit)) {
+        auto label = row.artist.empty() ? std::string{"Unknown artist"} : row.artist;
+        label += " — ";
+        if (!row.track_number.empty()) {
+            label += row.track_number + ". ";
+        }
+        label += row.title;
+        labels.push_back(std::move(label));
     }
-    label += row.title;
-    return label;
+    return labels;
 }
 
 } // namespace
 
 SearchSession::SearchSession(const CatalogueSource& library, PresetService& presets,
                              EngineKey library_engine, TabAccess tab_access, QObject* parent)
-    : QObject(parent), catalogues_(&library), presets_(presets),
+    : QObject(parent), library_(library), presets_(presets),
       library_engine_(std::move(library_engine)), tab_access_(std::move(tab_access)),
       query_mode_(QSettings{}.value(QStringLiteral("search/query-mode"), false).toBool()),
       saved_status_(QStringLiteral("Loading saved searches…")) {
@@ -71,9 +72,8 @@ SearchSession::SearchSession(const CatalogueSource& library, PresetService& pres
 }
 
 SearchSession::~SearchSession() {
-    cancellation_.request_cancellation();
-    if (searching_) {
-        watcher_.waitForFinished();
+    if (active_) {
+        active_->request_cancellation();
     }
 }
 
@@ -135,19 +135,6 @@ void SearchSession::watchCurrentModel(QAbstractItemModel* model) {
 
 bool SearchSession::databaseScope() const {
     return scopes_[static_cast<std::size_t>(scope_)].value != QStringLiteral("tab");
-}
-
-EngineKey SearchSession::scopeEngine() const {
-    const auto& scope = scopes_[static_cast<std::size_t>(scope_)].value;
-    if (scope != QStringLiteral("tab")) {
-        return EngineKey::fromText(scope);
-    }
-    const auto snapshot = tab_access_ ? tab_access_() : std::nullopt;
-    return snapshot ? snapshot->engine : EngineKey::local();
-}
-
-std::shared_ptr<engine::Catalogue> SearchSession::scopeCatalogue() const {
-    return catalogues_->openDeferred();
 }
 
 QStringList SearchSession::savedNames() const {
@@ -385,9 +372,9 @@ void SearchSession::scheduleSearch() {
     result_paths_.clear();
     result_artists_.clear();
     result_albums_.clear();
-    ++generation_;
-    cancellation_.request_cancellation();
-    cancellation_ = core::CancellationSource{};
+    if (active_) {
+        active_->request_cancellation();
+    }
     if (text_.trimmed().isEmpty()) {
         status_.clear();
         error_.clear();
@@ -418,25 +405,32 @@ std::optional<query::CompiledTkq> SearchSession::compileInput() {
 }
 
 void SearchSession::startSearch() {
-    if (searching_) {
-        debounce_.start();
+    // If the previous search outlasts the debounce, its completion starts this one.
+    if (active_) {
         return;
     }
-    search_job_generation_ = generation_;
     auto compiled = compileInput();
     if (!compiled) {
         return;
     }
     result_query_ = text_.trimmed();
-    result_engine_ = scopeEngine();
-    if (databaseScope() && !query_mode_) {
+    std::optional<TabSnapshot> snapshot;
+    if (!databaseScope()) {
+        snapshot = tab_access_ ? tab_access_() : std::nullopt;
+        if (!snapshot) {
+            status_ = QStringLiteral("No list is open.");
+            emit changed();
+            return;
+        }
+    }
+    result_engine_ = snapshot ? snapshot->engine : library_engine_;
+    const auto token = active_.emplace().token();
+    if (!snapshot && !query_mode_) {
         // Words in a library: what the library panel's filter finds, by kind
         // -- artists, albums, tracks -- each a short indexed query, so the
         // results follow the typing.
-        searching_ = true;
-        watcher_.setFuture(QtConcurrent::run([handle = scopeCatalogue(),
-                                              text = utf8Bytes(result_query_),
-                                              token = cancellation_.token()]() {
+        watcher_.setFuture(QtConcurrent::run([handle = library_.openDeferred(),
+                                              text = utf8Bytes(result_query_), token]() {
             Outcome outcome;
             outcome.grouped = true;
             auto& catalogue = *handle;
@@ -473,25 +467,22 @@ void SearchSession::startSearch() {
                 outcome.error = displayText(cached.error().message);
                 return outcome;
             }
+            outcome.rows.reserve(cached->size());
             for (auto& track : *cached) {
-                auto row = cached_library_row(std::move(track));
-                outcome.labels.push_back(result_label(row));
-                outcome.rows.push_back(std::move(row));
+                outcome.rows.push_back(cached_library_row(std::move(track)));
             }
+            outcome.labels = result_labels(outcome.rows);
             return outcome;
         }));
         return;
     }
-    if (databaseScope()) {
-        searching_ = true;
-        watcher_.setFuture(
-            QtConcurrent::run([handle = scopeCatalogue(),
-                               shared = std::make_shared<query::CompiledTkq>(std::move(*compiled)),
-                               token = cancellation_.token()]() {
+    if (!snapshot) {
+        watcher_.setFuture(QtConcurrent::run(
+            [handle = library_.openDeferred(), query = std::move(*compiled), token]() {
                 Outcome outcome;
                 // Ask the core, do not open its database.
                 auto& catalogue = *handle;
-                auto paths = catalogue.filter_paths(*shared, token);
+                auto paths = catalogue.filter_paths(query, token);
                 if (!paths) {
                     outcome.error = displayText(paths.error().message);
                     return outcome;
@@ -499,7 +490,7 @@ void SearchSession::startSearch() {
                 // The lines shown, formatted by the library: not every tag
                 // of every match. ALL of 66,841 tracks fetched 122 MB of
                 // them, and took 20 s to show a list of lines.
-                auto found = catalogue.find(*shared, result_format,
+                auto found = catalogue.find(query, result_format,
                                             static_cast<std::size_t>(result_display_limit), token);
                 if (!found) {
                     outcome.error = displayText(found.error().message);
@@ -514,29 +505,21 @@ void SearchSession::startSearch() {
             }));
         return;
     }
-    auto snapshot = tab_access_ ? tab_access_() : std::nullopt;
-    if (!snapshot) {
-        status_ = QStringLiteral("No list is open.");
-        results_.clear();
-        result_rows_.clear();
-        result_paths_.clear();
-        emit resultsChanged();
-        emit changed();
-        return;
-    }
-    searching_ = true;
     watcher_.setFuture(QtConcurrent::run([handle = std::move(snapshot->catalogue),
                                           rows = std::move(snapshot->rows),
-                                          shared = std::make_shared<query::CompiledTkq>(
-                                              std::move(*compiled)),
-                                          token = cancellation_.token()]() mutable {
+                                          query = std::move(*compiled), token]() mutable {
         Outcome outcome;
         if (rows.size() > 100'000U) {
             outcome.error = QStringLiteral("Current-tab searches support at most 100,000 rows.");
             return outcome;
         }
-        const bool needs_history = (shared->sort && !shared->sort->history.empty()) ||
-                                   std::ranges::any_of(shared->predicates, [](const auto& p) {
+        if (query.match_all && !query.sort) {
+            outcome.rows = std::move(rows);
+            outcome.labels = result_labels(outcome.rows);
+            return outcome;
+        }
+        const bool needs_history = (query.sort && !query.sort->history.empty()) ||
+                                   std::ranges::any_of(query.predicates, [](const auto& p) {
                                        return p.operand == query::TkqOperandKind::history;
                                    });
         std::vector<std::array<std::int64_t, 6>> histories;
@@ -592,12 +575,12 @@ void SearchSession::startSearch() {
             }
             if (needs_history)
                 facts.history = histories[position];
-            if (!persistence::tkq_matches(*shared, facts, token)) {
+            if (!persistence::tkq_matches(query, facts, token)) {
                 continue;
             }
             std::string key;
-            if (shared->sort) {
-                auto sort_key = persistence::tkq_sort_key(*shared, facts, token);
+            if (query.sort) {
+                auto sort_key = persistence::tkq_sort_key(query, facts, token);
                 if (!sort_key) {
                     outcome.error = displayText(sort_key.error().message);
                     return outcome;
@@ -606,26 +589,34 @@ void SearchSession::startSearch() {
             }
             keyed.push_back({std::move(key), position});
         }
-        if (shared->sort) {
-            const auto descending = shared->sort->direction == query::TkqSortDirection::descending;
+        if (query.sort) {
+            const auto descending = query.sort->direction == query::TkqSortDirection::descending;
             std::ranges::stable_sort(keyed, [descending](const Keyed& left, const Keyed& right) {
                 return descending ? right.key < left.key : left.key < right.key;
             });
         }
+        outcome.rows.reserve(keyed.size());
         for (const auto& entry : keyed) {
+            if (token.is_cancellation_requested()) {
+                return Outcome{};
+            }
             outcome.rows.push_back(std::move(rows[entry.position]));
-            outcome.labels.push_back(result_label(outcome.rows.back()));
         }
+        outcome.labels = result_labels(outcome.rows);
         return outcome;
     }));
 }
 
 void SearchSession::finishSearch() {
-    searching_ = false;
-    if (search_job_generation_ != generation_) {
+    auto outcome = watcher_.future().takeResult();
+    const bool cancelled = active_->is_cancellation_requested();
+    active_.reset();
+    if (cancelled) {
+        if (!debounce_.isActive() && !text_.trimmed().isEmpty()) {
+            startSearch();
+        }
         return;
     }
-    auto outcome = watcher_.result();
     if (!outcome.error.isEmpty()) {
         status_ = outcome.error;
         emit changed();
@@ -774,7 +765,7 @@ void SearchSession::resolveTracks(std::vector<std::string> paths,
             [this, watcher, name = resultName(), action, picked = std::move(picked),
              engine = result_engine_]() mutable {
                 watcher->deleteLater();
-                auto resolved = watcher->result();
+                auto resolved = watcher->future().takeResult();
                 resolved.insert(resolved.end(), std::make_move_iterator(picked.begin()),
                                 std::make_move_iterator(picked.end()));
                 if (!resolved.empty()) {
@@ -782,7 +773,7 @@ void SearchSession::resolveTracks(std::vector<std::string> paths,
                 }
             });
     watcher->setFuture(QtConcurrent::run(
-        [handle = scopeCatalogue(), entries = std::move(entries), paths = std::move(paths)] {
+        [handle = library_.openDeferred(), entries = std::move(entries), paths = std::move(paths)] {
             std::vector<LocalTrackRow> found;
             const auto read = [&handle, &found](const std::vector<std::string>& files) {
                 auto cached = handle->cached_tracks(files);

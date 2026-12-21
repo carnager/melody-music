@@ -94,14 +94,21 @@ bool append_snapshot(std::vector<persistence::LibraryTrackSnapshot>& tracks, con
 
 } // namespace
 
-const RemoteCatalogue::Connection& RemoteCatalogue::connection() const {
+const RemoteCatalogue::Connection&
+RemoteCatalogue::connection(const core::CancellationToken& cancellation) const {
+    // A search can be superseded while queued, or while opening the shared link.
+    // Cancellation belongs to that read only. Keep the link for the next one.
+    static const Connection cancelled = core::fail(core::ErrorCode::cancelled, "reading cancelled");
+    if (cancellation.is_cancellation_requested()) {
+        return cancelled;
+    }
     std::call_once(opened_, [this] {
         if (open_) {
             client_ = open_();
             open_ = {};
         }
     });
-    return client_;
+    return cancellation.is_cancellation_requested() ? cancelled : client_;
 }
 
 core::Result<std::vector<persistence::LibraryRoot>> RemoteCatalogue::roots() const {
@@ -132,12 +139,12 @@ core::Result<std::vector<persistence::LibraryRoot>> RemoteCatalogue::roots() con
 
 core::Result<std::vector<std::string>>
 RemoteCatalogue::filter_paths(const query::CompiledTkq& compiled,
-                              const core::CancellationToken&) const {
+                              const core::CancellationToken& cancellation) const {
     // The engine compiles for itself, so the query crosses as its source. A
     // client and engine agreeing on a compiled form would be a second wire
     // contract for no gain.
-    auto answer =
-        requests::call(connection(), "catalogue.filter_paths", Json{{"query", compiled.source}});
+    auto answer = requests::call(connection(cancellation), "catalogue.filter_paths",
+                                 Json{{"query", compiled.source}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -410,10 +417,10 @@ namespace {
 
 core::Result<std::vector<Catalogue::FoundTrack>>
 RemoteCatalogue::find(const query::CompiledTkq& compiled, const std::string& format,
-                      const std::size_t limit, const core::CancellationToken&) const {
+                      const std::size_t limit, const core::CancellationToken& cancellation) const {
     // Formatted there, where the tags are: only the lines cross.
     auto answer =
-        requests::call(connection(), "catalogue.find",
+        requests::call(connection(cancellation), "catalogue.find",
                        Json{{"query", compiled.source}, {"format", format}, {"limit", limit}});
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
@@ -463,8 +470,9 @@ core::Result<DynamicSelected> RemoteCatalogue::select(const DynamicSelection& se
 
 core::Result<persistence::LibraryPage>
 RemoteCatalogue::query(const persistence::LibraryQuery& request,
-                       const core::CancellationToken&) const {
-    auto answer = requests::call(connection(), "catalogue.query", encode_query(request));
+                       const core::CancellationToken& cancellation) const {
+    auto answer =
+        requests::call(connection(cancellation), "catalogue.query", encode_query(request));
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -515,8 +523,9 @@ RemoteCatalogue::filter(const query::CompiledTkq& compiled, const std::size_t of
 
 core::Result<std::vector<std::string>>
 RemoteCatalogue::paths(const persistence::LibraryQuery& request,
-                       const core::CancellationToken&) const {
-    auto answer = requests::call(connection(), "catalogue.paths", encode_query(request));
+                       const core::CancellationToken& cancellation) const {
+    auto answer =
+        requests::call(connection(cancellation), "catalogue.paths", encode_query(request));
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -527,8 +536,8 @@ core::Result<std::vector<persistence::LibraryTrackSnapshot>>
 RemoteCatalogue::cached_tracks(const std::vector<std::string>& raw_paths,
                                const core::CancellationToken& cancellation) const {
     return requests::batches<std::vector<persistence::LibraryTrackSnapshot>>(
-        connection(), {"catalogue.cached_tracks", "paths", "tracks"}, raw_paths, cancellation,
-        protocol::encode_raw_path, append_snapshot);
+        connection(cancellation), {"catalogue.cached_tracks", "paths", "tracks"}, raw_paths,
+        cancellation, protocol::encode_raw_path, append_snapshot);
 }
 
 core::Result<std::vector<persistence::LibraryTrackSnapshot>>
@@ -574,8 +583,8 @@ RemoteCatalogue::history_facts(const std::vector<persistence::LibraryHistorySour
                                const core::CancellationToken& cancellation) const {
     using Facts = std::array<std::int64_t, 6>;
     return requests::batches<std::vector<Facts>>(
-        connection(), {"catalogue.history_facts", "sources", "facts"}, sources, cancellation,
-        history_source, [](auto& history, const Json& value) {
+        connection(cancellation), {"catalogue.history_facts", "sources", "facts"}, sources,
+        cancellation, history_source, [](auto& history, const Json& value) {
             if (!value.is_array() || value.size() != 6U ||
                 !std::ranges::all_of(value, &Json::is_number_integer)) {
                 return false;

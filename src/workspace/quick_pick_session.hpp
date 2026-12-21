@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "trackknife/core/cancellation.hpp"
+#include "trackknife/core/result.hpp"
 #include "trackknife/persistence/library_types.hpp"
 #include "workspace/library_browser.hpp"
 
@@ -10,6 +12,7 @@
 #include <QTimer>
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace trackknife::engine {
@@ -63,14 +66,6 @@ class QuickPickSession final : public QObject {
     void chosen(std::vector<persistence::LibraryEntry> picked, LocalLibraryAction action);
 
   private:
-    struct Found {
-        std::vector<persistence::LibraryEntry> entries;
-        bool more{false};
-        // The newest in the library, asked for with nothing typed.
-        bool newest{false};
-        QString error;
-        quint64 generation{0};
-    };
     void showResults();
     [[nodiscard]] QString idleText() const;
 
@@ -81,9 +76,8 @@ class QuickPickSession final : public QObject {
     QString status_;
     std::vector<Row> rows_;
     QTimer debounce_;
-    QFutureWatcher<Found> watcher_;
-    quint64 generation_{0};
-    bool pending_{false};
+    QFutureWatcher<core::Result<persistence::LibraryPage>> watcher_;
+    std::optional<core::CancellationSource> active_;
     std::vector<persistence::LibraryEntry> entries_;
 };
 

@@ -49,12 +49,13 @@ QuickPickSession::QuickPickSession(const QuickPickKind kind,
     debounce_.setSingleShot(true);
     debounce_.setInterval(120);
     connect(&debounce_, &QTimer::timeout, this, &QuickPickSession::search);
-    connect(&watcher_, &QFutureWatcher<Found>::finished, this, &QuickPickSession::showResults);
+    connect(&watcher_, &QFutureWatcherBase::finished, this, &QuickPickSession::showResults);
 }
 
 QuickPickSession::~QuickPickSession() {
-    // The search holds the catalogue it was given; let it finish with it.
-    watcher_.waitForFinished();
+    if (active_) {
+        active_->request_cancellation();
+    }
 }
 
 QString QuickPickSession::placeholder() const {
@@ -71,59 +72,49 @@ QString QuickPickSession::keysText(const bool tabs) {
 
 void QuickPickSession::setText(const QString& text) {
     text_ = text;
+    if (active_) {
+        active_->request_cancellation();
+    }
     debounce_.start();
 }
 
 void QuickPickSession::search() {
-    const auto words = text_.simplified();
-    ++generation_;
-    // Nothing typed: what came in most recently, newest first.
-    const bool newest = words.isEmpty();
-    // One search at a time: a newer text waits for it, then runs.
-    if (watcher_.isRunning()) {
-        pending_ = true;
+    debounce_.stop();
+    if (active_) {
+        active_->request_cancellation();
         return;
     }
-    status_ = tr("Searching…");
-    emit changed();
     persistence::LibraryQuery query;
     query.kind = kind_ == QuickPickKind::album ? persistence::LibraryEntryKind::album
                                                : persistence::LibraryEntryKind::track;
-    query.text = words.toStdString();
+    query.text = text_.simplified().toStdString();
     query.limit = result_limit;
-    query.newest_first = newest;
+    query.newest_first = query.text.empty();
     watcher_.setFuture(QtConcurrent::run(
-        [catalogue = catalogue_, query = std::move(query), generation = generation_, newest] {
-            Found found;
-            found.generation = generation;
-            found.newest = newest;
-            auto page = catalogue->query(query);
-            if (!page) {
-                found.error = QString::fromStdString(page.error().message);
-                return found;
-            }
-            found.entries = std::move(page->entries);
-            found.more = page->more;
-            return found;
+        [catalogue = catalogue_, query = std::move(query), token = active_.emplace().token()] {
+            return catalogue->query(query, token);
         }));
+    status_ = tr("Searching…");
+    emit changed();
 }
 
 void QuickPickSession::showResults() {
-    auto found = watcher_.result();
-    if (pending_) {
-        pending_ = false;
-        search();
+    auto page = watcher_.future().takeResult();
+    const bool cancelled = active_->is_cancellation_requested();
+    active_.reset();
+    if (cancelled) {
+        if (!debounce_.isActive()) {
+            search();
+        }
         return;
     }
-    if (found.generation != generation_) {
-        return;
-    }
-    if (!found.error.isEmpty()) {
-        status_ = found.error;
+    if (!page) {
+        status_ = QString::fromStdString(page.error().message);
         emit changed();
         return;
     }
-    entries_ = std::move(found.entries);
+    const bool newest = text_.trimmed().isEmpty();
+    entries_ = std::move(page->entries);
     rows_.clear();
     const bool albums = kind_ == QuickPickKind::album;
     for (const auto& entry : entries_) {
@@ -140,7 +131,7 @@ void QuickPickSession::showResults() {
             details << (entry.tracks == 1U ? tr("1 track") : tr("%1 tracks").arg(entry.tracks));
         }
         // Listed for being new, so it says how new.
-        if (found.newest && entry.added > 0) {
+        if (newest && entry.added > 0) {
             details << added_ago(entry.added);
         }
         const auto name =
@@ -152,12 +143,12 @@ void QuickPickSession::showResults() {
         return albums ? (n == 1U ? tr("1 album") : tr("%1 albums").arg(n))
                       : (n == 1U ? tr("1 track") : tr("%1 tracks").arg(n));
     };
-    if (found.newest) {
+    if (newest) {
         status_ =
             count == 0U ? idleText() : tr("Recently added — type to search the whole library");
     } else {
         status_ = count == 0U  ? (albums ? tr("No albums match.") : tr("No tracks match."))
-                  : found.more ? tr("First %1 — type more to narrow them.").arg(noun(count))
+                  : page->more ? tr("First %1 — type more to narrow them.").arg(noun(count))
                                : noun(count);
     }
     emit changed();

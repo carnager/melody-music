@@ -323,6 +323,19 @@ int main(int argc, char** argv) {
         return shared;
     }};
     require(opens == 0, "making a catalogue does not block the caller on a connection");
+    core::CancellationSource obsolete;
+    obsolete.request_cancellation();
+    const auto skipped = remote.query({}, obsolete.token());
+    require(!skipped && skipped.error().code == core::ErrorCode::cancelled && opens == 0,
+            "a superseded search does not open a deferred connection");
+    core::CancellationSource closing;
+    engine::RemoteCatalogue slow{[&] {
+        closing.request_cancellation();
+        return shared;
+    }};
+    const auto abandoned = slow.query({}, closing.token());
+    require(!abandoned && abandoned.error().code == core::ErrorCode::cancelled && slow.roots(),
+            "closing a search during connection leaves the next read usable");
     require(remote.roots().has_value() && remote.ratings({}).has_value() && opens == 1,
             "calls and chunked reads share the first connection");
     engine::RemoteCatalogue offline{[&]() -> engine::RemoteCatalogue::Connection {

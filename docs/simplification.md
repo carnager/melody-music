@@ -74,6 +74,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Playlist refresh after a write | 194,155 | 8,803 |
 | Tag editor audio details | 194,097 | 8,861 |
 | Tag lookups and playlist columns | 194,070 | 8,888 |
+| Search and Quick Pick | 194,047 | 8,911 |
 
 ## Catalogue and file requests
 
@@ -785,6 +786,24 @@ before and 16.2 ms after for 100,000 sets of six first-value lookups (title,
 artist, album, album artist, date and track number). For 100,000 individual
 native artist lookups the times were 94.6 ms and 4.58 ms. These are local
 medians of five runs after warmup, with the document already in memory.
+
+## Search and Quick Pick
+
+Search and Quick Pick cancel superseded reads and close without waiting for
+the engine. Workers own the catalogue and inputs. A cancellation before or
+during connection skips the request and leaves the link usable. An engine
+request already sent can finish in the background.
+
+Current-tab Search takes the rows and their engine from one snapshot. Move
+the result out of the worker and format only the lines the dialog shows.
+Unsorted ALL already has its answer in the snapshot. A test opens 20,001
+matches from 20,000 displayed rows on another engine and checks that sorted
+ALL still evaluates its sort.
+
+For 24,000 rows with 12 fields each, the median from first snapshot request
+to results ready fell from 804 ms at `fc912997` to 58 ms. This local debug
+sample used unsorted ALL for five runs after warmup and excluded the typing
+delay and drawing the window.
 
 ## Build sample
 

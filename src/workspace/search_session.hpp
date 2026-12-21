@@ -15,7 +15,6 @@
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
-#include <QVariant>
 
 #include <functional>
 #include <optional>
@@ -31,8 +30,7 @@ class PresetService;
 
 // The standalone search. One tkq/word query, several scopes:
 // this computer's library, another engine's, or a snapshot of the current
-// local tab through the shared row evaluation (probing missing technicals
-// on demand). Saved searches, presets, and what is found put in a tab.
+// tab through the shared row evaluation. Saved searches, presets, and what is found put in a tab.
 // The window's Search dialog draws it.
 class SearchSession final : public QObject {
     Q_OBJECT
@@ -170,17 +168,13 @@ class SearchSession final : public QObject {
     void finishSearch();
     [[nodiscard]] std::optional<query::CompiledTkq> compileInput();
     [[nodiscard]] bool databaseScope() const;
-    [[nodiscard]] EngineKey scopeEngine() const;
-    // The scope's library, for a worker: it connects there and holds what it
-    // needs, so it outlives this session's sources being torn down.
-    [[nodiscard]] std::shared_ptr<engine::Catalogue> scopeCatalogue() const;
     [[nodiscard]] QString resultName() const;
     // Rows for the chosen results, read on a worker, then rowsRequested.
     void resolveTracks(std::vector<std::string> paths,
                        std::vector<persistence::LibraryEntry> entries,
                        std::vector<LocalTrackRow> picked, LocalLibraryAction action);
 
-    const CatalogueSource* catalogues_{nullptr};
+    const CatalogueSource& library_;
     PresetService& presets_;
     EngineKey library_engine_;
     TabAccess tab_access_;
@@ -198,12 +192,9 @@ class SearchSession final : public QObject {
     std::optional<core::StableId> catalog_selection_;
     bool catalog_busy_{false};
     bool catalog_ready_{false};
-    std::size_t search_job_generation_{0U};
     QTimer debounce_;
     QFutureWatcher<Outcome> watcher_;
-    core::CancellationSource cancellation_;
-    std::size_t generation_{0U};
-    bool searching_{false};
+    std::optional<core::CancellationSource> active_;
     // The last successful search's full result payload.
     std::vector<LocalTrackRow> result_rows_;
     // The matches of a query in a library, when they are not rows yet.

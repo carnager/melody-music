@@ -92,7 +92,8 @@ class RemoteCatalogue final : public Catalogue {
   private:
     // Only the first caller opens the connection. Other callers see the
     // same client or failure, with no lock held during requests.
-    [[nodiscard]] const Connection& connection() const;
+    [[nodiscard]] const Connection&
+    connection(const core::CancellationToken& cancellation = {}) const;
 
     mutable std::once_flag opened_;
     mutable std::function<Connection()> open_;
