@@ -5,6 +5,8 @@
 #include "bench/engine_key.hpp"
 
 #include "bench/local_list_model.hpp"
+#include "trackknife/core/cancellation.hpp"
+#include "trackknife/core/result.hpp"
 #include "trackknife/formats/cue_sheet.hpp"
 #include "trackknife/persistence/library_types.hpp"
 
@@ -17,6 +19,10 @@
 #include <array>
 #include <optional>
 #include <string>
+
+namespace trackknife::engine {
+class Catalogue;
+}
 
 namespace trackknife::bench {
 
@@ -93,6 +99,11 @@ inline constexpr std::array<TrackColumnSpec, local_column_count> track_column_sp
 [[nodiscard]] std::string utf8Bytes(const QString& text);
 void remove_shadowed_probed_metadata(metadata::MetadataDocument& document);
 [[nodiscard]] LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot);
+
+// Resolve a list of paths in one catalogue request on the calling worker.
+[[nodiscard]] core::Result<std::vector<LocalTrackRow>>
+cached_library_rows(const engine::Catalogue& catalogue, const std::vector<std::string>& paths,
+                    const core::CancellationToken& cancellation = {});
 
 // The stable CUE logical identity, as formats writes it.
 

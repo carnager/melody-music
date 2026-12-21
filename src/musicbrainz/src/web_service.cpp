@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/musicbrainz/web_service.hpp"
+#include "trackknife/core/stable_id.hpp"
 #include "trackknife/musicbrainz/bandcamp.hpp"
 
 #include <QByteArray>
@@ -19,31 +20,12 @@
 #include <utility>
 
 namespace trackknife::musicbrainz {
+
+bool is_musicbrainz_id(const std::string_view id) { return core::StableId::parse(id).has_value(); }
+
 namespace {
 
 constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
-
-[[nodiscard]] bool is_musicbrainz_id(const std::string_view id) {
-    if (id.size() != 36U) {
-        return false;
-    }
-    for (std::size_t index = 0U; index < id.size(); ++index) {
-        const auto character = id[index];
-        if (index == 8U || index == 13U || index == 18U || index == 23U) {
-            if (character != '-') {
-                return false;
-            }
-            continue;
-        }
-        const auto hexadecimal = (character >= '0' && character <= '9') ||
-                                 (character >= 'a' && character <= 'f') ||
-                                 (character >= 'A' && character <= 'F');
-        if (!hexadecimal) {
-            return false;
-        }
-    }
-    return true;
-}
 
 // Lucene phrase escaping: the value is embedded inside double quotes, so
 // only the quote and backslash need escaping.

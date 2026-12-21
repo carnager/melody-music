@@ -64,7 +64,7 @@ void BenchMainWindow::showDynamicPlaylists() {
                     watcher->setFuture(
                         QtConcurrent::run([catalogue = std::move(catalogue),
                                            picked = std::move(*picked), cancellation]() -> Named {
-                            auto rows = dynamicRows(*catalogue, picked.paths, cancellation);
+                            auto rows = cached_library_rows(*catalogue, picked.paths, cancellation);
                             if (!rows)
                                 return std::unexpected(rows.error());
                             return DynamicPlaylistService::Picked{.tracks = std::move(*rows),

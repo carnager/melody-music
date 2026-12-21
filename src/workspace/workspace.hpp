@@ -89,25 +89,15 @@ class FileOpening;
 // taken for what the file says until it is read again.
 [[nodiscard]] std::vector<LocalTrackRow> rowsOfItems(std::span<const persistence::ListItem> items);
 
-// Widget properties, persisted UI state and JSON all carry a document identity
-// as text. The playback anchor holds the identity itself,
-// so these two are the only places the two spellings meet.
+// An unset playback anchor has no document name.
 [[nodiscard]] inline QString document_text(const core::StableId& id) {
     return id.is_nil() ? QString{} : QString::fromStdString(id.to_string());
-}
-
-[[nodiscard]] inline core::StableId document_identity(const QString& text) {
-    auto parsed = core::StableId::parse(text.toStdString());
-    return parsed ? *parsed : core::StableId{};
 }
 
 // The workspace a window shows -- the engines it reaches, the lists
 // open from them, what plays and waits to, and the work under way -- without
 // any of the window, so each behaviour is written once, apart from how it is
 // drawn.
-//
-// For now it holds the state the widgets window kept; that window's logic
-// moves here next, a part at a time, and the window becomes what draws it.
 class Workspace final : public QObject {
     Q_OBJECT
 

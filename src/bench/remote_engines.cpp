@@ -18,6 +18,25 @@ constexpr auto forgotten_key = "engines/forgotten";
 
 } // namespace
 
+QString typedEngineAddress(const QString& typed) {
+    auto address = typed.trimmed();
+    if (address.isEmpty() || address.contains(QLatin1Char(' ')) ||
+        address.startsWith(QLatin1Char(':'))) {
+        return {};
+    }
+    // An engine's port, when none is said.
+    if (const auto colon = address.lastIndexOf(QLatin1Char(':')); colon < 0) {
+        address += QStringLiteral(":6600");
+    } else {
+        bool number = false;
+        const auto port = address.mid(colon + 1).toInt(&number);
+        if (!number || port < 1 || port > 65535) {
+            return {};
+        }
+    }
+    return address;
+}
+
 QString sharedEnginePassword() { return text(QSettings{}, SettingsKeys::engine_password_key); }
 
 QString RemoteEngineSetting::label() const { return name.isEmpty() ? address : name; }

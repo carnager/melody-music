@@ -2,6 +2,7 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 
+#include "trackknife/engine/catalogue.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
 #include <QPainter>
 #include <QPainterPath>
@@ -160,6 +161,19 @@ void remove_shadowed_probed_metadata(metadata::MetadataDocument& document) {
         const auto semantic = metadata::stream_tag_alias(field.native_name);
         return semantic && embedded_semantic_names.contains(std::string{*semantic});
     });
+}
+
+core::Result<std::vector<LocalTrackRow>>
+cached_library_rows(const engine::Catalogue& catalogue, const std::vector<std::string>& paths,
+                    const core::CancellationToken& cancellation) {
+    auto cached = catalogue.cached_tracks(paths, cancellation);
+    if (!cached)
+        return std::unexpected(cached.error());
+    std::vector<LocalTrackRow> rows;
+    rows.reserve(cached->size());
+    for (auto& entry : *cached)
+        rows.push_back(cached_library_row(std::move(entry)));
+    return rows;
 }
 
 LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot) {

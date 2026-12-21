@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "trackknife/engine/websocket.hpp"
+#include "trackknife/core/posix.hpp"
 
 #include <openssl/evp.h>
 #include <openssl/sha.h>
@@ -30,22 +31,6 @@ enum Opcode : std::uint8_t {
     ping = 0x9,
     pong = 0xA,
 };
-
-[[nodiscard]] bool send_all(const int descriptor, const std::string_view bytes) {
-    std::size_t written = 0;
-    while (written < bytes.size()) {
-        const auto sent =
-            ::send(descriptor, bytes.data() + written, bytes.size() - written, MSG_NOSIGNAL);
-        if (sent < 0 && errno == EINTR) {
-            continue;
-        }
-        if (sent <= 0) {
-            return false;
-        }
-        written += static_cast<std::size_t>(sent);
-    }
-    return true;
-}
 
 // A frame from the server: never masked.
 [[nodiscard]] std::string frame(const Opcode opcode, const std::string_view payload) {
@@ -178,7 +163,7 @@ void bridge_websocket(const int client, const int inner, std::string pending,
             auto& frame = *parsed.frame;
             switch (frame.opcode) {
             case ping:
-                if (!send_all(client, engine::frame(pong, frame.payload))) {
+                if (!core::send_all(client, engine::frame(pong, frame.payload))) {
                     refuse(1001);
                 }
                 break;
@@ -209,7 +194,7 @@ void bridge_websocket(const int client, const int inner, std::string pending,
                     break;
                 }
                 message.push_back('\n');
-                if (!send_all(inner, message)) {
+                if (!core::send_all(inner, message)) {
                     refuse(1011);
                 }
                 message.clear();
@@ -255,8 +240,8 @@ void bridge_websocket(const int client, const int inner, std::string pending,
             std::size_t start = 0;
             for (auto end = from_inner.find('\n', searched); end != std::string::npos;
                  end = from_inner.find('\n', start)) {
-                if (!send_all(client, frame(text, std::string_view{from_inner}.substr(
-                                                      start, end - start)))) {
+                if (!core::send_all(client, frame(text, std::string_view{from_inner}.substr(
+                                                            start, end - start)))) {
                     refuse(1001);
                     break;
                 }
@@ -266,7 +251,7 @@ void bridge_websocket(const int client, const int inner, std::string pending,
         }
     }
     if (closing != 0U) {
-        static_cast<void>(send_all(client, frame(close, close_payload(closing))));
+        static_cast<void>(core::send_all(client, frame(close, close_payload(closing))));
     }
     ::shutdown(inner, SHUT_RDWR);
     ::close(inner);

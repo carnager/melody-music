@@ -45,20 +45,6 @@ constexpr std::chrono::seconds handshake_timeout{10};
     return text;
 }
 
-[[nodiscard]] bool send_line(const int descriptor, const std::string& line) {
-    const auto payload = line + "\n";
-    std::size_t written = 0;
-    while (written < payload.size()) {
-        const auto sent =
-            ::send(descriptor, payload.data() + written, payload.size() - written, MSG_NOSIGNAL);
-        if (sent <= 0) {
-            return false;
-        }
-        written += static_cast<std::size_t>(sent);
-    }
-    return true;
-}
-
 // One line, before the connection is handed to the server that serves it:
 // read a byte at a time so nothing after the newline is taken from it.
 [[nodiscard]] core::Result<std::string> read_line(const int descriptor) {
@@ -96,8 +82,10 @@ constexpr std::chrono::seconds handshake_timeout{10};
 // Sends one request and reads until its answer; events before it are skipped.
 [[nodiscard]] core::Result<Json> ask(const int descriptor, const std::int64_t id,
                                      const std::string& method, const Json& params) {
-    if (!send_line(descriptor, protocol::encode_message(protocol::Request{
-                                   .id = id, .method = method, .params = params}))) {
+    auto line_to_send =
+        protocol::encode_message(protocol::Request{.id = id, .method = method, .params = params});
+    line_to_send.push_back('\n');
+    if (!core::send_all(descriptor, line_to_send)) {
         return std::unexpected(handshake_error("could not write to the engine"));
     }
     while (true) {

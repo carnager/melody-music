@@ -1463,13 +1463,11 @@ void LibraryBrowser::resolveEntryRows(std::vector<persistence::LibraryEntry> ent
         enqueue({[paths = std::move(paths),
                   cancellation = lifetime_cancellation_.token()](engine::Catalogue& library) {
                      Outcome outcome;
-                     auto cached = library.cached_tracks(paths, cancellation);
-                     if (!cached) {
-                         outcome.error = text(cached.error().message);
-                         return outcome;
-                     }
-                     for (auto& track : *cached) {
-                         outcome.rows.push_back(cached_library_row(std::move(track)));
+                     auto rows = cached_library_rows(library, paths, cancellation);
+                     if (rows) {
+                         outcome.rows = std::move(*rows);
+                     } else {
+                         outcome.error = text(rows.error().message);
                      }
                      return outcome;
                  },
@@ -1490,87 +1488,66 @@ void LibraryBrowser::resolveEntryRows(std::vector<persistence::LibraryEntry> ent
     });
 }
 
+namespace {
+core::Result<std::vector<std::string>>
+wordSearchPaths(const engine::Catalogue& library, const std::string& query,
+                const core::CancellationToken& cancellation) {
+    std::vector<std::string> matches;
+    std::unordered_set<std::string> seen;
+    // Album-name matches first (whole matching albums), then the
+    // remaining track-title matches -- the tree's order.
+    for (const auto kind :
+         {persistence::LibraryEntryKind::album, persistence::LibraryEntryKind::track}) {
+        persistence::LibraryQuery entry_query;
+        entry_query.kind = kind;
+        entry_query.text = query;
+        auto paths = library.paths(entry_query, cancellation);
+        if (!paths) {
+            return std::unexpected(paths.error());
+        }
+        for (auto& path : *paths) {
+            if (seen.insert(path).second) {
+                matches.push_back(std::move(path));
+            }
+        }
+    }
+    return matches;
+}
+} // namespace
+
 void LibraryBrowser::commitSearch() {
     const auto query_text = search_.trimmed();
     if (query_text.isEmpty()) {
         return;
     }
     setStatus(tr("Collecting search results…"));
-    // A committed query resolves through the structured filter;
-    // the resulting list is the same snapshot as a word search.
+    const auto query = bytes(query_text);
+    std::shared_ptr<const query::CompiledTkq> filter;
     if (query_mode_) {
-        auto compiled = query::compile_tkq(bytes(query_text));
+        auto compiled = query::compile_tkq(query);
         if (!compiled) {
             setQueryError(text(compiled.error().message));
             setStatus(tr("Invalid query"));
             return;
         }
         setQueryError({});
-        emit searchStarted(query_text);
-        enqueue({[shared = std::make_shared<query::CompiledTkq>(std::move(*compiled)),
-                  cancellation = lifetime_cancellation_.token()](engine::Catalogue& library) {
-                     Outcome outcome;
-                     auto paths = library.filter_paths(*shared, cancellation);
-                     if (paths) {
-                         auto cached = library.cached_tracks(*paths, cancellation);
-                         if (!cached) {
-                             outcome.error = text(cached.error().message);
-                             return outcome;
-                         }
-                         for (auto& track : *cached) {
-                             outcome.rows.push_back(cached_library_row(std::move(track)));
-                         }
-                     } else {
-                         outcome.error = text(paths.error().message);
-                     }
-                     return outcome;
-                 },
-                 [this, query_text](Outcome outcome) {
-                     if (!outcome.error.isEmpty()) {
-                         setStatus(outcome.error);
-                         emit searchFailed(query_text, outcome.error);
-                         return;
-                     }
-                     if (outcome.rows.empty()) {
-                         setStatus(tr("No search results to keep."));
-                         emit searchFailed(query_text, tr("Nothing matches “%1”").arg(query_text));
-                         return;
-                     }
-                     setStatus(tr("Search kept as a new tab."));
-                     emit searchCommitted(query_text, std::move(outcome.rows));
-                 }});
-        return;
+        filter = std::make_shared<query::CompiledTkq>(std::move(*compiled));
     }
     emit searchStarted(query_text);
-    enqueue({[query = bytes(query_text),
+    enqueue({[query, filter,
               cancellation = lifetime_cancellation_.token()](engine::Catalogue& library) {
                  Outcome outcome;
-                 std::unordered_set<std::string> seen;
-                 // Album-name matches first (whole matching albums), then the
-                 // remaining track-title matches -- the tree's order.
-                 for (const auto kind : {persistence::LibraryEntryKind::album,
-                                         persistence::LibraryEntryKind::track}) {
-                     persistence::LibraryQuery entry_query;
-                     entry_query.kind = kind;
-                     entry_query.text = query;
-                     auto paths = library.paths(entry_query, cancellation);
-                     if (!paths) {
-                         outcome.error = text(paths.error().message);
-                         return outcome;
-                     }
-                     for (auto& path : *paths) {
-                         if (seen.insert(path).second) {
-                             outcome.paths.push_back(std::move(path));
-                         }
-                     }
-                 }
-                 auto cached = library.cached_tracks(outcome.paths, cancellation);
-                 if (!cached) {
-                     outcome.error = text(cached.error().message);
+                 auto paths = filter ? library.filter_paths(*filter, cancellation)
+                                     : wordSearchPaths(library, query, cancellation);
+                 if (!paths) {
+                     outcome.error = text(paths.error().message);
                      return outcome;
                  }
-                 for (auto& track : *cached) {
-                     outcome.rows.push_back(cached_library_row(std::move(track)));
+                 auto rows = cached_library_rows(library, *paths, cancellation);
+                 if (rows) {
+                     outcome.rows = std::move(*rows);
+                 } else {
+                     outcome.error = text(rows.error().message);
                  }
                  return outcome;
              },

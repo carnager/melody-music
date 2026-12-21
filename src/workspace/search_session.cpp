@@ -462,15 +462,12 @@ void SearchSession::startSearch() {
             for (auto& track : *tracks) {
                 paths.push_back(std::move(track.key));
             }
-            auto cached = catalogue.cached_tracks(paths, token);
+            auto cached = cached_library_rows(catalogue, paths, token);
             if (!cached) {
                 outcome.error = displayText(cached.error().message);
                 return outcome;
             }
-            outcome.rows.reserve(cached->size());
-            for (auto& track : *cached) {
-                outcome.rows.push_back(cached_library_row(std::move(track)));
-            }
+            outcome.rows = std::move(*cached);
             outcome.labels = result_labels(outcome.rows);
             return outcome;
         }));

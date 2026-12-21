@@ -91,20 +91,9 @@ void SetupSession::take(const std::vector<discovery::Found>& found) {
 }
 
 bool SetupSession::addAddress(const QString& typed) {
-    auto address = typed.trimmed();
-    if (address.isEmpty() || address.contains(QLatin1Char(' ')) ||
-        address.startsWith(QLatin1Char(':'))) {
+    const auto address = typedEngineAddress(typed);
+    if (address.isEmpty()) {
         return false;
-    }
-    // An engine's port, when none is said.
-    if (const auto colon = address.lastIndexOf(QLatin1Char(':')); colon < 0) {
-        address += QStringLiteral(":6600");
-    } else {
-        bool number = false;
-        const auto port = address.mid(colon + 1).toInt(&number);
-        if (!number || port < 1 || port > 65535) {
-            return false;
-        }
     }
     if (std::ranges::none_of(typed_,
                              [&address](const Found& other) { return other.address == address; })) {

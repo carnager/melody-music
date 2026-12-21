@@ -7,13 +7,8 @@
 #include "trackknife/core/result.hpp"
 #include <QObject>
 #include <QString>
-#include <QVector>
 #include <functional>
 #include <vector>
-
-namespace trackknife::engine {
-class Catalogue;
-}
 
 namespace trackknife::bench {
 
@@ -24,7 +19,6 @@ class DynamicPlaylistService final : public QObject {
     Q_OBJECT
   public:
     using Tracks = std::vector<LocalTrackRow>;
-    using Result = core::Result<Tracks>;
     // What the engine picked, named from its library.
     struct Picked {
         Tracks tracks;
@@ -54,9 +48,4 @@ class DynamicPlaylistService final : public QObject {
     quint64 generation_{0};
     std::size_t matched_pool_size_{0};
 };
-// The library's rows for files it picked -- this process's or an engine's,
-// never a database opened here: the cached tags of only those, in order.
-DynamicPlaylistService::Result dynamicRows(const engine::Catalogue& catalogue,
-                                           const std::vector<std::string>& paths,
-                                           const core::CancellationToken& cancellation);
 } // namespace trackknife::bench

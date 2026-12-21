@@ -250,7 +250,7 @@ struct Server::Connection final {
                 outbox.pop_front();
                 writing = true;
             }
-            const bool sent = send_all(line);
+            const bool sent = core::send_all(descriptor, line);
             {
                 const std::lock_guard guard{outbox_mutex};
                 writing = false;
@@ -273,25 +273,6 @@ struct Server::Connection final {
         if (!handed_off.load()) {
             ::shutdown(descriptor, SHUT_RDWR);
         }
-    }
-
-  private:
-    [[nodiscard]] bool send_all(const std::string& payload) const {
-        std::size_t written = 0;
-        while (written < payload.size()) {
-            // MSG_NOSIGNAL: a client that hangs up must not kill the engine
-            // with SIGPIPE.
-            const auto sent = ::send(descriptor, payload.data() + written, payload.size() - written,
-                                     MSG_NOSIGNAL);
-            if (sent < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                return false;
-            }
-            written += static_cast<std::size_t>(sent);
-        }
-        return true;
     }
 };
 

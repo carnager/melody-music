@@ -9,7 +9,6 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QEvent>
 #include <QFileDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -49,36 +48,6 @@ class DialogRule final : public QWidget {
         painter.fillRect(rect(), ui::mix(palette().color(QPalette::Window),
                                          palette().color(QPalette::WindowText), 0.14));
     }
-};
-
-// Palette-reactive SVG icon for the dialog header.
-class HeaderIcon final : public QLabel {
-  public:
-    HeaderIcon(QString svg_path, const int extent, QWidget* parent)
-        : QLabel(parent), svg_path_(std::move(svg_path)), extent_(extent) {
-        setFixedSize(extent_, extent_);
-        setAlignment(Qt::AlignCenter);
-        refresh();
-    }
-
-  protected:
-    void changeEvent(QEvent* event) override {
-        QLabel::changeEvent(event);
-        if (event->type() == QEvent::PaletteChange ||
-            event->type() == QEvent::ApplicationPaletteChange) {
-            refresh();
-        }
-    }
-
-  private:
-    void refresh() {
-        if (!svg_path_.isEmpty()) {
-            setPixmap(svgIcon(svg_path_, palette()).pixmap(extent_, extent_));
-        }
-    }
-
-    QString svg_path_;
-    int extent_{22};
 };
 
 // Indented container for settings that require a toggle above them, marked
@@ -145,7 +114,7 @@ PluginSettingsDialog::PluginSettingsDialog(const Plugin& plugin, QVariantMap cur
     header_row->setContentsMargins(0, 0, 0, 0);
     header_row->setSpacing(10);
     if (!plugin.icon.isEmpty()) {
-        header_row->addWidget(new HeaderIcon(plugin.icon, 24, this), 0, Qt::AlignTop);
+        header_row->addWidget(svgIconLabel(plugin.icon, 24, this), 0, Qt::AlignTop);
     }
     header_row->addWidget(makeDialogHeader(plugin.title, plugin.description, this), 1);
     layout->addLayout(header_row);

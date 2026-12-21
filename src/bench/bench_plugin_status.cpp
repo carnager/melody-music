@@ -233,11 +233,8 @@ bool BenchMainWindow::openPluginLink(const QUrl& url, const bool inside) {
                 } else if (matched_paths.size() > max_rows) {
                     matched_paths.resize(max_rows);
                 }
-                if (auto cached = catalogue->cached_tracks(matched_paths)) {
-                    rows.reserve(cached->size());
-                    for (auto& track : *cached) {
-                        rows.push_back(cached_library_row(std::move(track)));
-                    }
+                if (auto cached = cached_library_rows(*catalogue, matched_paths)) {
+                    rows = std::move(*cached);
                 }
             }
             std::string first_path = matched_paths.empty() ? std::string{} : matched_paths.front();

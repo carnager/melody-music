@@ -48,27 +48,11 @@ constexpr std::size_t maximum_transfers = 32U;
             {.key = "errno", .value = std::error_code{errno, std::generic_category()}.message()}}};
 }
 
-[[nodiscard]] bool send_all(const int descriptor, const std::string_view bytes) {
-    std::size_t written = 0;
-    while (written < bytes.size()) {
-        const auto sent =
-            ::send(descriptor, bytes.data() + written, bytes.size() - written, MSG_NOSIGNAL);
-        if (sent < 0 && errno == EINTR) {
-            continue;
-        }
-        if (sent <= 0) {
-            return false;
-        }
-        written += static_cast<std::size_t>(sent);
-    }
-    return true;
-}
-
 void answer_status(const int descriptor, const std::string_view status) {
     std::string response{"HTTP/1.1 "};
     response.append(status);
     response.append("\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-    static_cast<void>(send_all(descriptor, response));
+    static_cast<void>(core::send_all(descriptor, response));
 }
 
 [[nodiscard]] std::optional<std::string> read_head(const int descriptor) {
@@ -323,7 +307,7 @@ void StreamServer::take(const int descriptor, const std::string_view head,
     }
     if (const auto expect = header(head, "Expect");
         expect && equal_ignoring_case(*expect, "100-continue")) {
-        if (!send_all(descriptor, "HTTP/1.1 100 Continue\r\n\r\n")) {
+        if (!core::send_all(descriptor, "HTTP/1.1 100 Continue\r\n\r\n")) {
             return;
         }
     }
@@ -516,7 +500,7 @@ void StreamServer::serve(const std::shared_ptr<Transfer>& transfer) {
         const std::string response = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
                                      "Connection: Upgrade\r\nSec-WebSocket-Accept: " +
                                      websocket_accept(*key) + "\r\n\r\n";
-        if (send_all(descriptor, response)) {
+        if (core::send_all(descriptor, response)) {
             bridge_websocket(descriptor, inner,
                              std::string{text.substr(text.find("\r\n\r\n") + 4U)}, running_);
         } else {
@@ -563,7 +547,7 @@ void StreamServer::serve(const std::shared_ptr<Transfer>& transfer) {
         std::string response{"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */"};
         response.append(std::to_string(size));
         response.append("\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-        static_cast<void>(send_all(descriptor, response));
+        static_cast<void>(core::send_all(descriptor, response));
         ::close(file);
         finish();
         return;
@@ -581,7 +565,7 @@ void StreamServer::serve(const std::shared_ptr<Transfer>& transfer) {
                 "\r\nAccept-Ranges: bytes\r\n"
                 "Content-Length: " +
                 std::to_string(length) + "\r\nConnection: close\r\n\r\n";
-    if (send_all(descriptor, response) && !head_only) {
+    if (core::send_all(descriptor, response) && !head_only) {
         // Read and sent rather than sendfile(2), which raises SIGPIPE when a
         // decoder hangs up mid-file -- as one does on every seek.
         std::vector<char> buffer(std::size_t{64} * 1024U);
@@ -596,8 +580,8 @@ void StreamServer::serve(const std::shared_ptr<Transfer>& transfer) {
                 continue;
             }
             if (read <= 0 ||
-                !send_all(descriptor,
-                          std::string_view{buffer.data(), static_cast<std::size_t>(read)})) {
+                !core::send_all(descriptor,
+                                std::string_view{buffer.data(), static_cast<std::size_t>(read)})) {
                 break;
             }
             offset += read;

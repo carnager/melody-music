@@ -207,36 +207,6 @@ class PluginToggleSwitch final : public QAbstractButton {
     }
 };
 
-// Palette-reactive SVG icon label for plugin cards.
-class PluginIconLabel final : public QLabel {
-  public:
-    PluginIconLabel(QString svg_path, const int extent, QWidget* parent)
-        : QLabel(parent), svg_path_(std::move(svg_path)), extent_(extent) {
-        setFixedSize(extent_, extent_);
-        setAlignment(Qt::AlignCenter);
-        refresh();
-    }
-
-  protected:
-    void changeEvent(QEvent* event) override {
-        QLabel::changeEvent(event);
-        if (event->type() == QEvent::PaletteChange ||
-            event->type() == QEvent::ApplicationPaletteChange) {
-            refresh();
-        }
-    }
-
-  private:
-    void refresh() {
-        if (!svg_path_.isEmpty()) {
-            setPixmap(svgIcon(svg_path_, palette()).pixmap(extent_, extent_));
-        }
-    }
-
-    QString svg_path_;
-    int extent_{18};
-};
-
 // Compact rounded capability pill on a plugin card ("Panel", "Lyrics", ...).
 class CapabilityBadge final : public QWidget {
   public:
@@ -1265,8 +1235,7 @@ QWidget* SettingsDialog::pluginsPage() {
         header->setContentsMargins(0, 0, 0, 0);
         header->setSpacing(8);
         if (is_valid && !plugin.plugin->icon.isEmpty()) {
-            header->addWidget(new PluginIconLabel(plugin.plugin->icon, 18, card), 0,
-                              Qt::AlignVCenter);
+            header->addWidget(svgIconLabel(plugin.plugin->icon, 18, card), 0, Qt::AlignVCenter);
         }
         auto* title = new QLabel(is_valid ? plugin.plugin->title : plugin.name, card);
         title->setTextFormat(Qt::PlainText);

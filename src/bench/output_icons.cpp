@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "bench/output_icons.hpp"
 
+#include <QEvent>
 #include <QFile>
+#include <QLabel>
 #include <QPainter>
 #include <QPalette>
 #include <QPixmap>
 #include <QSvgRenderer>
 
 #include <algorithm>
+#include <utility>
 
 namespace trackknife::bench {
 
@@ -70,6 +73,43 @@ QIcon svgIcon(const QString& path, const QPalette& palette) {
         icon.addPixmap(pixmap);
     }
     return icon;
+}
+
+namespace {
+// Palette-reactive SVG icon label.
+class SvgIconLabel final : public QLabel {
+  public:
+    SvgIconLabel(QString svg_path, const int extent, QWidget* parent)
+        : QLabel(parent), svg_path_(std::move(svg_path)), extent_(extent) {
+        setFixedSize(extent_, extent_);
+        setAlignment(Qt::AlignCenter);
+        refresh();
+    }
+
+  protected:
+    void changeEvent(QEvent* event) override {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange ||
+            event->type() == QEvent::ApplicationPaletteChange) {
+            refresh();
+        }
+    }
+
+  private:
+    void refresh() {
+        if (!svg_path_.isEmpty()) {
+            setPixmap(svgIcon(svg_path_, palette()).pixmap(extent_, extent_));
+        }
+    }
+
+    QString svg_path_;
+    int extent_;
+};
+
+} // namespace
+
+QWidget* svgIconLabel(QString path, int extent, QWidget* parent) {
+    return new SvgIconLabel(std::move(path), extent, parent);
 }
 
 } // namespace trackknife::bench

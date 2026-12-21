@@ -21,6 +21,8 @@ inline constexpr int minimum_request_interval_ms = 1'100;
 inline constexpr std::int64_t response_cache_ttl_seconds = 14LL * 24 * 60 * 60;
 inline constexpr std::size_t response_cache_maximum_entries = 10'000U;
 
+[[nodiscard]] bool is_musicbrainz_id(std::string_view id);
+
 struct WebServiceLimits {
     std::size_t releases{25U};
     std::size_t media{64U};

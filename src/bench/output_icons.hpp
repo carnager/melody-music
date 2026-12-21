@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+class QWidget;
 class QPalette;
 
 namespace trackknife::bench {
@@ -31,5 +32,7 @@ struct OutputIconChoice final {
 // -- as Lucide's are: a panel's or an output's. Empty when the
 // file is not there or is no SVG.
 [[nodiscard]] QIcon svgIcon(const QString& path, const QPalette& palette);
+
+[[nodiscard]] QWidget* svgIconLabel(QString path, int extent, QWidget* parent);
 
 } // namespace trackknife::bench

@@ -1,14 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "bench/dynamic_playlist_service.hpp"
-#include "bench/bench_main_window_helpers.hpp"
-#include "trackknife/engine/catalogue.hpp"
-#include "trackknife/persistence/library_types.hpp"
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QPointer>
-#include <QSettings>
-#include <algorithm>
+#include <utility>
 
 namespace trackknife::bench {
 DynamicPlaylistService::DynamicPlaylistService(Pick pick, QObject* parent)
@@ -46,16 +39,4 @@ void DynamicPlaylistService::refresh(DynamicPlaylistDefinition definition) {
         });
 }
 
-DynamicPlaylistService::Result dynamicRows(const engine::Catalogue& catalogue,
-                                           const std::vector<std::string>& paths,
-                                           const core::CancellationToken& cancellation) {
-    auto cached = catalogue.cached_tracks(paths, cancellation);
-    if (!cached)
-        return std::unexpected(cached.error());
-    std::vector<LocalTrackRow> rows;
-    rows.reserve(cached->size());
-    for (auto& entry : *cached)
-        rows.push_back(cached_library_row(std::move(entry)));
-    return rows;
-}
 } // namespace trackknife::bench

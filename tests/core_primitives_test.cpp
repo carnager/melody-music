@@ -558,6 +558,21 @@ void aRenumberedFileIsTheSameWhereInodesAreUnstable() {
     std::filesystem::remove(path);
 }
 
+void socketWritesPreserveBinaryData() {
+    using namespace trackknife::core;
+    std::array<int, 2> sockets{-1, -1};
+    CHECK(socketpair_cloexec(AF_UNIX, SOCK_STREAM, 0, sockets.data()) == 0);
+    FileDescriptor writer{sockets[0]}, reader{sockets[1]};
+    constexpr std::string_view payload{"a\0b", 3};
+    CHECK(send_all(writer.get(), {}));
+    CHECK(send_all(writer.get(), payload));
+    CHECK(writer.close());
+    std::array<char, payload.size()> received{};
+    CHECK(::recv(reader.get(), received.data(), received.size(), MSG_WAITALL) == 3);
+    CHECK((std::string_view{received.data(), received.size()} == payload));
+    CHECK(!send_all(-1, payload));
+}
+
 void fileDescriptorsHaveOneOwner() {
     using trackknife::core::FileDescriptor;
     FileDescriptor other{::open("/dev/null", O_RDONLY | O_CLOEXEC)};
@@ -581,6 +596,7 @@ void fileDescriptorsHaveOneOwner() {
 }
 
 int main() {
+    socketWritesPreserveBinaryData();
     fileDescriptorsHaveOneOwner();
     aRenumberedFileIsTheSameWhereInodesAreUnstable();
     modesTheFilesystemRefusesAreKept();

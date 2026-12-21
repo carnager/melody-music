@@ -327,17 +327,8 @@ core::Result<void> Client::write_line(std::string payload) {
     if (!open_.load()) {
         return core::fail(core::ErrorCode::io, "the connection is closed");
     }
-    std::size_t written = 0;
-    while (written < payload.size()) {
-        const auto sent =
-            ::send(descriptor_, payload.data() + written, payload.size() - written, MSG_NOSIGNAL);
-        if (sent < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return std::unexpected(transport_error("could not send to the engine"));
-        }
-        written += static_cast<std::size_t>(sent);
+    if (!core::send_all(descriptor_, payload)) {
+        return std::unexpected(transport_error("could not send to the engine"));
     }
     return {};
 }

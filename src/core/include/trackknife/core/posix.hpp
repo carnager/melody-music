@@ -76,6 +76,26 @@ inline int keep_mode(const int fd, const mode_t mode) {
     }
     return mode_refused_by_filesystem(errno) ? 0 : -1;
 }
+
+// Send the whole buffer on a blocking stream. The caller sets the timeout.
+// Preserve errno on failure for callers that report the transport error.
+[[nodiscard]] inline bool send_all(const int descriptor, std::string_view bytes) {
+    while (!bytes.empty()) {
+        const auto sent = ::send(descriptor, bytes.data(), bytes.size(), MSG_NOSIGNAL);
+        if (sent < 0 && errno == EINTR) {
+            continue;
+        }
+        if (sent <= 0) {
+            if (sent == 0) {
+                errno = EPIPE;
+            }
+            return false;
+        }
+        bytes.remove_prefix(static_cast<std::size_t>(sent));
+    }
+    return true;
+}
+
 inline int socket_cloexec(int domain, int type, int protocol) {
     const int fd = ::socket(domain, type, protocol);
     if (fd >= 0) {

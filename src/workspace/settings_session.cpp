@@ -259,27 +259,16 @@ void SettingsSession::selectEngine(const int row) {
 }
 
 bool SettingsSession::addEngineAt(const QString& typed) {
-    auto address = typed.trimmed();
-    if (address.isEmpty() || address.contains(QLatin1Char(' ')) ||
-        address.startsWith(QLatin1Char(':'))) {
+    const auto address = typedEngineAddress(typed);
+    if (address.isEmpty()) {
         return false;
     }
-    // An engine's port, when none is said.
-    if (const auto colon = address.lastIndexOf(QLatin1Char(':')); colon < 0) {
-        address += QStringLiteral(":6600");
-    } else {
-        bool number = false;
-        const auto port = address.mid(colon + 1).toInt(&number);
-        if (!number || port < 1 || port > 65535) {
-            return false;
-        }
-    }
     const auto known = std::ranges::find(engines_, address, &RemoteEngineSetting::address);
+    const auto index = static_cast<int>(known - engines_.begin());
     if (known == engines_.end()) {
         engines_.push_back(RemoteEngineSetting{.address = address, .id = {}, .name = {}});
     }
-    selectEngine(static_cast<int>(
-        std::ranges::find(engines_, address, &RemoteEngineSetting::address) - engines_.begin()));
+    selectEngine(index);
     emit changed();
     return true;
 }

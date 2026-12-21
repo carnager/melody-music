@@ -15,31 +15,6 @@
 #include <utility>
 
 namespace trackknife::musicbrainz {
-namespace {
-
-[[nodiscard]] bool is_musicbrainz_id(const std::string_view id) {
-    if (id.size() != 36U) {
-        return false;
-    }
-    for (std::size_t index = 0U; index < id.size(); ++index) {
-        const auto character = id[index];
-        if (index == 8U || index == 13U || index == 18U || index == 23U) {
-            if (character != '-') {
-                return false;
-            }
-            continue;
-        }
-        const auto hexadecimal = (character >= '0' && character <= '9') ||
-                                 (character >= 'a' && character <= 'f') ||
-                                 (character >= 'A' && character <= 'F');
-        if (!hexadecimal) {
-            return false;
-        }
-    }
-    return true;
-}
-
-} // namespace
 
 core::Result<AcoustIdLookup> parse_acoustid_lookup(const std::string_view body,
                                                    const WebServiceLimits& limits) {

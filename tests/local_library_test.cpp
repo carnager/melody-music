@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/bench_main_window.hpp"
+#include "bench/bench_main_window_helpers.hpp"
 #include "bench/catalogue_source.hpp"
 #include "bench/dynamic_playlist_dialog.hpp"
 #include "bench/dynamic_playlist_service.hpp"
@@ -1294,7 +1295,7 @@ void LocalLibraryTest::dynamicRulesFollowIndexedTagsAndKeepRawPaths() {
                 completion(std::unexpected(picked.error()));
                 return;
             }
-            auto rows = dynamicRows(catalogue, picked->paths, cancellation);
+            auto rows = cached_library_rows(catalogue, picked->paths, cancellation);
             if (!rows) {
                 completion(std::unexpected(rows.error()));
                 return;
@@ -1347,7 +1348,7 @@ void LocalLibraryTest::dynamicRulesFollowIndexedTagsAndKeepRawPaths() {
     auto cancelled = core::CancellationSource{};
     cancelled.request_cancellation();
     const engine::LocalCatalogue catalogue{database};
-    QVERIFY(!dynamicRows(catalogue, {alpha}, cancelled.token()));
+    QVERIFY(!cached_library_rows(catalogue, {alpha}, cancelled.token()));
 }
 
 void LocalLibraryTest::databaseSearchOpensCachedRowsWithoutFiles() {
@@ -1479,11 +1480,23 @@ void LocalLibraryTest::queryModeFiltersAndCommitsResults() {
     QCOMPARE(rows.size(), 2U);
     QVERIFY(rows.front().probed && rows.front().technicals.has_value());
 
+    QSignalSpy failed{&panel.browser(), &LibraryBrowser::searchFailed};
+    search->setText(QStringLiteral("genre IS classical"));
+    panel.commitSearch();
+    QTRY_COMPARE(failed.size(), 1);
+    QCOMPARE(failed.takeFirst().front().toString(), search->text());
+    QVERIFY(committed.isEmpty());
+
     // Off again: the plain word search is untouched and the sticky
     // setting resets for later tests.
     toggle->setChecked(false);
     search->setText(QStringLiteral("Alpha"));
     QTRY_VERIFY(model->rowCount() == 2);
+    search->setText(QStringLiteral("missing title"));
+    panel.commitSearch();
+    QTRY_COMPARE(failed.size(), 1);
+    QCOMPARE(failed.takeFirst().front().toString(), search->text());
+    QVERIFY(committed.isEmpty());
     panel.stop();
 }
 

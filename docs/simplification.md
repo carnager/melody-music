@@ -16,7 +16,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Baseline | 202,958 | 0 |
 | Catalogue and file requests | 202,504 | 454 |
 | Transactions and presets | 202,007 | 951 |
-| Desktop dependencies and plugins | 201,838 | 1,120 |
+| Desktop dependencies and plugins | 201,839 | 1,119 |
 | Error returns | 200,985 | 1,973 |
 | File moves | 200,888 | 2,070 |
 | Opening a catalogue once | 200,899 | 2,059 |
@@ -84,6 +84,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Plugin programs and provider fallback | 193,617 | 9,341 |
 | Playlist selections and drops | 193,349 | 9,609 |
 | Daemon startup and shutdown | 193,344 | 9,614 |
+| Shared client and engine code | 193,189 | 9,769 |
 
 ## Catalogue and file requests
 
@@ -935,6 +936,19 @@ The catalogue observer is ready before the first background writer. Jobs
 join before the services they use are destroyed, and notification workers
 finish while their listeners still exist.
 
+## Shared client and engine code
+
+Setup and Settings parse typed addresses in one place. Both plugin settings
+views use the same icon widget. Word searches and structured searches keep
+their own matching and ordering, then share result handling. Searches, plugin
+links and dynamic playlists request cached rows through the same function.
+MusicBrainz and AcoustID use the existing UUID parser.
+
+The client, output agent and engine share one blocking socket writer for
+protocol lines, HTTP and WebSocket frames. It handles partial writes and
+retries interrupted calls. The agent now retries those interruptions too.
+Tests cover binary payloads, a failed write and both kinds of empty search.
+
 ## Build sample
 
 On this Linux machine, compile each file using its dev command from
@@ -952,3 +966,20 @@ the remaining three pairs.
 The transport sample improved considerably. The remote catalogue remained
 slightly slower to compile. Neither measurement predicts whole-build time
 or playback performance.
+
+## Assessment
+
+The cleanup removed 9,769 production lines (4.8%). The most useful changes
+gave recurring work one implementation and made it clearer who owns a
+background operation and when it stops. A source scan still finds similar
+code in separate interfaces and in steps of playback and file recovery.
+Those steps have different failure and cleanup rules. Combining them just
+to hit a line target would make those rules harder to check.
+
+Keep the desktop on Qt and C++ and the engine in C++ for now. This work
+provides a baseline for comparing future changes. It provides no direct
+measurement of building or maintaining the same features in Go or Rust.
+Revisit a port if a specific recurring cost warrants it. A useful trial
+would implement one real feature through the existing protocol, checking
+keyboard interaction, selection, cancellation and error handling and
+measuring both incremental build time and the work of changing it again.

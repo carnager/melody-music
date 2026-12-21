@@ -27,6 +27,9 @@ struct RemoteEngineSetting final {
     friend bool operator==(const RemoteEngineSetting&, const RemoteEngineSetting&) = default;
 };
 
+// A manually entered engine address with its default port, or empty on invalid input.
+[[nodiscard]] QString typedEngineAddress(const QString& typed);
+
 // The password every engine shares: this computer's engine's.
 [[nodiscard]] QString sharedEnginePassword();
 
