@@ -9,6 +9,7 @@
 #include "bench/search_dialog.hpp"
 #include "bench/settings_dialog.hpp"
 #include "bench/track_list_find_bar.hpp"
+#include "bench/up_next_panel.hpp"
 #include "uicommon/debug_log.hpp"
 #include "uicommon/local_files_mime_data.hpp"
 #include "workspace/open_list_session.hpp"
@@ -1449,8 +1450,8 @@ void BenchMainWindow::replayListEdit(const bool undo) {
 void BenchMainWindow::removeSelectedRows() {
     // What is chosen where the keyboard is: Up Next's tracks while its list
     // has it, else the list's rows.
-    if (up_next_view_ != nullptr && up_next_view_->hasFocus()) {
-        editUpNextSelection(1);
+    if (up_next_ != nullptr && up_next_->view()->hasFocus()) {
+        up_next_->editSelection(audio::RequestEdit::remove);
         return;
     }
     auto* tab = currentListTab();

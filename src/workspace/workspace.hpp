@@ -142,12 +142,9 @@ class Workspace final : public QObject {
     // so without following it the highlighted row would stay on whatever was
     // double-clicked while something else played.
     QString engine_entry_;
-    // The request order last stated to the engine, so an unchanged panel does
-    // not re-send it on every refresh; none when it is not known what the
-    // engine holds -- after a handover, a reconnect or a start -- so even an
-    // empty Up Next is stated then. An empty order is a statement too: the
-    // engine keeps the asks it saved until it is told otherwise.
-    std::optional<QString> engine_requests_;
+    // No answer yet after a reconnection or handover is different from
+    // hearing that the engine's queue is empty.
+    std::optional<std::vector<core::StableId>> engine_requests_;
     // The ReplayGain mode the playing engine last reported, so a change made
     // on it elsewhere is told from its default and from this window's own.
     std::optional<audio::ReplayGainMode> engine_replay_gain_;
@@ -165,9 +162,6 @@ class Workspace final : public QObject {
     // The engine's Up Next revision last taken; none, not yet --
     // the next state is taken whatever it says.
     std::optional<quint64> engine_requests_revision_;
-    // Whether the playing engine's Up Next has been heard since it became
-    // the one playing: until then this window states nothing to it.
-    bool engine_requests_known_{false};
     // The last ask for the engine's queue, per purpose: only its answer is
     // taken, an earlier one being out of date by the time it comes.
     quint64 engine_queue_asked_{0};
@@ -206,9 +200,6 @@ class Workspace final : public QObject {
     double local_rg_preamp_with_{0.0};
     double local_rg_preamp_without_{0.0};
     std::optional<ListTab> detached_playback_;
-    LocalListModel* up_next_local_model_{nullptr};
-    std::vector<std::uint64_t> up_next_display_ids_;
-    std::uint64_t up_next_local_revision_{0};
     // The playback service. The mode actions, transport
     // buttons and up-next view above are its views.
     LocalPlaybackService playback_;
@@ -611,7 +602,8 @@ class Workspace final : public QObject {
     // The engine's queue and the playing list kept in step, both ways; and
     // Up Next stated to it.
     void syncEngineQueue();
-    void syncEngineRequests();
+    void syncEngineRequests(bool files_moved = false);
+    void requestsChanged();
     void adoptEngineQueue();
     // Up Next as the playing engine holds it, taken as this
     // window's -- what another client added, reordered or cleared shows.
@@ -635,21 +627,15 @@ class Workspace final : public QObject {
     // files at a time, each an occurrence of its own.
     void enqueueLocalRequests(std::vector<LocalTrackRow> rows, int position = -1,
                               const EngineKey& engine = EngineKey::local());
-    // 0 clears, 1 removes `row`, otherwise moves it to `destination`.
-    void editUpNext(int operation, int row = -1, int destination = -1);
-    // The rows `selected` removed (1), moved up (2), moved down (3), or to
-    // an insertion `destination`.
-    void editUpNextRows(std::vector<bool> selected, int operation, int destination = -1);
+    void clearUpNext();
+    void editUpNext(std::uint64_t displayed, audio::RequestEdit action,
+                    const std::vector<bool>& selected, int destination = -1);
     // An ask played now, before the others; all of them dropped and the
     // list gone back to.
     void playUpNextRow(int row);
     // Up Next's last edit taken back.
     void undoUpNext();
     void returnToList();
-    // Its rows, covers and the engine's requests brought up to date; true
-    // when the rows were replaced.
-    bool syncUpNextModel();
-
     // What things are called, as every window says it (workspace_texts.cpp).
     [[nodiscard]] QString emptyListTitle(const EngineKey& engine) const;
     [[nodiscard]] QString emptyListHint(const EngineKey& engine) const;

@@ -79,6 +79,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Interrupted tag writes | 193,954 | 9,004 |
 | Interrupted renames and copies | 193,666 | 9,292 |
 | Catalogue and desktop build dependencies | 193,702 | 9,256 |
+| Up Next selection and queue edits | 193,693 | 9,265 |
 
 ## Catalogue and file requests
 
@@ -874,6 +875,22 @@ changes, before trimming the workspace dependencies.
 These are single incremental builds, including linking. They measure edits
 to these two interfaces. Clean builds and application speed were outside
 this sample. The extra declarations and direct includes cost 36 lines.
+
+## Up Next selection and queue edits
+
+The Up Next panel owns its rows, selection, covers and toolbar. Selecting
+tracks updates actions without asking the engine about playback or looking
+up covers. The workspace sends edits before a following Next command.
+It compares request IDs directly, and matches an incoming order to rows
+already known here by ID. Two requests for the same file remain distinct.
+
+The queue handles remove, move and drop as single undoable edits. It rejects
+an edit from an older display even when the new queue has the same length.
+Tests cover blocked moves, unchanged drops, stale selections, undo, Delete
+with keyboard focus in either list and duplicate requests from another client.
+A separate comparison against `2aedd960` checked every selection for zero
+through twelve rows, each edit and every drop boundary, including one past
+each end. All 139,260 cases agreed on the resulting order.
 
 ## Build sample
 

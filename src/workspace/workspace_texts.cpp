@@ -209,8 +209,7 @@ Workspace::UpNextHeading Workspace::upNextHeading() const {
     const auto back = tab ? QString::fromStdString(tab->document.name) : QString{};
     heading.back = back.isEmpty() ? tr("Back to the list") : tr("Back to %1").arg(back);
     heading.back_tooltip = tr("Skip what is waiting and return to the list now");
-    heading.back_enabled =
-        playback_.requests.active().has_value() || !playback_.requests.pending().empty();
+    heading.back_enabled = holding;
     heading.can_undo = playback_.requests.canUndo();
     return heading;
 }

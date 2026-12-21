@@ -78,6 +78,25 @@ void BenchMainWindowTest::EngineLists::upNextFromAnotherClientShows() {
     QCOMPARE(shown.album, std::string{"Elsewhere"});
     QCOMPARE(shown.raw_path, raw);
     QCOMPARE(shown.entry_id.to_string(), entry);
+    // Two requests can name the same file. Keep the local description
+    // with its occurrence when another client puts a new one first.
+    auto& requests = window.workspace_->playback_.requests;
+    requests.updateSources([](LocalTrackRow& row) { row.title = "Known here"; });
+    const auto other = core::StableId::random().to_string();
+    const protocol::Json incoming{
+        {"entry", other}, {"path", protocol::encode_raw_path(raw)}, {"title", "New request"}};
+    QVERIFY((*client)
+                ->call("playback.enqueue",
+                       protocol::Json{{"entries", protocol::Json::array({incoming})}})
+                .has_value());
+    QVERIFY((*client)
+                ->call("playback.set_requests",
+                       protocol::Json{{"entries", protocol::Json::array({other, entry})}})
+                .has_value());
+    QTRY_COMPARE_WITH_TIMEOUT(requests.pending().size(), 2U, 10'000);
+    QCOMPARE(requests.pending()[0].source.title, std::string{"New request"});
+    QCOMPARE(requests.pending()[1].source.title, std::string{"Known here"});
+    QVERIFY(!requests.canUndo());
     // Cleared elsewhere: gone here too.
     QVERIFY((*client)->call("playback.clear_requests").has_value());
     QTRY_VERIFY_WITH_TIMEOUT(window.workspace_->playback_.requests.pending().empty(), 10'000);

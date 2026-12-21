@@ -339,7 +339,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
         // window was away, or before it restarted, is taken, not overwritten.
         if (link->playback == transport_) {
             engine_requests_revision_.reset();
-            engine_requests_known_ = false;
+            engine_requests_.reset();
         }
         // Its tab, named after it -- by address if it was made while the
         // remote was away, which is renamed now that it has said its name.

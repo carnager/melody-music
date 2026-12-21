@@ -45,7 +45,6 @@ class QTimer;
 class QToolButton;
 
 namespace trackknife::ui {
-class QueueTableView;
 class RatingStrip;
 class LocalFilesMimeData;
 } // namespace trackknife::ui
@@ -70,6 +69,7 @@ class PluginPanelWindow;
 class MetadataPropertiesDialog;
 class SearchDialog;
 class LyricsPanel;
+class UpNextPanel;
 class TrackListFindBar;
 class LocalListEditBar;
 class PlaylistTransferBar;
@@ -167,7 +167,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     bool enqueueLibraryDrop(const ui::LocalFilesMimeData& files, int position);
     void enqueueUpNext(QTableView* source, bool prepend, int position = -1);
     void addUpNextActions(QMenu* menu, QTableView* source);
-    void editUpNextSelection(int operation, int destination = -1);
 
     void initializePersistence();
     // Another client's version of a list open here, and a save of
@@ -642,7 +641,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QToolButton* local_replaygain_button_{nullptr};
     QActionGroup* local_replaygain_group_{nullptr};
     // Up Next, under the lists.
-    QWidget* up_next_section_{nullptr};
+    UpNextPanel* up_next_{nullptr};
     // The side panels, all at once or individually.
     QToolButton* panels_button_{nullptr};
     QMenu* panels_menu_{nullptr};
@@ -667,8 +666,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QLabel* up_next_badge_{nullptr};
     QLabel* device_chevron_{nullptr};
     QString device_icon_name_{QStringLiteral("speaker")};
-    ui::QueueTableView* up_next_view_{nullptr};
-    QLabel* up_next_status_{nullptr};
     QWidget* buildLastFmSettings(QWidget* parent);
     QWidget* buildListenBrainzSettings(QWidget* parent);
     // ListenBrainz and Last.fm, one page.

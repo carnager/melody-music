@@ -169,7 +169,6 @@ void Workspace::libraryAction(LibraryBrowser& browser,
         browser.resolveEntryRows(std::move(entries),
                                  [this, position, engine](std::vector<LocalTrackRow> rows) {
                                      enqueueLocalRequests(std::move(rows), position, engine);
-                                     view_->refreshUpNext();
                                  });
         return;
     }

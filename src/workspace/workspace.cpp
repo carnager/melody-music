@@ -43,7 +43,6 @@ Workspace::Workspace(QObject* parent)
     engines_.push_back(std::make_unique<EngineLink>());
     engines_.front()->key = EngineKey::local();
     // Up Next's rows, as every window shows them.
-    up_next_local_model_ = new LocalListModel(this);
     connect(&covers_, &CoverLoader::loaded, this, &Workspace::coverLoaded);
     // The playback modes and ReplayGain as they were left, whichever window.
     loadLocalPlaybackModes();

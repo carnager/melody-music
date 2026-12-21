@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "bench/bench_main_window.hpp"
+#include "bench/up_next_panel.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
@@ -651,9 +652,7 @@ void BenchMainWindow::refreshSelectionActions() {
     const auto has_selection = view != nullptr && view->selectionModel() != nullptr &&
                                !view->selectionModel()->selectedRows().isEmpty();
     // Delete also takes Up Next's chosen tracks while the keyboard is there.
-    const auto up_next_selection = up_next_view_ != nullptr &&
-                                   up_next_view_->selectionModel() != nullptr &&
-                                   !up_next_view_->selectionModel()->selectedRows().isEmpty();
+    const auto up_next_selection = up_next_ && up_next_->view()->selectionModel()->hasSelection();
     if (remove_selected_action_ != nullptr) {
         remove_selected_action_->setEnabled(has_selection || up_next_selection);
     }

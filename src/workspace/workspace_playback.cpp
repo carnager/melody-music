@@ -144,34 +144,6 @@ void Workspace::applyLocalPlaybackModes() {
     view_->refreshLocalPlaybackControls();
 }
 
-void Workspace::syncEngineRequests() {
-    // Asks go to the engine whose files they are, and only while it is the
-    // one playing: the other would be asked for paths it does not have. No
-    // asks at all are stated to whichever engine plays -- it may hold some
-    // from before, saved across its own restart, and would play them.
-    const auto* playing = linkOf(transport_);
-    if (!playingOnEngine() || playing == nullptr) {
-        return;
-    }
-    // Not before the engine's own Up Next is known -- what another
-    // client asked for while this window was away is not overwritten.
-    if (!engine_requests_known_) {
-        return;
-    }
-    if (playing->key != up_next_engine_ && !playback_.requests.pending().empty()) {
-        return;
-    }
-    QString stated;
-    for (const auto& entry : playback_.requests.pending()) {
-        stated += QString::fromStdString(entry.source.entry_id.to_string());
-    }
-    if (engine_requests_ == stated) {
-        return;
-    }
-    engine_requests_ = stated;
-    transport_->setRequests(playback_.requests);
-}
-
 void Workspace::syncEngineQueue() {
     if (!playingOnEngine()) {
         return;
@@ -407,7 +379,6 @@ void Workspace::followPlayback(EnginePlayback* playback, const bool stop_other) 
     engine_consumed_.clear();
     engine_queue_revision_ = 0;
     engine_requests_revision_.reset();
-    engine_requests_known_ = false;
     view_->refreshTransport();
     // The modes and ReplayGain are offered by the engine that plays: drawn
     // for this one, not left as they were drawn for the last -- or for none,

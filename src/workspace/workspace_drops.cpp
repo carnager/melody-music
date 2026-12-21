@@ -106,7 +106,6 @@ bool Workspace::dropOnUpNext(Dragged dragged, const int position) {
             }
         }
         enqueueLocalRequests(std::move(tracks), position, dragged.engine);
-        view_->refreshUpNext();
         return true;
     }
     // A library's albums and tracks; not folders, nor files from elsewhere.
@@ -119,7 +118,6 @@ bool Workspace::dropOnUpNext(Dragged dragged, const int position) {
         [self, position, engine = dragged.engine](std::vector<LocalTrackRow> rows) {
             if (self) {
                 self->enqueueLocalRequests(std::move(rows), position, engine);
-                self->view_->refreshUpNext();
             }
         });
     return true;

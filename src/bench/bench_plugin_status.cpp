@@ -357,7 +357,6 @@ bool BenchMainWindow::openPluginLink(const QUrl& url, const bool inside) {
                 if (parsed.action == PluginLibraryLink::Action::queue) {
                     const auto count = rows.size();
                     self->workspace_->enqueueLocalRequests(std::move(rows), -1, library_key);
-                    self->refreshUpNext();
                     self->showMessage(count == 1U
                                           ? QStringLiteral("Queued %1 in Up Next").arg(label)
                                           : QStringLiteral("Queued %1 tracks (%2) in Up Next")

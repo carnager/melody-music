@@ -11,6 +11,7 @@
 #include "trackknife/audio/playback_anchors.hpp"
 #include "trackknife/audio/playback_modes.hpp"
 #include "trackknife/audio/playback_selection.hpp"
+#include "trackknife/audio/request_queue.hpp"
 #include "trackknife/audio/resume_checkpoint.hpp"
 #include "trackknife/audio/track_source.hpp"
 
@@ -23,6 +24,57 @@
 namespace {
 
 using checks::require;
+
+void request_occurrences_survive_a_detour() {
+    trackknife::audio::RequestQueue<std::string> queue;
+    require(queue.insert({"A", "A"}, 0), "queue two copies");
+    const auto first = queue.pending()[0];
+    const auto second = queue.pending()[1];
+    require(first.id != second.id, "requests have distinct identities");
+    require(queue.insert({"X"}, 0) && queue.pending()[0].source == "X", "prepend a request");
+    require(queue.canUndo() && queue.undo() && queue.pending().size() == 2, "undo the insertion");
+    require(queue.move(second.id, 0) && queue.pending()[0].id == second.id, "move the second copy");
+    queue.started(second);
+    require(!queue.canUndo() && queue.pending().front().id == first.id,
+            "playback consumes only that copy");
+    queue.clear();
+    require(queue.active() && queue.pending().empty(),
+            "clearing pending leaves the active request");
+    queue.finished();
+    require(!queue.active(), "finish the detour");
+}
+
+void request_edits_use_the_displayed_order() {
+    using trackknife::audio::RequestEdit;
+    trackknife::audio::RequestQueue<char> queue;
+    queue.replace({'A', 'B', 'C', 'D', 'E'});
+    const auto order = [&] {
+        std::string result;
+        for (const auto& entry : queue.pending())
+            result.push_back(entry.source);
+        return result;
+    };
+    const std::vector<bool> rows{false, true, false, true, false};
+    const auto revision = queue.revision();
+    require(!queue.edit(revision, RequestEdit::drop, {false, true, true, false, false}, 2) &&
+                !queue.edit(revision, RequestEdit::move_up, {true, false, true, false, false}) &&
+                !queue.edit(revision, RequestEdit::move_down, {false, false, true, false, true}) &&
+                !queue.edit(revision, RequestEdit::remove, {true}) &&
+                queue.revision() == revision && !queue.canUndo(),
+            "a blocked or unchanged edit leaves the queue and undo untouched");
+    require(queue.edit(revision, RequestEdit::move_down, rows) && order() == "ACBED" &&
+                queue.revision() == revision + 1,
+            "move separated selections one place together");
+    require(queue.undo() && order() == "ABCDE" && !queue.undo(),
+            "one undo restores the entire edit");
+    require(queue.edit(queue.revision(), RequestEdit::drop, rows, 2) && order() == "ABDCE",
+            "a drop between selected rows preserves their relative order");
+    const auto displayed = queue.revision();
+    queue.replace({'E', 'D', 'C', 'B', 'A'});
+    require(!queue.edit(displayed, RequestEdit::remove, rows) && order() == "EDCBA" &&
+                !queue.canUndo(),
+            "a stale selection cannot remove newly arrived requests at the same positions");
+}
 
 void modes_default_to_off() {
     namespace audio = trackknife::audio;
@@ -501,6 +553,8 @@ void only_audible_playback_counts_as_listening() {
 } // namespace
 
 int main() {
+    request_occurrences_survive_a_detour();
+    request_edits_use_the_displayed_order();
     only_audible_playback_counts_as_listening();
     album_grouping_follows_the_album_artist_and_keeps_list_order();
     a_track_artist_stands_in_for_a_missing_album_artist();

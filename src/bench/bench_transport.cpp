@@ -1015,7 +1015,7 @@ void BenchMainWindow::refreshPlaybackCursor(const bool jump) {
     QTableView* view = nullptr;
     int row = -1;
     if (workspace_->playback_.requests.active()) {
-        if (jump && up_next_section_) {
+        if (jump && up_next_) {
             findChild<QAction*>(QStringLiteral("action-show-up-next"))->setChecked(true);
         }
         return;

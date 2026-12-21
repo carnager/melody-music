@@ -967,9 +967,8 @@ void Workspace::applyCommittedRelocation(const operations::FilePublicationCommit
     // The engine's queue names files by path. Identities are unchanged by a
     // move, but what each plays is not: the sync sends the moved entries as
     // updates.
-    engine_requests_.reset();
     syncEngineQueue();
-    syncEngineRequests();
+    syncEngineRequests(true);
 }
 
 void Workspace::readRowsAgain(std::string raw_path) {

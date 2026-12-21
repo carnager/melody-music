@@ -2,6 +2,7 @@
 
 // The window test: Up Next.
 
+#include "bench/up_next_panel.hpp"
 #include "window_test.hpp"
 
 namespace trackknife::bench {
@@ -24,9 +25,25 @@ void BenchMainWindowTest::UpNext::upNextMultiSelectionEdits() {
     row.raw_path = "/tmp/request.flac";
     row.title = "Duplicate request";
     window.workspace_->enqueueLocalRequests({row, row, row, row, row});
-    const auto original = window.workspace_->up_next_display_ids_;
+    auto* panel = window.up_next_;
+    auto* view = panel->view();
+    const auto* model = qobject_cast<LocalListModel*>(view->model());
+    QVERIFY(model);
+    const auto order = [model] {
+        std::vector<core::StableId> result;
+        for (const auto& track : model->rows()) {
+            result.push_back(track.entry_id);
+        }
+        return result;
+    };
+    const auto original = order();
     QCOMPARE(original.size(), std::size_t{5});
-    auto* view = window.up_next_view_;
+    auto* up = panel->findChild<QAction*>(QStringLiteral("up-next-move-up"));
+    auto* down = panel->findChild<QAction*>(QStringLiteral("up-next-move-down"));
+    auto* remove = panel->findChild<QAction*>(QStringLiteral("up-next-remove"));
+    auto* undo = panel->findChild<QAction*>(QStringLiteral("up-next-undo"));
+    QVERIFY(up && down && remove && undo);
+    QSignalSpy resets(model, &QAbstractItemModel::modelReset);
     const auto select = [&](std::initializer_list<int> rows) {
         view->selectionModel()->clearSelection();
         for (const auto i : rows)
@@ -34,47 +51,28 @@ void BenchMainWindowTest::UpNext::upNextMultiSelectionEdits() {
                                            QItemSelectionModel::Select | QItemSelectionModel::Rows);
     };
     select({1, 3});
-    window.editUpNextSelection(4, 5);
-    QCOMPARE(window.workspace_->up_next_display_ids_,
-             (std::vector<std::uint64_t>{original[0], original[2], original[4], original[1],
-                                         original[3]}));
+    QVERIFY(up->isEnabled() && down->isEnabled() && remove->isEnabled());
+    QCOMPARE(resets.size(), 0);
+    panel->editSelection(audio::RequestEdit::drop, 5);
+    QCOMPARE(order(),
+             (std::vector{original[0], original[2], original[4], original[1], original[3]}));
     QCOMPARE(view->selectionModel()->selectedRows().size(), 2);
-    window.editUpNextSelection(2);
-    QCOMPARE(window.workspace_->up_next_display_ids_,
-             (std::vector<std::uint64_t>{original[0], original[2], original[1], original[3],
-                                         original[4]}));
-    const auto moved = window.workspace_->up_next_display_ids_;
-    window.editUpNextSelection(1);
-    QCOMPARE(window.workspace_->playback_.requests.pending().size(), std::size_t{3});
-    QVERIFY(window.workspace_->playback_.requests.undo());
-    window.refreshUpNext();
-    QCOMPARE(window.workspace_->up_next_display_ids_, moved);
-    const auto revision = window.workspace_->playback_.requests.revision();
-    QVERIFY(!window.workspace_->playback_.requests.retain({original[0], original[0]}));
-    QCOMPARE(window.workspace_->playback_.requests.revision(), revision);
-    QCOMPARE(window.workspace_->up_next_display_ids_, moved);
+    QVERIFY(!down->isEnabled());
+    up->trigger();
+    QCOMPARE(order(),
+             (std::vector{original[0], original[2], original[1], original[3], original[4]}));
+    QVERIFY(down->isEnabled());
+    const auto moved = order();
+    remove->trigger();
+    QCOMPARE(order(), (std::vector{original[0], original[2], original[4]}));
+    QVERIFY(!remove->isEnabled() && undo->isEnabled());
+    undo->trigger();
+    QCOMPARE(order(), moved);
+    QCOMPARE(resets.size(), 4);
+    QVERIFY(!undo->isEnabled());
 }
 
 void BenchMainWindowTest::UpNext::upNextEditing() {
-    audio::RequestQueue<std::string> queue;
-    QVERIFY(queue.insert({"A", "A"}, 0));
-    const auto first = queue.pending()[0];
-    const auto second = queue.pending()[1];
-    QVERIFY(first.id != second.id);
-    QVERIFY(queue.insert({"X"}, 0));
-    QCOMPARE(queue.pending()[0].source, std::string{"X"});
-    QVERIFY(queue.canUndo());
-    QVERIFY(queue.undo());
-    QCOMPARE(queue.pending().size(), 2U);
-    QVERIFY(queue.move(second.id, 0));
-    QCOMPARE(queue.pending()[0].id, second.id);
-    queue.started(second);
-    QVERIFY(!queue.canUndo());
-    queue.clear();
-    QVERIFY(queue.active());
-    QVERIFY(queue.pending().empty());
-    queue.finished();
-    QVERIFY(!queue.active());
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
@@ -84,7 +82,9 @@ void BenchMainWindowTest::UpNext::upNextEditing() {
     row.title = "Request";
     window.workspace_->enqueueLocalRequests({row, row});
     QCOMPARE(window.workspace_->playback_.requests.pending().size(), 2U);
-    window.workspace_->editUpNext(1, 0);
+    auto* view = window.up_next_->view();
+    view->selectRow(0);
+    window.up_next_->editSelection(audio::RequestEdit::remove);
     QCOMPARE(window.workspace_->playback_.requests.pending().size(), 1U);
 }
 
@@ -107,14 +107,14 @@ void BenchMainWindowTest::UpNext::deleteInUpNextTakesItsTrackNotTheLists() {
 
     row.title = "Asked for";
     window.workspace_->enqueueLocalRequests({row, row});
-    QCOMPARE(window.workspace_->up_next_display_ids_.size(), std::size_t{2});
+    QCOMPARE(window.up_next_->view()->model()->rowCount(), 2);
     window.findChild<QAction*>(QStringLiteral("action-show-up-next"))->trigger();
-    QTRY_VERIFY(window.up_next_view_->isVisible());
-    window.up_next_view_->setCurrentIndex(window.up_next_view_->model()->index(0, 0));
-    window.up_next_view_->setFocus();
-    QTRY_VERIFY(window.up_next_view_->hasFocus());
-    QTest::keyClick(window.up_next_view_, Qt::Key_Delete);
-    QTRY_COMPARE(window.workspace_->up_next_display_ids_.size(), std::size_t{1});
+    QTRY_VERIFY(window.up_next_->view()->isVisible());
+    window.up_next_->view()->setCurrentIndex(window.up_next_->view()->model()->index(0, 0));
+    window.up_next_->view()->setFocus();
+    QTRY_VERIFY(window.up_next_->view()->hasFocus());
+    QTest::keyClick(window.up_next_->view(), Qt::Key_Delete);
+    QTRY_COMPARE(window.up_next_->view()->model()->rowCount(), 1);
     QCOMPARE(model->rowCount(), 3);
 
     // In the list, the list's row.
@@ -122,7 +122,7 @@ void BenchMainWindowTest::UpNext::deleteInUpNextTakesItsTrackNotTheLists() {
     view->setFocus();
     QTest::keyClick(view, Qt::Key_Delete);
     QCOMPARE(model->rowCount(), 2);
-    QCOMPARE(window.workspace_->up_next_display_ids_.size(), std::size_t{1});
+    QCOMPARE(window.up_next_->view()->model()->rowCount(), 1);
 }
 
 } // namespace trackknife::bench

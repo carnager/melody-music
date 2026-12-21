@@ -240,15 +240,6 @@ void Workspace::coverLoaded(const QString& key, const QImage& image) {
                 tab->model->setArtwork(key, image);
             }
         }
-        // Up Next and the header may have asked for it without a tab.
-        if (up_next_local_model_ != nullptr) {
-            for (int row = 0; row < up_next_local_model_->rowCount(); ++row) {
-                if (up_next_local_model_->groupKey(row) == key) {
-                    up_next_local_model_->setArtwork(key, image);
-                    break;
-                }
-            }
-        }
         view_->artworkLoaded(key);
     }
     // The cover a notification waits for: it goes now, with it.
