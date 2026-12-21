@@ -1,6 +1,7 @@
 package com.melody.next.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,8 +90,13 @@ fun QueueScreen(vm: MainViewModel, onBrowse: () -> Unit) {
     val shown = reorder.order ?: queue
     val playingRow = shown.indexOfFirst { it.entry == state.entry }
     // Opened on what plays, not on the top of a long queue.
-    LaunchedEffect(Unit) {
-        if (playingRow > 2) list.scrollToItem(playingRow + (if (upNext.isEmpty()) 0 else upNext.size + 1) - 1)
+    var positioned by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.listId) {
+        if (positioned != state.listId) {
+            val first = if (playingRow > 2) playingRow + (if (upNext.isEmpty()) 0 else upNext.size + 2) - 1 else 0
+            list.scrollToItem(first)
+            positioned = state.listId
+        }
     }
     LaunchedEffect(reorder.dragged) { reorder.keepInView() }
     LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -128,7 +135,12 @@ fun QueueScreen(vm: MainViewModel, onBrowse: () -> Unit) {
             ) {
                 // Album heads come and go as rows move; while one is dragged
                 // they stand aside, and the rows are one list.
-                if (reorder.dragged == null && (index == 0 || shown[index - 1].albumGroup != entry.albumGroup)) AlbumHeader(entry, covers)
+                if (reorder.dragged == null && (index == 0 || shown[index - 1].albumGroup != entry.albumGroup)) {
+                    val link = if (engine === vm.client) Modifier.clickable(onClickLabel = "Open album") {
+                        vm.openAlbumOf(entry.path)
+                    } else Modifier
+                    AlbumHeader(entry, covers, link)
+                }
                 Swipeable(onRemove = { vm.removeFromQueue(engine, entry) }) {
                     Box(Modifier.padding(start = 20.dp, end = 4.dp)) {
                         TrackRow(
@@ -141,7 +153,6 @@ fun QueueScreen(vm: MainViewModel, onBrowse: () -> Unit) {
                             dimmed = playingRow >= 0 && index < playingRow,
                             onClick = { engine.playEntry(entry.entry) },
                             onLongClick = { vm.act(Target.Tracks(listOf(entry.toLibraryEntry()), queued = Queued(engine, entry, upNext = false))) },
-                            more = false,
                             trailing = {
                                 Box(
                                     Modifier.size(40.dp).pointerInput(entry.entry) {
@@ -256,9 +267,9 @@ private fun numberInAlbum(queue: List<QueueEntry>, index: Int): Int {
 }
 
 @Composable
-private fun AlbumHeader(entry: QueueEntry, covers: com.melody.next.Covers) {
+private fun AlbumHeader(entry: QueueEntry, covers: com.melody.next.Covers, modifier: Modifier) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
+        modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

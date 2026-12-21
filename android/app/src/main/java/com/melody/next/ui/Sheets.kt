@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,7 +76,7 @@ fun ActionSheet(vm: MainViewModel, target: Target) {
                 }
             }
             if (!elsewhere) {
-                SheetAction(Icons.AutoMirrored.Filled.PlaylistPlay, "Add to a list…") { vm.chooseList(target) }
+                SheetAction(Icons.AutoMirrored.Filled.PlaylistPlay, "Add to a playlist…") { vm.chooseList(target) }
                 if (single != null) FavouriteAction(vm, single)
                 if (single != null && tracks.inAlbum.not()) {
                     SheetAction(Icons.Default.Album, "Go to the album") { vm.doneActing(); vm.openAlbumOf(single.key) }
@@ -106,7 +107,8 @@ fun ActionSheet(vm: MainViewModel, target: Target) {
 /** A favourite, or not: asked of the engine as the sheet opens. */
 @Composable
 private fun FavouriteAction(vm: MainViewModel, track: LibraryEntry) {
-    val favourite by produceState<Boolean?>(null, track.key) { value = vm.favorite(track.key) }
+    var favourite by remember(track.key) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(track.key) { favourite = vm.favorite(track.key) }
     val known = favourite ?: return
     val title = track.title.ifEmpty { track.label }
     SheetAction(
@@ -136,7 +138,7 @@ fun AddToListSheet(vm: MainViewModel, target: Target) {
             Text("Add ${target.title} to", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            SheetAction(Icons.Default.Add, "A new list…") { naming = true }
+            SheetAction(Icons.Default.Add, "New playlist…") { naming = true }
             when (val shown = lists) {
                 null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(strokeWidth = 2.dp)
@@ -153,7 +155,7 @@ fun AddToListSheet(vm: MainViewModel, target: Target) {
         }
     }
     if (naming) {
-        NameDialog("A new list", confirm = "Create", onDone = { name -> naming = false; vm.addToNewList(target, name) }) { naming = false }
+        NameDialog("New playlist", confirm = "Create", onDone = { name -> naming = false; vm.addToNewList(target, name) }) { naming = false }
     }
 }
 
@@ -167,7 +169,7 @@ fun OutputsSheet(vm: MainViewModel, onDismiss: () -> Unit) {
     val outputs = knownOutputs.filter { it.online || it.selected }
     val name = (engine.connection.collectAsState().value as? com.melody.next.engine.ConnectionState.Connected)?.name
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.navigationBarsPadding()) {
+        Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())) {
             Text(name?.let { "Play $it on" } ?: "Play on", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
             if (outputs.isEmpty()) {

@@ -64,7 +64,7 @@ network ([how](melody.md#a-nas-that-cant-run-the-engine)).
 ## Speakers and the phone
 
 On desktop, open the speaker menu beside the volume control. On Android,
-tap the speaker name in Now Playing. [Choose a speaker](outputs.md) to
+tap the speaker at the top of the screen. [Choose a speaker](outputs.md) to
 move the music there. The engine keeps playing the same queue and every
 client controls it.
 

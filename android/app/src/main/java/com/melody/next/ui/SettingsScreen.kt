@@ -1,8 +1,8 @@
 package com.melody.next.ui
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,12 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -27,6 +24,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,16 +34,11 @@ import androidx.compose.ui.unit.dp
 import com.melody.next.engine.ConnectionState
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
+fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
     val settings = vm.app.settings
     val connection by vm.client.connection.collectAsState()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState())) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
-                IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Close") }
-                Text("Settings", style = MaterialTheme.typography.titleLarge)
-            }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             Section("Engine")
             ListItem(
                 headlineContent = {
@@ -65,6 +59,16 @@ fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () ->
                 trailingContent = { Text("Change", color = MaterialTheme.colorScheme.primary) },
                 modifier = Modifier.clickable(onClick = onChangeEngine),
             )
+            var playbackOptions by remember { mutableStateOf(false) }
+            ListItem(
+                headlineContent = { Text("Playback options") },
+                supportingContent = { Text("Single, consume, ReplayGain and sleep timer") },
+                modifier = Modifier.clickable { playbackOptions = true },
+            )
+            if (playbackOptions) {
+                val engine by vm.app.followed.collectAsState()
+                PlaybackSheet(vm, engine) { playbackOptions = false }
+            }
             OtherEngines(vm)
             Section("This phone as a speaker")
             ListItem(
@@ -118,7 +122,7 @@ fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () ->
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(start = 16.dp, top = 4.dp),
             )
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(128 to "Opus 128", 192 to "Opus 192", 0 to "Original").forEach { (kbps, label) ->
                     FilterChip(selected = settings.wifiBitrate == kbps, onClick = { settings.updateWifiBitrate(kbps) }, label = { Text(label) })
                 }
@@ -128,7 +132,7 @@ fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () ->
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(start = 16.dp, top = 8.dp),
             )
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(64, 96, 128, 160).forEach { kbps ->
                     FilterChip(selected = settings.mobileBitrate == kbps, onClick = { settings.updateMobileBitrate(kbps) }, label = { Text("Opus $kbps") })
                 }
@@ -140,7 +144,7 @@ fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () ->
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
             Section("Keeping albums on this phone")
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(128 to "Opus 128", 160 to "Opus 160", 192 to "Opus 192", 0 to "Original").forEach { (kbps, label) ->
                     FilterChip(selected = settings.downloadBitrate == kbps, onClick = { settings.updateDownloadBitrate(kbps) }, label = { Text(label) })
                 }
@@ -151,7 +155,7 @@ fun SettingsScreen(vm: MainViewModel, onChangeEngine: () -> Unit, onClose: () ->
                 trailingContent = { Switch(settings.downloadOnWifiOnly, onCheckedChange = settings::updateDownloadOnWifiOnly) },
             )
             Section("Appearance")
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEach { (mode, label) ->
                     FilterChip(selected = settings.theme == mode, onClick = { settings.updateTheme(mode) }, label = { Text(label) })
                 }
@@ -215,7 +219,7 @@ private fun OtherEngines(vm: MainViewModel) {
         settings.updateOtherEngines(engines)
         vm.app.updateOtherEngines()
     }
-    Section("Lists from other engines")
+    Section("Playlists from other engines")
     settings.otherEngines.forEachIndexed { index, endpoint ->
         val connection = clients.getOrNull(index)?.connection?.collectAsState()?.value
         ListItem(

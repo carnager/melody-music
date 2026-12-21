@@ -33,7 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,8 +54,9 @@ import kotlinx.coroutines.withContext
 /** A kept album's cover, from its folder: no engine needed to show it. */
 @Composable
 fun KeptCover(album: OfflineAlbum, size: Dp, corner: Dp = 8.dp) {
-    val image by produceState<ImageBitmap?>(null, album.cover) {
-        value = withContext(Dispatchers.IO) {
+    var image by remember(album.cover) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(album.cover) {
+        image = withContext(Dispatchers.IO) {
             runCatching { android.graphics.BitmapFactory.decodeFile(album.cover.path)?.asImageBitmap() }.getOrNull()
         }
     }

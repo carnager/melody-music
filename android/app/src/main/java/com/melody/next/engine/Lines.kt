@@ -204,7 +204,7 @@ class WebSocketLines private constructor(
                         inMessage = true
                         continue
                     }
-                    return message.toString(Charsets.UTF_8)
+                    return message.toString(Charsets.UTF_8.name())
                 }
                 else -> throw IOException("the engine sent a frame of an unknown kind")
             }

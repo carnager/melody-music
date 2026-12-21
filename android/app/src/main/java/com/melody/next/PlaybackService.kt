@@ -247,7 +247,7 @@ private class EnginePlayer(
     }
 }
 
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var offlineSession: MediaSession? = null

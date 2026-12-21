@@ -14,7 +14,7 @@ audio devices, you can also choose which one to use.
 
 ## On Android
 
-Open Now Playing and tap the speaker name. Choose the phone to listen
+Tap the speaker icon or name at the top of the screen. Choose the phone to listen
 there, or choose another speaker to send the music back. The playback
 controls work the same way wherever the sound comes out.
 
@@ -47,5 +47,5 @@ for computers, phones and UPnP receivers.
 The engine keeps its original main queue, position and speaker. It
 keeps existing playlists and turns other queues into working playlists
 when they aren't already represented. Look in **Playlists** on desktop
-or **Lists** on Android. Pending requests from other queues appear in
+or **Playlists → Shared** on Android. Pending requests from other queues appear in
 separate **Up Next** playlists. Only the main queue keeps a resume point.

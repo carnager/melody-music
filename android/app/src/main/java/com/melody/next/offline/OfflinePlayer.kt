@@ -27,7 +27,7 @@ data class OfflineState(
  * engine's queue and modes are the engine's; this is a player of its own,
  * one album at a time, and says so on screen.
  */
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class OfflinePlayer(context: Context) {
     val player: ExoPlayer = ExoPlayer.Builder(context)
         .setAudioAttributes(

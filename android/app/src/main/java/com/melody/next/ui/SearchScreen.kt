@@ -23,20 +23,21 @@ import androidx.compose.ui.unit.dp
  * around it.
  */
 @Composable
-fun SearchScreen(vm: MainViewModel) {
+fun SearchScreen(vm: MainViewModel, compact: Boolean) {
     val focus = LocalFocusManager.current
     val engine by vm.app.followed.collectAsState()
     val state by engine.state.collectAsState()
     val here = engine === vm.client
     Column(Modifier.fillMaxSize()) {
         if (vm.searchText.isBlank()) {
+            if (compact) return@Column
             Centered("Artists, albums and tracks, by name, title or year")
             return@Column
         }
         if (vm.searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(Modifier.fillMaxSize()) {
             if (vm.foundArtists.isNotEmpty()) {
-                item { Section("Artists") }
+                if (!compact) item { Section("Artists") }
                 items(vm.foundArtists, key = { "artist:" + it.key }) { artist ->
                     Box(Modifier.padding(horizontal = 20.dp)) {
                         ArtistRow(artist) { focus.clearFocus(); vm.open(LibraryLevel.Albums(artist)) }
@@ -44,11 +45,11 @@ fun SearchScreen(vm: MainViewModel) {
                 }
             }
             if (vm.foundAlbums.isNotEmpty()) {
-                item { Section("Albums") }
+                if (!compact || vm.foundArtists.isNotEmpty()) item { Section("Albums") }
                 items(vm.foundAlbums, key = { "album:" + it.key }) { album -> LibraryAlbumRow(vm, album) }
             }
             if (vm.foundTracks.isNotEmpty()) {
-                item { Section("Tracks") }
+                if (!compact || vm.foundArtists.isNotEmpty() || vm.foundAlbums.isNotEmpty()) item { Section("Tracks") }
                 items(vm.foundTracks, key = { "track:" + it.key }) { track ->
                     Box(Modifier.padding(horizontal = 20.dp)) {
                         TrackRow(

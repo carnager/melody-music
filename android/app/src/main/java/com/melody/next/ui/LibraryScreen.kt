@@ -49,6 +49,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,7 +69,7 @@ fun LibraryScreen(vm: MainViewModel) {
         val level = vm.level
         val top = topLevels.indexOf(level)
         if (top >= 0) {
-            TextTabs(listOf("Artists", "Newest", "Played", "Lists", "On this phone"), top) { vm.showTop(topLevels[it]) }
+            TextTabs(listOf("Artists", "Newest", "Played", "Offline"), top) { vm.showTop(topLevels[it]) }
         }
         Box(Modifier.fillMaxSize()) {
             when {
@@ -438,7 +439,7 @@ fun formatMinutes(ms: Long): String {
 fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier =
     combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
-/** The engine's dynamic playlists, then every engine's playlists. */
+/** Shared playlists and the engine's dynamic selections. */
 @Composable
 private fun ListsPage(vm: MainViewModel) {
     val tones = LocalTones.current
@@ -448,31 +449,43 @@ private fun ListsPage(vm: MainViewModel) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(strokeWidth = 2.dp) }
         return
     }
-    // Each engine's lists under its name, the main one's first;
-    // named only when there is more than one.
-    val named = groups.size > 1
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
+    var dynamic by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
         if (rules.isNotEmpty()) {
-            item(key = "dynamic") { Section("Dynamic") }
-            items(rules, key = { "rule:${it.id}" }) { rule ->
-                Row(
-                    Modifier.fillMaxWidth().combinedClickableCompat(onClick = { vm.playDynamic(rule) })
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Icon(Icons.Default.AutoAwesome, null, tint = tones.muted)
-                    Column(Modifier.weight(1f)) {
-                        Text(rule.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (rule.fromLastFm) Text("From Last.fm", style = MaterialTheme.typography.bodySmall, color = tones.muted)
+            TextTabs(listOf("Shared", "Dynamic"), if (dynamic) 1 else 0) { dynamic = it == 1 }
+        }
+        if (dynamic && rules.isNotEmpty()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+                items(rules, key = { "rule:${it.id}" }) { rule ->
+                    Row(
+                        Modifier.fillMaxWidth().combinedClickableCompat(onClick = { vm.playDynamic(rule) })
+                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, null, tint = tones.muted)
+                        Column(Modifier.weight(1f)) {
+                            Text(rule.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (rule.fromLastFm) Text("From Last.fm", style = MaterialTheme.typography.bodySmall, color = tones.muted)
+                        }
+                        Icon(Icons.Default.PlayArrow, "Play", tint = tones.secondary)
                     }
-                    Icon(Icons.Default.PlayArrow, "Play", tint = tones.secondary)
                 }
             }
+        } else {
+            PlaylistGroups(vm, groups)
         }
+    }
+}
+
+@Composable
+private fun PlaylistGroups(vm: MainViewModel, groups: List<MainViewModel.ListGroup>) {
+    val tones = LocalTones.current
+    val named = groups.size > 1
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 12.dp)) {
         groups.forEachIndexed { index, group ->
-            if (named || rules.isNotEmpty()) {
-                item(key = "engine:${group.engine ?: "main"}") { Section(if (named) group.name else "Playlists") }
+            if (named) {
+                item(key = "engine:${group.engine ?: "main"}") { Section(group.name) }
             } else if (index == 0) {
                 item(key = "top") { Spacer(Modifier.height(8.dp)) }
             }
@@ -491,7 +504,7 @@ private fun ListsPage(vm: MainViewModel) {
             if (group.lists.isEmpty()) {
                 item(key = "none:${group.engine ?: "main"}") {
                     Text(
-                        if (group.problem.isEmpty()) "No lists" else "Not reached: ${group.problem}",
+                        if (group.problem.isEmpty()) "No playlists" else "Not reached: ${group.problem}",
                         style = MaterialTheme.typography.bodySmall, color = tones.muted,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
                     )
@@ -544,7 +557,7 @@ private fun ListMenu(open: Boolean, onSave: (() -> Unit)?, onDismiss: () -> Unit
 @Composable
 private fun ListDialogs(vm: MainViewModel, list: EngineList, engine: Endpoint?, renaming: Boolean, deleting: Boolean, onDone: () -> Unit) {
     if (renaming) {
-        NameDialog("Rename the list", initial = list.name, confirm = "Rename", onDone = { name -> onDone(); vm.renameList(list, engine, name) }, onDismiss = onDone)
+        NameDialog("Rename the playlist", initial = list.name, confirm = "Rename", onDone = { name -> onDone(); vm.renameList(list, engine, name) }, onDismiss = onDone)
     }
     if (deleting) {
         AlertDialog(

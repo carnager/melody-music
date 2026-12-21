@@ -2,7 +2,10 @@ package com.melody.next.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -45,19 +48,16 @@ fun coverColours(key: CoverKey?, covers: com.melody.next.Covers = MelodyApp.inst
 @Composable
 fun coverColours(identity: String?, load: suspend () -> androidx.compose.ui.graphics.ImageBitmap?): CoverColours {
     // No cover (yet): the record itself -- warm black, cream, the label's orange.
-    val fallback = recordColours
-    val colours by produceState(identity?.let { synchronized(cache) { cache[it] } } ?: fallback, identity) {
-        if (identity == null) {
-            value = fallback
-            return@produceState
-        }
-        synchronized(cache) { cache[identity] }?.let { value = it; return@produceState }
-        val bitmap = load() ?: return@produceState
-        val made = withContext(Dispatchers.Default) { fromPalette(Palette.from(bitmap.asAndroidBitmap()).generate()) } ?: return@produceState
+    if (identity == null) return recordColours
+    var colours by remember(identity) { mutableStateOf(synchronized(cache) { cache[identity] }) }
+    LaunchedEffect(identity) {
+        if (colours != null) return@LaunchedEffect
+        val bitmap = load() ?: return@LaunchedEffect
+        val made = withContext(Dispatchers.Default) { fromPalette(Palette.from(bitmap.asAndroidBitmap()).generate()) } ?: return@LaunchedEffect
         synchronized(cache) { cache[identity] = made }
-        value = made
+        colours = made
     }
-    return colours
+    return colours ?: recordColours
 }
 
 private fun fromPalette(palette: Palette): CoverColours? {

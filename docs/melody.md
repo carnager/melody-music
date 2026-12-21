@@ -158,35 +158,38 @@ usable events are tracked by polling.
 
 ## The phone app
 
-The phone is a remote control for the engine it is set to, a speaker for
-it, and a player of its own for albums kept on it. It is one screen: the
-library, with search at its head and what plays docked at its foot; Now
-Playing opens over it, and the queue over Now Playing.
+The phone can control an engine, play through its own speaker or play
+albums stored on the phone. Four tabs stay within reach, even in Settings
+and Now Playing. Turn the phone sideways to move them to the left.
 
-- **Library**: Artists, Newest, Played (the albums played last, from the
-  engine's listening history), Lists (dynamic playlists, which play at once,
-  and every engine's working and saved playlists) and On this phone. An artist's page plays
-  or shuffles everything of theirs.
-- **Search**, the field at the top, finds artists, albums and tracks; a
-  track plays in its album. Back from what it found returns to the results.
-- **Every row's ⋮** (or a long press) plays, adds to Up Next or the queue,
-  adds to an existing playlist or a new one, makes a favourite, goes to the album
-  or artist, and takes the row out of its list or the queue.
-- **Lists** lets you create a playlist on an engine. Use its menu to
-  rename it, save it as a playlist file or delete it for everyone.
-  Long-press a track to move it up or down or remove it, even while
-  another playlist is playing.
-- **Queue** opens from Now Playing. When the header says **Shared playlist**,
-  dragging or swiping a row edits that playlist for everyone. Clearing
-  the queue leaves the playlist available in Lists. Replacing or
-  clearing the queue, or removing from it, can be undone from the message
-  that follows.
-- **Now Playing**: pull down to close, swipe the cover to skip; the artist
-  and album lead to the library, the line under them to the queue. The words
-  button shows the track's lyrics, lit line by line when they are synced.
-  The options button names Single, Consume, ReplayGain and the sleep timer.
-- Tap the [speaker name](outputs.md#on-android) to move playback to
-  your phone or another output.
+- **Library** opens Artists, Newest, Played and Offline. An artist's page
+  lets you play or shuffle all their music. Offline holds albums kept on
+  this phone.
+- **Search** finds artists, albums and tracks by name, title or year.
+  Tap a track to play it in its album. Back returns to the results.
+- **Playlists** opens shared working and saved playlists across your
+  engines. Create a playlist or use its menu to rename it, save it as a
+  file or delete it for everyone. Long-press a track to move or remove
+  it. Choose **Dynamic** to play a selection from a rule.
+- **Queue** shows the current queue and Up Next, even when stopped.
+  Tap the playlist name to edit the playlist or an album heading to
+  visit that album in the main library. When the header says **Shared
+  playlist**, dragging or swiping a track edits that playlist for
+  everyone. Clearing the queue leaves the playlist in Playlists. Undo
+  a replacement, clear or removal from the message that follows.
+
+Library and Playlists remember the page you left. Tap the selected tab
+again to return to its top level. Back retraces links, including links
+from the player and queue. Tap **⋮** or long-press a track for more
+actions such as adding it to a playlist, Up Next or favourites.
+
+- **Now Playing** opens from the mini-player. Swipe the cover to skip,
+  tap the artist or album to browse, or tap the next track to open Queue.
+  The lyrics button switches between cover and words. Stop leaves the
+  queue intact. Pull down or tap the down arrow to close the player.
+- Tap the [speaker](outputs.md#on-android) to move playback. The gear
+  opens Settings, where **Playback options** gives access to Single,
+  Consume, ReplayGain and the sleep timer even while stopped.
 - **Volume keys** adjust the selected speaker when a track is loaded.
   When the phone is the speaker they adjust its media volume.
 - **Outside the app**: a home-screen widget and a quick settings tile play,

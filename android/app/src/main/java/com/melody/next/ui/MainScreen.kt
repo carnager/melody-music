@@ -1,24 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-only
 package com.melody.next.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,63 +14,69 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speaker
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.onStart
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.melody.next.engine.ConnectionState
+import com.melody.next.engine.EngineList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.onStart
 
-/**
- * One screen: the library, with search at its head, and what plays docked
- * at its foot. Now Playing opens over it, and the queue over Now Playing.
- */
 @Composable
 fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
-    var settings by rememberSaveable { mutableStateOf(false) }
-    var outputs by remember { mutableStateOf(false) }
-    var savingQueue by remember { mutableStateOf(false) }
+    val nav = vm.navigation
+    val current = nav.destination
+    val playing = current == Destination.Player && !nav.inDetail
+    val searching = current == Destination.Search && !nav.inDetail
     val connection by vm.client.connection.collectAsState()
     val followed by vm.app.followed.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    val drilling = vm.levels.size > 1
-
-    // Back leaves a page first -- to wherever it was opened from -- then search.
-    BackHandler(enabled = drilling) { vm.back() }
-    BackHandler(enabled = !drilling && vm.searchOpen) { vm.closeSearch() }
+    var outputs by remember { mutableStateOf(false) }
+    var savingQueue by remember(followed) { mutableStateOf(false) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val requester = remember { FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
+    val select: (Destination) -> Unit = { target ->
+        if (target == Destination.Search && searching) {
+            requester.requestFocus()
+            keyboard?.show()
+        } else {
+            focus.clearFocus()
+            focusSearch = target == Destination.Search
+            vm.select(target)
+        }
+    }
+    BackHandler(enabled = nav.canGoBack, onBack = vm::back)
+    LaunchedEffect(searching, focusSearch) {
+        if (searching && focusSearch) {
+            requester.requestFocus()
+            focusSearch = false
+        }
+    }
 
     LaunchedEffect(vm.message) {
         val text = vm.message ?: return@LaunchedEffect
@@ -96,88 +90,179 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
         vm.messageShown()
     }
 
-    val engineName = (connection as? ConnectionState.Connected)?.name
-
-    Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            topBar = {
-                Column(Modifier.statusBarsPadding()) {
-                    if (drilling) {
-                        // Inside the library: back, and the artist's name
-                        // when it is their albums; an album shows its own.
-                        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                            val level = vm.level
-                            if (level is LibraryLevel.Albums) {
-                                Text(level.artist.label, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f).padding(start = 4.dp))
-                            } else {
-                                Spacer(Modifier.weight(1f))
+    // Lazy lists and grids already know how to save their scroll positions.
+    // Keep them for a page's lifetime, including trips to another tab.
+    val pages = rememberSaveableStateHolder()
+    val retained = remember { mutableSetOf<Int>() }
+    val ids = nav.pageIds
+    SideEffect {
+        (retained - ids).forEach { pages.removeState(it) }
+        retained.retainAll(ids)
+        retained.add(nav.page.id)
+    }
+    val onOutputs = {
+        focus.clearFocus()
+        outputs = true
+    }
+    val onSettings = { select(Destination.Settings) }
+    Surface(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.safeDrawingPadding()) {
+            val wide = maxWidth > maxHeight && maxWidth >= 520.dp
+            // A landscape IME can leave barely enough height for two rows.
+            val short = wide && maxHeight < 250.dp
+            Row(Modifier.fillMaxSize()) {
+                if (wide && !short) Destinations(current, rail = true, select)
+                Scaffold(
+                    modifier = Modifier.weight(1f),
+                    contentWindowInsets = WindowInsets(0),
+                    topBar = {
+                        if (!playing) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (short) {
+                                    Row(Modifier.selectableGroup()) {
+                                        tabs.forEach { tab ->
+                                            IconButton(onClick = { select(tab.destination) }) {
+                                                Icon(tab.icon, tab.destination.name,
+                                                    tint = if (current == tab.destination) MaterialTheme.colorScheme.primary else LocalTones.current.secondary)
+                                            }
+                                        }
+                                    }
+                                    MiniPlayer(vm, compact = true) { select(Destination.Player) }
+                                }
+                                Header(vm, requester, onOutputs, onSettings)
                             }
                         }
-                    } else {
-                        Row(
-                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            SearchField(vm, engineName, Modifier.weight(1f))
-                            if (!vm.searchOpen) {
-                                val tones = LocalTones.current
-                                IconButton(onClick = { outputs = true }) { Icon(Icons.Default.Speaker, "Where it plays", tint = tones.secondary) }
-                                IconButton(onClick = { settings = true }) { Icon(Icons.Default.Tune, "Settings", tint = tones.secondary) }
-                            } else {
-                                Spacer(Modifier.width(12.dp))
+                    },
+                    bottomBar = {
+                        Column {
+                            if (!playing && !short) {
+                                ConnectionBanner(connection)
+                                BackgroundBanner(vm)
+                                MiniPlayer(vm) { select(Destination.Player) }
+                            }
+                            if (!wide) Destinations(current, rail = false, select)
+                        }
+                    },
+                    snackbarHost = { SnackbarHost(snackbar) },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ) { padding ->
+                    Box(Modifier.fillMaxSize().padding(padding).clipToBounds()) {
+                        pages.SaveableStateProvider(nav.page.id) {
+                            when {
+                                nav.page.level != null -> LibraryScreen(vm)
+                                searching -> SearchScreen(vm, compact = short)
+                                playing -> NowPlayingScreen(vm, onOutputs, vm::back)
+                                current == Destination.Queue -> QueuePage(vm) { savingQueue = true }
+                                current == Destination.Settings -> SettingsScreen(vm, onChangeEngine)
                             }
                         }
                     }
                 }
-            },
-            bottomBar = {
-                Column(Modifier.navigationBarsPadding()) {
-                    ConnectionBanner(connection)
-                    BackgroundBanner(vm)
-                    MiniPlayer(vm) { vm.nowPlaying = true }
-                }
-            },
-            snackbarHost = { SnackbarHost(snackbar) },
-            // The lists' own colour, so headers and rows sit on one ground.
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) { padding ->
-            Box(Modifier.padding(padding).consumeWindowInsets(padding)) {
-                if (vm.searchOpen && !drilling) SearchScreen(vm) else LibraryScreen(vm)
             }
         }
+    }
 
-        if (savingQueue) {
-            NameDialog("Save the queue as a list", onDone = { name -> savingQueue = false; vm.saveQueue(followed, name) }) { savingQueue = false }
-        }
-        vm.acting?.let { ActionSheet(vm, it) }
-        vm.addingToList?.let { AddToListSheet(vm, it) }
-        if (outputs) OutputsSheet(vm) { outputs = false }
+    if (savingQueue) {
+        NameDialog("Save the queue as a playlist", onDone = { name -> savingQueue = false; vm.saveQueue(followed, name) }) { savingQueue = false }
+    }
+    vm.acting?.let { ActionSheet(vm, it) }
+    vm.addingToList?.let { AddToListSheet(vm, it) }
+    if (outputs) OutputsSheet(vm) { outputs = false }
+}
 
-        AnimatedVisibility(vm.nowPlaying, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-            NowPlayingScreen(vm, onOutputs = { outputs = true }) { vm.nowPlaying = false }
+private data class Tab(val destination: Destination, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Destination.Library, Icons.Default.Album),
+    Tab(Destination.Search, Icons.Default.Search),
+    Tab(Destination.Playlists, Icons.Default.LibraryMusic),
+    Tab(Destination.Queue, Icons.AutoMirrored.Filled.QueueMusic),
+)
+
+@Composable
+private fun Destinations(current: Destination, rail: Boolean, select: (Destination) -> Unit) {
+    @Composable
+    fun Item(tab: Tab, modifier: Modifier) {
+        val selected = current == tab.destination
+        val color = if (selected) MaterialTheme.colorScheme.primary else LocalTones.current.secondary
+        Column(
+            modifier.selectable(selected, role = Role.Tab) { select(tab.destination) }.padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            val shape = if (selected) Modifier.background(color.copy(alpha = 0.13f), RoundedCornerShape(16.dp)) else Modifier
+            Box(shape.size(56.dp, 30.dp), contentAlignment = Alignment.Center) {
+                Icon(tab.icon, null, tint = color, modifier = Modifier.size(22.dp))
+            }
+            Text(tab.destination.name, color = color, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
-        AnimatedVisibility(vm.queueOpen, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-            QueuePage(vm, onSave = { savingQueue = true }) { vm.queueOpen = false }
+    }
+
+    if (rail) {
+        Column(Modifier.width(88.dp).fillMaxHeight().selectableGroup(), verticalArrangement = Arrangement.Center) {
+            tabs.forEach { Item(it, Modifier.fillMaxWidth().weight(1f, fill = false).height(80.dp)) }
         }
-        AnimatedVisibility(settings, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
-            SettingsScreen(vm, onChangeEngine = { settings = false; onChangeEngine() }) { settings = false }
+    } else {
+        HorizontalDivider(color = LocalTones.current.hairline)
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            tabs.forEach { Item(it, Modifier.weight(1f).heightIn(min = 64.dp)) }
         }
     }
 }
 
-/**
- * The library's search, at the head of its home: tapped, the screen below
- * becomes the results; the arrow, or back, returns to browsing.
- */
 @Composable
-private fun SearchField(vm: MainViewModel, engineName: String?, modifier: Modifier = Modifier) {
+private fun Header(vm: MainViewModel, requester: FocusRequester, onOutputs: () -> Unit, onSettings: () -> Unit) {
+    val nav = vm.navigation
+    val engine by vm.app.followed.collectAsState()
+    val outputs by engine.outputs.collectAsState()
+    val speaker = outputs.firstOrNull { it.selected }?.name ?: "Outputs"
+    val detail = nav.inDetail
+    val search = nav.destination == Destination.Search && !detail
+    val settings = nav.destination == Destination.Settings
+    val arrow = settings || detail
+    Row(Modifier.fillMaxWidth().padding(start = if (arrow) 4.dp else 16.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (arrow) {
+            IconButton(onClick = vm::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        }
+        if (search) {
+            val connection by vm.client.connection.collectAsState()
+            SearchField(vm, (connection as? ConnectionState.Connected)?.name, requester, Modifier.weight(1f))
+        } else {
+            val title = when (val level = nav.page.level) {
+                is LibraryLevel.Albums -> level.artist.label
+                is LibraryLevel.Tracks -> "Album"
+                is LibraryLevel.OfflineAlbum -> "On this phone"
+                is LibraryLevel.ListPage -> "Playlist"
+                else -> nav.destination.name
+            }
+            Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 4.dp))
+        }
+        if (search || detail) {
+            IconButton(onClick = onOutputs) { Icon(Icons.Default.Speaker, "Output, $speaker", tint = LocalTones.current.secondary) }
+        } else {
+            Row(
+                Modifier.widthIn(max = 160.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onOutputs).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(Icons.Default.Speaker, "Output", Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(speaker, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (!settings) {
+            IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings", tint = LocalTones.current.secondary) }
+        }
+    }
+}
+
+@Composable
+private fun SearchField(vm: MainViewModel, engineName: String?, requester: FocusRequester, modifier: Modifier = Modifier) {
     val focus = LocalFocusManager.current
-    val requester = remember { FocusRequester() }
     val tones = LocalTones.current
-    // Opened by back from an album found here: the keyboard stays away.
-    LaunchedEffect(vm.searchOpen) { if (!vm.searchOpen) focus.clearFocus() }
     BasicTextField(
         value = vm.searchText,
         onValueChange = vm::search,
@@ -187,8 +272,7 @@ private fun SearchField(vm: MainViewModel, engineName: String?, modifier: Modifi
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
         modifier = modifier
-            .focusRequester(requester)
-            .onFocusChanged { if (it.isFocused) vm.searchOpen = true },
+            .focusRequester(requester),
         decorationBox = { field ->
             Row(
                 Modifier
@@ -198,13 +282,7 @@ private fun SearchField(vm: MainViewModel, engineName: String?, modifier: Modifi
                     .padding(start = 4.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (vm.searchOpen) {
-                    IconButton(onClick = { vm.closeSearch() }, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to the library")
-                    }
-                } else {
-                    Icon(Icons.Default.Search, null, tint = tones.muted, modifier = Modifier.padding(horizontal = 8.dp))
-                }
+                Icon(Icons.Default.Search, null, tint = tones.muted, modifier = Modifier.padding(horizontal = 8.dp))
                 Box(Modifier.weight(1f).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
                     if (vm.searchText.isEmpty()) {
                         Text(
@@ -224,61 +302,57 @@ private fun SearchField(vm: MainViewModel, engineName: String?, modifier: Modifi
     )
 }
 
-/**
- * The queue, whole screen: over Now Playing when opened from there, which
- * it returns to when closed.
- */
 @Composable
-private fun QueuePage(vm: MainViewModel, onSave: () -> Unit, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
+private fun QueuePage(vm: MainViewModel, onSave: () -> Unit) {
     val followed by vm.app.followed.collectAsState()
     val queue by followed.queue.collectAsState()
     val upNext by followed.upNext.collectAsState()
     val state by followed.state.collectAsState()
     val listId = state.listId
-    var name by remember(followed, listId) { mutableStateOf("") }
+    var playlist by remember(followed, listId) { mutableStateOf<EngineList?>(null) }
     LaunchedEffect(followed, listId) {
         if (listId.isEmpty()) return@LaunchedEffect
         followed.listsChanged.onStart { emit(listId) }.collect { id ->
             if (id == listId) {
                 try {
-                    name = followed.lists().firstOrNull { it.id == listId }?.name.orEmpty()
+                    playlist = followed.lists().firstOrNull { it.id == listId }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
-                    name = ""
+                    playlist = null
                 }
             }
         }
     }
     val tones = LocalTones.current
-    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Default.KeyboardArrowDown, "Close", Modifier.size(30.dp)) }
-                Column(Modifier.weight(1f).offset(x = 4.dp)) {
-                    Text(name.ifBlank { "Queue" }, style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (listId.isNotEmpty()) {
-                        Text("Shared playlist", style = MaterialTheme.typography.bodySmall, color = tones.secondary)
+    Column(Modifier.fillMaxSize()) {
+        if (queue.isNotEmpty() || upNext.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val list = playlist
+                val link = if (list == null) Modifier else Modifier.clickable(onClickLabel = "Open playlist") {
+                    vm.openPlaylist(followed, list)
+                }
+                Column(Modifier.weight(1f).then(link)) {
+                    if (list != null) {
+                        Text(list.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    val all = queue.size + upNext.size
-                    if (all > 0) {
-                        Text(
-                            "${tracksCount(all)} · ${formatMinutes((queue + upNext).sumOf { it.durationMs.coerceAtLeast(0) })}",
-                            style = MaterialTheme.typography.bodySmall, color = tones.muted,
-                        )
-                    }
+                    val duration = remember(queue, upNext) { (queue + upNext).sumOf { it.durationMs.coerceAtLeast(0) } }
+                    val shared = if (listId.isEmpty()) "" else "Shared playlist · "
+                    Text("$shared${tracksCount(queue.size + upNext.size)} · ${formatMinutes(duration)}",
+                        style = MaterialTheme.typography.bodySmall, color = tones.secondary)
                 }
                 if (queue.isNotEmpty()) {
-                    IconButton(onClick = onSave) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Save as a list", tint = tones.secondary) }
+                    if (state.status == "stopped") {
+                        IconButton(onClick = followed::togglePlay) {
+                            Icon(Icons.Default.PlayArrow, "Play queue", tint = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    IconButton(onClick = onSave) { Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Save as a playlist", tint = tones.secondary) }
                     IconButton(onClick = { vm.clearQueue(followed) }) { Icon(Icons.Default.DeleteSweep, "Clear the queue", tint = tones.secondary) }
                 }
             }
-            // Clipped: a row scrolled half past the top would show through the header.
-            Box(Modifier.weight(1f).clipToBounds()) {
-                QueueScreen(vm, onBrowse = { vm.queueOpen = false; vm.nowPlaying = false })
-            }
         }
+        QueueScreen(vm, onBrowse = { vm.select(Destination.Library) })
     }
 }

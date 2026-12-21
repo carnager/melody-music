@@ -74,8 +74,6 @@ fun TrackRow(
     cover: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
-    /** The ⋮ that shows what a long press offers; left out where the row has a handle instead. */
-    more: Boolean = true,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val tones = LocalTones.current
@@ -115,7 +113,7 @@ fun TrackRow(
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tones.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(formatTime(durationMs), style = MaterialTheme.typography.bodySmall, color = tones.muted)
-        if (onLongClick != null && more) {
+        if (onLongClick != null) {
             IconButton(onClick = onLongClick, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.MoreVert, "More", tint = tones.faint, modifier = Modifier.size(20.dp))
             }

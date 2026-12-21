@@ -81,7 +81,7 @@ can hold the same file twice. Each occurrence has its own identity, so a
 player can follow it even when you change the order.
 
 - A **working playlist** is kept on the engine. Open **Playlists** on
-  desktop or **Lists** on Android to find it from another client. The
+  desktop or **Playlists → Shared** on Android to find it from another client. The
   desktop's empty startup tab appears on the engine once you edit it.
 - **Save** gives the playlist a file in the engine's playlist folder.
   Its identity stays the same and later edits also update the file.

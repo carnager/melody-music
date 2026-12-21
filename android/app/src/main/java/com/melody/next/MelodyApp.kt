@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** The one engine client, the settings and the covers, for the whole app. */
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class MelodyApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     lateinit var settings: Settings

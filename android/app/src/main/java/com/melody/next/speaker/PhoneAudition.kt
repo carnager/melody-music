@@ -126,7 +126,7 @@ data class Report(
  * engine's own audition has it, the position in samples, a count of gapless
  * handovers, and which playback this is.
  */
-@UnstableApi
+@androidx.annotation.OptIn(UnstableApi::class)
 class PhoneAudition(
     context: Context,
     // A copy kept on the phone, by the path the engine names: played instead

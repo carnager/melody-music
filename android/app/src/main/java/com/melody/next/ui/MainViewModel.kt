@@ -1,7 +1,6 @@
 package com.melody.next.ui
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -44,7 +43,7 @@ sealed interface LibraryLevel {
 }
 
 /** The library's ways in, in the order its tabs show them. */
-val topLevels = listOf(LibraryLevel.Artists, LibraryLevel.Latest, LibraryLevel.Played, LibraryLevel.Lists, LibraryLevel.Offline)
+val topLevels = listOf(LibraryLevel.Artists, LibraryLevel.Latest, LibraryLevel.Played, LibraryLevel.Offline)
 
 /** A list some tracks were picked from: what "Remove from this list" takes them out of. */
 data class FromList(val list: EngineList, val engine: Endpoint?, val entries: List<String>)
@@ -72,9 +71,6 @@ sealed interface Target {
     }
 }
 
-/** Where a library page was opened from: back returns there. */
-enum class Origin { Library, Search, Queue }
-
 /** A list entry as a library track: what the actions take. */
 fun ListEntry.toLibraryEntry() = LibraryEntry(
     kind = EntryKind.Track, key = path, label = title, artist = artist, album = album, title = title, date = "",
@@ -91,19 +87,11 @@ class MainViewModel : ViewModel() {
     val app = MelodyApp.instance
     val client = app.client
 
-    // --- Where the screen is ---
-    /** The library's home shows search -- its field has been tapped. */
-    var searchOpen by mutableStateOf(false)
-    /** Now Playing is open over everything. */
-    var nowPlaying by mutableStateOf(false)
-    /** The queue is open, over Now Playing when it was opened from there. */
-    var queueOpen by mutableStateOf(false)
+    val navigation = Navigation()
+    val level get() = navigation.page.level
+    private var loadedPage: Int? = null
+    private var newestLimit = PAGE
 
-    // --- The library ---
-    val levels = mutableStateListOf<LibraryLevel>(LibraryLevel.Artists)
-    /** Where each level beyond the first was opened from: back returns there. */
-    private val origins = mutableListOf<Origin>()
-    val level: LibraryLevel get() = levels.last()
     var entries by mutableStateOf<List<LibraryEntry>>(emptyList())
         private set
     /** More of the newest albums there are to ask for. */
@@ -167,14 +155,27 @@ class MainViewModel : ViewModel() {
         private set
 
     init {
-        // A connection made -- or made again, to another engine -- starts
-        // the library afresh; what was shown belongs to the old one.
+        // A reconnect keeps the current page. A different engine owns
+        // different paths, playlists and undo actions.
         viewModelScope.launch {
+            var libraryId = client.engineId.value
             client.connection
                 .map { (it as? ConnectionState.Connected)?.name }
                 .distinctUntilChanged()
                 .collect { name ->
                     if (name != null) {
+                        val id = client.engineId.value
+                        if (libraryId != null && id != null && libraryId != id) {
+                            navigation.reset()
+                            newestLimit = PAGE
+                            listGroups = emptyList()
+                            dynamicRules = emptyList()
+                            search("")
+                            messageShown()
+                            acting = null
+                            addingToList = null
+                        }
+                        libraryId = id
                         app.covers.forgetMissing()
                         reload()
                         if (searchText.isNotBlank()) search(searchText)
@@ -208,7 +209,7 @@ class MainViewModel : ViewModel() {
         viewModelScope.launch {
             client.ratings.collect { change ->
                 entries = entries.map { if (it.ratingHash == change.hash) it.copy(rating = change.rating) else it }
-                levels.replaceAll { level ->
+                navigation.updateLevels { level ->
                     if (level is LibraryLevel.Tracks && level.album.ratingHash == change.hash) {
                         LibraryLevel.Tracks(level.album.copy(rating = change.rating))
                     } else {
@@ -246,54 +247,32 @@ class MainViewModel : ViewModel() {
 
     // --- Moving around ---
 
-    /** A library page, shown wherever it was asked for; back returns there. */
-    fun open(next: LibraryLevel) {
-        // Another list's tracks are never shown under this one's name.
-        if (next is LibraryLevel.ListPage) listEntries = emptyList()
-        origins.add(
-            when {
-                queueOpen -> Origin.Queue
-                searchOpen -> Origin.Search
-                else -> Origin.Library
-            },
-        )
-        levels.add(next)
-        searchOpen = false
-        queueOpen = false
-        nowPlaying = false
+    fun open(next: LibraryLevel) = navigate { open(next) }
+    fun back() = navigate { back() }
+    fun select(target: Destination) = navigate { select(target) }
+    fun showTop(top: LibraryLevel) = navigate { browse(top) }
+
+    private fun navigate(change: Navigation.() -> Unit) {
+        val before = navigation.page.id
+        navigation.change()
+        if (before == navigation.page.id || level == null) return
+        if (level != LibraryLevel.Lists && level !is LibraryLevel.ListPage && loadedPage == navigation.page.id) return
         reload()
     }
 
-    fun back(): Boolean {
-        if (levels.size <= 1) return false
-        levels.removeAt(levels.lastIndex)
-        when (origins.removeLastOrNull()) {
-            Origin.Search -> searchOpen = true
-            Origin.Queue -> queueOpen = true
-            else -> Unit
+    fun openPlaylist(owner: EngineClient, list: EngineList) {
+        val endpoint = if (owner === client) null else {
+            app.settings.otherEngines.getOrNull(app.otherClients.value.indexOf(owner)) ?: return
         }
-        reload()
-        return true
-    }
-
-    /** Back from search to the library, the words forgotten. */
-    fun closeSearch() {
-        searchOpen = false
-        search("")
-    }
-
-    /** The library's ways in: artists, the newest albums, or what is kept here. */
-    fun showTop(top: LibraryLevel) {
-        levels.clear()
-        origins.clear()
-        levels.add(top)
-        reload()
+        open(LibraryLevel.ListPage(list, endpoint))
     }
 
     /** The album a file is on, opened -- from the player, a list, the queue. */
     fun openAlbumOf(path: String) = viewModelScope.launch {
+        val origin = navigation.page.id
         try {
             val album = client.query(EntryKind.Album, path = path, limit = 1).entries.firstOrNull()
+            if (origin != navigation.page.id) return@launch
             if (album == null) say("This track is not in the library") else open(LibraryLevel.Tracks(album))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -304,9 +283,11 @@ class MainViewModel : ViewModel() {
 
     /** An artist's albums, found by name. */
     fun openArtist(name: String) = viewModelScope.launch {
+        val origin = navigation.page.id
         try {
             val artist = client.query(EntryKind.Artist, text = name, limit = 50).entries
                 .firstOrNull { it.label.equals(name, ignoreCase = true) }
+            if (origin != navigation.page.id) return@launch
             if (artist == null) say("$name is not in the library") else open(LibraryLevel.Albums(artist))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -323,8 +304,18 @@ class MainViewModel : ViewModel() {
     }
 
     fun reload() {
+        val shown = level ?: run {
+            loadedPage = null
+            return
+        }
         loadingJob?.cancel()
-        val shown = level
+        val pageId = navigation.page.id
+        if (loadedPage != pageId) {
+            entries = emptyList()
+            listEntries = emptyList()
+            more = false
+        }
+        loadedPage = pageId
         loadingJob = viewModelScope.launch {
             loading = true
             libraryError = ""
@@ -348,14 +339,16 @@ class MainViewModel : ViewModel() {
                     is LibraryLevel.ListPage -> {
                         val page = clientFor(shown.engine)?.playlist(shown.list.id)
                         listEntries = page?.second.orEmpty()
-                        if (page != null && level == shown) levels[levels.lastIndex] = shown.copy(list = page.first)
+                        if (page != null && level == shown) {
+                            navigation.updateLevels { if (it == shown) shown.copy(list = page.first) else it }
+                        }
                     }
                     else -> Unit
                 }
                 more = false
                 entries = when (shown) {
                     LibraryLevel.Artists -> client.query(EntryKind.Artist, limit = 20_000).entries
-                    LibraryLevel.Latest -> client.query(EntryKind.Album, newestFirst = true, limit = PAGE).also { more = it.more }.entries
+                    LibraryLevel.Latest -> client.query(EntryKind.Album, newestFirst = true, limit = newestLimit).also { more = it.more }.entries
                     LibraryLevel.Played -> client.recentlyPlayed()
                     is LibraryLevel.Albums -> client.query(EntryKind.Album, artist = shown.artist.key, limit = 2_000).entries
                     is LibraryLevel.Tracks -> client.tracksOf(shown.album)
@@ -382,6 +375,7 @@ class MainViewModel : ViewModel() {
             try {
                 val page = client.query(EntryKind.Album, newestFirst = true, offset = entries.size, limit = PAGE)
                 entries = entries + page.entries
+                newestLimit = maxOf(newestLimit, entries.size)
                 more = page.more
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -692,8 +686,9 @@ class MainViewModel : ViewModel() {
         val owner = clientFor(engine) ?: return
         viewModelScope.launch {
             try {
+                val origin = navigation.page.id
                 val created = owner.createList(name, emptyList())
-                open(LibraryLevel.ListPage(created, engine))
+                if (navigation.page.id == origin) open(LibraryLevel.ListPage(created, engine))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -721,7 +716,7 @@ class MainViewModel : ViewModel() {
         viewModelScope.launch {
             try {
                 owner.renameList(list, name)
-                levels.replaceAll { if (it is LibraryLevel.ListPage && it.list.id == list.id) it.copy(list = it.list.copy(name = name)) else it }
+                navigation.updateLevels { if (it is LibraryLevel.ListPage && it.list.id == list.id) it.copy(list = it.list.copy(name = name)) else it }
                 reload()
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -749,7 +744,7 @@ class MainViewModel : ViewModel() {
     // --- Ratings and favourites ---
 
     fun rateAlbum(album: LibraryEntry, rating: Int) = rate(album.ratingHash, true, rating) {
-        levels.replaceAll { level ->
+        navigation.updateLevels { level ->
             if (level is LibraryLevel.Tracks && level.album.key == album.key) LibraryLevel.Tracks(album.copy(rating = rating)) else level
         }
     }

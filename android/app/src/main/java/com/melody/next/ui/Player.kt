@@ -1,7 +1,6 @@
 package com.melody.next.ui
 
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +25,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,7 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
@@ -54,6 +51,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speaker
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,6 +77,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -120,12 +120,12 @@ fun currentEntry(vm: MainViewModel): QueueEntry? {
 /** The position now, ticking while it plays: counted here, corrected by the engine. */
 @Composable
 fun livePosition(state: PlaybackState): Long {
-    val now by produceState(SystemClock.elapsedRealtime(), state) {
-        while (state.playing) {
-            value = SystemClock.elapsedRealtime()
+    if (!state.playing) return state.positionMs
+    val now by produceState(SystemClock.elapsedRealtime()) {
+        while (true) {
             delay(250)
+            value = SystemClock.elapsedRealtime()
         }
-        value = SystemClock.elapsedRealtime()
     }
     return state.positionAt(now)
 }
@@ -198,7 +198,7 @@ private fun offlineFace(vm: MainViewModel): Face? {
     val player = vm.app.offlinePlayer
     val album = offline.album ?: return null
     // ExoPlayer has no flow for its position: polled while shown.
-    val position by produceState(0L to 0L, offline) {
+    val position by produceState(0L to 0L) {
         while (true) {
             value = player.player.currentPosition to player.player.duration.coerceAtLeast(0)
             delay(250)
@@ -302,8 +302,14 @@ fun BackgroundBanner(vm: MainViewModel) {
  * player, a swipe sideways skips.
  */
 @Composable
-fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
+fun MiniPlayer(vm: MainViewModel, compact: Boolean = false, onOpen: () -> Unit) {
     val face = currentFace(vm) ?: return
+    if (compact) {
+        IconButton(onClick = onOpen, modifier = Modifier.semantics { contentDescription = "Now playing" }) {
+            face.cover(32.dp, 6.dp)
+        }
+        return
+    }
     // Now Playing in small, in its colours: the cover's dark tone, light text.
     val colours = coverColours(face.coverIdentity, face.loadCover)
     val density = LocalDensity.current
@@ -335,7 +341,7 @@ fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
                     shift = if (abs(dx) > abs(dy)) dx / 3 else 0f
                 }
             }
-            .clickable(onClick = onOpen),
+            .clickable(onClickLabel = "Now playing", onClick = onOpen),
         color = colours.ground,
         contentColor = colours.text,
     ) {
@@ -379,7 +385,6 @@ fun MiniPlayer(vm: MainViewModel, onOpen: () -> Unit) {
  */
 @Composable
 fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Unit) {
-    BackHandler(onBack = onClose)
     val face = currentFace(vm)
     if (face == null) {
         LaunchedEffect(Unit) { onClose() }
@@ -408,8 +413,8 @@ fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Un
         color = colours.ground,
         contentColor = colours.text,
     ) {
-        BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            val wide = maxWidth > maxHeight
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth > maxHeight && maxWidth >= 640.dp
             val width = maxWidth
             val height = maxHeight
             if (wide) {
@@ -418,26 +423,33 @@ fun NowPlayingScreen(vm: MainViewModel, onOutputs: () -> Unit, onClose: () -> Un
                         if (showWords) LyricsView(face, colours, Modifier.fillMaxSize())
                         else SwipeableCover(face, min(height - 24.dp, width / 2 - 40.dp))
                     }
-                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
                         TopBar(vm, face, colours, words, onWords = { words = !words }, onOutputs = onOutputs, onClose = onClose)
-                        Details(vm, face, colours)
-                        Controls(vm, face, colours, compact = height < 480.dp)
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                            Details(vm, face, colours)
+                            Controls(vm, face, colours)
+                        }
                     }
                 }
             } else {
-                Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                val small = height < 560.dp || density.fontScale > 1.25f || face.error != null
+                val scroll = if (small) Modifier.verticalScroll(rememberScrollState()) else Modifier
+                Column(Modifier.fillMaxSize().padding(horizontal = if (width < 360.dp) 16.dp else 28.dp)) {
                     TopBar(vm, face, colours, words, onWords = { words = !words }, onOutputs = onOutputs, onClose = onClose)
-                    if (showWords) {
-                        LyricsView(face, colours, Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp))
-                    } else {
-                        Spacer(Modifier.weight(0.35f))
-                        // As wide as the screen, unless that leaves the controls no room.
-                        SwipeableCover(face, min(width - 56.dp, height * 0.46f))
-                        Spacer(Modifier.weight(0.3f))
+                    Column(Modifier.fillMaxWidth().weight(1f).then(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
+                        if (showWords) {
+                            val lyrics = if (small) Modifier.height(height * 0.6f) else Modifier.weight(1f)
+                            LyricsView(face, colours, lyrics.fillMaxWidth().padding(vertical = 12.dp))
+                        } else if (!small) {
+                            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center) {
+                                SwipeableCover(face, min(maxWidth, maxHeight))
+                            }
+                        }
+                        Details(vm, face, colours, smallCover = small && !showWords)
+                        Controls(vm, face, colours)
+                        Spacer(Modifier.height(12.dp))
                     }
-                    Details(vm, face, colours)
-                    Controls(vm, face, colours)
-                    Spacer(Modifier.weight(if (showWords) 0.05f else 0.35f))
                 }
             }
         }
@@ -464,29 +476,35 @@ private fun TopBar(
                 Icon(Icons.Default.Lyrics, if (words) "Show the cover" else "Show the words", tint = if (words) colours.accent else colours.soft)
             }
         }
-        if (face.engine != null) {
-            IconButton(onClick = { vm.queueOpen = true }) {
-                Icon(Icons.AutoMirrored.Filled.QueueMusic, "The queue", tint = colours.soft)
-            }
-            val outputs by face.engine.outputs.collectAsState()
-            // Where it plays, as a chip: tapping it is how to change it.
-            Chip(
-                Icons.Default.Speaker,
-                outputs.firstOrNull { it.selected }?.name ?: "Outputs",
-                colours,
-                onOutputs,
-            )
-        } else {
-            var menu by remember { mutableStateOf(false) }
-            Box {
-                Chip(Icons.Default.PhoneAndroid, "This phone", colours) { menu = true }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Stop, and back to the engine") },
-                        onClick = { menu = false; vm.app.offlinePlayer.close(); onClose() },
-                    )
+        Box(Modifier.weight(4f, fill = false)) {
+            if (face.engine != null) {
+                val outputs by face.engine.outputs.collectAsState()
+                // Where it plays, as a chip: tapping it is how to change it.
+                Chip(
+                    Icons.Default.Speaker,
+                    outputs.firstOrNull { it.selected }?.name ?: "Outputs",
+                    colours,
+                    onOutputs,
+                )
+            } else {
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    Chip(Icons.Default.PhoneAndroid, "This phone", colours) { menu = true }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Engine outputs") },
+                            onClick = { menu = false; onOutputs() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Stop, and back to the engine") },
+                            onClick = { menu = false; vm.app.offlinePlayer.close(); onClose() },
+                        )
+                    }
                 }
             }
+        }
+        IconButton(onClick = { vm.select(Destination.Settings) }) {
+            Icon(Icons.Default.Settings, "Settings", tint = colours.soft)
         }
     }
 }
@@ -541,7 +559,7 @@ private fun SwipeableCover(face: Face, side: Dp) {
  * with the heart and the rating beside them, and what plays next.
  */
 @Composable
-private fun Details(vm: MainViewModel, face: Face, colours: CoverColours) {
+private fun Details(vm: MainViewModel, face: Face, colours: CoverColours, smallCover: Boolean = false) {
     val engine = face.engine
     val scope = rememberCoroutineScope()
     // The library's view of this file: its rating and the key to set one.
@@ -570,9 +588,10 @@ private fun Details(vm: MainViewModel, face: Face, colours: CoverColours) {
     // The library pages are the main engine's: another engine's track is
     // looked up there by its path, which may well be the same files.
     val toLibrary = engine != null
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-        Column(Modifier.weight(1f)) {
-            Text(face.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    @Composable
+    fun TrackInfo(modifier: Modifier) {
+        Column(modifier) {
+            Text(face.title, style = if (smallCover) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (face.artist.isNotEmpty()) {
                 Text(
                     face.artist, style = MaterialTheme.typography.bodyMedium, color = colours.soft,
@@ -589,6 +608,15 @@ private fun Details(vm: MainViewModel, face: Face, colours: CoverColours) {
                 )
             }
         }
+    }
+    if (smallCover) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SwipeableCover(face, 80.dp)
+            TrackInfo(Modifier.weight(1f).padding(start = 16.dp))
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+        if (!smallCover) TrackInfo(Modifier.weight(1f))
         val path = face.path
         val isFavorite = favorite
         if (engine != null && path != null && isFavorite != null) {
@@ -648,7 +676,7 @@ private fun NextUp(vm: MainViewModel, engine: EngineClient, colours: CoverColour
     } ?: return
     Row(
         Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(8.dp))
-            .clickable { vm.queueOpen = true }
+            .clickable { vm.select(Destination.Queue) }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -662,32 +690,45 @@ private fun NextUp(vm: MainViewModel, engine: EngineClient, colours: CoverColour
 }
 
 /** The seek bar, the transport, the modes at hand and the volume. */
-/**
- * The seek bar, the transport, the modes and the volume. [compact], for a
- * screen too low for all of it (a phone on its side): the modes join the
- * transport's row and the volume is left to the phone's keys.
- */
 @Composable
-private fun ColumnScope.Controls(vm: MainViewModel, face: Face, colours: CoverColours, compact: Boolean = false) {
+private fun Controls(vm: MainViewModel, face: Face, colours: CoverColours) {
     val engine = face.engine
     var options by remember { mutableStateOf(false) }
     val sleepEnds by vm.app.sleep.endsAt.collectAsState()
     val modes = engine?.state?.collectAsState()?.value?.modes
 
-    @Composable
-    fun Repeat() {
-        if (engine != null && modes != null) ModeToggle(Icons.Default.Repeat, "Repeat", modes.repeat, colours, engine::toggleRepeat)
+    Spacer(Modifier.height(18.dp))
+    SeekBar(face, colours)
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = face.previous, modifier = Modifier.size(60.dp)) {
+            Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(34.dp))
+        }
+        Spacer(Modifier.width(24.dp))
+        Box(
+            Modifier.size(76.dp).clip(CircleShape).background(colours.text).clickable(onClick = face.toggle),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(if (face.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause",
+                Modifier.size(36.dp), tint = colours.ground)
+        }
+        Spacer(Modifier.width(24.dp))
+        IconButton(onClick = face.next, modifier = Modifier.size(60.dp)) {
+            Icon(Icons.Default.SkipNext, "Next", Modifier.size(34.dp))
+        }
     }
-
-    @Composable
-    fun Random() {
-        if (engine != null && modes != null) ModeToggle(Icons.Default.Shuffle, "Random", modes.random, colours, engine::toggleRandom)
-    }
-
-    @Composable
-    fun Options() {
-        sleepEnds?.let { SleepLeft(it, colours) { options = true } }
-        // The rest -- Single, Consume, ReplayGain, the sleep timer -- named, in a sheet.
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (engine != null && modes != null) {
+            ModeToggle(Icons.Default.Repeat, "Repeat", modes.repeat, colours, engine::toggleRepeat)
+            ModeToggle(Icons.Default.Shuffle, "Random", modes.random, colours, engine::toggleRandom)
+        }
+        IconButton(onClick = { if (engine == null) vm.app.offlinePlayer.close() else engine.stop() }) {
+            Icon(Icons.Default.Stop, "Stop", tint = colours.soft)
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            sleepEnds?.let { SleepLeft(it, colours) { options = true } }
+        }
         val busy = modes != null && (modes.single != 0 || modes.consume != 0)
         Box {
             IconButton(onClick = { options = true }) {
@@ -696,43 +737,10 @@ private fun ColumnScope.Controls(vm: MainViewModel, face: Face, colours: CoverCo
             if (busy) Box(Modifier.align(Alignment.BottomCenter).offset(y = (-6).dp).size(4.dp).clip(CircleShape).background(colours.accent))
         }
     }
-
-    Spacer(Modifier.height(if (compact) 8.dp else 18.dp))
-    SeekBar(face, colours)
-    Spacer(Modifier.height(if (compact) 4.dp else 10.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        // Each side as wide as the other, so the transport keeps the middle.
-        if (compact) Row(Modifier.weight(1f)) { Repeat(); Random() }
-        IconButton(onClick = face.previous, modifier = Modifier.size(60.dp)) {
-            Icon(Icons.Default.SkipPrevious, "Previous", Modifier.size(34.dp))
-        }
-        Spacer(Modifier.width(if (compact) 12.dp else 24.dp))
-        Box(
-            Modifier.size(if (compact) 64.dp else 76.dp).clip(CircleShape).background(colours.text).clickable(onClick = face.toggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(if (face.playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause",
-                Modifier.size(36.dp), tint = colours.ground)
-        }
-        Spacer(Modifier.width(if (compact) 12.dp else 24.dp))
-        IconButton(onClick = face.next, modifier = Modifier.size(60.dp)) {
-            Icon(Icons.Default.SkipNext, "Next", Modifier.size(34.dp))
-        }
-        if (compact) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) { Options() }
-    }
-    if (!compact) {
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Repeat()
-            Random()
-            Spacer(Modifier.weight(1f))
-            Options()
-        }
-        if (engine != null) {
-            val state by engine.state.collectAsState()
-            Spacer(Modifier.height(4.dp))
-            VolumeBar(state.volume, colours, engine::setVolume)
-        }
+    if (engine != null) {
+        val state by engine.state.collectAsState()
+        Spacer(Modifier.height(4.dp))
+        VolumeBar(state.volume, colours, engine::setVolume)
     }
     if (options) PlaybackSheet(vm, engine) { options = false }
 }
@@ -740,7 +748,7 @@ private fun ColumnScope.Controls(vm: MainViewModel, face: Face, colours: CoverCo
 /** The minutes the sleep timer has left, counting down. */
 @Composable
 private fun SleepLeft(endsAt: Long, colours: CoverColours, onClick: () -> Unit) {
-    val now by produceState(SystemClock.elapsedRealtime(), endsAt) {
+    val now by produceState(SystemClock.elapsedRealtime()) {
         while (true) {
             value = SystemClock.elapsedRealtime()
             delay(15_000)
@@ -770,7 +778,7 @@ private fun ModeToggle(icon: androidx.compose.ui.graphics.vector.ImageVector, la
  */
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun PlaybackSheet(vm: MainViewModel, engine: EngineClient?, onDismiss: () -> Unit) {
+fun PlaybackSheet(vm: MainViewModel, engine: EngineClient?, onDismiss: () -> Unit) {
     val sleepEnds by vm.app.sleep.endsAt.collectAsState()
     // Open in full: the sleep timer is the last choice, and should not start under the edge.
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
