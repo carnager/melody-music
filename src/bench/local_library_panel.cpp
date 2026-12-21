@@ -548,15 +548,7 @@ void LocalLibraryPanel::showContextMenu(const QPoint& position) {
         rate_menu->setObjectName(QStringLiteral("local-library-rate-menu"));
         const QPersistentModelIndex target{index};
         for (unsigned rating = 0U; rating <= 10U; rating += 2U) {
-            QAction* choice = nullptr;
-            if (rating == 0U) {
-                choice = rate_menu->addAction(ui::ratingMenuLabel(rating));
-                choice->setCheckable(true);
-            } else {
-                auto* stars = new ui::RatingMenuAction(rating, rate_menu);
-                rate_menu->addAction(stars);
-                choice = stars;
-            }
+            auto* choice = ui::addRatingChoice(rate_menu, rating);
             choice->setObjectName(QStringLiteral("action-local-library-rate-%1").arg(rating));
             choice->setChecked(target_entry.rating == rating);
             connect(choice, &QAction::triggered, this, [this, target, rating] {

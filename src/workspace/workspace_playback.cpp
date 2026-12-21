@@ -589,14 +589,7 @@ ListTab* Workspace::playingTab(const EngineKey& engine) {
             return tab.get();
         }
     }
-    auto* tab = addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                  .kind = persistence::ListKind::scratch,
-                                                  .name = name,
-                                                  .pinned = false,
-                                                  .dirty = false,
-                                                  .items = {},
-                                                  .engine = engine.stored()},
-                        true);
+    auto* tab = addScratchList(name, engine, true);
     schedulePersist();
     return tab;
 }
@@ -614,14 +607,7 @@ ListTab* Workspace::engineTab(EngineLink& engine) {
     }
     // Opened on first connection, named after the engine so it reads as a
     // place rather than a list.
-    auto* tab = addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                  .kind = persistence::ListKind::scratch,
-                                                  .name = utf8Bytes(engine.catalogue->name()),
-                                                  .pinned = false,
-                                                  .dirty = false,
-                                                  .items = {},
-                                                  .engine = engine.key.stored()},
-                        false);
+    auto* tab = addScratchList(utf8Bytes(engine.catalogue->name()), engine.key, false);
     schedulePersist();
     return tab;
 }

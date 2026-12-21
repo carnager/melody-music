@@ -186,9 +186,8 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void refreshListsPanel();
     void presentListsPanel();
     void showListsMenu(ListsPanel* panel, const QPoint& position);
+    static std::vector<std::string> localFilePaths(const QList<QUrl>& urls);
     bool dropOnPanelList(QDropEvent* drop, const EngineKey& engine, const QString& id);
-    void addDroppedPaths(const QString& id, const EngineKey& files_engine,
-                         std::vector<std::string> paths);
     QSplitter* track_area_{nullptr};
     // The sources beside the lists, at the width they were left.
     QSplitter* sources_split_{nullptr};
@@ -212,17 +211,17 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // ticked; restoring closes Melody.
     void chooseWorkspaceRestore(const QString& path);
     void refreshActiveContext();
-    void addLocalRateMenus(QTableView* view, ListTab* source_tab);
     void addLocalRateMenus(QMenu* menu, QTableView* view);
 
     void showDynamicPlaylists();
+    [[nodiscard]] ListTab* tabForView(const QTableView* view) const;
     [[nodiscard]] ListTab* currentListTab();
     // The standalone search dialog, created lazily, one instance.
     void openSearchDialog();
     void showReplayGainDialog();
-    bool transferRows(QTableView* source, const QVariantList& rows, const QString& target_id,
+    bool transferRows(QTableView* source, std::vector<int> rows, const QString& target_id,
                       bool move, int insertion_row);
-    bool transferRowsToNewTab(QTableView* source, const QVariantList& rows, bool move,
+    bool transferRowsToNewTab(QTableView* source, std::vector<int> rows, bool move,
                               const QString& name);
     void refreshEmptyMessage(ListTab& tab) override;
     void refreshTabChrome(ListTab& tab) override;

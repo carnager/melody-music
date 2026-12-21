@@ -44,16 +44,15 @@ void BenchMainWindow::buildUpNext() {
     view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     view->verticalHeader()->setDefaultSectionSize(UpNextDelegate::row_height);
     view->setAlternatingRowColors(false);
-    view->setExternalDropCallback(
-        [this](QAbstractItemView* source, const QVariantList&, int position, Qt::DropAction) {
-            auto* table = qobject_cast<QTableView*>(source);
-            if (!table)
-                return false;
-            if (qobject_cast<LocalListModel*>(table->model()) == nullptr)
-                return false;
-            enqueueUpNext(table, false, position);
-            return true;
-        });
+    view->setExternalDropCallback([this](QAbstractItemView* source, int position, Qt::DropAction) {
+        auto* table = qobject_cast<QTableView*>(source);
+        if (!table)
+            return false;
+        if (qobject_cast<LocalListModel*>(table->model()) == nullptr)
+            return false;
+        enqueueUpNext(table, false, position);
+        return true;
+    });
     // From the library: its entries, resolved to tagged rows by the library
     // they came from.
     view->setLocalFilesDropCallback(
@@ -138,13 +137,12 @@ bool BenchMainWindow::enqueueLibraryDrop(const ui::LocalFilesMimeData& files, co
     if (carried.isEmpty() || library == nullptr) {
         return false;
     }
-    Workspace::Dragged dragged;
-    dragged.library = &library->browser();
-    dragged.engine = files.engine();
+    std::vector<persistence::LibraryEntry> entries;
     for (const auto& entry : carried) {
-        dragged.entries.push_back(entry.value<persistence::LibraryEntry>());
+        entries.push_back(entry.value<persistence::LibraryEntry>());
     }
-    return workspace_->dropOnUpNext(std::move(dragged), position);
+    workspace_->enqueueLibraryRequests(library->browser(), std::move(entries), position);
+    return true;
 }
 
 void BenchMainWindow::refreshUpNext() {
@@ -174,11 +172,9 @@ void BenchMainWindow::addUpNextActions(QMenu* menu, QTableView* source) {
 void BenchMainWindow::enqueueUpNext(QTableView* source, bool prepend, int position) {
     if (auto* local = qobject_cast<LocalListModel*>(source->model())) {
         std::vector<LocalTrackRow> rows;
-        auto indices = source->selectionModel()->selectedRows();
-        std::sort(indices.begin(), indices.end(),
-                  [](const auto& a, const auto& b) { return a.row() < b.row(); });
-        for (const auto& index : indices)
-            rows.push_back(local->rows().at(static_cast<std::size_t>(index.row())));
+        for (const int row : ui::selectedTrackRows(*source)) {
+            rows.push_back(local->rows().at(static_cast<std::size_t>(row)));
+        }
         workspace_->enqueueLocalRequests(
             std::move(rows), position >= 0 ? position : (prepend ? 0 : -1), engineOfView(source));
     }

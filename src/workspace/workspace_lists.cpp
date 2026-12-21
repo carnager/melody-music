@@ -122,6 +122,17 @@ Workspace::prepareLists(std::vector<persistence::ListDocument> documents) {
     return prepared;
 }
 
+ListTab* Workspace::addScratchList(std::string name, const EngineKey& engine, const bool select) {
+    return addList(persistence::ListDocument{.id = core::StableId::random(),
+                                             .kind = persistence::ListKind::scratch,
+                                             .name = std::move(name),
+                                             .pinned = false,
+                                             .dirty = false,
+                                             .items = {},
+                                             .engine = engine.stored()},
+                   select);
+}
+
 ListTab* Workspace::addList(persistence::ListDocument document, const bool select) {
     auto rows = rowsOfDocument(document);
     document.items = {};
@@ -574,14 +585,7 @@ void Workspace::openLocalPaths(std::vector<std::string> raw_paths) {
         });
         tab = local != list_tabs_.end()
                   ? local->get()
-                  : addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                      .kind = persistence::ListKind::scratch,
-                                                      .name = untitled_list_name,
-                                                      .pinned = false,
-                                                      .dirty = false,
-                                                      .items = {},
-                                                      .engine = {}},
-                            true);
+                  : addScratchList(untitled_list_name, EngineKey::local(), true);
         view_->showList(*tab);
     }
     opening_->open(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
@@ -598,16 +602,8 @@ bool Workspace::openLocalPathsInList(const QString& name, std::vector<std::strin
     const auto found = std::ranges::find_if(list_tabs_, [&wanted](const auto& candidate) {
         return EngineKey::of(candidate->document).isLocal() && candidate->document.name == wanted;
     });
-    auto* tab = found != list_tabs_.end()
-                    ? found->get()
-                    : addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                        .kind = persistence::ListKind::scratch,
-                                                        .name = wanted,
-                                                        .pinned = false,
-                                                        .dirty = false,
-                                                        .items = {},
-                                                        .engine = {}},
-                              true);
+    auto* tab =
+        found != list_tabs_.end() ? found->get() : addScratchList(wanted, EngineKey::local(), true);
     view_->showList(*tab);
     opening_->open(std::move(raw_paths), QString::fromStdString(tab->document.id.to_string()), -1);
     return true;
@@ -949,14 +945,7 @@ ListTab* Workspace::transferRowsToNewList(ListTab* source_tab, LocalListModel* s
         return nullptr;
     }
     // The new list is the same engine's as the rows.
-    auto* destination = addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                          .kind = persistence::ListKind::scratch,
-                                                          .name = utf8Bytes(name),
-                                                          .pinned = false,
-                                                          .dirty = false,
-                                                          .items = {},
-                                                          .engine = from.stored()},
-                                false);
+    auto* destination = addScratchList(utf8Bytes(name), from, false);
     const auto id = document_text(destination->document.id);
     if (!transferRows(source_tab, source_model, from, dynamic, std::move(rows), id, move, -1)) {
         return nullptr;
@@ -966,14 +955,7 @@ ListTab* Workspace::transferRowsToNewList(ListTab* source_tab, LocalListModel* s
 
 ListTab* Workspace::openDynamicResult(const QString& name, std::vector<LocalTrackRow> rows,
                                       const EngineKey& engine, const bool show) {
-    auto* destination = addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                          .kind = persistence::ListKind::scratch,
-                                                          .name = utf8Bytes(name),
-                                                          .pinned = false,
-                                                          .dirty = false,
-                                                          .items = {},
-                                                          .engine = engine.stored()},
-                                false);
+    auto* destination = addScratchList(utf8Bytes(name), engine, false);
     destination->view_layout = defaultTrackViewLayout(ui::TrackViewPresentation::plain_columns);
     destination->model->replaceRows(std::move(rows));
     markTabDirty(*destination);

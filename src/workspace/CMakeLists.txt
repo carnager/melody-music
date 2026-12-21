@@ -26,7 +26,6 @@ qt_add_library(
     workspace_connections.cpp
     workspace_continuation.cpp
     workspace_discovery.cpp
-    workspace_drops.cpp
     workspace_engines.cpp
     workspace_file_work.cpp
     workspace_ingest.cpp

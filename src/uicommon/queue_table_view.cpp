@@ -37,6 +37,42 @@
 #include <utility>
 
 namespace trackknife::ui {
+
+std::vector<int> selectedTrackRows(const QAbstractItemView& view) {
+    std::vector<int> rows;
+    if (const auto* selection = view.selectionModel()) {
+        const auto selected = selection->selectedRows();
+        rows.reserve(static_cast<std::size_t>(selected.size()));
+        for (const auto& index : selected) {
+            rows.push_back(index.row());
+        }
+        std::ranges::sort(rows);
+    }
+    return rows;
+}
+
+std::vector<QPersistentModelIndex> persistentTrackSelection(const QAbstractItemView& view) {
+    const auto rows = selectedTrackRows(view);
+    std::vector<QPersistentModelIndex> kept;
+    kept.reserve(rows.size());
+    for (const int row : rows) {
+        kept.emplace_back(view.model()->index(row, 0));
+    }
+    return kept;
+}
+
+std::vector<int> currentTrackRows(const std::vector<QPersistentModelIndex>& kept) {
+    std::vector<int> rows;
+    rows.reserve(kept.size());
+    for (const auto& index : kept) {
+        if (!index.isValid()) {
+            return {};
+        }
+        rows.push_back(index.row());
+    }
+    return rows;
+}
+
 namespace {
 
 [[nodiscard]] int viewColumn(const QTableView* view, const char* property, const int fallback) {
@@ -748,12 +784,12 @@ void QueueTableView::updateArtworkOverlay() {
     }
 }
 
-void QueueTableView::setReorderCallback(std::function<void(const QVariantList&, int)> callback) {
+void QueueTableView::setReorderCallback(std::function<void(int)> callback) {
     reorder_callback_ = std::move(callback);
 }
 
 void QueueTableView::setExternalDropCallback(
-    std::function<bool(QAbstractItemView*, const QVariantList&, int, Qt::DropAction)> callback) {
+    std::function<bool(QAbstractItemView*, int, Qt::DropAction)> callback) {
     external_drop_callback_ = std::move(callback);
 }
 
@@ -1027,18 +1063,11 @@ void QueueTableView::dropEvent(QDropEvent* event) {
     }
     auto* source_view = qobject_cast<QAbstractItemView*>(event->source());
     if (source_view != nullptr && source_view != this && external_drop_callback_ != nullptr) {
-        auto selected = source_view->selectionModel()->selectedRows(0);
-        std::ranges::sort(selected, {}, &QModelIndex::row);
-        QVariantList rows;
-        rows.reserve(selected.size());
-        for (const auto& index : selected) {
-            rows.push_back(index.row());
-        }
         auto action = event->dropAction();
         if (action == Qt::IgnoreAction) {
             action = event->proposedAction();
         }
-        if (external_drop_callback_(source_view, rows, insertion_row, action)) {
+        if (external_drop_callback_(source_view, insertion_row, action)) {
             event->setDropAction(action == Qt::MoveAction ? Qt::MoveAction : Qt::CopyAction);
             event->accept();
             finishDragPresentation();
@@ -1050,15 +1079,7 @@ void QueueTableView::dropEvent(QDropEvent* event) {
         finishDragPresentation();
         return;
     }
-    auto selected = selectionModel()->selectedRows(0);
-    std::ranges::sort(selected, {}, &QModelIndex::row);
-    QVariantList rows;
-    rows.reserve(selected.size());
-    for (const auto& index : selected) {
-        rows.push_back(index.row());
-    }
-
-    reorder_callback_(rows, insertion_row);
+    reorder_callback_(insertion_row);
     event->setDropAction(Qt::MoveAction);
     event->accept();
     finishDragPresentation();

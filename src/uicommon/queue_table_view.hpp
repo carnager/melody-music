@@ -21,6 +21,15 @@ class QUrl;
 
 namespace trackknife::ui {
 
+// Actions follow list order, even when the selection was made backwards.
+// Keep model indexes for actions deferred by a dialog or an engine reply.
+[[nodiscard]] std::vector<int> selectedTrackRows(const QAbstractItemView& view);
+[[nodiscard]] std::vector<QPersistentModelIndex>
+persistentTrackSelection(const QAbstractItemView& view);
+
+// An empty result cancels the entire transfer if any chosen track disappeared.
+[[nodiscard]] std::vector<int> currentTrackRows(const std::vector<QPersistentModelIndex>& kept);
+
 class QueueTableViewTest;
 class LocalFilesMimeData;
 
@@ -79,9 +88,9 @@ class QueueTableView final : public QTableView {
     void setAutoFillColumns(QList<int> expanding_columns, QHash<int, int> preferred_widths,
                             QHash<int, int> minimum_widths);
 
-    void setReorderCallback(std::function<void(const QVariantList&, int)> callback);
-    void setExternalDropCallback(
-        std::function<bool(QAbstractItemView*, const QVariantList&, int, Qt::DropAction)> callback);
+    void setReorderCallback(std::function<void(int)> callback);
+    void
+    setExternalDropCallback(std::function<bool(QAbstractItemView*, int, Qt::DropAction)> callback);
     void setActivateCallback(std::function<void(const QModelIndex&)> callback);
     void setLocalUrlDropCallback(std::function<bool(const QList<QUrl>&, int)> callback);
     void setLocalFilesDropCallback(std::function<bool(const LocalFilesMimeData&, int)> callback);
@@ -128,9 +137,8 @@ class QueueTableView final : public QTableView {
     void applyCollapsedGroups();
     [[nodiscard]] int collapsedHeight() const;
 
-    std::function<void(const QVariantList&, int)> reorder_callback_;
-    std::function<bool(QAbstractItemView*, const QVariantList&, int, Qt::DropAction)>
-        external_drop_callback_;
+    std::function<void(int)> reorder_callback_;
+    std::function<bool(QAbstractItemView*, int, Qt::DropAction)> external_drop_callback_;
     std::function<bool(const QList<QUrl>&, int)> local_url_drop_callback_;
     std::function<bool(const LocalFilesMimeData&, int)> local_files_drop_callback_;
     std::function<void(const QModelIndex&)> activate_callback_;

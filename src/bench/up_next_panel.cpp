@@ -60,9 +60,8 @@ UpNextPanel::UpNextPanel(Workspace& workspace, QAction* toggle, QWidget* parent)
     view_->setDropIndicatorShown(true);
     view_->setDragDropOverwriteMode(false);
     view_->setDefaultDropAction(Qt::MoveAction);
-    view_->setReorderCallback([this](const QVariantList&, int destination) {
-        editSelection(RequestEdit::drop, destination);
-    });
+    view_->setReorderCallback(
+        [this](int destination) { editSelection(RequestEdit::drop, destination); });
     const auto playRequest = [this](const QModelIndex& index) {
         if (index.isValid() && revision_ == workspace_.playback_.requests.revision())
             workspace_.playUpNextRow(index.row());

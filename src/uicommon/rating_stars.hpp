@@ -11,6 +11,7 @@
 #include <QWidgetAction>
 
 class QPainter;
+class QMenu;
 
 namespace trackknife::ui {
 
@@ -19,13 +20,9 @@ namespace trackknife::ui {
 // unrated values or covers too small to stay legible.
 void paintRatingOverlay(QPainter* painter, const QRect& cover, unsigned rating);
 
-// The accessible menu label for a rating ("Unrate", "1 star", … "5 stars").
+// A plain Unrate entry for zero, a row of stars otherwise.
+QAction* addRatingChoice(QMenu* menu, unsigned rating);
 
-// One Rate submenu row painted as a full five-star strip: filled yellow
-// stars up to the value, muted outlines for the rest, plus the shared menu
-// hover band and check mark. Triggering closes the owning menu. Stays a
-// plain QAction for callers: object names, checked state, data(), and
-// triggered() behave as usual.
 // Five stars over a 0-10 rating, clicked to set it, as the phone's and the
 // bar widget's: the left half of a star gives the half, the right half the
 // whole; the rating already set, clicked, clears it. Hovered, the stars show
@@ -58,6 +55,11 @@ class RatingStrip final : public QWidget {
     unsigned hovered_{0U};
 };
 
+// One Rate submenu row painted as a full five-star strip: filled yellow
+// stars up to the value, muted outlines for the rest, plus the shared menu
+// hover band and check mark. Triggering closes the owning menu. Stays a
+// plain QAction for callers: object names, checked state, data(), and
+// triggered() behave as usual.
 class RatingMenuAction final : public QWidgetAction {
     Q_OBJECT
 

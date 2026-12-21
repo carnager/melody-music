@@ -12,6 +12,7 @@
 #include "bench/up_next_panel.hpp"
 #include "uicommon/debug_log.hpp"
 #include "uicommon/local_files_mime_data.hpp"
+#include "workspace/file_opening.hpp"
 #include "workspace/open_list_session.hpp"
 #include "workspace/sources.hpp"
 #include "workspace/startup.hpp"
@@ -37,7 +38,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
-#include <QFile>
 #include <QFileDialog>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -62,7 +62,6 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
-#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <ranges>
@@ -369,7 +368,6 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     if (!added.notice.isEmpty()) {
         view->setEmptyMessage(added.notice, {});
     }
-    view->setProperty("bench-document-id", id);
     view->setModel(model);
     connect(
         model, &LocalListModel::historyRowsRestored, view, [view, model](const QList<int>& rows) {
@@ -381,12 +379,13 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
                 view->selectionModel()->setCurrentIndex(model->index(rows.front(), 0),
                                                         QItemSelectionModel::NoUpdate);
         });
-    connect(model, &QAbstractItemModel::rowsInserted, this,
-            &BenchMainWindow::refreshListHistoryActions);
-    connect(model, &QAbstractItemModel::rowsRemoved, this,
-            &BenchMainWindow::refreshListHistoryActions);
-    connect(model, &QAbstractItemModel::modelReset, this,
-            &BenchMainWindow::refreshListHistoryActions);
+    const auto rows_changed = [this] {
+        refreshListHistoryActions();
+        refreshSelectionStatus();
+    };
+    connect(model, &QAbstractItemModel::rowsInserted, this, rows_changed);
+    connect(model, &QAbstractItemModel::rowsRemoved, this, rows_changed);
+    connect(model, &QAbstractItemModel::modelReset, this, rows_changed);
     view->addAction(undo_list_action_);
     view->addAction(redo_list_action_);
     connect(model, &LocalListModel::historyChanged, this,
@@ -399,9 +398,6 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
         if (first.column() < local_play_count_column)
             refreshSelectionStatus();
     });
-    connect(model, &QAbstractItemModel::rowsInserted, this, [this] { refreshSelectionStatus(); });
-    connect(model, &QAbstractItemModel::rowsRemoved, this, [this] { refreshSelectionStatus(); });
-    connect(model, &QAbstractItemModel::modelReset, this, [this] { refreshSelectionStatus(); });
     view->setAlternatingRowColors(true);
     view->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     view->verticalHeader()->setDefaultSectionSize(22);
@@ -425,66 +421,49 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     view->setDragDropOverwriteMode(false);
     view->setDragDropMode(QAbstractItemView::DragDrop);
     view->setDefaultDropAction(Qt::MoveAction);
-    view->setActivateCallback([this, id](const QModelIndex& index) {
-        auto* tab = workspace_->tabForDocument(id);
-        if (tab != nullptr && index.isValid()) {
+    const auto play = [this, id](const QModelIndex& index) {
+        if (auto* tab = workspace_->tabForDocument(id); tab && index.isValid()) {
             workspace_->playRow(*tab, index.row());
         }
-    });
-    connect(view, &QTableView::doubleClicked, this, [this, id](const QModelIndex& index) {
-        auto* tab = workspace_->tabForDocument(id);
-        if (tab != nullptr && index.isValid()) {
-            workspace_->playRow(*tab, index.row());
+    };
+    view->setActivateCallback(play);
+    connect(view, &QTableView::doubleClicked, this, play);
+    view->setReorderCallback([this, view](const int insertion_row) {
+        if (auto* tab = tabForView(view)) {
+            tab->model->reorderRows(ui::selectedTrackRows(*view), insertion_row);
+            workspace_->markTabDirty(*tab);
         }
     });
-    view->setReorderCallback([this, id](const QVariantList& rows, const int insertion_row) {
-        auto* tab = workspace_->tabForDocument(id);
-        if (tab == nullptr) {
-            return;
-        }
-        std::vector<int> row_indexes;
-        row_indexes.reserve(static_cast<std::size_t>(rows.size()));
-        for (const auto& row : rows) {
-            row_indexes.push_back(row.toInt());
-        }
-        tab->model->reorderRows(std::move(row_indexes), insertion_row);
-        workspace_->markTabDirty(*tab);
-    });
-    view->setExternalDropCallback([this, id](QAbstractItemView* source, const QVariantList& rows,
-                                             const int insertion_row, const Qt::DropAction action) {
+    view->setExternalDropCallback([this, id](QAbstractItemView* source, const int insertion_row,
+                                             const Qt::DropAction action) {
         auto* table = qobject_cast<QTableView*>(source);
-        return table != nullptr &&
-               transferRows(table, rows, id, action == Qt::MoveAction, insertion_row);
+        return table && transferRows(table, ui::selectedTrackRows(*table), id,
+                                     action == Qt::MoveAction, insertion_row);
     });
     view->setLocalFilesDropCallback(
-        [this, id](const ui::LocalFilesMimeData& files, int insertion_row) {
-            auto* target = workspace_->tabForDocument(id);
-            if (target == nullptr) {
+        [this, id, model](const ui::LocalFilesMimeData& files, int insertion_row) {
+            if (workspace_->opening_->running() || !workspace_->tabForDocument(id)) {
                 return false;
             }
-            Workspace::Dragged dragged;
-            dragged.engine = files.engine();
-            dragged.resolve = [&files](std::function<void(std::vector<std::string>)> done) {
-                files.resolve(std::move(done));
-            };
-            return workspace_->dropOnList(std::move(dragged), *target, insertion_row, true);
+            // Keep the insertion point while the library resolves the selection.
+            const QPersistentModelIndex anchor{model->index(insertion_row, 0)};
+            files.resolve([owner = QPointer{workspace_.get()}, id, insertion_row, anchor,
+                           anchored = anchor.isValid(),
+                           engine = files.engine()](std::vector<std::string> paths) {
+                if (owner && (!anchored || anchor.isValid())) {
+                    owner->addDroppedPaths(id, engine, std::move(paths),
+                                           anchored ? anchor.row() : insertion_row);
+                }
+            });
+            return true;
         });
     view->setLocalUrlDropCallback([this, id](const QList<QUrl>& urls, const int insertion_row) {
-        auto* target = workspace_->tabForDocument(id);
-        if (target == nullptr) {
+        auto paths = localFilePaths(urls);
+        if (paths.empty() || workspace_->opening_->running() || !workspace_->tabForDocument(id)) {
             return false;
         }
-        // Files from a file manager are this computer's.
-        Workspace::Dragged dragged;
-        for (const auto& url : urls) {
-            if (url.isLocalFile()) {
-                const auto encoded = QFile::encodeName(url.toLocalFile());
-                dragged.paths.emplace_back(encoded.constData(),
-                                           static_cast<std::size_t>(encoded.size()));
-            }
-        }
-        return !dragged.paths.empty() &&
-               workspace_->dropOnList(std::move(dragged), *target, insertion_row, true);
+        workspace_->addDroppedPaths(id, EngineKey::local(), std::move(paths), insertion_row);
+        return true;
     });
 
     // At the end of its engine's group.
@@ -505,7 +484,6 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
     }
     added.view = view;
     auto* raw_tab = &added;
-    view->setProperty("bench-tab-pointer", QVariant::fromValue<void*>(raw_tab));
     const auto layout = workspace_->restoredTrackViewLayout(*raw_tab);
     applyTrackViewLayout(*raw_tab, layout);
     connect(view->horizontalHeader(), &QHeaderView::sectionMoved, this,
@@ -639,13 +617,13 @@ void BenchMainWindow::showList(ListTab& tab) {
 }
 
 std::vector<ListTab*> BenchMainWindow::listsInOrder() {
+    QHash<QWidget*, ListTab*> by_view;
+    for (const auto& tab : workspace_->list_tabs_) {
+        by_view.insert(tab->view, tab.get());
+    }
     std::vector<ListTab*> lists;
     for (int index = 0; index < tabs_->count(); ++index) {
-        auto* view = qobject_cast<QTableView*>(tabs_->widget(index));
-        if (view == nullptr) {
-            continue;
-        }
-        if (auto* tab = static_cast<ListTab*>(view->property("bench-tab-pointer").value<void*>())) {
+        if (auto* tab = by_view.value(tabs_->widget(index))) {
             lists.push_back(tab);
         }
     }
@@ -654,12 +632,19 @@ std::vector<ListTab*> BenchMainWindow::listsInOrder() {
 
 QObject* BenchMainWindow::modelParent() { return tabs_; }
 
-ListTab* BenchMainWindow::currentListTab() {
-    auto* view = qobject_cast<QTableView*>(tabs_->currentWidget());
-    if (view == nullptr) {
-        return nullptr;
+ListTab* BenchMainWindow::tabForView(const QTableView* view) const {
+    if (view) {
+        for (const auto& tab : workspace_->list_tabs_) {
+            if (tab->view == view) {
+                return tab.get();
+            }
+        }
     }
-    return static_cast<ListTab*>(view->property("bench-tab-pointer").value<void*>());
+    return nullptr;
+}
+
+ListTab* BenchMainWindow::currentListTab() {
+    return tabForView(qobject_cast<QTableView*>(tabs_->currentWidget()));
 }
 
 void BenchMainWindow::refreshActiveContext() {
@@ -735,46 +720,28 @@ void BenchMainWindow::locateCurrentRow(const bool album) {
                     tab->model->rows()[static_cast<std::size_t>(row)].raw_path, album);
 }
 
-bool BenchMainWindow::transferRows(QTableView* source, const QVariantList& rows,
+bool BenchMainWindow::transferRows(QTableView* source, std::vector<int> rows,
                                    const QString& target_id, const bool move,
                                    const int insertion_row) {
     if (source == nullptr) {
         return false;
     }
-    auto* source_tab = static_cast<ListTab*>(source->property("bench-tab-pointer").value<void*>());
+    auto* source_tab = tabForView(source);
     auto* source_model = qobject_cast<LocalListModel*>(source->model());
-    std::vector<int> row_indexes;
-    row_indexes.reserve(static_cast<std::size_t>(rows.size()));
-    for (const auto& row : rows) {
-        row_indexes.push_back(row.toInt());
-    }
     return workspace_->transferRows(source_tab, source_model, engineOfView(source),
-                                    source->property("definition-owned").toBool(),
-                                    std::move(row_indexes), target_id, move, insertion_row);
+                                    source->property("definition-owned").toBool(), std::move(rows),
+                                    target_id, move, insertion_row);
 }
 
-bool BenchMainWindow::transferRowsToNewTab(QTableView* source, const QVariantList& rows,
+bool BenchMainWindow::transferRowsToNewTab(QTableView* source, std::vector<int> rows,
                                            const bool move, const QString& name) {
-    auto* source_tab =
-        source == nullptr
-            ? nullptr
-            : workspace_->tabForDocument(source->property("bench-document-id").toString());
-    auto* source_model = source ? qobject_cast<LocalListModel*>(source->model()) : nullptr;
-    const bool dynamic = source && source->property("definition-owned").toBool();
-    if (!dynamic && source_tab != nullptr && source_tab->view != source) {
+    if (!source) {
         return false;
     }
-    std::vector<int> row_indexes;
-    for (const auto& row : rows) {
-        bool valid = false;
-        row_indexes.push_back(row.toInt(&valid));
-        if (!valid) {
-            return false;
-        }
-    }
+    const bool dynamic = source->property("definition-owned").toBool();
     auto* destination = workspace_->transferRowsToNewList(
-        dynamic ? nullptr : source_tab, source_model, source ? engineOfView(source) : EngineKey{},
-        dynamic, std::move(row_indexes), move, name);
+        dynamic ? nullptr : tabForView(source), qobject_cast<LocalListModel*>(source->model()),
+        engineOfView(source), dynamic, std::move(rows), move, name);
     if (destination != nullptr) {
         tabs_->setCurrentWidget(destination->view);
     }
@@ -993,7 +960,7 @@ void BenchMainWindow::closeTabAt(const int index) {
     if (view == nullptr) {
         return;
     }
-    auto* tab = static_cast<ListTab*>(view->property("bench-tab-pointer").value<void*>());
+    auto* tab = tabForView(view);
     if (tab == nullptr || tab->document.pinned) {
         statusBar()->showMessage(QStringLiteral("Unpin this list before closing it"), 3'000);
         return;
@@ -1006,8 +973,7 @@ void BenchMainWindow::closeTabAt(const int index) {
         if (current_index < 0) {
             return;
         }
-        auto* current_tab =
-            static_cast<ListTab*>(view_guard->property("bench-tab-pointer").value<void*>());
+        auto* current_tab = tabForView(view_guard);
         if (current_tab == nullptr || current_tab->document.pinned) {
             return;
         }
@@ -1198,7 +1164,7 @@ void BenchMainWindow::showTrackContextMenu(QTableView* view, const QPoint& posit
     tools->addAction(replaygain_action_);
     tools->addAction(convert_action_);
 
-    auto* source_tab = static_cast<ListTab*>(view->property("bench-tab-pointer").value<void*>());
+    auto* source_tab = tabForView(view);
     // The tracks chosen, for a plugin's action.
     if (source_tab != nullptr) {
         std::vector<PluginTrack> chosen;
@@ -1238,7 +1204,9 @@ void BenchMainWindow::showTrackContextMenu(QTableView* view, const QPoint& posit
                     [this, engine, path, album] { locateInLibrary(engine, path, album); });
         }
     }
-    addLocalRateMenus(view, source_tab);
+    if (source_tab) {
+        addLocalRateMenus(track_context_menu_, view);
+    }
     track_context_menu_->addSeparator();
     if (source_tab != nullptr) {
         auto* copy_menu = track_context_menu_->addMenu(QStringLiteral("Copy to list"));
@@ -1251,24 +1219,16 @@ void BenchMainWindow::showTrackContextMenu(QTableView* view, const QPoint& posit
             create->setObjectName(move ? QStringLiteral("action-move-to-new-tab")
                                        : QStringLiteral("action-copy-to-new-tab"));
             connect(create, &QAction::triggered, this, [this, view, move] {
-                std::vector<QPersistentModelIndex> selected_rows;
-                auto selected = view->selectionModel()->selectedRows(0);
-                std::ranges::sort(selected, {}, &QModelIndex::row);
-                for (const auto& index : selected)
-                    selected_rows.emplace_back(index);
+                auto selected_rows = ui::persistentTrackSelection(*view);
                 promptTextDialog(this, tr("New tab"), tr("Name:"), tr("Selection"),
                                  [this, view_guard = QPointer<QTableView>{view}, move,
                                   selected_rows = std::move(selected_rows)](const QString& value) {
                                      const auto name = value.trimmed();
                                      if (view_guard.isNull() || name.isEmpty())
                                          return;
-                                     QVariantList rows;
-                                     for (const auto& index : selected_rows) {
-                                         if (!index.isValid())
-                                             return;
-                                         rows.push_back(index.row());
-                                     }
-                                     transferRowsToNewTab(view_guard.data(), rows, move, name);
+                                     transferRowsToNewTab(view_guard.data(),
+                                                          ui::currentTrackRows(selected_rows), move,
+                                                          name);
                                  });
             });
             if (workspace_->list_tabs_.size() > 1U)
@@ -1319,97 +1279,66 @@ void BenchMainWindow::engineRatingsChanged(const EngineKey& engine,
     }
 }
 
-void BenchMainWindow::addLocalRateMenus(QTableView* view, ListTab* source_tab) {
-    if (source_tab)
-        addLocalRateMenus(track_context_menu_, view);
-}
-
 void BenchMainWindow::addLocalRateMenus(QMenu* menu, QTableView* view) {
     auto* model = view ? qobject_cast<LocalListModel*>(view->model()) : nullptr;
     if (!menu || !model || !view->selectionModel()) {
         return;
     }
     const auto& rows = model->rows();
-    QStringList track_hashes;
-    QStringList album_hashes;
-    QSet<QString> unique_tracks;
-    QSet<QString> unique_albums;
-    std::optional<unsigned> common_rating;
-    bool ratings_match = true;
-    std::optional<unsigned> common_album_rating;
-    bool album_ratings_match = true;
+    struct Selection {
+        QStringList hashes;
+        std::optional<unsigned> common;
+        bool mixed{false};
+
+        void add(const std::string& hash, unsigned rating) {
+            if (!hash.empty()) {
+                hashes.push_back(QString::fromStdString(hash));
+            }
+            if (!common) {
+                common = rating;
+            } else if (*common != rating) {
+                mixed = true;
+            }
+        }
+    };
+    Selection tracks;
+    Selection albums;
     for (const auto& index : view->selectionModel()->selectedRows()) {
         if (index.row() < 0 || index.row() >= static_cast<int>(rows.size())) {
             continue;
         }
         const auto& row = rows[static_cast<std::size_t>(index.row())];
-        if (!common_rating) {
-            common_rating = row.rating;
-        } else if (*common_rating != row.rating) {
-            ratings_match = false;
-        }
-        if (!common_album_rating) {
-            common_album_rating = row.album_rating;
-        } else if (*common_album_rating != row.album_rating) {
-            album_ratings_match = false;
-        }
-        const auto track_hash = QString::fromStdString(row.rating_hash);
-        if (!track_hash.isEmpty() && !unique_tracks.contains(track_hash)) {
-            unique_tracks.insert(track_hash);
-            track_hashes.push_back(track_hash);
-        }
-        const auto album_hash = QString::fromStdString(row.album_rating_hash);
-        if (!album_hash.isEmpty() && !unique_albums.contains(album_hash)) {
-            unique_albums.insert(album_hash);
-            album_hashes.push_back(album_hash);
-        }
+        tracks.add(row.rating_hash, row.rating);
+        albums.add(row.album_rating_hash, row.album_rating);
     }
-    if (track_hashes.isEmpty()) {
+    if (tracks.hashes.isEmpty()) {
         return;
     }
-    // A rating belongs to the engine whose library holds the track: a
-    // remote tab's ratings are stored there, where its queries see them.
     const auto engine = engineOfView(view);
-    const auto store_ready = workspace_->canRate(engine);
+    const bool ready = workspace_->canRate(engine);
     menu->addSeparator();
-    auto* rate_menu = menu->addMenu(QStringLiteral("Rate"));
-    rate_menu->setObjectName(QStringLiteral("bench-local-rate-menu"));
-    rate_menu->setEnabled(store_ready);
-    auto* album_rate_menu = menu->addMenu(QStringLiteral("Rate album"));
-    album_rate_menu->setObjectName(QStringLiteral("bench-local-album-rate-menu"));
-    album_rate_menu->setEnabled(store_ready && !album_hashes.isEmpty());
-    const auto make_rating_action = [](QMenu* target_menu, const unsigned rating) -> QAction* {
-        if (rating == 0U) {
-            auto* unrate = target_menu->addAction(ui::ratingMenuLabel(rating));
-            unrate->setCheckable(true);
-            return unrate;
+    const auto add = [&](Selection& selection, bool album) {
+        selection.hashes.removeDuplicates();
+        auto* submenu =
+            menu->addMenu(album ? QStringLiteral("Rate album") : QStringLiteral("Rate"));
+        const auto key = album ? QStringLiteral("album-rate") : QStringLiteral("rate");
+        submenu->setObjectName(QStringLiteral("bench-local-%1-menu").arg(key));
+        submenu->setEnabled(ready && !selection.hashes.isEmpty());
+        auto* group = new QActionGroup(submenu);
+        group->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
+        for (unsigned rating = 0U; rating <= 10U; rating += 2U) {
+            auto* choice = ui::addRatingChoice(submenu, rating);
+            group->addAction(choice);
+            choice->setObjectName(QStringLiteral("action-local-%1-%2").arg(key).arg(rating));
+            choice->setChecked(!selection.mixed && selection.common == rating);
+            connect(choice, &QAction::triggered, this,
+                    [this, engine, hashes = selection.hashes, album, rating] {
+                        workspace_->rate(engine, hashes, album, rating);
+                    });
         }
-        auto* stars = new ui::RatingMenuAction(rating, target_menu);
-        target_menu->addAction(stars);
-        return stars;
     };
-    // One rating, one mark: the values exclude each other, as a radio
-    // group -- none marked when the selection's ratings differ.
-    auto* rate_group = new QActionGroup(rate_menu);
-    rate_group->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
-    auto* album_rate_group = new QActionGroup(album_rate_menu);
-    album_rate_group->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
-    for (unsigned rating = 0U; rating <= 10U; rating += 2U) {
-        auto* rate = make_rating_action(rate_menu, rating);
-        rate_group->addAction(rate);
-        rate->setObjectName(QStringLiteral("action-local-rate-%1").arg(rating));
-        rate->setChecked(ratings_match && common_rating == rating);
-        connect(rate, &QAction::triggered, this, [this, engine, track_hashes, rating] {
-            workspace_->rate(engine, track_hashes, false, rating);
-        });
-        auto* album_rate = make_rating_action(album_rate_menu, rating);
-        album_rate_group->addAction(album_rate);
-        album_rate->setObjectName(QStringLiteral("action-local-album-rate-%1").arg(rating));
-        album_rate->setChecked(album_ratings_match && common_album_rating == rating);
-        connect(album_rate, &QAction::triggered, this, [this, engine, album_hashes, rating] {
-            workspace_->rate(engine, album_hashes, true, rating);
-        });
-    }
+    add(tracks, false);
+    add(albums, true);
 }
 
 void BenchMainWindow::playCurrentRow() {
@@ -1472,15 +1401,9 @@ void BenchMainWindow::transferSelectedRows(QTableView* source, const QString& ta
     if (source == nullptr || source->selectionModel() == nullptr) {
         return;
     }
-    auto selected = source->selectionModel()->selectedRows(0);
-    std::ranges::sort(selected, {}, &QModelIndex::row);
-    QVariantList rows;
-    rows.reserve(selected.size());
-    for (const auto& index : selected) {
-        rows.push_back(index.row());
-    }
-    if (!rows.isEmpty()) {
-        static_cast<void>(transferRows(source, rows, target_id, move, -1));
+    auto rows = ui::selectedTrackRows(*source);
+    if (!rows.empty()) {
+        transferRows(source, std::move(rows), target_id, move, -1);
     }
 }
 

@@ -285,7 +285,7 @@ void BenchMainWindowTest::ListEditing::crossTabMoveUndoIsOneTransaction() {
     QCOMPARE(target->rowCount(), 2);
 
     QVERIFY(window.transferRows(source_view, {0},
-                                target_view->property("bench-document-id").toString(), true, -1));
+                                document_text(window.currentListTab()->document.id), true, -1));
     QCOMPARE(source->rowCount(), 1);
     QCOMPARE(target->rowCount(), 3);
     QVERIFY(window.workspace_->canReplayCrossTabMove(true));

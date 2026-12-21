@@ -4,6 +4,7 @@
 #include "bench/animated_panel_dock.hpp"
 #include "bench/bench_main_window_helpers.hpp"
 #include "uicommon/local_files_mime_data.hpp"
+#include "uicommon/queue_table_view.hpp"
 #include "workspace/file_opening.hpp"
 #include "workspace/workspace.hpp"
 
@@ -35,7 +36,6 @@
 
 #include <QTimer>
 #include <QToolButton>
-#include <algorithm>
 
 #include <cstddef>
 #include <string>
@@ -221,21 +221,17 @@ bool BenchMainWindow::handleTrackDropOnTab(QAbstractItemView* source, QDropEvent
         return handleTabFileDrop(drop, tab_index);
     }
     auto* source_table = qobject_cast<QTableView*>(source);
-    auto* source_tab =
-        source_table == nullptr
-            ? nullptr
-            : workspace_->tabForDocument(source->property("bench-document-id").toString());
+    auto* source_tab = tabForView(source_table);
     auto* target = tab_index < 0 ? nullptr : qobject_cast<QTableView*>(tabs_->widget(tab_index));
-    auto* target_tab =
-        target == nullptr
-            ? nullptr
-            : workspace_->tabForDocument(target->property("bench-document-id").toString());
-    const bool dynamic = source && source->property("definition-owned").toBool() &&
-                         qobject_cast<LocalListModel*>(source->model());
-    if ((!dynamic && (source_tab == nullptr || source_tab->view != source)) ||
-        source->selectionModel() == nullptr || source->selectionModel()->selectedRows().isEmpty() ||
-        (tab_index >= 0 &&
-         (target_tab == nullptr || target_tab->view != target || source == target))) {
+    auto* target_tab = tabForView(target);
+    if (!source_table || !source_table->selectionModel()) {
+        drop->ignore();
+        return true;
+    }
+    const bool dynamic = source_table->property("definition-owned").toBool() &&
+                         qobject_cast<LocalListModel*>(source_table->model());
+    if ((!dynamic && !source_tab) || source_table->selectionModel()->selectedRows().isEmpty() ||
+        (tab_index >= 0 && (!target_tab || source_table == target))) {
         drop->ignore();
         return true;
     }
@@ -246,17 +242,13 @@ bool BenchMainWindow::handleTrackDropOnTab(QAbstractItemView* source, QDropEvent
         return true;
     }
     if (drop->type() == QEvent::Drop) {
-        auto selected = source->selectionModel()->selectedRows(0);
-        std::ranges::sort(selected, {}, &QModelIndex::row);
-        QVariantList rows;
-        for (const auto& index : selected)
-            rows.push_back(index.row());
+        auto rows = ui::selectedTrackRows(*source_table);
         const auto transferred =
-            target_tab == nullptr
-                ? transferRowsToNewTab(source_table, rows, action == Qt::MoveAction,
-                                       tr("Selection"))
-                : transferRows(source_table, rows, target->property("bench-document-id").toString(),
-                               action == Qt::MoveAction, -1);
+            target_tab == nullptr ? transferRowsToNewTab(source_table, std::move(rows),
+                                                         action == Qt::MoveAction, tr("Selection"))
+                                  : transferRows(source_table, std::move(rows),
+                                                 document_text(target_tab->document.id),
+                                                 action == Qt::MoveAction, -1);
         if (!transferred) {
             drop->ignore();
             return true;
@@ -273,12 +265,7 @@ bool BenchMainWindow::handleTabFileDrop(QDropEvent* drop, const int tab_index) {
     const auto* library = dynamic_cast<const ui::LocalFilesMimeData*>(drop->mimeData());
     std::vector<std::string> urls;
     if (library == nullptr) {
-        for (const auto& url : drop->mimeData()->urls()) {
-            if (url.isLocalFile()) {
-                const auto encoded = QFile::encodeName(url.toLocalFile());
-                urls.emplace_back(encoded.constData(), static_cast<std::size_t>(encoded.size()));
-            }
-        }
+        urls = localFilePaths(drop->mimeData()->urls());
         if (urls.empty()) {
             drop->ignore();
             return true;
@@ -293,9 +280,7 @@ bool BenchMainWindow::handleTabFileDrop(QDropEvent* drop, const int tab_index) {
     // computer's.
     const auto files_engine = library != nullptr ? library->engine() : EngineKey::local();
     auto* view = tab_index < 0 ? nullptr : qobject_cast<QTableView*>(tabs_->widget(tab_index));
-    auto* target = view == nullptr
-                       ? nullptr
-                       : workspace_->tabForDocument(view->property("bench-document-id").toString());
+    auto* target = tabForView(view);
     if (target == nullptr) {
         // Empty space in the bar: a new tab for them, of their engine, named
         // after the folder when they are one.
@@ -305,15 +290,7 @@ bool BenchMainWindow::handleTabFileDrop(QDropEvent* drop, const int tab_index) {
         } else if (library != nullptr) {
             name = QStringLiteral("Library selection");
         }
-        target =
-            workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                          .kind = persistence::ListKind::scratch,
-                                                          .name = utf8Bytes(name),
-                                                          .pinned = false,
-                                                          .dirty = false,
-                                                          .items = {},
-                                                          .engine = files_engine.stored()},
-                                true);
+        target = workspace_->addScratchList(utf8Bytes(name), files_engine, true);
         workspace_->schedulePersist();
     }
     tabs_->setCurrentWidget(target->view);
@@ -321,7 +298,7 @@ bool BenchMainWindow::handleTabFileDrop(QDropEvent* drop, const int tab_index) {
     const QPointer<BenchMainWindow> window{this};
     const auto place = [window, id, files_engine](std::vector<std::string> paths) {
         if (window) {
-            window->addDroppedPaths(id, files_engine, std::move(paths));
+            window->workspace_->addDroppedPaths(id, files_engine, std::move(paths));
         }
     };
     if (library != nullptr) {
@@ -334,9 +311,14 @@ bool BenchMainWindow::handleTabFileDrop(QDropEvent* drop, const int tab_index) {
     return true;
 }
 
-void BenchMainWindow::addDroppedPaths(const QString& id, const EngineKey& files_engine,
-                                      std::vector<std::string> paths) {
-    workspace_->addDroppedPaths(id, files_engine, std::move(paths));
+std::vector<std::string> BenchMainWindow::localFilePaths(const QList<QUrl>& urls) {
+    std::vector<std::string> paths;
+    for (const auto& url : urls) {
+        if (url.isLocalFile()) {
+            paths.push_back(QFile::encodeName(url.toLocalFile()).toStdString());
+        }
+    }
+    return paths;
 }
 
 // A drop on a list in the lists pane. One open here takes it as
@@ -349,21 +331,12 @@ bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
     }
     const auto* library = dynamic_cast<const ui::LocalFilesMimeData*>(drop->mimeData());
     auto* source_table = qobject_cast<QTableView*>(source);
-    auto* source_tab =
-        source_table == nullptr
-            ? nullptr
-            : workspace_->tabForDocument(source->property("bench-document-id").toString());
-    const bool rows = source_tab != nullptr && source_tab->view == source_table &&
-                      source_table->selectionModel() != nullptr &&
+    auto* source_tab = tabForView(source_table);
+    const bool rows = source_tab != nullptr && source_table->selectionModel() != nullptr &&
                       !source_table->selectionModel()->selectedRows().isEmpty();
     std::vector<std::string> urls;
     if (!rows && library == nullptr) {
-        for (const auto& url : drop->mimeData()->urls()) {
-            if (url.isLocalFile()) {
-                const auto encoded = QFile::encodeName(url.toLocalFile());
-                urls.emplace_back(encoded.constData(), static_cast<std::size_t>(encoded.size()));
-            }
-        }
+        urls = localFilePaths(drop->mimeData()->urls());
         if (urls.empty()) {
             drop->ignore();
             return false;
@@ -378,18 +351,13 @@ bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
     }
     const QPointer<BenchMainWindow> window{this};
     if (rows) {
-        auto selected = source_table->selectionModel()->selectedRows(0);
-        std::ranges::sort(selected, {}, &QModelIndex::row);
-        QVariantList indices;
-        for (const auto& index : selected) {
-            indices.push_back(index.row());
-        }
-        const QPointer<QTableView> guarded{source_table};
-        workspace_->openEngineList(engine, id, [window, guarded, indices, id] {
-            if (window && guarded) {
-                static_cast<void>(window->transferRows(guarded, indices, id, false, -1));
-            }
-        });
+        const auto selected = ui::persistentTrackSelection(*source_table);
+        workspace_->openEngineList(
+            engine, id, [window, guarded = QPointer{source_table}, selected, id] {
+                if (window && guarded) {
+                    window->transferRows(guarded, ui::currentTrackRows(selected), id, false, -1);
+                }
+            });
         return true;
     }
     const auto files_engine = library != nullptr ? library->engine() : EngineKey::local();
@@ -397,12 +365,12 @@ bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
         if (!window) {
             return;
         }
-        window->workspace_->openEngineList(engine, id,
-                                           [window, id, files_engine, paths = std::move(paths)] {
-                                               if (window) {
-                                                   window->addDroppedPaths(id, files_engine, paths);
-                                               }
-                                           });
+        window->workspace_->openEngineList(
+            engine, id, [window, id, files_engine, paths = std::move(paths)]() mutable {
+                if (window) {
+                    window->workspace_->addDroppedPaths(id, files_engine, std::move(paths));
+                }
+            });
     };
     if (library != nullptr) {
         library->resolve(place);
@@ -419,16 +387,7 @@ void BenchMainWindow::dragEnterEvent(QDragEnterEvent* event) {
 }
 
 void BenchMainWindow::dropEvent(QDropEvent* event) {
-    std::vector<std::string> raw_paths;
-    const auto urls = event->mimeData()->urls();
-    raw_paths.reserve(static_cast<std::size_t>(urls.size()));
-    for (const auto& url : urls) {
-        if (!url.isLocalFile()) {
-            continue;
-        }
-        const auto encoded = QFile::encodeName(url.toLocalFile());
-        raw_paths.emplace_back(encoded.constData(), static_cast<std::size_t>(encoded.size()));
-    }
+    auto raw_paths = localFilePaths(event->mimeData()->urls());
     if (raw_paths.empty()) {
         return;
     }

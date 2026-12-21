@@ -133,7 +133,25 @@ class QueueTableViewTest final : public QObject {
     void handledDropRestoresRowsAndShowsExactInsertionTarget();
     void typedMoveDoesNotAskModelToRemoveSourceRows();
     void localFilesResolveOnlyOnAcceptedDrop();
+    void selectionFollowsTracksUntilOneIsRemoved();
 };
+
+void QueueTableViewTest::selectionFollowsTracksUntilOneIsRemoved() {
+    QStandardItemModel model(5, 2);
+    QueueTableView view{nullptr};
+    view.setModel(&model);
+    for (int row : {4, 1, 3}) {
+        view.selectionModel()->select(model.index(row, 0),
+                                      QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    }
+    QCOMPARE(selectedTrackRows(view), (std::vector<int>{1, 3, 4}));
+    const auto kept = persistentTrackSelection(view);
+    view.clearSelection();
+    QVERIFY(model.removeRow(0));
+    QCOMPARE(currentTrackRows(kept), (std::vector<int>{0, 2, 3}));
+    QVERIFY(model.removeRow(2));
+    QVERIFY(currentTrackRows(kept).empty());
+}
 
 void QueueTableViewTest::localFilesResolveOnlyOnAcceptedDrop() {
     CueBatchModel model;

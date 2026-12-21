@@ -264,6 +264,17 @@ void RatingStrip::leaveEvent(QEvent* event) {
     QWidget::leaveEvent(event);
 }
 
+QAction* addRatingChoice(QMenu* menu, const unsigned rating) {
+    if (rating == 0U) {
+        auto* unrate = menu->addAction(ratingMenuLabel(rating));
+        unrate->setCheckable(true);
+        return unrate;
+    }
+    auto* stars = new RatingMenuAction(rating, menu);
+    menu->addAction(stars);
+    return stars;
+}
+
 RatingMenuAction::RatingMenuAction(const unsigned rating, QObject* parent)
     : QWidgetAction(parent), rating_(std::min(rating, 10U)) {
     setText(ratingMenuLabel(rating_));

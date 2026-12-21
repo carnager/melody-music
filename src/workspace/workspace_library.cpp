@@ -8,10 +8,10 @@
 #include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "workspace/file_opening.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/workspace_view.hpp"
 
-#include <QPersistentModelIndex>
 #include <QPointer>
 
 #include <algorithm>
@@ -93,14 +93,7 @@ void Workspace::placeFoundRows(const QString& name, std::vector<LocalTrackRow> r
     }
     int insertion = -1;
     if (action == LocalLibraryAction::new_list) {
-        destination = addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                        .kind = persistence::ListKind::scratch,
-                                                        .name = utf8Bytes(name),
-                                                        .pinned = false,
-                                                        .dirty = false,
-                                                        .items = {},
-                                                        .engine = engine.stored()},
-                              true);
+        destination = addScratchList(utf8Bytes(name), engine, true);
         schedulePersist();
     } else if (destination != nullptr && action == LocalLibraryAction::next) {
         insertion = insertionForNext(*destination);
@@ -147,6 +140,47 @@ void Workspace::playFoundRows(std::vector<LocalTrackRow> rows, const EngineKey& 
     }
 }
 
+void Workspace::addDroppedPaths(const QString& id, const EngineKey& files_engine,
+                                std::vector<std::string> paths, const int row) {
+    auto* destination = tabForDocument(id);
+    if (destination == nullptr) {
+        return;
+    }
+    const auto into = EngineKey::of(destination->document);
+    // From another engine's library: as this list's engine sees those files,
+    // where it can.
+    // This computer's -- from a file manager, say: found here, folders and
+    // CUE sheets opened, then each as the list's engine reaches it
+    // (FileOpening::finish).
+    if (files_engine.isLocal()) {
+        opening_->open(std::move(paths), id, row);
+        return;
+    }
+    // Another engine's files are not this list's engine's to play.
+    if (files_engine != into) {
+        leftOutOfAnotherEngine(paths.size(), files_engine, into);
+        return;
+    }
+    if (paths.empty()) {
+        return;
+    }
+    // A remote's paths are its machine's; looking for them here,
+    // as discovery does, would find nothing without a mount.
+    insertRemotePaths(*destination, std::move(paths), row);
+}
+
+void Workspace::enqueueLibraryRequests(LibraryBrowser& browser,
+                                       std::vector<persistence::LibraryEntry> entries,
+                                       int position) {
+    browser.resolveEntryRows(std::move(entries),
+                             [self = QPointer{this}, position,
+                              engine = browser.engine()](std::vector<LocalTrackRow> rows) {
+                                 if (self) {
+                                     self->enqueueLocalRequests(std::move(rows), position, engine);
+                                 }
+                             });
+}
+
 void Workspace::libraryAction(LibraryBrowser& browser,
                               std::vector<persistence::LibraryEntry> entries,
                               const LocalLibraryAction action, const QString& name) {
@@ -166,22 +200,12 @@ void Workspace::libraryAction(LibraryBrowser& browser,
     // what was chosen, as the library knows them.
     if (action == LocalLibraryAction::request_next || action == LocalLibraryAction::request_end) {
         const auto position = action == LocalLibraryAction::request_next ? 0 : -1;
-        browser.resolveEntryRows(std::move(entries),
-                                 [this, position, engine](std::vector<LocalTrackRow> rows) {
-                                     enqueueLocalRequests(std::move(rows), position, engine);
-                                 });
+        enqueueLibraryRequests(browser, std::move(entries), position);
         return;
     }
     ListTab* target = nullptr;
     if (action == LocalLibraryAction::new_list) {
-        target = addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                   .kind = persistence::ListKind::scratch,
-                                                   .name = list_name,
-                                                   .pinned = false,
-                                                   .dirty = false,
-                                                   .items = {},
-                                                   .engine = engine.stored()},
-                         true);
+        target = addScratchList(list_name, engine, true);
         schedulePersist();
     } else {
         // Into the list on screen when it is of the library's engine, else

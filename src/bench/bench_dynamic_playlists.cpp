@@ -171,71 +171,66 @@ void BenchMainWindow::showDynamicPlaylists() {
     connect(marker_timer, &QTimer::timeout, dialog, markers);
     marker_timer->start();
     dialog->view()->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(dialog->view(), &QWidget::customContextMenuRequested, dialog,
-            [this, dialog](const QPoint& position) {
-                auto* view = dialog->view();
-                const auto index = view->indexAt(position);
-                if (!index.isValid())
-                    return;
-                if (!view->selectionModel()->isRowSelected(index.row(), {}))
-                    view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect |
-                                                              QItemSelectionModel::Rows);
-                view->selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
-                QMenu menu(view);
-                menu.setObjectName(QStringLiteral("dynamic-track-menu"));
-                auto* play = menu.addAction(tr("Play"));
-                play->setObjectName(QStringLiteral("dynamic-play"));
-                connect(play, &QAction::triggered, dialog, &DynamicPlaylistDialog::playCurrent);
-                addUpNextActions(&menu, view);
-                for (const bool album : {false, true}) {
-                    auto* locate = menu.addAction(album ? tr("Go to album") : tr("Go to artist"));
-                    auto* model = qobject_cast<LocalListModel*>(view->model());
-                    const auto path = model->rawPath(index.row());
-                    // In the library the result came from.
-                    auto* library = libraryOf(dialog->engine());
-                    locate->setEnabled(library != nullptr);
-                    connect(locate, &QAction::triggered, dialog,
-                            [library = QPointer{library}, path, album] {
-                                if (library)
-                                    library->locatePath(path, album);
-                            });
-                }
-                auto* tools = menu.addMenu(tr("Tools"));
-                connect(tools->addAction(tr("Edit tags…")), &QAction::triggered, dialog,
-                        [this, view] { showMetadataForView(view); });
-                connect(tools->addAction(tr("ReplayGain…")), &QAction::triggered, dialog,
-                        [this, view] { showReplayGainForView(view); });
-                connect(tools->addAction(tr("Convert files…")), &QAction::triggered, dialog,
-                        [this, view] { showConvertForView(view); });
-                addLocalRateMenus(&menu, view);
-                auto* copy = menu.addMenu(tr("Copy to list"));
-                connect(copy->addAction(tr("New tab…")), &QAction::triggered, dialog, [this, view] {
-                    auto selected = view->selectionModel()->selectedRows();
-                    std::ranges::sort(selected, {}, &QModelIndex::row);
-                    QVariantList rows;
-                    for (const auto& selected_row : selected)
-                        rows.push_back(selected_row.row());
-                    transferRowsToNewTab(view, rows, false, tr("Selection"));
-                });
-                for (const auto& tab : workspace_->list_tabs_) {
-                    auto* choice = copy->addAction(displayText(tab->document.name));
-                    connect(
-                        choice, &QAction::triggered, dialog,
+    connect(
+        dialog->view(), &QWidget::customContextMenuRequested, dialog,
+        [this, dialog](const QPoint& position) {
+            auto* view = dialog->view();
+            const auto index = view->indexAt(position);
+            if (!index.isValid())
+                return;
+            if (!view->selectionModel()->isRowSelected(index.row(), {}))
+                view->selectionModel()->select(index, QItemSelectionModel::ClearAndSelect |
+                                                          QItemSelectionModel::Rows);
+            view->selectionModel()->setCurrentIndex(index, QItemSelectionModel::NoUpdate);
+            QMenu menu(view);
+            menu.setObjectName(QStringLiteral("dynamic-track-menu"));
+            auto* play = menu.addAction(tr("Play"));
+            play->setObjectName(QStringLiteral("dynamic-play"));
+            connect(play, &QAction::triggered, dialog, &DynamicPlaylistDialog::playCurrent);
+            addUpNextActions(&menu, view);
+            for (const bool album : {false, true}) {
+                auto* locate = menu.addAction(album ? tr("Go to album") : tr("Go to artist"));
+                auto* model = qobject_cast<LocalListModel*>(view->model());
+                const auto path = model->rawPath(index.row());
+                // In the library the result came from.
+                auto* library = libraryOf(dialog->engine());
+                locate->setEnabled(library != nullptr);
+                connect(locate, &QAction::triggered, dialog,
+                        [library = QPointer{library}, path, album] {
+                            if (library)
+                                library->locatePath(path, album);
+                        });
+            }
+            auto* tools = menu.addMenu(tr("Tools"));
+            connect(tools->addAction(tr("Edit tags…")), &QAction::triggered, dialog,
+                    [this, view] { showMetadataForView(view); });
+            connect(tools->addAction(tr("ReplayGain…")), &QAction::triggered, dialog,
+                    [this, view] { showReplayGainForView(view); });
+            connect(tools->addAction(tr("Convert files…")), &QAction::triggered, dialog,
+                    [this, view] { showConvertForView(view); });
+            addLocalRateMenus(&menu, view);
+            auto* copy = menu.addMenu(tr("Copy to list"));
+            connect(copy->addAction(tr("New tab…")), &QAction::triggered, dialog, [this, view] {
+                transferRowsToNewTab(view, ui::selectedTrackRows(*view), false, tr("Selection"));
+            });
+            for (const auto& tab : workspace_->list_tabs_) {
+                auto* choice = copy->addAction(displayText(tab->document.name));
+                connect(choice, &QAction::triggered, dialog,
                         [this, view, id = QString::fromStdString(tab->document.id.to_string())] {
                             transferSelectedRows(view, id, false);
                         });
-                }
-                menu.addSeparator();
-                auto* edit = menu.addAction(tr("Open editable snapshot…"));
-                edit->setToolTip(tr("Manual edits apply to a separate list; the dynamic "
-                                    "definition stays unchanged."));
-                connect(edit, &QAction::triggered, dialog, [dialog] {
-                    emit dialog->snapshotRequested(dialog->playlistName(), dialog->tracks());
-                });
-                menu.addSeparator();
-                addLastFmActions(&menu, view);
-                menu.exec(view->viewport()->mapToGlobal(position));
+            }
+            menu.addSeparator();
+            auto* edit = menu.addAction(tr("Open editable snapshot…"));
+            edit->setToolTip(tr("Manual edits apply to a separate list; the dynamic "
+                                "definition stays unchanged."));
+            connect(edit, &QAction::triggered, dialog, [dialog] {
+                emit dialog->snapshotRequested(dialog->playlistName(), dialog->tracks());
             });
+            menu.addSeparator();
+            addLastFmActions(&menu, view);
+            menu.exec(view->viewport()->mapToGlobal(position));
+        });
     // Rules follow changes to the library they read, and only that one.
     for (const auto& engine : workspace_->engines_) {
         auto* library = engine->library;

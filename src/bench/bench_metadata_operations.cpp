@@ -16,6 +16,7 @@
 #include "trackknife/metadata/local_reader.hpp"
 #include "trackknife/operations/file_publication_apply.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
+#include "uicommon/queue_table_view.hpp"
 
 #include <QAbstractItemView>
 #include <QAbstractTableModel>
@@ -129,15 +130,9 @@ void BenchMainWindow::showReplayGainForView(QTableView* view) {
     if (!work) {
         return;
     }
-    auto selected = view->selectionModel()->selectedRows();
-    std::ranges::sort(selected, {}, &QModelIndex::row);
-    if (selected.empty()) {
+    auto selected_rows = ui::persistentTrackSelection(*view);
+    if (selected_rows.empty()) {
         return;
-    }
-    std::vector<QPersistentModelIndex> selected_rows;
-    selected_rows.reserve(static_cast<std::size_t>(selected.size()));
-    for (const auto& index : selected) {
-        selected_rows.emplace_back(index);
     }
     const auto count = selected_rows.size();
     auto* dialog =
@@ -232,15 +227,9 @@ void BenchMainWindow::showMetadataForView(QTableView* view) {
     if (!work) {
         return;
     }
-    auto selected = view->selectionModel()->selectedRows();
-    std::ranges::sort(selected, {}, &QModelIndex::row);
-    if (selected.empty()) {
+    auto selected_rows = ui::persistentTrackSelection(*view);
+    if (selected_rows.empty()) {
         return;
-    }
-    std::vector<QPersistentModelIndex> selected_rows;
-    selected_rows.reserve(static_cast<std::size_t>(selected.size()));
-    for (const auto& index : selected) {
-        selected_rows.emplace_back(index);
     }
     const auto selected_row_count = selected_rows.size();
     openMetadataProperties(selected_row_count,
@@ -260,17 +249,11 @@ void BenchMainWindow::showIdentify() {
         return;
     }
     // The tracks selected, else the whole list.
-    auto selected = view->selectionModel()->selectedRows();
-    if (selected.isEmpty()) {
+    auto rows = ui::persistentTrackSelection(*view);
+    if (rows.empty()) {
         for (int row = 0; row < model->rowCount(); ++row) {
-            selected.push_back(model->index(row, 0));
+            rows.emplace_back(model->index(row, 0));
         }
-    }
-    std::ranges::sort(selected, {}, &QModelIndex::row);
-    std::vector<QPersistentModelIndex> rows;
-    rows.reserve(static_cast<std::size_t>(selected.size()));
-    for (const auto& index : selected) {
-        rows.emplace_back(index);
     }
     const auto count = rows.size();
     if (auto* properties = openMetadataProperties(

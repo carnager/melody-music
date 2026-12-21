@@ -82,6 +82,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Up Next selection and queue edits | 193,693 | 9,265 |
 | Plugin triggers and status buttons | 193,671 | 9,287 |
 | Plugin programs and provider fallback | 193,617 | 9,341 |
+| Playlist selections and drops | 193,349 | 9,609 |
 
 ## Catalogue and file requests
 
@@ -912,6 +913,16 @@ process owns a single reply, consumed by completion or cleared on cancellation.
 The plugin host tries providers in order for lyrics and discographies.
 Tests cover the first match, running out of providers, closing the caller
 between replies and cancelling both active and queued album actions.
+
+## Playlist selections and drops
+
+List views pass row numbers directly. Deferred copies and moves keep the
+selected model indexes and cancel if a selected track disappears while a
+dialog or the destination list opens. Tests cover reversed selection order,
+row shifts and removal. Views find their live tab without an untyped pointer.
+One scratch-list constructor sets the engine and initial state. Library
+requests from menus and drops share the same path into Up Next. Track and
+album rating menus use the same star actions and selection rules.
 
 ## Build sample
 
