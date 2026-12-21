@@ -882,22 +882,9 @@ sync_publication_directories(const core::FileDescriptor& source_parent,
 [[nodiscard]] core::Result<void>
 transition(FilePublicationJournal& journal, const FilePublicationJournalRecord& record,
            const State from, const State to,
+           const std::optional<core::LocalSourceRevision>& prepared_revision,
            const std::optional<core::LocalSourceRevision>& target_revision,
            const std::optional<core::Error>& failure = std::nullopt) {
-    return journal.transition(record.id,
-                              FilePublicationJournalTransition{.expected_state = from,
-                                                               .state = to,
-                                                               .prepared_revision = std::nullopt,
-                                                               .target_revision = target_revision,
-                                                               .failure = failure});
-}
-
-[[nodiscard]] core::Result<void>
-cross_transition(FilePublicationJournal& journal, const FilePublicationJournalRecord& record,
-                 const State from, const State to,
-                 const std::optional<core::LocalSourceRevision>& prepared_revision,
-                 const std::optional<core::LocalSourceRevision>& target_revision,
-                 const std::optional<core::Error>& failure = std::nullopt) {
     return journal.transition(
         record.id, FilePublicationJournalTransition{.expected_state = from,
                                                     .state = to,
@@ -907,24 +894,14 @@ cross_transition(FilePublicationJournal& journal, const FilePublicationJournalRe
 }
 
 [[nodiscard]] core::Result<void>
-cross_terminal_transition(FilePublicationJournal& journal,
-                          const FilePublicationJournalRecord& record, const State from,
-                          const std::optional<core::LocalSourceRevision>& prepared_revision,
-                          const std::optional<core::LocalSourceRevision>& target_revision,
-                          const core::Error& failure, const bool rolled_back) {
-    return cross_transition(journal, record, from,
-                            rolled_back ? State::rolled_back : State::needs_reconciliation,
-                            prepared_revision, target_revision, journal_failure(failure));
-}
-
-[[nodiscard]] core::Result<void>
 terminal_transition(FilePublicationJournal& journal, const FilePublicationJournalRecord& record,
                     const State from,
+                    const std::optional<core::LocalSourceRevision>& prepared_revision,
                     const std::optional<core::LocalSourceRevision>& target_revision,
                     const core::Error& failure, const bool rolled_back) {
     return transition(journal, record, from,
                       rolled_back ? State::rolled_back : State::needs_reconciliation,
-                      target_revision, journal_failure(failure));
+                      prepared_revision, target_revision, journal_failure(failure));
 }
 
 [[nodiscard]] core::Result<void> rollback_rename(const FilePublicationJournalRecord& record,
@@ -1103,8 +1080,8 @@ commit_result(const FilePublicationJournalRecord& record,
     const core::CancellationToken& cancellation) {
     const auto finish_before_publication =
         [&](const core::Error& failure) -> core::Result<FilePublicationCommitResult> {
-        auto terminal =
-            terminal_transition(journal, record, State::planned, std::nullopt, failure, true);
+        auto terminal = terminal_transition(journal, record, State::planned, std::nullopt,
+                                            std::nullopt, failure, true);
         if (!terminal) {
             return std::unexpected(std::move(terminal.error()));
         }
@@ -1138,20 +1115,20 @@ commit_result(const FilePublicationJournalRecord& record,
     if (!synced || !verified) {
         const auto failure = !synced ? synced.error() : verified.error();
         const auto rolled_back = rollback_rename(record, target_revision);
-        auto terminal = terminal_transition(journal, record, State::planned, std::nullopt, failure,
-                                            rolled_back.has_value());
+        auto terminal = terminal_transition(journal, record, State::planned, std::nullopt,
+                                            std::nullopt, failure, rolled_back.has_value());
         if (!terminal) {
             return std::unexpected(std::move(terminal.error()));
         }
         return std::unexpected(rolled_back ? failure : rolled_back.error());
     }
-    if (auto published =
-            transition(journal, record, State::planned, State::target_published, target_revision);
+    if (auto published = transition(journal, record, State::planned, State::target_published,
+                                    std::nullopt, target_revision);
         !published) {
         const auto& failure = published.error();
         const auto rolled_back = rollback_rename(record, target_revision);
-        auto terminal = terminal_transition(journal, record, State::planned, std::nullopt, failure,
-                                            rolled_back.has_value());
+        auto terminal = terminal_transition(journal, record, State::planned, std::nullopt,
+                                            std::nullopt, failure, rolled_back.has_value());
         if (!terminal) {
             return std::unexpected(std::move(terminal.error()));
         }
@@ -1163,7 +1140,7 @@ commit_result(const FilePublicationJournalRecord& record,
     if (auto dependent = dependent_state_committer(result); !dependent) {
         const auto& failure = dependent.error();
         const auto rolled_back = rollback_rename(record, target_revision);
-        auto terminal = terminal_transition(journal, record, State::target_published,
+        auto terminal = terminal_transition(journal, record, State::target_published, std::nullopt,
                                             target_revision, failure, rolled_back.has_value());
         if (!terminal) {
             return std::unexpected(std::move(terminal.error()));
@@ -1171,17 +1148,18 @@ commit_result(const FilePublicationJournalRecord& record,
         return std::unexpected(rolled_back ? failure : rolled_back.error());
     }
     if (auto final_topology = verify_published_topology(record, target_revision); !final_topology) {
-        auto marked = terminal_transition(journal, record, State::target_published, target_revision,
-                                          final_topology.error(), false);
+        auto marked = terminal_transition(journal, record, State::target_published, std::nullopt,
+                                          target_revision, final_topology.error(), false);
         return std::unexpected(marked ? final_topology.error() : std::move(marked.error()));
     }
-    if (auto dependent = transition(journal, record, State::target_published,
-                                    State::dependent_state_committed, target_revision);
+    if (auto dependent =
+            transition(journal, record, State::target_published, State::dependent_state_committed,
+                       std::nullopt, target_revision);
         !dependent) {
         return std::unexpected(std::move(dependent.error()));
     }
     if (auto completed = transition(journal, record, State::dependent_state_committed,
-                                    State::complete, target_revision);
+                                    State::complete, std::nullopt, target_revision);
         !completed) {
         return std::unexpected(std::move(completed.error()));
     }
@@ -1202,8 +1180,8 @@ commit_result(const FilePublicationJournalRecord& record,
             std::filesystem::path{record.prepared_raw_path}.filename().native(), prepared.revision,
             record, "prepared target artifact");
         auto terminal =
-            cross_terminal_transition(journal, record, State::target_prepared, prepared.revision,
-                                      std::nullopt, failure, removed.has_value());
+            terminal_transition(journal, record, State::target_prepared, prepared.revision,
+                                std::nullopt, failure, removed.has_value());
         if (!terminal) {
             return std::unexpected(std::move(terminal.error()));
         }
@@ -1234,8 +1212,8 @@ commit_result(const FilePublicationJournalRecord& record,
         const auto rolled_back = rollback_locked_cross_filesystem_target(
             record, prepared.descriptor, target_parent, target_revision);
         auto terminal =
-            cross_terminal_transition(journal, record, State::target_prepared, prepared.revision,
-                                      std::nullopt, synced.error(), rolled_back.has_value());
+            terminal_transition(journal, record, State::target_prepared, prepared.revision,
+                                std::nullopt, synced.error(), rolled_back.has_value());
         if (!terminal) {
             return std::unexpected(terminal.error());
         }
@@ -1246,22 +1224,22 @@ commit_result(const FilePublicationJournalRecord& record,
         const auto rolled_back = rollback_locked_cross_filesystem_target(
             record, prepared.descriptor, target_parent, target_revision);
         auto terminal =
-            cross_terminal_transition(journal, record, State::target_prepared, prepared.revision,
-                                      std::nullopt, verified.error(), rolled_back.has_value());
+            terminal_transition(journal, record, State::target_prepared, prepared.revision,
+                                std::nullopt, verified.error(), rolled_back.has_value());
         if (!terminal) {
             return std::unexpected(terminal.error());
         }
         return std::unexpected(rolled_back ? verified.error() : rolled_back.error());
     }
     if (auto published_state =
-            cross_transition(journal, record, State::target_prepared, State::target_published,
-                             prepared.revision, target_revision);
+            transition(journal, record, State::target_prepared, State::target_published,
+                       prepared.revision, target_revision);
         !published_state) {
         const auto rolled_back = rollback_locked_cross_filesystem_target(
             record, prepared.descriptor, target_parent, target_revision);
-        auto terminal = cross_terminal_transition(journal, record, State::target_prepared,
-                                                  prepared.revision, std::nullopt,
-                                                  published_state.error(), rolled_back.has_value());
+        auto terminal =
+            terminal_transition(journal, record, State::target_prepared, prepared.revision,
+                                std::nullopt, published_state.error(), rolled_back.has_value());
         if (!terminal) {
             return std::unexpected(terminal.error());
         }
@@ -1275,8 +1253,8 @@ commit_result(const FilePublicationJournalRecord& record,
         const auto rolled_back = rollback_locked_cross_filesystem_target(
             record, prepared.descriptor, target_parent, target_revision);
         auto terminal =
-            cross_terminal_transition(journal, record, State::target_published, prepared.revision,
-                                      target_revision, dependent.error(), rolled_back.has_value());
+            terminal_transition(journal, record, State::target_published, prepared.revision,
+                                target_revision, dependent.error(), rolled_back.has_value());
         if (!terminal) {
             return std::unexpected(terminal.error());
         }
@@ -1285,13 +1263,13 @@ commit_result(const FilePublicationJournalRecord& record,
     if (auto verified = verify_cross_published_topology(record, prepared.revision, target_revision);
         !verified) {
         auto terminal =
-            cross_terminal_transition(journal, record, State::target_published, prepared.revision,
-                                      target_revision, verified.error(), false);
+            terminal_transition(journal, record, State::target_published, prepared.revision,
+                                target_revision, verified.error(), false);
         return std::unexpected(terminal ? verified.error() : std::move(terminal.error()));
     }
     if (auto dependent_state =
-            cross_transition(journal, record, State::target_published,
-                             State::dependent_state_committed, prepared.revision, target_revision);
+            transition(journal, record, State::target_published, State::dependent_state_committed,
+                       prepared.revision, target_revision);
         !dependent_state) {
         return std::unexpected(std::move(dependent_state.error()));
     }
@@ -1310,35 +1288,21 @@ commit_result(const FilePublicationJournalRecord& record,
     }
     if (auto verified = verify_cross_source_removed_topology(record, target_revision); !verified) {
         auto terminal =
-            cross_terminal_transition(journal, record, State::dependent_state_committed,
-                                      prepared.revision, target_revision, verified.error(), false);
+            terminal_transition(journal, record, State::dependent_state_committed,
+                                prepared.revision, target_revision, verified.error(), false);
         return std::unexpected(terminal ? verified.error() : std::move(terminal.error()));
     }
-    if (auto removed_state =
-            cross_transition(journal, record, State::dependent_state_committed,
-                             State::source_removed, prepared.revision, target_revision);
+    if (auto removed_state = transition(journal, record, State::dependent_state_committed,
+                                        State::source_removed, prepared.revision, target_revision);
         !removed_state) {
         return std::unexpected(std::move(removed_state.error()));
     }
-    if (auto completed = cross_transition(journal, record, State::source_removed, State::complete,
-                                          prepared.revision, target_revision);
+    if (auto completed = transition(journal, record, State::source_removed, State::complete,
+                                    prepared.revision, target_revision);
         !completed) {
         return std::unexpected(std::move(completed.error()));
     }
     return result;
-}
-
-[[nodiscard]] core::Result<void> mark_reconciliation(FilePublicationJournal& journal,
-                                                     const FilePublicationJournalRecord& record,
-                                                     const core::Error& issue) {
-    return terminal_transition(journal, record, record.state, record.target_revision, issue, false);
-}
-
-[[nodiscard]] core::Result<void>
-mark_cross_reconciliation(FilePublicationJournal& journal,
-                          const FilePublicationJournalRecord& record, const core::Error& issue) {
-    return cross_terminal_transition(journal, record, record.state, record.prepared_revision,
-                                     record.target_revision, issue, false);
 }
 
 } // namespace
@@ -1424,8 +1388,8 @@ core::Result<FilePublicationCommitResult> commit_same_filesystem_publication(
     }
     const auto finish_before_publication =
         [&](const core::Error& failure) -> core::Result<FilePublicationCommitResult> {
-        auto terminal =
-            terminal_transition(journal, *record, State::planned, std::nullopt, failure, true);
+        auto terminal = terminal_transition(journal, *record, State::planned, std::nullopt,
+                                            std::nullopt, failure, true);
         if (!terminal) {
             return std::unexpected(std::move(terminal.error()));
         }
@@ -1660,8 +1624,8 @@ core::Result<FilePublicationCommitResult> commit_staged_publication(
             core::same_file(record->source_raw_path, record->expected_source_revision,
                             **persisted_source) &&
             !*prepared && !*target;
-        auto terminal = cross_terminal_transition(journal, *record, State::planned, std::nullopt,
-                                                  std::nullopt, failure, rolled_back);
+        auto terminal = terminal_transition(journal, *record, State::planned, std::nullopt,
+                                            std::nullopt, failure, rolled_back);
         if (!terminal) {
             return std::unexpected(std::move(terminal.error()));
         }
@@ -1699,9 +1663,8 @@ core::Result<FilePublicationCommitResult> commit_staged_publication(
     if (!prepared) {
         return finish_planned(prepared.error());
     }
-    if (auto prepared_state =
-            cross_transition(journal, *record, State::planned, State::target_prepared,
-                             prepared->revision, std::nullopt);
+    if (auto prepared_state = transition(journal, *record, State::planned, State::target_prepared,
+                                         prepared->revision, std::nullopt);
         !prepared_state) {
         const auto removed = remove_descriptor_entry(
             prepared->descriptor, target_parent->descriptor,
@@ -1709,8 +1672,8 @@ core::Result<FilePublicationCommitResult> commit_staged_publication(
             prepared->revision, *record,
             artifact_preparer ? "prepared destination artifact" : "prepared target copy");
         auto terminal =
-            cross_terminal_transition(journal, *record, State::planned, std::nullopt, std::nullopt,
-                                      prepared_state.error(), removed.has_value());
+            terminal_transition(journal, *record, State::planned, std::nullopt, std::nullopt,
+                                prepared_state.error(), removed.has_value());
         if (!terminal) {
             return std::unexpected(std::move(terminal.error()));
         }
@@ -1802,49 +1765,93 @@ core::Result<FilePublicationCommitResult> commit_destination_artifact_publicatio
                                      directory_creation_observer);
 }
 
-core::Result<std::vector<FilePublicationRecoveryResult>> recover_same_filesystem_publications(
-    FilePublicationJournal& journal,
-    const FilePublicationDependentStateCommitter& dependent_state_committer,
-    const core::CancellationToken& cancellation) {
-    if (!dependent_state_committer) {
-        return std::unexpected(publication_error(
-            core::ErrorCode::invalid_argument,
-            "File-publication recovery requires a dependent-state committer", {}));
+namespace {
+
+using RecoveryResult = core::Result<FilePublicationRecoveryResult>;
+using RecoveryOutcome = FilePublicationRecoveryOutcome;
+
+struct PublicationRecovery {
+    FilePublicationJournal& journal;
+    FilePublicationJournalRecord& record;
+    const FilePublicationDependentStateCommitter& dependent_state_committer;
+    const core::CancellationToken& cancellation;
+
+    auto observe(const std::string& path) const {
+        return observe_direct_revision(path, record.source_raw_path, record.target_raw_path,
+                                       record.id);
     }
-    auto records = journal.load_incomplete();
-    if (!records) {
-        return std::unexpected(std::move(records.error()));
+
+    core::Result<void> advance(const State next) {
+        auto saved = transition(journal, record, record.state, next, record.prepared_revision,
+                                record.target_revision);
+        if (saved) {
+            record.state = next;
+        }
+        return saved;
     }
-    std::vector<FilePublicationRecoveryResult> results;
-    results.reserve(records->size());
-    for (auto& record : *records) {
-        if (record.publication != OutputPathPublicationKind::same_filesystem_rename ||
-            prepared_lifecycle(record)) {
-            continue;
+
+    RecoveryResult complete() {
+        if (auto saved = advance(State::complete); !saved) {
+            return std::unexpected(std::move(saved.error()));
         }
-        if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(cancelled(record.source_raw_path, record.target_raw_path));
+        return FilePublicationRecoveryResult{
+            .journal_id = record.id, .outcome = RecoveryOutcome::completed, .issue = std::nullopt};
+    }
+
+    // A successful rollback records its cause but leaves no outstanding issue.
+    // A failed rename rollback reports the error from putting the file back.
+    RecoveryResult terminal(const core::Error& cause,
+                            std::optional<core::Error> outstanding = std::nullopt) {
+        auto saved = terminal_transition(journal, record, record.state, record.prepared_revision,
+                                         record.target_revision, cause, !outstanding);
+        if (!saved) {
+            return std::unexpected(std::move(saved.error()));
         }
-        if (record.state == State::needs_reconciliation) {
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = record.failure});
-            continue;
+        return FilePublicationRecoveryResult{.journal_id = record.id,
+                                             .outcome = outstanding
+                                                            ? RecoveryOutcome::needs_reconciliation
+                                                            : RecoveryOutcome::rolled_back,
+                                             .issue = std::move(outstanding)};
+    }
+
+    RecoveryResult reconcile(const core::Error& issue) {
+        if (issue.code == core::ErrorCode::cancelled) {
+            return std::unexpected(issue);
         }
-        auto source = observe_direct_revision(record.source_raw_path, record.source_raw_path,
-                                              record.target_raw_path, record.id);
-        auto target = observe_direct_revision(record.target_raw_path, record.source_raw_path,
-                                              record.target_raw_path, record.id);
-        if (!source || !target) {
-            auto issue = !source ? std::move(source.error()) : std::move(target.error());
-            auto marked = mark_reconciliation(journal, record, issue);
-            if (!marked) {
-                return std::unexpected(std::move(marked.error()));
+        return terminal(issue, issue);
+    }
+
+    struct LockedCopy {
+        LockedSource source;
+        LockedSource copy;
+    };
+
+    core::Result<LockedCopy> lock_copy(const std::string& path,
+                                       const core::LocalSourceRevision& revision) const {
+        auto source = open_locked_source(record.source_raw_path, record.expected_source_revision,
+                                         cancellation, record.target_raw_path, record.id);
+        if (!source) {
+            return std::unexpected(std::move(source.error()));
+        }
+        const auto& other =
+            path == record.target_raw_path ? record.source_raw_path : record.target_raw_path;
+        auto copy = open_locked_source(path, revision, cancellation, other, record.id);
+        if (!copy) {
+            return std::unexpected(std::move(copy.error()));
+        }
+        if (preserves_source_bytes(record)) {
+            if (auto exact = verify_exact_copy(*source, *copy, record, cancellation); !exact) {
+                return std::unexpected(std::move(exact.error()));
             }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = issue});
-            continue;
+        }
+        return LockedCopy{std::move(*source), std::move(*copy)};
+    }
+
+    RecoveryResult recover_rename() {
+        auto source = observe(record.source_raw_path);
+        auto target = observe(record.target_raw_path);
+        if (!source || !target) {
+            return reconcile(!source ? source.error() : target.error());
         }
         const bool source_matches =
             *source &&
@@ -1853,217 +1860,77 @@ core::Result<std::vector<FilePublicationRecoveryResult>> recover_same_filesystem
             *target &&
             core::same_file(record.target_raw_path, record.expected_source_revision, **target);
         if (source_matches == target_matches) {
-            auto issue = file_operation(record).error(
+            return reconcile(file_operation(record).error(
                 core::ErrorCode::conflict,
-                "Interrupted rename has ambiguous source and target identities");
-            auto marked = mark_reconciliation(journal, record, issue);
-            if (!marked) {
-                return std::unexpected(std::move(marked.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = issue});
-            continue;
+                "Interrupted rename has ambiguous source and target identities"));
         }
-        const auto lock_path = source_matches ? record.source_raw_path : record.target_raw_path;
+        const auto& lock_path = source_matches ? record.source_raw_path : record.target_raw_path;
         auto locked = open_locked_source(lock_path, record.expected_source_revision, cancellation,
                                          record.target_raw_path, record.id);
         if (!locked) {
-            auto issue = std::move(locked.error());
-            if (issue.code == core::ErrorCode::cancelled) {
-                return std::unexpected(std::move(issue));
-            }
-            auto marked = mark_reconciliation(journal, record, issue);
-            if (!marked) {
-                return std::unexpected(std::move(marked.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = issue});
-            continue;
+            return reconcile(locked.error());
         }
-        source = observe_direct_revision(record.source_raw_path, record.source_raw_path,
-                                         record.target_raw_path, record.id);
-        target = observe_direct_revision(record.target_raw_path, record.source_raw_path,
-                                         record.target_raw_path, record.id);
+        source = observe(record.source_raw_path);
+        target = observe(record.target_raw_path);
         if (!source || !target || static_cast<bool>(*source) == static_cast<bool>(*target) ||
             (*source &&
              !core::same_file(record.source_raw_path, record.expected_source_revision, **source)) ||
             (*target &&
              !core::same_file(record.target_raw_path, record.expected_source_revision, **target))) {
-            auto issue = file_operation(record).error(
+            return reconcile(file_operation(record).error(
                 core::ErrorCode::conflict,
-                "Rename topology changed while startup recovery locked the file");
-            auto marked = mark_reconciliation(journal, record, issue);
-            if (!marked) {
-                return std::unexpected(std::move(marked.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = issue});
-            continue;
+                "Rename topology changed while startup recovery locked the file"));
         }
         if (record.state == State::planned && *source) {
-            auto issue = file_operation(record).error(
+            return terminal(file_operation(record).error(
                 core::ErrorCode::cancelled,
-                "Recovered a journaled rename before atomic publication");
-            auto terminal =
-                terminal_transition(journal, record, State::planned, std::nullopt, issue, true);
-            if (!terminal) {
-                return std::unexpected(std::move(terminal.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::rolled_back,
-                               .issue = std::nullopt});
-            continue;
+                "Recovered a journaled rename before atomic publication"));
         }
         if (record.state == State::planned) {
-            auto published = transition(journal, record, State::planned, State::target_published,
-                                        record.expected_source_revision);
-            if (!published) {
-                return std::unexpected(std::move(published.error()));
-            }
-            record.state = State::target_published;
             record.target_revision = record.expected_source_revision;
+            if (auto saved = advance(State::target_published); !saved) {
+                return std::unexpected(std::move(saved.error()));
+            }
         }
         if (!*target || !record.target_revision ||
             !core::same_file(record.target_raw_path, *record.target_revision, **target)) {
-            auto issue = file_operation(record).error(
+            return reconcile(file_operation(record).error(
                 core::ErrorCode::conflict,
-                "Interrupted rename target differs from its journal identity");
-            auto marked = mark_reconciliation(journal, record, issue);
-            if (!marked) {
-                return std::unexpected(std::move(marked.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = issue});
-            continue;
+                "Interrupted rename target differs from its journal identity"));
         }
         if (record.state == State::dependent_state_committed) {
-            auto completed = transition(journal, record, State::dependent_state_committed,
-                                        State::complete, *record.target_revision);
-            if (!completed) {
-                return std::unexpected(std::move(completed.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::completed,
-                               .issue = std::nullopt});
-            continue;
+            return complete();
         }
         if (record.state != State::target_published) {
-            auto issue = file_operation(record).error(
+            return reconcile(file_operation(record).error(
                 core::ErrorCode::invariant,
-                "Same-filesystem recovery encountered an invalid journal state");
-            auto marked = mark_reconciliation(journal, record, issue);
-            if (!marked) {
-                return std::unexpected(std::move(marked.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = issue});
-            continue;
+                "Same-filesystem recovery encountered an invalid journal state"));
         }
         const auto recovered_result = commit_result(record, *record.target_revision);
         if (auto dependent = dependent_state_committer(recovered_result); !dependent) {
             const auto& issue = dependent.error();
             const auto rolled_back = rollback_rename(record, *record.target_revision);
-            auto terminal =
-                terminal_transition(journal, record, State::target_published,
-                                    record.target_revision, issue, rolled_back.has_value());
-            if (!terminal) {
-                return std::unexpected(std::move(terminal.error()));
-            }
-            results.push_back({
-                .journal_id = record.id,
-                .outcome = rolled_back ? FilePublicationRecoveryOutcome::rolled_back
-                                       : FilePublicationRecoveryOutcome::needs_reconciliation,
-                .issue =
-                    rolled_back ? std::nullopt : std::optional<core::Error>{rolled_back.error()},
-            });
-            continue;
+            return rolled_back ? terminal(issue) : terminal(issue, rolled_back.error());
         }
         if (auto verified = verify_published_topology(record, *record.target_revision); !verified) {
-            auto marked = mark_reconciliation(journal, record, verified.error());
-            if (!marked) {
-                return std::unexpected(std::move(marked.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = verified.error()});
-            continue;
+            return reconcile(verified.error());
         }
-        if (auto dependent = transition(journal, record, State::target_published,
-                                        State::dependent_state_committed, *record.target_revision);
-            !dependent) {
-            return std::unexpected(std::move(dependent.error()));
+        if (auto saved = advance(State::dependent_state_committed); !saved) {
+            return std::unexpected(std::move(saved.error()));
         }
-        if (auto completed = transition(journal, record, State::dependent_state_committed,
-                                        State::complete, *record.target_revision);
-            !completed) {
-            return std::unexpected(std::move(completed.error()));
-        }
-        results.push_back({.journal_id = record.id,
-                           .outcome = FilePublicationRecoveryOutcome::completed,
-                           .issue = std::nullopt});
+        return complete();
     }
-    return results;
-}
 
-core::Result<std::vector<FilePublicationRecoveryResult>> recover_cross_filesystem_publications(
-    FilePublicationJournal& journal,
-    const FilePublicationDependentStateCommitter& dependent_state_committer,
-    const core::CancellationToken& cancellation) {
-    if (!dependent_state_committer) {
-        return std::unexpected(publication_error(
-            core::ErrorCode::invalid_argument,
-            "Cross-filesystem recovery requires a dependent-state committer", {}));
-    }
-    auto records = journal.load_incomplete();
-    if (!records) {
-        return std::unexpected(std::move(records.error()));
-    }
-    std::vector<FilePublicationRecoveryResult> results;
-    results.reserve(records->size());
-    const auto reconcile = [&](const FilePublicationJournalRecord& record,
-                               core::Error issue) -> core::Result<void> {
-        if (auto marked = mark_cross_reconciliation(journal, record, issue); !marked) {
-            return marked;
-        }
-        results.push_back({.journal_id = record.id,
-                           .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                           .issue = std::move(issue)});
-        return {};
-    };
-
-    for (auto& record : *records) {
-        if (!prepared_lifecycle(record)) {
-            continue;
-        }
-        if (cancellation.is_cancellation_requested()) {
-            return std::unexpected(cancelled(record.source_raw_path, record.target_raw_path));
-        }
-        if (record.state == State::needs_reconciliation) {
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
-                               .issue = record.failure});
-            continue;
-        }
-
-        auto source = observe_direct_revision(record.source_raw_path, record.source_raw_path,
-                                              record.target_raw_path, record.id);
-        auto prepared = observe_direct_revision(record.prepared_raw_path, record.source_raw_path,
-                                                record.target_raw_path, record.id);
-        auto target = observe_direct_revision(record.target_raw_path, record.source_raw_path,
-                                              record.target_raw_path, record.id);
+    // Each stage releases its locks before the next stage reopens the files.
+    // A prepared destination artifact can have different bytes from the source.
+    RecoveryResult recover_copy() {
+        auto source = observe(record.source_raw_path);
+        auto prepared = observe(record.prepared_raw_path);
+        auto target = observe(record.target_raw_path);
         if (!source || !prepared || !target) {
-            auto issue = !source     ? std::move(source.error())
-                         : !prepared ? std::move(prepared.error())
-                                     : std::move(target.error());
-            if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                return std::unexpected(std::move(marked.error()));
-            }
-            continue;
+            return reconcile(!source     ? source.error()
+                             : !prepared ? prepared.error()
+                                         : target.error());
         }
 
         if (record.state == State::planned) {
@@ -2071,326 +1938,155 @@ core::Result<std::vector<FilePublicationRecoveryResult>> recover_cross_filesyste
                 core::same_file(record.source_raw_path, record.expected_source_revision,
                                 **source) &&
                 !*prepared && !*target) {
-                const auto issue = file_operation(record).error(
+                return terminal(file_operation(record).error(
                     core::ErrorCode::cancelled,
-                    "Recovered a journaled copy before a prepared target became durable");
-                if (auto terminal = cross_terminal_transition(
-                        journal, record, State::planned, std::nullopt, std::nullopt, issue, true);
-                    !terminal) {
-                    return std::unexpected(std::move(terminal.error()));
-                }
-                results.push_back({.journal_id = record.id,
-                                   .outcome = FilePublicationRecoveryOutcome::rolled_back,
-                                   .issue = std::nullopt});
-                continue;
+                    "Recovered a journaled copy before a prepared target became durable"));
             }
             if (!*source ||
                 !core::same_file(record.source_raw_path, record.expected_source_revision,
                                  **source) ||
                 !*prepared || *target) {
-                auto issue = file_operation(record).error(
+                return reconcile(file_operation(record).error(
                     core::ErrorCode::conflict,
-                    "Interrupted copy has ambiguous source, prepared, and target identities");
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                    "Interrupted copy has ambiguous source, prepared, and target identities"));
             }
             if (!preserves_source_bytes(record)) {
-                auto issue = file_operation(record).error(
+                return reconcile(file_operation(record).error(
                     core::ErrorCode::conflict,
                     "Interrupted destination-artifact preparation lacks a durable verified "
-                    "revision");
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                    "revision"));
             }
-            auto locked_source =
-                open_locked_source(record.source_raw_path, record.expected_source_revision,
-                                   cancellation, record.target_raw_path, record.id);
-            auto locked_prepared =
-                open_locked_source(record.prepared_raw_path, **prepared, cancellation,
-                                   record.target_raw_path, record.id);
-            if (!locked_source || !locked_prepared) {
-                auto issue = !locked_source ? std::move(locked_source.error())
-                                            : std::move(locked_prepared.error());
-                if (issue.code == core::ErrorCode::cancelled) {
-                    return std::unexpected(std::move(issue));
-                }
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+            auto locked = lock_copy(record.prepared_raw_path, **prepared);
+            if (!locked) {
+                return reconcile(locked.error());
             }
-            if (auto exact =
-                    verify_exact_copy(*locked_source, *locked_prepared, record, cancellation);
-                !exact) {
-                auto issue = std::move(exact.error());
-                if (issue.code == core::ErrorCode::cancelled) {
-                    return std::unexpected(std::move(issue));
-                }
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+            if (::fsync(locked->copy.source.get()) != 0 ||
+                ::fsync(locked->copy.parent.get()) != 0) {
+                return reconcile(file_operation(record).system_error(
+                    "Making the recovered prepared copy durable failed", errno));
             }
-            if (::fsync(locked_prepared->source.get()) != 0 ||
-                ::fsync(locked_prepared->parent.get()) != 0) {
-                auto issue = file_operation(record).system_error(
-                    "Making the recovered prepared copy durable failed", errno);
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+            record.prepared_revision = locked->copy.revision;
+            if (auto saved = advance(State::target_prepared); !saved) {
+                return std::unexpected(std::move(saved.error()));
             }
-            if (auto adopted =
-                    cross_transition(journal, record, State::planned, State::target_prepared,
-                                     locked_prepared->revision, std::nullopt);
-                !adopted) {
-                return std::unexpected(std::move(adopted.error()));
-            }
-            record.state = State::target_prepared;
-            record.prepared_revision = locked_prepared->revision;
-            prepared = std::optional{locked_prepared->revision};
+            prepared = std::optional{locked->copy.revision};
         }
 
         if (record.state == State::target_prepared) {
             if (!record.prepared_revision || !*source ||
                 !core::same_file(record.source_raw_path, record.expected_source_revision,
                                  **source)) {
-                auto issue = file_operation(record).error(
+                return reconcile(file_operation(record).error(
                     core::ErrorCode::conflict,
-                    "Prepared-copy recovery no longer has the original source identity");
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                    "Prepared-copy recovery no longer has the original source identity"));
             }
             if (!*prepared && !*target) {
-                const auto issue = file_operation(record).error(
+                return terminal(file_operation(record).error(
                     core::ErrorCode::cancelled,
-                    "Recovered after a prepared copy had already been cleaned up");
-                if (auto terminal = cross_terminal_transition(
-                        journal, record, State::target_prepared, record.prepared_revision,
-                        std::nullopt, issue, true);
-                    !terminal) {
-                    return std::unexpected(std::move(terminal.error()));
-                }
-                results.push_back({.journal_id = record.id,
-                                   .outcome = FilePublicationRecoveryOutcome::rolled_back,
-                                   .issue = std::nullopt});
-                continue;
+                    "Recovered after a prepared copy had already been cleaned up"));
             }
             if (*prepared &&
                 core::same_file(record.prepared_raw_path, *record.prepared_revision, **prepared) &&
                 !*target) {
-                auto locked_source =
-                    open_locked_source(record.source_raw_path, record.expected_source_revision,
-                                       cancellation, record.target_raw_path, record.id);
-                auto locked_prepared =
-                    open_locked_source(record.prepared_raw_path, *record.prepared_revision,
-                                       cancellation, record.target_raw_path, record.id);
-                if (!locked_source || !locked_prepared) {
-                    auto issue = !locked_source ? std::move(locked_source.error())
-                                                : std::move(locked_prepared.error());
-                    if (issue.code == core::ErrorCode::cancelled) {
-                        return std::unexpected(std::move(issue));
-                    }
-                    if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                        return std::unexpected(std::move(marked.error()));
-                    }
-                    continue;
-                }
-                if (preserves_source_bytes(record)) {
-                    if (auto exact = verify_exact_copy(*locked_source, *locked_prepared, record,
-                                                       cancellation);
-                        !exact) {
-                        auto issue = std::move(exact.error());
-                        if (issue.code == core::ErrorCode::cancelled) {
-                            return std::unexpected(std::move(issue));
-                        }
-                        if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                            return std::unexpected(std::move(marked.error()));
-                        }
-                        continue;
-                    }
+                auto locked = lock_copy(record.prepared_raw_path, *record.prepared_revision);
+                if (!locked) {
+                    return reconcile(locked.error());
                 }
                 const auto prepared_path = std::filesystem::path{record.prepared_raw_path};
                 const auto target_path = std::filesystem::path{record.target_raw_path};
-                if (auto absent = require_target_absent(locked_prepared->parent,
+                if (auto absent = require_target_absent(locked->copy.parent,
                                                         target_path.filename().native(), record);
                     !absent) {
-                    if (auto marked = reconcile(record, std::move(absent.error())); !marked) {
-                        return std::unexpected(std::move(marked.error()));
-                    }
-                    continue;
+                    return reconcile(absent.error());
                 }
                 if (auto published = rename_no_replace(
-                        locked_prepared->parent, prepared_path.filename().native(),
-                        locked_prepared->parent, target_path.filename().native(), record);
+                        locked->copy.parent, prepared_path.filename().native(), locked->copy.parent,
+                        target_path.filename().native(), record);
                     !published) {
-                    if (auto marked = reconcile(record, std::move(published.error())); !marked) {
-                        return std::unexpected(std::move(marked.error()));
-                    }
-                    continue;
+                    return reconcile(published.error());
                 }
-                if (auto synced = sync_publication_directories(locked_prepared->parent,
-                                                               locked_prepared->parent, record);
+                if (auto synced = sync_publication_directories(locked->copy.parent,
+                                                               locked->copy.parent, record);
                     !synced) {
                     return std::unexpected(std::move(synced.error()));
                 }
-                prepared = std::optional<core::LocalSourceRevision>{};
-                target = record.prepared_revision;
             } else if (*prepared || !*target ||
                        !core::same_file(record.target_raw_path, *record.prepared_revision,
                                         **target)) {
-                auto issue = file_operation(record).error(
+                return reconcile(file_operation(record).error(
                     core::ErrorCode::conflict,
-                    "Prepared-copy publication has ambiguous recovery identities");
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                    "Prepared-copy publication has ambiguous recovery identities"));
             }
             if (auto verified = verify_cross_published_topology(record, *record.prepared_revision,
                                                                 *record.prepared_revision);
                 !verified) {
-                if (auto marked = reconcile(record, std::move(verified.error())); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                return reconcile(verified.error());
             }
-            if (auto published = cross_transition(journal, record, State::target_prepared,
-                                                  State::target_published, record.prepared_revision,
-                                                  record.prepared_revision);
-                !published) {
-                return std::unexpected(std::move(published.error()));
-            }
-            record.state = State::target_published;
             record.target_revision = record.prepared_revision;
+            if (auto saved = advance(State::target_published); !saved) {
+                return std::unexpected(std::move(saved.error()));
+            }
         }
+        return recover_published_copy();
+    }
 
+    RecoveryResult recover_published_copy() {
         if (record.state == State::target_published) {
             if (!record.prepared_revision || !record.target_revision) {
-                auto issue = file_operation(record).error(
+                return reconcile(file_operation(record).error(
                     core::ErrorCode::invariant,
-                    "Published-copy recovery is missing durable target evidence");
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                    "Published-copy recovery is missing durable target evidence"));
             }
-            auto locked_source =
-                open_locked_source(record.source_raw_path, record.expected_source_revision,
-                                   cancellation, record.target_raw_path, record.id);
-            auto locked_target =
-                open_locked_source(record.target_raw_path, *record.target_revision, cancellation,
-                                   record.source_raw_path, record.id);
-            if (!locked_source || !locked_target) {
-                auto issue = !locked_source ? std::move(locked_source.error())
-                                            : std::move(locked_target.error());
-                if (issue.code == core::ErrorCode::cancelled) {
-                    return std::unexpected(std::move(issue));
-                }
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
-            }
-            if (preserves_source_bytes(record)) {
-                if (auto exact =
-                        verify_exact_copy(*locked_source, *locked_target, record, cancellation);
-                    !exact) {
-                    auto issue = std::move(exact.error());
-                    if (issue.code == core::ErrorCode::cancelled) {
-                        return std::unexpected(std::move(issue));
-                    }
-                    if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                        return std::unexpected(std::move(marked.error()));
-                    }
-                    continue;
-                }
+            auto locked = lock_copy(record.target_raw_path, *record.target_revision);
+            if (!locked) {
+                return reconcile(locked.error());
             }
             if (auto verified = verify_cross_published_topology(record, *record.prepared_revision,
                                                                 *record.target_revision);
                 !verified) {
-                if (auto marked = reconcile(record, std::move(verified.error())); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                return reconcile(verified.error());
             }
             const auto recovered_result = commit_result(record, *record.target_revision);
             if (auto dependent = dependent_state_committer(recovered_result); !dependent) {
                 const auto rolled_back = rollback_locked_cross_filesystem_target(
-                    record, locked_target->source, locked_target->parent, *record.target_revision);
-                const auto issue = rolled_back ? dependent.error() : rolled_back.error();
-                if (auto terminal = cross_terminal_transition(
-                        journal, record, State::target_published, record.prepared_revision,
-                        record.target_revision, issue, rolled_back.has_value());
-                    !terminal) {
-                    return std::unexpected(std::move(terminal.error()));
-                }
-                results.push_back({
-                    .journal_id = record.id,
-                    .outcome = rolled_back ? FilePublicationRecoveryOutcome::rolled_back
-                                           : FilePublicationRecoveryOutcome::needs_reconciliation,
-                    .issue = rolled_back ? std::nullopt : std::optional<core::Error>{issue},
-                });
-                continue;
+                    record, locked->copy.source, locked->copy.parent, *record.target_revision);
+                return rolled_back ? terminal(dependent.error()) : reconcile(rolled_back.error());
             }
             const auto source_name =
                 std::filesystem::path{record.source_raw_path}.filename().native();
             const auto target_name =
                 std::filesystem::path{record.target_raw_path}.filename().native();
-            auto current_source = require_locked_source_entry(*locked_source, source_name, record);
+            auto current_source = require_locked_source_entry(locked->source, source_name, record);
             auto current_target =
-                require_descriptor_entry(locked_target->source, locked_target->parent, target_name,
+                require_descriptor_entry(locked->copy.source, locked->copy.parent, target_name,
                                          *record.target_revision, record, "published target");
             if (!current_source || !current_target) {
-                auto issue = !current_source ? std::move(current_source.error())
-                                             : std::move(current_target.error());
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                return reconcile(!current_source ? current_source.error() : current_target.error());
             }
-            if (auto dependent = cross_transition(journal, record, State::target_published,
-                                                  State::dependent_state_committed,
-                                                  record.prepared_revision, record.target_revision);
-                !dependent) {
-                return std::unexpected(std::move(dependent.error()));
+            if (auto saved = advance(State::dependent_state_committed); !saved) {
+                return std::unexpected(std::move(saved.error()));
             }
-            record.state = State::dependent_state_committed;
         }
+        return recover_source_removal();
+    }
 
+    RecoveryResult recover_source_removal() {
         if (record.state == State::dependent_state_committed) {
-            source = observe_direct_revision(record.source_raw_path, record.source_raw_path,
-                                             record.target_raw_path, record.id);
-            prepared = observe_direct_revision(record.prepared_raw_path, record.source_raw_path,
-                                               record.target_raw_path, record.id);
-            target = observe_direct_revision(record.target_raw_path, record.source_raw_path,
-                                             record.target_raw_path, record.id);
+            auto source = observe(record.source_raw_path);
+            auto prepared = observe(record.prepared_raw_path);
+            auto target = observe(record.target_raw_path);
             if (!source || !prepared || !target) {
-                auto issue = !source     ? std::move(source.error())
-                             : !prepared ? std::move(prepared.error())
-                                         : std::move(target.error());
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                return reconcile(!source     ? source.error()
+                                 : !prepared ? prepared.error()
+                                             : target.error());
             }
             if (!record.prepared_revision || !record.target_revision || *prepared || !*target ||
                 !core::same_file(record.target_raw_path, *record.target_revision, **target) ||
                 (*source && !core::same_file(record.source_raw_path,
                                              record.expected_source_revision, **source))) {
-                auto issue = file_operation(record).error(
+                return reconcile(file_operation(record).error(
                     core::ErrorCode::conflict,
-                    "Committed copy has ambiguous source-removal identities");
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                    "Committed copy has ambiguous source-removal identities"));
             }
             std::optional<LockedSource> locked_source;
             if (*source) {
@@ -2398,14 +2094,7 @@ core::Result<std::vector<FilePublicationRecoveryResult>> recover_cross_filesyste
                     open_locked_source(record.source_raw_path, record.expected_source_revision,
                                        cancellation, record.target_raw_path, record.id);
                 if (!opened) {
-                    auto issue = std::move(opened.error());
-                    if (issue.code == core::ErrorCode::cancelled) {
-                        return std::unexpected(std::move(issue));
-                    }
-                    if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                        return std::unexpected(std::move(marked.error()));
-                    }
-                    continue;
+                    return reconcile(opened.error());
                 }
                 locked_source.emplace(std::move(*opened));
             }
@@ -2413,28 +2102,14 @@ core::Result<std::vector<FilePublicationRecoveryResult>> recover_cross_filesyste
                 open_locked_source(record.target_raw_path, *record.target_revision, cancellation,
                                    record.source_raw_path, record.id);
             if (!locked_target) {
-                auto issue = std::move(locked_target.error());
-                if (issue.code == core::ErrorCode::cancelled) {
-                    return std::unexpected(std::move(issue));
-                }
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                return reconcile(locked_target.error());
             }
             if (locked_source) {
                 if (preserves_source_bytes(record)) {
                     if (auto exact =
                             verify_exact_copy(*locked_source, *locked_target, record, cancellation);
                         !exact) {
-                        auto issue = std::move(exact.error());
-                        if (issue.code == core::ErrorCode::cancelled) {
-                            return std::unexpected(std::move(issue));
-                        }
-                        if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                            return std::unexpected(std::move(marked.error()));
-                        }
-                        continue;
+                        return reconcile(exact.error());
                     }
                 }
                 if (auto retained = retain_source_entry(
@@ -2448,58 +2123,95 @@ core::Result<std::vector<FilePublicationRecoveryResult>> recover_cross_filesyste
             if (auto verified =
                     verify_cross_source_removed_topology(record, *record.target_revision);
                 !verified) {
-                if (auto marked = reconcile(record, std::move(verified.error())); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                return reconcile(verified.error());
             }
-            if (auto removed = cross_transition(journal, record, State::dependent_state_committed,
-                                                State::source_removed, record.prepared_revision,
-                                                record.target_revision);
-                !removed) {
-                return std::unexpected(std::move(removed.error()));
+            if (auto saved = advance(State::source_removed); !saved) {
+                return std::unexpected(std::move(saved.error()));
             }
-            record.state = State::source_removed;
         }
 
         if (record.state == State::source_removed) {
             if (!record.target_revision) {
-                auto issue = file_operation(record).error(
+                return reconcile(file_operation(record).error(
                     core::ErrorCode::invariant,
-                    "Source-removed recovery is missing durable target evidence");
-                if (auto marked = reconcile(record, std::move(issue)); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                    "Source-removed recovery is missing durable target evidence"));
             }
             if (auto verified =
                     verify_cross_source_removed_topology(record, *record.target_revision);
                 !verified) {
-                if (auto marked = reconcile(record, std::move(verified.error())); !marked) {
-                    return std::unexpected(std::move(marked.error()));
-                }
-                continue;
+                return reconcile(verified.error());
             }
-            if (auto completed =
-                    cross_transition(journal, record, State::source_removed, State::complete,
-                                     record.prepared_revision, record.target_revision);
-                !completed) {
-                return std::unexpected(std::move(completed.error()));
-            }
-            results.push_back({.journal_id = record.id,
-                               .outcome = FilePublicationRecoveryOutcome::completed,
-                               .issue = std::nullopt});
-            continue;
+            return complete();
         }
 
-        auto issue = file_operation(record).error(
+        return reconcile(file_operation(record).error(
             core::ErrorCode::invariant,
-            "Cross-filesystem recovery encountered an invalid journal state");
-        if (auto marked = reconcile(record, std::move(issue)); !marked) {
-            return std::unexpected(std::move(marked.error()));
+            "Cross-filesystem recovery encountered an invalid journal state"));
+    }
+};
+
+enum class RecoveryKind { rename, prepared };
+
+core::Result<std::vector<FilePublicationRecoveryResult>>
+recover_publications(const RecoveryKind kind, FilePublicationJournal& journal,
+                     const FilePublicationDependentStateCommitter& dependent_state_committer,
+                     const core::CancellationToken& cancellation) {
+    if (!dependent_state_committer) {
+        return std::unexpected(publication_error(
+            core::ErrorCode::invalid_argument,
+            kind == RecoveryKind::prepared
+                ? "Cross-filesystem recovery requires a dependent-state committer"
+                : "File-publication recovery requires a dependent-state committer",
+            {}));
+    }
+    auto records = journal.load_incomplete();
+    if (!records) {
+        return std::unexpected(std::move(records.error()));
+    }
+    std::vector<FilePublicationRecoveryResult> results;
+    results.reserve(records->size());
+    for (auto& record : *records) {
+        if (prepared_lifecycle(record) != (kind == RecoveryKind::prepared) ||
+            (kind == RecoveryKind::rename &&
+             record.publication != OutputPathPublicationKind::same_filesystem_rename)) {
+            continue;
         }
+        if (cancellation.is_cancellation_requested()) {
+            return std::unexpected(cancelled(record.source_raw_path, record.target_raw_path));
+        }
+        if (record.state == State::needs_reconciliation) {
+            results.push_back({.journal_id = record.id,
+                               .outcome = FilePublicationRecoveryOutcome::needs_reconciliation,
+                               .issue = record.failure});
+            continue;
+        }
+        PublicationRecovery recovery{journal, record, dependent_state_committer, cancellation};
+        auto result =
+            kind == RecoveryKind::prepared ? recovery.recover_copy() : recovery.recover_rename();
+        if (!result) {
+            return std::unexpected(std::move(result.error()));
+        }
+        results.push_back(std::move(*result));
     }
     return results;
+}
+
+} // namespace
+
+core::Result<std::vector<FilePublicationRecoveryResult>> recover_same_filesystem_publications(
+    FilePublicationJournal& journal,
+    const FilePublicationDependentStateCommitter& dependent_state_committer,
+    const core::CancellationToken& cancellation) {
+    return recover_publications(RecoveryKind::rename, journal, dependent_state_committer,
+                                cancellation);
+}
+
+core::Result<std::vector<FilePublicationRecoveryResult>> recover_cross_filesystem_publications(
+    FilePublicationJournal& journal,
+    const FilePublicationDependentStateCommitter& dependent_state_committer,
+    const core::CancellationToken& cancellation) {
+    return recover_publications(RecoveryKind::prepared, journal, dependent_state_committer,
+                                cancellation);
 }
 
 namespace {

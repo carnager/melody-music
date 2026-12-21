@@ -77,6 +77,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Search and Quick Pick | 194,047 | 8,911 |
 | Artwork reads on close | 194,019 | 8,939 |
 | Interrupted tag writes | 193,954 | 9,004 |
+| Interrupted renames and copies | 193,666 | 9,292 |
 
 ## Catalogue and file requests
 
@@ -833,6 +834,19 @@ byte. Tests with a real FLAC cover each rename boundary, an altered copy of
 the right length, unexpected siblings, a dangling symlink and journal
 failures. The old recovery could remove an unrelated file at the temporary
 name or move it into the backup directory.
+
+## Interrupted renames and copies
+
+A rename and a prepared copy share journal transitions and the loop over
+unfinished work. Each record returns one outcome. Keep the two recovery
+entry points separate so a failure in one batch still lets the other run.
+
+Recovery locks and verifies both files again at each copy stage. A test
+changes the bytes while matching the source length, permissions and time.
+Another puts a rename and a rewritten file on the same filesystem in one
+journal. Cancelling leaves the work pending, and only the plain rename is
+handled by rename recovery. A failed reconciliation update leaves the
+journal and both paths available for retry.
 
 ## Build sample
 
