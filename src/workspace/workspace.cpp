@@ -2,6 +2,7 @@
 
 #include "workspace/workspace.hpp"
 #include "trackknife/discovery/mdns.hpp"
+#include "workspace/plugin_triggers.hpp"
 
 #include "workspace/desktop_presence.hpp"
 #include "workspace/file_opening.hpp"
@@ -35,8 +36,8 @@ constexpr int persist_debounce_ms = 1'000;
 } // namespace
 
 Workspace::Workspace(QObject* parent)
-    : QObject(parent), desktop_(new DesktopPresence(*this)), opening_(new FileOpening(*this)),
-      outputs_(std::make_unique<OutputChoices>(*this)) {
+    : QObject(parent), desktop_(new DesktopPresence(*this)), triggers_(new PluginTriggers(*this)),
+      opening_(new FileOpening(*this)), outputs_(std::make_unique<OutputChoices>(*this)) {
     catalogue_work_.setMaxThreadCount(1);
     // This computer's engine is always the first link, connected
     // or not; remotes follow when configured.

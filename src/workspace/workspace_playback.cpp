@@ -648,6 +648,27 @@ Workspace::lyricsOfPlaying(const EnginePlayback::State& state) {
     });
 }
 
+PluginEngine Workspace::pluginEngine(const EngineLink& source) const {
+    return {.name = engineName(source.key),
+            .address = source.key.isLocal() ? QString{} : source.setting.address,
+            .here = source.key.isLocal()};
+}
+
+PluginLibrary Workspace::pluginLibrary(const EngineKey& engine) const {
+    const auto* source = link(engine);
+    if (source == nullptr) {
+        return {.engine = {.name = engineName(engine), .address = {}}, .music_folders = {}};
+    }
+    PluginLibrary library{.engine = pluginEngine(*source), .music_folders = {}};
+    if (source->browser) {
+        library.music_folders = source->browser->rootPaths();
+    }
+    if (source->catalogue != nullptr) {
+        library.engine.name = source->catalogue->name();
+    }
+    return library;
+}
+
 std::optional<QFuture<PluginPanelLibrary>> Workspace::pluginLibraryOf(const std::string& raw_path,
                                                                       const std::string& artist,
                                                                       const bool artist_albums) {

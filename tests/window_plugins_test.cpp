@@ -6,6 +6,7 @@
 #include "trackknife/engine/catalogue.hpp"
 #include "window_test.hpp"
 #include "workspace/plugin_host.hpp"
+#include "workspace/plugin_triggers.hpp"
 
 #include "bench/plugin_panel_view.hpp"
 #include "bench/plugin_panel_window.hpp"
@@ -360,7 +361,7 @@ input=$(cat)
 on=$(printf '%s' "$input" | grep -o '"on":"[^"]*"' | cut -d '"' -f 4)
 folders=$(printf '%s' "$input" | grep -o '"folder":"[^"]*"' | cut -d '"' -f 4 | tr '\n' ' ')
 echo "$on $folders" >> '%1'
-[ "$on" = library-changed ] && sleep 1
+while [ -f '%1.hold' ]; do sleep 0.05; done
 exit 0
 )sh")
                          .arg(log)
@@ -395,25 +396,64 @@ exit 0
     QTRY_COMPARE(lines().size(), 2);
     QCOMPARE(lines().back(), QStringLiteral("hand"));
 
-    // The library changed, three times while it ran: once, and once after.
-    window.libraryChanged();
+    auto& triggers = *window.workspace_->triggers_;
+    const auto running = [&folder] {
+        return std::ranges::any_of(qApp->findChildren<QProcess*>(), [&folder](const QProcess* p) {
+            return p->workingDirectory() == folder && p->state() != QProcess::NotRunning;
+        });
+    };
+    QTRY_VERIFY(!running());
+    QFile hold{log + QStringLiteral(".hold")};
+    QVERIFY(hold.open(QIODevice::WriteOnly));
+    hold.close();
+    // Library changes during the first run cause just one follow-up.
+    triggers.libraryChanged();
     QTRY_COMPARE(lines().size(), 3);
-    window.libraryChanged();
-    window.libraryChanged();
+    triggers.libraryChanged();
+    triggers.libraryChanged();
+    QCoreApplication::processEvents();
+    QVERIFY(hold.remove());
     QTRY_COMPARE(lines().size(), 4);
-    QTest::qWait(1'500);
-    QCOMPARE(lines().size(), 4);
+    QTRY_VERIFY(!running());
     QCOMPARE(lines().mid(2),
              (QStringList{QStringLiteral("library-changed"), QStringLiteral("library-changed")}));
 
-    // New albums, told with their folders.
-    window.albumsAdded({AlbumArrival{.artist = "A",
-                                     .album = "B",
-                                     .date = "1999",
-                                     .folder = "/srv/music/A/B",
-                                     .paths = {"/srv/music/A/B/01.flac"}}});
+    // Saving settings keeps the current run and every album waiting for it.
+    const auto arrive = [&triggers](const std::string& album) {
+        const auto path = "/srv/music/A/" + album;
+        triggers.albumsAdded({AlbumArrival{.artist = "A",
+                                           .album = album,
+                                           .date = "1999",
+                                           .folder = path,
+                                           .paths = {path + "/01.flac"}}});
+    };
+    QVERIFY(hold.open(QIODevice::WriteOnly));
+    hold.close();
+    arrive("B");
     QTRY_COMPARE(lines().size(), 5);
     QCOMPARE(lines().back(), QStringLiteral("albums-added /srv/music/A/B"));
+    arrive("C");
+    window.plugin_host_->reload();
+    window.buildPluginTriggers();
+    arrive("D");
+    QVERIFY(hold.remove());
+    QTRY_COMPARE(lines().size(), 6);
+    QTRY_VERIFY(!running());
+    QCOMPARE(lines().back(), QStringLiteral("albums-added /srv/music/A/C /srv/music/A/D"));
+
+    // Disabling the plugin cancels both a blocked program and its queued work.
+    QVERIFY(hold.open(QIODevice::WriteOnly));
+    hold.close();
+    arrive("E");
+    QTRY_COMPARE(lines().size(), 7);
+    QVERIFY(running());
+    arrive("F");
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("hooks")), false);
+    window.plugin_host_->reload();
+    window.buildPluginTriggers();
+    QTRY_VERIFY(!running());
+    QCOMPARE(lines().size(), 7);
+    QVERIFY(!window.findChild<QAction*>(QStringLiteral("action-run-plugin-hooks-page")));
 
     qunsetenv("MELODY_LIBRARY_SETTLE_SECONDS");
     QSettings{}.remove(QStringLiteral("plugins"));

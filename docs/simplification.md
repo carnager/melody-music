@@ -80,6 +80,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Interrupted renames and copies | 193,666 | 9,292 |
 | Catalogue and desktop build dependencies | 193,702 | 9,256 |
 | Up Next selection and queue edits | 193,693 | 9,265 |
+| Plugin triggers and status buttons | 193,671 | 9,287 |
 
 ## Catalogue and file requests
 
@@ -891,6 +892,15 @@ with keyboard focus in either list and duplicate requests from another client.
 A separate comparison against `2aedd960` checked every selection for zero
 through twelve rows, each edit and every drop boundary, including one past
 each end. All 139,260 cases agreed on the resulting order.
+
+## Plugin triggers and status buttons
+
+The workspace sends library events directly to its triggers. Each trigger
+owns its interval, active program and queued follow-up. A status button owns
+its refresh and only looks up the playing engine. It no longer needs to read
+the playing row or copy the engine's music folders. A test blocks a real
+program across settings reload, verifies both queued albums arrive together
+and checks that disabling the plugin stops the next run and clears its queue.
 
 ## Build sample
 

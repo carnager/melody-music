@@ -15,7 +15,6 @@ qt_add_library(
     bench_remote.cpp
     bench_playlists.cpp
     bench_plugins.cpp
-    bench_plugin_triggers.cpp
     bench_plugin_status.cpp
     bench_together.cpp
     bench_favorites.cpp

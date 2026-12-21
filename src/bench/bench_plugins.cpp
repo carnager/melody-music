@@ -8,6 +8,7 @@
 #include "trackknife/engine/catalogue.hpp"
 #include "trackknife/engine/remote_file_work.hpp"
 #include "workspace/plugin_host.hpp"
+#include "workspace/plugin_triggers.hpp"
 #include "workspace/workspace.hpp"
 
 #include "bench/animated_panel_dock.hpp"
@@ -17,6 +18,7 @@
 #include "bench/plugin_list_window.hpp"
 #include "bench/plugin_panel_view.hpp"
 #include "bench/plugin_panel_window.hpp"
+#include "bench/plugin_status_button.hpp"
 #include "bench/settings_keys.hpp"
 #include "trackknife/query/tkq.hpp"
 #include "workspace/library_browser.hpp"
@@ -46,6 +48,32 @@
 #include <memory>
 
 namespace trackknife::bench {
+
+void BenchMainWindow::buildPluginTriggers() {
+    workspace_->triggers_->reload(*plugin_host_);
+    auto* menu = workspace_menu_->findChild<QMenu*>(QStringLiteral("menu-run-plugins"));
+    if (menu == nullptr) {
+        workspace_menu_->addSeparator();
+        menu = workspace_menu_->addMenu(tr("Run"));
+        menu->setObjectName(QStringLiteral("menu-run-plugins"));
+    }
+    menu->clear();
+    for (const auto& plugin : plugin_host_->enabledPlugins()) {
+        for (const auto& trigger : plugin.triggers) {
+            if (!std::ranges::contains(trigger.on, PluginTrigger::When::hand)) {
+                continue;
+            }
+            auto* action = menu->addAction(trigger.label);
+            action->setObjectName(
+                QStringLiteral("action-run-plugin-%1-%2").arg(plugin.name, trigger.id));
+            action->setToolTip(plugin.description.isEmpty() ? plugin.title : plugin.description);
+            connect(action, &QAction::triggered, this, [this, name = plugin.name, id = trigger.id] {
+                workspace_->triggers_->runByHand(name, id);
+            });
+        }
+    }
+    menu->menuAction()->setVisible(!menu->isEmpty());
+}
 
 void BenchMainWindow::addPluginActions(
     QMenu* menu, std::function<void(const Plugin&, const PluginAction&)> run) {
@@ -85,18 +113,7 @@ void BenchMainWindow::runPlugin(const Plugin& plugin, const PluginAction& action
     if (tracks.empty()) {
         return;
     }
-    std::vector<std::string> music_folders;
-    PluginEngine told{.name = workspace_->engineName(engine), .address = {}, .here = true};
-    if (const auto* link = workspace_->link(engine)) {
-        if (link->browser) {
-            music_folders = link->browser->rootPaths();
-        }
-        told.here = engine.isLocal();
-        told.address = engine.isLocal() ? QString{} : link->setting.address;
-        if (link->catalogue != nullptr) {
-            told.name = link->catalogue->name();
-        }
-    }
+    const auto [told, music_folders] = workspace_->pluginLibrary(engine);
     auto albums = pluginAlbums(std::move(tracks), music_folders);
     const auto settings = plugin_host_->settingsFor(plugin);
     // One run per album, or one with them all.
@@ -968,9 +985,9 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
     // A press answered -- what the plugin keeps in the status bar
     // may have changed with it: releases read, a download started.
     if (std::exchange(slot.pressed, false)) {
-        for (auto& status : plugin_statuses_) {
-            if (status->plugin.name == slot.plugin.name) {
-                askPluginStatus(*status);
+        for (auto* status : plugin_statuses_) {
+            if (status->pluginName() == slot.plugin.name) {
+                status->refresh();
             }
         }
     }
@@ -1031,9 +1048,7 @@ BenchMainWindow::PluginPlaying BenchMainWindow::pluginPlaying(const EnginePlayba
         }
     }
     if (const auto* link = workspace_->linkOf(workspace_->transport_)) {
-        told.engine.name = workspace_->engineName(link->key);
-        told.engine.here = link->key.isLocal();
-        told.engine.address = told.engine.here ? QString{} : link->setting.address;
+        told.engine = workspace_->pluginEngine(*link);
         if (link->browser) {
             told.music_folders = link->browser->rootPaths();
         }

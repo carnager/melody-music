@@ -3,10 +3,15 @@
 #include "bench/plugin_status_button.hpp"
 
 #include "uicommon/colour_mix.hpp"
+#include "workspace/workspace.hpp"
 
 #include <QEnterEvent>
 #include <QFontMetrics>
 #include <QPainter>
+#include <QTimer>
+
+#include <chrono>
+#include <utility>
 
 namespace trackknife::bench {
 namespace {
@@ -22,10 +27,61 @@ constexpr int most_counted = 99;
 
 } // namespace
 
-PluginStatusButton::PluginStatusButton(QWidget* parent) : QAbstractButton(parent) {
+PluginStatusButton::PluginStatusButton(Workspace& workspace, const Plugin& plugin,
+                                       const PluginStatus& status, QJsonObject settings,
+                                       QWidget* parent)
+    : QAbstractButton(parent), workspace_(workspace), plugin_(plugin), status_(status),
+      settings_(std::move(settings)) {
+    setObjectName(QStringLiteral("bench-plugin-status-%1-%2").arg(plugin.name, status.id));
+    setToolTip(plugin.title);
+    hide();
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::NoFocus);
     setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    if (const auto minutes = pluginStatusMinutes(plugin, status); minutes > 0) {
+        auto* every = new QTimer(this);
+        connect(every, &QTimer::timeout, this, &PluginStatusButton::refresh);
+        every->start(std::chrono::minutes{minutes});
+    }
+    QTimer::singleShot(0, this, [this] {
+        if (!running_) {
+            refresh();
+        }
+    });
+}
+
+void PluginStatusButton::refresh() {
+    if (running_) {
+        again_ = true;
+        return;
+    }
+    running_ = true;
+    const auto* source = workspace_.linkOf(workspace_.transport_);
+    const auto engine = source != nullptr ? workspace_.pluginEngine(*source) : PluginEngine{};
+    runPluginStatus(plugin_, status_, pluginStatusInput(status_, engine, settings_), this,
+                    [this](const PluginOutcome& outcome) {
+                        running_ = false;
+                        showOutcome(outcome);
+                        if (std::exchange(again_, false)) {
+                            refresh();
+                        }
+                    });
+}
+
+void PluginStatusButton::showOutcome(const PluginOutcome& outcome) {
+    QString problem;
+    const auto content =
+        outcome.succeeded ? parsePluginStatus(outcome.text.toUtf8(), &problem) : std::nullopt;
+    if (!content) {
+        // Keep the last good answer visible and explain why it may be stale.
+        setToolTip(QStringLiteral("%1 failed: %2")
+                       .arg(plugin_.title, outcome.succeeded ? problem : outcome.text));
+        return;
+    }
+    setContent(content->text, content->count);
+    setToolTip(content->detail.isEmpty() ? plugin_.title : content->detail);
+    setVisible(content->shown());
+    emit visibilityChanged();
 }
 
 void PluginStatusButton::setContent(const QString& text, const int count) {

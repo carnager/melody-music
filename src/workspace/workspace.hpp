@@ -65,6 +65,9 @@ struct LoudnessSidecarCommitResult;
 namespace trackknife::bench {
 
 struct PluginPanelLibrary;
+struct PluginLibrary;
+struct PluginEngine;
+class PluginTriggers;
 class PresetService;
 struct TaggerOpening;
 struct ConvertDialogItem;
@@ -126,6 +129,7 @@ class Workspace final : public QObject {
     DesktopNotifier* notifier_{nullptr};
     // What the desktop and Last.fm are told of what plays.
     DesktopPresence* desktop_{nullptr};
+    PluginTriggers* triggers_;
     PresetService* preset_service_{nullptr};
     // This computer's first.
     std::vector<std::unique_ptr<EngineLink>> engines_;
@@ -728,6 +732,8 @@ class Workspace final : public QObject {
     using LyricsAnswer = core::Result<std::optional<metadata::Lyrics>>;
     [[nodiscard]] std::optional<QFuture<LyricsAnswer>>
     lyricsOfPlaying(const EnginePlayback::State& state);
+    [[nodiscard]] PluginEngine pluginEngine(const EngineLink& source) const;
+    [[nodiscard]] PluginLibrary pluginLibrary(const EngineKey& engine) const;
     // What a panel is told of the library, read on a worker: the playing
     // file's tags, from the engine that plays it -- none where it does not
     // have the file -- and, asked for, the tracks of its artist's albums

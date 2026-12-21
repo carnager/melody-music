@@ -2,9 +2,13 @@
 
 #pragma once
 
+#include "workspace/plugins.hpp"
+
 #include <QAbstractButton>
 
 namespace trackknife::bench {
+
+class Workspace;
 
 // A plugin's few words in the status bar -- as quiet as the
 // labels beside them, a count after them in the accent, so that there is
@@ -13,12 +17,17 @@ class PluginStatusButton final : public QAbstractButton {
     Q_OBJECT
 
   public:
-    explicit PluginStatusButton(QWidget* parent = nullptr);
+    PluginStatusButton(Workspace& workspace, const Plugin& plugin, const PluginStatus& status,
+                       QJsonObject settings, QWidget* parent);
 
-    void setContent(const QString& text, int count);
+    void refresh();
+    [[nodiscard]] const QString& pluginName() const noexcept { return plugin_.name; }
     [[nodiscard]] int count() const noexcept { return count_; }
     [[nodiscard]] QSize sizeHint() const override;
     [[nodiscard]] QSize minimumSizeHint() const override { return sizeHint(); }
+
+  signals:
+    void visibilityChanged();
 
   protected:
     void paintEvent(QPaintEvent* event) override;
@@ -28,6 +37,15 @@ class PluginStatusButton final : public QAbstractButton {
   private:
     [[nodiscard]] QString countText() const;
 
+    void setContent(const QString& text, int count);
+    void showOutcome(const PluginOutcome& outcome);
+
+    Workspace& workspace_;
+    Plugin plugin_;
+    PluginStatus status_;
+    QJsonObject settings_;
+    bool running_{false};
+    bool again_{false};
     int count_{0};
     bool hovered_{false};
 };

@@ -12,6 +12,7 @@
 #include "uicommon/debug_log.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/output_choices.hpp"
+#include "workspace/plugin_triggers.hpp"
 #include "workspace/workspace.hpp"
 
 #include "workspace/file_opening.hpp"
@@ -81,7 +82,7 @@ void Workspace::connectLocalEngine() {
     connect(localPlayback(), &EnginePlayback::albumsAdded, this,
             [this](const std::vector<AlbumArrival>& albums) {
                 if (libraryKey().isLocal()) {
-                    view_->albumsAdded(albums);
+                    triggers_->albumsAdded(albums);
                 }
             });
     connect(localPlayback(), &EnginePlayback::artistImageChanged, this,
@@ -303,7 +304,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
     connect(link->playback, &EnginePlayback::albumsAdded, this,
             [this, link](const std::vector<AlbumArrival>& albums) {
                 if (libraryKey() == link->key) {
-                    view_->albumsAdded(albums);
+                    triggers_->albumsAdded(albums);
                 }
             });
     connect(link->playback, &EnginePlayback::artistImageChanged, this,
@@ -435,7 +436,7 @@ void Workspace::adoptLibraryChange(const EngineKey& engine, const std::vector<st
         found->browser->applyChanges(albums, everything);
     }
     if (engine == libraryKey()) {
-        view_->libraryChanged();
+        triggers_->libraryChanged();
     }
     // A file read again may have brought a rating in its tags,
     // which its engine does not tell as one.

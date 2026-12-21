@@ -125,8 +125,6 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void engineRekeyed(EngineLink& engine, const EngineKey& from, bool lists_follow) override;
     void engineRemoving(EngineLink& engine) override;
     void engineRemoved() override;
-    void libraryChanged() override;
-    void albumsAdded(const std::vector<AlbumArrival>& albums) override;
     void enginesSynced() override;
     void engineListsChanged() override { fetchEngineLists(); }
     void engineRatingsChanged(const EngineKey& engine,
@@ -353,55 +351,20 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // pressed, when something was. False when no enabled plugin has it.
     bool showPluginPanel(const QString& plugin, const QString& panel,
                          std::optional<PluginPanelAction> action = std::nullopt);
-    // Each enabled plugin's status entries, in the status bar:
-    // asked when made, every so often, and after their panel answered a
-    // press; shown while they have something to say.
-    struct PluginStatusSlot {
-        Plugin plugin;
-        PluginStatus status;
-        PluginStatusButton* button{nullptr};
-        QTimer* every{nullptr};
-        // Its run on the way: deleted, it stops.
-        QPointer<QObject> run;
-        // Asked again while it ran: once more after.
-        bool again{false};
-    };
-    std::vector<std::unique_ptr<PluginStatusSlot>> plugin_statuses_;
+    std::vector<PluginStatusButton*> plugin_statuses_;
     QWidget* plugin_statuses_box_{nullptr};
     void buildPluginStatuses();
     // The side panels' tabs show their icons -- Lyrics' and those
     // a plugin's panel names -- drawn in the palette's colours, again when
     // it changes.
     void paintPanelIcons();
-    void askPluginStatus(PluginStatusSlot& slot);
     // melody://panel/<plugin>/<panel>?action=…&value=… and
     // melody://list/add?name=…&path=…, opened from within Melody.
     bool openPluginLink(const QUrl& url, bool inside);
     // melody://choose/release: Identify for a plugin's tracks, the release
     // chosen handed back to its panel.
     bool chooseReleaseForPlugin(const QUrl& url, bool inside);
-    // Each enabled plugin's triggers -- run on the library's news,
-    // every so often, at start, or from Workspace › Run. One run of each at a
-    // time; asked again while it runs, it runs once more after.
-    struct PluginTriggerRun {
-        Plugin plugin;
-        PluginTrigger trigger;
-        QTimer* every{nullptr};
-        QAction* hand{nullptr};
-        // Its run on the way: deleted, it stops.
-        QPointer<QObject> run;
-        std::optional<PluginTrigger::When> again;
-        std::vector<AlbumArrival> again_albums;
-    };
-    std::vector<std::unique_ptr<PluginTriggerRun>> plugin_triggers_;
-    // A library changes in bursts -- a scan, a tagger's write: its triggers
-    // run once it has been still a while.
-    QTimer* library_settle_{nullptr};
-    bool triggers_started_{false};
     void buildPluginTriggers();
-    void runPluginTriggers(PluginTrigger::When when, const std::vector<AlbumArrival>& albums = {});
-    void runPluginTrigger(PluginTriggerRun& slot, PluginTrigger::When when,
-                          std::vector<AlbumArrival> albums);
     // No lyrics in the files -- the lyrics providers enabled, in
     // turn, the first to find them shown. A newer track stops the asking.
     void askLyricsProviders(const QString& entry, const EnginePlayback::State& state,

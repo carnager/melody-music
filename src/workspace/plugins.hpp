@@ -224,6 +224,12 @@ struct PluginEngine {
     bool here{true};
 };
 
+// Actions and triggers both receive the source library's engine and roots.
+struct PluginLibrary {
+    PluginEngine engine;
+    std::vector<std::string> music_folders;
+};
+
 // The tracks as albums -- by album artist, album and date, else by folder --
 // each with its folder and that folder relative to the music folder it is
 // in. Pure, for tests.

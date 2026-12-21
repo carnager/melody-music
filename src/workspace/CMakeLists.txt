@@ -114,6 +114,8 @@ qt_add_library(
     plugins.hpp
     plugin_host.cpp
     plugin_host.hpp
+    plugin_triggers.cpp
+    plugin_triggers.hpp
     startup.cpp
     startup.hpp
     preparation_planning.cpp
