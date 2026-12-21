@@ -76,6 +76,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Tag lookups and playlist columns | 194,070 | 8,888 |
 | Search and Quick Pick | 194,047 | 8,911 |
 | Artwork reads on close | 194,019 | 8,939 |
+| Interrupted tag writes | 193,954 | 9,004 |
 
 ## Catalogue and file requests
 
@@ -819,6 +820,19 @@ saw one inventory read where two were needed. Check cancellation as well as
 the selected files. The test now observes the replacement read and closes
 the editor while that second read is still held. Engine tests read a FLAC
 and its pictures after the original file tools have been destroyed.
+
+## Interrupted tag writes
+
+Recovery handles one record at a time. In-place writes and prepared copies
+both report a rollback or a need for reconciliation only after the journal
+accepts it. A failed journal write can be retried on the next start.
+
+For an interrupted rollback, check the written file and the original before
+moving either one. Compare a staged copy with the kept original byte for
+byte. Tests with a real FLAC cover each rename boundary, an altered copy of
+the right length, unexpected siblings, a dangling symlink and journal
+failures. The old recovery could remove an unrelated file at the temporary
+name or move it into the backup directory.
 
 ## Build sample
 

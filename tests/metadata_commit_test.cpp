@@ -284,8 +284,9 @@ open_journal(const TemporaryDirectory& directory, const std::string_view name) {
 
 class CapturingJournal final : public operations::MetadataOperationJournal {
   public:
-    explicit CapturingJournal(operations::MetadataOperationJournal& delegate)
-        : delegate_{delegate} {}
+    explicit CapturingJournal(operations::MetadataOperationJournal& delegate,
+                              std::optional<State> fail_once = std::nullopt)
+        : delegate_{delegate}, fail_once_(fail_once) {}
 
     core::Result<void> create(const operations::MetadataOperationJournalRecord& record) override {
         created_id = record.id;
@@ -295,61 +296,9 @@ class CapturingJournal final : public operations::MetadataOperationJournal {
     core::Result<void>
     transition(const core::StableId& id,
                const operations::MetadataOperationJournalTransition& transition) override {
-        return delegate_.transition(id, transition);
-    }
-
-    core::Result<std::optional<operations::MetadataOperationJournalRecord>>
-    load(const core::StableId& id) const override {
-        return delegate_.load(id);
-    }
-
-    core::Result<std::vector<operations::MetadataOperationJournalRecord>>
-    load_incomplete() const override {
-        return delegate_.load_incomplete();
-    }
-
-    core::Result<std::optional<operations::MetadataOperationBackupRecord>>
-    load_backup(const core::StableId& id) const override {
-        return delegate_.load_backup(id);
-    }
-
-    core::Result<std::vector<operations::MetadataOperationBackupRecord>>
-    load_backups() const override {
-        return delegate_.load_backups();
-    }
-
-    core::Result<void>
-    transition_backup(const core::StableId& id,
-                      const operations::MetadataOperationBackupTransition& transition) override {
-        return delegate_.transition_backup(id, transition);
-    }
-
-    std::optional<core::StableId> created_id;
-
-  private:
-    operations::MetadataOperationJournal& delegate_;
-};
-
-class FailingPublishedTransitionJournal final : public operations::MetadataOperationJournal {
-  public:
-    explicit FailingPublishedTransitionJournal(operations::MetadataOperationJournal& delegate)
-        : delegate_{delegate} {}
-
-    core::Result<void> create(const operations::MetadataOperationJournalRecord& record) override {
-        created_id = record.id;
-        return delegate_.create(record);
-    }
-
-    core::Result<void>
-    transition(const core::StableId& id,
-               const operations::MetadataOperationJournalTransition& transition) override {
-        if (!failed_ && transition.state == State::published) {
-            failed_ = true;
-            return std::unexpected(core::Error{
-                .code = core::ErrorCode::database,
-                .message = "injected published-transition failure",
-                .context = {},
-            });
+        if (transition.state == fail_once_) {
+            fail_once_.reset();
+            return core::fail(core::ErrorCode::database, "injected journal transition failure");
         }
         return delegate_.transition(id, transition);
     }
@@ -384,7 +333,7 @@ class FailingPublishedTransitionJournal final : public operations::MetadataOpera
 
   private:
     operations::MetadataOperationJournal& delegate_;
-    bool failed_{false};
+    std::optional<State> fail_once_;
 };
 
 [[nodiscard]] core::Result<void>
@@ -514,7 +463,7 @@ void rolls_back_dependent_and_journal_failures(const std::filesystem::path& fixt
     if (!journal_plan || !journal_store) {
         return;
     }
-    FailingPublishedTransitionJournal injected{*journal_store};
+    CapturingJournal injected{*journal_store, State::published};
     const auto journal_failed =
         operations::commit_metadata_source(*journal_plan, injected, successful_dependent_commit);
     CHECK(!journal_failed && journal_failed.error().code == core::ErrorCode::database);
@@ -661,6 +610,33 @@ interrupted_record(const metadata::MetadataWritePlanSource& plan, const core::St
     };
 }
 
+bool interrupt_publication(const metadata::MetadataWritePlanSource& plan,
+                           operations::MetadataOperationJournal& journal,
+                           operations::MetadataOperationJournalRecord& record) {
+    CHECK(journal.create(record).has_value());
+    const auto prepared =
+        metadata::prepare_flac_metadata_write_copy(plan, record.prepared_raw_path);
+    CHECK(prepared.has_value());
+    if (!prepared) {
+        return false;
+    }
+    record.prepared_revision = prepared->prepared_revision;
+    CHECK(journal
+              .transition(record.id,
+                          operations::MetadataOperationJournalTransition{
+                              .expected_state = State::planned,
+                              .state = State::prepared,
+                              .prepared_revision = record.prepared_revision,
+                              .published_revision = std::nullopt,
+                              .failure = std::nullopt,
+                          })
+              .has_value());
+    CHECK(::link(record.source_raw_path.c_str(), record.backup_raw_path.c_str()) == 0);
+    CHECK(::rename(record.prepared_raw_path.c_str(), record.source_raw_path.c_str()) == 0);
+
+    return true;
+}
+
 void recovers_publication_interrupted_before_journal_transition(
     const std::filesystem::path& fixture_directory) {
     TemporaryDirectory directory;
@@ -672,26 +648,9 @@ void recovers_publication_interrupted_before_journal_transition(
         return;
     }
     auto record = interrupted_record(*plan, core::StableId::random());
-    CHECK(journal->create(record).has_value());
-    const auto prepared =
-        metadata::prepare_flac_metadata_write_copy(*plan, record.prepared_raw_path);
-    CHECK(prepared.has_value());
-    if (!prepared) {
+    if (!interrupt_publication(*plan, *journal, record)) {
         return;
     }
-    record.prepared_revision = prepared->prepared_revision;
-    CHECK(journal
-              ->transition(record.id,
-                           operations::MetadataOperationJournalTransition{
-                               .expected_state = State::planned,
-                               .state = State::prepared,
-                               .prepared_revision = record.prepared_revision,
-                               .published_revision = std::nullopt,
-                               .failure = std::nullopt,
-                           })
-              .has_value());
-    CHECK(::link(record.source_raw_path.c_str(), record.backup_raw_path.c_str()) == 0);
-    CHECK(::rename(record.prepared_raw_path.c_str(), record.source_raw_path.c_str()) == 0);
 
     std::size_t callback_count = 0U;
     const auto recovered = operations::recover_metadata_operations(
@@ -994,6 +953,20 @@ void recovers_a_write_interrupted_in_place(const std::filesystem::path& fixture_
         return;
     }
     auto record = interrupted_record(*plan, core::StableId::random());
+    record.in_place = true;
+    CHECK(journal->create(record).has_value());
+    // A crash before creating the backup still requires a durable rollback.
+    CapturingJournal failing{*journal, State::rolled_back};
+    const auto first =
+        operations::recover_metadata_operations(failing, successful_dependent_commit);
+    CHECK(!first && first.error().code == core::ErrorCode::database);
+    const auto retry =
+        operations::recover_metadata_operations(failing, successful_dependent_commit);
+    CHECK(retry && retry->size() == 1U &&
+          retry->front().outcome == operations::MetadataRecoveryOutcome::rolled_back);
+    CHECK(read_bytes(source) == original_bytes);
+
+    record = interrupted_record(*plan, core::StableId::random());
     record.in_place = true;
     CHECK(journal->create(record).has_value());
     // The kept bytes, as the commit writes them.
@@ -1707,6 +1680,137 @@ void commits_and_recovers_artwork_at_unchanged_paths(
     const auto recovered_record = restarted->load(record.id);
     CHECK(recovered_record && *recovered_record && (**recovered_record).state == State::complete &&
           (**recovered_record).published_revision == prepared->prepared_revision);
+}
+
+void recovery_requires_durable_reconciliation(const std::filesystem::path& fixture_directory) {
+    TemporaryDirectory directory;
+    const auto source = materialize(fixture_directory, directory.path() / "observe.flac");
+    const auto original = read_bytes(source);
+    auto plan = title_plan(source, "Unused");
+    auto journal = open_journal(directory, "observe.sqlite3");
+    CHECK(plan && journal);
+    if (!plan || !journal) {
+        return;
+    }
+    const auto record = interrupted_record(*plan, core::StableId::random());
+    CHECK(journal->create(record).has_value());
+    // The prepared path is no longer a file. The first attempt to record
+    // this fails, leaving the same evidence for the next start.
+    CHECK(std::filesystem::create_directory(record.prepared_raw_path));
+    CapturingJournal failing{*journal, State::needs_reconciliation};
+    const auto first =
+        operations::recover_metadata_operations(failing, successful_dependent_commit);
+    CHECK(!first && first.error().code == core::ErrorCode::database);
+    const auto retry =
+        operations::recover_metadata_operations(failing, successful_dependent_commit);
+    CHECK(retry && retry->size() == 1U &&
+          retry->front().outcome == operations::MetadataRecoveryOutcome::needs_reconciliation &&
+          retry->front().issue && retry->front().issue->code == core::ErrorCode::unsupported);
+    const auto stored = journal->load(record.id);
+    CHECK(stored && *stored && (**stored).state == State::needs_reconciliation);
+    CHECK(read_bytes(source) == original &&
+          std::filesystem::is_directory(record.prepared_raw_path));
+}
+
+void recovery_preserves_unrelated_siblings(const std::filesystem::path& fixture_directory) {
+    for (const auto* suffix : {"aside", "restore"}) {
+        TemporaryDirectory directory;
+        const auto source = materialize(fixture_directory, directory.path() / "sibling.flac");
+        auto plan = title_plan(source, "Unused");
+        auto journal = open_journal(directory, "sibling.sqlite3");
+        CHECK(plan && journal);
+        if (!plan || !journal) {
+            return;
+        }
+        const auto record = interrupted_record(*plan, core::StableId::random());
+        CHECK(journal->create(record).has_value());
+        const auto sibling =
+            directory.path() / (".trackknife-" + record.id.to_string() + ".metadata-" + suffix);
+        CHECK(std::filesystem::copy_file(source, sibling));
+        const auto original = read_bytes(source);
+        const auto recovered =
+            operations::recover_metadata_operations(*journal, successful_dependent_commit);
+        CHECK(recovered && recovered->size() == 1U &&
+              recovered->front().outcome ==
+                  operations::MetadataRecoveryOutcome::needs_reconciliation);
+        CHECK(read_bytes(source) == original);
+        CHECK(std::filesystem::exists(sibling) && read_bytes(sibling) == original);
+    }
+}
+
+void interrupted_rollback_checks_the_original(const std::filesystem::path& fixture_directory) {
+    enum class Step {
+        staged,
+        aside,
+        restored,
+        copied,
+        damaged_copy,
+        changed_aside,
+        dangling_source
+    };
+    for (const auto step : {Step::staged, Step::aside, Step::restored, Step::copied,
+                            Step::damaged_copy, Step::changed_aside, Step::dangling_source}) {
+        TemporaryDirectory directory;
+        const auto source = materialize(fixture_directory, directory.path() / "rollback.flac");
+        const auto original = read_bytes(source);
+        auto plan = title_plan(source, "Recovered title");
+        auto journal = open_journal(directory, "rollback.sqlite3");
+        CHECK(plan && journal);
+        if (!plan || !journal) {
+            return;
+        }
+        auto record = interrupted_record(*plan, core::StableId::random());
+        if (!interrupt_publication(*plan, *journal, record)) {
+            return;
+        }
+        const auto stem = ".trackknife-" + record.id.to_string() + ".metadata-";
+        const auto aside = directory.path() / (stem + "aside");
+        const auto restore = directory.path() / (stem + "restore");
+        const bool copied = step == Step::copied || step == Step::damaged_copy;
+        if (copied) {
+            CHECK(std::filesystem::copy_file(record.backup_raw_path, restore));
+        } else {
+            std::filesystem::rename(record.backup_raw_path, restore);
+        }
+        if (step != Step::staged) {
+            std::filesystem::rename(source, aside);
+        }
+        if (step == Step::restored) {
+            std::filesystem::rename(restore, source);
+        } else if (step == Step::damaged_copy) {
+            std::ofstream{restore, std::ios::binary}.write("bad!", 4);
+            std::filesystem::resize_file(restore, original.size());
+        } else if (step == Step::changed_aside) {
+            std::ofstream{aside, std::ios::binary | std::ios::app}.put('!');
+        } else if (step == Step::dangling_source) {
+            std::filesystem::create_symlink("missing", source);
+        }
+        const auto recovered =
+            operations::recover_metadata_operations(*journal, successful_dependent_commit);
+        CHECK(recovered && recovered->size() == 1U);
+        if (!recovered || recovered->empty()) {
+            return;
+        }
+        const auto outcome = recovered->front().outcome;
+        using Outcome = operations::MetadataRecoveryOutcome;
+        if (step == Step::damaged_copy || step == Step::changed_aside ||
+            step == Step::dangling_source) {
+            CHECK(outcome == Outcome::needs_reconciliation);
+            CHECK(std::filesystem::exists(aside) && std::filesystem::exists(restore));
+            CHECK(std::filesystem::is_symlink(source) == (step == Step::dangling_source));
+            CHECK(read_bytes(copied ? std::filesystem::path(record.backup_raw_path) : restore) ==
+                  original);
+        } else {
+            CHECK(!std::filesystem::exists(aside) && !std::filesystem::exists(restore));
+            if (step == Step::staged) {
+                CHECK(outcome == Outcome::completed &&
+                      read_bytes(record.backup_raw_path) == original);
+            } else {
+                CHECK(outcome == Outcome::rolled_back && read_bytes(source) == original);
+                CHECK(!std::filesystem::exists(record.backup_raw_path));
+            }
+        }
+    }
 }
 
 void recovers_safe_prepublication_debris_but_retains_ambiguous_paths(
@@ -3720,7 +3824,7 @@ void folder_cover_policy_publication_and_recovery(const std::filesystem::path& f
     // original inode or calling the media-dependent-state callback.
     auto new_folder = folder_plan;
     new_folder.raw_path = (directory.path() / "created.jpg").native();
-    FailingPublishedTransitionJournal interrupted_create{*journal};
+    CapturingJournal interrupted_create{*journal, State::published};
     CHECK(!operations::commit_folder_image(new_folder, interrupted_create));
     auto created_recovery =
         operations::recover_metadata_operations(*journal, successful_dependent_commit);
@@ -3768,7 +3872,7 @@ void folder_cover_policy_publication_and_recovery(const std::filesystem::path& f
         return;
     metadata::FolderImageWritePlan replace{
         .raw_path = folder_plan.raw_path, .image = *red_image, .original = *old_image};
-    FailingPublishedTransitionJournal interrupted{*journal};
+    CapturingJournal interrupted{*journal, State::published};
     CHECK(!operations::commit_folder_image(replace, interrupted));
     CHECK(read_bytes(folder_plan.raw_path) == read_bytes(red));
     auto recovery = operations::recover_metadata_operations(*journal, successful_dependent_commit);
@@ -3920,7 +4024,7 @@ void folder_cover_without_hard_links(const std::filesystem::path& fixtures) {
 
     // Published, then interrupted before the journal said so: recovery
     // completes it and keeps the copy.
-    FailingPublishedTransitionJournal interrupted{*journal};
+    CapturingJournal interrupted{*journal, State::published};
     CHECK(!operations::commit_folder_image(replace(*red_image), interrupted));
     CHECK(read_bytes(cover) == read_bytes(red));
     auto recovered = operations::recover_metadata_operations(*journal, successful_dependent_commit);
@@ -4179,6 +4283,9 @@ int main(const int argc, char** argv) {
         script_written_rating_verifies_over_an_existing_one(fixture_directory);
         commits_and_recovers_artwork_at_unchanged_paths(fixture_directory);
         commits_and_undoes_artwork_in_other_containers(fixture_directory);
+        recovery_requires_durable_reconciliation(fixture_directory);
+        recovery_preserves_unrelated_siblings(fixture_directory);
+        interrupted_rollback_checks_the_original(fixture_directory);
         recovers_safe_prepublication_debris_but_retains_ambiguous_paths(fixture_directory);
         undoes_completed_metadata_and_recovers_interrupted_undo(fixture_directory);
         undoes_text_edits_in_every_writable_container(fixture_directory);
