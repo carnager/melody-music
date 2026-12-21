@@ -173,18 +173,20 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
     // Selection summary and the read-only technical summary
     // share one header row; the technical text clips instead of wrapping
     // (full text in the tooltip) so it never adds rows or width.
-    technical_status_ = new QLabel(this);
-    technical_status_->setObjectName(QStringLiteral("bench-metadata-technical"));
-    technical_status_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    technical_status_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    technical_status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    auto* technical_status = new QLabel(this);
+    connect(session_, &TaggerSession::technicalChanged, technical_status, &QLabel::setText);
+    connect(session_, &TaggerSession::technicalChanged, technical_status, &QWidget::setToolTip);
+    technical_status->setObjectName(QStringLiteral("bench-metadata-technical"));
+    technical_status->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    technical_status->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    technical_status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     {
         auto font = summary_->font();
         font.setBold(true);
         summary_->setFont(font);
-        auto quiet = technical_status_->palette();
+        auto quiet = technical_status->palette();
         quiet.setColor(QPalette::WindowText, TrackknifeStyle::dim(quiet));
-        technical_status_->setPalette(quiet);
+        technical_status->setPalette(quiet);
     }
     auto* header = new Band(Band::Edge::bottom, this);
     header->setObjectName(QStringLiteral("bench-metadata-header"));
@@ -192,9 +194,9 @@ MetadataPropertiesDialog::MetadataPropertiesDialog(
     header_row->setContentsMargins(TrackknifeStyle::gap_large, 10, TrackknifeStyle::gap_large, 10);
     header_row->setSpacing(12);
     summary_->setParent(header);
-    technical_status_->setParent(header);
+    technical_status->setParent(header);
     header_row->addWidget(summary_);
-    header_row->addWidget(technical_status_, 1);
+    header_row->addWidget(technical_status, 1);
     root_layout_->addWidget(header);
 
     read_only_ = new QLabel(this);
@@ -640,8 +642,6 @@ void MetadataPropertiesDialog::sync() {
     read_only_->setTextFormat(session.statusRich() ? Qt::RichText : Qt::PlainText);
     read_only_->setText(session.status());
     read_only_->setToolTip(session.unreadableDetails());
-    technical_status_->setText(session.technical());
-    technical_status_->setToolTip(session.technical());
     apply_summary_->setText(session.applySummary());
     if (loading_ != nullptr) {
         loading_->setText(session.loadingText());

@@ -181,7 +181,6 @@ class MetadataPropertiesDialog final : public QDialog {
     QTableView* fields_{nullptr};
     MetadataFieldReviewBar* field_review_bar_{nullptr};
     QPointer<FileScopeView> file_list_;
-    QLabel* technical_status_{nullptr};
     QTabWidget* metadata_sections_{nullptr};
     MetadataArtworkSection* artwork_section_{nullptr};
     MetadataTextSection* text_section_{nullptr};

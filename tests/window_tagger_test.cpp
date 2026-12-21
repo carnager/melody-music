@@ -18,6 +18,8 @@
 #include <QSemaphore>
 #include <sqlite3.h>
 
+#include <atomic>
+
 namespace trackknife::bench {
 
 class BenchMainWindowTest::Tagger final : public window_test::Fixture {
@@ -28,6 +30,9 @@ class BenchMainWindowTest::Tagger final : public window_test::Fixture {
     void aTaggerUndoesItsWriteUntilClosed();
     void metadataApplyCancellationPreservesDraftForFreshPreview();
     void theTaggerOpensOnCachedTagsAndReadsBehind();
+    void technicalSummaryFollowsTheSelectionWhileProbing();
+    void technicalLimitAppliesToDistinctFiles();
+    void closingCancelsAnOutstandingProbe();
     void onlyChangedMediaCanBeRereadAutomatically();
     void coversStayWithTheirAlbum();
     void metadataRetrySkipsSavedFiles_data();
@@ -421,6 +426,127 @@ void BenchMainWindowTest::Tagger::theTaggerOpensOnCachedTagsAndReadsBehind() {
     QVERIFY(kept != nullptr);
     QCOMPARE(kept->values, std::vector<std::string>{"Typed meanwhile"});
     QTRY_VERIFY(session->canTransform());
+}
+
+void BenchMainWindowTest::Tagger::technicalSummaryFollowsTheSelectionWhileProbing() {
+    auto release = std::make_shared<QSemaphore>();
+    auto calls = std::make_shared<std::atomic_int>(0);
+    TaggerServices services;
+    services.tools.probe =
+        [release, calls](const std::string& path,
+                         const core::CancellationToken&) -> core::Result<engine::FileTechnicals> {
+        ++*calls;
+        if (path == "/album.flac") {
+            return engine::FileTechnicals{"flac", 44'100, 16, 2, 320'500, 60'000};
+        }
+        if (path == "/other.mp3") {
+            release->acquire();
+            return engine::FileTechnicals{"mp3", 48'000, 0, 2, 128'000, 3'600'000};
+        }
+        return core::fail(core::ErrorCode::io, "unreadable");
+    };
+    TaggerSession session{5,
+                          [](std::size_t item) -> std::optional<MetadataPropertiesSource> {
+                              MetadataPropertiesSource source;
+                              source.source.raw_path = item < 2    ? "/album.flac"
+                                                       : item == 2 ? "/other.mp3"
+                                                                   : "/missing";
+                              if (item == 0) {
+                                  source.audio.range = formats::SampleRange{44'100, 132'300};
+                              } else if (item == 1) {
+                                  source.audio.range = formats::SampleRange{132'300, std::nullopt};
+                              }
+                              return source;
+                          },
+                          {},
+                          std::move(services)};
+    const auto unblock = qScopeGuard([&] { release->release(); });
+    session.start();
+    QTRY_COMPARE(calls->load(), 2);
+    QVERIFY(session.technical().contains(QStringLiteral("analyzing 2…")));
+    const auto select = [&](int first, int last) {
+        auto* grid = session.gridModel();
+        session.fileSelection()->select(QItemSelection{grid->index(first, 0), grid->index(last, 0)},
+                                        QItemSelectionModel::ClearAndSelect |
+                                            QItemSelectionModel::Rows);
+    };
+    select(0, 1);
+    // Two seconds in the middle and the final 57 seconds of one physical file.
+    const auto album =
+        QStringLiteral("2 tracks · FLAC · 44100 Hz · 16 bit · 2 ch · 321 kbit/s · total 0:59");
+    QCOMPARE(session.technical(), album);
+    QSignalSpy changes{&session, &TaggerSession::technicalChanged};
+    release->release();
+    QTRY_COMPARE(calls->load(), 3);
+    QTRY_COMPARE(session.durationOf(2), std::optional<std::int64_t>{3'600'000});
+    QCOMPARE(session.technical(), album);
+    QCOMPARE(changes.size(), 0);
+
+    select(0, 2);
+    QCOMPARE(session.technical(), QStringLiteral("3 tracks · mixed codecs · mixed rates · 16 bit · "
+                                                 "2 ch · mixed bitrates · total 1:00:59"));
+    select(2, 2);
+    QCOMPARE(session.technical(), QStringLiteral("MP3 · 48000 Hz · 2 ch · 128 kbit/s · 1:00:00"));
+    session.fileSelection()->clearSelection();
+    QTRY_COMPARE(session.technical(), QStringLiteral("5 tracks · mixed codecs · mixed rates · 16 "
+                                                     "bit · 2 ch · mixed bitrates · 1 unreadable"));
+    QCOMPARE(calls->load(), 3);
+}
+
+void BenchMainWindowTest::Tagger::technicalLimitAppliesToDistinctFiles() {
+    auto calls = std::make_shared<std::atomic_int>(0);
+    TaggerServices services;
+    services.tools.probe = [calls](const std::string&, const core::CancellationToken&) {
+        ++*calls;
+        return engine::FileTechnicals{"flac", 0, 0, 0, 0, 1'000};
+    };
+    TaggerSession session{514,
+                          [](std::size_t item) -> std::optional<MetadataPropertiesSource> {
+                              MetadataPropertiesSource source;
+                              source.source.raw_path =
+                                  "/music/" + std::to_string(item == 0 ? 1 : item);
+                              return source;
+                          },
+                          {},
+                          std::move(services)};
+    session.start();
+    QTRY_COMPARE(session.technical(), QStringLiteral("514 tracks · FLAC · first 512 files"));
+    QCOMPARE(calls->load(), 512);
+    session.fileSelection()->select(session.gridModel()->index(0, 0),
+                                    QItemSelectionModel::ClearAndSelect |
+                                        QItemSelectionModel::Rows);
+    QCOMPARE(session.technical(), QStringLiteral("FLAC · 0:01"));
+    QCOMPARE(calls->load(), 512);
+}
+
+void BenchMainWindowTest::Tagger::closingCancelsAnOutstandingProbe() {
+    auto started = std::make_shared<QSemaphore>();
+    auto resume = std::make_shared<QSemaphore>();
+    auto cancelled = std::make_shared<QSemaphore>();
+    TaggerServices services;
+    services.tools.probe = [started, resume, cancelled](const auto&,
+                                                        const core::CancellationToken& token) {
+        started->release();
+        if (resume->tryAcquire(1, 5000) && token.is_cancellation_requested()) {
+            cancelled->release();
+        }
+        return engine::FileTechnicals{};
+    };
+    {
+        TaggerSession session{1,
+                              [](std::size_t) -> std::optional<MetadataPropertiesSource> {
+                                  MetadataPropertiesSource source;
+                                  source.source.raw_path = "/pending.flac";
+                                  return source;
+                              },
+                              {},
+                              std::move(services)};
+        session.start();
+        QTRY_VERIFY(started->available() > 0);
+    }
+    // A worker can take time to see the cancellation. Closing does not wait.
+    resume->release();
+    QTRY_VERIFY(cancelled->available() > 0);
 }
 
 void BenchMainWindowTest::Tagger::onlyChangedMediaCanBeRereadAutomatically() {

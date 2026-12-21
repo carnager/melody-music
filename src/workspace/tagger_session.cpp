@@ -10,7 +10,6 @@
 #include "bench/metadata_dialog_helpers.hpp"
 #include "bench/metadata_grid_model.hpp"
 #include "bench/settings_keys.hpp"
-#include "trackknife/formats/probe.hpp"
 #include "trackknife/loudness/grouping.hpp"
 #include "trackknife/metadata/draft_document.hpp"
 #include "trackknife/metadata/field_suggestions.hpp"
@@ -18,6 +17,7 @@
 #include "trackknife/musicbrainz/album_groups.hpp"
 #include "trackknife/musicbrainz/bandcamp.hpp"
 #include "trackknife/musicbrainz/discogs.hpp"
+#include "uicommon/track_grouping.hpp"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -247,12 +247,18 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
     }
     connect(&apply_watcher_, &QFutureWatcherBase::finished, this, &TaggerSession::finishApply);
     connect(&technical_watcher_, &QFutureWatcherBase::finished, this, [this] {
-        technical_probing_ = false;
-        auto outcome = technical_watcher_.result();
-        technical_pending_.erase(outcome.first);
-        technical_cache_[outcome.first] = std::move(outcome.second);
+        auto& file = technical_cache_.at(technical_queue_.front());
+        technical_queue_.pop_front();
+        file.pending = false;
+        if (auto result = technical_watcher_.future().takeResult()) {
+            file.info = std::move(*result);
+        }
         pumpTechnicalQueue();
-        updateTechnicalSummary();
+        if (!file.selected.empty()) {
+            --technical_summary_.pending;
+            includeTechnicalFile(file);
+            showTechnicalSummary();
+        }
     });
 }
 
@@ -279,9 +285,6 @@ TaggerSession::~TaggerSession() {
         replaygain_watcher_.waitForFinished();
     }
     technical_cancellation_.request_cancellation();
-    if (technical_probing_) {
-        technical_watcher_.waitForFinished();
-    }
     selection_watcher_.waitForFinished();
 }
 
@@ -960,7 +963,10 @@ void TaggerSession::finishSelection() {
     if (reason == Reread::original) {
         stageAutomaticTransformations();
     }
-    updateTechnicalSummary();
+    // Restoring an empty selection emits no selectionChanged after reset.
+    if (!file_selection_->hasSelection()) {
+        updateTechnicalSummary();
+    }
     emit changed();
     if (reason == Reread::converted) {
         startWritePlan();
@@ -1032,7 +1038,6 @@ void TaggerSession::buildGrid(metadata::StagedMetadataSelection selection) {
     emit gridReady();
     selectAllRows();
     stageAutomaticTransformations();
-    updateTechnicalSummary();
     emit gridFilled();
     emit changed();
 }
@@ -1963,8 +1968,9 @@ std::optional<std::int64_t> TaggerSession::durationOf(const std::size_t item) co
     }
     if (const auto* source = itemSource(item)) {
         if (const auto known = technical_cache_.find(source->raw_path);
-            known != technical_cache_.end() && known->second && known->second->duration_ms >= 0) {
-            return known->second->duration_ms;
+            known != technical_cache_.end() && known->second.info &&
+            known->second.info->duration_ms >= 0) {
+            return known->second.info->duration_ms;
         }
     }
     return std::nullopt;
@@ -3001,207 +3007,138 @@ void TaggerSession::writeUndone(
     readWrittenAgain();
 }
 
-// The read-only technical summary, fed by a bounded background
-// prober with an editor-lifetime path cache.
-
+// The front stays queued until its reply, so there is only one probe in flight.
+// The worker owns its inputs and can finish safely after the editor closes.
 void TaggerSession::pumpTechnicalQueue() {
-    if (technical_probing_ || technical_queue_.empty()) {
-        return;
+    if (!technical_queue_.empty()) {
+        const auto& probe = services_.tools.probe;
+        technical_watcher_.setFuture(
+            QtConcurrent::run(probe ? probe : engine::probe_local_technicals,
+                              technical_queue_.front(), technical_cancellation_.token()));
     }
-    const auto path = technical_queue_.front();
-    technical_queue_.pop_front();
-    technical_probing_ = true;
-    technical_watcher_.setFuture(QtConcurrent::run(
-        [path, probe = services_.tools.probe, token = technical_cancellation_.token()]()
-            -> std::pair<std::string, std::optional<TechnicalInfo>> {
-            auto facts = probe ? probe(path, token) : engine::probe_local_technicals(path, token);
-            if (!facts) {
-                return {path, std::nullopt};
-            }
-            TechnicalInfo info;
-            info.codec = facts->codec;
-            info.sample_rate = facts->sample_rate;
-            info.bits = facts->bits;
-            info.channels = facts->channels;
-            info.bit_rate = facts->bit_rate;
-            info.duration_ms = facts->duration_ms;
-            return {path, info};
-        }));
 }
 
 void TaggerSession::updateTechnicalSummary() {
-    if (grid_model_ == nullptr) {
-        return;
+    // Group occurrences only when the selection changes. A late reply can
+    // populate the file cache without contributing to the current selection.
+    for (auto& [path, file] : technical_cache_) {
+        file.selected.clear();
     }
     const auto items = itemsOrAll();
-    const auto& selection = grid_model_->selection();
-    if (items.empty()) {
-        technical_.clear();
-        emit changed();
+    const auto idle = technical_queue_.empty();
+    technical_summary_ = {};
+    technical_summary_.tracks = items.size();
+    for (const auto item : items) {
+        const auto& path = grid_model_->selection().source(item).raw_path;
+        if (technical_cache_.size() == maximum_technical_probes &&
+            !technical_cache_.contains(path)) {
+            technical_summary_.truncated = true;
+            continue;
+        }
+        auto [entry, added] = technical_cache_.try_emplace(path);
+        if (added) {
+            technical_queue_.push_back(path);
+        }
+        entry->second.selected.push_back(item);
+    }
+    for (const auto& [path, file] : technical_cache_) {
+        if (file.selected.empty()) {
+            continue;
+        }
+        if (file.pending) {
+            ++technical_summary_.pending;
+        } else {
+            includeTechnicalFile(file);
+        }
+    }
+    if (idle) {
+        pumpTechnicalQueue();
+    }
+    showTechnicalSummary();
+}
+
+void TaggerSession::includeTechnicalFile(const TechnicalFile& file) {
+    auto& summary = technical_summary_;
+    if (!file.info) {
+        ++summary.failed;
         return;
     }
-    std::vector<std::string> paths;
-    std::set<std::string> seen;
-    for (const auto item : items) {
-        const auto& raw = selection.source(item).raw_path;
-        if (seen.insert(raw).second) {
-            paths.push_back(raw);
-        }
+    const auto& info = *file.info;
+    if (!info.codec.empty()) {
+        summary.codecs.insert(info.codec);
     }
-    for (const auto& path : paths) {
-        if (technical_cache_.contains(path) || technical_pending_.contains(path)) {
-            continue;
+    const auto include = [](auto& values, auto value) {
+        if (value > 0) {
+            values.insert(value);
         }
-        if (technical_cache_.size() + technical_pending_.size() >= maximum_technical_probes) {
-            technical_truncated_ = true;
+    };
+    include(summary.rates, info.sample_rate);
+    include(summary.depths, info.bits);
+    include(summary.channels, info.channels);
+    include(summary.bitrates, info.bit_rate);
+
+    // Probe a physical file once, but count the length of every occurrence,
+    // including CUE ranges ending at the next track or at the end of the file.
+    if (!summary.total_ms) {
+        return;
+    }
+    const auto millis = [rate = info.sample_rate](std::int64_t samples) {
+        return (samples / rate) * 1'000 + (samples % rate) * 1'000 / rate;
+    };
+    for (const auto item : file.selected) {
+        const auto& range = (*audio_sources_)[item].range;
+        if (range && info.sample_rate > 0 && range->end_sample) {
+            *summary.total_ms += millis(*range->end_sample - range->start_sample);
+        } else if (info.duration_ms >= 0) {
+            const auto start = range && info.sample_rate > 0 ? millis(range->start_sample) : 0;
+            *summary.total_ms += std::max<std::int64_t>(info.duration_ms - start, 0);
+        } else {
+            summary.total_ms.reset();
             break;
         }
-        technical_queue_.push_back(path);
-        technical_pending_.insert(path);
     }
-    pumpTechnicalQueue();
+}
 
-    // Aggregate over analyzed paths: agreement shows the value,
-    // disagreement shows "mixed", unknowns stay silent.
-    const auto merge_text = [](std::optional<std::string>& slot, bool& mixed,
-                               const std::string& value) {
-        if (value.empty()) {
-            return;
-        }
-        if (!slot) {
-            slot = value;
-        } else if (*slot != value) {
-            mixed = true;
-        }
-    };
-    const auto merge_number = [](std::optional<std::int64_t>& slot, bool& mixed,
-                                 const std::int64_t value) {
-        if (value <= 0) {
-            return;
-        }
-        if (!slot) {
-            slot = value;
-        } else if (*slot != value) {
-            mixed = true;
-        }
-    };
-    std::optional<std::string> codec;
-    std::optional<std::int64_t> sample_rate;
-    std::optional<std::int64_t> bits;
-    std::optional<std::int64_t> channels;
-    std::optional<std::int64_t> bit_rate;
-    bool codec_mixed = false;
-    bool rate_mixed = false;
-    bool bits_mixed = false;
-    bool channels_mixed = false;
-    bool bit_rate_mixed = false;
-    std::size_t analyzing = 0U;
-    std::size_t failed = 0U;
-    for (const auto& path : paths) {
-        const auto found = technical_cache_.find(path);
-        if (found == technical_cache_.end()) {
-            if (technical_pending_.contains(path)) {
-                ++analyzing;
-            }
-            continue;
-        }
-        if (!found->second) {
-            ++failed;
-            continue;
-        }
-        const auto& info = *found->second;
-        merge_text(codec, codec_mixed, info.codec);
-        merge_number(sample_rate, rate_mixed, info.sample_rate);
-        merge_number(bits, bits_mixed, info.bits);
-        merge_number(channels, channels_mixed, info.channels);
-        merge_number(bit_rate, bit_rate_mixed, info.bit_rate);
-    }
-
-    // Duration sums per selected item once every involved path is known:
-    // logical tracks convert their sample range at the stream's rate.
-    bool duration_known = analyzing == 0U && failed == 0U;
-    std::int64_t total_ms = 0;
-    if (duration_known) {
-        for (const auto item : items) {
-            const auto found = technical_cache_.find(selection.source(item).raw_path);
-            if (found == technical_cache_.end() || !found->second) {
-                duration_known = false;
-                break;
-            }
-            const auto& info = *found->second;
-            const auto& audio = (*audio_sources_)[item];
-            const auto start_ms = [&]() -> std::int64_t {
-                if (!audio.range || info.sample_rate <= 0) {
-                    return 0;
-                }
-                return (audio.range->start_sample / info.sample_rate) * 1'000 +
-                       ((audio.range->start_sample % info.sample_rate) * 1'000) / info.sample_rate;
-            }();
-            if (audio.range && audio.range->end_sample && info.sample_rate > 0) {
-                const auto samples = *audio.range->end_sample - audio.range->start_sample;
-                total_ms += (samples / info.sample_rate) * 1'000 +
-                            ((samples % info.sample_rate) * 1'000) / info.sample_rate;
-            } else if (info.duration_ms >= 0) {
-                total_ms += std::max<std::int64_t>(info.duration_ms - start_ms, 0);
-            } else {
-                duration_known = false;
-                break;
-            }
-        }
-    }
-
+void TaggerSession::showTechnicalSummary() {
+    const auto& summary = technical_summary_;
     QStringList parts;
-    if (items.size() > 1U) {
-        parts << tr("%1 tracks").arg(items.size());
+    if (summary.tracks > 1U) {
+        parts << tr("%1 tracks").arg(summary.tracks);
     }
-    if (codec_mixed) {
-        parts << tr("mixed codecs");
-    } else if (codec) {
-        parts << QString::fromStdString(*codec).toUpper();
+    const auto describe = [&](const auto& values, const QString& mixed, auto format) {
+        if (values.size() > 1U) {
+            parts << mixed;
+        } else if (!values.empty()) {
+            parts << format(*values.begin());
+        }
+    };
+    describe(summary.codecs, tr("mixed codecs"),
+             [](const auto& codec) { return QString::fromStdString(codec).toUpper(); });
+    describe(summary.rates, tr("mixed rates"), [](int rate) { return tr("%1 Hz").arg(rate); });
+    describe(summary.depths, tr("mixed depths"), [](int bits) { return tr("%1 bit").arg(bits); });
+    describe(summary.channels, tr("mixed channels"),
+             [](int count) { return tr("%1 ch").arg(count); });
+    describe(summary.bitrates, tr("mixed bitrates"),
+             [](std::int64_t rate) { return tr("%1 kbit/s").arg((rate + 500) / 1'000); });
+    if (summary.pending) {
+        parts << tr("analyzing %1…").arg(summary.pending);
     }
-    if (rate_mixed) {
-        parts << tr("mixed rates");
-    } else if (sample_rate) {
-        parts << tr("%1 Hz").arg(*sample_rate);
+    if (summary.failed) {
+        parts << tr("%1 unreadable").arg(summary.failed);
     }
-    if (bits_mixed) {
-        parts << tr("mixed depths");
-    } else if (bits) {
-        parts << tr("%1 bit").arg(*bits);
-    }
-    if (channels_mixed) {
-        parts << tr("mixed channels");
-    } else if (channels) {
-        parts << tr("%1 ch").arg(*channels);
-    }
-    if (bit_rate_mixed) {
-        parts << tr("mixed bitrates");
-    } else if (bit_rate) {
-        parts << tr("%1 kbit/s").arg((*bit_rate + 500) / 1'000);
-    }
-    if (duration_known) {
-        const auto seconds = total_ms / 1'000;
-        const auto text = seconds >= 3'600
-                              ? QStringLiteral("%1:%2:%3")
-                                    .arg(seconds / 3'600)
-                                    .arg((seconds % 3'600) / 60, 2, 10, QLatin1Char('0'))
-                                    .arg(seconds % 60, 2, 10, QLatin1Char('0'))
-                              : QStringLiteral("%1:%2")
-                                    .arg(seconds / 60)
-                                    .arg(seconds % 60, 2, 10, QLatin1Char('0'));
-        parts << (items.size() > 1U ? tr("total %1").arg(text) : text);
-    }
-    if (analyzing > 0U) {
-        parts << tr("analyzing %1…").arg(analyzing);
-    }
-    if (failed > 0U) {
-        parts << tr("%1 unreadable").arg(failed);
-    }
-    if (technical_truncated_) {
+    if (summary.truncated) {
         parts << tr("first %1 files").arg(maximum_technical_probes);
     }
-    technical_ = parts.join(QStringLiteral(" · "));
-    emit changed();
+    if (!summary.pending && !summary.failed && !summary.truncated && summary.total_ms &&
+        summary.tracks) {
+        const auto text = ui::formatTrackDuration(*summary.total_ms);
+        parts << (summary.tracks > 1U ? tr("total %1").arg(text) : text);
+    }
+    const auto text = parts.join(QStringLiteral(" · "));
+    if (technical_ != text) {
+        technical_ = text;
+        emit technicalChanged(text);
+    }
 }
 
 } // namespace trackknife::bench

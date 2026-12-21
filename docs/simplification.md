@@ -72,6 +72,7 @@ git ls-files -z 'src/*.cpp' 'src/*.hpp' | xargs -0 cat | wc -l
 | Batched tag reads | 194,289 | 8,669 |
 | Tagger selection refresh | 194,185 | 8,773 |
 | Playlist refresh after a write | 194,155 | 8,803 |
+| Tag editor audio details | 194,097 | 8,861 |
 
 ## Catalogue and file requests
 
@@ -749,6 +750,20 @@ A local debug sample changed the titles of 1,200 consecutive tracks in a
 `2abd49d4` to 6.5 ms, including building the update index. The model sent one
 change notification for those rows instead of 1,200. The sample checked
 every row and excluded disk access, cover loading and drawing.
+
+## Tag editor audio details
+
+Group the selected rows by file once per selection. As each probe finishes,
+add just that file's contribution and update the technical line. A file can
+supply many CUE ranges or repeated tracks. A late reply still fills the cache
+but only selected rows count. Closing the editor cancels the probe without
+waiting for a reply. The limit warning clears on a smaller cached selection.
+
+A local debug sample opened 8,000 rows sharing 200 files with in-memory
+probe replies. Both versions ran 200 probes and reported 2:13:20. From
+session start to the complete summary the median of five runs after warmup
+fell from 1,054 ms at `3798514f` to 18.2 ms. This measures session work,
+excluding disk, network and window rendering.
 
 ## Build sample
 

@@ -401,8 +401,9 @@ class TaggerSession final : public QObject {
     void storeLayoutState(const QByteArray& geometry, const QByteArray& splitter);
 
   signals:
-    // Anything shown changed.
     void changed();
+    // A probe updates just the read-only line, leaving the controls alone.
+    void technicalChanged(const QString& text);
     // The grid and its models exist, to be drawn; then its files are
     // selected and its first fields shown.
     void gridReady();
@@ -444,13 +445,18 @@ class TaggerSession final : public QObject {
         metadata::MetadataTransformationChain chain;
         QStringList step_sources;
     };
-    struct TechnicalInfo {
-        std::string codec;
-        int sample_rate{0};
-        int bits{0};
-        int channels{0};
-        std::int64_t bit_rate{0};
-        std::int64_t duration_ms{-1};
+    struct TechnicalFile {
+        std::optional<engine::FileTechnicals> info;
+        bool pending{true};
+        std::vector<std::size_t> selected;
+    };
+    struct TechnicalSummary {
+        std::size_t tracks{}, pending{}, failed{};
+        bool truncated{};
+        std::set<std::string> codecs;
+        std::set<int> rates, depths, channels;
+        std::set<std::int64_t> bitrates;
+        std::optional<std::int64_t> total_ms{0};
     };
 
     void persistFieldLayouts();
@@ -498,6 +504,8 @@ class TaggerSession final : public QObject {
                       std::vector<PreparationFeedbackRow> rows, bool retry_offered = false);
     void updateTechnicalSummary();
     void pumpTechnicalQueue();
+    void includeTechnicalFile(const TechnicalFile& file);
+    void showTechnicalSummary();
     void setStatus(const QString& text, bool rich = false);
     void showStickyStatus(const QString& text);
     [[nodiscard]] std::vector<std::size_t> itemsOrAll() const;
@@ -524,7 +532,7 @@ class TaggerSession final : public QObject {
     QFutureWatcher<std::shared_ptr<core::Result<metadata::MetadataTransformationPreview>>>
         automatic_watcher_;
     QFutureWatcher<std::shared_ptr<ReplayGainScanOutcome>> replaygain_watcher_;
-    QFutureWatcher<std::pair<std::string, std::optional<TechnicalInfo>>> technical_watcher_;
+    QFutureWatcher<core::Result<engine::FileTechnicals>> technical_watcher_;
 
     std::vector<persistence::SavedMetadataTransformationChain> transformation_catalog_;
     std::vector<persistence::SavedOutputLayoutProfile> output_layout_catalog_;
@@ -577,11 +585,9 @@ class TaggerSession final : public QObject {
     bool transformation_dialog_open_{false};
     bool identify_dialog_open_{false};
 
-    std::map<std::string, std::optional<TechnicalInfo>> technical_cache_;
+    std::map<std::string, TechnicalFile> technical_cache_;
     std::deque<std::string> technical_queue_;
-    std::set<std::string> technical_pending_;
-    bool technical_probing_{false};
-    bool technical_truncated_{false};
+    TechnicalSummary technical_summary_;
     core::CancellationSource technical_cancellation_;
 
     std::shared_ptr<const operations::PreparationPlan> pending_plan_;
