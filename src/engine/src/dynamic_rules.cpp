@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/dynamic_rules.hpp"
+#include "trackknife/engine/outputs.hpp"
 
 #include "trackknife/core/stable_id.hpp"
 #include "trackknife/core/unicode.hpp"
@@ -121,7 +122,8 @@ struct LastFmAsk {
 // The queue replaced with `paths`, playing from the first.
 [[nodiscard]] core::Result<Json> play_paths(const Catalogue& catalogue, Player& player,
                                             const std::vector<std::string>& paths,
-                                            const std::string& id) {
+                                            const std::string& id, Outputs* outputs,
+                                            const Json& params) {
     if (paths.empty()) {
         return std::unexpected(finds_nothing(id));
     }
@@ -134,13 +136,15 @@ struct LastFmAsk {
     }
     const auto start = entries->front().entry_id;
     const auto count = entries->size();
-    // The queue is this rule's selection until it is replaced or
-    // edited.
-    player.replace_queue(std::move(*entries), {}, id);
-    if (auto played = player.play_entry(start); !played) {
-        return std::unexpected(std::move(played.error()));
-    }
-    return Json{{"playing", start.to_string()}, {"tracks", count}};
+    return start_playback(outputs, params, [&]() -> core::Result<Json> {
+        // The queue is this rule's selection until it is replaced or
+        // edited.
+        player.replace_queue(std::move(*entries), {}, id);
+        if (auto played = player.play_entry(start); !played) {
+            return std::unexpected(std::move(played.error()));
+        }
+        return Json{{"playing", start.to_string()}, {"tracks", count}};
+    });
 }
 
 [[nodiscard]] DynamicRule shipped(const char* id, const char* name, const char* query,
@@ -413,7 +417,7 @@ void DynamicRules::forget(const std::size_t observer) {
 
 void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRules& rules,
                                    DynamicPicker& picker, const Catalogue& catalogue,
-                                   Player& player, JobRegistry& jobs) {
+                                   Player& player, JobRegistry& jobs, Outputs* outputs) {
     dispatcher.on("dynamic.rules", [&rules](const Json&) -> core::Result<Json> {
         auto all = Json::array();
         for (const auto& rule : rules.all()) {
@@ -439,42 +443,43 @@ void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRule
         }
         return Json{{"id", id}};
     });
-    dispatcher.on(
-        "dynamic.play",
-        [&rules, &picker, &catalogue, &player, &jobs](const Json& params) -> core::Result<Json> {
-            const auto id = params.value("id", std::string{});
-            auto rule = rules.find(id);
-            if (!rule) {
-                return core::fail(core::ErrorCode::not_found, "there is no such rule",
-                                  {{.key = "id", .value = id}});
-            }
-            if (rule->from_library()) {
-                auto picked = picker.pick(*rule);
-                if (!picked) {
-                    return std::unexpected(std::move(picked.error()));
-                }
-                return play_paths(catalogue, player, picked->paths, id);
-            }
-            // Last.fm takes seconds to answer.
-            if (auto ask = lastfm_ask(*rule); !ask) {
-                return std::unexpected(std::move(ask.error()));
-            }
-            const auto job =
-                jobs.submit("dynamic.play",
-                            [&picker, &catalogue, &player,
-                             rule = std::move(*rule)](const core::CancellationToken& cancellation,
-                                                      const JobRegistry::Reporter&) -> Json {
-                                auto picked = picker.pick(rule, cancellation);
-                                auto played =
-                                    picked ? play_paths(catalogue, player, picked->paths, rule.id)
-                                           : core::Result<Json>{std::unexpected(picked.error())};
-                                if (!played) {
-                                    return Json{{"error", played.error().message}};
-                                }
-                                return *played;
-                            });
-            return Json{{"job_id", job.to_string()}};
-        });
+    dispatcher.on("dynamic.play",
+                  [&rules, &picker, &catalogue, &player, &jobs,
+                   outputs](const Json& params) -> core::Result<Json> {
+                      const auto id = params.value("id", std::string{});
+                      auto rule = rules.find(id);
+                      if (!rule) {
+                          return core::fail(core::ErrorCode::not_found, "there is no such rule",
+                                            {{.key = "id", .value = id}});
+                      }
+                      if (rule->from_library()) {
+                          auto picked = picker.pick(*rule);
+                          if (!picked) {
+                              return std::unexpected(std::move(picked.error()));
+                          }
+                          return play_paths(catalogue, player, picked->paths, id, outputs, params);
+                      }
+                      // Last.fm takes seconds to answer.
+                      if (auto ask = lastfm_ask(*rule); !ask) {
+                          return std::unexpected(std::move(ask.error()));
+                      }
+                      const auto job = jobs.submit(
+                          "dynamic.play",
+                          [&picker, &catalogue, &player, outputs, params,
+                           rule = std::move(*rule)](const core::CancellationToken& cancellation,
+                                                    const JobRegistry::Reporter&) -> Json {
+                              auto picked = picker.pick(rule, cancellation);
+                              auto played =
+                                  picked ? play_paths(catalogue, player, picked->paths, rule.id,
+                                                      outputs, params)
+                                         : core::Result<Json>{std::unexpected(picked.error())};
+                              if (!played) {
+                                  return Json{{"error", played.error().message}};
+                              }
+                              return *played;
+                          });
+                      return Json{{"job_id", job.to_string()}};
+                  });
 }
 
 void follow_queue_rule(DynamicRules& rules, Player& player) {

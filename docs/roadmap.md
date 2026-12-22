@@ -30,7 +30,7 @@ These checks remain before 1.0.
 - [ ] Switch playback between a phone, desktop and UPnP speaker.
   Check media keys, the phone widget and reconnection from both clients.
 - [ ] **The quiet period:** a few weeks of everyday use with no protocol or
-  schema change, counted from the last level bump (level 46 on 2026-12-21;
+  schema change, counted from the last level bump (level 47 on 2026-12-23;
   schema 53 on 2026-10-04).
 - [ ] **Measure again on the real setup** what changed since the measurements
   of 2026-10-03 (`docs/release-measurements.md`): a tag write on the NAS with

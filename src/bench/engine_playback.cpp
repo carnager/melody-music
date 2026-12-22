@@ -65,6 +65,11 @@ EnginePlayback::EnginePlayback(const CatalogueSource& catalogues, QObject* paren
     position_timer_->start();
 }
 
+std::string EnginePlayback::agentId() const {
+    const std::lock_guard guard{mutex_};
+    return agent_id_;
+}
+
 bool EnginePlayback::open() {
     client_ = handshake();
     return client_ != nullptr;
@@ -91,6 +96,8 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
         bool tell = false;
         {
             const std::lock_guard guard{mutex_};
+            const auto name = info->value("name", std::string{});
+            agent_id_ = name.empty() ? std::string{} : "agent:" + name;
             tell = said != version_said_;
             version_said_ = said;
         }
@@ -723,6 +730,12 @@ void EnginePlayback::send(std::vector<std::pair<QString, protocol::Json>> calls)
                 }
                 continue;
             }
+            if (answer->contains("choose_output") && answer->at("choose_output") == true) {
+                emit outputNeeded();
+            } else if (const auto moved = answer->find("output_switch"); moved != answer->end()) {
+                emit outputSwitched(QString::fromStdString(moved->value("from", std::string{})),
+                                    QString::fromStdString(moved->value("to", std::string{})));
+            }
             // Only a state is taken as one: list.play answers what it
             // started, and the state asked for after it says the rest.
             if (answer->contains("status")) {
@@ -1132,22 +1145,26 @@ void EnginePlayback::pickDynamic(const DynamicPlaylistDefinition& rule,
 }
 
 void EnginePlayback::play(const std::vector<LocalTrackRow>& rows, const core::StableId& entry,
-                          const QString& list) {
-    auto calls = queueCalls(rows, list);
+                          const std::string& fallback) {
+    auto calls = queueCalls(rows, {});
     calls.emplace_back(QStringLiteral("playback.play"),
-                       protocol::Json{{"entry", entry.to_string()}});
+                       protocol::Json{{"entry", entry.to_string()}, {"fallback_output", fallback}});
     send(std::move(calls));
 }
 
-void EnginePlayback::playList(const QString& list, const core::StableId& entry) {
+void EnginePlayback::playList(const QString& list, const core::StableId& entry,
+                              const std::string& fallback) {
     std::vector<std::pair<QString, protocol::Json>> calls;
-    calls.emplace_back(QStringLiteral("list.play"),
-                       protocol::Json{{"id", list.toStdString()}, {"entry", entry.to_string()}});
+    calls.emplace_back(QStringLiteral("list.play"), protocol::Json{{"id", list.toStdString()},
+                                                                   {"entry", entry.to_string()},
+                                                                   {"fallback_output", fallback}});
     calls.emplace_back(QStringLiteral("playback.state"), protocol::Json::object());
     send(std::move(calls));
 }
 
-void EnginePlayback::resume() { send(QStringLiteral("playback.resume"), protocol::Json::object()); }
+void EnginePlayback::resume(const std::string& fallback) {
+    send(QStringLiteral("playback.resume"), protocol::Json{{"fallback_output", fallback}});
+}
 
 void EnginePlayback::pause() { send(QStringLiteral("playback.pause"), protocol::Json::object()); }
 

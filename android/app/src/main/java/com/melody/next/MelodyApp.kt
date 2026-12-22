@@ -49,12 +49,16 @@ class MelodyApp : Application() {
     /** A connection to each engine whose lists are shown besides the main one's. */
     val otherClients = kotlinx.coroutines.flow.MutableStateFlow<List<EngineClient>>(emptyList())
 
+    private fun newClient() = EngineClient(scope, nearby = nearby, speakerName = {
+        settings.speakerName.takeIf { settings.speaker }
+    })
+
     /** The other engines follow the settings: connected, or let go. */
     fun updateOtherEngines() {
         otherClients.value.forEach { it.disconnect() }
         otherCovers.clear()
         otherClients.value = settings.otherEngines.map { endpoint ->
-            EngineClient(scope, nearby = nearby).also { it.connect(endpoint) }
+            newClient().also { it.connect(endpoint) }
         }
         if (followed.value !== client && followed.value !in otherClients.value) following.gone(followed.value, client)
         updateSpeaker()
@@ -141,7 +145,7 @@ class MelodyApp : Application() {
             com.melody.next.engine.discoverEngines(this)
                 .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, emptyList())
         )
-        client = EngineClient(scope, nearby = nearby)
+        client = newClient()
         scope.launch {
             client.engineId.collect { id -> if (id != null && id != settings.engineId) settings.engineId = id }
         }

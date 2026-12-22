@@ -71,6 +71,8 @@ class EnginePlayback final : public QObject {
     // under a running window, and a client that never notices keeps sending
     // transport commands into a dead socket.
     [[nodiscard]] bool active() const;
+    // The identity this engine uses when offering its speakers to another.
+    [[nodiscard]] std::string agentId() const;
 
     // The engine's queue, asked for rather than remembered. Used when a window
     // attaches to an engine that is already playing: the queue is the engine's
@@ -239,12 +241,12 @@ class EnginePlayback final : public QObject {
     // their own identities, so the engine's queue and the model
     // agree about which entry is which without a second mapping.
     void play(const std::vector<LocalTrackRow>& rows, const core::StableId& entry,
-              const QString& list = {});
+              const std::string& fallback);
 
     // Plays `entry` of the engine's own copy of `list`, which
     // becomes the queue -- nothing of the list is sent. The list's edits must
     // have reached the engine first (EngineListSync::sendNow).
-    void playList(const QString& list, const core::StableId& entry);
+    void playList(const QString& list, const core::StableId& entry, const std::string& fallback);
 
     // The up-next order, stated rather than rebuilt one request at a time.
     // Entries not already in the engine's queue are added to it: an engine
@@ -252,7 +254,7 @@ class EnginePlayback final : public QObject {
     // in the playing list.
     void setRequests(const audio::RequestQueue<LocalTrackRow>& requests);
 
-    void resume();
+    void resume(const std::string& fallback);
     void pause();
     void stop();
     void next();
@@ -305,6 +307,8 @@ class EnginePlayback final : public QObject {
     // The engine refused a command, with its reason -- a track the output
     // could not play, say. Emitted on this object's thread.
     void failed(const QString& message);
+    void outputSwitched(const QString& from, const QString& to);
+    void outputNeeded();
     // What the engine's version means for working with it -- it is
     // older, or speaks another protocol and is not used -- said once until
     // it changes. Emitted on this object's thread.
@@ -389,6 +393,7 @@ class EnginePlayback final : public QObject {
     mutable std::mutex mutex_;
     // The last versionNotice, so that it is said once.
     std::string version_said_;
+    std::string agent_id_;
     // The level the engine said it speaks, on the last connect.
     std::atomic_int engine_level_{0};
     State state_;

@@ -592,6 +592,10 @@ void BenchMainWindow::refreshPlaybackBufferChecks() {
     }
 }
 
+void BenchMainWindow::showOutputMenu() {
+    device_menu_->popup(device_button_->mapToGlobal(QPoint{0, device_button_->height()}));
+}
+
 void BenchMainWindow::rebuildDeviceMenu() {
     device_menu_->clear();
     // The previous rebuild's output group, whose actions clear() just took.

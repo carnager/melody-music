@@ -14,6 +14,7 @@
 namespace trackknife::engine {
 
 class Catalogue;
+class Outputs;
 
 // The player's state as a client sees it. Raw paths are base64, because a
 // path is bytes and a JSON string must be valid UTF-8.
@@ -36,7 +37,7 @@ class Catalogue;
 // client that asks with a format. Without one, an entry is
 // formatted from what it says of itself.
 void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
-                               const Catalogue* catalogue = nullptr);
+                               const Catalogue* catalogue = nullptr, Outputs* outputs = nullptr);
 
 // Pushed state events, so a client learns a track changed without
 // asking. The engine samples its own player and emits when something a client

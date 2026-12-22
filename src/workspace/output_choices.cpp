@@ -165,8 +165,7 @@ OutputChoices::OutputSummary OutputChoices::takeOutputs(const EnginePlayback::St
             workspace_.view()->showMessage(QStringLiteral("System audio output changed"), 5'000);
         }
     }
-    // The chosen agent going away and coming back is worth saying;
-    // the music waits for it either way.
+    // A disconnect alone leaves playback on the chosen speaker.
     const auto chosen = [](const std::vector<EnginePlayback::State::Output>& outputs) {
         const auto found = std::ranges::find_if(outputs, &EnginePlayback::State::Output::selected);
         return found == outputs.end() ? std::optional<EnginePlayback::State::Output>{}
@@ -179,9 +178,9 @@ OutputChoices::OutputSummary OutputChoices::takeOutputs(const EnginePlayback::St
     if (engine_output_seen_ && was && now && was->id == now->id && !now->local &&
         was->online != now->online) {
         workspace_.view()->showMessage(
-            now->online
-                ? QStringLiteral("%1 is back").arg(outputLabel(*now))
-                : QStringLiteral("%1 went away · playback waits for it").arg(outputLabel(*now)),
+            now->online ? QStringLiteral("%1 is back").arg(outputLabel(*now))
+                        : QStringLiteral("%1 is offline · press Play to listen here")
+                              .arg(outputLabel(*now)),
             5'000);
     }
     const auto* playing = workspace_.linkOf(workspace_.transport_);
@@ -303,10 +302,9 @@ OutputChoices::OutputMenu OutputChoices::outputMenu() const {
                 label += QStringLiteral(" (offline)");
             }
             QString tooltip;
-            // An offline agent can still be chosen: the music waits there
-            // and starts when it is back.
             if (!output.online) {
-                tooltip = QStringLiteral("Not connected. Chosen, it plays as soon as it is back.");
+                tooltip =
+                    QStringLiteral("Offline. Press Play to listen here or choose another speaker.");
             }
             menu.speakers.push_back(OutputMenu::Speaker{.id = output.id,
                                                         .label = std::move(label),

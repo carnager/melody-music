@@ -524,14 +524,20 @@ void Workspace::playRow(ListTab& tab, const int row) {
                 return;
             }
             if (ready) {
-                playback->playList(document_text(id), entry);
+                playback->playList(document_text(id), entry, fallbackOutput());
             } else {
                 view_->showMessage(tr("Could not sync this playlist for playback."), 5'000);
             }
         });
     } else {
-        playback->play(rows, entry);
+        playback->play(rows, entry, fallbackOutput());
     }
+}
+
+std::string Workspace::fallbackOutput() const {
+    // "local" means the engine's machine. On other engines this computer
+    // registers as an agent under its engine name, even if renamed in the menu.
+    return transport_ == localPlayback() ? "local" : localPlayback()->agentId();
 }
 
 void Workspace::togglePlayPause() {
@@ -541,7 +547,7 @@ void Workspace::togglePlayPause() {
     if (transport_->state().status == QStringLiteral("playing")) {
         transport_->pause();
     } else {
-        transport_->resume();
+        transport_->resume(fallbackOutput());
     }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/list_methods.hpp"
+#include "trackknife/engine/outputs.hpp"
 
 #include "trackknife/engine/local_catalogue.hpp"
 #include "trackknife/engine/player.hpp"
@@ -428,7 +429,7 @@ void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& playe
 }
 
 void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspace, EventSink sink,
-                           Player& player, const LocalCatalogue* catalogue) {
+                           Player& player, const LocalCatalogue* catalogue, Outputs* outputs) {
     // Every client hears of every change, so a list open in two places is
     // refreshed -- or, with unsaved edits, flagged -- in both.
     const auto changed = [sink](const persistence::EngineListSummary* summary,
@@ -905,50 +906,55 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
     });
 
     // A client can fill an empty queue without starting playback.
-    dispatcher.on("list.play", [&workspace, &player](const Json& params) -> core::Result<Json> {
-        auto id = required_id(params);
-        if (!id) {
-            return std::unexpected(std::move(id.error()));
-        }
-        auto list = workspace.load_engine_list(*id);
-        if (!list) {
-            return std::unexpected(std::move(list.error()));
-        }
-        if (!*list || (*list)->items.empty()) {
-            return core::fail(core::ErrorCode::not_found,
-                              *list ? "the list is empty" : "there is no such list",
-                              {{.key = "id", .value = id->to_string()}});
-        }
-        if (params.contains("start") && !params.at("start").is_boolean()) {
-            return std::unexpected(bad_params("start must be a boolean", "start"));
-        }
-        auto start = (*list)->items.front().entry_id;
-        if (const auto entry = params.find("entry"); entry != params.end() && entry->is_string()) {
-            auto parsed = core::StableId::parse(entry->get<std::string>());
-            if (!parsed) {
-                return std::unexpected(bad_params("entry is not an identity", "entry"));
+    dispatcher.on(
+        "list.play", [&workspace, &player, outputs](const Json& params) -> core::Result<Json> {
+            auto id = required_id(params);
+            if (!id) {
+                return std::unexpected(std::move(id.error()));
             }
-            start = *parsed;
-        }
-        if (std::ranges::none_of((*list)->items,
-                                 [&](const auto& item) { return item.entry_id == start; })) {
-            return core::fail(core::ErrorCode::not_found,
-                              "the selected entry is no longer in the list");
-        }
-        // The queue knows its list, for the list's continuation.
-        if (!player.replace_queue(queue_of(std::move((*list)->items)), id->to_string(), {},
-                                  params.value("require_empty", false)))
-            return core::fail(
-                core::ErrorCode::conflict,
-                "Another controller started a queue here. Check it before replacing it.");
-        if (!params.value("start", true)) {
-            return Json{{"playing", nullptr}};
-        }
-        if (auto played = player.play_entry(start); !played) {
-            return std::unexpected(std::move(played.error()));
-        }
-        return Json{{"playing", start.to_string()}};
-    });
+            auto list = workspace.load_engine_list(*id);
+            if (!list) {
+                return std::unexpected(std::move(list.error()));
+            }
+            if (!*list || (*list)->items.empty()) {
+                return core::fail(core::ErrorCode::not_found,
+                                  *list ? "the list is empty" : "there is no such list",
+                                  {{.key = "id", .value = id->to_string()}});
+            }
+            if (params.contains("start") && !params.at("start").is_boolean()) {
+                return std::unexpected(bad_params("start must be a boolean", "start"));
+            }
+            auto start = (*list)->items.front().entry_id;
+            if (const auto entry = params.find("entry");
+                entry != params.end() && entry->is_string()) {
+                auto parsed = core::StableId::parse(entry->get<std::string>());
+                if (!parsed) {
+                    return std::unexpected(bad_params("entry is not an identity", "entry"));
+                }
+                start = *parsed;
+            }
+            if (std::ranges::none_of((*list)->items,
+                                     [&](const auto& item) { return item.entry_id == start; })) {
+                return core::fail(core::ErrorCode::not_found,
+                                  "the selected entry is no longer in the list");
+            }
+            const auto load = [&]() -> core::Result<Json> {
+                // The queue knows its list, for the list's continuation.
+                if (!player.replace_queue(queue_of(std::move((*list)->items)), id->to_string(), {},
+                                          params.value("require_empty", false)))
+                    return core::fail(
+                        core::ErrorCode::conflict,
+                        "Another controller started a queue here. Check it before replacing it.");
+                if (!params.value("start", true)) {
+                    return Json{{"playing", nullptr}};
+                }
+                if (auto played = player.play_entry(start); !played) {
+                    return std::unexpected(std::move(played.error()));
+                }
+                return Json{{"playing", start.to_string()}};
+            };
+            return params.value("start", true) ? start_playback(outputs, params, load) : load();
+        });
 }
 
 } // namespace trackknife::engine

@@ -38,7 +38,23 @@
 
 namespace trackknife::bench {
 
-void Workspace::sayVersion(EnginePlayback& playback) {
+void Workspace::connectPlaybackNotices(EnginePlayback& playback) {
+    connect(&playback, &EnginePlayback::failed, this, [this](const QString& message) {
+        view_->showMessage(QStringLiteral("Engine: %1").arg(message), 8'000);
+    });
+    connect(&playback, &EnginePlayback::outputSwitched, this,
+            [this](const QString& from, const QString& to) {
+                view_->showMessage(from.isEmpty()
+                                       ? tr("Playing on %1").arg(to)
+                                       : tr("%1 is offline. Playing on %2 instead.").arg(from, to),
+                                   5'000);
+            });
+    connect(&playback, &EnginePlayback::outputNeeded, this, [this, source = &playback] {
+        if (transport_ == source) {
+            view_->showMessage(tr("Choose an available speaker to play on."), 5'000);
+            view_->showOutputMenu();
+        }
+    });
     // An engine too old, or of another protocol, said plainly.
     connect(&playback, &EnginePlayback::versionNotice, this,
             [this](const QString& message) { view_->showMessage(message, 15'000); });
@@ -51,7 +67,7 @@ void Workspace::connectLocalEngine() {
     // Its own connection: the engine serves one connection in order, so a
     // transport command behind a library query would wait for it.
     localEngine().playback = new EnginePlayback(*localEngine().catalogue, this);
-    sayVersion(*localEngine().playback);
+    connectPlaybackNotices(*localEngine().playback);
     watchFileWork(localEngine());
     watchTogether(localEngine());
     followContinuations(localEngine());
@@ -91,9 +107,6 @@ void Workspace::connectLocalEngine() {
                     found->browser->artistImageChanged(artist);
                 }
             });
-    connect(localPlayback(), &EnginePlayback::failed, this, [this](const QString& message) {
-        view_->showMessage(QStringLiteral("Engine: %1").arg(message), 8'000);
-    });
     list_sync_ = new EngineListSync(
         [this](const core::StableId& id) {
             const auto* tab = tabForDocument(id);
@@ -275,7 +288,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
         return;
     }
     added->playback = new EnginePlayback(*added->catalogue, this);
-    sayVersion(*added->playback);
+    connectPlaybackNotices(*added->playback);
     auto* link = added.get();
     engines_.push_back(std::move(added));
     watchFileWork(*link);
@@ -324,9 +337,6 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
                     found->browser->artistImageChanged(artist);
                 }
             });
-    connect(link->playback, &EnginePlayback::failed, this, [this](const QString& message) {
-        view_->showMessage(QStringLiteral("Engine: %1").arg(message), 8'000);
-    });
     const auto attached = [this, link] {
         // What it is doing now is not news; a start after this is.
         rememberEngineState(link->playback);

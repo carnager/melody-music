@@ -114,7 +114,10 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 - **Outputs implement `audio::Audition`; the player decides everything.** An agent is a device without a queue, so nothing can fall out of step.
 - **The audio callback never allocates, locks, decodes or does I/O.**
 - **Positions are samples on one contiguous timeline**, not container timestamps, because gapless and CUE ranges need exact boundaries.
-- **A lost output leaves playback paused on it** and does not move to another room.
+- **A lost output leaves playback paused on it.** Only an explicit play
+  request can fall back to the requesting device. The engine checks that
+  the selected speaker is still offline before switching, so a stale
+  client cannot move music away from a working speaker.
 - **Volume and ReplayGain mode belong to the output and the engine keeps them.** A client never sends its own setting on connecting, or it overwrites another's.
 - **UPnP plays at unity gain**, because stepping the renderer's volume fights the user.
 - **Agents get parts of a file as a converted track of their own**, so they need no knowledge of CUE sheets. Transcodes are whole cached files, because seeking, length and gapless need one.

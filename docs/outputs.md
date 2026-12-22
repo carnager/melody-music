@@ -37,10 +37,22 @@ A second engine, such as the one that handles files on your computer,
 has its own playlists and player. Choosing an output never copies a
 playlist between engines.
 
-The picker shows available speakers. If the selected speaker goes
-offline, it stays listed and playback waits there. Choose another
-speaker to continue. See [Adding speakers](setup.md#adding-speakers)
-for computers, phones and UPnP receivers.
+## When a speaker goes offline
+
+A lost connection leaves playback paused on the selected speaker. It
+stays in the picker marked **offline**. A phone may still play from
+its buffer while disconnected.
+
+If the speaker is still offline when you press **Play** on desktop or
+Android, Melody resumes on the device you’re using. Starting a track
+or playlist works the same way. Melody tells you where it switched.
+When the old speaker reconnects, playback stays on the new one.
+
+If your device isn’t available as a speaker for that engine, Melody
+opens the speaker picker. Choose a speaker and try again. See
+[Adding speakers](setup.md#adding-speakers) to offer your computer
+or phone as an output. As long as the selected speaker is online,
+Play controls it from any device.
 
 ## Upgrading from independent playback
 

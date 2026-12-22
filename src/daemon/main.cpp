@@ -725,7 +725,17 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
         [&rating_tags](const std::string& hash, bool album, unsigned rating) {
             rating_tags.rated(hash, album, rating);
         });
-    engine::register_playback_methods(dispatcher, *player, &catalogue);
+    const auto& tcp_server = network.tcp_server;
+    Streaming streaming{catalogue};
+    if (!streaming.bind(settings, network.listen_by_default, tcp_server.get(), dispatcher)) {
+        return EXIT_FAILURE;
+    }
+    // What the engine plays on -- its own audio and any output
+    // agents. Select the output only after restoring the queue below.
+    engine::Outputs outputs{*player,     std::move(streaming.agent_paths),
+                            &*workspace, sink,
+                            engine_name, streaming.media.get()};
+    engine::register_playback_methods(dispatcher, *player, &catalogue, &outputs);
     engine::register_now_playing_methods(dispatcher, catalogue, *player);
 
     // Last.fm for what this engine plays, with its session handed over by a
@@ -788,7 +798,7 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     engine::register_send_jobs(job_catalogue);
     engine::register_outbox_methods(dispatcher, state_directory / "outbox");
     // The engine's lists, working and saved, for every client.
-    engine::register_list_methods(dispatcher, *workspace, list_sink, *player, &catalogue);
+    engine::register_list_methods(dispatcher, *workspace, list_sink, *player, &catalogue, &outputs);
     engine::register_playlist_folder_methods(dispatcher, playlist_folder);
     // The favourite tracks, a playlist like any other.
     engine::register_favorite_methods(dispatcher, *workspace, list_sink, *player, &catalogue);
@@ -799,7 +809,7 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     engine::JobRegistry jobs{sink, network.addressed()};
     engine::register_job_methods(dispatcher, jobs, job_catalogue);
     engine::register_dynamic_rule_methods(dispatcher, dynamic_rules, dynamic_picker, catalogue,
-                                          *player, jobs);
+                                          *player, jobs, &outputs);
     engine::ListContinuation continuation{*workspace, catalogue, dynamic_rules, sink};
     engine::register_list_continuation_methods(dispatcher, continuation);
     // Naming layouts (Trackknife's, copied here) and this engine's
@@ -824,16 +834,6 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     // Restore the queue before following its rule and choosing an output.
     engine::follow_queue_rule(dynamic_rules, *player);
 
-    const auto& tcp_server = network.tcp_server;
-    Streaming streaming{catalogue};
-    if (!streaming.bind(settings, network.listen_by_default, tcp_server.get(), dispatcher)) {
-        return EXIT_FAILURE;
-    }
-    // What the engine plays on -- its own audio and any output
-    // agents. After the queue is restored, so the chosen output takes it up.
-    engine::Outputs outputs{*player,     std::move(streaming.agent_paths),
-                            &*workspace, sink,
-                            engine_name, streaming.media.get()};
     engine::register_output_methods(dispatcher, outputs);
     const auto admit = [&outputs](const protocol::Json& params, const int descriptor) {
         outputs.admit(params, descriptor);

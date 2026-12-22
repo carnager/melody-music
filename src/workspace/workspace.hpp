@@ -347,7 +347,8 @@ class Workspace final : public QObject {
     // The tabs as this window keeps them, each from its cache --
     // or, its cache gone, empty until its engine answers.
     void restoreFromTabStore();
-    void sayVersion(EnginePlayback& playback);
+    void connectPlaybackNotices(EnginePlayback& playback);
+    [[nodiscard]] std::string fallbackOutput() const;
     // What a start does once the lists are restored.
     void restoredWorkspace(const QString& error);
     // One list as it is stored, with its items; and without them.

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.melody.next.engine.ConnectionState
 import com.melody.next.engine.EngineList
+import com.melody.next.engine.OutputNotice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.onStart
 
@@ -113,6 +114,17 @@ fun MainScreen(vm: MainViewModel, onChangeEngine: () -> Unit) {
     val onOutputs = {
         focus.clearFocus()
         outputs = true
+    }
+    LaunchedEffect(followed) {
+        followed.outputNotices.collect { notice ->
+            when (notice) {
+                OutputNotice.Choose -> onOutputs()
+                is OutputNotice.Switched -> vm.say(
+                    if (notice.from.isEmpty()) "Playing on ${notice.to}"
+                    else "${notice.from} is offline. Playing on ${notice.to} instead.",
+                )
+            }
+        }
     }
     PhoneLayout(screen, select) { shown, short ->
         Scaffold(

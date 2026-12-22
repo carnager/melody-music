@@ -44,11 +44,17 @@ const val DYNAMIC_LEVEL = 29
 /** The level that brought library artist artwork and fetch jobs. */
 const val ARTIST_ARTWORK_LEVEL = 43
 
+sealed interface OutputNotice {
+    data object Choose : OutputNotice
+    data class Switched(val from: String, val to: String) : OutputNotice
+}
+
 class EngineClient(
     private val scope: CoroutineScope,
     private val clock: () -> Long = { SystemClock.elapsedRealtime() },
     /** Engines on this network, to reach this one the nearer way. */
     private val nearby: Nearby = Nearby(),
+    private val speakerName: () -> String? = { null },
 ) {
     private val _connection = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     private val _state = MutableStateFlow(PlaybackState())
@@ -56,6 +62,7 @@ class EngineClient(
     private val _upNext = MutableStateFlow<List<QueueEntry>>(emptyList())
     private val _playing = MutableStateFlow<QueueEntry?>(null)
     private val _outputs = MutableStateFlow<List<Output>>(emptyList())
+    private val _outputNotices = MutableSharedFlow<OutputNotice>(extraBufferCapacity = 8)
     private val _problems = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val _ratings = MutableSharedFlow<RatingChange>(extraBufferCapacity = 16)
     private val _listsChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
@@ -73,6 +80,7 @@ class EngineClient(
      */
     val playing: StateFlow<QueueEntry?> = _playing
     val outputs: StateFlow<List<Output>> = _outputs
+    val outputNotices: SharedFlow<OutputNotice> = _outputNotices
     /** Something asked for that failed, said for a person. */
     val problems: SharedFlow<String> = _problems
     /** A rating set on the engine, by any client: this one, the desktop app, a script. */
@@ -238,7 +246,12 @@ class EngineClient(
             }
             "list.changed" -> _listsChanged.tryEmit(event.data.optString("id"))
             "artist_image.changed" -> event.data.optString("artist").takeIf { it.isNotEmpty() }?.let { _artistImageChanged.tryEmit(it) }
-            "job.finished" -> _jobFinished.tryEmit(event.data)
+            "job.finished" -> {
+                if (event.data.optString("job") == "dynamic.play") {
+                    event.data.optJSONObject("outcome")?.let(::outputNotice)
+                }
+                _jobFinished.tryEmit(event.data)
+            }
         }
     }
 
@@ -326,7 +339,7 @@ class EngineClient(
     fun playList(id: String, entry: String? = null) {
         val params = JSONObject().put("id", id)
         if (entry != null) params.put("entry", entry)
-        command("list.play", params)
+        command("list.play", playParams(params))
     }
 
     /** The engine's address as this phone reaches it: where its stream port is too. */
@@ -338,7 +351,9 @@ class EngineClient(
     /** A request whose answer is wanted; throws when not connected or refused. */
     suspend fun call(method: String, params: JSONObject? = null): JSONObject {
         val connection = control ?: throw IOException("not connected to an engine")
-        return connection.call(method, params)
+        val answer = connection.call(method, params)
+        if (params?.has("fallback_output") == true) outputNotice(answer)
+        return answer
     }
 
     /**
@@ -360,13 +375,25 @@ class EngineClient(
 
     // --- Transport ---------------------------------------------------------
 
-    fun playEntry(entry: String) = command("playback.play", JSONObject().put("entry", entry))
+    // Only user starts offer this phone. Loading a queue or restoring an
+    // edit must never move sound, even when the selected speaker is away.
+    private fun playParams(params: JSONObject = JSONObject()) =
+        params.put("fallback_output", speakerName()?.let { "agent:$it" }.orEmpty())
+
+    private fun outputNotice(answer: JSONObject) {
+        if (answer.optBoolean("choose_output")) _outputNotices.tryEmit(OutputNotice.Choose)
+        answer.optJSONObject("output_switch")?.let {
+            _outputNotices.tryEmit(OutputNotice.Switched(it.optString("from"), it.optString("to")))
+        }
+    }
+
+    fun playEntry(entry: String) = command("playback.play", playParams().put("entry", entry))
 
     fun togglePlay() {
         val current = _state.value
         when {
             current.playing -> command("playback.pause")
-            current.status == "paused" -> command("playback.resume")
+            current.status == "paused" -> command("playback.resume", playParams())
             current.entry.isNotEmpty() && _queue.value.any { it.entry == current.entry } -> playEntry(current.entry)
             _queue.value.isNotEmpty() -> playEntry(_queue.value.first().entry)
         }
@@ -408,7 +435,7 @@ class EngineClient(
                 val list = call("list.save", JSONObject().put("kind", "working").put("name", name).put("items", entries(entries)))
                 val params = JSONObject().put("id", list.getString("id")).put("start", start)
                 if (start) params.put("entry", first.entry) else params.put("require_empty", true)
-                call("list.play", params)
+                call("list.play", if (start) playParams(params) else params)
                 adoptState(call("playback.state", null))
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -633,7 +660,7 @@ class EngineClient(
         else call("dynamic.rules").optJSONArray("rules").objects().map(DynamicRule::from)
 
     /** The queue made of what the rule picks, playing. A Last.fm rule is the engine's job, and takes a moment. */
-    fun playDynamic(id: String) = command("dynamic.play", JSONObject().put("id", id))
+    fun playDynamic(id: String) = command("dynamic.play", playParams().put("id", id))
 
     // --- Undo --------------------------------------------------------------
 

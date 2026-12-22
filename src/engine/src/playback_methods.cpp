@@ -2,6 +2,7 @@
 
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/catalogue.hpp"
+#include "trackknife/engine/outputs.hpp"
 
 #include "trackknife/output/source_wire.hpp"
 #include "trackknife/protocol/message.hpp"
@@ -234,7 +235,7 @@ Json to_json(const Player::State& state) {
 }
 
 void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
-                               const Catalogue* catalogue) {
+                               const Catalogue* catalogue, Outputs* outputs) {
     dispatcher.on("playback.state",
                   [&player](const Json&) -> core::Result<Json> { return to_json(player.state()); });
 
@@ -287,8 +288,8 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
         return to_json(player.state());
     });
 
-    const auto by_entry = [&player](auto action) {
-        return [&player, action](const Json& params) -> core::Result<Json> {
+    const auto by_entry = [&player, outputs](auto action) {
+        return [&player, outputs, action](const Json& params) -> core::Result<Json> {
             const auto identity = params.find("entry");
             if (identity == params.end() || !identity->is_string()) {
                 return std::unexpected(bad_params("an entry identity is required", "entry"));
@@ -297,8 +298,11 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
             if (!entry) {
                 return std::unexpected(bad_params("entry is not an identity", "entry"));
             }
-            return (player.*action)(*entry).transform(
-                [&player] { return to_json(player.state()); });
+            const auto run = [&] {
+                return (player.*action)(*entry).transform(
+                    [&player] { return to_json(player.state()); });
+            };
+            return action == &Player::play_entry ? start_playback(outputs, params, run) : run();
         };
     };
     dispatcher.on("playback.play", by_entry(&Player::play_entry));
@@ -372,7 +376,11 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
             return to_json(player.state());
         });
     };
-    simple("playback.resume", &Player::resume);
+    dispatcher.on("playback.resume", [&player, outputs](const Json& params) {
+        return start_playback(outputs, params, [&player] {
+            return player.resume().transform([&player] { return to_json(player.state()); });
+        });
+    });
     simple("playback.pause", &Player::pause);
     simple("playback.stop", &Player::stop);
 

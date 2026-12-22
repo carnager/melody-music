@@ -47,6 +47,7 @@ private class FakeEngine(private val password: String = "", port: Int = 0, priva
     val lists = mutableMapOf<String, JSONObject>()
     /** `playback.play` plays, rather than finding no such entry. */
     var plays = false
+    var resume = JSONObject()
 
     init {
         thread(isDaemon = true) {
@@ -99,6 +100,7 @@ private class FakeEngine(private val password: String = "", port: Int = 0, priva
                 )
                 method == "playback.now_playing" -> answer.put("result", JSONObject().put("track", nowPlaying ?: JSONObject.NULL))
                 method == "outputs.list" -> answer.put("result", JSONObject().put("outputs", JSONArray()))
+                method == "playback.resume" -> answer.put("result", resume)
                 method == "playback.play" && plays -> answer.put("result", state)
                 method == "playback.play" -> answer.put("error", JSONObject().put("code", "not_found").put("message", "no such entry"))
                 method == "list.save" -> answer.put("result", JSONObject().put("id", "new").put("revision", 1))
@@ -393,9 +395,34 @@ class EngineClientTest {
     private fun asked(engine: FakeEngine, method: String) = engine.asked.filter { it.getString("method") == method }
 
     @Test
+    fun resumingOffersThisPhoneAndReportsTheEnginesChoice() = runBlocking {
+        FakeEngine().use { engine ->
+            engine.state.put("status", "paused")
+            engine.resume.put("output_switch", JSONObject().put("from", "Desk").put("to", "Pixel"))
+            var speaker: String? = "My phone"
+            val client = EngineClient(scope, clock = { 0L }, speakerName = { speaker })
+            client.connect(engine.endpoint)
+            eventually("paused", { client.state.value.status }) { it == "paused" }
+            suspend fun resume(): OutputNotice = withTimeout(5_000) {
+                val notice = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { client.outputNotices.first() }
+                client.togglePlay()
+                notice.await()
+            }
+            assertEquals(OutputNotice.Switched("Desk", "Pixel"), resume())
+            assertEquals("agent:My phone", asked(engine, "playback.resume").single().getJSONObject("params").getString("fallback_output"))
+            speaker = null
+            engine.resume = JSONObject().put("choose_output", true)
+            assertEquals(OutputNotice.Choose, resume())
+            assertEquals("", asked(engine, "playback.resume").last().getJSONObject("params").getString("fallback_output"))
+            assertTrue(asked(engine, "outputs.select").isEmpty())
+            client.disconnect()
+        }
+    }
+
+    @Test
     fun playingASelectionCreatesAWorkingPlaylistAtTheTappedEntry() = runBlocking {
         FakeEngine().use { engine ->
-            val client = EngineClient(scope, clock = { 0L })
+            val client = EngineClient(scope, clock = { 0L }, speakerName = { "Pixel" })
             client.connect(engine.endpoint)
             eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
             client.play(listOf(QueueEntry(FakeEngine.entry("a", "Alpha")), QueueEntry(FakeEngine.entry("b", "Beta"))), 1)
@@ -404,6 +431,7 @@ class EngineClientTest {
             assertEquals("working", save.getString("kind"))
             assertEquals(2, save.getJSONArray("items").length())
             assertEquals("new", play.getJSONObject("params").getString("id"))
+            assertEquals("agent:Pixel", play.getJSONObject("params").getString("fallback_output"))
             assertEquals(save.getJSONArray("items").getJSONObject(1).getString("entry"), play.getJSONObject("params").getString("entry"))
             assertTrue(asked(engine, "playback.replace_queue").isEmpty())
             client.disconnect()

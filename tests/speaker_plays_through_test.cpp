@@ -9,6 +9,7 @@
 // no audio, so this runs anywhere.
 
 #include "test_checks.hpp"
+#include "trackknife/engine/list_methods.hpp"
 #include "trackknife/engine/outputs.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/engine/player.hpp"
@@ -105,7 +106,8 @@ bool eventually(const std::function<bool()>& condition,
 // and remembers what that was.
 class Speaker final {
   public:
-    Speaker(const std::uint16_t port, const std::string& instance, std::optional<Json> holding) {
+    Speaker(const std::uint16_t port, const std::string& instance, std::optional<Json> holding,
+            const std::string& name = "phone") {
         descriptor_ = ::socket(AF_INET, SOCK_STREAM, 0);
         sockaddr_in address{};
         address.sin_family = AF_INET;
@@ -116,7 +118,7 @@ class Speaker final {
         reader_ = std::thread{[this] { read(); }};
         send(Json{
             {"id", 1}, {"method", "session.authenticate"}, {"params", {{"password", "token"}}}});
-        Json registration{{"name", "phone"},
+        Json registration{{"name", name},
                           {"instance", instance},
                           {"protocol", 1},
                           {"stream", {{"format", "original"}}}};
@@ -146,6 +148,11 @@ class Speaker final {
     }
 
     void tell(const Json& data) { send(Json{{"event", "audition.changed"}, {"data", data}}); }
+
+    [[nodiscard]] std::int64_t loadedPosition() const {
+        const std::lock_guard guard{mutex_};
+        return position_ms_;
+    }
 
     [[nodiscard]] std::vector<std::string> asked() const {
         const std::lock_guard guard{mutex_};
@@ -184,6 +191,9 @@ class Speaker final {
                     {
                         const std::lock_guard guard{mutex_};
                         asked_.push_back(method->get<std::string>());
+                        if (*method == "audition.load") {
+                            position_ms_ = message["params"]["position_ms"].get<std::int64_t>();
+                        }
                     }
                     if (message.contains("id")) {
                         send(Json{{"id", message["id"]}, {"result", Json::object()}});
@@ -201,6 +211,7 @@ class Speaker final {
     std::mutex writing_;
     mutable std::mutex mutex_;
     std::vector<std::string> asked_;
+    std::int64_t position_ms_{-1};
     std::vector<int> answers_;
 };
 
@@ -217,12 +228,13 @@ int main() {
     require(workspace.has_value(), "the workspace opens");
     auto player = engine::Player::create_without_audio();
     protocol::Dispatcher dispatcher;
-    engine::register_playback_methods(dispatcher, *player);
     auto server = engine::Server::listen_tcp("127.0.0.1", 0, dispatcher, "token");
     require(server.has_value(), "the engine listens");
     engine::Outputs outputs{
         *player, output::AgentPaths{.stream_port = 1, .stream_host = {}, .stream_token = "stream"},
         &*workspace, (*server)->sink()};
+    engine::register_playback_methods(dispatcher, *player, nullptr, &outputs);
+    engine::register_list_methods(dispatcher, *workspace, {}, *player, nullptr, &outputs);
     (*server)->on_agent([&outputs](const Json& params, const int descriptor) {
         outputs.admit(params, descriptor);
     });
@@ -287,6 +299,67 @@ int main() {
             "another process is given the track again");
     require(player->state().entry == entry, "the one that was playing");
 
+    // Come home and play on the desktop, through the same library engine.
+    const auto call = [&dispatcher](const std::string& method, const Json& params) {
+        const auto answer = dispatcher.dispatch({.id = 1, .method = method, .params = params});
+        require(answer.result.has_value(), answer.error ? answer.error->message : method);
+        return *answer.result;
+    };
+    const auto selected = [&outputs](const std::string& name, bool online) {
+        return std::ranges::any_of(outputs.list(), [&](const auto& output) {
+            return output.name == name && output.selected && output.online == online;
+        });
+    };
+    Speaker desk{port, "desktop", std::nullopt, "desk"};
+    require(eventually([&] { return outputs.list().size() == 2; }), "the desktop is available");
+    const Json here{{"fallback_output", "agent:desk"}};
+    const auto stayed = call("playback.resume", here);
+    require(!stayed.contains("output_switch") && selected("phone", true),
+            "an online phone is still controlled from the desktop");
+    speaker->tell(report(true, 4'200));
+    require(eventually([&] { return player->state().position_ms == 4'200; }),
+            "the phone reports its place");
+    speaker.reset();
+    require(eventually([&] { return selected("phone", false); }) &&
+                player->state().status == "paused",
+            "losing the phone alone leaves playback paused there");
+    require(call("playback.resume", {{"fallback_output", "local"}}).value("choose_output", false) &&
+                selected("phone", false),
+            "a missing fallback asks for a choice instead of guessing");
+    require(
+        outputs.configure("agent:desk", {.name = "Office", .hidden = {}, .icon = {}}).has_value(),
+        "a desktop can have a different name in the menu");
+    const auto resumed = call("playback.resume", here);
+    require(resumed.at("output_switch") == Json{{"from", "phone"}, {"to", "Office"}} &&
+                selected("desk", true) && desk.loadedPosition() == 4'200 &&
+                std::ranges::contains(desk.asked(), "audition.play") &&
+                player->state().entry == entry,
+            "explicit resume hands the same track and position to this computer");
+    speaker = std::make_unique<Speaker>(port, "process-2", report(true, 5'200));
+    require(eventually([&] {
+                return std::ranges::all_of(outputs.list(), &engine::Outputs::Listed::online);
+            }) &&
+                selected("desk", true),
+            "a reconnect does not take playback back");
+
+    require(eventually([&] { return std::ranges::contains(speaker->asked(), "audition.stop"); }),
+            "the returning phone stops playing from its buffer");
+
+    desk.drop();
+    require(eventually([&] { return selected("desk", false); }), "the desktop goes away");
+    const auto saved =
+        call("list.save",
+             {{"name", "Album"}, {"kind", "working"}, {"items", engine::queue_json(queue)}});
+    Json album{{"id", saved.at("id")},
+               {"entry", queue[1].entry_id.to_string()},
+               {"fallback_output", "agent:phone"},
+               {"start", false}};
+    require(call("list.play", album).at("playing").is_null() && selected("desk", false),
+            "loading a queue is not a request to change speakers");
+    album["start"] = true;
+    require(call("list.play", album).contains("output_switch") && selected("phone", true) &&
+                player->state().entry == queue[1].entry_id && speaker->loadedPosition() == 0,
+            "tapping a playlist entry on the phone plays it there from the beginning");
     speaker.reset();
     (*server)->stop();
     std::filesystem::remove_all(directory);

@@ -407,11 +407,17 @@ void Outputs::admit(const Json& params, const int descriptor) {
     if (const auto report = params.find("report"); report != params.end() && report->is_object()) {
         returning.report = *report;
     }
+    const bool holding = returning.report.has_value();
     const bool kept = agent->attach(protocol::Client::adopt(descriptor), std::move(reached),
                                     output::StreamWishes::from_json(params), std::move(returning));
     if (adopt_first) {
         static_cast<void>(select_locked(std::string{agent_prefix} + name));
         return;
+    }
+    // A phone can keep playing from its buffer while disconnected. If we
+    // moved away in the meantime, the stop could not reach it until now.
+    if (!selected && holding) {
+        static_cast<void>(agent->stop());
     }
     // An agent started again starts at its own volume; the one
     // playing is given back what it was set to.
@@ -480,6 +486,39 @@ std::vector<Outputs::Listed> Outputs::list() const {
     }
 #endif
     return listed;
+}
+
+core::Result<Json> start_playback(Outputs* outputs, const Json& params,
+                                  const std::function<core::Result<Json>()>& play) {
+    const auto fallback = params.find("fallback_output");
+    if (!outputs || fallback == params.end()) {
+        return play();
+    }
+    if (!fallback->is_string()) {
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "fallback_output must be an output ID");
+    }
+    const std::lock_guard route{outputs->routing_};
+    const auto listed = outputs->visible(false);
+    const auto selected = std::ranges::find_if(listed, &Outputs::Listed::selected);
+    if (selected != listed.end() && selected->online) {
+        return play();
+    }
+    const auto here =
+        std::ranges::find(listed, fallback->get_ref<const std::string&>(), &Outputs::Listed::id);
+    if (here == listed.end() || !here->online ||
+        (here->local && !outputs->player_->local_output()->snapshot().output_target_available)) {
+        return Json{{"choose_output", true}};
+    }
+    if (auto moved = outputs->select_locked(here->id); !moved) {
+        return std::unexpected(std::move(moved.error()));
+    }
+    auto answer = play();
+    if (answer) {
+        (*answer)["output_switch"] =
+            Json{{"from", selected == listed.end() ? "" : selected->name}, {"to", here->name}};
+    }
+    return answer;
 }
 
 core::Result<void> Outputs::select(const std::string& id) {

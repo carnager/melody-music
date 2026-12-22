@@ -24,6 +24,7 @@
 namespace trackknife::engine {
 
 class Catalogue;
+class Outputs;
 class Workspace;
 
 // A dynamic playlist's rule -- a tkq-1 query and how to pick from
@@ -150,7 +151,7 @@ class DynamicPicker final {
 // told as dynamic.rules.
 void register_dynamic_rule_methods(protocol::Dispatcher& dispatcher, DynamicRules& rules,
                                    DynamicPicker& picker, const Catalogue& catalogue,
-                                   Player& player, JobRegistry& jobs);
+                                   Player& player, JobRegistry& jobs, Outputs* outputs = nullptr);
 
 // A queue that is the selection of a rule that is gone is no
 // rule's -- checked now, for a queue restored after a rule was removed, and

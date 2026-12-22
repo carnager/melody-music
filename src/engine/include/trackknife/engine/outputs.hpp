@@ -13,6 +13,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -120,6 +121,10 @@ class Outputs final {
 #endif
 
   private:
+    friend core::Result<protocol::Json>
+    start_playback(Outputs*, const protocol::Json&,
+                   const std::function<core::Result<protocol::Json>()>&);
+
     // A reconnect and a speaker change must agree on which device takes up
     // the track. Keep mutex_ free for device callbacks during the handoff.
     std::mutex routing_;
@@ -161,6 +166,12 @@ class Outputs final {
     std::map<std::string, std::unique_ptr<output::UpnpAudition>> renderers_;
 #endif
 };
+
+// Only an explicit start can supply a fallback. Resolve it and start under
+// the same routing lock so reconnects and manual selection cannot intervene.
+[[nodiscard]] core::Result<protocol::Json>
+start_playback(Outputs* outputs, const protocol::Json& params,
+               const std::function<core::Result<protocol::Json>()>& play);
 
 void register_output_methods(protocol::Dispatcher& dispatcher, Outputs& outputs);
 

@@ -58,6 +58,7 @@ class WorkspaceView {
     // What plays, or how, changed: the transport, the cursor on the playing
     // row (brought into view when `jump`), and the mode controls.
     virtual void refreshTransport() = 0;
+    virtual void showOutputMenu() = 0;
     virtual void refreshPlaybackCursor(bool jump) = 0;
     virtual void refreshLocalPlaybackControls() = 0;
     // The playback buffer profile chosen changed.

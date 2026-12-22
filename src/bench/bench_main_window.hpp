@@ -448,6 +448,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void refreshHeaderCover(const QString& entry);
     void setUpNextCount(int count);
     void refreshTransport() override;
+    void showOutputMenu() override;
     void buildMprisService();
     void rebuildDeviceMenu();
     // The engines the library can be on, one entry each; and the
