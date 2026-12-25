@@ -12,8 +12,10 @@
 #include "bench/plugin_panel_window.hpp"
 #include "bench/plugin_status_button.hpp"
 
+#include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QMenu>
+#include <QTcpSocket>
 #include <QToolButton>
 #include <QUrlQuery>
 
@@ -26,6 +28,7 @@ class BenchMainWindowTest::Plugins final : public window_test::Fixture {
     void aPluginActionSharesWhatIsChosen();
     void pluginTriggersRunOnTheLibrarysNews();
     void aPluginPanelIsToldTheLibrary();
+    void artistImageFromLinkAndFile();
     void aPanelsControlsAskItAgain();
     void lyricsProvidersAreAskedWhenTheFileHasNone();
     void aPluginPanelIsToldWhatAnotherClientStarted();
@@ -190,6 +193,98 @@ printf '{"title": "did %s", "parts": [{"input": "room", "label": "Room"},
         dock->findChild<QLabel*>(QStringLiteral("bench-plugin-panel-title"))->text() ==
             QStringLiteral("did vote:7"),
         10'000);
+    QSettings{}.remove(QStringLiteral("plugins"));
+    QDir{folder}.removeRecursively();
+}
+
+// A panel photo can be replaced from a direct link. The view and the
+// library must both get the engine copy, including when a fallback is listed.
+void BenchMainWindowTest::Plugins::artistImageFromLinkAndFile() {
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.localEngine().does_file_work);
+    const auto work = window.localEngine().file_work;
+    const auto png = [](int side) {
+        QImage photo{side, side, QImage::Format_RGB32};
+        photo.fill(Qt::blue);
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        photo.save(&buffer, "PNG");
+        return buffer.data();
+    };
+    const auto initial = png(64);
+    QVERIFY(work->set_artist_image(
+        "A & B", std::span{reinterpret_cast<const std::uint8_t*>(initial.constData()),
+                           static_cast<std::size_t>(initial.size())}));
+    const auto folder = pluginFolders().value(0) + QStringLiteral("/photo");
+    QVERIFY(QDir{}.mkpath(folder));
+    QFile manifest{folder + QStringLiteral("/plugin.json")};
+    QVERIFY(manifest.open(QIODevice::WriteOnly));
+    manifest.write(R"({"schema":1,"name":"Photo","panels":[{"id":"photo","label":"Photo",
+        "always":true,"run":["echo","{\"parts\":[{\"image\":[\"melody://artist-image?artist=A%20%26%20B\",\"https://example.invalid/photo.jpg\"]}]}"]}]})");
+    manifest.close();
+    QSettings{}.setValue(pluginEnabledKey(QStringLiteral("photo")), true);
+    window.plugin_host_->reload();
+    window.buildPluginPanels();
+    auto* dock = window.findChild<QDockWidget*>(QStringLiteral("bench-plugin-panel-photo-photo"));
+    QVERIFY(dock);
+    dock->show();
+    dock->raise();
+    QWidget* picture = nullptr;
+    QTRY_VERIFY((picture = dock->findChild<QWidget*>(QStringLiteral("bench-plugin-panel-image"))) &&
+                picture->isVisible());
+    QTRY_COMPARE(picture->sizeHint().width(), 64);
+
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+    connect(&server, &QTcpServer::newConnection, &server, [&server, bytes = png(96)] {
+        auto* socket = server.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [socket, bytes] {
+            socket->readAll();
+            socket->write(
+                "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nConnection: close\r\n\r\n");
+            socket->write(bytes);
+            socket->disconnectFromHost();
+        });
+    });
+    QContextMenuEvent event{QContextMenuEvent::Mouse, QPoint{5, 5},
+                            picture->mapToGlobal(QPoint{5, 5})};
+    QApplication::sendEvent(picture, &event);
+    auto* link = window.findChild<QAction*>(QStringLiteral("action-artist-image-link"));
+    QVERIFY(link);
+    qobject_cast<QMenu*>(link->parent())->close();
+    link->trigger();
+    auto* dialog = window.findChild<QInputDialog*>();
+    QVERIFY(dialog);
+    dialog->setTextValue(QStringLiteral("http://127.0.0.1:%1/image.png").arg(server.serverPort()));
+    dialog->accept();
+    QTRY_COMPARE(picture->sizeHint().width(), 96);
+    server.close();
+    const auto saved = window.localCatalogue()->open()->artist_artwork("A & B");
+    QVERIFY(saved);
+    QCOMPARE(QImage::fromData(saved->data(), static_cast<int>(saved->size())).width(), 96);
+    QTemporaryDir media;
+    const auto path = media.filePath(QStringLiteral("photo #1.png"));
+    {
+        QFile photo{path};
+        QVERIFY(photo.open(QIODevice::WriteOnly));
+        QVERIFY(photo.write(png(128)) > 0);
+    }
+    QApplication::sendEvent(picture, &event);
+    auto* file = window.findChild<QAction*>(QStringLiteral("action-artist-image-file"));
+    QVERIFY(file);
+    qobject_cast<QMenu*>(file->parent())->close();
+    file->trigger();
+    auto* picker = window.findChild<QFileDialog*>();
+    QVERIFY(picker);
+    picker->selectFile(path);
+    QVERIFY(QMetaObject::invokeMethod(picker, "accept"));
+    QTRY_COMPARE(picture->sizeHint().width(), 128);
+    QVERIFY(QFile::remove(path));
+    const auto copy = work->artist_image({}, "A & B", {});
+    QVERIFY(copy);
+    QCOMPARE(QImage::fromData(copy->data(), static_cast<int>(copy->size())).width(), 128);
+    QVERIFY(work->set_artist_image("A & B", std::nullopt));
     QSettings{}.remove(QStringLiteral("plugins"));
     QDir{folder}.removeRecursively();
 }

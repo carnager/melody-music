@@ -24,6 +24,12 @@ namespace trackknife::engine {
 
 class LocalCatalogue;
 
+inline constexpr std::size_t maximum_artist_image_bytes = 16U * 1024U * 1024U;
+
+// The file picked on the client. Only the image bytes travel to the engine.
+[[nodiscard]] core::Result<std::vector<std::uint8_t>>
+read_picked_artist_image(const std::string& raw_path);
+
 // Where fetched artist images are saved when library storage is enabled.
 enum class ArtistImageLocation : std::uint8_t {
     // `<Artist>/artist.<ext>` when the artist has one unambiguous folder inside
@@ -78,7 +84,7 @@ struct ArtistImageRequest {
 struct ArtistImageResult {
     // Encoded image bytes, or empty when no artist image is available.
     std::vector<std::uint8_t> bytes;
-    // Where it came from: "local", "library", "cache", "fanart.tv", "discogs",
+    // Where it came from: "custom", "local", "library", "cache", "fanart.tv", "discogs",
     // "wikipedia", or empty when none was found.
     std::string source;
     // MIME type of `bytes`, or empty when none was found.
@@ -108,6 +114,12 @@ class ArtistImages final {
 
     [[nodiscard]] core::Result<ArtistImageResult>
     lookup(const ArtistImageRequest& request, const core::CancellationToken& cancellation = {});
+
+    // A personal choice for the library artist, independent of automatic photos.
+    // No image restores the automatic lookup.
+    [[nodiscard]] core::Result<void> set_image(const std::string& artist,
+                                               std::optional<std::span<const std::uint8_t>> image,
+                                               const core::CancellationToken& cancellation);
 
     // Local folder, hidden library folder, and engine disk cache only -- never
     // touches the network.
@@ -170,6 +182,7 @@ class ArtistImages final {
     wikipedia_photo_url(const std::string& wikidata_id, const core::CancellationToken& cancellation,
                         bool& failed);
 
+    [[nodiscard]] std::filesystem::path custom_path(const std::string& artist) const;
     std::filesystem::path cache_dir_;
     MetadataServices& metadata_services_;
     LocalCatalogue& catalogue_;
@@ -186,7 +199,7 @@ class ArtistImages final {
 // - `catalogue.artist_artwork {artist, size?}` -> `{image: base64|null}` (local/cache only)
 void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImages& artist_images);
 
-// Registers the `artist.image` and `artist.fetch_missing` async jobs.
+// Registers the `artist.image`, `artist.set_image` and `artist.fetch_missing` async jobs.
 void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images);
 
 } // namespace trackknife::engine

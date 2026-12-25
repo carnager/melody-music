@@ -54,6 +54,13 @@ excuse for a weak default.
 - A failure that needs no answer is a status-bar message that goes by itself.
   It never replaces the title, the selection or another lasting piece of
   information.
+- Right-click an artist photo in **About** to choose a file from this
+  computer or paste a direct HTTP or HTTPS image link (up to 16 MiB).
+  If there's no photo, click **Set artist image…**. The playing engine
+  keeps a JPEG copy up to 2048 pixels on its longest side, separate from
+  library files and the download cache. The choice applies to that artist
+  name across the engine's library. **Use automatic image** removes the
+  copy and restores the usual lookup.
 - An artist's row in the library shows a circular artist photo when the engine
   has one locally (`<Artist>/artist.*`, `.melody/artists/`) or in its cache,
   falling back to the artist's initials on a quiet grey circle -- or with

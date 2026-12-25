@@ -191,7 +191,11 @@ class RemoteFileWork final {
     // and where ("artist-folder" or "library-hidden").
     [[nodiscard]] core::Result<void> set_artist_image_storage(bool store,
                                                               const std::string& location);
-    // Resolves an artist image on the engine (local artist folder, hidden
+    // Upload a photo chosen on this client, or restore automatic lookup with nullopt.
+    [[nodiscard]] core::Result<void>
+    set_artist_image(const std::string& artist, std::optional<std::span<const std::uint8_t>> image,
+                     const core::CancellationToken& cancellation = {});
+    // Resolves an artist image on the engine (custom photo, local artist folder, hidden
     // library folder, cache, or on-demand network lookup). Empty bytes when
     // no photo was found.
     [[nodiscard]] core::Result<std::vector<std::uint8_t>>

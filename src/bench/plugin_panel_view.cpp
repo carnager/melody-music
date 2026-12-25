@@ -30,6 +30,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -152,6 +153,17 @@ class FittedImage final : public QWidget {
             caption_->hide();
         }
     }
+    void load(const QStringList& sources, QPushButton* missing) {
+        delete request_;
+        request_ = new QObject(this);
+        PanelImageCache::instance().request(sources, QSize{1200, 1200}, false, request_,
+                                            [this, missing](const QImage& image) {
+                                                setImage(image);
+                                                if (missing != nullptr) {
+                                                    missing->setVisible(image.isNull());
+                                                }
+                                            });
+    }
     void setImage(const QImage& image) {
         image_ = image;
         const bool ok = !image_.isNull();
@@ -219,6 +231,7 @@ class FittedImage final : public QWidget {
     }
 
   private:
+    QObject* request_{nullptr};
     QImage image_;
     QString url_;
     QPointer<QWidget> caption_;
@@ -1461,12 +1474,37 @@ void PluginPanelView::showContent(const PluginPanelContent& content, const bool 
                     if (caption != nullptr) {
                         add(caption);
                     }
-                    constexpr int max_panel_image_extent = 1200;
                     QStringList sources{part.source};
                     sources += part.fallbacks;
-                    PanelImageCache::instance().request(
-                        sources, QSize{max_panel_image_extent, max_panel_image_extent}, false,
-                        picture, [picture](const QImage& image) { picture->setImage(image); });
+                    QPushButton* missing = nullptr;
+                    if (part.source.startsWith(QStringLiteral("melody://artist-image?"))) {
+                        const QUrl source{part.source};
+                        const auto artist = QUrlQuery{source}.queryItemValue(
+                            QStringLiteral("artist"), QUrl::FullyDecoded);
+                        if (!artist.isEmpty()) {
+                            picture->setContextMenuPolicy(Qt::CustomContextMenu);
+                            connect(picture, &QWidget::customContextMenuRequested, this,
+                                    [this, picture, source](const QPoint& point) {
+                                        emit artistImageMenuRequested(source,
+                                                                      picture->mapToGlobal(point));
+                                    });
+                            missing = new QPushButton(tr("Set artist image…"), parts_);
+                            missing->hide();
+                            add(missing);
+                            connect(missing, &QPushButton::clicked, this, [this, missing, source] {
+                                emit artistImageMenuRequested(
+                                    source, missing->mapToGlobal(missing->rect().bottomLeft()));
+                            });
+                            connect(&PanelImageCache::instance(),
+                                    &PanelImageCache::artistImageChanged, picture,
+                                    [picture, sources, artist, missing](const QString& name) {
+                                        if (name.compare(artist, Qt::CaseInsensitive) == 0) {
+                                            picture->load(sources, missing);
+                                        }
+                                    });
+                        }
+                    }
+                    picture->load(sources, missing);
                 }
             },
             parts[index]);

@@ -81,11 +81,9 @@ void write_bytes(const std::filesystem::path& path, const std::string& data) {
     require(out.good(), "wrote test file");
 }
 
-void write_tagged_flac(const std::filesystem::path& fixture_dir,
-                       const std::filesystem::path& target, const std::string& artist,
-                       const std::string& album, const std::string& mbid = {}) {
-    std::ifstream in{fixture_dir / "tagged-tone-flac.b64", std::ios::binary};
-    require(in.good(), "opened tagged-tone-flac.b64");
+std::string fixture_bytes(const std::filesystem::path& path) {
+    std::ifstream in{path, std::ios::binary};
+    require(in.good(), "opened fixture");
     std::string encoded;
     for (std::string line; std::getline(in, line);) {
         for (const char ch : line) {
@@ -95,8 +93,14 @@ void write_tagged_flac(const std::filesystem::path& fixture_dir,
         }
     }
     auto decoded = protocol::decode_raw_path(encoded);
-    require(decoded.has_value() && !decoded->empty(), "decoded flac fixture");
-    write_bytes(target, *decoded);
+    require(decoded.has_value() && !decoded->empty(), "decoded fixture");
+    return *decoded;
+}
+
+void write_tagged_flac(const std::filesystem::path& fixture_dir,
+                       const std::filesystem::path& target, const std::string& artist,
+                       const std::string& album, const std::string& mbid = {}) {
+    write_bytes(target, fixture_bytes(fixture_dir / "tagged-tone-flac.b64"));
     TagLib::FLAC::File file{target.c_str()};
     auto properties = file.properties();
     properties.replace("ARTIST", TagLib::String{artist, TagLib::String::UTF8});
@@ -524,6 +528,44 @@ void test_cached_lookup_indexed_mbid_and_fetch_missing(const std::filesystem::pa
     auto unknown_art = remote.artist_artwork("Unknown Band");
     require(unknown_art.has_value() && *unknown_art == to_bytes(fake_jpeg('U')),
             "retried artist is now served by catalogue.artist_artwork");
+
+    // A client uploads bytes, including when a library photo already exists.
+    protocol::Endpoint endpoint{};
+    endpoint.socket = socket_path;
+    engine::RemoteFileWork work{endpoint};
+    const auto picked = temp.path / "replacement.png";
+    write_bytes(picked, fixture_bytes(fixture_dir / "cover-64-png.b64"));
+    const auto bytes = engine::read_picked_artist_image(picked.string());
+    require(bytes && work.set_artist_image("Local Hero", *bytes), "uploaded a local photo");
+    std::filesystem::remove(picked);
+    {
+        const std::lock_guard lock{mu};
+        require(!changed_artists.empty() && changed_artists.back() == "Local Hero",
+                "custom photo announced to the library");
+        asked.clear();
+    }
+    const auto chosen = remote.artist_artwork("Local Hero");
+    require(chosen && !chosen->empty() && *chosen != *local_art, "custom photo wins");
+    require(work.artist_image({}, "Local Hero", tagged_mbid) == chosen,
+            "About sees the same photo with an online artist ID");
+    require(!work.set_artist_image("Local Hero", to_bytes(fake_png())), "truncated photo rejected");
+    require(!work.set_artist_image("Local Hero", std::span<const std::uint8_t>{}),
+            "empty upload is not a reset");
+    require(!job_catalogue.build("artist.set_image", protocol::Json{{"artist", "Local Hero"}}),
+            "missing image is not a reset");
+    require(!job_catalogue.build("artist.set_image",
+                                 protocol::Json{{"artist", "Local Hero"}, {"image", "!!!!"}}),
+            "invalid base64 rejected");
+    engine::ArtistImages reopened{state_dir, services, catalogue, *workspace, getter};
+    const auto persisted = reopened.lookup_cached({.artist = "local hero"});
+    require(persisted && persisted->source == "custom" && persisted->bytes == *chosen,
+            "the independent copy survives failed replacements and reopening");
+    auto again = remote.fetch_missing_artist_images({}, fetch_progress);
+    require(again && again->existing == 3 && again->fetched == 0,
+            "batch lookup counts a custom photo as existing");
+    require(work.set_artist_image("Local Hero", std::nullopt).has_value(), "reset custom photo");
+    require(remote.artist_artwork("Local Hero") == local_art, "original artist.jpg untouched");
+    require(asked.empty(), "custom photo and reset made no network requests");
 
     (*server)->stop();
 }

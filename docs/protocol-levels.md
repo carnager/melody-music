@@ -10,6 +10,15 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 48 (2026-12-25)
+
+- The `artist.set_image` job accepts `{artist, image}` and returns
+  `{result: {}}`. Send a base64-encoded image up to 16 MiB decoded, or
+  `null` to restore automatic selection. The engine broadcasts
+  `artist_image.changed {artist}` after saving or clearing the choice.
+- `artist.image` and `catalogue.artist_artwork` prefer the chosen photo
+  for that library artist name. The former reports `source: "custom"`.
+
 ### Level 47 (2026-12-23)
 
 [Playing when a speaker is offline](outputs.md#when-a-speaker-goes-offline).

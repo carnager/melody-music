@@ -107,9 +107,14 @@ PanelImageCache::~PanelImageCache() {
 }
 
 QString PanelImageCache::cacheKey(const QString& source, const QSize& target_size,
-                                  const bool expand) {
+                                  const bool expand) const {
+    // A previous fetch can still finish after a replacement. Its answer
+    // must not fill the new request or its cache entry.
+    const auto key = source.startsWith(QStringLiteral("melody://artist-image?"))
+                         ? source + QLatin1Char('|') + QString::number(artist_revision_)
+                         : source;
     return QStringLiteral("%1|%2x%3|%4")
-        .arg(source)
+        .arg(key)
         .arg(target_size.width())
         .arg(target_size.height())
         .arg(expand ? 1 : 0);
@@ -360,6 +365,11 @@ void PanelImageCache::pumpRemoteFetches() {
             });
         });
     }
+}
+
+void PanelImageCache::invalidateArtist(const QString& artist) {
+    ++artist_revision_;
+    emit artistImageChanged(artist);
 }
 
 void PanelImageCache::clear() {

@@ -609,6 +609,20 @@ core::Result<void> RemoteFileWork::set_artist_image_storage(const bool store,
                        Json{{"artist_image_store", store}, {"artist_image_location", location}}));
 }
 
+core::Result<void>
+RemoteFileWork::set_artist_image(const std::string& artist,
+                                 const std::optional<std::span<const std::uint8_t>> image,
+                                 const core::CancellationToken& cancellation) {
+    Json params{{"artist", artist}, {"image", nullptr}};
+    if (image) {
+        params["image"] = protocol::encode_raw_path(
+            std::string_view{reinterpret_cast<const char*>(image->data()), image->size()});
+    }
+    auto outcome =
+        requests::run_job(client(), "artist.set_image", std::move(params), {}, cancellation);
+    return outcome_of(outcome, [](const Json&) -> core::Result<void> { return {}; });
+}
+
 core::Result<std::vector<std::uint8_t>>
 RemoteFileWork::artist_image(const std::string& raw_path, const std::string& artist,
                              const std::string& mbid, const int size,

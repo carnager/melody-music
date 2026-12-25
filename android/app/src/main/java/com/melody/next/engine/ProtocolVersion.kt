@@ -11,7 +11,7 @@ object ProtocolVersion {
     /** Changes only when a release breaks clients. */
     const val PROTOCOL = 1
     /** Goes up with every release that adds to the protocol. */
-    const val LEVEL = 47
+    const val LEVEL = 48
 
     /** What [info], an engine.info answer, means: not usable, and the one sentence to say. */
     data class Verdict(val incompatible: Boolean, val message: String)

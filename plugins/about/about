@@ -6,8 +6,8 @@ MusicBrainz finds the album playing and who made it -- the artist by name
 where the album is not found -- and their Wikidata entries name the
 Wikipedia articles, whose summaries the panel shows: the artist's, the
 album's with its date, kind and label. The artist's photo is asked of the
-playing engine (`melody://artist-image?...`), which checks local artist
-folders, .melody/artists, its cache, fanart.tv, Discogs and Wikipedia,
+playing engine (`melody://artist-image?...`), which checks custom photos,
+artist folders, .melody/artists, its cache, fanart.tv, Discogs and Wikipedia,
 falling back to the Wikipedia summary thumbnail when available. Links go to
 both, and to where else the album is: Discogs, Bandcamp, Rate Your Music,
 AllMusic. Nothing is asked of anyone's own server, and no account is needed
@@ -810,8 +810,10 @@ def main():
         playing_path = str(playing.get("path") or "")
         if artist_told is not None:
             artist_name = artist_told["name"] or artist
+            # Keep the library credit as the photo key even if MusicBrainz
+            # spells the displayed name differently.
             artist_image = artist_photo_sources(
-                playing_path, artist_name, artist_id or "", artist_told.get("wikipedia_photo") or "")
+                playing_path, artist, artist_id or "", artist_told.get("wikipedia_photo") or "")
             if artist_image:
                 parts.append({"image": artist_image,
                               **({"url": artist_told["page"]} if artist_told["page"] else {})})

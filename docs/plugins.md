@@ -332,6 +332,12 @@ and answers what to show, in parts Melody draws:
 | Image | `image` -- an absolute path, an `http`/`https` URL, or `melody://artist-image?…` / `melody://album-cover?…` (resolved asynchronously by the engine) -- and `caption`, `url`; as wide as the panel, no wider than it is |
 | Link | `link`, its `url`, and `detail` -- what it is about, its tip; links side by side are a row of small buttons |
 
+An `image` whose first source is `melody://artist-image?artist=…` gets
+Melody's [artist photo menu](ui-workspace.md#the-window), even when a
+fallback supplied the picture. Use the library artist name in `artist`.
+Melody handles the choice itself. The plugin never receives the chosen
+file or link.
+
 The title is the panel's heading; a heading opens a section; a paragraph
 longer than six lines is folded, More beneath it. Links are `http` or
 `https` -- or Melody's own `melody://together/…`, a vote at a listening

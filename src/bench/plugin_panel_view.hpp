@@ -57,6 +57,7 @@ class PluginPanelView final : public QWidget {
 
   signals:
     void refreshRequested();
+    void artistImageMenuRequested(const QUrl& source, const QPoint& position);
     // A button or a toggle pressed -- its action, or a toggle's
     // key, and its value ("on" or "off" for a toggle).
     void actionRequested(const QString& action, const QString& value);

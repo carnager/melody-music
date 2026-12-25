@@ -19,7 +19,7 @@
 #include "bench/plugin_panel_view.hpp"
 #include "bench/plugin_panel_window.hpp"
 #include "bench/plugin_status_button.hpp"
-#include "bench/settings_keys.hpp"
+#include "trackknife/engine/artist_images.hpp"
 #include "trackknife/query/tkq.hpp"
 #include "workspace/library_browser.hpp"
 #include "workspace/plugins.hpp"
@@ -28,13 +28,17 @@
 #include <QClipboard>
 #include <QDebug>
 #include <QDesktopServices>
+#include <QFileDialog>
 #include <QFutureWatcher>
 #include <QGuiApplication>
+#include <QInputDialog>
 #include <QLayout>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMetaObject>
+#include <QNetworkReply>
 #include <QPointer>
+#include <QProgressDialog>
 #include <QScopedValueRollback>
 #include <QSettings>
 #include <QStatusBar>
@@ -252,6 +256,156 @@ bool BenchMainWindow::PluginPanelDock::active() const {
     return window != nullptr ? !window->isHidden() : shown;
 }
 
+namespace {
+
+// A path belongs to the playing engine. Artist lists without a track
+// normally belong to the library.
+EngineKey artistImageEngine(const Workspace& workspace, const QUrl& url) {
+    const auto* playing = workspace.linkOf(workspace.transport_);
+    const auto library = workspace.libraryKey();
+    if (playing && (!QUrlQuery{url}.queryItemValue(QStringLiteral("path")).isEmpty() ||
+                    !workspace.fileWorkOf(library))) {
+        return playing->key;
+    }
+    return library;
+}
+
+void changeArtistImage(BenchMainWindow* window, const std::shared_ptr<engine::RemoteFileWork>& work,
+                       const QString& artist, const QUrl& source) {
+    auto* progress = new QProgressDialog(QObject::tr("Updating image for %1…").arg(artist),
+                                         QObject::tr("Cancel"), 0, 0, window);
+    progress->setWindowModality(Qt::WindowModal);
+    progress->setMinimumDuration(500);
+    progress->setValue(0);
+    core::CancellationSource cancel;
+    QObject::connect(progress, &QProgressDialog::canceled, progress,
+                     [cancel]() mutable { cancel.request_cancellation(); });
+    const auto finish = [window, progress, artist](const QString& problem) {
+        progress->hide();
+        progress->deleteLater();
+        if (problem.isEmpty()) {
+            PanelImageCache::instance().invalidateArtist(artist);
+            window->statusBar()->showMessage(QObject::tr("Updated image for %1.").arg(artist),
+                                             4000);
+        } else if (!progress->wasCanceled()) {
+            window->statusBar()->showMessage(problem, 10000);
+        }
+    };
+    const auto upload = [progress, work, artist, source, finish,
+                         token = cancel.token()](QByteArray data) {
+        auto* watcher = new QFutureWatcher<core::Result<void>>(progress);
+        QObject::connect(watcher, &QFutureWatcherBase::finished, progress, [watcher, finish] {
+            auto result = watcher->result();
+            finish(result ? QString{} : QString::fromStdString(result.error().message));
+        });
+        watcher->setFuture(QtConcurrent::run([work, name = artist.toStdString(), source, token,
+                                              data = std::move(data)]() -> core::Result<void> {
+            if (source.isEmpty()) {
+                return work->set_artist_image(name, std::nullopt, token);
+            }
+            if (source.isLocalFile()) {
+                auto bytes = engine::read_picked_artist_image(
+                    QFile::encodeName(source.toLocalFile()).toStdString());
+                if (!bytes) {
+                    return std::unexpected(bytes.error());
+                }
+                return work->set_artist_image(name, *bytes, token);
+            }
+            return work->set_artist_image(
+                name,
+                std::span{reinterpret_cast<const std::uint8_t*>(data.constData()),
+                          static_cast<std::size_t>(data.size())},
+                token);
+        }));
+    };
+    if (source.isEmpty() || source.isLocalFile()) {
+        upload({});
+        return;
+    }
+    // A pasted link is fetched on this client. The engine receives the
+    // same bounded upload as it would for a file, never a URL to fetch.
+    auto* network = new QNetworkAccessManager(progress);
+    QNetworkRequest request{source};
+    request.setTransferTimeout(15000);
+    auto* reply = network->get(request);
+    QObject::connect(progress, &QProgressDialog::canceled, reply, &QNetworkReply::abort);
+    constexpr qint64 limit = engine::maximum_artist_image_bytes;
+    reply->setReadBufferSize(limit + 1);
+    QObject::connect(reply, &QNetworkReply::readyRead, reply, [reply] {
+        if (reply->bytesAvailable() > limit) {
+            reply->abort();
+        }
+    });
+    QObject::connect(reply, &QNetworkReply::finished, progress, [reply, upload, finish] {
+        const auto status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() != QNetworkReply::NoError || status != 200 ||
+            reply->bytesAvailable() == 0 || reply->bytesAvailable() > limit) {
+            finish(
+                QObject::tr("Could not download the image. Use a direct image link up to 16 MiB."));
+            return;
+        }
+        upload(reply->readAll());
+    });
+}
+
+void artistImageMenu(BenchMainWindow* window, const QUrl& source, const QPoint& position) {
+    const auto artist =
+        QUrlQuery{source}.queryItemValue(QStringLiteral("artist"), QUrl::FullyDecoded);
+    const auto work =
+        window->workspace().fileWorkOf(EngineKey::fromText(source.fragment(QUrl::FullyDecoded)));
+    if (!work) {
+        window->statusBar()->showMessage(QObject::tr("The artist’s engine is unavailable."), 6000);
+        return;
+    }
+    auto* menu = new QMenu(window);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addSection(artist);
+    auto* file =
+        menu->addAction(QObject::tr("Choose image from file…"), window, [window, artist, work] {
+            auto* dialog = new QFileDialog(window, QObject::tr("Artist image for %1").arg(artist));
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->setFileMode(QFileDialog::ExistingFile);
+            dialog->setNameFilter(QObject::tr(
+                "Images (*.jpg *.jpeg *.png *.webp *.gif *.bmp *.tif *.tiff);;All files (*)"));
+            QObject::connect(dialog, &QFileDialog::fileSelected, window,
+                             [window, artist, work](const QString& path) {
+                                 if (!path.isEmpty()) {
+                                     changeArtistImage(window, work, artist,
+                                                       QUrl::fromLocalFile(path));
+                                 }
+                             });
+            dialog->open();
+        });
+    file->setObjectName(QStringLiteral("action-artist-image-file"));
+    auto* link =
+        menu->addAction(QObject::tr("Use image from link…"), window, [window, artist, work] {
+            auto* dialog = new QInputDialog(window);
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->setWindowTitle(QObject::tr("Artist image for %1").arg(artist));
+            dialog->setLabelText(QObject::tr("Direct image link (http or https)"));
+            QObject::connect(dialog, &QInputDialog::textValueSelected, window,
+                             [window, artist, work](const QString& text) {
+                                 const QUrl url{text.trimmed()};
+                                 if (!url.isValid() || url.host().isEmpty() ||
+                                     (url.scheme() != QStringLiteral("http") &&
+                                      url.scheme() != QStringLiteral("https"))) {
+                                     window->statusBar()->showMessage(
+                                         QObject::tr("Enter an HTTP or HTTPS image link."), 6000);
+                                     return;
+                                 }
+                                 changeArtistImage(window, work, artist, url);
+                             });
+            dialog->open();
+        });
+    link->setObjectName(QStringLiteral("action-artist-image-link"));
+    menu->addSeparator();
+    menu->addAction(QObject::tr("Use automatic image"), window,
+                    [window, artist, work] { changeArtistImage(window, work, artist, {}); });
+    menu->popup(position);
+}
+
+} // namespace
+
 void BenchMainWindow::buildPluginPanels() {
     // Wire engine-served panel image URLs (`melody://artist-image?...` and
     // `melody://album-cover?...`) so panels can ask the engine asynchronously
@@ -322,42 +476,9 @@ void BenchMainWindow::buildPluginPanels() {
         const auto path = query.queryItemValue(QStringLiteral("path"), QUrl::FullyDecoded);
         const auto artist = query.queryItemValue(QStringLiteral("artist"), QUrl::FullyDecoded);
         const auto mbid = query.queryItemValue(QStringLiteral("mbid"), QUrl::FullyDecoded);
-        std::shared_ptr<engine::RemoteFileWork> work;
-        const auto library_work = [&]() -> std::shared_ptr<engine::RemoteFileWork> {
-            const auto library = bench::libraryEngine();
-            for (const auto& engine : self->workspace_->engines_) {
-                if (engine->does_file_work && engine->file_work &&
-                    (library == QLatin1String(SettingsKeys::library_engine_local)
-                         ? engine->key.isLocal()
-                         : engine->setting.address == library)) {
-                    return engine->file_work;
-                }
-            }
-            return {};
-        };
-        const auto transport_work = [&]() -> std::shared_ptr<engine::RemoteFileWork> {
-            if (const auto* link = self->workspace_->linkOf(self->workspace_->transport_);
-                link != nullptr) {
-                return self->workspace_->fileWorkOf(link->key);
-            }
-            return {};
-        };
-        // A track path belongs to the playing engine; an artist name alone
-        // (e.g. from stats or top lists) belongs to the library engine first.
-        if (!path.isEmpty()) {
-            work = transport_work();
-            if (!work) {
-                work = library_work();
-            }
-        } else {
-            work = library_work();
-            if (!work) {
-                work = transport_work();
-            }
-        }
-        if (!work) {
-            work = self->workspace_->fileWorkOf(EngineKey::local());
-        }
+        const auto key = url.hasFragment() ? EngineKey::fromText(url.fragment(QUrl::FullyDecoded))
+                                           : artistImageEngine(*self->workspace_, url);
+        auto work = self->workspace_->fileWorkOf(key);
         if (!work) {
             done({});
             return;
@@ -521,6 +642,10 @@ void BenchMainWindow::buildPluginPanels() {
                                                             .inputs = raw->view->inputs(),
                                                             .more = {}};
                             askPluginPanel(*raw);
+                        });
+                connect(view, &PluginPanelView::artistImageMenuRequested, this,
+                        [this](const QUrl& source, const QPoint& position) {
+                            artistImageMenu(this, source, position);
                         });
                 connect(view, &PluginPanelView::refreshRequested, this,
                         [this, raw] { askPluginPanel(*raw); });
@@ -992,6 +1117,16 @@ void BenchMainWindow::showPluginPanelOutcome(PluginPanelDock& slot, QObject* con
             return other->plugin.name == plugin && other->panel.id == panel;
         });
     });
+    // Keep the engine with the picture through track changes, both for
+    // the cache key and for a menu opened while a new panel is loading.
+    for (auto& part : content->parts) {
+        if (auto* image = std::get_if<PluginPanelContent::Image>(&part);
+            image && image->source.startsWith(QStringLiteral("melody://artist-image?"))) {
+            QUrl url{image->source};
+            url.setFragment(artistImageEngine(*workspace_, url).text(), QUrl::DecodedMode);
+            image->source = url.toString(QUrl::FullyEncoded);
+        }
+    }
     slot.view->showContent(*content, slot.keep_place);
     // Asked again about the same, while it shows, as it asked -- a side
     // panel a few times running at most, so a plugin cannot keep it asking;

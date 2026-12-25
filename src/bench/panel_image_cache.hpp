@@ -61,6 +61,10 @@ class PanelImageCache final : public QObject {
     void setEngineImageFetcher(EngineImageFetcher fetcher);
 
     void clear();
+    void invalidateArtist(const QString& artist);
+
+  signals:
+    void artistImageChanged(const QString& artist);
 
   private:
     struct Waiter {
@@ -73,8 +77,9 @@ class PanelImageCache final : public QObject {
         bool expand{false};
     };
 
-    [[nodiscard]] static QString cacheKey(const QString& source, const QSize& target_size,
-                                          bool expand);
+    [[nodiscard]] QString cacheKey(const QString& source, const QSize& target_size,
+                                   bool expand) const;
+    quint64 artist_revision_{0};
     [[nodiscard]] static bool isRemoteUrl(const QString& source);
     [[nodiscard]] static bool isEngineUrl(const QString& source);
     [[nodiscard]] QString diskCachePath(const QString& url) const;

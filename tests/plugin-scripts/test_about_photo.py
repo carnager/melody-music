@@ -119,7 +119,7 @@ class ArtistPhoto(unittest.TestCase):
     def test_emits_three_clear_sections_with_empty_body_title(self):
         group = "rg-now"
         self.about.keep("artist-told-%s-en" % MBID, {
-            "name": "Prong",
+            "name": "Prong (MusicBrainz)",
             "kind": "Group",
             "where": "New York, United States",
             "when": "since 1986",
@@ -175,8 +175,9 @@ class ArtistPhoto(unittest.TestCase):
         self.assertEqual(headings, ["Artist", "Album", "Missing albums (1)"])
         image_part = next(p for p in response["parts"] if "image" in p)
         self.assertTrue(image_part["image"].startswith("melody://artist-image?"))
+        self.assertIn("artist=Prong&", image_part["image"])
         artist_item = next(p for p in response["parts"] if "text" in p)
-        self.assertEqual(artist_item["text"], "Prong")
+        self.assertEqual(artist_item["text"], "Prong (MusicBrainz)")
         self.assertEqual(artist_item["detail"], "Group from New York, United States · since 1986")
 
     def test_wikipedia_skips_redirect_to_another_wikidata_item(self):

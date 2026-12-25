@@ -44,7 +44,6 @@ constexpr std::int64_t cache_ttl_seconds = 7LL * 24 * 3600;
 constexpr std::int64_t retry_ttl_seconds = 3600;
 constexpr std::int64_t prune_age_seconds = 30LL * 24 * 3600;
 constexpr std::size_t max_cache_images = 4000U;
-constexpr std::size_t max_image_bytes = 16U * 1024U * 1024U;
 
 constexpr std::array<std::string_view, 4> image_extensions{".jpg", ".jpeg", ".png", ".webp"};
 
@@ -190,7 +189,8 @@ enclosing_root(const std::filesystem::path& path, const std::vector<std::string>
 }
 
 [[nodiscard]] std::optional<std::vector<std::uint8_t>>
-read_file_bytes(const std::filesystem::path& path, const std::size_t max_bytes = max_image_bytes) {
+read_file_bytes(const std::filesystem::path& path,
+                const std::size_t max_bytes = maximum_artist_image_bytes) {
     std::error_code error;
     const auto size = std::filesystem::file_size(path, error);
     if (error || size == 0U || size > max_bytes) {
@@ -346,6 +346,14 @@ read_file_bytes(const std::filesystem::path& path, const std::size_t max_bytes =
 }
 
 } // namespace
+
+core::Result<std::vector<std::uint8_t>> read_picked_artist_image(const std::string& raw_path) {
+    auto bytes = read_file_bytes(raw_path);
+    if (!bytes) {
+        return core::fail(core::ErrorCode::io, "Choose a readable image up to 16 MiB.");
+    }
+    return std::move(*bytes);
+}
 
 std::string artist_image_location_name(const ArtistImageLocation location) {
     switch (location) {
@@ -960,7 +968,8 @@ ArtistImages::http_get(const std::string& url, const std::string& authorization,
         }
         return HttpResponse{.status = 200, .body = std::move(*fetched)};
     }
-    auto answer = MetadataServices::https_get(url, cancellation, authorization, max_image_bytes);
+    auto answer =
+        MetadataServices::https_get(url, cancellation, authorization, maximum_artist_image_bytes);
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
@@ -1233,6 +1242,50 @@ std::string ArtistImages::current_sources_flag() const {
     return sources_flag;
 }
 
+std::filesystem::path ArtistImages::custom_path(const std::string& artist) const {
+    // Match the library's artist rows by name. About can discover an MBID
+    // online that the library and other clients have never seen.
+    return cache_dir_.parent_path() / "custom-artist-images" /
+           (artist_image_key({}, artist) + ".jpg");
+}
+
+core::Result<void> ArtistImages::set_image(const std::string& artist,
+                                           const std::optional<std::span<const std::uint8_t>> image,
+                                           const core::CancellationToken& cancellation) {
+    if (folded_artist_name(artist).empty()) {
+        return core::fail(core::ErrorCode::invalid_argument, "artist is required");
+    }
+    const auto target = custom_path(artist);
+    if (cancellation.is_cancellation_requested()) {
+        return core::fail(core::ErrorCode::cancelled, "Artist image change cancelled");
+    }
+    if (image) {
+        if (image->empty() || image->size() > maximum_artist_image_bytes) {
+            return core::fail(core::ErrorCode::invalid_argument, "Choose an image up to 16 MiB.");
+        }
+        // Decode before replacing the previous choice, even for an existing JPEG.
+        auto fitted = formats::fit_cover_for_writing(*image, 2048);
+        if (!fitted) {
+            return core::fail(core::ErrorCode::unsupported, "Could not read the artist image.");
+        }
+        if (cancellation.is_cancellation_requested()) {
+            return core::fail(core::ErrorCode::cancelled, "Artist image change cancelled");
+        }
+        const std::span<const std::uint8_t> bytes = *fitted ? (*fitted)->bytes : *image;
+        if (!write_atomic_file(target, bytes, false)) {
+            return core::fail(core::ErrorCode::io, "Could not save the artist image.");
+        }
+    } else {
+        std::error_code error;
+        std::filesystem::remove(target, error);
+        if (error) {
+            return core::fail(core::ErrorCode::io, "Could not remove the custom artist image.");
+        }
+    }
+    notify_changed(artist);
+    return {};
+}
+
 void ArtistImages::notify_changed(const std::string& artist) const {
     if (events_ && !artist.empty()) {
         events_(protocol::Event{.name = "artist_image.changed",
@@ -1281,7 +1334,14 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
         return ArtistImageResult{};
     }
 
-    // 1. Local artist folder always wins.
+    if (!identity.artist.empty()) {
+        if (auto bytes = read_file_bytes(custom_path(identity.artist))) {
+            return finalize(ArtistImageResult{
+                .bytes = std::move(*bytes), .source = "custom", .mime = "image/jpeg"});
+        }
+    }
+
+    // 1. Local artist folder.
     if (identity.artist_folder) {
         if (auto local = read_artist_folder_image(*identity.artist_folder)) {
             return finalize(std::move(*local));
@@ -1546,8 +1606,8 @@ ArtistImages::fetch_missing(const core::CancellationToken& cancellation,
             }
             ++summary.failed;
         } else if (!found->bytes.empty()) {
-            if (found->source == "local" || found->source == "library" ||
-                found->source == "cache") {
+            if (found->source == "custom" || found->source == "local" ||
+                found->source == "library" || found->source == "cache") {
                 ++summary.existing;
             } else {
                 ++summary.fetched;
@@ -1658,6 +1718,44 @@ void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images) {
                 return Json{{"result", std::move(result)}};
             };
         });
+
+    jobs.on("artist.set_image",
+            [&artist_images](const Json& params) -> core::Result<JobRegistry::Work> {
+                const auto artist = params.find("artist");
+                const auto image = params.find("image");
+                if (artist == params.end() || !artist->is_string() ||
+                    folded_artist_name(artist->get_ref<const std::string&>()).empty() ||
+                    image == params.end() || (!image->is_null() && !image->is_string())) {
+                    return core::fail(core::ErrorCode::invalid_argument,
+                                      "Expected artist and image (base64 or null)");
+                }
+                std::optional<std::string> bytes;
+                if (image->is_string()) {
+                    const auto& encoded = image->get_ref<const std::string&>();
+                    if (encoded.size() > (maximum_artist_image_bytes + 2U) / 3U * 4U) {
+                        return core::fail(core::ErrorCode::limit_exceeded,
+                                          "Artist image exceeds 16 MiB.");
+                    }
+                    auto decoded = protocol::decode_raw_path(encoded);
+                    if (!decoded || decoded->empty()) {
+                        return core::fail(core::ErrorCode::invalid_argument,
+                                          "Invalid encoded artist image");
+                    }
+                    bytes = std::move(*decoded);
+                }
+                return [&artist_images, name = artist->get<std::string>(),
+                        bytes = std::move(bytes)](const core::CancellationToken& token,
+                                                  const JobRegistry::Reporter&) {
+                    std::optional<std::span<const std::uint8_t>> data;
+                    if (bytes) {
+                        data.emplace(reinterpret_cast<const std::uint8_t*>(bytes->data()),
+                                     bytes->size());
+                    }
+                    auto saved = artist_images.set_image(name, data, token);
+                    return saved ? Json{{"result", Json::object()}}
+                                 : Json{{"error", wire::encode(saved.error())}};
+                };
+            });
 
     jobs.on("artist.fetch_missing",
             [&artist_images](const Json&) -> core::Result<JobRegistry::Work> {
