@@ -27,6 +27,7 @@
 #include <QDir>
 #include <QFile>
 #include <QLayout>
+#include <QMessageBox>
 #include <QPointer>
 #include <QTabBar>
 #include <QUrl>
@@ -93,20 +94,36 @@ bool BenchMainWindow::chooseReleaseForPlugin(const QUrl& url, const bool inside)
         showMessage(QStringLiteral("A link from outside Melody cannot ask a plugin"), 10'000);
         return true;
     }
+    // Said over the plugin's window: the status bar is behind it.
+    QWidget* over = this;
+    const auto refuse = [&over](const QString& said) {
+        auto* box = new QMessageBox(QMessageBox::Warning, QStringLiteral("Choose a release"), said,
+                                    QMessageBox::Close, over);
+        box->setObjectName(QStringLiteral("bench-release-chooser-refused"));
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        box->open();
+        return true;
+    };
     QString why;
     auto asked = parsePluginReleaseChoice(url, &why);
     if (!asked) {
-        showMessage(QStringLiteral("Melody cannot choose a release for that link: %1").arg(why),
-                    10'000);
-        return true;
+        return refuse(QStringLiteral("Melody cannot choose a release for that link: %1").arg(why));
     }
-    // Any engine asks MusicBrainz as well as another: this computer's.
+    for (const auto& slot : plugin_panels_) {
+        if (slot->plugin.name == asked->plugin && slot->panel.id == asked->panel &&
+            slot->window != nullptr) {
+            over = slot->window;
+        }
+    }
+    // Any engine asks MusicBrainz as well as another: this computer's, or
+    // the library's where this one is not reached.
     auto work = workspace_->fileWorkOf(EngineKey::local());
     if (work == nullptr) {
-        showMessage(QStringLiteral("This computer's engine is not reached: MusicBrainz cannot be "
-                                   "asked"),
-                    10'000);
-        return true;
+        work = workspace_->fileWorkOf(workspace_->libraryKey());
+    }
+    if (work == nullptr) {
+        return refuse(QStringLiteral("No engine is reached to ask MusicBrainz. Settings › Engines "
+                                     "says why."));
     }
     DiscForIdentify disc{.artist = asked->artist,
                          .album = asked->album,
@@ -127,14 +144,6 @@ bool BenchMainWindow::chooseReleaseForPlugin(const QUrl& url, const bool inside)
         disc.labels.push_back(title.isEmpty()
                                   ? QStringLiteral("Track %1").arg(index + 1U)
                                   : QStringLiteral("%1 · %2").arg(index + 1U).arg(title));
-    }
-    // Over the plugin's window, where it has one.
-    QWidget* over = this;
-    for (const auto& slot : plugin_panels_) {
-        if (slot->plugin.name == asked->plugin && slot->panel.id == asked->panel &&
-            slot->window != nullptr) {
-            over = slot->window;
-        }
     }
     auto* dialog = createReleaseChooserDialog(
         engineLookupService(work, this), std::move(disc),

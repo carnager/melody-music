@@ -38,6 +38,7 @@ class BenchMainWindowTest::RemoteEngines final : public window_test::Fixture {
     void aRemoteTabPlaysAndEditsOnItsEngine();
     void theWindowFollowsAnEngineStartedElsewhere();
     void aRemoteTabRatesOnItsEngine();
+    void aReleaseIsChosenThroughTheLibrarysEngine();
     void thisComputersFilesMoveIntoTheLibrary();
     void enginesFoundOnTheNetworkAreAdded();
     void theFirstStartChoosesTheLibrary();
@@ -462,6 +463,40 @@ void BenchMainWindowTest::RemoteEngines::aRemoteTabRatesOnItsEngine() {
 // With the library on another engine, the tagger's Move offers
 // its folders for this computer's files: sent there and taken into that
 // engine's library, and undone while the tagger is open.
+// A plugin's melody://choose/release where this computer's engine is not
+// reached -- an older one, still running after an update: the library's asks
+// MusicBrainz. With neither, it is said, not left as a button doing nothing.
+void BenchMainWindowTest::RemoteEngines::aReleaseIsChosenThroughTheLibrarysEngine() {
+    engine_.stop();
+    const QUrl link{QStringLiteral(
+        "melody://choose/release?panel=audiodump/rip&action=release&length=61000&length=59000")};
+    {
+        BenchMainWindow window;
+        window.show();
+        window.openLinkUrl(link);
+        QVERIFY(window.findChild<QDialog*>(QStringLiteral("bench-release-chooser")) == nullptr);
+        auto* refused =
+            window.findChild<QMessageBox*>(QStringLiteral("bench-release-chooser-refused"));
+        QVERIFY(refused != nullptr && refused->isVisible());
+        refused->close();
+    }
+    QTemporaryDir remote_state;
+    QVERIFY(remote_state.isValid());
+    testing::TestEngine remote;
+    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
+    testing::holdLibraryOnTheRemote();
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window.workspace_->fileWorkOf(window.workspace_->libraryKey()) != nullptr, 10'000);
+    QVERIFY(!window.workspace_->libraryKey().isLocal());
+    QVERIFY(window.workspace_->fileWorkOf(EngineKey::local()) == nullptr);
+    window.openLinkUrl(link);
+    auto* chooser = window.findChild<QDialog*>(QStringLiteral("bench-release-chooser"));
+    QVERIFY(chooser != nullptr && chooser->isVisible());
+    chooser->close();
+}
+
 void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() {
     QTemporaryDir remote_state;
     QTemporaryDir media;
