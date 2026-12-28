@@ -42,6 +42,8 @@ constexpr SearchPreset presets[]{
      "HISTORY(playcount) GREATER 0 SORT DESCENDING HISTORY(playcount)"},
     {"codec", "Audio properties", "Codec…", "codec IS {value}", PresetInput::text,
      "Codec name (e.g. flac, mp3, opus)", "flac"},
+    {"lossy", "Audio properties", "Lossy files", "codec IS lossy"},
+    {"lossless", "Audio properties", "Lossless files", "codec IS lossless"},
     {"sample-rate", "Audio properties", "Sample rate…", "samplerate EQUAL {value}",
      PresetInput::integer, "Sample rate in Hz", "96000", 1, 1536000},
     {"bit-depth", "Audio properties", "Bit depth…", "bitspersample EQUAL {value}",

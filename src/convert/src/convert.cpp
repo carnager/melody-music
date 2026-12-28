@@ -36,6 +36,7 @@ extern "C" {
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -1075,6 +1076,65 @@ core::Result<ConvertedAudioFile> convert_audio_file(const AudioConversionRequest
         .channels = output_channels,
         .duration_samples = verified_frames,
     };
+}
+
+core::Result<void> copy_audio_file(const std::string& source_raw_path,
+                                   const std::string& destination_raw_path,
+                                   const core::CancellationToken& cancellation) {
+    const std::filesystem::path destination{destination_raw_path};
+    const auto failed = [&](std::string message) -> core::Result<void> {
+        return core::fail(core::ErrorCode::io, std::move(message),
+                          {{.key = "path", .value = source_raw_path}});
+    };
+    constexpr std::size_t chunk = 1U << 20U;
+    std::vector<char> read(chunk);
+    std::ifstream source{std::filesystem::path{source_raw_path}, std::ios::binary};
+    if (!source) {
+        return failed("the file to copy could not be opened");
+    }
+    const auto temporary = core::temporary_sibling(destination, "tk-part");
+    TemporaryOutputGuard guard{temporary};
+    {
+        std::ofstream output{temporary, std::ios::binary | std::ios::trunc};
+        while (source) {
+            if (cancellation.is_cancellation_requested()) {
+                return std::unexpected(cancelled_error(source_raw_path));
+            }
+            source.read(read.data(), static_cast<std::streamsize>(chunk));
+            output.write(read.data(), source.gcount());
+        }
+        output.close();
+        if (source.bad() || !source.eof()) {
+            return failed("reading the file to copy failed");
+        }
+        if (!output) {
+            return failed("writing the copy failed");
+        }
+    }
+    source.clear();
+    source.seekg(0);
+    std::ifstream copy{temporary, std::ios::binary};
+    std::vector<char> written(chunk);
+    while (source && copy) {
+        if (cancellation.is_cancellation_requested()) {
+            return std::unexpected(cancelled_error(source_raw_path));
+        }
+        source.read(read.data(), static_cast<std::streamsize>(chunk));
+        copy.read(written.data(), static_cast<std::streamsize>(chunk));
+        if (source.gcount() != copy.gcount() ||
+            !std::equal(read.begin(), read.begin() + source.gcount(), written.begin())) {
+            return failed("the copy differs from the file");
+        }
+    }
+    if (!source.eof() || !copy.eof()) {
+        return failed("the copy could not be read back");
+    }
+    if (auto published = synchronize_and_rename(temporary, destination, destination_raw_path);
+        !published) {
+        return published;
+    }
+    guard.disarm();
+    return {};
 }
 
 } // namespace trackknife::convert

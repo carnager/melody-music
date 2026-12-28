@@ -39,6 +39,31 @@ int bits_per_sample_hint(const std::string_view sample_format) {
     }
     return result;
 }
+
+const std::set<std::string, std::less<>>& lossless_codecs() {
+    static const auto names = [] {
+        std::set<std::string, std::less<>> found;
+        const AVCodecDescriptor* codec = nullptr;
+        while ((codec = avcodec_descriptor_next(codec)) != nullptr) {
+            const std::string_view name{codec->name};
+            if (codec->type == AVMEDIA_TYPE_AUDIO && codec->id != AV_CODEC_ID_DTS &&
+                ((codec->props & AV_CODEC_PROP_LOSSLESS) != 0 || name.starts_with("dsd_"))) {
+                found.emplace(name);
+            }
+        }
+        return found;
+    }();
+    return names;
+}
+
+bool is_lossless_codec(const std::string_view codec_name) {
+    return lossless_codecs().contains(codec_name);
+}
+
+bool is_lossy_codec(const std::string_view codec_name) {
+    return !codec_name.empty() && codec_name != "unknown" && !is_lossless_codec(codec_name);
+}
+
 namespace {
 
 struct FormatCloser {

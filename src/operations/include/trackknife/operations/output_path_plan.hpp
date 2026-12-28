@@ -65,6 +65,9 @@ struct OutputPathPlanningItem {
     // Moved to this place below the destination, as it is, rather than to where
     // the layout's directory expression says.
     std::optional<std::string> relative_directory{};
+    // In a converted publication, copied as it is: named with the extension
+    // it has rather than the target's.
+    bool keeps_extension{false};
 };
 
 enum class ObservedOutputPathKind : std::uint8_t { file, directory, other };

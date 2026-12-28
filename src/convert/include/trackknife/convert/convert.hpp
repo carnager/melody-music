@@ -112,4 +112,11 @@ using ConversionProgress =
 convert_audio_file(const AudioConversionRequest& request, const ConversionProgress& progress = {},
                    const core::CancellationToken& cancellation = {});
 
+// The source's bytes as they are, published like a conversion: written to a
+// hidden temporary, read back and compared, and renamed into place without
+// replacing anything.
+[[nodiscard]] core::Result<void> copy_audio_file(const std::string& source_raw_path,
+                                                 const std::string& destination_raw_path,
+                                                 const core::CancellationToken& cancellation = {});
+
 } // namespace trackknife::convert

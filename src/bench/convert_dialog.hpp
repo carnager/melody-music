@@ -12,10 +12,10 @@ class QFormLayout;
 class QLabel;
 class QPlainTextEdit;
 class QLineEdit;
-class QListWidget;
 class QProgressBar;
 class QPushButton;
 class QSpinBox;
+class QTreeWidget;
 
 namespace trackknife::bench {
 
@@ -37,6 +37,7 @@ class ConvertDialog final : public QDialog {
 
   private:
     void sync();
+    void syncPreview();
     void rebuildPresets();
     void rebuildProfiles();
     void startConversion();
@@ -62,7 +63,14 @@ class ConvertDialog final : public QDialog {
     QCheckBox* embed_artwork_{nullptr};
     QCheckBox* mirror_structure_{nullptr};
     QSpinBox* parallelism_{nullptr};
-    QListWidget* preview_{nullptr};
+    QLabel* source_{nullptr};
+    QWidget* lossy_{nullptr};
+    QLabel* lossy_warning_{nullptr};
+    QComboBox* lossy_choice_{nullptr};
+    QTreeWidget* preview_{nullptr};
+    // What the preview shows, for telling when it changes.
+    std::vector<ConvertJob::PreviewRow> shown_;
+    std::size_t shown_rest_{0U};
     QLabel* status_{nullptr};
     QPlainTextEdit* problems_{nullptr};
     QProgressBar* progress_{nullptr};

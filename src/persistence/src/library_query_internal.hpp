@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "trackknife/query/tkq.hpp"
+
+#include <optional>
 #include <string>
 
 namespace trackknife::persistence::internal {
@@ -10,6 +13,10 @@ namespace trackknife::persistence::internal {
 // the canonical name is an ordinary tag field. Shared by the SQL planner
 // and the in-memory row evaluation.
 [[nodiscard]] const char* tkq_technical_column(const std::string& canonical);
+
+// `codec IS lossless` (true) and `codec IS lossy` (false) name a kind of
+// codec, not one: no codec has either name.
+[[nodiscard]] std::optional<bool> tkq_codec_kind(const query::TkqPredicate& predicate);
 
 // Index-level canonicalization of a query field name.
 [[nodiscard]] std::string tkq_canonical_field(const std::string& field);

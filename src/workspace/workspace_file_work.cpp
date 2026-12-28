@@ -65,6 +65,7 @@ Workspace::ConvertOpening Workspace::convertItems(LocalListModel& list, const En
     // A remote tab's files are fetched from their engine first, as the
     // phone downloads them.
     const auto work = remote && engine_link->does_file_work ? engine_link->file_work : nullptr;
+    const auto asked = fileWorkOf(engine);
     for (const auto row_index : rows) {
         if (row_index < 0 || row_index >= static_cast<int>(model->rows().size())) {
             continue;
@@ -82,6 +83,16 @@ Workspace::ConvertOpening Workspace::convertItems(LocalListModel& list, const En
                                .metadata = row.metadata,
                                .label = std::move(label),
                                .fetch = {}};
+        if (row.technicals) {
+            item.codec = row.technicals->codec;
+            item.sample_rate = row.technicals->sample_rate;
+            item.bit_rate = row.technicals->bit_rate;
+        }
+        if (asked) {
+            item.probe = [asked, path = row.raw_path](const core::CancellationToken& cancellation) {
+                return asked->probe(path, cancellation);
+            };
+        }
         if (remote) {
             if (work) {
                 item.fetch = [work,

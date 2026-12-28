@@ -22,7 +22,7 @@ those rows' history facts rather than reading anything itself.
 
 For ready-made starting points, open **Workspace → Search → Browse presets**.
 Explore, Favourites, Listening, Audio properties, and Library maintenance contain
-25 presets. Choose a preset, enter its value if requested, then inspect or edit
+27 presets. Choose a preset, enter its value if requested, then inspect or edit
 the generated query in the input field. **Save as…** keeps your adjusted query
 separately from the built-ins. The selected scope is preserved; unsupported
 presets are hidden. This is not a general visual query builder.
@@ -104,6 +104,13 @@ Technical pseudo-fields resolve to typed index columns retained from
 the scan's probe: `codec` (text operators), `samplerate`,
 `bitspersample`, `channels`, `length_ms` (numeric operators;
 `PRESENT`/`MISSING` test whether the probe knew the value).
+
+`codec IS lossy` and `codec IS lossless` match a kind of codec rather than
+one: FLAC, ALAC, WavPack, Monkey's Audio, TTA, PCM (WAV, AIFF), DSD and their
+like are lossless, every other codec is lossy, and a file whose codec is not
+known is neither. A codec's name does not tell WavPack's lossy hybrid files
+apart, which count as lossless, nor DTS-HD Master Audio, which counts as
+lossy. `HAS` compares the name only.
 
 `rating` and `albumrating` resolve to the stored 0-10
 content-identity ratings — `rating GREATER 7`, `albumrating EQUAL 10`,

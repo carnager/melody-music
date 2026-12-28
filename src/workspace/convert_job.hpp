@@ -8,6 +8,7 @@
 #include "trackknife/convert/scan.hpp"
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/engine/file_technicals.hpp"
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/metadata/document.hpp"
 #include "trackknife/operations/output_path_plan.hpp"
@@ -46,6 +47,13 @@ struct ConvertDialogItem {
     // converted from there. Empty: read at raw_path.
     std::function<core::Result<void>(const std::filesystem::path&, const core::CancellationToken&)>
         fetch;
+    // The format the file is in, as its list knows it; and how its engine is
+    // asked where the list does not (or for the bit rate, which a library
+    // does not keep).
+    std::string codec{};
+    int sample_rate{0};
+    std::int64_t bit_rate{0};
+    std::function<core::Result<engine::FileTechnicals>(const core::CancellationToken&)> probe{};
 };
 
 // Saved encoder presets beside the built-ins: load populates the preset
@@ -83,6 +91,26 @@ class ConvertJob final : public QObject {
         QString detail;
         bool saved{false};
         bool separator{false};
+    };
+    // What becomes of the files that are lossy already: compressing those
+    // again costs quality.
+    enum class LossyChoice : std::uint8_t { convert, copy, leave_out };
+    // A file and what it becomes; the lossy ones come first.
+    struct PreviewRow {
+        QString now;
+        QString becomes;
+        // Below the destination; the file's own name where it is left out.
+        QString file;
+        bool lossy{false};
+        bool left_out{false};
+
+        friend bool operator==(const PreviewRow&, const PreviewRow&) = default;
+    };
+    // The selection counted by format.
+    struct SourceFormat {
+        QString name;
+        std::size_t files{0U};
+        bool lossy{false};
     };
     // The new-preset editor: one fixed encode format per row keeps user
     // presets inside the qualified encoder set.
@@ -135,7 +163,18 @@ class ConvertJob final : public QObject {
     [[nodiscard]] QString gainWarning() const;
     [[nodiscard]] bool embedArtwork() const { return embed_artwork_; }
     [[nodiscard]] int parallelism() const { return parallelism_; }
-    [[nodiscard]] QStringList preview() const { return preview_; }
+    [[nodiscard]] const std::vector<PreviewRow>& preview() const { return preview_; }
+    // The files beyond those the preview shows.
+    [[nodiscard]] std::size_t previewRest() const { return preview_rest_; }
+    [[nodiscard]] std::vector<SourceFormat> sourceFormats() const;
+    [[nodiscard]] static std::vector<Choice> lossyChoices();
+    [[nodiscard]] LossyChoice lossyChoice() const { return lossy_choice_; }
+    // How many files are lossy already, and what that means for the preset
+    // chosen; none and empty where there are none.
+    [[nodiscard]] QString lossyWarning() const;
+    [[nodiscard]] QString lossyConsequence() const;
+    // What running does: "Convert 31, copy 14".
+    [[nodiscard]] QString runLabel() const;
     [[nodiscard]] QString status() const { return status_; }
     [[nodiscard]] QStringList problems() const { return problems_; }
     [[nodiscard]] bool running() const { return running_; }
@@ -163,6 +202,7 @@ class ConvertJob final : public QObject {
     void setGain(int value);
     void setEmbedArtwork(bool on);
     void setParallelism(int value);
+    void setLossyChoice(LossyChoice choice);
     // Converting; with a volume change, only once confirmed.
     void run();
     void stop();
@@ -180,6 +220,12 @@ class ConvertJob final : public QObject {
 
   private:
     void schedulePreview();
+    void readFormats();
+    [[nodiscard]] std::size_t lossyCount() const;
+    // Copied unchanged: chosen for a lossy file, and possible -- a track of a
+    // larger file has no bytes of its own to copy.
+    [[nodiscard]] bool copies(const ConvertDialogItem& item) const;
+    [[nodiscard]] bool leavesOut(const ConvertDialogItem& item) const;
     void refreshPreview();
     void reloadPresets(const QString& select);
     void rebuildPresets(const QString& select);
@@ -208,7 +254,13 @@ class ConvertJob final : public QObject {
     int gain_{0};
     bool embed_artwork_{true};
     int parallelism_{4};
-    QStringList preview_;
+    LossyChoice lossy_choice_{LossyChoice::convert};
+    std::vector<PreviewRow> preview_;
+    std::size_t preview_rest_{0U};
+    std::size_t converting_{0U};
+    std::size_t copying_{0U};
+    // Files whose format their engine is still being asked for.
+    std::size_t formats_wanted_{0U};
     QString status_;
     QStringList problems_;
     int progress_value_{0};
@@ -221,6 +273,7 @@ class ConvertJob final : public QObject {
     // The computer kept awake while this runs.
     KeepAwake::Hold awake_;
     core::CancellationSource cancellation_;
+    core::CancellationSource reading_formats_;
     std::shared_ptr<std::atomic_size_t> completed_;
     std::size_t running_total_{0U};
     QFutureWatcher<std::shared_ptr<core::Result<convert::ConversionScanResult>>> watcher_;

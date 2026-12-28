@@ -984,6 +984,16 @@ translate_predicate(const query::TkqPredicate& predicate) {
     }
     if (const auto* column = internal::tkq_technical_column(canonical)) {
         const auto qualified = std::string{"t."} + column;
+        if (const auto lossless =
+                canonical == "codec" ? internal::tkq_codec_kind(predicate) : std::nullopt) {
+            std::string names;
+            for (const auto& name : formats::lossless_codecs()) {
+                names += (names.empty() ? "'" : ",'") + name + "'";
+            }
+            clause.sql = *lossless ? "(" + qualified + " IN (" + names + "))"
+                                   : "(" + qualified + " NOT IN ('','unknown'," + names + "))";
+            return clause;
+        }
         switch (predicate.comparison) {
         case TkqComparison::is:
             clause.sql = "(" + qualified + "=?)";

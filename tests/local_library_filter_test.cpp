@@ -4,9 +4,11 @@
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/core/error.hpp"
 #include "trackknife/core/stable_id.hpp"
+#include "trackknife/formats/probe.hpp"
 #include "trackknife/persistence/list_repository.hpp"
 #include "trackknife/persistence/local_library.hpp"
 #include "trackknife/persistence/rating_identity.hpp"
+#include "trackknife/persistence/tkq_row.hpp"
 #include "trackknife/query/tkq.hpp"
 
 #include <sqlite3.h>
@@ -204,6 +206,29 @@ int main(const int argc, char** argv) {
     CHECK(paths_of("date GREATER 1990") == std::vector{rock});
     CHECK(paths_of("date LESS 1960") == std::vector{jazz});
     CHECK(paths_of("codec IS flac AND samplerate GREATER 8000").size() == 3U);
+    // The kinds of codec, in SQL and row by row.
+    CHECK(paths_of("codec IS lossless").size() == 3U);
+    CHECK(paths_of("codec IS lossy").empty());
+    CHECK(paths_of("NOT codec IS lossy").size() == 3U);
+    CHECK(paths_of("codec IS LOSSLESS AND %title% PRESENT SORT BY %title%").size() == 3U);
+    for (const auto* name :
+         {"flac", "alac", "wavpack", "ape", "tta", "pcm_s16le", "pcm_f32le", "dsd_lsbf"}) {
+        CHECK(formats::is_lossless_codec(name) && !formats::is_lossy_codec(name));
+    }
+    for (const auto* name : {"mp3", "aac", "opus", "vorbis", "wmav2", "musepack8", "dts", "ac3",
+                             "pcm_alaw", "adpcm_ms"}) {
+        CHECK(formats::is_lossy_codec(name) && !formats::is_lossless_codec(name));
+    }
+    CHECK(!formats::is_lossy_codec("") && !formats::is_lossy_codec("unknown"));
+    for (const auto& [codec, lossy] : {std::pair{"mp3", true}, std::pair{"flac", false}}) {
+        persistence::TkqRowFacts row;
+        row.codec = codec;
+        const auto matches = [&row](const char* source) {
+            return persistence::tkq_matches(*query::compile_tkq(source), row);
+        };
+        CHECK(matches("codec IS lossy") == lossy);
+        CHECK(matches("codec IS lossless") == !lossy);
+    }
     CHECK(paths_of("bitspersample EQUAL 16").size() == 3U);
     CHECK(paths_of("length_ms GREATER 0").size() == 3U);
     const auto either = paths_of("genre IS jazz OR genre IS rock");

@@ -29,6 +29,8 @@ struct ConversionScanItem {
     std::string destination_raw_path;
     // Carried into the output and verified exactly (see convert_audio_file).
     metadata::MetadataDocument metadata;
+    // Copied as it is instead: a whole file, its selection and range empty.
+    bool copy{false};
 
     friend bool operator==(const ConversionScanItem&, const ConversionScanItem&) = default;
 };
@@ -68,6 +70,7 @@ struct ConvertedItemScan {
     std::string source_raw_path;
     std::string destination_raw_path;
     ConversionScanState state{ConversionScanState::pending};
+    // Empty for a file copied, whose state is converted all the same.
     std::optional<ConvertedAudioFile> converted;
     // Observed before decoding and re-verified afterwards; a source that
     // changed mid-conversion fails the item and its output is removed.

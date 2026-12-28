@@ -8,8 +8,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace trackknife::formats {
@@ -32,6 +35,15 @@ struct AudioStreamInfo {
 // Zero means unknown (shared by the library scan and the
 // Properties technical summary).
 [[nodiscard]] int bits_per_sample_hint(std::string_view sample_format);
+
+// The codec names, as a probe gives them, that keep every sample: FFmpeg's
+// own list, with DSD (which it calls lossy, as decoding makes PCM of it) and
+// without DTS (lossless only in one of its profiles). WavPack counts, its
+// hybrid mode not being told by the name.
+[[nodiscard]] const std::set<std::string, std::less<>>& lossless_codecs();
+// Neither is said of a codec that is not known: empty, or "unknown".
+[[nodiscard]] bool is_lossless_codec(std::string_view codec_name);
+[[nodiscard]] bool is_lossy_codec(std::string_view codec_name);
 
 struct ProbedTag {
     // Exactly as the demuxer reports it; no case folding or vocabulary

@@ -224,9 +224,20 @@ The Convert window writes below a destination folder (typed, or a saved
 destination root), named by a `tkfmt-1` naming layout of folders and file
 names, or **Mirror source folders**, which recreates each source's whole
 folder path below the destination and keeps its file name. Every target path
-is previewed before Convert. **Parallel files** runs 1 to 16 conversions at
-once (4 by default). The window keeps the computer awake while it runs and
-lists only the problems.
+is previewed before Convert, beside the format the file is in and what it
+becomes.
+
+The window counts the selection by format, and says when some of it is lossy
+already: compressing that again costs quality, and making it lossless only
+makes it bigger. **These files** decides for all of them -- **Convert anyway**,
+**Copy unchanged** (the same bytes, under the name the layout gives, with the
+extension they have) or **Leave out** -- and is remembered. They come first in
+the list. A track of a larger file, such as a CUE sheet's, cannot be copied
+alone and is converted. A file whose format its list does not know is looked
+at first; Convert waits for that.
+
+**Parallel files** runs 1 to 16 conversions at once (4 by default). The window
+keeps the computer awake while it runs and lists only the problems.
 
 Not available: one output holding several tracks as chapters, merging a
 selection into one file, carrying more than one embedded image, and a DSP

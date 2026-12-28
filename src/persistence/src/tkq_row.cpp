@@ -5,6 +5,7 @@
 #include "library_query_internal.hpp"
 
 #include "trackknife/core/unicode.hpp"
+#include "trackknife/formats/probe.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
 #include "trackknife/titleformat/evaluator.hpp"
 
@@ -33,6 +34,16 @@ const char* tkq_technical_column(const std::string& canonical) {
         return "duration_ms";
     }
     return nullptr;
+}
+
+std::optional<bool> tkq_codec_kind(const query::TkqPredicate& predicate) {
+    if (predicate.comparison != query::TkqComparison::is) {
+        return std::nullopt;
+    }
+    if (predicate.normalized == "lossless") {
+        return true;
+    }
+    return predicate.normalized == "lossy" ? std::optional{false} : std::nullopt;
 }
 
 std::string tkq_canonical_field(const std::string& field) {
@@ -264,6 +275,10 @@ class RowFactsContext final : public titleformat::EvaluationContext {
     }
     if (internal::tkq_technical_column(canonical) != nullptr) {
         if (canonical == "codec") {
+            if (const auto lossless = internal::tkq_codec_kind(predicate)) {
+                return *lossless ? formats::is_lossless_codec(row.codec)
+                                 : formats::is_lossy_codec(row.codec);
+            }
             return evaluate_text_comparison(row.codec, predicate);
         }
         const auto value = canonical == "samplerate"      ? row.sample_rate

@@ -2,11 +2,13 @@
 
 #include "workspace/convert_job.hpp"
 
+#include "bench/post_back.hpp"
 #include "bench/settings_keys.hpp"
 #include "workspace/keep_awake.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "trackknife/core/stable_id.hpp"
+#include "trackknife/formats/probe.hpp"
 
 #include <QFile>
 #include <QJsonDocument>
@@ -20,14 +22,16 @@
 #include <algorithm>
 #include <array>
 #include <filesystem>
+#include <iterator>
 #include <map>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
 
 namespace trackknife::bench {
 namespace {
 
-constexpr int preview_limit = 200;
+constexpr std::size_t preview_limit = 200U;
 
 [[nodiscard]] QString settingsText(const QSettings& settings, const char* key,
                                    const QString& fallback) {
@@ -50,6 +54,45 @@ constexpr std::array<EditorFormat, 4> editor_formats{{
     {"MP3", "libmp3lame", "mp3", "mp3", false, ""},
     {"Ogg Vorbis", "libvorbis", "ogg", "ogg", false, ""},
 }};
+
+[[nodiscard]] QString codecLabel(const std::string& codec) {
+    if (codec.empty()) {
+        return QStringLiteral("Unknown");
+    }
+    if (codec.starts_with("pcm_")) {
+        return QStringLiteral("PCM");
+    }
+    if (codec.starts_with("dsd_")) {
+        return QStringLiteral("DSD");
+    }
+    if (codec.starts_with("wma")) {
+        return codec == "wmalossless" ? QStringLiteral("WMA Lossless") : QStringLiteral("WMA");
+    }
+    for (const auto& [name, label] : {std::pair{"opus", "Opus"}, std::pair{"vorbis", "Vorbis"},
+                                      std::pair{"wavpack", "WavPack"}}) {
+        if (codec == name) {
+            return QLatin1String(label);
+        }
+    }
+    return displayText(codec).toUpper();
+}
+
+// "MP3 320", "FLAC 96 kHz": what tells one file's quality from another's.
+[[nodiscard]] QString formatLabel(const ConvertDialogItem& item) {
+    const auto name = codecLabel(item.codec);
+    if (formats::is_lossy_codec(item.codec)) {
+        return item.bit_rate > 0
+                   ? QStringLiteral("%1 %2").arg(name).arg((item.bit_rate + 500) / 1000)
+                   : name;
+    }
+    return item.sample_rate > 0 && !item.codec.starts_with("dsd_")
+               ? QStringLiteral("%1 %2 kHz").arg(name).arg(item.sample_rate / 1000.0)
+               : name;
+}
+
+[[nodiscard]] QString files(const std::size_t count) {
+    return count == 1U ? QStringLiteral("1 file") : QStringLiteral("%1 files").arg(count);
+}
 
 // A saved choice is kept only when it is one of the choices.
 [[nodiscard]] QVariant chosen(const std::vector<ConvertJob::Choice>& choices, const QVariant& value,
@@ -84,6 +127,10 @@ ConvertJob::ConvertJob(std::vector<ConvertDialogItem> items, OutputProfileStore:
     embed_artwork_ = settings.value(QStringLiteral("convert/embed-artwork"), true).toBool();
     parallelism_ = std::clamp(settings.value(QStringLiteral("convert/parallelism"), 4).toInt(), 1,
                               maximumParallelism());
+    lossy_choice_ = static_cast<LossyChoice>(
+        chosen(lossyChoices(), settings.value(QStringLiteral("convert/already-lossy"), 0).toInt(),
+               0)
+            .toInt());
     rebuildPresets(settings.value(QStringLiteral("convert/preset")).toString());
 
     debounce_.setSingleShot(true);
@@ -115,10 +162,12 @@ ConvertJob::ConvertJob(std::vector<ConvertDialogItem> items, OutputProfileStore:
         });
     }
     reloadPresets(preset_id_);
+    readFormats();
     refreshPreview();
 }
 
 ConvertJob::~ConvertJob() {
+    reading_formats_.request_cancellation();
     cancellation_.request_cancellation();
     watcher_.waitForFinished();
 }
@@ -198,6 +247,148 @@ bool ConvertJob::editorFormatLossless(const int format) {
 
 int ConvertJob::maximumParallelism() {
     return static_cast<int>(convert::maximum_conversion_parallelism);
+}
+
+// The formats, and the files that are lossy already.
+
+// Asked for on a worker, a file at a time: first those whose format is not
+// known, without which nothing can be said of the selection, then the bit
+// rates of the lossy ones.
+void ConvertJob::readFormats() {
+    struct Wanted {
+        std::string raw_path;
+        decltype(ConvertDialogItem::probe) probe;
+        std::vector<std::size_t> items;
+    };
+    std::vector<Wanted> wanted;
+    std::unordered_map<std::string, std::size_t> known;
+    const auto want = [&](const auto& wants) {
+        for (std::size_t index = 0U; index < items_.size(); ++index) {
+            const auto& item = items_[index];
+            if (!item.probe || !wants(item)) {
+                continue;
+            }
+            const auto [found, added] = known.emplace(item.raw_path, wanted.size());
+            if (added) {
+                wanted.push_back({item.raw_path, item.probe, {}});
+            }
+            wanted[found->second].items.push_back(index);
+        }
+    };
+    want([](const auto& item) { return item.codec.empty(); });
+    formats_wanted_ = wanted.size();
+    want(
+        [](const auto& item) { return formats::is_lossy_codec(item.codec) && item.bit_rate <= 0; });
+    if (wanted.empty()) {
+        return;
+    }
+    static_cast<void>(QtConcurrent::run([self = QPointer{this}, wanted = std::move(wanted),
+                                         cancellation = reading_formats_.token()]() mutable {
+        for (auto& file : wanted) {
+            if (cancellation.is_cancellation_requested()) {
+                return;
+            }
+            postBack(self, [self, items = std::move(file.items), read = file.probe(cancellation),
+                            cancellation] {
+                if (cancellation.is_cancellation_requested()) {
+                    return;
+                }
+                for (const auto index : items) {
+                    if (read) {
+                        auto& item = self->items_[index];
+                        item.codec = read->codec;
+                        item.sample_rate = read->sample_rate;
+                        item.bit_rate = read->bit_rate;
+                    }
+                }
+                if (self->formats_wanted_ > 0U) {
+                    --self->formats_wanted_;
+                }
+                // Not put off by the next one: shown as they come in.
+                if (!self->debounce_.isActive()) {
+                    self->schedulePreview();
+                }
+            });
+        }
+    }));
+}
+
+std::vector<ConvertJob::Choice> ConvertJob::lossyChoices() {
+    return {{QStringLiteral("Convert anyway"), static_cast<int>(LossyChoice::convert)},
+            {QStringLiteral("Copy unchanged"), static_cast<int>(LossyChoice::copy)},
+            {QStringLiteral("Leave out"), static_cast<int>(LossyChoice::leave_out)}};
+}
+
+std::size_t ConvertJob::lossyCount() const {
+    return static_cast<std::size_t>(std::ranges::count_if(
+        items_, [](const auto& item) { return formats::is_lossy_codec(item.codec); }));
+}
+
+bool ConvertJob::copies(const ConvertDialogItem& item) const {
+    return lossy_choice_ == LossyChoice::copy && formats::is_lossy_codec(item.codec) &&
+           !item.segment && item.selection == formats::AudioSourceSelection{};
+}
+
+bool ConvertJob::leavesOut(const ConvertDialogItem& item) const {
+    return lossy_choice_ == LossyChoice::leave_out && formats::is_lossy_codec(item.codec);
+}
+
+std::vector<ConvertJob::SourceFormat> ConvertJob::sourceFormats() const {
+    std::vector<SourceFormat> found;
+    for (const auto& item : items_) {
+        const auto name = codecLabel(item.codec);
+        const auto same = std::ranges::find(found, name, &SourceFormat::name);
+        if (same != found.end()) {
+            ++same->files;
+        } else {
+            found.push_back({name, 1U, formats::is_lossy_codec(item.codec)});
+        }
+    }
+    std::ranges::stable_sort(found, std::ranges::greater{}, &SourceFormat::files);
+    return found;
+}
+
+QString ConvertJob::lossyWarning() const {
+    const auto lossy = lossyCount();
+    if (lossy == 0U) {
+        return {};
+    }
+    if (lossy == items_.size()) {
+        return lossy == 1U ? QStringLiteral("This file is already lossy.")
+                           : QStringLiteral("All %1 files are already lossy.").arg(lossy);
+    }
+    return QStringLiteral("%1 of %2 files %3 already lossy.")
+        .arg(lossy)
+        .arg(items_.size())
+        .arg(lossy == 1U ? QStringLiteral("is") : QStringLiteral("are"));
+}
+
+QString ConvertJob::lossyConsequence() const {
+    if (lossyCount() == 0U) {
+        return {};
+    }
+    const auto preset = selectedPreset();
+    return preset && preset->lossless
+               ? QStringLiteral("Made lossless, they get bigger, not better.")
+               : QStringLiteral("Compressing them again costs quality for good.");
+}
+
+void ConvertJob::setLossyChoice(const LossyChoice choice) {
+    if (lossy_choice_ != choice) {
+        lossy_choice_ = choice;
+        refreshPreview();
+    }
+}
+
+QString ConvertJob::runLabel() const {
+    if (!plan_ || converting_ + copying_ == 0U) {
+        return QStringLiteral("Convert");
+    }
+    if (copying_ == 0U) {
+        return QStringLiteral("Convert %1").arg(files(converting_));
+    }
+    return converting_ == 0U ? QStringLiteral("Copy %1").arg(files(copying_))
+                             : QStringLiteral("Convert %1, copy %2").arg(converting_).arg(copying_);
 }
 
 // Presets.
@@ -657,6 +848,9 @@ void ConvertJob::refreshPreview() {
     }
     plan_.reset();
     preview_.clear();
+    preview_rest_ = 0U;
+    converting_ = 0U;
+    copying_ = 0U;
     const auto finish = [this](const QString& status, QStringList problems = {}) {
         status_ = status;
         problems_ = std::move(problems);
@@ -683,11 +877,19 @@ void ConvertJob::refreshPreview() {
         return;
     }
 
+    if (formats_wanted_ > 0U) {
+        finish(QStringLiteral("Reading what the files are · %1 to go").arg(formats_wanted_));
+        return;
+    }
+
     std::vector<operations::OutputPathPlanningItem> planning_items;
     planning_items.reserve(items_.size());
     QStringList problems;
     for (std::size_t index = 0U; index < items_.size(); ++index) {
         auto& item = items_[index];
+        if (leavesOut(item)) {
+            continue;
+        }
         if (!item.source_revision && item.fetch) {
             // Not on this computer to look at: known by its path, which is
             // all the plan needs to tell two items apart.
@@ -712,9 +914,31 @@ void ConvertJob::refreshPreview() {
             .source_raw_path = item.raw_path,
             .source_revision = *item.source_revision,
             .final_metadata = item.metadata,
+            .keeps_extension = copies(item),
         });
     }
+    // The lossy first, so that a long list does not hide them.
+    std::vector<PreviewRow> rest;
+    const auto show = [this, &rest](const ConvertDialogItem& item, const QString& becomes,
+                                    const QString& file, const bool left_out) {
+        const auto lossy = formats::is_lossy_codec(item.codec);
+        (lossy ? preview_ : rest).push_back({formatLabel(item), becomes, file, lossy, left_out});
+    };
+    const auto show_all = [this, &rest] {
+        std::ranges::move(rest, std::back_inserter(preview_));
+        if (preview_.size() > preview_limit) {
+            preview_rest_ = preview_.size() - preview_limit;
+            preview_.resize(preview_limit);
+        }
+    };
+    for (const auto& item : items_) {
+        if (leavesOut(item)) {
+            show(item, QStringLiteral("left out"),
+                 displayText(std::filesystem::path{item.raw_path}.filename().native()), true);
+        }
+    }
     if (planning_items.empty()) {
+        show_all();
         finish(
             problems.isEmpty()
                 ? QStringLiteral("Nothing to convert.")
@@ -735,41 +959,47 @@ void ConvertJob::refreshPreview() {
     if (mirror_) {
         // Mirror recreates each source's complete folder path
         // beneath the destination -- no root inference, no extra knob.
-        preview_.push_back(QStringLiteral("Recreating full source paths beneath the destination"));
         converted.mirror_source_root_raw_path = "/";
     }
     auto planned = operations::plan_output_paths(
         planning_items, {.rename_files = true, .move_files = true}, std::move(layout),
         std::move(destination), {}, {}, {}, converted);
     if (!planned) {
+        show_all();
         finish(displayText(planned.error().message), problems_);
         return;
     }
     for (const auto& issue : planned->issues) {
         problems.push_back(displayText(issue.message));
     }
-    const auto shown =
-        std::min<std::size_t>(planned->sources.size(), static_cast<std::size_t>(preview_limit));
-    for (std::size_t index = 0U; index < shown; ++index) {
-        const auto& source = planned->sources[index];
+    std::size_t parts = 0U;
+    for (const auto& source : planned->sources) {
+        // Converted, every item has an output of its own.
+        const auto& item = items_[source.item_indexes.front()];
+        const auto copied = copies(item);
+        ++(copied ? copying_ : converting_);
+        if (!copied && lossy_choice_ == LossyChoice::copy && formats::is_lossy_codec(item.codec)) {
+            ++parts;
+        }
         auto relative = source.sanitized_relative_directory;
         if (!relative.empty()) {
             relative += '/';
         }
-        relative += source.sanitized_basename + "." + preset->file_extension;
-        preview_.push_back(displayText(relative));
+        relative += std::filesystem::path{source.target_raw_path}.filename().native();
+        show(item, copied ? QStringLiteral("copied") : displayText(preset->display_name),
+             displayText(relative), false);
     }
-    if (planned->sources.size() > shown) {
-        preview_.push_back(QStringLiteral("… and %1 more").arg(planned->sources.size() - shown));
+    show_all();
+    auto status = QStringLiteral("%1 ready.").arg(files(planned->sources.size()));
+    if (!problems.isEmpty()) {
+        status = QStringLiteral("%1 problem%2 block the plan.")
+                     .arg(problems.size())
+                     .arg(problems.size() == 1 ? QString{} : QStringLiteral("s"));
+    } else if (parts > 0U) {
+        status += QStringLiteral(" %1 of the lossy are tracks of a larger file, which cannot be "
+                                 "copied alone: converted.")
+                      .arg(parts);
     }
-    const auto status =
-        !problems.isEmpty()
-            ? QStringLiteral("%1 problem%2 block the plan.")
-                  .arg(problems.size())
-                  .arg(problems.size() == 1 ? QString{} : QStringLiteral("s"))
-            : QStringLiteral("%1 file%2 ready.")
-                  .arg(planned->sources.size())
-                  .arg(planned->sources.size() == 1U ? QString{} : QStringLiteral("s"));
     plan_ = std::move(*planned);
     finish(status, problems);
 }
@@ -796,6 +1026,7 @@ void ConvertJob::run() {
     settings.remove(QStringLiteral("convert/gain"));
     settings.setValue(QStringLiteral("convert/embed-artwork"), embed_artwork_);
     settings.setValue(QStringLiteral("convert/mirror-structure"), mirror_);
+    settings.setValue(QStringLiteral("convert/already-lossy"), static_cast<int>(lossy_choice_));
 
     std::vector<convert::ConversionScanItem> scan_items;
     scan_items.reserve(plan_->sources.size());
@@ -810,6 +1041,7 @@ void ConvertJob::run() {
                 .range = item.segment,
                 .destination_raw_path = source.target_raw_path,
                 .metadata = item.metadata,
+                .copy = copies(item),
             });
             if (item.fetch) {
                 fetches.emplace(item_index, item.fetch);
@@ -817,6 +1049,8 @@ void ConvertJob::run() {
         }
     }
 
+    // Bit rates still coming would only replace what the run says.
+    reading_formats_.request_cancellation();
     running_ = true;
     awake_ = KeepAwake::hold(QStringLiteral("Converting"));
     running_total_ = scan_items.size();
@@ -964,9 +1198,17 @@ void ConvertJob::finishConversion() {
                                                             displayText(item.issue->message)));
         }
     }
-    auto summary = QStringLiteral("Converted %1 of %2 files.")
-                       .arg(result.converted_count())
-                       .arg(result.items.size());
+    const auto copied =
+        static_cast<std::size_t>(std::ranges::count_if(result.items, [](const auto& item) {
+            return item.state == convert::ConversionScanState::converted && !item.converted;
+        }));
+    auto summary = copied == 0U ? QStringLiteral("Converted %1 of %2 files.")
+                                      .arg(result.converted_count())
+                                      .arg(result.items.size())
+                                : QStringLiteral("Converted %1 and copied %2 of %3 files.")
+                                      .arg(result.converted_count() - copied)
+                                      .arg(copied)
+                                      .arg(result.items.size());
     if (result.cancellation_requested) {
         summary += QStringLiteral(" Stopped early.");
     }

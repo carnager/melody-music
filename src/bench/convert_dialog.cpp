@@ -2,6 +2,7 @@
 
 #include "convert_dialog.hpp"
 #include "bench/dialog_helpers.hpp"
+#include "workspace/color_scheme.hpp"
 
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -12,7 +13,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -20,6 +20,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItemModel>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 #include <utility>
@@ -170,11 +171,17 @@ ConvertDialog::ConvertDialog(std::vector<ConvertDialogItem> items,
     setWindowTitle(job_->title());
     setObjectName(QStringLiteral("bench-convert-dialog"));
     setAttribute(Qt::WA_DeleteOnClose);
-    rememberDialogGeometry(this, QStringLiteral("dialogs/convert"), {720, 520});
+    rememberDialogGeometry(this, QStringLiteral("dialogs/convert"), {720, 680});
 
     auto* layout = new QVBoxLayout(this);
     auto* form = new QFormLayout;
     form_ = form;
+
+    source_ = new QLabel(this);
+    source_->setObjectName(QStringLiteral("bench-convert-source"));
+    source_->setTextFormat(Qt::RichText);
+    source_->setWordWrap(true);
+    form->addRow(QStringLiteral("Source:"), source_);
 
     auto* preset_row = new QHBoxLayout;
     preset_ = new QComboBox(this);
@@ -286,8 +293,30 @@ ConvertDialog::ConvertDialog(std::vector<ConvertDialogItem> items,
     form->addRow(QStringLiteral("Parallel files:"), parallelism_);
     layout->addLayout(form);
 
-    preview_ = new QListWidget(this);
+    lossy_ = new QWidget(this);
+    lossy_->setObjectName(QStringLiteral("bench-convert-lossy"));
+    auto* lossy_row = new QHBoxLayout(lossy_);
+    lossy_row->setContentsMargins(0, 6, 0, 0);
+    lossy_warning_ = new QLabel(lossy_);
+    lossy_warning_->setObjectName(QStringLiteral("bench-convert-lossy-warning"));
+    lossy_warning_->setTextFormat(Qt::RichText);
+    lossy_warning_->setWordWrap(true);
+    lossy_row->addWidget(lossy_warning_, 1);
+    lossy_choice_ = new QComboBox(lossy_);
+    lossy_choice_->setObjectName(QStringLiteral("bench-convert-lossy-choice"));
+    fill(lossy_choice_, ConvertJob::lossyChoices());
+    auto* lossy_label = new QLabel(QStringLiteral("These files:"), lossy_);
+    lossy_label->setBuddy(lossy_choice_);
+    lossy_row->addWidget(lossy_label);
+    lossy_row->addWidget(lossy_choice_);
+    layout->addWidget(lossy_);
+
+    preview_ = new QTreeWidget(this);
     preview_->setObjectName(QStringLiteral("bench-convert-preview"));
+    preview_->setHeaderLabels(
+        {QStringLiteral("Now"), QStringLiteral("Becomes"), QStringLiteral("File")});
+    preview_->setRootIsDecorated(false);
+    preview_->setUniformRowHeights(true);
     preview_->setSelectionMode(QAbstractItemView::NoSelection);
     preview_->setFocusPolicy(Qt::NoFocus);
     layout->addWidget(preview_, 1);
@@ -352,6 +381,10 @@ ConvertDialog::ConvertDialog(std::vector<ConvertDialogItem> items,
             [this] { job_->setChannels(channels_->currentData()); });
     connect(gain_, &QComboBox::currentIndexChanged, this,
             [this] { job_->setGain(gain_->currentData().toInt()); });
+    connect(lossy_choice_, &QComboBox::currentIndexChanged, this, [this] {
+        job_->setLossyChoice(
+            static_cast<ConvertJob::LossyChoice>(lossy_choice_->currentData().toInt()));
+    });
     connect(embed_artwork_, &QCheckBox::toggled, job_, &ConvertJob::setEmbedArtwork);
     connect(parallelism_, &QSpinBox::valueChanged, job_, &ConvertJob::setParallelism);
 
@@ -433,21 +466,65 @@ void ConvertDialog::sync() {
     choose(channels_, job.channels());
     choose(gain_, job.gain());
     gain_warning_->setText(job.gainWarning());
-    if (preview_->count() != job.preview().size() ||
-        (preview_->count() > 0 && preview_->item(0)->text() != job.preview().front())) {
-        preview_->clear();
-        preview_->addItems(job.preview());
+    const auto warning = ColorSchemes::instance().semantic().warning.name();
+    QStringList formats;
+    for (const auto& format : job.sourceFormats()) {
+        const auto text =
+            QStringLiteral("%1 × %2").arg(format.files).arg(format.name.toHtmlEscaped());
+        formats.push_back(
+            format.lossy ? QStringLiteral("<span style=\"color:%1\">%2</span>").arg(warning, text)
+                         : text);
     }
+    source_->setText(formats.join(QStringLiteral(" · ")));
+    lossy_->setVisible(!job.lossyWarning().isEmpty());
+    lossy_->setEnabled(!job.running());
+    lossy_warning_->setText(QStringLiteral("<b style=\"color:%1\">%2</b> %3")
+                                .arg(warning, job.lossyWarning(), job.lossyConsequence()));
+    choose(lossy_choice_, static_cast<int>(job.lossyChoice()));
+    syncPreview();
     status_->setText(job.status());
     problems_->setVisible(!job.problems().isEmpty());
     problems_->setPlainText(job.problems().join(QStringLiteral("\n")));
     const auto running = job.running();
     run_->setVisible(!running);
     run_->setEnabled(job.canRun());
+    run_->setText(job.runLabel());
     stop_->setVisible(running);
     progress_->setVisible(running);
     progress_->setRange(0, job.progressMaximum());
     progress_->setValue(job.progressValue());
+}
+
+void ConvertDialog::syncPreview() {
+    if (shown_ == job_->preview() && shown_rest_ == job_->previewRest()) {
+        return;
+    }
+    shown_ = job_->preview();
+    shown_rest_ = job_->previewRest();
+    preview_->clear();
+    const auto warning = ColorSchemes::instance().semantic().warning;
+    const auto quiet = palette().brush(QPalette::Disabled, QPalette::Text);
+    QList<QTreeWidgetItem*> rows;
+    for (const auto& file : shown_) {
+        auto* row = new QTreeWidgetItem({file.now, file.becomes, file.file});
+        if (file.left_out) {
+            for (int column = 0; column < 3; ++column) {
+                row->setForeground(column, quiet);
+            }
+        } else if (file.lossy) {
+            row->setForeground(0, warning);
+        }
+        rows.push_back(row);
+    }
+    if (shown_rest_ > 0U) {
+        rows.push_back(new QTreeWidgetItem({QStringLiteral("… and %1 more").arg(shown_rest_)}));
+    }
+    preview_->addTopLevelItems(rows);
+    if (shown_rest_ > 0U) {
+        rows.back()->setFirstColumnSpanned(true);
+    }
+    preview_->resizeColumnToContents(0);
+    preview_->resizeColumnToContents(1);
 }
 
 void ConvertDialog::startConversion() {

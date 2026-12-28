@@ -257,6 +257,15 @@ void forcedTargetExtensionRenamesAndResolvesInExpressions() {
     // planned filename carries it instead of the source's.
     CHECK(planned && planned->sources[0].target_raw_path == "/incoming/Converted.opus-suffix.opus");
 
+    // Copied as it is, a file keeps its own.
+    auto copied_items = items;
+    copied_items[0].keeps_extension = true;
+    const auto copied = plan_output_paths(
+        copied_items, {.rename_files = true, .move_files = false}, forced_layout, std::nullopt, {},
+        {}, {},
+        ConvertedPublicationPolicy{.target_extension = "opus", .mirror_source_root_raw_path = {}});
+    CHECK(copied && copied->sources[0].target_raw_path == "/incoming/Converted.FLAC-suffix.FLAC");
+
     const auto unforced = plan_output_paths(items, {.rename_files = true, .move_files = false},
                                             forced_layout, std::nullopt);
     CHECK(unforced.has_value());

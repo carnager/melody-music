@@ -498,6 +498,7 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
         if (cancellation.is_cancellation_requested()) {
             return core::fail(core::ErrorCode::cancelled, "output path planning was cancelled");
         }
+        const auto extension = input.keeps_extension ? std::nullopt : target_extension;
         CalculatedItem item;
         item.source.source_raw_path = input.source_raw_path;
         item.source.source_revision = input.source_revision;
@@ -536,7 +537,7 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
                                           std::filesystem::path{input.source_raw_path}.filename())
                                              .native()
                                        : input.source_raw_path;
-            const PathEvaluationContext context{input.final_metadata, spoken_of, target_extension};
+            const PathEvaluationContext context{input.final_metadata, spoken_of, extension};
             if (input.relative_directory) {
                 item.source.raw_relative_directory = *input.relative_directory;
             } else if (operations.move_files) {
@@ -616,8 +617,7 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
         if (operations.move_files && !sanitized_directory.value.empty()) {
             target_parent /= std::filesystem::path{sanitized_directory.value};
         }
-        const auto target_suffix =
-            target_extension ? "." + *target_extension : source_path.extension().native();
+        const auto target_suffix = extension ? "." + *extension : source_path.extension().native();
         const auto filename = operations.rename_files ? sanitized_basename.value + target_suffix
                                                       : source_path.filename().native();
         const auto target = (target_parent / std::filesystem::path{filename}).lexically_normal();

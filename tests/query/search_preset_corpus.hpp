@@ -21,8 +21,8 @@ inline constexpr std::array cases{
          "Never-played tracks have no age and do not match."},
     Case{"tkq-1", "artist", "A \"quote\" AND B", "artist HAS \"A \"\"quote\"\" AND B\"",
          "Input is data, never extra query syntax."},
-    Case{"tkq-1", "codec", "flac", "codec IS \"flac\"",
-         "Exact codec name, not an incomplete lossless-codec classification."},
+    Case{"tkq-1", "codec", "flac", "codec IS \"flac\"", "Exact codec name."},
+    Case{"tkq-1", "lossy", "", "codec IS lossy", "Every codec known not to be lossless."},
     Case{"tkq-1", "missing-album-gain", "", "REPLAYGAIN_ALBUM_GAIN MISSING",
          "Tests cached tags, not sidecar scan status."},
 };

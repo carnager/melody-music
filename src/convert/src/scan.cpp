@@ -69,26 +69,36 @@ conversion_cover(const ConversionScanItem& item, const ConversionScanOptions& op
         outcome.issue = std::move(revision_before.error());
         return outcome;
     }
-    auto converted = convert_audio_file(
-        {
-            .source_raw_path = item.source_raw_path,
-            .source_selection = item.selection,
-            .source_range = item.range,
-            .destination_raw_path = item.destination_raw_path,
-            .preset = options.preset,
-            .target_sample_rate = options.target_sample_rate,
-            .sample_rate_cap = options.sample_rate_cap,
-            .target_bit_depth = options.target_bit_depth,
-            .keep_source_bit_depth = options.keep_source_bit_depth,
-            .channel_policy = options.channel_policy,
-            .gain_mode = options.gain_mode,
-            .gain_preamp_db = options.gain_preamp_db,
-            .metadata = item.metadata,
-            .artwork = conversion_cover(item, options, cancellation),
-        },
-        item_progress, cancellation);
-    if (!converted) {
-        outcome.issue = std::move(converted.error());
+    const auto made = [&]() -> core::Result<std::optional<ConvertedAudioFile>> {
+        if (item.copy) {
+            if (auto copied =
+                    copy_audio_file(item.source_raw_path, item.destination_raw_path, cancellation);
+                !copied) {
+                return std::unexpected(std::move(copied.error()));
+            }
+            return std::nullopt;
+        }
+        return convert_audio_file(
+            {
+                .source_raw_path = item.source_raw_path,
+                .source_selection = item.selection,
+                .source_range = item.range,
+                .destination_raw_path = item.destination_raw_path,
+                .preset = options.preset,
+                .target_sample_rate = options.target_sample_rate,
+                .sample_rate_cap = options.sample_rate_cap,
+                .target_bit_depth = options.target_bit_depth,
+                .keep_source_bit_depth = options.keep_source_bit_depth,
+                .channel_policy = options.channel_policy,
+                .gain_mode = options.gain_mode,
+                .gain_preamp_db = options.gain_preamp_db,
+                .metadata = item.metadata,
+                .artwork = conversion_cover(item, options, cancellation),
+            },
+            item_progress, cancellation);
+    }();
+    if (!made) {
+        outcome.issue = made.error();
         return outcome;
     }
     auto revision_after = core::observe_local_source_revision(item.source_raw_path);
@@ -104,7 +114,7 @@ conversion_cover(const ConversionScanItem& item, const ConversionScanOptions& op
                             : std::move(revision_after.error());
         return outcome;
     }
-    outcome.converted = std::move(*converted);
+    outcome.converted = *made;
     outcome.revision = *revision_after;
     return outcome;
 }

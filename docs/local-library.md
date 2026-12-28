@@ -69,6 +69,8 @@ For example:
 | --- | --- |
 | 24-bit files | `bitspersample EQUAL 24` |
 | Files missing album ReplayGain | `REPLAYGAIN_ALBUM_GAIN MISSING` |
+| Lossy files | `codec IS lossy` |
+| Lossless files | `codec IS lossless` |
 | Files above 48 kHz | `samplerate GREATER 48000` |
 | FLAC files without an album tag | `codec IS flac AND album MISSING` |
 

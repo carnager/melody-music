@@ -20,6 +20,7 @@ class BenchMainWindowTest::Convert final : public window_test::Fixture {
     void ffmpegEncoderIsTheTagTagLibCallsEncoding();
     void convertDialogPlansAndConvertsSelection();
     void convertDialogFetchesFilesItCannotReach();
+    void filesAlreadyLossyAreSaidAndCopiedOrLeftOut();
     void theTaggerConvertsBesideBeforeTheRest();
     void coversStagedFollowTheConvertedFiles();
     void whatIsConvertedIsPutInPlaceOnlyByApply();
@@ -98,7 +99,7 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
         dialog->findChild<QLineEdit*>(QStringLiteral("bench-convert-directory-expression"));
     auto* names =
         dialog->findChild<QLineEdit*>(QStringLiteral("bench-convert-basename-expression"));
-    auto* preview = dialog->findChild<QListWidget*>(QStringLiteral("bench-convert-preview"));
+    auto* preview = dialog->findChild<QTreeWidget*>(QStringLiteral("bench-convert-preview"));
     auto* run = dialog->findChild<QPushButton*>(QStringLiteral("bench-convert-run"));
     auto* status = dialog->findChild<QLabel*>(QStringLiteral("bench-convert-status"));
     auto* channels = dialog->findChild<QComboBox*>(QStringLiteral("bench-convert-channels"));
@@ -115,10 +116,11 @@ void BenchMainWindowTest::Convert::convertDialogPlansAndConvertsSelection() {
     root->setText(destination.path());
     directories->setText(QStringLiteral("%album%"));
     names->setText(QStringLiteral("%tracknumber% - %title%"));
-    QTRY_VERIFY(preview->count() > 0 &&
-                preview->item(0)->text() == QStringLiteral("Converted Album/01 - Loud.opus"));
-    QCOMPARE(preview->count(), 2);
-    QCOMPARE(preview->item(1)->text(), QStringLiteral("Converted Album/02 - Quiet.opus"));
+    QTRY_VERIFY(preview->topLevelItemCount() > 0 &&
+                preview->topLevelItem(0)->text(2) ==
+                    QStringLiteral("Converted Album/01 - Loud.opus"));
+    QCOMPARE(preview->topLevelItemCount(), 2);
+    QCOMPARE(preview->topLevelItem(1)->text(2), QStringLiteral("Converted Album/02 - Quiet.opus"));
     QTRY_VERIFY(run->isEnabled());
 
     QTest::mouseClick(run, Qt::LeftButton);
@@ -183,7 +185,7 @@ void BenchMainWindowTest::Convert::convertDialogFetchesFilesItCannotReach() {
         dialog->findChild<QLineEdit*>(QStringLiteral("bench-convert-basename-expression"));
     auto* mirror = dialog->findChild<QCheckBox*>(QStringLiteral("bench-convert-mirror"));
     auto* gain_mode = dialog->findChild<QComboBox*>(QStringLiteral("bench-convert-gain"));
-    auto* preview = dialog->findChild<QListWidget*>(QStringLiteral("bench-convert-preview"));
+    auto* preview = dialog->findChild<QTreeWidget*>(QStringLiteral("bench-convert-preview"));
     auto* run = dialog->findChild<QPushButton*>(QStringLiteral("bench-convert-run"));
     auto* status = dialog->findChild<QLabel*>(QStringLiteral("bench-convert-status"));
     QVERIFY(preset != nullptr && root != nullptr && directories != nullptr && names != nullptr &&
@@ -196,7 +198,8 @@ void BenchMainWindowTest::Convert::convertDialogFetchesFilesItCannotReach() {
     directories->setText({});
     names->setText(QStringLiteral("%title%"));
     // Planned from what the engine knows of it, before anything is fetched.
-    QTRY_VERIFY(preview->count() > 0 && preview->item(0)->text() == QStringLiteral("Fetched.flac"));
+    QTRY_VERIFY(preview->topLevelItemCount() > 0 &&
+                preview->topLevelItem(0)->text(2) == QStringLiteral("Fetched.flac"));
     QVERIFY(fetched_to.empty());
     QTRY_VERIFY(run->isEnabled());
     QTest::mouseClick(run, Qt::LeftButton);
@@ -208,6 +211,89 @@ void BenchMainWindowTest::Convert::convertDialogFetchesFilesItCannotReach() {
     // The copy goes once converted.
     QVERIFY(!std::filesystem::exists(fetched_to.front()));
     delete dialog;
+}
+
+// A selection of both kinds: what is lossy is counted and comes first, and is
+// converted, copied or left out as chosen -- a track of a larger file never
+// copied. A format the list does not know is asked for before anything runs.
+void BenchMainWindowTest::Convert::filesAlreadyLossyAreSaidAndCopiedOrLeftOut() {
+    QTemporaryDir media;
+    QTemporaryDir destination;
+    QVERIFY(media.isValid() && destination.isValid());
+    const auto wav = media.filePath(QStringLiteral("loud.wav"));
+    write_sine_wav_fixture(wav, 0.5);
+    // Copied by its bytes, never decoded: they need not be an MP3's.
+    const auto mp3 = media.filePath(QStringLiteral("old.mp3"));
+    const QByteArray bytes(3 * 1024 * 1024 + 17, 'x');
+    QFile file{mp3};
+    QVERIFY(file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size());
+    file.close();
+    const auto item = [](const QString& path, const char* title, std::string codec) {
+        return ConvertDialogItem{
+            .raw_path = QFile::encodeName(path).toStdString(),
+            .selection = {},
+            .segment = {},
+            .source_revision = {},
+            .metadata = {.fields = {metadata::MetadataField{
+                             .canonical_name = "title",
+                             .native_name = "TITLE",
+                             .values = {title},
+                             .qualifier = {},
+                             .provenance = metadata::FieldProvenance::embedded}},
+                         .unsupported_native_objects = {}},
+            .label = QLatin1String(title),
+            .fetch = {},
+            .codec = std::move(codec)};
+    };
+    auto asked = item(mp3, "Old", {});
+    asked.probe = [](const core::CancellationToken&) -> core::Result<engine::FileTechnicals> {
+        return engine::FileTechnicals{.codec = "mp3", .sample_rate = 44'100, .bit_rate = 320'000};
+    };
+    auto part = item(mp3, "Part", "mp3");
+    part.bit_rate = 192'000;
+    part.segment = formats::SampleRange{};
+
+    QSettings{}.remove(QStringLiteral("convert/already-lossy"));
+    ConvertJob job{{item(wav, "Loud", "pcm_s16le"), asked, part}};
+    job.setMirror(false);
+    job.selectPreset(QStringLiteral("opus-192"));
+    job.setDirectoryExpression({}, true);
+    job.setBasenameExpression(QStringLiteral("%title%"), true);
+    job.setDestination(destination.path(), true);
+    QVERIFY(!job.canRun());
+    QTRY_VERIFY(job.canRun());
+    QCOMPARE(job.lossyWarning(), QStringLiteral("2 of 3 files are already lossy."));
+    using Row = ConvertJob::PreviewRow;
+    const auto opus = job.presets()[static_cast<std::size_t>(job.presetIndex())].name;
+    QCOMPARE(job.preview().size(), 3U);
+    QVERIFY(job.preview()[0] ==
+            (Row{QStringLiteral("MP3 320"), opus, QStringLiteral("Old.opus"), true, false}));
+    QCOMPARE(job.preview()[2].file, QStringLiteral("Loud.opus"));
+    QCOMPARE(job.runLabel(), QStringLiteral("Convert 3 files"));
+
+    job.setLossyChoice(ConvertJob::LossyChoice::leave_out);
+    QCOMPARE(job.runLabel(), QStringLiteral("Convert 1 file"));
+    QVERIFY(job.preview()[0].left_out && job.preview()[1].left_out && !job.preview()[2].left_out);
+
+    job.setLossyChoice(ConvertJob::LossyChoice::copy);
+    QCOMPARE(job.runLabel(), QStringLiteral("Convert 2, copy 1"));
+    QCOMPARE(job.preview()[0].file, QStringLiteral("Old.mp3"));
+    QCOMPARE(job.preview()[1].file, QStringLiteral("Part.opus"));
+    job.run();
+    QTRY_VERIFY_WITH_TIMEOUT(!job.running(), 15'000);
+    // The part's bytes are no audio: it fails alone.
+    QCOMPARE(job.status(), QStringLiteral("Converted 1 and copied 1 of 3 files. 1 failed."));
+    QFile copy{destination.filePath(QStringLiteral("Old.mp3"))};
+    QVERIFY(copy.open(QIODevice::ReadOnly));
+    QCOMPARE(copy.readAll(), bytes);
+    // What is there already is never replaced.
+    QVERIFY(!convert::copy_audio_file(QFile::encodeName(wav).toStdString(),
+                                      QFile::encodeName(copy.fileName()).toStdString()));
+    QCOMPARE(QDir{destination.path()}.entryList(QDir::Files | QDir::Hidden, QDir::Name),
+             (QStringList{QStringLiteral("Loud.opus"), QStringLiteral("Old.mp3")}));
+    // The choice is remembered.
+    QCOMPARE(ConvertJob{{}}.lossyChoice(), ConvertJob::LossyChoice::copy);
+    QSettings{}.remove(QStringLiteral("convert/already-lossy"));
 }
 
 // Convert in the tagger's Actions, with a preset of Melody's.
