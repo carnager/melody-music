@@ -546,10 +546,9 @@ void EngineListSync::written(const std::string& id, const core::Result<Json>& an
             sync(id);
             return;
         }
-        known.conflict = true;
-        known.asked = true;
-        emit conflicted(QString::fromStdString(id));
-        settle(known, false);
+        // Changed there too, perhaps to the same: a sent file leaves the
+        // engine's list and this window's at once. Read, then compared.
+        fetch(id, known.engine, Fetch::elsewhere);
         return;
     case core::ErrorCode::not_found:
         // The list, or an entry the edit named, is not what this window
@@ -718,6 +717,13 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
             const auto revision = answer->value("revision", std::uint64_t{0});
             const bool saved = answer->value("kind", std::string{}) == "saved";
             const auto name = answer->value("name", std::string{});
+            // An edit not saved yet counts: compared is what is shown now.
+            if (known.pending) {
+                if (auto shown = self->items_of_(*parsed)) {
+                    known.local = prints_of(*shown);
+                    known.items = std::move(*shown);
+                }
+            }
             const bool same = known.local && *known.local == *entries && known.name == name &&
                               known.saved == saved;
             const bool changed = revision != (known.acked ? known.acked->revision : known.base);

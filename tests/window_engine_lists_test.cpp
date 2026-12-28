@@ -396,6 +396,31 @@ void BenchMainWindowTest::EngineLists::anotherClientsListChangesReachTheWindow()
     QCOMPARE(displayText(tab->document.name), QStringLiteral("Shared, renamed"));
     QVERIFY(!tab->document.dirty);
 
+    // Edited to the same here and there at once -- as a sent file leaves both
+    // -- before this window saves, or as it does: nothing to ask.
+    for (const bool saving : {false, true}) {
+        const auto entry = tab->model->rows().back().entry_id;
+        auto rows = tab->model->rows();
+        rows.pop_back();
+        tab->model->replaceRows(std::move(rows));
+        window.workspace_->markTabDirty(*tab);
+        QVERIFY(tab->document.dirty);
+        QVERIFY((*other)->call(
+            "list.edit",
+            protocol::Json{
+                {"id", id},
+                {"revision", revision(id)},
+                {"edits", protocol::Json::array({protocol::Json{
+                              {"remove", protocol::Json::array({entry.to_string()})}}})}}));
+        if (saving) {
+            window.workspace_->persistNow(false);
+        }
+        QTRY_VERIFY(!tab->document.dirty);
+        QTRY_VERIFY(!window.workspace_->list_sync_->busy());
+        QVERIFY(window.findChild<QMessageBox*>(QStringLiteral("bench-list-conflict")) == nullptr);
+    }
+    QCOMPARE(tab->model->rowCount(), 0);
+
     // Saved here, then saved elsewhere, then edited here and saved: asked.
     tab->document.kind = persistence::ListKind::saved;
     window.workspace_->persistNow(false);
