@@ -139,7 +139,9 @@ int main(int argc, char** argv) {
     require(revision.has_value() &&
                 *revision == *core::observe_local_source_revision(target.string()),
             "its revision there is given back");
-    require(catalogue.cached_tracks({target.string()}).value_or({}).size() == 1U,
+    require(catalogue.cached_tracks({target.string()})
+                    .value_or(std::vector<trackknife::persistence::LibraryTrackSnapshot>{})
+                    .size() == 1U,
             "and the library has it");
     for (const auto& entry : std::filesystem::directory_iterator{target.parent_path()}) {
         require(entry.path() == target, "nothing else is left beside it");
@@ -185,7 +187,9 @@ int main(int argc, char** argv) {
     // Taken back -- the sender's undo -- unless it changed since.
     require(receptions.remove(target.string(), *revision).has_value(), "the file is taken back");
     require(!std::filesystem::exists(library / "Artist"), "with the folders it left empty");
-    require(catalogue.cached_tracks({target.string()}).value_or({}).empty(),
+    require(catalogue.cached_tracks({target.string()})
+                .value_or(std::vector<trackknife::persistence::LibraryTrackSnapshot>{})
+                .empty(),
             "and the library no longer has it");
     outcome = send({{here / "Song.flac", target}});
     const auto again = engine::wire::decode_revision(outcome["result"]["sent"][0]["revision"]);

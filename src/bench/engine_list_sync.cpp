@@ -276,7 +276,12 @@ void EngineListSync::take(const persistence::ListDocument& document, const bool 
 }
 
 bool EngineListSync::Acked::isPrefixOf(const Snapshot& other) const {
-    return snapshot == other || std::ranges::starts_with(*other, entries());
+    if (snapshot == other) {
+        return true;
+    }
+    const auto held = entries();
+    return held.size() <= other->size() &&
+           std::ranges::equal(held, std::span{*other}.first(held.size()));
 }
 
 bool EngineListSync::inStep(const Known& known) {

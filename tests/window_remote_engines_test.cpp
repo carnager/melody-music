@@ -181,6 +181,7 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
         QCOMPARE(groups(window), library_first);
         // This computer's stand at the right end; between them is no tab, and
         // dragging moves one among its own only.
+        window.resize(1600, 700); // Room for every tab, whatever the font.
         const auto& bar = static_cast<PlaybackTabWidget*>(window.tabs_)->bar();
         QTRY_COMPARE(bar.tabRect(4).right(), bar.width() - 1);
         QCOMPARE(bar.tabUnder(bar.tabRect(1).center()), 1);
