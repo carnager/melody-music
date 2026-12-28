@@ -362,18 +362,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
             engine_requests_revision_.reset();
             engine_requests_.reset();
         }
-        // Its tab, named after it -- by address if it was made while the
-        // remote was away, which is renamed now that it has said its name.
-        // A name someone chose is theirs, and kept.
-        if (auto* tab = engineTab(*link); tab != nullptr) {
-            const auto address = link->catalogue->addressName();
-            const auto announced = link->catalogue->name();
-            if (displayText(tab->document.name) == address && announced != address) {
-                tab->document.name = utf8Bytes(announced);
-                view_->refreshTabChrome(*tab);
-                schedulePersist();
-            }
-        }
+        static_cast<void>(engineTab(*link));
         // Music the remote was already playing is followed, unless this
         // computer is playing: then that is what the transport shows, and
         // the remote waits until one of its tabs is played.

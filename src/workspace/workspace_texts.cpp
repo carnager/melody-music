@@ -40,9 +40,7 @@ bool Workspace::holdsLibrary(const EngineKey& engine) const {
 }
 
 QString Workspace::tabGroup(const EngineKey& engine) const {
-    return holdsLibrary(engine) ? QString{}
-           : engine.isLocal()   ? tr("This computer")
-                                : engineName(engine);
+    return engine.isLocal() ? tr("This computer") : engineName(engine);
 }
 
 const EngineLink* Workspace::libraryElsewhere() const {
@@ -68,8 +66,7 @@ QString Workspace::emptyListHint(const EngineKey& engine) const {
     // A tab of this computer's files, where the library is
     // elsewhere, is filled from this computer.
     if (engine.isLocal() && !holdsLibrary(engine)) {
-        return tr("Drop files or folders from this computer here, or open them from This "
-                  "computer on the left.");
+        return tr("Drop files or folders from this computer here, or choose File › Open files…");
     }
     return !engine.isLocal()
                ? tr("Add albums from %1's library on the left, or drag them here.")

@@ -939,7 +939,10 @@ void BenchMainWindow::closeTabAt(const int index) {
     // runs asynchronously for some kinds, so the restore happens after.
     auto* closing = tabs_->widget(index);
     const QPointer<QWidget> guard{closing};
-    if (closing == tabs_->currentWidget()) {
+    // An engine's last list is replaced by an empty one, which is shown then.
+    const auto* closing_list = tabForView(qobject_cast<QTableView*>(closing));
+    const bool replaced = closing_list != nullptr && workspace_->isLastOfEngine(*closing_list);
+    if (closing == tabs_->currentWidget() && !replaced) {
         const auto restore = previouslyVisitedTab(closing);
         // Some close paths ask for confirmation or finish asynchronously, so
         // the restore only applies once the tab is actually gone.

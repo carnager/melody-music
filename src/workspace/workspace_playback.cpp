@@ -634,12 +634,7 @@ ListTab* Workspace::engineTab(EngineLink& engine) {
             return tab.get();
         }
     }
-    if (engine.catalogue == nullptr) {
-        return nullptr;
-    }
-    // Opened on first connection, named after the engine so it reads as a
-    // place rather than a list.
-    auto* tab = addScratchList(utf8Bytes(engine.catalogue->name()), engine.key, false);
+    auto* tab = addScratchList(untitled_list_name, engine.key, false);
     schedulePersist();
     return tab;
 }

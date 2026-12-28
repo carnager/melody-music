@@ -136,13 +136,30 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
         }
         return found;
     };
-    const QStringList library_first{QString{}, QStringLiteral("This computer")};
+    QStringList library_first{QString{}, QStringLiteral("This computer")};
     {
         BenchMainWindow window;
         window.show();
         QTRY_VERIFY(window.workspace_->lists_restored_);
         QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
-        QTRY_VERIFY(window.workspace_->remoteQueueTab() != nullptr);
+        library_first.front() = window.remoteEngine()->catalogue->name();
+        // Nothing open yet: an empty list of each engine, the library's shown.
+        const auto one_each = [&window, &groups, &library_first] {
+            return window.tabs_->count() == 2 && groups(window) == library_first;
+        };
+        QTRY_VERIFY(one_each());
+        QCOMPARE(window.tabs_->currentIndex(), 0);
+        // Closing an engine's last list leaves it an empty one, shown if the
+        // closed one was.
+        for (const int index : {0, 1}) {
+            window.tabs_->setCurrentIndex(index);
+            const QPointer<QWidget> closed{window.tabs_->widget(index)};
+            window.closeTabAt(index);
+            QTRY_VERIFY(closed == nullptr || window.tabs_->indexOf(closed) < 0);
+            QCoreApplication::processEvents();
+            QVERIFY(one_each());
+            QCOMPARE(window.tabs_->currentIndex(), index);
+        }
         window.workspace_->createList(QStringLiteral("Tintenherz"), EngineKey::local());
         window.workspace_->createList(QStringLiteral("Kept"), EngineKey::local());
         window.workspace_->createList(QStringLiteral("Of the library"),
@@ -155,6 +172,8 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
+    // Away, it goes by its address.
+    library_first.front() = window.remoteEngine()->catalogue->name();
     QCOMPARE(groups(window), library_first);
 
     window.local_source_tabs_->setCurrentIndex(window.playlists_tab_);

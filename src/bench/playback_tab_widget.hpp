@@ -98,8 +98,9 @@ class TabCloseButton final : public QAbstractButton {
 // ground so it reads as the top of the list below it; the others are plain
 // text, quieter. The tab that is playing carries an accent dot, whichever
 // tab is being browsed -- selection and playback stay independent, even
-// under themes that override tab label colours. Tabs whose files are not the
-// library's stand together after a rule and the name of where they are.
+// under themes that override tab label colours. With tabs of more than one
+// engine, each engine's stand on a ground of their own, in a colour of their
+// own, behind the engine's name.
 //
 // The bar owns its geometry too: a tab is as wide as what is drawn in it, and
 // its close button is the bar's own, on the right -- so it looks the same
@@ -119,8 +120,9 @@ class PlaybackTabBar final : public QTabBar {
         setStyle(placement);
     }
 
-    // The group a tab is in, empty for the usual one. Neighbours of one group
-    // are named once, before the first of them.
+    // The group a tab is in, empty for none. Neighbours of one group are named
+    // once, before the first of them -- when there is another group to tell
+    // them from.
     void setGroups(std::function<QString(int)> group_of) { group_of_ = std::move(group_of); }
     // Measured again: a tab's room depends on the group of the one before it.
     void regroup() { setIconSize(iconSize()); }
@@ -134,10 +136,11 @@ class PlaybackTabBar final : public QTabBar {
     // Room around a tab's content, which is centred in it.
     static constexpr int slack = 12;
     static constexpr int dot_width = 11;
-    // Around the rule before a group, and between the group's name and its
-    // first tab.
-    static constexpr int rule_gap = 8;
-    static constexpr int group_gap = 2;
+    // Between two groups, and around a group's name.
+    static constexpr int group_gap = 20;
+    static constexpr int heading_room = 12;
+    // The line along the top of a group.
+    static constexpr int group_line = 2;
     // The close button's centre, from the tab's right edge.
     static constexpr int close_inset = 14;
     // Above and below the text together.
@@ -192,22 +195,75 @@ class PlaybackTabBar final : public QTabBar {
         } while (index >= 0 && !isTabVisible(index));
         return index;
     }
-    // The name a tab's group is given before it; empty but for the first.
-    [[nodiscard]] QString heading(int index) const {
-        const auto group = group_of_ ? group_of_(index) : QString{};
+    [[nodiscard]] QString groupOf(int index) const {
+        return group_of_ && index >= 0 ? group_of_(index) : QString{};
+    }
+    // The first group shown, which has the accent; empty while there is no
+    // second to tell it from.
+    [[nodiscard]] QString firstGroup() const {
+        QString first;
+        for (int index = 0; index < count(); ++index) {
+            const auto group = isTabVisible(index) ? groupOf(index) : QString{};
+            if (first.isEmpty()) {
+                first = group;
+            } else if (!group.isEmpty() && group != first) {
+                return first;
+            }
+        }
+        return {};
+    }
+    [[nodiscard]] bool startsGroup(int index) const {
         const auto before = shownBefore(index);
-        return before >= 0 && group_of_ && group_of_(before) == group ? QString{} : group;
+        return !firstGroup().isEmpty() && (before < 0 || groupOf(before) != groupOf(index));
+    }
+    [[nodiscard]] QColor groupColour(const QString& group) const {
+        const auto first = firstGroup();
+        return first.isEmpty() || group.isEmpty() || group == first
+                   ? palette().color(QPalette::Active, QPalette::Highlight)
+                   : ColorSchemes::instance().semantic().star;
     }
     [[nodiscard]] QFont headingFont() const {
-        auto small = font();
-        small.setPointSizeF(small.pointSizeF() * 0.85);
-        return small;
+        auto bold = font();
+        bold.setWeight(QFont::Bold);
+        return bold;
+    }
+    // The room before a tab that starts a group: the space after the group
+    // before it, and its group's name.
+    [[nodiscard]] int gapBefore(int index) const {
+        return startsGroup(index) && shownBefore(index) >= 0 ? group_gap : 0;
     }
     [[nodiscard]] int headingWidth(int index) const {
-        const auto text = heading(index);
-        return text.isEmpty()
-                   ? 0
-                   : 2 * rule_gap + QFontMetrics{headingFont()}.horizontalAdvance(text) + group_gap;
+        if (!startsGroup(index)) {
+            return 0;
+        }
+        const auto group = groupOf(index);
+        return gapBefore(index) +
+               (group.isEmpty()
+                    ? 0
+                    : 2 * heading_room + QFontMetrics{headingFont()}.horizontalAdvance(group));
+    }
+    // The ground a group's tabs stand on, and its name.
+    void paintGroups(QPainter& painter) const {
+        for (int index = 0; index < count(); ++index) {
+            const auto group = groupOf(index);
+            if (!isTabVisible(index) || group.isEmpty() || !startsGroup(index)) {
+                continue;
+            }
+            auto last = index;
+            for (int each = index; each < count() && groupOf(each) == group; ++each) {
+                if (isTabVisible(each)) {
+                    last = each;
+                }
+            }
+            auto ground = tabRect(index).united(tabRect(last)).adjusted(gapBefore(index), 1, 0, 0);
+            const auto colour = groupColour(group);
+            painter.fillRect(ground, ui::mix(palette().color(QPalette::Window), colour, 0.13));
+            painter.fillRect(QRect(ground.topLeft(), QSize(ground.width(), group_line)), colour);
+            painter.setFont(headingFont());
+            painter.setPen(ui::mix(colour, palette().color(QPalette::Text), 0.25));
+            painter.drawText(ground.adjusted(heading_room, 3, 0, 0),
+                             Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, group);
+        }
     }
     [[nodiscard]] QSize tabSizeHint(int index) const override {
         if (!isTabVisible(index)) {
@@ -236,31 +292,14 @@ class PlaybackTabBar final : public QTabBar {
     void paintEvent(QPaintEvent*) override {
         QStylePainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
+        paintGroups(painter);
         const auto hovered = tabAt(mapFromGlobal(QCursor::pos()));
         const auto draw = [this, &painter, hovered](int index) {
             QStyleOptionTab option;
             initStyleOption(&option, index);
             const bool current = index == currentIndex();
             const bool is_hovered = index == hovered;
-            if (const auto group = heading(index); !group.isEmpty()) {
-                const auto whole = option.rect;
-                option.rect.setLeft(whole.left() + headingWidth(index));
-                painter.save();
-                if (shownBefore(index) >= 0) {
-                    painter.fillRect(QRect(whole.left() + rule_gap / 2, whole.top() + 10, 1,
-                                           whole.height() - 17),
-                                     ui::mix(palette().color(QPalette::Window),
-                                             palette().color(QPalette::Text), 0.22));
-                }
-                painter.setFont(headingFont());
-                painter.setPen(ui::mix(palette().color(QPalette::Window),
-                                       palette().color(QPalette::PlaceholderText), 0.75));
-                painter.drawText(QRect(whole.left() + 2 * rule_gap, whole.top() + 3,
-                                       option.rect.left() - whole.left() - 2 * rule_gap,
-                                       whole.height() - 3),
-                                 Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, group);
-                painter.restore();
-            }
+            option.rect.setLeft(option.rect.left() + headingWidth(index));
             const auto tab = option.rect.adjusted(1, 3, -1, 0);
             if (current || is_hovered) {
                 QPainterPath shape;
@@ -284,7 +323,7 @@ class PlaybackTabBar final : public QTabBar {
                     const QRectF underline{tab.left() + 8.0, tab.bottom() - 1.5,
                                            std::max(0.0, tab.width() - 16.0), 2.0};
                     painter.setPen(Qt::NoPen);
-                    painter.setBrush(palette().color(QPalette::Active, QPalette::Highlight));
+                    painter.setBrush(groupColour(groupOf(index)));
                     painter.drawRoundedRect(underline, 1.0, 1.0);
                 }
                 painter.restore();

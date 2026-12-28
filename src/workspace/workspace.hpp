@@ -399,7 +399,9 @@ class Workspace final : public QObject {
     bool openLocalPathsInList(const QString& name, std::vector<std::string> raw_paths);
     // A list closed: gone, unless it is the one playing with Up Next still
     // waiting, which plays on detached; never none at all.
+    // Closing an engine's last list opens an empty one in its place.
     void closeList(ListTab& tab);
+    [[nodiscard]] bool isLastOfEngine(const ListTab& tab) const;
 
     // A named list made, shown and saved; none without a name.
     ListTab* createList(const QString& name, const EngineKey& engine);
@@ -466,7 +468,7 @@ class Workspace final : public QObject {
     void retireEngines();
     // The link a connection belongs to; null for none of the workspace's.
     [[nodiscard]] EngineLink* linkOf(const EnginePlayback* playback) const;
-    // An engine's own list: its first, or one made for it, named after it.
+    // An engine's own list: its first, or an empty one made for it.
     [[nodiscard]] ListTab* engineTab(EngineLink& engine);
     ListTab* playingTab(const EngineKey& engine);
     [[nodiscard]] ListTab* remoteQueueTab();
@@ -626,7 +628,7 @@ class Workspace final : public QObject {
     };
     [[nodiscard]] TabChrome tabChrome(const ListTab& tab) const;
     // What stands before an engine's lists, as tabs or in Playlists: where
-    // their files are. Nothing for the library's, the usual ones.
+    // their files are.
     [[nodiscard]] QString tabGroup(const EngineKey& engine) const;
     // Whether `engine` holds the library (Settings › Engines).
     [[nodiscard]] bool holdsLibrary(const EngineKey& engine) const;

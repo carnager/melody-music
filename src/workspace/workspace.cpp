@@ -144,6 +144,13 @@ void Workspace::restoredWorkspace(const QString& error) {
     for (const auto& setting : loadRemoteEngines()) {
         connectRemoteEngine(setting);
     }
+    // Nothing was open: the library's list, not this computer's.
+    if (!restored_active_) {
+        view_->showList(*engineTab(*link(libraryKey())));
+    }
+    if (!pending_open_paths_.empty()) {
+        openLocalPaths(std::exchange(pending_open_paths_, {}));
+    }
     view_->workspaceRestored(error.isEmpty());
 }
 

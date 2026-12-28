@@ -288,18 +288,6 @@ BenchMainWindow::openMetadataProperties(const std::size_t selected_row_count,
             });
     connect(properties, &QObject::destroyed, this, [this] {
         QTimer::singleShot(0, this, [this] {
-            if (workspace_->list_tabs_.empty()) {
-                workspace_->addList(
-                    persistence::ListDocument{
-                        .id = core::StableId::random(),
-                        .kind = persistence::ListKind::scratch,
-                        .name = untitled_list_name,
-                        .pinned = false,
-                        .dirty = false,
-                        .items = {},
-                    },
-                    true);
-            }
             refreshTabActions();
             refreshTrackViewActions();
             refreshSelectionStatus();

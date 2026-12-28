@@ -99,6 +99,15 @@ void BenchMainWindow::engineRemoved() {
     refreshActiveContext();
 }
 
+void BenchMainWindow::refreshTabsOf(const EngineKey& engine) {
+    for (auto& tab : workspace_->list_tabs_) {
+        if (EngineKey::of(tab->document) == engine) {
+            refreshTabChrome(*tab);
+            refreshEmptyMessage(*tab);
+        }
+    }
+}
+
 // Connected, the remote says what it is called: the library tab's tooltip
 // names it rather than its address, and so do its lists.
 void BenchMainWindow::engineAttached(EngineLink& engine) {
@@ -110,12 +119,7 @@ void BenchMainWindow::engineAttached(EngineLink& engine) {
                            .arg(engine.catalogue->name(), engine.catalogue->describe()));
         }
     }
-    for (auto& tab : workspace_->list_tabs_) {
-        if (EngineKey::of(tab->document) == engine.key) {
-            refreshTabChrome(*tab);
-            refreshEmptyMessage(*tab);
-        }
-    }
+    refreshTabsOf(engine.key);
     // Its place among the engines, and its name, are known now.
     keepTabGroupsTogether();
 }
@@ -146,6 +150,8 @@ void BenchMainWindow::engineConnected(EngineLink& engine) {
     local_source_tabs_->setTabToolTip(
         index, QStringLiteral("The library on %1 · %2")
                    .arg(link->catalogue->name(), link->catalogue->describe()));
+    // Its tabs may have been there before it, without its name.
+    refreshTabsOf(link->key);
     // Now that there is a remote to show instead, or it was the one chosen.
     applyLocalLibraryVisibility();
     selectPreferredSource();

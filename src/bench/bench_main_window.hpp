@@ -175,6 +175,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void showOpenListDialog();
     // This computer's tabs before the remote engine's, always.
     void keepTabGroupsTogether();
+    void refreshTabsOf(const EngineKey& engine);
     // Where a view's engine stands among this window's: 0 for this computer.
     [[nodiscard]] int engineRank(const QWidget* view) const;
     bool regrouping_tabs_{false};

@@ -553,25 +553,9 @@ void Workspace::restoreLists(std::vector<PreparedList> documents) {
             tab->saved = savedStateOf(*tab);
         }
     }
-    if (list_tabs_.empty()) {
-        static_cast<void>(addList(
-            persistence::ListDocument{
-                .id = core::StableId::random(),
-                .kind = persistence::ListKind::scratch,
-                .name = untitled_list_name,
-                .pinned = false,
-                .dirty = false,
-                .items = {},
-            },
-            true));
-    } else {
-        auto* shown = restored_active_ ? tabForDocument(*restored_active_) : nullptr;
-        view_->showList(shown != nullptr ? *shown : *list_tabs_.front());
-    }
-    if (!pending_open_paths_.empty()) {
-        auto pending = std::exchange(pending_open_paths_, std::vector<std::string>{});
-        openLocalPaths(std::move(pending));
-    }
+    static_cast<void>(engineTab(localEngine()));
+    auto* shown = restored_active_ ? tabForDocument(*restored_active_) : nullptr;
+    view_->showList(shown != nullptr ? *shown : *list_tabs_.front());
     // Once saved, the restored lists are on their engines too --
     // which, the first time, is moving them there. And moves an engine missed
     // while this window was closed are handed to it.
@@ -744,7 +728,21 @@ void Workspace::setActiveLocalList(const QString& id) {
         view_->refreshTabChrome(*tab);
 }
 
+bool Workspace::isLastOfEngine(const ListTab& tab) const {
+    const auto engine = EngineKey::of(tab.document);
+    return !tab.queue_view && link(engine) != nullptr &&
+           std::ranges::none_of(list_tabs_, [&](const auto& other) {
+               return other.get() != &tab && !other->queue_view &&
+                      EngineKey::of(other->document) == engine;
+           });
+}
+
 void Workspace::closeList(ListTab& tab) {
+    // Every engine keeps a list its tracks can go into.
+    if (isLastOfEngine(tab)) {
+        static_cast<void>(addScratchList(untitled_list_name, EngineKey::of(tab.document),
+                                         view_->currentList() == &tab));
+    }
     view_->removeListView(tab);
     if (playback_.requests.active() && tab.document.id == playback_.anchors.document) {
         if (detached_playback_)
@@ -755,18 +753,6 @@ void Workspace::closeList(ListTab& tab) {
         tab.model->deleteLater();
     std::erase_if(list_tabs_,
                   [&tab](const std::unique_ptr<ListTab>& owned) { return owned.get() == &tab; });
-    if (list_tabs_.empty()) {
-        static_cast<void>(addList(
-            persistence::ListDocument{
-                .id = core::StableId::random(),
-                .kind = persistence::ListKind::scratch,
-                .name = untitled_list_name,
-                .pinned = false,
-                .dirty = false,
-                .items = {},
-            },
-            true));
-    }
     schedulePersist();
 }
 
