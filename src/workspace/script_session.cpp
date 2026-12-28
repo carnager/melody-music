@@ -75,7 +75,13 @@ const std::vector<ScriptSession::StepKind>& ScriptSession::stepKinds() {
         {QStringLiteral("Trim each value"), 3, {}},
         {QStringLiteral("Lowercase each value"), 4, {}},
         {QStringLiteral("Uppercase each value"), 5, {}},
-        {QStringLiteral("Capitalize first character"), 6, {}},
+        {QStringLiteral("Capitalize first character"), 6,
+         QStringLiteral("Only the first character of the whole value, for example "
+                        "\u201cSong of the year\u201d")},
+        {QStringLiteral("Title-case each value"), 21,
+         QStringLiteral("Capitalize every word but the small ones, for example "
+                        "\u201cSong of the Year\u201d; a, the, and, of and the like are "
+                        "lowercased unless they come first or last")},
         {QStringLiteral("Keep first characters of each value"), 14, {}},
         {QStringLiteral("Split & join"), -1, {}},
         {QStringLiteral("Split by exact separator"), 8, {}},
@@ -334,6 +340,9 @@ QString ScriptSession::actionText(const metadata::MetadataTransformationAction& 
                     break;
                 case metadata::MetadataValueTransformKind::capitalize_first:
                     verb = QStringLiteral("Capitalize first character of each value of");
+                    break;
+                case metadata::MetadataValueTransformKind::title_case:
+                    verb = QStringLiteral("Title-case each value of");
                     break;
                 }
                 return QStringLiteral("%1. %2 %3").arg(index + 1U).arg(verb, field);
@@ -813,6 +822,10 @@ ScriptSession::Focus ScriptSession::addStep(const StepInput& step) {
         actions_.push_back(metadata::MetadataTransformValuesAction{
             .target_field = target,
             .transform = metadata::MetadataValueTransformKind::capitalize_first});
+        break;
+    case 21:
+        actions_.push_back(metadata::MetadataTransformValuesAction{
+            .target_field = target, .transform = metadata::MetadataValueTransformKind::title_case});
         break;
     case 7: {
         const auto source = step.input.trimmed();

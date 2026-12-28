@@ -27,6 +27,11 @@ namespace trackknife::core {
 
 [[nodiscard]] Result<std::string> unicodeSimpleLower(std::string_view text);
 [[nodiscard]] Result<std::string> unicodeSimpleUpper(std::string_view text);
+// English title case: the first letter of each word is uppercased and its other
+// letters stay as they are ("McCoy", "BBC"), but articles, short conjunctions
+// and short prepositions are lowercased -- unless they begin or end the text or
+// a part of it set off by a bracket, colon, slash, spaced dash or the like.
+[[nodiscard]] Result<std::string> unicodeTitleCase(std::string_view text);
 [[nodiscard]] Result<std::string> unicodeEncodeCodePoint(std::uint32_t code_point);
 
 // Whether any letter is written right to left -- Hebrew, Arabic, Syriac,

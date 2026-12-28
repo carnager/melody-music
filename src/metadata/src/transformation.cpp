@@ -366,6 +366,8 @@ class TransformationEvaluationContext final : public titleformat::EvaluationCont
         capitalized->append(value, *first_end);
         return capitalized;
     }
+    case MetadataValueTransformKind::title_case:
+        return core::unicodeTitleCase(value);
     }
     return core::fail(core::ErrorCode::invariant, "unknown metadata value transformation");
 }

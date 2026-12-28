@@ -260,6 +260,7 @@ enum class ActionKind : int {
     blocklist = 18,
     allowlist = 19,
     convert_rating = 20,
+    title_case = 21,
 };
 
 using Transform = metadata::MetadataValueTransformKind;
@@ -347,6 +348,9 @@ serialize_transformation_action(const metadata::MetadataTransformationAction& ac
                 case Transform::capitalize_first:
                     row.kind = K::capitalize;
                     break;
+                case Transform::title_case:
+                    row.kind = K::title_case;
+                    break;
                 }
             } else if constexpr (std::is_same_v<T, MetadataCopyFieldAction>) {
                 row.kind = K::copy;
@@ -411,7 +415,7 @@ read_action(sqlite3_stmt* row, const std::string& chain_id) {
     };
 
     const auto stored = sqlite3_column_int64(row, 2);
-    if (stored < 0 || stored > std::to_underlying(K::convert_rating)) {
+    if (stored < 0 || stored > std::to_underlying(K::title_case)) {
         return invalid("Invalid persisted metadata transformation action order");
     }
     const auto kind = static_cast<K>(stored);
@@ -451,14 +455,16 @@ read_action(sqlite3_stmt* row, const std::string& chain_id) {
     case K::trim:
     case K::lower:
     case K::upper:
-    case K::capitalize: {
+    case K::capitalize:
+    case K::title_case: {
         if (argument || any_dialect || any_number) {
             return invalid("Persisted metadata transformation action contains unexpected data");
         }
-        const auto transform = kind == K::trim    ? Transform::trim_ascii
-                               : kind == K::lower ? Transform::lowercase
-                               : kind == K::upper ? Transform::uppercase
-                                                  : Transform::capitalize_first;
+        const auto transform = kind == K::trim         ? Transform::trim_ascii
+                               : kind == K::lower      ? Transform::lowercase
+                               : kind == K::upper      ? Transform::uppercase
+                               : kind == K::capitalize ? Transform::capitalize_first
+                                                       : Transform::title_case;
         return MetadataTransformValuesAction{std::move(target), transform};
     }
     case K::remove:

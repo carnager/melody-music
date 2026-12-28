@@ -299,7 +299,8 @@ constexpr Label<Mode> matchModes[] = {{Mode::logical, "logical"},
 constexpr Label<Transform> transforms[] = {{Transform::trim_ascii, "trim_ascii"},
                                            {Transform::lowercase, "lowercase"},
                                            {Transform::uppercase, "uppercase"},
-                                           {Transform::capitalize_first, "capitalize_first"}};
+                                           {Transform::capitalize_first, "capitalize_first"},
+                                           {Transform::title_case, "title_case"}};
 constexpr Label<Source> captureSources[] = {{Source::filename, "filename"},
                                             {Source::full_path, "full_path"},
                                             {Source::formatted, "formatted"},

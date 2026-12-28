@@ -353,6 +353,9 @@ void metadata_transformation_chains_round_trip_transactionally() {
                             .target_field = "FMPS_RATING",
                             .source_field = "RATING",
                             .scale = metadata::PlainRatingScale::hundred},
+                        metadata::MetadataTransformValuesAction{
+                            .target_field = "Title",
+                            .transform = metadata::MetadataValueTransformKind::title_case},
                     },
             },
         .automatic = true,
@@ -382,7 +385,7 @@ void metadata_transformation_chains_round_trip_transactionally() {
                      "metadata_transformation_actions ORDER BY position)");
             require(kinds && sqlite3_step(kinds->get()) == SQLITE_ROW &&
                         persistence::sql::column_blob(kinds->get(), 0) ==
-                            "0,1,2,3,4,5,10,6,7,8,9,11,12,13,14,15,16,16,16,16,17,18,19,20",
+                            "0,1,2,3,4,5,10,6,7,8,9,11,12,13,14,15,16,16,16,16,17,18,19,20,21",
                     "the numbers in existing saved scripts are stable");
         }
         for (const auto* damage : {
@@ -1364,9 +1367,15 @@ void a_database_from_an_older_version_is_upgraded_after_a_copy() {
             }
             require(sqlite3_exec(raw,
                                  "INSERT INTO local_library_roots(raw_path, available) "
-                                 "VALUES (x'2f6d75736963', 1);",
+                                 "VALUES (x'2f6d75736963', 1);"
+                                 "INSERT INTO metadata_transformation_chains(id, schema_version, "
+                                 "name) VALUES ('c', 1, x'4e');"
+                                 "INSERT INTO metadata_transformation_actions(chain_id, position, "
+                                 "kind, target_field, argument) VALUES ('c', 0, 12, x'47', x'52');"
+                                 "INSERT INTO metadata_transformation_action_values "
+                                 "VALUES ('c', 0, 0, x'50');",
                                  nullptr, nullptr, nullptr) == SQLITE_OK,
-                    "and a row");
+                    "and a row, and a tagging script");
             sqlite3_close(raw);
         }
         auto upgraded = persistence::ListRepository::open(path);
@@ -1376,6 +1385,12 @@ void a_database_from_an_older_version_is_upgraded_after_a_copy() {
         require(query_rows(path, "SELECT hex(raw_path), available FROM local_library_roots") ==
                     "2F6D75736963|1|\n",
                 "its rows are kept");
+        require(query_rows(path, "SELECT a.kind, hex(a.target_field), hex(a.argument), "
+                                 "hex(v.value) FROM metadata_transformation_actions a "
+                                 "JOIN metadata_transformation_action_values v "
+                                 "ON v.chain_id = a.chain_id AND v.action_position = a.position") ==
+                    "12|47|52|50|\n",
+                "and so is a tagging script, with its values");
         require(schema_shape(path) == schema_shape(fresh),
                 "it has the tables, columns, keys and indexes of a new one");
         const auto version = std::to_string(from);

@@ -134,6 +134,22 @@ void unicodeCaseTransformsAndEncodingAreValidated() {
     const auto uppered = trackknife::core::unicodeSimpleUpper("äbc🙂");
     CHECK(uppered && *uppered == "ÄBC🙂");
 
+    const auto words = [](const std::string_view text) {
+        return trackknife::core::unicodeTitleCase(text).value_or("invalid");
+    };
+    CHECK(words("song Of THE year") == "Song of the Year");
+    CHECK(words("the one i'm waiting for") == "The One I'm Waiting For");
+    CHECK(words("don't stop (the way in) at the BBC") == "Don't Stop (The Way In) at the BBC");
+    CHECK(words("what i'm waiting for (live)") == "What I'm Waiting For (Live)");
+    CHECK(words("live: a day - the end/an encore") == "Live: A Day - The End/An Encore");
+    CHECK(words("me & the devil, and rock-and-roll") == "Me & the Devil, and Rock-and-Roll");
+    CHECK(words("guns n' roses") == "Guns n' Roses");
+    CHECK(words("’til élan, 1st  mcCoy") == "’Til Élan, 1st  McCoy");
+    // A combining accent belongs to its word.
+    CHECK(words("e\u0301lan ae\u0301b a\u0300 b") == "E\u0301lan Ae\u0301b A\u0300 B");
+    CHECK(words("").empty());
+    CHECK(!trackknife::core::unicodeTitleCase(std::string_view{"a \xC3", 3}).has_value());
+
     const auto lozenge = trackknife::core::unicodeEncodeCodePoint(9674U);
     CHECK(lozenge && *lozenge == "◊");
     const auto non_bmp = trackknife::core::unicodeEncodeCodePoint(0x1F642U);

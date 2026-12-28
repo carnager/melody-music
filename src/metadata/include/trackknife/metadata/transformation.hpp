@@ -83,6 +83,7 @@ enum class MetadataValueTransformKind : std::uint8_t {
     lowercase,
     uppercase,
     capitalize_first,
+    title_case,
 };
 
 struct MetadataTransformValuesAction {

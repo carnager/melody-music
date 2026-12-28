@@ -397,7 +397,7 @@ class Reader final {
         } else if (name == "if") {
             translate_conditional(call);
         } else if (name == "transform") {
-            if (!arity(call, 2U, 2U, "$transform(FIELD,trim|lower|upper|capitalize)")) {
+            if (!arity(call, 2U, 2U, "$transform(FIELD,trim|lower|upper|capitalize|title)")) {
                 return;
             }
             auto target = field(arguments[0]);
@@ -415,9 +415,11 @@ class Reader final {
                 transform = MetadataValueTransformKind::uppercase;
             } else if (kind == "capitalize") {
                 transform = MetadataValueTransformKind::capitalize_first;
+            } else if (kind == "title") {
+                transform = MetadataValueTransformKind::title_case;
             }
             if (!transform) {
-                error(arguments[1].begin, "Write trim, lower, upper or capitalize");
+                error(arguments[1].begin, "Write trim, lower, upper, capitalize or title");
                 return;
             }
             add(call, MetadataTransformValuesAction{.target_field = std::move(*target),
@@ -774,7 +776,9 @@ export_native_rule_script(const std::span<const MetadataTransformationAction> ac
                         action.transform == MetadataValueTransformKind::trim_ascii  ? "trim"
                         : action.transform == MetadataValueTransformKind::lowercase ? "lower"
                         : action.transform == MetadataValueTransformKind::uppercase ? "upper"
-                                                                                    : "capitalize";
+                        : action.transform == MetadataValueTransformKind::capitalize_first
+                            ? "capitalize"
+                            : "title";
                     return "$transform(" + quote_literal(action.target_field) + ',' + kind + ')';
                 } else if constexpr (std::is_same_v<Action, MetadataFormatValueAction>) {
                     if (action.dialect != tkfmt) {

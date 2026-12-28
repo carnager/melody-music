@@ -32,6 +32,8 @@ void everyStepRoundTrips() {
                                     .match_mode = MetadataFieldMatchMode::exact_native},
         MetadataTransformValuesAction{.target_field = "TITLE",
                                       .transform = MetadataValueTransformKind::capitalize_first},
+        MetadataTransformValuesAction{.target_field = "TITLE",
+                                      .transform = MetadataValueTransformKind::title_case},
         MetadataFormatValueAction{.target_field = "ARTISTSORT",
                                   .dialect = {},
                                   .source = "%artist%, the $if(%a%,x,y) \\(live\\)"},

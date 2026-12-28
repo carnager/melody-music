@@ -56,6 +56,10 @@ void MetadataTransformationInterchangeTest::roundTripsEveryTypedActionExactly() 
                     .target_field = "COMPOSER",
                     .transform = MetadataValueTransformKind::capitalize_first,
                 },
+                MetadataTransformValuesAction{
+                    .target_field = "TITLE",
+                    .transform = MetadataValueTransformKind::title_case,
+                },
                 MetadataFormatValueAction{
                     .target_field = "SUMMARY",
                     .dialect = {},

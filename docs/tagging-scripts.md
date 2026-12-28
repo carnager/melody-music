@@ -31,7 +31,7 @@ $delete(RATING)
 | `$delete(FIELD)` | Remove the field, whatever its spelling in the file. |
 | `$delete(FIELD,exact)` | Remove only the field spelled exactly so in the file. |
 | `$if(condition,$delete(FIELD)...)` | Remove each field when the condition is not empty. |
-| `$transform(FIELD,trim)` | Trim each value; also `lower`, `upper`, `capitalize`. |
+| `$transform(FIELD,trim)` | Trim each value; also `lower`, `upper`, `capitalize` and `title` (below). |
 | `$splitvalues(FIELD,separator)` | Split each value at an exact separator. |
 | `$joinvalues(FIELD,separator)` | Join the values with an exact separator. |
 | `$removevalue(FIELD,value)` | Remove values exactly equal to this one. |
@@ -49,6 +49,15 @@ $delete(RATING)
 Statement names are case-insensitive. Spaces and line breaks between steps
 are free; inside an argument they are part of it, as in tkfmt-1, except
 around field names, which are trimmed.
+
+`capitalize` uppercases only the first character of the value. `title`
+(**Title-case each value**) uppercases the first letter of every word, except
+that a, an, and, as, at, but, by, for, in, n, nor, of, on, or, the, to and vs
+are lowercased: "song Of The year" becomes "Song of the Year". The first and
+last word are always capitalized, also within and before brackets and around
+a colon, slash or spaced dash. Other letters stay as they are, so names such
+as McCoy and BBC survive; put `lower` before it for values written all in
+capitals.
 
 ## Writing text
 

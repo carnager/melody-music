@@ -6,12 +6,11 @@
 
 namespace trackknife::persistence::detail {
 
-// The whole state schema, version 60, as one script. A database is
+// The whole state schema, version 61, as one script. A database is
 // created from it; one at an older version is upgraded by the steps below,
-// one after another; one older than the first step is not opened. 60 keeps
-// the date a track was added when its music folder is removed
-// (local_library_departed), for the folder to be added back.
-inline constexpr unsigned current_schema_version = 60U;
+// one after another; one older than the first step is not opened. 61 lets
+// a tagging script title-case values (action kind 21).
+inline constexpr unsigned current_schema_version = 61U;
 
 // One upgrade, from `from` to the version after it.
 struct UpgradeStep {
@@ -55,6 +54,30 @@ UPDATE schema_version SET version = 59;
     UpgradeStep{59U, R"sql(
 CREATE TABLE local_library_departed (raw_path BLOB PRIMARY KEY NOT NULL, added INTEGER NOT NULL);
 UPDATE schema_version SET version = 60;
+)sql"},
+    // A tagging script's title-case step: a CHECK changes
+    // only by making the table again.
+    UpgradeStep{60U, R"sql(
+CREATE TABLE metadata_transformation_actions_61 (
+    chain_id TEXT NOT NULL REFERENCES metadata_transformation_chains(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    kind INTEGER NOT NULL CHECK(kind BETWEEN 0 AND 21),
+    target_field BLOB NOT NULL,
+    argument BLOB,
+    dialect BLOB,
+    dialect_version INTEGER,
+    compiler_schema INTEGER,
+    integer_argument INTEGER,
+    integer_argument_2 INTEGER,
+    PRIMARY KEY(chain_id, position)
+);
+INSERT INTO metadata_transformation_actions_61
+    SELECT chain_id, position, kind, target_field, argument, dialect, dialect_version,
+           compiler_schema, integer_argument, integer_argument_2
+    FROM metadata_transformation_actions;
+DROP TABLE metadata_transformation_actions;
+ALTER TABLE metadata_transformation_actions_61 RENAME TO metadata_transformation_actions;
+UPDATE schema_version SET version = 61;
 )sql"},
 };
 static_assert(upgrade_steps.back().from + 1U == current_schema_version);
@@ -179,7 +202,7 @@ CREATE TABLE engine_list_items (
 CREATE TABLE metadata_transformation_actions (
     chain_id TEXT NOT NULL REFERENCES metadata_transformation_chains(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
-    kind INTEGER NOT NULL CHECK(kind BETWEEN 0 AND 20),
+    kind INTEGER NOT NULL CHECK(kind BETWEEN 0 AND 21),
     target_field BLOB NOT NULL,
     argument BLOB,
     dialect BLOB,
@@ -247,7 +270,7 @@ CREATE UNIQUE INDEX engine_lists_draft ON engine_lists(draft_of) WHERE draft_of 
 CREATE INDEX file_publication_backups_state_time
     ON file_publication_backups(state, completed_at_unix_seconds DESC);
 CREATE INDEX local_library_album_date ON local_library_tracks(album_key, date);
-UPDATE schema_version SET version = 60;
+UPDATE schema_version SET version = 61;
 )sql";
 
 } // namespace trackknife::persistence::detail
