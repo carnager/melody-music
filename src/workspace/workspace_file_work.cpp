@@ -645,7 +645,7 @@ Workspace::engineFolderLister(const std::shared_ptr<engine::RemoteFileWork>& wor
 }
 
 namespace {
-MetadataPropertiesSource taggerSource(const LocalTrackRow& row, QString label, bool capture) {
+MetadataPropertiesSource taggerSource(const LocalTrackRow& row, QString label) {
     if (!row.artist.empty()) {
         label = QStringLiteral("%1 — %2").arg(displayText(row.artist), label);
     }
@@ -673,12 +673,12 @@ MetadataPropertiesSource taggerSource(const LocalTrackRow& row, QString label, b
     // non-CUE logical occurrences carry their in-file
     // identity so loudness drafts can resolve to the sidecar.
     const auto logical_identity = logical ? std::optional{row.logicalIdentity()} : std::nullopt;
-    // The file is read in the background, what the row holds
-    // shown meanwhile -- always, whatever the row knows of the file. Its
+    // The file is read in the background, what the row holds shown
+    // meanwhile -- always, whether its list has read it yet or not. A row's
     // revision and tags are of the file as it was when the row learned
     // them, and the file may have changed since, through another tagger
     // or another window: the draft must start from the file.
-    const auto to_read = capture && !logical;
+    const auto to_read = !logical;
     return MetadataPropertiesSource{
         .source =
             metadata::StagedMetadataSource{
@@ -705,10 +705,9 @@ MetadataPropertiesSourceReader taggerFileSources(std::vector<LocalTrackRow> file
         if (index >= files->size())
             return std::nullopt;
         const auto& row = files->at(index);
-        return taggerSource(row,
-                            row.title.empty() ? displayText(core::display_raw_path(row.raw_path))
-                                              : displayText(row.title),
-                            true);
+        return taggerSource(row, row.title.empty()
+                                     ? displayText(core::display_raw_path(row.raw_path))
+                                     : displayText(row.title));
     };
 }
 
@@ -747,7 +746,7 @@ Workspace::selectionSourceReader(LocalListModel* source_model,
             frozen ? (*frozen)[selected_index] : model->rows()[static_cast<std::size_t>(row_index)];
         auto label = frozen ? displayText(row.title.empty() ? row.raw_path : row.title)
                             : model->index(row_index, local_title_column).data().toString();
-        return taggerSource(row, std::move(label), row.probed);
+        return taggerSource(row, std::move(label));
     };
 }
 

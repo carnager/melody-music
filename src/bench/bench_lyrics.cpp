@@ -422,11 +422,6 @@ void BenchMainWindow::openPlayingTrackLyricsInTagger(QString field_name,
         showMessage(QStringLiteral("The playing track's file is not known"), 5'000);
         return;
     }
-    const bool logical = row.logical_reference.has_value() || row.segment ||
-                         row.selection.stream_index || row.selection.subsong_index;
-    if (!logical) {
-        row.probed = true;
-    }
     auto reader =
         workspace_->selectionSourceReader(nullptr, {}, std::vector<LocalTrackRow>{std::move(row)});
     if (auto* properties = openMetadataProperties(1U, std::move(reader), std::move(work))) {

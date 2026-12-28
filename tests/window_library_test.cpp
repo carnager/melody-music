@@ -138,7 +138,8 @@ void BenchMainWindowTest::Library::discsOfAnAlbumAreNamed() {
 }
 
 // The tagger reads every file again before it writes -- a row the engine
-// described, and a row read from the file too, which may have changed since.
+// described, a row read from the file too, which may have changed since, and
+// one its list has not read yet.
 void BenchMainWindowTest::Library::cachedRowsAreReadEvenWithARevision() {
     BenchMainWindow window;
     window.show();
@@ -163,18 +164,23 @@ void BenchMainWindowTest::Library::cachedRowsAreReadEvenWithARevision() {
     LocalTrackRow unread = described;
     unread.raw_path = "/music/Other/01.flac";
     unread.source_revision.reset();
-    tab->model->replaceRows({described, read, unread});
+    LocalTrackRow added;
+    added.raw_path = "/music/Added/01.flac";
+    tab->model->replaceRows({described, read, unread, added});
     const auto reader = window.workspace_->selectionSourceReader(
         tab->model, {QPersistentModelIndex{tab->model->index(0, 0)},
                      QPersistentModelIndex{tab->model->index(1, 0)},
-                     QPersistentModelIndex{tab->model->index(2, 0)}});
+                     QPersistentModelIndex{tab->model->index(2, 0)},
+                     QPersistentModelIndex{tab->model->index(3, 0)}});
     const auto first = reader(0U);
     const auto second = reader(1U);
     const auto third = reader(2U);
-    QVERIFY(first && second && third);
+    const auto fourth = reader(3U);
+    QVERIFY(first && second && third && fourth);
     QVERIFY(first->source.needs_metadata_capture && !first->source.source_revision);
     QVERIFY(second->source.needs_metadata_capture && !second->source.source_revision);
     QVERIFY(third->source.needs_metadata_capture && !third->source.source_revision);
+    QVERIFY(fourth->source.needs_metadata_capture && !fourth->source.source_revision);
 }
 
 void BenchMainWindowTest::Library::folderDiscoveryAdmitsWave64() {
