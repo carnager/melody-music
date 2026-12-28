@@ -107,7 +107,12 @@ BenchMainWindow::BenchMainWindow(QWidget* parent)
     refreshTransport();
 }
 
-BenchMainWindow::~BenchMainWindow() { stopBackgroundWork(); }
+BenchMainWindow::~BenchMainWindow() {
+    stopBackgroundWork();
+    // Hidden while it is still whole: QWidget hides one still shown after its
+    // members are gone, and the panels tell the window that they went.
+    hide();
+}
 
 void BenchMainWindow::buildHelpMenu() {
     auto* help_menu = menuBar()->addMenu(QStringLiteral("&Help"));
