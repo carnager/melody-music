@@ -248,7 +248,7 @@ void BenchMainWindow::keepTabGroupsTogether() {
         }
     }
     regrouping_tabs_ = false;
-    tabs_->tabBar()->update();
+    static_cast<PlaybackTabWidget*>(tabs_)->regroup();
 }
 
 void BenchMainWindow::showOpenListDialog() {
@@ -482,12 +482,6 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
         }
     }
     const auto index = tabs_->insertTab(insert_at, view, displayText(document.name));
-    if (!EngineKey::of(document).isLocal()) {
-        // Which engine a tab plays on is visible, not remembered.
-        tabs_->setTabIcon(index, QIcon::fromTheme(QStringLiteral("network-server"),
-                                                  style()->standardIcon(QStyle::SP_DriveNetIcon)));
-        tabs_->setTabToolTip(index, tr("Plays on the remote engine"));
-    }
     added.view = view;
     auto* raw_tab = &added;
     const auto layout = workspace_->restoredTrackViewLayout(*raw_tab);
@@ -870,15 +864,8 @@ void BenchMainWindow::refreshTabChrome(ListTab& tab) {
     tabs_->tabBar()->setTabTextColor(index, QColor{});
     tabs_->tabBar()->setTabData(index, chrome.playing);
     tabs_->setTabText(index, chrome.text);
-    // Qt's own where there is no icon theme -- macOS, a bare desktop -- or
-    // the mark would be nothing at all there.
-    tabs_->setTabIcon(index, chrome.mark == Workspace::TabChrome::Mark::this_computer
-                                 ? QIcon::fromTheme(QStringLiteral("computer"),
-                                                    style()->standardIcon(QStyle::SP_ComputerIcon))
-                             : chrome.mark == Workspace::TabChrome::Mark::elsewhere
-                                 ? QIcon::fromTheme(QStringLiteral("network-server"),
-                                                    style()->standardIcon(QStyle::SP_DriveNetIcon))
-                                 : QIcon{});
+    static_cast<PlaybackTabWidget*>(tabs_)->setGroup(
+        tab.view, workspace_->tabGroup(EngineKey::of(tab.document)));
     tabs_->setTabToolTip(index, chrome.tooltip);
     tab.view->setAccessibleName(chrome.accessible_name);
     if (auto* close = tabs_->tabBar()->tabButton(index, QTabBar::RightSide)) {
@@ -1008,9 +995,11 @@ void BenchMainWindow::closeTabAt(const int index) {
 
 void BenchMainWindow::closeCurrentTab() { closeTabAt(tabs_->currentIndex()); }
 
-void BenchMainWindow::createList() {
+void BenchMainWindow::createList() { createListOn(workspace_->libraryKey()); }
+
+void BenchMainWindow::createListOn(const EngineKey& engine) {
     promptTextDialog(this, QStringLiteral("New list"), QStringLiteral("Name:"), QString{},
-                     [this](const QString& name) { workspace_->createList(name); });
+                     [this, engine](const QString& name) { workspace_->createList(name, engine); });
 }
 
 void BenchMainWindow::duplicateCurrentTab() {

@@ -116,6 +116,8 @@ void BenchMainWindow::engineAttached(EngineLink& engine) {
             refreshEmptyMessage(*tab);
         }
     }
+    // Its place among the engines, and its name, are known now.
+    keepTabGroupsTogether();
 }
 
 // An engine elsewhere connected: its library beside this computer's.

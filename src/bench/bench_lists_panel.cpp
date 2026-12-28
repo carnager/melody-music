@@ -84,12 +84,17 @@ void BenchMainWindow::presentListsPanel() {
         const QSignalBlocker blocker{lists_catalog_};
         lists_catalog_->present();
     }
+    // The library's playlists, then the others' under their engine's name:
+    // a list closed on this computer is found here too.
     std::vector<ListsPanel::Group> shown;
+    QStringList counts;
     for (const auto& group : lists_catalog_->groups()) {
-        if (!(group.engine == playlists_engine_)) {
+        const bool library = group.engine == playlists_engine_;
+        if (!library && group.lists.empty()) {
             continue;
         }
-        ListsPanel::Group playlists{.name = QStringLiteral("Playlists"),
+        ListsPanel::Group playlists{.name =
+                                        library ? QString{} : workspace_->tabGroup(group.engine),
                                     .engine = group.engine,
                                     .lists = {},
                                     .note = group.note};
@@ -106,30 +111,35 @@ void BenchMainWindow::presentListsPanel() {
             playlists.note =
                 QStringLiteral("Create a playlist or open music in a tab to get started.");
         }
-        shown.push_back(std::move(playlists));
+        // How many, and on which engine: "2 playlists on gemenon, 3 on this
+        // computer".
+        const auto count = playlists.lists.size();
+        const auto where = workspace_->engineName(group.engine);
+        if (library) {
+            counts.prepend((count == 0U ? QStringLiteral("No playlists on %1")
+                            : count == 1U
+                                ? QStringLiteral("1 playlist on %1")
+                                : QString::number(count) + QStringLiteral(" playlists on %1"))
+                               .arg(where));
+            shown.insert(shown.begin(), std::move(playlists));
+        } else {
+            counts.push_back(QStringLiteral("%1 on %2").arg(count).arg(where));
+            shown.push_back(std::move(playlists));
+        }
     }
     const auto* current = currentListTab();
-    const auto current_id =
-        current != nullptr ? QString::fromStdString(current->document.id.to_string()) : QString{};
-    playlists_view_->present(shown, {}, current_id, nullptr);
-    // How many, and on which engine.
-    const auto count = shown.empty() ? 0U : shown.front().lists.size();
-    playlists_status_->setText(
-        count == 0U
-            ? QStringLiteral("No playlists on %1").arg(workspace_->engineName(playlists_engine_))
-        : count == 1U
-            ? QStringLiteral("1 playlist on %1").arg(workspace_->engineName(playlists_engine_))
-            : QStringLiteral("%1 playlists on %2")
-                  .arg(count)
-                  .arg(workspace_->engineName(playlists_engine_)));
+    playlists_view_->present(shown, current != nullptr
+                                        ? QString::fromStdString(current->document.id.to_string())
+                                        : QString{});
+    playlists_status_->setText(counts.join(QStringLiteral(", ")));
 }
 
 void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
     auto* item = panel->itemAt(position);
     const auto id = ListsPanel::idOf(item);
-    const auto engine = ListsPanel::engineOf(item);
+    const auto engine = item != nullptr ? ListsPanel::engineOf(item) : playlists_engine_;
     QMenu menu(panel);
-    if (!id.isEmpty()) {
+    if (item != nullptr && !id.isEmpty()) {
         auto* tab = workspace_->tabForDocument(id);
         const auto name = item->text(0).remove(QRegularExpression(QStringLiteral(" \\*$")));
         if (tab == nullptr) {
@@ -177,7 +187,7 @@ void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
         menu.addSeparator();
     }
     menu.addAction(QIcon::fromTheme(QStringLiteral("list-add")), QStringLiteral("New list"), this,
-                   &BenchMainWindow::createList);
+                   [this, engine] { createListOn(engine); });
     menu.exec(panel->viewport()->mapToGlobal(position));
 }
 

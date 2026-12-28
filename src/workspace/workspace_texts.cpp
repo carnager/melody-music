@@ -15,6 +15,7 @@
 #include <QStringList>
 #include <QSysInfo>
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -28,11 +29,20 @@ bool Workspace::holdsLibrary(const EngineKey& engine) const {
     if (const auto* found = link(engine)) {
         return found->setting.address == library;
     }
-    // The placeholder, for an engine not reached yet: its address.
+    // An engine not connected yet, as when the tabs are restored: by the
+    // placeholder, its address, or by the id it gave when last reached.
     if (engine.text().startsWith(QStringLiteral("address:"))) {
         return engine.text().mid(8) == library;
     }
-    return false;
+    return std::ranges::any_of(loadRemoteEngines(), [&](const RemoteEngineSetting& setting) {
+        return setting.address == library && setting.id == engine.text();
+    });
+}
+
+QString Workspace::tabGroup(const EngineKey& engine) const {
+    return holdsLibrary(engine) ? QString{}
+           : engine.isLocal()   ? tr("This computer")
+                                : engineName(engine);
 }
 
 const EngineLink* Workspace::libraryElsewhere() const {
@@ -72,23 +82,16 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
     const auto name = displayText(tab.document.name);
     chrome.playing = QString::fromStdString(tab.document.id.to_string()) == active_local_list_id_;
     chrome.text = name + (tab.document.dirty ? QStringLiteral(" *") : QString{});
-    // The playing dot is the tab bar's own. The icon marks a tab
-    // whose files are not the library's -- this computer's, or another
-    // engine's -- and says so.
+    // The playing dot is the tab bar's own.
     const auto engine = EngineKey::of(tab.document);
-    const bool library = holdsLibrary(engine);
-    chrome.mark = library            ? TabChrome::Mark::none
-                  : engine.isLocal() ? TabChrome::Mark::this_computer
-                                     : TabChrome::Mark::elsewhere;
     const auto kind = tab.queue_view ? tr("Current queue on %1").arg(engineName(engine))
                       : tab.document.kind == persistence::ListKind::saved
                           ? tr("Saved playlist on %1").arg(engineName(engine))
                           : tr("Working playlist on %1").arg(engineName(engine));
-    const auto where = chrome.mark == TabChrome::Mark::this_computer
+    const auto where = holdsLibrary(engine) ? QString{}
+                       : engine.isLocal()
                            ? tr(" · files on %1, played here").arg(QSysInfo::machineHostName())
-                       : chrome.mark == TabChrome::Mark::elsewhere
-                           ? tr(" · files on %1, played there").arg(engineName(engine))
-                           : QString{};
+                           : tr(" · files on %1, played there").arg(engineName(engine));
     chrome.tooltip =
         QStringLiteral("%1%2%3%4")
             .arg(kind, where, tab.document.pinned ? QStringLiteral(" · pinned") : QString{},

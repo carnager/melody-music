@@ -252,6 +252,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     [[nodiscard]] QPointer<QWidget> previouslyVisitedTab(QWidget* closed) const;
     void closeCurrentTab();
     void createList();
+    void createListOn(const EngineKey& engine);
     void duplicateCurrentTab();
     void toggleCurrentTabPinned();
     void saveCurrentList();

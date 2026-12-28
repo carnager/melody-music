@@ -41,6 +41,26 @@ DiscoveryOutcome discoverFiles(const std::shared_ptr<engine::RemoteFileWork>& wo
     return outcome;
 }
 
+QString folderNameOf(const std::vector<LocalTrackRow>& rows) {
+    if (rows.empty()) {
+        return {};
+    }
+    const auto folder = [](const std::string& path) { return path.substr(0, path.rfind('/') + 1); };
+    // Up to and including its last slash, so that "/a/bc" is not in "/a/b".
+    auto common = folder(rows.front().raw_path);
+    for (const auto& row : rows) {
+        while (!common.empty() && !row.raw_path.starts_with(common)) {
+            common.pop_back();
+            common = folder(common);
+        }
+    }
+    if (common.size() < 2) {
+        return {};
+    }
+    common.pop_back();
+    return displayText(common.substr(common.rfind('/') + 1));
+}
+
 FileOpening::FileOpening(Workspace& workspace) : QObject(&workspace), workspace_(workspace) {}
 
 void FileOpening::open(std::vector<std::string> raw_paths, QString target_document_id,
@@ -98,10 +118,12 @@ void FileOpening::finish() {
         auto here = std::exchange(result.rows, {});
         {
             const auto count = static_cast<int>(here.size());
+            const auto folder = folderNameOf(here);
             auto* local = workspace_.addList(
                 persistence::ListDocument{.id = core::StableId::random(),
                                           .kind = persistence::ListKind::scratch,
-                                          .name = utf8Bytes(tr("On this computer")),
+                                          .name =
+                                              utf8Bytes(folder.isEmpty() ? tr("Files") : folder),
                                           .pinned = false,
                                           .dirty = false,
                                           .items = {},

@@ -4,7 +4,7 @@
 
 #include "bench/engine_key.hpp"
 
-#include <QPointer>
+#include <QStringList>
 #include <QTreeWidget>
 
 #include <functional>
@@ -14,10 +14,9 @@ class QDropEvent;
 
 namespace trackknife::bench {
 
-// The lists as a pane instead of a tab bar -- every engine's, under
-// its name, whether open in this window or not. A list is shown by choosing
-// it, and tracks dropped on one are added to it; that the library, the lists
-// and the tracks are all in sight at once is the point of having it.
+// The playlists, whether open in this window or not: the library's, drawn as
+// its rows are, then every other engine's under a heading that folds. A list
+// is shown by choosing it, and tracks dropped on one are added to it.
 class ListsPanel final : public QTreeWidget {
     Q_OBJECT
 
@@ -39,18 +38,12 @@ class ListsPanel final : public QTreeWidget {
         // Said in place of lists when there are none: an engine away, say.
         QString note;
     };
-    // A tab that is not a list -- a tag editor -- shown so it can be reached
-    // with the tab bar hidden.
-    struct Other {
-        QPointer<QWidget> widget;
-        QString name;
-    };
-
     explicit ListsPanel(QWidget* parent = nullptr);
 
-    // Everything anew; what was chosen stays chosen when it is still there.
-    void present(const std::vector<Group>& groups, const std::vector<Other>& others,
-                 const QString& current_id, const QWidget* current_other);
+    // Everything anew. A group without a name has no heading.
+    void present(const std::vector<Group>& groups, const QString& current_id);
+    // The engines whose lists are folded away, by key.
+    void setFolded(const QStringList& engines) { folded_ = engines; }
 
     // Whether a drop on a list is taken, and on Drop, taking it.
     using DropHandler =
@@ -60,12 +53,12 @@ class ListsPanel final : public QTreeWidget {
     // For the window and tests: the list under a row.
     [[nodiscard]] static QString idOf(const QTreeWidgetItem* item);
     [[nodiscard]] static EngineKey engineOf(const QTreeWidgetItem* item);
-    // Only the lists whose name holds `text`; empty, all.
+    // Only the lists whose name holds `text`, folded away or not; empty, all.
     void setFilter(const QString& text);
 
   signals:
     void listChosen(const trackknife::ui::EngineKey& engine, const QString& id);
-    void otherChosen(QWidget* widget);
+    void foldedChanged(const QStringList& engines);
 
   protected:
     void changeEvent(QEvent* event) override;
@@ -75,12 +68,14 @@ class ListsPanel final : public QTreeWidget {
 
   private:
     bool offer(QDropEvent* event);
-    void presentFlat(const Group& group, const QString& current_id);
+    [[nodiscard]] static bool isHeading(const QTreeWidgetItem* item);
+    void headingFolded(QTreeWidgetItem* heading, bool folded);
     void refreshPaletteColors();
 
     DropHandler drop_handler_;
     bool presenting_{false};
     QString filter_;
+    QStringList folded_;
 };
 
 } // namespace trackknife::bench

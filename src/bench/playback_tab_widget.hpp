@@ -21,6 +21,7 @@
 #include <QToolTip>
 
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace trackknife::bench {
@@ -97,8 +98,8 @@ class TabCloseButton final : public QAbstractButton {
 // ground so it reads as the top of the list below it; the others are plain
 // text, quieter. The tab that is playing carries an accent dot, whichever
 // tab is being browsed -- selection and playback stay independent, even
-// under themes that override tab label colours. A tab's icon, where it has
-// one, says which engine it plays on.
+// under themes that override tab label colours. Tabs whose files are not the
+// library's stand together after a rule and the name of where they are.
 //
 // The bar owns its geometry too: a tab is as wide as what is drawn in it, and
 // its close button is the bar's own, on the right -- so it looks the same
@@ -118,6 +119,12 @@ class PlaybackTabBar final : public QTabBar {
         setStyle(placement);
     }
 
+    // The group a tab is in, empty for the usual one. Neighbours of one group
+    // are named once, before the first of them.
+    void setGroups(std::function<QString(int)> group_of) { group_of_ = std::move(group_of); }
+    // Measured again: a tab's room depends on the group of the one before it.
+    void regroup() { setIconSize(iconSize()); }
+
   protected:
     // Room either side of what a tab shows, and for its close button --
     // kept when a pinned tab hides it, so pinning does not resize the tab.
@@ -127,7 +134,10 @@ class PlaybackTabBar final : public QTabBar {
     // Room around a tab's content, which is centred in it.
     static constexpr int slack = 12;
     static constexpr int dot_width = 11;
-    static constexpr int icon_gap = 5;
+    // Around the rule before a group, and between the group's name and its
+    // first tab.
+    static constexpr int rule_gap = 8;
+    static constexpr int group_gap = 2;
     // The close button's centre, from the tab's right edge.
     static constexpr int close_inset = 14;
     // Above and below the text together.
@@ -174,16 +184,37 @@ class PlaybackTabBar final : public QTabBar {
         if (playing(index)) {
             width += dot_width;
         }
-        if (const auto icon = tabIcon(index); !icon.isNull()) {
-            width += icon.actualSize(QSize{14, 14}).width() + icon_gap;
-        }
         return width;
+    }
+    [[nodiscard]] int shownBefore(int index) const {
+        do {
+            --index;
+        } while (index >= 0 && !isTabVisible(index));
+        return index;
+    }
+    // The name a tab's group is given before it; empty but for the first.
+    [[nodiscard]] QString heading(int index) const {
+        const auto group = group_of_ ? group_of_(index) : QString{};
+        const auto before = shownBefore(index);
+        return before >= 0 && group_of_ && group_of_(before) == group ? QString{} : group;
+    }
+    [[nodiscard]] QFont headingFont() const {
+        auto small = font();
+        small.setPointSizeF(small.pointSizeF() * 0.85);
+        return small;
+    }
+    [[nodiscard]] int headingWidth(int index) const {
+        const auto text = heading(index);
+        return text.isEmpty()
+                   ? 0
+                   : 2 * rule_gap + QFontMetrics{headingFont()}.horizontalAdvance(text) + group_gap;
     }
     [[nodiscard]] QSize tabSizeHint(int index) const override {
         if (!isTabVisible(index)) {
             return {0, 0};
         }
-        return {lead + contentWidth(index) + slack + (closable_ ? close_room : 0) + trail,
+        return {headingWidth(index) + lead + contentWidth(index) + slack +
+                    (closable_ ? close_room : 0) + trail,
                 fontMetrics().height() + height_padding};
     }
     void tabInserted(int index) override {
@@ -211,6 +242,25 @@ class PlaybackTabBar final : public QTabBar {
             initStyleOption(&option, index);
             const bool current = index == currentIndex();
             const bool is_hovered = index == hovered;
+            if (const auto group = heading(index); !group.isEmpty()) {
+                const auto whole = option.rect;
+                option.rect.setLeft(whole.left() + headingWidth(index));
+                painter.save();
+                if (shownBefore(index) >= 0) {
+                    painter.fillRect(QRect(whole.left() + rule_gap / 2, whole.top() + 10, 1,
+                                           whole.height() - 17),
+                                     ui::mix(palette().color(QPalette::Window),
+                                             palette().color(QPalette::Text), 0.22));
+                }
+                painter.setFont(headingFont());
+                painter.setPen(ui::mix(palette().color(QPalette::Window),
+                                       palette().color(QPalette::PlaceholderText), 0.75));
+                painter.drawText(QRect(whole.left() + 2 * rule_gap, whole.top() + 3,
+                                       option.rect.left() - whole.left() - 2 * rule_gap,
+                                       whole.height() - 3),
+                                 Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, group);
+                painter.restore();
+            }
             const auto tab = option.rect.adjusted(1, 3, -1, 0);
             if (current || is_hovered) {
                 QPainterPath shape;
@@ -243,9 +293,6 @@ class PlaybackTabBar final : public QTabBar {
                 option.rect.adjusted(lead, 3, -(trail + (closable_ ? close_room : 0)), 0);
             const bool marked = playing(index);
             const auto dot = marked ? dot_width : 0;
-            const auto icon_size =
-                option.icon.isNull() ? QSize{} : option.icon.actualSize(QSize{14, 14});
-            const auto icon_width = icon_size.isEmpty() ? 0 : icon_size.width() + icon_gap;
             auto label_font = font();
             if (current) {
                 label_font.setWeight(QFont::DemiBold);
@@ -254,11 +301,11 @@ class PlaybackTabBar final : public QTabBar {
             // The tab's own text, cut only when the bar is too narrow for every
             // tab: the option's is cut to the room the style would give it, and
             // this is measured as tabSizeHint measures.
-            const auto room = qMax(0, rect.width() - icon_width - dot);
+            const auto room = qMax(0, rect.width() - dot);
             const auto text = metrics.horizontalAdvance(tabText(index)) <= room
                                   ? tabText(index)
                                   : metrics.elidedText(tabText(index), Qt::ElideRight, room);
-            const auto width = metrics.horizontalAdvance(text) + icon_width + dot;
+            const auto width = metrics.horizontalAdvance(text) + dot;
             auto x = rect.left() + qMax(0, (rect.width() - width) / 2);
             if (marked) {
                 painter.save();
@@ -268,13 +315,6 @@ class PlaybackTabBar final : public QTabBar {
                 painter.drawEllipse(QPointF(x + 3.5, rect.center().y() + 1), 3.5, 3.5);
                 painter.restore();
                 x += dot;
-            }
-            if (!icon_size.isEmpty()) {
-                option.icon.paint(
-                    &painter,
-                    QRect(QPoint(x, rect.center().y() - icon_size.height() / 2 + 1), icon_size),
-                    Qt::AlignCenter, current ? QIcon::Normal : QIcon::Disabled);
-                x += icon_width;
             }
             painter.save();
             painter.setFont(label_font);
@@ -307,6 +347,7 @@ class PlaybackTabBar final : public QTabBar {
     }
 
   private:
+    std::function<QString(int)> group_of_;
     bool closable_{true};
 };
 
@@ -496,12 +537,25 @@ class SegmentedTabBar final : public QTabBar {
 class PlaybackTabWidget final : public QTabWidget {
   public:
     explicit PlaybackTabWidget(QWidget* parent = nullptr) : QTabWidget(parent) {
-        setTabBar(new PlaybackTabBar(this));
+        auto* bar = new PlaybackTabBar(this);
+        bar->setGroups([this](const int index) {
+            const auto* page = widget(index);
+            return page != nullptr ? page->property(group_property).toString() : QString{};
+        });
+        setTabBar(bar);
         // The bar's own close buttons ask it; QTabWidget passes that on only
         // while it is set closable -- which would give each tab the style's
         // button as well -- so the request is passed on here.
         connect(tabBar(), &QTabBar::tabCloseRequested, this, &QTabWidget::tabCloseRequested);
     }
+    // The group a page's tab is in (PlaybackTabBar::setGroups).
+    void setGroup(QWidget* page, const QString& group) {
+        if (page->property(group_property).toString() != group) {
+            page->setProperty(group_property, group);
+            regroup();
+        }
+    }
+    void regroup() { static_cast<PlaybackTabBar*>(tabBar())->regroup(); }
     // Told of every tab added or removed.
     std::function<void()> tabs_changed;
 
@@ -518,5 +572,8 @@ class PlaybackTabWidget final : public QTabWidget {
             tabs_changed();
         }
     }
+
+  private:
+    static constexpr auto group_property = "bench-tab-group";
 };
 } // namespace trackknife::bench

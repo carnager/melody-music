@@ -893,7 +893,7 @@ Workspace::HistoryTexts Workspace::historyTexts(const ListTab* tab) {
     return texts;
 }
 
-ListTab* Workspace::createList(const QString& name) {
+ListTab* Workspace::createList(const QString& name, const EngineKey& engine) {
     if (name.trimmed().isEmpty()) {
         return nullptr;
     }
@@ -905,7 +905,7 @@ ListTab* Workspace::createList(const QString& name) {
             .pinned = false,
             .dirty = true,
             .items = {},
-            .engine = libraryKey().stored(),
+            .engine = engine.stored(),
         },
         true);
     schedulePersist();

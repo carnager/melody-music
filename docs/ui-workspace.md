@@ -33,7 +33,9 @@ excuse for a weak default.
   under the lists, its height kept.
 - The sources are a tab bar, **Library | Playlists**: the library of the
   engine chosen as the library, and that engine's working and saved
-  playlists. Working playlists appear in italics. Choosing a playlist shows it; dropping library rows
+  playlists. Below them, under a heading that folds, are the playlists of
+  every other engine that has some, this computer's among them. Working
+  playlists appear in italics. Choosing a playlist shows it; dropping library rows
   or files on one adds them, opening it first if needed; its menu opens,
   closes, saves, renames and deletes.
 - Files from this computer come in through File › Open files… and Open
@@ -74,9 +76,12 @@ excuse for a weak default.
 
 Tabs are working surfaces, as in foobar2000, not a way to switch screens.
 
-- Each tab names the engine its list came from. The tab bar keeps an engine's
-  tabs together, the engines in their order, this computer's among them; a new
-  tab goes at the end of its engine's group.
+- The tab bar keeps an engine's tabs together: the library's first, then the
+  other engines' in their order, each group after a rule and the engine's name
+  -- **This computer** for its own files. A new tab goes at the end of its
+  engine's group.
+- Files of this computer dropped on another engine's list go into a new list
+  named after their folder.
 - New, rename, pin, duplicate, save and close, from the menus, the tab's own
   menu or the keyboard. Open tabs, their order, duplicates and view state come
   back after a restart. This window keeps the order, pins, view settings

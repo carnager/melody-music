@@ -2,6 +2,7 @@
 
 // The window test: engines elsewhere: their tabs, passwords and libraries.
 
+#include "bench/lists_panel.hpp"
 #include "bench/setup_dialog.hpp"
 #include "trackknife/discovery/mdns.hpp"
 #include "trackknife/engine/catalogue.hpp"
@@ -39,6 +40,8 @@ class BenchMainWindowTest::RemoteEngines final : public window_test::Fixture {
     void theWindowFollowsAnEngineStartedElsewhere();
     void aRemoteTabRatesOnItsEngine();
     void aReleaseIsChosenThroughTheLibrarysEngine();
+    void thisComputersListsStandApartFromTheLibrarys();
+    void aListMadeForFilesIsNamedAfterTheirFolder();
     void thisComputersFilesMoveIntoTheLibrary();
     void enginesFoundOnTheNetworkAreAdded();
     void theFirstStartChoosesTheLibrary();
@@ -111,6 +114,106 @@ void BenchMainWindowTest::RemoteEngines::anotherEngineAtTheSameAddressLeavesTheO
     QTRY_VERIFY(window.remoteEngine()->key.text() != before);
     QCOMPARE(QString::fromStdString(old_tab->document.engine), before);
     QVERIFY(window.workspace_->remoteQueueTab() != old_tab);
+}
+
+// The library elsewhere: its tabs first -- after a restart too, when it is
+// not connected yet -- and this computer's lists after them, found in
+// Playlists when their tab is closed.
+void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibrarys() {
+    QTemporaryDir remote_state;
+    QVERIFY(remote_state.isValid());
+    testing::TestEngine remote;
+    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
+    testing::holdLibraryOnTheRemote();
+    const auto groups = [](const BenchMainWindow& window) {
+        QStringList found;
+        for (int index = 0; index < window.tabs_->count(); ++index) {
+            const auto group =
+                window.workspace_->tabGroup(engineOfView(window.tabs_->widget(index)));
+            if (found.isEmpty() || found.back() != group) {
+                found.push_back(group);
+            }
+        }
+        return found;
+    };
+    const QStringList library_first{QString{}, QStringLiteral("This computer")};
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
+        QTRY_VERIFY(window.workspace_->remoteQueueTab() != nullptr);
+        window.workspace_->createList(QStringLiteral("Tintenherz"), EngineKey::local());
+        window.workspace_->createList(QStringLiteral("Kept"), EngineKey::local());
+        window.workspace_->createList(QStringLiteral("Of the library"),
+                                      window.workspace_->libraryKey());
+        QCOMPARE(groups(window), library_first);
+        window.workspace_->persistNow(true);
+        window.close();
+    }
+    remote.stop();
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QCOMPARE(groups(window), library_first);
+
+    window.local_source_tabs_->setCurrentIndex(window.playlists_tab_);
+    auto* panel = window.playlists_view_;
+    const auto heading = [panel]() -> QTreeWidgetItem* {
+        const auto found = panel->findItems(QStringLiteral("This computer"), Qt::MatchExactly);
+        return found.isEmpty() ? nullptr : found.front();
+    };
+    const auto row = [panel] {
+        const auto found =
+            panel->findItems(QStringLiteral("Tintenherz"), Qt::MatchExactly | Qt::MatchRecursive);
+        return found.isEmpty() ? nullptr : found.front();
+    };
+    QTRY_VERIFY(row() != nullptr && heading() != nullptr);
+    const auto id = ListsPanel::idOf(row());
+    auto* tab = window.workspace_->tabForDocument(id);
+    QVERIFY(tab != nullptr);
+    // The engine has it, and has said so: from then on the row is the engine's.
+    QTRY_VERIFY(!tab->document.dirty);
+    QTRY_VERIFY(std::ranges::any_of(
+        window.localEngine().lists.value_or(std::vector<protocol::Json>{}),
+        [&id](const auto& list) { return list.value("id", std::string{}) == id.toStdString(); }));
+    window.closeTabAt(window.tabs_->indexOf(tab->view));
+    QTRY_VERIFY(window.workspace_->tabForDocument(id) == nullptr);
+    window.presentListsPanel();
+    QVERIFY(row() != nullptr && row()->parent() == heading());
+
+    // Folded, it stays so as the lists are drawn anew; a search looks in it.
+    QTest::mouseClick(panel->viewport(), Qt::LeftButton, {},
+                      panel->visualItemRect(heading()).center());
+    QVERIFY(!heading()->isExpanded());
+    window.presentListsPanel();
+    QVERIFY(!heading()->isExpanded());
+    panel->setFilter(QStringLiteral("tinten"));
+    QVERIFY(heading()->isExpanded());
+    panel->setFilter({});
+    QVERIFY(!heading()->isExpanded());
+    heading()->setExpanded(true);
+
+    panel->setCurrentItem(row());
+    QTRY_VERIFY2(window.workspace_->tabForDocument(id) != nullptr,
+                 qPrintable(window.statusBar()->currentMessage()));
+    QCOMPARE(groups(window), library_first);
+}
+
+void BenchMainWindowTest::RemoteEngines::aListMadeForFilesIsNamedAfterTheirFolder() {
+    const auto named = [](const std::vector<std::string>& paths) {
+        std::vector<LocalTrackRow> rows;
+        for (const auto& path : paths) {
+            rows.emplace_back().raw_path = path;
+        }
+        return folderNameOf(rows);
+    };
+    QCOMPARE(named({"/music/Tintenherz/1.mp3", "/music/Tintenherz/2.mp3"}),
+             QStringLiteral("Tintenherz"));
+    QCOMPARE(named({"/music/Album/CD1/1.mp3", "/music/Album/CD2/1.mp3"}), QStringLiteral("Album"));
+    QCOMPARE(named({"/music/ab/1.mp3", "/music/a/1.mp3"}), QStringLiteral("music"));
+    QCOMPARE(named({"/music/a/1.mp3", "/other/1.mp3"}), QString{});
+    QCOMPARE(named({}), QString{});
 }
 
 // Several engines elsewhere, kept as a list in order, with the id each

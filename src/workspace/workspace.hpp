@@ -398,7 +398,7 @@ class Workspace final : public QObject {
     void closeList(ListTab& tab);
 
     // A named list made, shown and saved; none without a name.
-    ListTab* createList(const QString& name);
+    ListTab* createList(const QString& name, const EngineKey& engine);
     // A copy of a list: "<name> copy", unpinned, modified, laid out alike.
     ListTab* duplicateList(const ListTab& tab);
     void togglePinned(ListTab& tab);
@@ -617,15 +617,13 @@ class Workspace final : public QObject {
         QString accessible_name;
         // The list playback was last started from: a dot on its tab.
         bool playing{false};
-        // Where its files are, when that is not the library: this
-        // computer's (a computer icon) or another engine's (a server icon).
-        // A tab of the library's engine is the usual one and has no mark.
-        enum class Mark : std::uint8_t { none, this_computer, elsewhere };
-        Mark mark{Mark::none};
         // The rule it continues with; empty, none.
         QString continues;
     };
     [[nodiscard]] TabChrome tabChrome(const ListTab& tab) const;
+    // What stands before an engine's lists, as tabs or in Playlists: where
+    // their files are. Nothing for the library's, the usual ones.
+    [[nodiscard]] QString tabGroup(const EngineKey& engine) const;
     // Whether `engine` holds the library (Settings › Engines).
     [[nodiscard]] bool holdsLibrary(const EngineKey& engine) const;
     // The engine holding the library when it is not this

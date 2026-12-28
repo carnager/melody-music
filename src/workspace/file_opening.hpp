@@ -25,6 +25,10 @@ class Workspace;
 [[nodiscard]] DiscoveryOutcome discoverFiles(const std::shared_ptr<engine::RemoteFileWork>& work,
                                              const std::vector<std::string>& paths);
 
+// The folder all of `rows` are in, by name: what a list made for them is
+// called. Empty where they share none.
+[[nodiscard]] QString folderNameOf(const std::vector<LocalTrackRow>& rows);
+
 class FileOpening final : public QObject {
     Q_OBJECT
 

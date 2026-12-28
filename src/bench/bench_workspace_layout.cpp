@@ -89,6 +89,8 @@ namespace {
 
 // How wide the sources were left, in pixels.
 constexpr auto sources_width_key = "workspace/sources-width";
+// The engines whose playlists are folded away in Playlists.
+constexpr auto folded_playlists_key = "workspace/folded-playlists";
 
 } // namespace
 
@@ -188,6 +190,11 @@ void BenchMainWindow::buildWorkspace() {
     playlists_layout->addWidget(playlists_filter);
     playlists_view_ = new ListsPanel(playlists_panel_);
     playlists_view_->setObjectName(QStringLiteral("bench-library-playlists"));
+    playlists_view_->setFolded(
+        QSettings{}.value(QLatin1String(folded_playlists_key)).toStringList());
+    connect(playlists_view_, &ListsPanel::foldedChanged, this, [](const QStringList& folded) {
+        QSettings{}.setValue(QLatin1String(folded_playlists_key), folded);
+    });
     connect(playlists_filter, &QLineEdit::textChanged, playlists_view_, &ListsPanel::setFilter);
     playlists_view_->setDropHandler(
         [this](QDropEvent* drop, const EngineKey& engine, const QString& id) {
