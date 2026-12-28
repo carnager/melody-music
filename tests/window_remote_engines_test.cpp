@@ -160,6 +160,17 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
             QVERIFY(one_each());
             QCOMPARE(window.tabs_->currentIndex(), index);
         }
+        // What the engine plays is a tab of its own too: beside it the empty
+        // one closes for good, and comes back when it goes.
+        const auto library = window.workspace_->libraryKey();
+        auto* playing = window.workspace_->playingTab(library);
+        const auto* untitled = window.workspace_->remoteQueueTab();
+        window.closeTabAt(window.tabs_->indexOf(untitled->view));
+        QTRY_VERIFY(one_each());
+        QVERIFY(window.tabs_->indexOf(playing->view) == 0);
+        window.closeTabAt(0);
+        QTRY_VERIFY(one_each());
+        QVERIFY(!window.workspace_->list_tabs_.back()->queue_view);
         window.workspace_->createList(QStringLiteral("Tintenherz"), EngineKey::local());
         window.workspace_->createList(QStringLiteral("Kept"), EngineKey::local());
         window.workspace_->createList(QStringLiteral("Of the library"),

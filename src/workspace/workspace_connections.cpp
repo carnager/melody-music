@@ -362,7 +362,12 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
             engine_requests_revision_.reset();
             engine_requests_.reset();
         }
-        static_cast<void>(engineTab(*link));
+        // Reached again, it may have only what it plays open: that will do.
+        if (std::ranges::none_of(list_tabs_, [link](const auto& tab) {
+                return EngineKey::of(tab->document) == link->key;
+            })) {
+            static_cast<void>(engineTab(*link));
+        }
         // Music the remote was already playing is followed, unless this
         // computer is playing: then that is what the transport shows, and
         // the remote waits until one of its tabs is played.

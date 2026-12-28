@@ -730,10 +730,8 @@ void Workspace::setActiveLocalList(const QString& id) {
 
 bool Workspace::isLastOfEngine(const ListTab& tab) const {
     const auto engine = EngineKey::of(tab.document);
-    return !tab.queue_view && link(engine) != nullptr &&
-           std::ranges::none_of(list_tabs_, [&](const auto& other) {
-               return other.get() != &tab && !other->queue_view &&
-                      EngineKey::of(other->document) == engine;
+    return link(engine) != nullptr && std::ranges::none_of(list_tabs_, [&](const auto& other) {
+               return other.get() != &tab && EngineKey::of(other->document) == engine;
            });
 }
 
