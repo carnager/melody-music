@@ -77,10 +77,11 @@ excuse for a weak default.
 Tabs are working surfaces, as in foobar2000, not a way to switch screens.
 
 - The tab bar keeps an engine's tabs together: the library's first, then the
-  other engines' in their order. With more than one engine, each group stands
-  on a ground and in a colour of its own behind the engine's name -- **This
-  computer** for its own files. A new tab goes at the end of its engine's
-  group.
+  other engines' in their order. With more than one engine, the library's
+  start at the left and the last engine's -- usually **This computer**, for
+  its own files -- stand at the right, each with the engine's name at the
+  outer edge. A new tab goes at the end of its engine's group, and dragging
+  moves a tab within it.
 - Every engine always has a tab, as its tracks go into no other engine's.
   Closing its last one opens an empty **Untitled** in its place.
 - Files of this computer dropped on another engine's list go into a new list

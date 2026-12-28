@@ -235,7 +235,6 @@ void BenchMainWindow::keepTabGroupsTogether() {
     regrouping_tabs_ = true;
     // Each engine's tabs together -- the library's
     // first -- and within each group as they were left.
-    // A tab dragged into another group goes back to its own.
     int next = 0;
     for (int rank = 0; rank <= static_cast<int>(workspace_->engines_.size()) + 1; ++rank) {
         for (int index = next; index < tabs_->count(); ++index) {
@@ -1056,7 +1055,7 @@ void BenchMainWindow::renameCurrentList() {
 }
 
 void BenchMainWindow::showTabContextMenu(const QPoint& position) {
-    const auto index = tabs_->tabBar()->tabAt(position);
+    const auto index = static_cast<PlaybackTabWidget*>(tabs_)->bar().tabUnder(position);
     if (index < 0) {
         return;
     }

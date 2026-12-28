@@ -3,6 +3,7 @@
 // The window test: engines elsewhere: their tabs, passwords and libraries.
 
 #include "bench/lists_panel.hpp"
+#include "bench/playback_tab_widget.hpp"
 #include "bench/setup_dialog.hpp"
 #include "bench/up_next_panel.hpp"
 #include "trackknife/discovery/mdns.hpp"
@@ -177,6 +178,30 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
         window.workspace_->createList(QStringLiteral("Kept"), EngineKey::local());
         window.workspace_->createList(QStringLiteral("Of the library"),
                                       window.workspace_->libraryKey());
+        QCOMPARE(groups(window), library_first);
+        // This computer's stand at the right end; between them is no tab, and
+        // dragging moves one among its own only.
+        const auto& bar = static_cast<PlaybackTabWidget*>(window.tabs_)->bar();
+        QTRY_COMPARE(bar.tabRect(4).right(), bar.width() - 1);
+        QCOMPARE(bar.tabUnder(bar.tabRect(1).center()), 1);
+        QVERIFY(bar.tabUnder({bar.tabRect(1).right() + 20, 10}) < 0);
+        auto* kept = window.tabs_->widget(4);
+        auto* first = window.tabs_->widget(2);
+        const auto from = bar.tabRect(4).center();
+        const auto mouse = [&window](const QEvent::Type type, const QPoint& at) {
+            QMouseEvent event{type,
+                              QPointF{at},
+                              QPointF{window.tabs_->tabBar()->mapToGlobal(at)},
+                              type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                              Qt::NoModifier};
+            QApplication::sendEvent(window.tabs_->tabBar(), &event);
+        };
+        mouse(QEvent::MouseButtonPress, from);
+        mouse(QEvent::MouseMove, {5, from.y()});
+        mouse(QEvent::MouseButtonRelease, {5, from.y()});
+        QCOMPARE(window.tabs_->widget(2), kept);
+        QCOMPARE(window.tabs_->widget(3), first);
         QCOMPARE(groups(window), library_first);
         window.workspace_->persistNow(true);
         window.close();
