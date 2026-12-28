@@ -48,7 +48,8 @@ PY
 
 wave "${work}/music/First/one.wav"
 socket="${work}/melodyd.sock"
-port=$(( 20000 + RANDOM % 20000 ))
+# Below 32768, where the kernel takes the ports of outgoing connections.
+port=$((20000 + RANDOM % 12000))
 printf 'correct horse\n' > "${work}/password"
 "${melodyd}" --socket "${socket}" --state "${work}/state" --listen "127.0.0.1:${port}" \
     --password-file "${work}/password" 2>"${work}/engine.log" &

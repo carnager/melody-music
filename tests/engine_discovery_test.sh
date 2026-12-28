@@ -37,7 +37,8 @@ fail() {
 # A private service per run, so nothing real on this network is found or
 # finds these (the test environment sets one too; this makes it unique).
 export MELODY_DISCOVERY_SERVICE="_mt-$$-${RANDOM}._tcp"
-port=$((20000 + RANDOM % 20000))
+# Below 32768, where the kernel takes the ports of outgoing connections.
+port=$((20000 + RANDOM % 12000))
 password="discovery-test-$$"
 
 # Reachable where it announces itself: on this machine's addresses, so a

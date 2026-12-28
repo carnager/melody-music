@@ -133,7 +133,8 @@ daemon_pid=""
 # turning it off -- always with a password. Also typed by hand: the handshake is one more
 # line in nc, not a binary preamble. (The default ports are not bound here:
 # a test must not take the ones a real engine on this machine uses.)
-port=$(( 20000 + RANDOM % 20000 ))
+# Below 32768, where the kernel takes the ports of outgoing connections.
+port=$((20000 + RANDOM % 12000))
 printf 'correct horse\n' > "${work}/password"
 "${binary}" --socket "${socket}" --state "${state}" --listen "127.0.0.1:${port}" \
     --password-file "${work}/password" --name "living room" 2>"${work}/tcp-log.txt" &

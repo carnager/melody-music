@@ -41,6 +41,10 @@ fail() {
     echo "FAILED: $1" >&2
     echo "--- engine log" >&2
     cat "${work}/engine.log" >&2 || true
+    if [ -f "${work}/tcp.log" ]; then
+        echo "--- log of the engine with a password" >&2
+        cat "${work}/tcp.log" >&2
+    fi
     exit 1
 }
 
@@ -720,7 +724,8 @@ grep -q "no album matches" "${work}/none.txt" || fail "and says why"
 
 # An engine on the network wants its password, which may be kept
 # in a file, as melodyd's own can.
-port=$(( 20000 + RANDOM % 20000 ))
+# Below 32768, where the kernel takes the ports of outgoing connections.
+port=$((20000 + RANDOM % 12000))
 printf 'correct horse \r\nsecond line\n' > "${work}/password"
 "${melodyd}" --socket "${work}/tcp.sock" --state "${work}/tcp-state" \
     --listen "127.0.0.1:${port}" --password "correct horse" 2>"${work}/tcp.log" &
