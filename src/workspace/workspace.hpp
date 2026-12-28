@@ -585,6 +585,8 @@ class Workspace final : public QObject {
     // Up Next as the playing engine holds it, taken as this
     // window's -- what another client added, reordered or cleared shows.
     void adoptEngineRequests();
+    // Playback goes to another engine: what waits on this one is not shown.
+    void leaveEngineRequests();
     void adoptEngineQueue(std::vector<LocalTrackRow> held, bool jump);
     void mergeQueueRows(ListTab& tab, std::vector<LocalTrackRow> rows);
     // The playing entry's row in `tab`, or -1.

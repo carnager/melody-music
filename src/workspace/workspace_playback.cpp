@@ -393,9 +393,11 @@ void Workspace::followPlayback(EnginePlayback* playback, const bool stop_other) 
             left->seen.status = stopping ? stopping_status : QStringLiteral("playing");
         }
     }
+    leaveEngineRequests();
     transport_ = playback;
     resetPlaybackTracking();
     view_->refreshTransport();
+    view_->refreshUpNext();
     // The modes and ReplayGain are offered by the engine that plays: drawn
     // for this one, not left as they were drawn for the last -- or for none,
     // before any was connected, which left them greyed out.

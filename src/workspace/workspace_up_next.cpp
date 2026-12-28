@@ -41,6 +41,18 @@ void Workspace::syncEngineRequests(const bool files_moved) {
     }
 }
 
+void Workspace::leaveEngineRequests() {
+    // Only what that engine has: tracks it was not sent yet are kept, or
+    // they would be nowhere.
+    const auto* left = linkOf(transport_);
+    if (left != nullptr && left->key == up_next_engine_ && engine_requests_ &&
+        *engine_requests_ == requestOrder(playback_.requests)) {
+        playback_.requests.replace({});
+    }
+    // And the one it was playing is not what plays now.
+    playback_.requests.finished();
+}
+
 void Workspace::adoptEngineRequests() {
     const auto* playing = linkOf(transport_);
     if (!transport_ || !playing) {

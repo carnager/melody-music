@@ -4,6 +4,7 @@
 
 #include "bench/lists_panel.hpp"
 #include "bench/setup_dialog.hpp"
+#include "bench/up_next_panel.hpp"
 #include "trackknife/discovery/mdns.hpp"
 #include "trackknife/engine/catalogue.hpp"
 #include "window_test.hpp"
@@ -20,6 +21,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <QLabel>
 #include <QMessageBox>
 #include <QPainter>
 #include <QStandardItemModel>
@@ -835,6 +837,22 @@ void BenchMainWindowTest::RemoteEngines::remoteUpNextKeepsItsIdentityAcrossARest
         asked_id =
             window.workspace_->playback_.requests.pending().front().source.entry_id.to_string();
         QTRY_VERIFY(engine_requests() == std::vector<std::string>{asked_id});
+
+        // Up Next is that of the engine that plays: the other's is not
+        // shown, stays with its engine, and is there again on the way back.
+        auto& workspace = *window.workspace_;
+        const auto waiting = [&window] {
+            return window.up_next_->findChild<QLabel*>(QStringLiteral("up-next-status"))->text();
+        };
+        const auto remote_name = window.remoteCatalogue()->name();
+        QCOMPARE(waiting(), remote_name + QStringLiteral(" · 1 waiting"));
+        workspace.followPlayback(window.localPlayback(), false);
+        QCOMPARE(waiting(), QStringLiteral("This computer · 0 waiting"));
+        QVERIFY(engine_requests() == std::vector<std::string>{asked_id});
+        workspace.followPlayback(window.remotePlayback(), false);
+        workspace.reattachToEngine();
+        QTRY_COMPARE(waiting(), remote_name + QStringLiteral(" · 1 waiting"));
+        QVERIFY(engine_requests() == std::vector<std::string>{asked_id});
     }
 
     BenchMainWindow window;
