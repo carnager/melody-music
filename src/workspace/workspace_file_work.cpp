@@ -39,6 +39,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -250,10 +251,18 @@ committedTags(const std::vector<operations::MetadataApplySourceResult>& sources)
 } // namespace
 
 namespace {
+// On a worker. `workspace` may be gone: the engine is told all the same.
+void releaseSent(const std::shared_ptr<engine::RemoteFileWork>& work,
+                 const QPointer<Workspace>& workspace, const std::vector<std::string>& sent) {
+    if (!sent.empty() && work->release_sent(sent)) {
+        postBack(workspace, [workspace, sent] { workspace->dropSentRows(sent); });
+    }
+}
+
 TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engine,
                              const std::shared_ptr<engine::RemoteFileWork>& work,
-                             OutputProfileStore profiles,
-                             const std::shared_ptr<SentLedger>& ledger) {
+                             OutputProfileStore profiles, const std::shared_ptr<SentLedger>& ledger,
+                             const QPointer<Workspace>& workspace) {
     return TaggerOpening{
         .services = TaggerServices{
             // The tagger keeps what its writes replace, to undo
@@ -312,8 +321,8 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                 return undone;
             },
             .release_undo =
-                [work, ledger](std::vector<operations::UndoRequest> requests,
-                               std::vector<std::string> converted) {
+                [work, ledger, workspace](std::vector<operations::UndoRequest> requests,
+                                          std::vector<std::string> converted) {
                     if (!work) {
                         return;
                     }
@@ -322,19 +331,17 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                     auto sent = ledger->letGo(requests);
                     // Off the window's thread, and whether or not it is
                     // still there: the engine is told when it can be.
-                    static_cast<void>(QtConcurrent::run([work, requests = std::move(requests),
-                                                         sent = std::move(sent),
-                                                         converted = std::move(converted)] {
-                        if (!sent.empty()) {
-                            static_cast<void>(work->release_sent(sent));
-                        }
-                        if (!requests.empty()) {
-                            static_cast<void>(work->release_undo_copies(requests));
-                        }
-                        for (const auto& held : converted) {
-                            static_cast<void>(work->discard_converted(held));
-                        }
-                    }));
+                    static_cast<void>(QtConcurrent::run(
+                        [work, workspace, requests = std::move(requests), sent = std::move(sent),
+                         converted = std::move(converted)] {
+                            releaseSent(work, workspace, sent);
+                            if (!requests.empty()) {
+                                static_cast<void>(work->release_undo_copies(requests));
+                            }
+                            for (const auto& held : converted) {
+                                static_cast<void>(work->discard_converted(held));
+                            }
+                        }));
                 },
             // Converted where the files are, with Melody's preset.
             .convert = [work](std::vector<std::string> paths, convert::EncoderPreset preset,
@@ -367,7 +374,7 @@ TaggerOpening Workspace::taggerServices(std::shared_ptr<engine::RemoteFileWork> 
     const auto work_engine = work_link != nullptr ? work_link->key : EngineKey::local();
     auto ledger = std::make_shared<SentLedger>();
     auto opening = editorServices(preset_service_, work_engine, work,
-                                  buildOutputProfileStore(work_engine), ledger);
+                                  buildOutputProfileStore(work_engine), ledger, this);
     opening.services.apply_observer = metadataApplyObserver();
     opening.services.file_apply_observer =
         [this, elsewhere, work_engine, work,
@@ -515,7 +522,7 @@ void Workspace::sendToLibrary(std::vector<operations::FilePublicationCommitResul
          password = library->password.toStdString()] {
             return work->send(files, address, password, {}, {});
         },
-        [this, work, ledger, files, journal_of = std::move(journal_of),
+        [this, workspace = QPointer{this}, work, ledger, files, journal_of = std::move(journal_of),
          library_work = library->file_work, name](auto sent) {
             std::vector<operations::UndoRequest> back;
             QString reason;
@@ -544,8 +551,8 @@ void Workspace::sendToLibrary(std::vector<operations::FilePublicationCommitResul
             }
             // The tagger closed while they went: let go of them now.
             if (auto late = ledger->letGoLate(); !late.empty()) {
-                static_cast<void>(QtConcurrent::run([work, late = std::move(late)] {
-                    static_cast<void>(work->release_sent(late));
+                static_cast<void>(QtConcurrent::run([work, workspace, late = std::move(late)] {
+                    releaseSent(work, workspace, late);
                 }));
             }
             if (back.empty()) {
@@ -576,6 +583,29 @@ void Workspace::sendToLibrary(std::vector<operations::FilePublicationCommitResul
                     }
                 });
         });
+}
+
+void Workspace::dropSentRows(const std::vector<std::string>& raw_paths) {
+    const std::unordered_set<std::string_view> gone(raw_paths.begin(), raw_paths.end());
+    const auto playing =
+        localPlayback() != nullptr ? localPlayback()->state().entry.toStdString() : std::string{};
+    for (const auto& tab : list_tabs_) {
+        // As the engine does: a saved list is not shortened unasked, and what
+        // plays stays.
+        if (tab->queue_view || !EngineKey::of(tab->document).isLocal() ||
+            tab->document.kind == persistence::ListKind::saved) {
+            continue;
+        }
+        auto rows = tab->model->rows();
+        if (std::erase_if(rows, [&](const LocalTrackRow& row) {
+                return gone.contains(row.raw_path) && row.entry_id.to_string() != playing;
+            }) == 0U) {
+            continue;
+        }
+        tab->model->replaceRows(std::move(rows));
+        markTabDirty(*tab);
+        syncArtwork(*tab);
+    }
 }
 
 EngineFolderLister taggerFolders(QObject* context,
@@ -874,7 +904,7 @@ TaggerOpening taggerForEngine(PresetService& presets, const EngineKey& key, cons
                               const std::shared_ptr<engine::RemoteFileWork>& work) {
     auto place = destinationPlace(&presets, key, name, work);
     return editorServices(&presets, key, work, profileStore(&presets, place, {place}),
-                          std::make_shared<SentLedger>());
+                          std::make_shared<SentLedger>(), {});
 }
 
 OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinations_of) {

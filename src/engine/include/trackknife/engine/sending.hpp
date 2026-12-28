@@ -6,6 +6,9 @@
 #include "trackknife/protocol/dispatch.hpp"
 
 #include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
 
 namespace trackknife::engine {
 
@@ -26,6 +29,9 @@ void register_send_jobs(JobCatalog& jobs);
 //
 //   files.outbox {folders?: [name]} -> {path}   (the folders made in it)
 //   files.release_sent {paths} -> {}   (removes them, inside the outbox only)
-void register_outbox_methods(protocol::Dispatcher& dispatcher, std::filesystem::path outbox);
+//
+// `released` is told which files went: what names them here names nothing.
+void register_outbox_methods(protocol::Dispatcher& dispatcher, std::filesystem::path outbox,
+                             std::function<void(const std::vector<std::string>&)> released);
 
 } // namespace trackknife::engine

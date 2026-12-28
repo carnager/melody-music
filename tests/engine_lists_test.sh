@@ -363,6 +363,23 @@ check("result" in moved and
       "edits naming an entry the queue no longer holds leave it out, not the rest")
 check(a.call("playback.edit_queue", {"list": str(uuid.uuid4()), "edits": []})["error"]["code"] ==
       "conflict", "the queue of another list is not edited")
+
+# A file sent to another engine's library and let go of here: a working list
+# nobody has open stops naming it, and other clients hear.
+outbox = base64.b64decode(a.call("files.outbox", {"folders": ["there"]})["result"]["path"]).decode()
+waiting = f"{outbox}/there/sent.flac"
+open(waiting, "wb").write(b"sent")
+closed = a.call("list.save", {"name": "Downloads", "kind": "working", "items": [
+    {"path": encode(waiting)}, {"path": encode(f"{work}/one.wav")}]})["result"]["id"]
+b.events.clear()
+check("result" in a.call("files.release_sent", {"paths": [encode(waiting)]}), "it is let go of")
+left = a.call("list.get", {"id": closed})["result"]
+check([i["path"] for i in left["items"]] == [encode(f"{work}/one.wav")] and left["revision"] == 2,
+      "and the list keeps the rest")
+heard = b.wait_event("list.changed")
+while heard and (heard["data"]["id"] != closed or heard["data"]["revision"] != 2):
+    heard = b.wait_event("list.changed")
+check(heard is not None, "which other clients hear")
 PY
 
 echo "engine lists: ok"

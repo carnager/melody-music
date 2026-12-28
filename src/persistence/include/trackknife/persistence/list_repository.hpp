@@ -172,6 +172,13 @@ class ListRepository final {
     [[nodiscard]] core::Result<std::vector<EngineListSummary>>
     relocate_engine_list_paths(const std::vector<std::pair<std::string, std::string>>& moves,
                                std::int64_t now_ms);
+    // Files that have left this machine for good. Every entry of a working
+    // list naming one goes, but `playing`, in one transaction; each list
+    // changed gets a new revision, and is returned. A saved list, and the
+    // draft of one, keep theirs: they are not shortened unasked.
+    [[nodiscard]] core::Result<std::vector<EngineListSummary>>
+    drop_engine_list_paths(const std::vector<std::string>& raw_paths, const core::StableId& playing,
+                           std::int64_t now_ms);
 
   private:
     explicit ListRepository(std::unique_ptr<StateDatabase> connection);

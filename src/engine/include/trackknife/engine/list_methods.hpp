@@ -48,6 +48,12 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                            Player& player, const LocalCatalogue* catalogue = nullptr,
                            Outputs* outputs = nullptr);
 
+// Files gone from this machine for good -- sent into another engine's library
+// and let go of here: out of the working lists, and of the queue played from
+// one. The entry playing stays, as taking it out would stop it.
+void drop_from_lists(Workspace& workspace, Player& player, const EventSink& sink,
+                     const std::vector<std::string>& raw_paths);
+
 // playback.edit_queue alone: what changes the queue in place needs only the
 // player. Registered with the list methods; a dispatcher of playback alone
 // can have it too.

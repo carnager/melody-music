@@ -87,6 +87,9 @@ Tabs are working surfaces, as in foobar2000, not a way to switch screens.
   back after a restart. This window keeps the order, pins, view settings
   and a recovery cache. Existing working tabs are shared with their own
   engines when you connect.
+- Files the tagger moved into the library of another engine leave this
+  computer's working lists when the tagger closes, as they are not here any
+  more. A saved playlist keeps them, greyed.
 - Closing a tab sends pending edits first. If the engine is unavailable
   the tab stays open. Use **Delete** in Playlists to remove a playlist
   for everyone on its engine.

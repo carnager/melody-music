@@ -153,4 +153,11 @@ Workspace::relocate_engine_list_paths(const std::vector<std::pair<std::string, s
     return repository_.relocate_engine_list_paths(moves, now_ms);
 }
 
+core::Result<std::vector<persistence::EngineListSummary>>
+Workspace::drop_engine_list_paths(const std::vector<std::string>& raw_paths,
+                                  const core::StableId& playing, const std::int64_t now_ms) {
+    const std::lock_guard guard{*mutex_};
+    return repository_.drop_engine_list_paths(raw_paths, playing, now_ms);
+}
+
 } // namespace trackknife::engine

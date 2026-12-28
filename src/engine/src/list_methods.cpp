@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iostream>
 #include <optional>
 #include <set>
 #include <string>
@@ -426,6 +427,25 @@ void register_queue_edit_methods(protocol::Dispatcher& dispatcher, Player& playe
         }
         return Json{{"queue_revision", player.state().queue_revision}};
     });
+}
+
+void drop_from_lists(Workspace& workspace, Player& player, const EventSink& sink,
+                     const std::vector<std::string>& raw_paths) {
+    const auto dropped =
+        workspace.drop_engine_list_paths(raw_paths, player.state().entry, now_ms());
+    if (!dropped) {
+        std::cerr << "melodyd: lists still name files that were sent away: "
+                  << dropped.error().message << "\n";
+        return;
+    }
+    for (const auto& summary : *dropped) {
+        if (player.queue_list() == summary.id.to_string()) {
+            if (auto list = workspace.load_engine_list(summary.id); list && *list) {
+                player.follow_list(summary.id.to_string(), queue_of(std::move((*list)->items)), {});
+            }
+        }
+        announce_list_change(sink, &summary, summary.id);
+    }
 }
 
 void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspace, EventSink sink,

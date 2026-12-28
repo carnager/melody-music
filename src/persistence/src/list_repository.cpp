@@ -2507,4 +2507,50 @@ core::Result<std::vector<EngineListSummary>> ListRepository::relocate_engine_lis
     });
 }
 
+core::Result<std::vector<EngineListSummary>>
+ListRepository::drop_engine_list_paths(const std::vector<std::string>& raw_paths,
+                                       const core::StableId& playing, const std::int64_t now_ms) {
+    auto* database = connection_->db;
+    return in_transaction(database, [&]() -> core::Result<std::vector<EngineListSummary>> {
+        const auto failed = [database] {
+            return std::unexpected(database_error(database, "Could not drop list entries"));
+        };
+        auto drop = prepare(database, "DELETE FROM engine_list_items WHERE raw_path=?1 AND "
+                                      "entry_id<>?2 AND list_id IN (SELECT id FROM engine_lists "
+                                      "WHERE kind=0 AND draft_of IS NULL) RETURNING list_id");
+        if (!drop) {
+            return failed();
+        }
+        std::set<std::string> changed;
+        for (const auto& path : raw_paths) {
+            if (!bind_blob(drop->get(), 1, path) ||
+                !bind_text(drop->get(), 2, playing.to_string())) {
+                return failed();
+            }
+            int step = SQLITE_ROW;
+            while ((step = sqlite3_step(drop->get())) == SQLITE_ROW) {
+                changed.insert(column_text(drop->get(), 0));
+            }
+            sqlite3_reset(drop->get());
+            sqlite3_clear_bindings(drop->get());
+            if (step != SQLITE_DONE) {
+                return failed();
+            }
+        }
+        std::vector<EngineListSummary> summaries;
+        for (const auto& id : changed) {
+            const auto parsed = core::StableId::parse(id);
+            if (!parsed) {
+                return failed();
+            }
+            auto summary = update_list(database, *parsed, now_ms, std::nullopt, std::nullopt);
+            if (!summary) {
+                return std::unexpected(std::move(summary.error()));
+            }
+            summaries.push_back(std::move(*summary));
+        }
+        return summaries;
+    });
+}
+
 } // namespace trackknife::persistence

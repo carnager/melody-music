@@ -255,7 +255,8 @@ void register_send_jobs(JobCatalog& jobs) {
     });
 }
 
-void register_outbox_methods(protocol::Dispatcher& dispatcher, std::filesystem::path outbox) {
+void register_outbox_methods(protocol::Dispatcher& dispatcher, std::filesystem::path outbox,
+                             std::function<void(const std::vector<std::string>&)> released) {
     dispatcher.on("files.outbox", [outbox](const Json& params) -> core::Result<Json> {
         std::error_code error;
         std::filesystem::create_directories(outbox, error);
@@ -276,33 +277,42 @@ void register_outbox_methods(protocol::Dispatcher& dispatcher, std::filesystem::
         }
         return Json{{"path", protocol::encode_raw_path(outbox.string())}};
     });
-    dispatcher.on("files.release_sent", [outbox](const Json& params) -> core::Result<Json> {
-        const auto paths = params.find("paths");
-        if (paths == params.end() || !paths->is_array()) {
-            return core::fail(core::ErrorCode::invalid_argument, "paths are required");
-        }
-        for (const auto& encoded : *paths) {
-            auto raw = encoded.is_string()
-                           ? protocol::decode_raw_path(encoded.get<std::string>())
-                           : core::Result<std::string>{std::unexpected(core::Error{})};
-            // Only what is in the outbox: nothing else is this one's to remove.
-            if (!raw || !within(*raw, outbox)) {
-                continue;
+    dispatcher.on(
+        "files.release_sent",
+        [outbox, released = std::move(released)](const Json& params) -> core::Result<Json> {
+            const auto paths = params.find("paths");
+            if (paths == params.end() || !paths->is_array()) {
+                return core::fail(core::ErrorCode::invalid_argument, "paths are required");
             }
-            std::error_code ignored;
-            std::filesystem::remove(*raw, ignored);
-            // The folders it leaves empty go, but not the outbox's own,
-            // made for files on their way (files.outbox).
-            for (auto folder = std::filesystem::path{*raw}.parent_path();
-                 within(folder, outbox) && folder.parent_path() != outbox;
-                 folder = folder.parent_path()) {
-                if (!std::filesystem::remove(folder, ignored)) {
-                    break;
+            std::vector<std::string> gone;
+            for (const auto& encoded : *paths) {
+                auto raw = encoded.is_string()
+                               ? protocol::decode_raw_path(encoded.get<std::string>())
+                               : core::Result<std::string>{std::unexpected(core::Error{})};
+                // Only what is in the outbox: nothing else is this one's to remove.
+                if (!raw || !within(*raw, outbox)) {
+                    continue;
+                }
+                std::error_code ignored;
+                std::filesystem::remove(*raw, ignored);
+                if (!ignored) {
+                    gone.push_back(*raw);
+                }
+                // The folders it leaves empty go, but not the outbox's own,
+                // made for files on their way (files.outbox).
+                for (auto folder = std::filesystem::path{*raw}.parent_path();
+                     within(folder, outbox) && folder.parent_path() != outbox;
+                     folder = folder.parent_path()) {
+                    if (!std::filesystem::remove(folder, ignored)) {
+                        break;
+                    }
                 }
             }
-        }
-        return Json::object();
-    });
+            if (!gone.empty()) {
+                released(gone);
+            }
+            return Json::object();
+        });
 }
 
 } // namespace trackknife::engine

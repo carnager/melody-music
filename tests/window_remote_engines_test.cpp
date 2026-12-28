@@ -732,7 +732,18 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() 
     QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(here), 10'000);
     QVERIFY(!QFile::exists(target));
     QTRY_VERIFY_WITH_TIMEOUT(!in_library(), 10'000);
+    QCOMPARE(tab->model->rowCount(), 1);
+    QCOMPARE(tab->model->rows().front().raw_path, raw(here));
+
+    // Sent again, and the tagger closed: nothing can bring it back here, so
+    // the list does not go on naming the copy that waited in the outbox.
+    QTRY_VERIFY(apply->isEnabled());
+    QTest::mouseClick(apply, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(target), 10'000);
     properties->close();
+    QTRY_COMPARE_WITH_TIMEOUT(tab->model->rowCount(), 0, 10'000);
+    QTRY_VERIFY(!tab->document.dirty);
+    QVERIFY(QFile::exists(target));
     testing::holdLibraryHere();
 }
 

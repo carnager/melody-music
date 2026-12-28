@@ -167,7 +167,8 @@ Files sent into another engine's library; speakers always stream.
   stays here.
 - `files.outbox {folders?: [name]} -> {path}`: where the tagger moves
   files on their way to another engine, with the folders asked for made
-  in it; `files.release_sent {paths}` removes them, in the outbox only.
+  in it; `files.release_sent {paths}` removes them, in the outbox only,
+  and takes them out of the working lists, but for the entry playing.
 - An output agent registers no `files` and a source has no `path`: every
   agent plays from the engine's stream URL.
 

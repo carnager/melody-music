@@ -801,7 +801,11 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     engine::register_file_work_methods(dispatcher, database, std::move(file_work_recovery));
     // Files on their way to another engine's library, and those arriving.
     engine::register_send_jobs(job_catalogue);
-    engine::register_outbox_methods(dispatcher, state_directory / "outbox");
+    engine::register_outbox_methods(
+        dispatcher, state_directory / "outbox",
+        [&workspace, &player, list_sink](const std::vector<std::string>& sent) {
+            engine::drop_from_lists(*workspace, *player, list_sink, sent);
+        });
     // The engine's lists, working and saved, for every client.
     engine::register_list_methods(dispatcher, *workspace, list_sink, *player, &catalogue, &outputs);
     engine::register_playlist_folder_methods(dispatcher, playlist_folder);

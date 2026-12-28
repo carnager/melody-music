@@ -945,6 +945,51 @@ void engine_lists_round_trip_and_refuse_stale_writes() {
     std::filesystem::remove(path);
 }
 
+// Files sent away leave the working lists -- but for the row that plays --
+// and no saved list or draft of one is shortened.
+void files_sent_away_leave_the_working_lists() {
+    namespace persistence = trackknife::persistence;
+    using persistence::EngineListKind;
+    using trackknife::core::StableId;
+    const auto path = std::filesystem::temp_directory_path() /
+                      ("trackknife-dropped-paths-" + std::to_string(::getpid()) + ".sqlite3");
+    std::filesystem::remove(path);
+    auto opened = persistence::ListRepository::open(path);
+    require(opened.has_value(), "the repository opens");
+    auto& repository = *opened;
+    const auto items_of = [](std::initializer_list<const char*> paths) {
+        std::vector<persistence::EngineListItem> items;
+        for (const auto* raw_path : paths) {
+            items.emplace_back().raw_path = raw_path;
+        }
+        return items;
+    };
+    const auto working = items_of({"/out/a", "/music/b", "/out/a", "/out/c"});
+    const auto other = items_of({"/music/b"});
+    const auto kept = items_of({"/out/a"});
+    const auto working_id = StableId::random();
+    const auto other_id = StableId::random();
+    const auto saved_id = StableId::random();
+    const auto draft_id = StableId::random();
+    require(repository.save_engine_list(working_id, "W", EngineListKind::working, working, 0U, 1) &&
+                repository.save_engine_list(other_id, "O", EngineListKind::working, other, 0U, 1) &&
+                repository.save_engine_list(saved_id, "S", EngineListKind::saved, kept, 0U, 1) &&
+                repository.draft_engine_list(saved_id, draft_id, 1),
+            "the lists are there");
+    const auto changed =
+        repository.drop_engine_list_paths({"/out/a", "/out/c"}, working[3].entry_id, 2);
+    require(changed && changed->size() == 1U && changed->front().id == working_id &&
+                changed->front().revision == 2U && changed->front().tracks == 2U,
+            "only the list that named them changes, once");
+    require((*repository.load_engine_list(working_id))->items ==
+                std::vector{working[1], working[3]},
+            "every row naming them goes, but the one playing");
+    require((*repository.load_engine_list(saved_id))->items == kept &&
+                (*repository.load_engine_list(draft_id))->items.size() == 1U,
+            "a saved list and its draft keep theirs");
+    std::filesystem::remove(path);
+}
+
 // A list is changed by edits, in one transaction, against the
 // revision it was read at.
 void engine_lists_are_edited_in_place() {
@@ -1442,6 +1487,7 @@ int main() {
     an_up_to_date_database_is_opened_without_rechecking_it();
     a_database_from_an_older_version_is_upgraded_after_a_copy();
     engine_lists_round_trip_and_refuse_stale_writes();
+    files_sent_away_leave_the_working_lists();
     engine_lists_are_edited_in_place();
     a_saved_lists_draft_is_saved_into_it();
     return EXIT_SUCCESS;

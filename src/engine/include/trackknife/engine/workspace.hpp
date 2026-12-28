@@ -95,6 +95,9 @@ class Workspace final {
     [[nodiscard]] core::Result<std::vector<persistence::EngineListSummary>>
     relocate_engine_list_paths(const std::vector<std::pair<std::string, std::string>>& moves,
                                std::int64_t now_ms);
+    [[nodiscard]] core::Result<std::vector<persistence::EngineListSummary>>
+    drop_engine_list_paths(const std::vector<std::string>& raw_paths, const core::StableId& playing,
+                           std::int64_t now_ms);
 
   private:
     explicit Workspace(persistence::ListRepository repository)

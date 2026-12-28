@@ -199,7 +199,9 @@ int main(int argc, char** argv) {
     {
         protocol::Dispatcher sender;
         const auto outbox = directory / "outbox";
-        engine::register_outbox_methods(sender, outbox);
+        std::vector<std::string> gone;
+        engine::register_outbox_methods(
+            sender, outbox, [&gone](const std::vector<std::string>& paths) { gone = paths; });
         const auto where = sender.dispatch(protocol::Request{
             .id = 1, .method = "files.outbox", .params = Json{{"folders", {"send-1"}}}});
         require(where.result.has_value() &&
@@ -228,6 +230,8 @@ int main(int argc, char** argv) {
                     std::filesystem::is_directory(outbox / "send-1"),
                 "the outbox's copy goes, with its folders, but not the outbox's own");
         require(std::filesystem::exists(here / "Song.flac"), "and nothing outside it");
+        require(gone == std::vector{(outbox / "send-1" / "Album" / "Song.flac").string()},
+                "and what went is told");
     }
 
     (*server)->stop();

@@ -237,6 +237,10 @@ class Workspace final : public QObject {
     void sendToLibrary(std::vector<operations::FilePublicationCommitResult> moved,
                        std::shared_ptr<engine::RemoteFileWork> work,
                        std::shared_ptr<SentLedger> ledger);
+    // Let go of in the outbox: this computer's lists open here do not name
+    // them any more. The engine takes them out of the lists it holds, open or
+    // not; one with changes not sent to it yet would bring them back.
+    void dropSentRows(const std::vector<std::string>& raw_paths);
     // Naming layouts, and the move destinations of `destinations_of`; with
     // every engine's destinations as places for the manager.
     [[nodiscard]] OutputProfileStore
