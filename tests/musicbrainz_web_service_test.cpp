@@ -687,6 +687,13 @@ void discogsReleasesSplitIntoDiscs() {
         CHECK(images->images[1].thumbnail_url == "https://i.discogs.com/a150.jpg");
         CHECK(select_front_cover(*images) == std::optional<std::size_t>{1U});
     }
+    // None marked primary: the first, as Discogs shows it.
+    const auto unmarked = parse_discogs_images(R"json({"images": [
+        {"type": "secondary", "uri": "https://i.discogs.com/a.jpg"},
+        {"type": "secondary", "uri": "https://i.discogs.com/b.jpg"}]})json");
+    CHECK(unmarked && unmarked->images.size() == 2U && unmarked->images[0].front &&
+          unmarked->images[0].types == std::vector<std::string>{"Front"} &&
+          !unmarked->images[1].front && unmarked->images[1].types.empty());
 }
 
 } // namespace

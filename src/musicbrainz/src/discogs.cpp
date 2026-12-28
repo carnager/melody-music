@@ -760,6 +760,11 @@ core::Result<CoverArtListing> parse_discogs_images(const std::string_view body,
             .source = "Discogs",
         });
     }
+    // Where none is marked primary, Discogs shows the first as the release's.
+    if (!front && !listing.images.empty()) {
+        listing.images.front().front = true;
+        listing.images.front().types = {"Front"};
+    }
     return listing;
 }
 

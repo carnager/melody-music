@@ -525,6 +525,73 @@ void plansNativeFlacReplaceAndRemove(const std::filesystem::path& fixture_direct
     CHECK(!cancelled && cancelled.error().code == trackknife::core::ErrorCode::cancelled);
 }
 
+// Covers staged for a file, carried onto the one converted from it, which has
+// one picture of the original's -- its front, or its first.
+void stagedPicturesFollowAConversion() {
+    using namespace trackknife::metadata;
+    using Kind = ArtworkWritePlanIntentKind;
+    const auto print = [](const unsigned char byte) {
+        trackknife::core::ContentFingerprint fingerprint;
+        fingerprint.sha256.fill(byte);
+        return fingerprint;
+    };
+    const auto picture = [&print](const ArtworkRole role, const std::size_t ordinal,
+                                  const unsigned char byte) {
+        ArtworkInventoryItem item;
+        item.role = role;
+        item.source_ordinal = ordinal;
+        item.content_fingerprint = print(byte);
+        return item;
+    };
+    LocalArtworkInventory original;
+    original.raw_media_path = "/a.flac";
+    original.items = {picture(ArtworkRole::back, 0U, 1U), picture(ArtworkRole::front, 1U, 2U)};
+    original.items[0].description = "sleeve";
+    LocalArtworkInventory converted;
+    converted.raw_media_path = "/a.mp3";
+    converted.media_revision.size = 7;
+    // Made smaller on the way: other bytes.
+    converted.items = {picture(ArtworkRole::front, 0U, 9U)};
+    const auto edit = [&](const Kind kind, const std::size_t ordinal) {
+        ArtworkWritePlanIntent intent;
+        intent.occurrence_index = 3U;
+        intent.raw_media_path = original.raw_media_path;
+        intent.kind = kind;
+        intent.target_ordinal = ordinal;
+        if (kind != Kind::add) {
+            intent.expected_target_fingerprint = original.items[ordinal].content_fingerprint;
+        }
+        if (kind != Kind::remove) {
+            intent.replacement_raw_path = "/new.jpg";
+        }
+        return intent;
+    };
+
+    // A front in place of the front.
+    auto carried = carry_artwork_intents(std::vector{edit(Kind::remove, 1U), edit(Kind::add, 0U)},
+                                         original, converted);
+    CHECK(carried.size() == 2U);
+    if (carried.size() == 2U) {
+        CHECK(carried[0].kind == Kind::remove && carried[0].target_ordinal == 0U &&
+              carried[0].expected_target_fingerprint == print(9U));
+        CHECK(carried[1].kind == Kind::add && carried[1].occurrence_index == 3U);
+        for (const auto& intent : carried) {
+            CHECK(intent.raw_media_path == "/a.mp3" &&
+                  intent.expected_media_revision == converted.media_revision);
+        }
+    }
+    // The back was not carried: nothing to remove, and its replacement added.
+    CHECK(carry_artwork_intents(std::vector{edit(Kind::remove, 0U)}, original, converted).empty());
+    carried = carry_artwork_intents(std::vector{edit(Kind::replace, 0U)}, original, converted);
+    CHECK(carried.size() == 1U && carried[0].kind == Kind::add &&
+          carried[0].added_role == ArtworkRole::back && carried[0].added_description == "sleeve");
+    // The original had none: the image taken from beside it gives way.
+    original.items.clear();
+    carried = carry_artwork_intents(std::vector{edit(Kind::add, 0U)}, original, converted);
+    CHECK(carried.size() == 2U && carried[0].kind == Kind::remove &&
+          carried[0].expected_target_fingerprint == print(9U) && carried[1].kind == Kind::add);
+}
+
 } // namespace
 
 int main(const int argc, char** argv) {
@@ -536,5 +603,6 @@ int main(const int argc, char** argv) {
         limitsFailClosed(fixture_directory);
         plansNativeFlacReplaceAndRemove(fixture_directory);
     }
+    stagedPicturesFollowAConversion();
     return failures == 0 ? 0 : 1;
 }

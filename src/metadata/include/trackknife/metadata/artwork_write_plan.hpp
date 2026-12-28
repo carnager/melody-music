@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -175,6 +176,16 @@ project_artwork_inventory(const LocalArtworkInventory& inventory,
                           const ArtworkWritePlanSource& source);
 [[nodiscard]] core::Result<MetadataWritePlan> merge_artwork_write_plan(MetadataWritePlan metadata,
                                                                        ArtworkWritePlan artwork);
+
+// The picture edits staged for one file, as they apply to the file converted
+// from it. A conversion carries one picture -- the front, else the first, else
+// an image beside the file (convert::resolve_conversion_artwork) -- so an edit
+// of another picture has nothing to remove, or adds what it would have put in
+// its place.
+[[nodiscard]] std::vector<ArtworkWritePlanIntent>
+carry_artwork_intents(std::span<const ArtworkWritePlanIntent> intents,
+                      const LocalArtworkInventory& original,
+                      const LocalArtworkInventory& converted);
 
 // The embedded adapters with a qualified prepared-copy artwork writer:
 // native FLAC pictures, ID3v2 APIC frames, and MP4 covr entries.

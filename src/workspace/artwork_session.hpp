@@ -66,6 +66,7 @@ class ArtworkSession final : public QObject, public TaggerArtwork {
     }
     void setWorking(bool working) override;
     void discardPendingChanges();
+    void replacePendingIntents(std::vector<metadata::ArtworkWritePlanIntent> intents) override;
     void clearSavedArtwork(const std::set<std::string>& paths) override;
     void requestOperationCancellation() override;
     void setScope(std::vector<MetadataArtworkScopeSource> sources) override;

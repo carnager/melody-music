@@ -28,6 +28,8 @@ class BenchMainWindowTest::Artwork final : public window_test::Fixture {
     void leavingArtworkAndClosingCancelPendingReads();
     void artworkFetchesCoverArtFromArchiveAndAddsFront();
     void closingWaitsForACoverThenCloses();
+    void applyIsBackOnceCoversAreFetched_data();
+    void applyIsBackOnceCoversAreFetched();
     void coverThumbnailAppliesPolicy_data();
     void coverThumbnailAppliesPolicy();
     void metadataApplyCombinesTagsAndArtwork_data();
@@ -510,6 +512,106 @@ void BenchMainWindowTest::Artwork::closingWaitsForACoverThenCloses() {
     QVERIFY(properties->isVisible());
     *released = true;
     QTRY_VERIFY_WITH_TIMEOUT(properties.isNull(), 10'000);
+}
+
+void BenchMainWindowTest::Artwork::applyIsBackOnceCoversAreFetched_data() {
+    QTest::addColumn<QString>("field");
+    QTest::addColumn<QString>("release");
+    QTest::addColumn<QByteArray>("listing");
+    QTest::addColumn<bool>("staged");
+    // Discogs marks none of a release's images as its primary: the first.
+    QTest::newRow("discogs without a primary")
+        << QStringLiteral("DISCOGS_RELEASE_ID") << QStringLiteral("37918674")
+        << QByteArray{R"json({"images": [{"type": "secondary",
+               "uri": "https://i.discogs.com/a.png"}]})json"}
+        << true;
+    // Only a back: none taken, and that is an end to it as well.
+    QTest::newRow("an archive with only a back")
+        << QStringLiteral("MUSICBRAINZ_ALBUMID")
+        << QStringLiteral("2f2ac1b7-1111-4f4f-8f8f-123456789abc")
+        << QByteArray{R"json({"images": [{"id": 1, "front": false, "back": true, "approved": true,
+               "types": ["Back"], "image":
+               "https://coverartarchive.org/release/2f2ac1b7-1111-4f4f-8f8f-123456789abc/1.png"}]})json"}
+        << false;
+}
+
+// Apply waits for the covers Identify fetches, and is back whatever came of it.
+void BenchMainWindowTest::Artwork::applyIsBackOnceCoversAreFetched() {
+    QFETCH(const QString, field);
+    QFETCH(const QString, release);
+    QFETCH(const QByteArray, listing);
+    QFETCH(const bool, staged);
+    QTemporaryDir media;
+    QVERIFY(media.isValid());
+    const auto path = media.filePath(QStringLiteral("01.flac"));
+    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"), path));
+    const auto raw_path = QFile::encodeName(path).toStdString();
+    auto read = metadata::read_local_metadata(raw_path);
+    QVERIFY(read.has_value());
+    const MetadataPropertiesSource source{
+        .source = metadata::StagedMetadataSource{.raw_path = raw_path,
+                                                 .source_revision = read->source_revision,
+                                                 .baseline = read->document},
+        .track_label = QStringLiteral("01"),
+    };
+    QImage cover{16, 16, QImage::Format_ARGB32};
+    cover.fill(Qt::darkCyan);
+    QByteArray png;
+    QBuffer buffer{&png};
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(cover.save(&buffer, "PNG"));
+    const MusicBrainzLookupService service{
+        .fetch =
+            [png, listing, release](const QString& url,
+                                    std::function<void(core::Result<QByteArray>)> completion) {
+                if (url.endsWith(QStringLiteral(".png"))) {
+                    completion(png);
+                } else if (url.section(QLatin1Char('?'), 0, 0).endsWith(release) &&
+                           !url.contains(QStringLiteral("url-rels"))) {
+                    completion(listing);
+                } else {
+                    completion(std::unexpected(core::Error{.code = core::ErrorCode::not_found,
+                                                           .message = "nothing there",
+                                                           .context = {}}));
+                }
+            },
+        .fingerprint = {},
+        .acoustid_lookup = {},
+    };
+    const auto properties = std::make_unique<MetadataPropertiesDialog>(
+        1U,
+        [source](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
+            return index == 0U ? std::optional{source} : std::nullopt;
+        },
+        std::span<const std::string_view>{}, MetadataWritePlanApplierFactory{},
+        MetadataApplyObserver{}, MetadataTransformationStore{}, OutputProfileStore{},
+        FilePublicationPlanApplierFactory{}, FilePublicationApplyObserver{}, nullptr,
+        MetadataDialogLayoutStore{}, service);
+    properties->setArtworkMutationServices(
+        ArtworkWritePlanApplierFactory{[] { return ArtworkWritePlanApplier{}; }}, {});
+    properties->show();
+    QTableView* fields = nullptr;
+    QTRY_VERIFY((fields = properties->findChild<QTableView*>(
+                     QStringLiteral("bench-metadata-fields"))) != nullptr);
+    auto* aggregate = qobject_cast<MetadataAggregateModel*>(fields->model());
+    const auto row = aggregate->ensureField(field);
+    QVERIFY(row.has_value());
+    QVERIFY(aggregate->setData(aggregate->index(*row, 2), release, Qt::EditRole));
+    auto* session = properties->findChild<TaggerSession*>();
+    auto* artwork = properties->findChild<ArtworkSession*>();
+    QVERIFY(session != nullptr && artwork != nullptr);
+    QTRY_VERIFY(session->canApply());
+    QSignalSpy fetched{session, &TaggerSession::coversFetched};
+    session->fetchCovers({{0U}});
+    QVERIFY(!session->canApply());
+    QTRY_COMPARE_WITH_TIMEOUT(fetched.count(), 1, 10'000);
+    QCOMPARE(fetched.front().at(0).value<std::size_t>(), staged ? 1U : 0U);
+    QVERIFY(session->canApply());
+    QCOMPARE(artwork->hasPendingChanges(), staged);
+    QVERIFY(std::ranges::all_of(artwork->pendingIntents(), [](const auto& intent) {
+        return intent.kind != metadata::ArtworkWritePlanIntentKind::add ||
+               intent.added_role == metadata::ArtworkRole::front;
+    }));
 }
 
 // A cover fetched for a staged release is written by the engine holding the

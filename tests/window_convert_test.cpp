@@ -8,6 +8,7 @@
 #include "window_test.hpp"
 
 #include "uicommon/library_tree_view.hpp"
+#include "workspace/artwork_session.hpp"
 
 namespace trackknife::bench {
 
@@ -19,6 +20,7 @@ class BenchMainWindowTest::Convert final : public window_test::Fixture {
     void convertDialogPlansAndConvertsSelection();
     void convertDialogFetchesFilesItCannotReach();
     void theTaggerConvertsBesideBeforeTheRest();
+    void coversStagedFollowTheConvertedFiles();
 };
 
 void BenchMainWindowTest::Convert::ffmpegEncoderIsTheTagTagLibCallsEncoding() {
@@ -295,6 +297,104 @@ void BenchMainWindowTest::Convert::theTaggerConvertsBesideBeforeTheRest() {
     QVERIFY(kept.has_value());
     QCOMPARE(kept->document.effective_values("title"),
              original->document.effective_values("title"));
+}
+
+// Convert with a new front cover staged, then rename and move: the cover goes
+// into the file made; the original keeps its tags and its picture.
+void BenchMainWindowTest::Convert::coversStagedFollowTheConvertedFiles() {
+    for (const auto* action : {"rename-files", "move-files", "replaygain", "convert"}) {
+        QSettings{}.setValue(QStringLiteral("properties/actions/") + QLatin1String(action), false);
+    }
+    QTemporaryDir media;
+    QVERIFY(media.isValid());
+    const auto source_path = media.filePath(QStringLiteral("tune.flac"));
+    QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"), source_path));
+    const auto raw_path = QFile::encodeName(source_path).toStdString();
+    QFile source{source_path};
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const auto original = source.readAll();
+    source.close();
+    const auto picked = media.filePath(QStringLiteral("picked.png"));
+    QImage cover{40, 40, QImage::Format_RGB32};
+    cover.fill(Qt::yellow);
+    QVERIFY(cover.save(picked, "PNG"));
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    bool saved = false;
+    window.workspace_->preset_service_->saveOutputLayoutProfile(
+        persistence::SavedOutputLayoutProfile{
+            .id = core::StableId::random(),
+            .profile = operations::OutputLayoutProfile{.schema_version = 1U,
+                                                       .name = "Converted",
+                                                       .dialect = {},
+                                                       .relative_directory_expression = "Album",
+                                                       .basename_expression = "%title%",
+                                                       .sanitization_policy = {"linux", 1U}}},
+        [&saved](const QString& error) { saved = error.isEmpty(); });
+    QTRY_VERIFY(saved);
+    window.workspace_->openLocalPaths({raw_path});
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    QTRY_COMPARE(tabs->count(), 1);
+    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
+    QTRY_COMPARE_WITH_TIMEOUT(view->model()->rowCount(), 1, 5'000);
+    view->selectionModel()->select(view->model()->index(0, 0),
+                                   QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
+    window.findChild<QAction*>(QStringLiteral("action-track-properties"))->trigger();
+    auto* properties = window.findChild<QDialog*>(QStringLiteral("bench-metadata-properties"));
+    QVERIFY(properties != nullptr);
+    TaggerSession* session = nullptr;
+    ArtworkSession* artwork = nullptr;
+    QTableView* fields = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((session = properties->findChild<TaggerSession*>()) != nullptr &&
+                                 (artwork = properties->findChild<ArtworkSession*>()) != nullptr &&
+                                 (fields = properties->findChild<QTableView*>(
+                                      QStringLiteral("bench-metadata-fields"))) != nullptr &&
+                                 session->convertAvailable(),
+                             10'000);
+    auto* aggregate = qobject_cast<MetadataAggregateModel*>(fields->model());
+    const auto title = aggregate->ensureField(QStringLiteral("title"));
+    QVERIFY(title.has_value());
+    QVERIFY(aggregate->setData(aggregate->index(*title, 2), QStringLiteral("Made"), Qt::EditRole));
+    QTRY_VERIFY_WITH_TIMEOUT(session->renameAvailable(), 10'000);
+    session->chooseMoveFolder(
+        QFile::encodeName(media.filePath(QStringLiteral("Sorted"))).toStdString());
+    QVERIFY(QDir{media.path()}.mkpath(QStringLiteral("Sorted")));
+    QTRY_VERIFY_WITH_TIMEOUT(session->moveAvailable(), 10'000);
+    session->chooseRename(true);
+    session->chooseMove(true);
+    session->chooseConvert(true);
+    const auto presets = session->encoderPresets();
+    const auto flac =
+        std::ranges::find(presets, QStringLiteral("flac"), &TaggerSession::Choice::id);
+    QVERIFY(flac != presets.end());
+    session->selectEncoderPreset(static_cast<int>(std::distance(presets.begin(), flac)));
+    artwork->setActive(true);
+    QTRY_VERIFY_WITH_TIMEOUT(artwork->canAdd(), 10'000);
+    artwork->stageFrontCover(picked);
+    QVERIFY(artwork->hasPendingChanges());
+    QTRY_VERIFY(session->canApply());
+    session->startWritePlan();
+
+    const auto moved = media.filePath(QStringLiteral("Sorted/Album/Made.flac"));
+    QTRY_VERIFY2_WITH_TIMEOUT(QFile::exists(moved) && !session->applyRunning(),
+                              qPrintable(session->status()), 30'000);
+    QTRY_VERIFY(!artwork->hasPendingChanges());
+    QVERIFY(window_test::closeTaggerAfterWrite(window, 30'000));
+    const auto moved_raw = QFile::encodeName(moved).toStdString();
+    const auto made = metadata::read_local_metadata(moved_raw);
+    QVERIFY(made.has_value());
+    QCOMPARE(made->document.effective_values("title"), (std::vector<std::string>{"Made"}));
+    const auto pictures = metadata::read_local_artwork_inventory(moved_raw);
+    QVERIFY(pictures.has_value());
+    const auto fronts = std::ranges::count_if(pictures->items, [](const auto& item) {
+        return item.role == metadata::ArtworkRole::front && item.width == 40U;
+    });
+    QCOMPARE(fronts, 1);
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    QCOMPARE(source.readAll(), original);
 }
 
 } // namespace trackknife::bench

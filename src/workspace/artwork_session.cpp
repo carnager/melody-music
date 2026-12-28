@@ -385,10 +385,10 @@ std::vector<int> ArtworkSession::selectedItemRows() const {
 
 bool ArtworkSession::canSave() const { return hasPendingChanges() && mutationIdle(); }
 
-bool ArtworkSession::canDiscard() const { return hasPendingChanges() && !isBusy(); }
+bool ArtworkSession::canDiscard() const { return hasPendingChanges() && !working_ && !isBusy(); }
 
 bool ArtworkSession::canUndoSelected() const {
-    return !isBusy() && pending_selection_->hasSelection();
+    return !working_ && !isBusy() && pending_selection_->hasSelection();
 }
 
 bool ArtworkSession::canAdd() const { return add_available_ && mutationIdle(); }
@@ -1258,7 +1258,11 @@ void ArtworkSession::stageArchiveFront(std::function<void(bool, QString)> done) 
 }
 
 void ArtworkSession::continueArchiveFront() {
-    if (archive_front_ == nullptr || displayed_generation_ != generation_ || cover_fetch_running_) {
+    if (archive_front_ == nullptr || displayed_generation_ != generation_) {
+        return;
+    }
+    if (cover_fetch_running_) {
+        finishArchiveFront(false, QStringLiteral("Another cover is being fetched"));
         return;
     }
     if (!coverServiceReady()) {
@@ -1287,10 +1291,16 @@ void ArtworkSession::continueArchiveFront() {
                                                     .arg(display_utf8(listing.error().message)));
                 return;
             }
+            // A back or a booklet page is no cover to take unasked.
             const auto front = musicbrainz::select_front_cover(*listing);
-            if (!front) {
+            if (!front ||
+                archive_image_role(listing->images[*front]) != metadata::ArtworkRole::front) {
                 self->finishArchiveFront(false, QStringLiteral("No front cover was found for this "
                                                                "release"));
+                return;
+            }
+            if (self->cover_fetch_running_) {
+                self->finishArchiveFront(false, QStringLiteral("Another cover is being fetched"));
                 return;
             }
             self->useArchiveImage(listing->images[*front]);
@@ -1526,6 +1536,11 @@ void ArtworkSession::discardPendingChanges() {
     pending_intents_.clear();
     updatePendingPresentation();
     showFront(front_image_, front_mixed_);
+}
+
+void ArtworkSession::replacePendingIntents(std::vector<metadata::ArtworkWritePlanIntent> intents) {
+    pending_intents_ = std::move(intents);
+    updatePendingPresentation();
 }
 
 void ArtworkSession::clearSavedArtwork(const std::set<std::string>& paths) {

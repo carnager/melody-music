@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace trackknife::metadata {
 namespace {
@@ -149,5 +150,71 @@ core::Result<MetadataWritePlan> merge_artwork_write_plan(MetadataWritePlan metad
         target.artwork = std::make_shared<const ArtworkWritePlanSource>(std::move(source));
     }
     return metadata;
+}
+
+std::vector<ArtworkWritePlanIntent>
+carry_artwork_intents(const std::span<const ArtworkWritePlanIntent> intents,
+                      const LocalArtworkInventory& original,
+                      const LocalArtworkInventory& converted) {
+    const auto embedded = [](const ArtworkInventoryItem& item) {
+        return item.provenance == ArtworkProvenance::embedded;
+    };
+    // The picture the conversion took of the original's, and what it is now.
+    const ArtworkInventoryItem* taken = nullptr;
+    for (const auto& item : original.items) {
+        const auto rank = [](const ArtworkInventoryItem& picture) {
+            return std::pair{picture.role != ArtworkRole::front, picture.source_ordinal};
+        };
+        if (embedded(item) && (taken == nullptr || rank(item) < rank(*taken))) {
+            taken = &item;
+        }
+    }
+    const auto found = std::ranges::find_if(converted.items, embedded);
+    const auto* made = found == converted.items.end() ? nullptr : &*found;
+
+    std::vector<ArtworkWritePlanIntent> carried;
+    carried.reserve(intents.size());
+    std::unordered_set<std::size_t> gave_way;
+    for (auto intent : intents) {
+        intent.raw_media_path = converted.raw_media_path;
+        intent.expected_media_revision = converted.media_revision;
+        if (intent.kind == ArtworkWritePlanIntentKind::add) {
+            // The original had none: the image taken from beside it gives way
+            // to the front staged, rather than be a second one.
+            if (taken == nullptr && made != nullptr && intent.added_role == ArtworkRole::front &&
+                gave_way.insert(intent.occurrence_index).second) {
+                carried.push_back(
+                    ArtworkWritePlanIntent{.occurrence_index = intent.occurrence_index,
+                                           .raw_media_path = intent.raw_media_path,
+                                           .expected_media_revision = converted.media_revision,
+                                           .target_ordinal = made->source_ordinal,
+                                           .expected_target_fingerprint = made->content_fingerprint,
+                                           .kind = ArtworkWritePlanIntentKind::remove,
+                                           .replacement_raw_path = std::nullopt,
+                                           .added_role = ArtworkRole::front,
+                                           .added_description = {},
+                                           .replacement_donor = std::nullopt});
+            }
+        } else if (taken != nullptr && made != nullptr &&
+                   intent.target_ordinal == taken->source_ordinal) {
+            intent.target_ordinal = made->source_ordinal;
+            intent.expected_target_fingerprint = made->content_fingerprint;
+        } else if (intent.kind == ArtworkWritePlanIntentKind::remove) {
+            continue;
+        } else {
+            const auto target = std::ranges::find_if(original.items, [&](const auto& item) {
+                return embedded(item) && item.source_ordinal == intent.target_ordinal;
+            });
+            if (target != original.items.end()) {
+                intent.added_role = target->role;
+                intent.added_description = target->description;
+            }
+            intent.kind = ArtworkWritePlanIntentKind::add;
+            intent.target_ordinal = 0U;
+            intent.expected_target_fingerprint = {};
+        }
+        carried.push_back(std::move(intent));
+    }
+    return carried;
 }
 } // namespace trackknife::metadata

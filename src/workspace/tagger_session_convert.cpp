@@ -11,18 +11,63 @@
 
 #include "bench/metadata_dialog_helpers.hpp"
 #include "bench/metadata_grid_model.hpp"
+#include "bench/settings_keys.hpp"
 #include "trackknife/convert/preset.hpp"
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/metadata/artwork_write_plan.hpp"
 
 #include <QSettings>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <iterator>
+#include <map>
 #include <ranges>
 #include <set>
 #include <utility>
 
 namespace trackknife::bench {
+namespace {
+
+// The covers staged for the originals, for the files made of them instead. A
+// file that holds no covers is left out, as it is where covers are staged.
+[[nodiscard]] std::vector<metadata::ArtworkWritePlanIntent>
+carryArtwork(const std::vector<metadata::ArtworkWritePlanIntent>& staged,
+             engine::ConvertedFiles& made, const operations::ArtworkFileAccess& artwork,
+             const metadata::ArtworkStoragePolicy& policy, const core::CancellationToken& token) {
+    std::map<std::string, std::vector<metadata::ArtworkWritePlanIntent>> of_file;
+    for (const auto& intent : staged) {
+        of_file[intent.raw_media_path].push_back(intent);
+    }
+    const auto folder_only = !policy.embed && policy.write_folder_image;
+    std::vector<metadata::ArtworkWritePlanIntent> carried;
+    for (const auto& file : made.files) {
+        const auto intents = of_file.find(file.source_raw_path);
+        if (!file.converted || intents == of_file.end()) {
+            continue;
+        }
+        const auto read = [&](const std::string& path) {
+            return artwork.inventory(path, metadata::default_artwork_inventory_policy(), token);
+        };
+        const auto original = read(file.source_raw_path);
+        const auto converted = original ? read(file.target_raw_path) : original;
+        if (!converted) {
+            made.problems.push_back(core::display_raw_path(file.source_raw_path) +
+                                    ": its covers could not be read: " + converted.error().message);
+            continue;
+        }
+        if (!folder_only &&
+            (!converted->capabilities.embedded_readable ||
+             !metadata::is_qualified_artwork_adapter(converted->embedded_adapter_name))) {
+            continue;
+        }
+        std::ranges::move(metadata::carry_artwork_intents(intents->second, *original, *converted),
+                          std::back_inserter(carried));
+    }
+    return carried;
+}
+
+} // namespace
 
 bool TaggerSession::convertAvailable() const {
     if (!services_.convert || converted_ || grid_model_ == nullptr) {
@@ -133,16 +178,24 @@ void TaggerSession::startConversion() {
     beginApply(ApplyKind::convert, paths.size());
     convert_watcher_.setFuture(QtConcurrent::run(
         [convert = services_.convert, paths = std::move(paths), preset = std::move(*preset),
-         progress = apply_progress_, cancellation = apply_cancellation_.token()]() mutable {
-            return std::make_shared<core::Result<engine::ConvertedFiles>>(convert(
-                std::move(paths), std::move(preset),
-                [progress](const std::size_t done, const std::size_t of) {
-                    progress->completed.store(done);
-                    if (of > 0U) {
-                        progress->total.store(of);
-                    }
-                },
-                cancellation));
+         progress = apply_progress_, cancellation = apply_cancellation_.token(),
+         staged = artwork_ != nullptr ? artwork_->pendingIntents()
+                                      : std::vector<metadata::ArtworkWritePlanIntent>{},
+         artwork = services_.tools.artwork, policy = SettingsKeys::artworkPolicy()]() mutable {
+            return std::make_shared<core::Result<Conversion>>(
+                convert(
+                    std::move(paths), std::move(preset),
+                    [progress](const std::size_t done, const std::size_t of) {
+                        progress->completed.store(done);
+                        if (of > 0U) {
+                            progress->total.store(of);
+                        }
+                    },
+                    cancellation)
+                    .transform([&](engine::ConvertedFiles made) {
+                        auto carried = carryArtwork(staged, made, artwork, policy, cancellation);
+                        return Conversion{.made = std::move(made), .artwork = std::move(carried)};
+                    }));
         }));
 }
 
@@ -163,7 +216,7 @@ void TaggerSession::finishConversion() {
                                        : QStringLiteral("the conversion returned no result")));
         return;
     }
-    const auto& made = **outcome;
+    const auto& made = (*outcome)->made;
     RereadPaths converted;
     std::vector<PreparationFeedbackRow> rows;
     for (const auto& file : made.files) {
@@ -206,6 +259,9 @@ void TaggerSession::finishConversion() {
         return;
     }
     converted_ = true;
+    if (artwork_ != nullptr && artwork_->hasPendingChanges()) {
+        artwork_->replacePendingIntents(std::move((*outcome)->artwork));
+    }
     converted_status_ =
         QStringLiteral("Converted %1 %2 beside the originals")
             .arg(converted.size())

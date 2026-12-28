@@ -63,6 +63,8 @@ class TaggerArtwork {
     // cover still being fetched is let go.
     [[nodiscard]] virtual bool isWritingFiles() const = 0;
     virtual void setWorking(bool working) = 0;
+    // The pending covers as they apply to the files converted from theirs.
+    virtual void replacePendingIntents(std::vector<metadata::ArtworkWritePlanIntent> intents) = 0;
     virtual void clearSavedArtwork(const std::set<std::string>& paths) = 0;
     virtual void requestOperationCancellation() = 0;
     virtual void setScope(std::vector<MetadataArtworkScopeSource> sources) = 0;
@@ -642,7 +644,12 @@ class TaggerSession final : public QObject {
     // Converted once in this editor: what it holds is what was made.
     bool converted_{false};
     QString converted_status_;
-    QFutureWatcher<std::shared_ptr<core::Result<engine::ConvertedFiles>>> convert_watcher_;
+    // What was made, and the pending covers carried onto it.
+    struct Conversion {
+        engine::ConvertedFiles made;
+        std::vector<metadata::ArtworkWritePlanIntent> artwork;
+    };
+    QFutureWatcher<std::shared_ptr<core::Result<Conversion>>> convert_watcher_;
     [[nodiscard]] std::optional<convert::EncoderPreset> chosenEncoderPreset() const;
     void startConversion();
     void finishConversion();

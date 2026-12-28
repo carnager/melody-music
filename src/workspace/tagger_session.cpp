@@ -1243,7 +1243,9 @@ void TaggerSession::updateDraftState(const int patch_count, const bool can_undo,
                     .arg(patch_count == 1 ? QStringLiteral("change") : QStringLiteral("changes"));
         }
     }
-    if (!sticky_status_.isEmpty()) {
+    if (fetchingCovers()) {
+        // Apply waits for them: fetchNextCover says so.
+    } else if (!sticky_status_.isEmpty()) {
         setStatus(sticky_status_, sticky_status_.contains(QStringLiteral("<a href")));
     } else if (artwork_ != nullptr && artwork_->hasPendingChanges()) {
         setStatus(QStringLiteral("Artwork changes pending · Apply saves tags and covers together"));
