@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
 #include <functional>
 #include <map>
 #include <memory>
@@ -213,6 +214,11 @@ struct SentToLibrary {
 };
 class SentLedger final {
   public:
+    // On their way, until `settle`: an undo asked for meanwhile waits, or
+    // the library would keep a copy of what is put back here.
+    void sending(const std::vector<core::StableId>& journals);
+    void settle(const std::vector<core::StableId>& journals);
+    void awaitSettled(const std::vector<operations::UndoRequest>& requests);
     void put(const core::StableId& journal, SentToLibrary sent);
     [[nodiscard]] std::optional<SentToLibrary> take(const core::StableId& journal);
     // The outbox copies of these, let go of; one still on its way is let
@@ -223,6 +229,8 @@ class SentLedger final {
 
   private:
     std::mutex mutex_;
+    std::condition_variable settled_;
+    std::set<core::StableId> sending_;
     std::map<core::StableId, SentToLibrary> sent_;
     std::set<core::StableId> released_;
     std::vector<std::string> late_;
@@ -295,6 +303,7 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                 }
                 // A file sent to the library is taken back there first; one
                 // that cannot be -- changed since -- stays where it went.
+                ledger->awaitSettled(requests);
                 std::vector<operations::UndoOutcome> kept;
                 std::vector<operations::UndoRequest> here;
                 for (auto& request : requests) {
@@ -511,6 +520,12 @@ void Workspace::sendToLibrary(std::vector<operations::FilePublicationCommitResul
     if (files.empty()) {
         return;
     }
+    std::vector<core::StableId> journals;
+    journals.reserve(journal_of.size());
+    for (const auto& [path, journal] : journal_of) {
+        journals.push_back(journal);
+    }
+    ledger->sending(journals);
     const auto name = engineName(library->key);
     view_->showMessage(
         tr("Sending %n file(s) to %1's library…", nullptr, static_cast<int>(files.size()))
@@ -518,12 +533,24 @@ void Workspace::sendToLibrary(std::vector<operations::FilePublicationCommitResul
         0);
     offThread(
         this,
-        [work, files, address = library->setting.address.toStdString(),
+        [work, ledger, files, journal_of, journals, library_work = library->file_work,
+         address = library->setting.address.toStdString(),
          password = library->password.toStdString()] {
-            return work->send(files, address, password, {}, {});
+            auto sent = work->send(files, address, password, {}, {});
+            if (sent) {
+                for (const auto& file : sent->sent) {
+                    if (const auto at = journal_of.find(file.raw_path); at != journal_of.end()) {
+                        ledger->put(at->second, SentToLibrary{.library = library_work,
+                                                              .target = file.target,
+                                                              .revision = file.revision,
+                                                              .outbox_path = file.raw_path});
+                    }
+                }
+            }
+            ledger->settle(journals);
+            return sent;
         },
-        [this, workspace = QPointer{this}, work, ledger, files, journal_of = std::move(journal_of),
-         library_work = library->file_work, name](auto sent) {
+        [this, workspace = QPointer{this}, work, ledger, files, journal_of, name](auto sent) {
             std::vector<operations::UndoRequest> back;
             QString reason;
             if (!sent) {
@@ -533,14 +560,6 @@ void Workspace::sendToLibrary(std::vector<operations::FilePublicationCommitResul
                         {.kind = operations::UndoKind::publication, .journal_id = journal});
                 }
             } else {
-                for (const auto& file : sent->sent) {
-                    if (const auto at = journal_of.find(file.raw_path); at != journal_of.end()) {
-                        ledger->put(at->second, SentToLibrary{.library = library_work,
-                                                              .target = file.target,
-                                                              .revision = file.revision,
-                                                              .outbox_path = file.raw_path});
-                    }
-                }
                 for (const auto& failed : sent->failed) {
                     if (const auto at = journal_of.find(failed.raw_path); at != journal_of.end()) {
                         back.push_back(
@@ -812,6 +831,30 @@ const EngineLink* Workspace::linkOfWork(const engine::RemoteFileWork* const work
         }
     }
     return nullptr;
+}
+
+void SentLedger::sending(const std::vector<core::StableId>& journals) {
+    const std::lock_guard guard{mutex_};
+    sending_.insert(journals.begin(), journals.end());
+}
+
+void SentLedger::settle(const std::vector<core::StableId>& journals) {
+    {
+        const std::lock_guard guard{mutex_};
+        for (const auto& journal : journals) {
+            sending_.erase(journal);
+        }
+    }
+    settled_.notify_all();
+}
+
+void SentLedger::awaitSettled(const std::vector<operations::UndoRequest>& requests) {
+    std::unique_lock guard{mutex_};
+    settled_.wait(guard, [&] {
+        return std::ranges::none_of(requests, [this](const operations::UndoRequest& request) {
+            return sending_.contains(request.journal_id);
+        });
+    });
 }
 
 void SentLedger::put(const core::StableId& journal, SentToLibrary sent) {

@@ -787,11 +787,22 @@ void BenchMainWindowTest::RemoteEngines::thisComputersFilesMoveIntoTheLibrary() 
     // Undone while the tagger is open: taken back there, and here again.
     QTRY_VERIFY(tagger->canUndoWrite());
     tagger->undoWrite();
-    QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(here), 10'000);
+    QTRY_VERIFY_WITH_TIMEOUT(!tagger->undoingWrite(), 10'000);
+    QVERIFY(QFile::exists(here));
     QVERIFY(!QFile::exists(target));
     QTRY_VERIFY_WITH_TIMEOUT(!in_library(), 10'000);
     QCOMPARE(tab->model->rowCount(), 1);
     QCOMPARE(tab->model->rows().front().raw_path, raw(here));
+
+    // Undone as soon as it can be, while the file is still on its way: the
+    // library keeps no copy of it either.
+    QTRY_VERIFY(apply->isEnabled());
+    QTest::mouseClick(apply, Qt::LeftButton);
+    QTRY_VERIFY_WITH_TIMEOUT(tagger->canUndoWrite(), 10'000);
+    tagger->undoWrite();
+    QTRY_VERIFY_WITH_TIMEOUT(!tagger->undoingWrite(), 10'000);
+    QVERIFY(QFile::exists(here));
+    QVERIFY(!QFile::exists(target));
 
     // Sent again, and the tagger closed: nothing can bring it back here, so
     // the list does not go on naming the copy that waited in the outbox.
