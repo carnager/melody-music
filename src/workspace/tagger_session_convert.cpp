@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Convert as the tagger's first Apply action. The engine holding
-// the files converts them with an encoder preset of Melody's, each beside
-// the file it is made from; the editor then holds what was made, the draft
-// carried onto it, and the rest of Apply is done to that.
+// the files converts them with an encoder preset of Melody's into a folder of
+// its own; the editor then holds what was made, the draft carried onto it, and
+// the rest of Apply is done to that and puts it in place: where it is moved
+// to, or beside its original. Nothing is among the music before that.
 
 #include "trackknife/persistence/saved_encoder_preset.hpp"
 #include "workspace/apply_progress.hpp"
@@ -14,12 +15,14 @@
 #include "bench/settings_keys.hpp"
 #include "trackknife/convert/preset.hpp"
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/core/stable_id.hpp"
 #include "trackknife/metadata/artwork_write_plan.hpp"
 
 #include <QSettings>
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <filesystem>
 #include <iterator>
 #include <map>
 #include <ranges>
@@ -95,8 +98,23 @@ QString TaggerSession::convertTooltip() const {
     if (grid_model_ != nullptr && !convertAvailable()) {
         return QStringLiteral("Tracks of a CUE sheet, or of one file, are not converted here");
     }
-    return QStringLiteral("Converted first, beside the originals, which are left as they are; "
-                          "the rest is done to the files made");
+    return QStringLiteral("Converted first; the rest is done to the files made, which then go "
+                          "beside the originals, or where they are moved. The originals are left "
+                          "as they are");
+}
+
+std::map<std::string, std::string> TaggerSession::unplacedHomes() const {
+    std::map<std::string, std::string> unplaced;
+    if (homes_.empty() || grid_model_ == nullptr) {
+        return unplaced;
+    }
+    const auto& selection = grid_model_->selection();
+    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
+        if (const auto home = homes_.find(selection.source(item).raw_path); home != homes_.end()) {
+            unplaced.insert(*home);
+        }
+    }
+    return unplaced;
 }
 
 std::vector<TaggerSession::Choice> TaggerSession::encoderPresets() const {
@@ -176,15 +194,17 @@ void TaggerSession::startConversion() {
         return;
     }
     beginApply(ApplyKind::convert, paths.size());
+    held_conversions_.push_back(core::StableId::random().to_string());
     convert_watcher_.setFuture(QtConcurrent::run(
         [convert = services_.convert, paths = std::move(paths), preset = std::move(*preset),
-         progress = apply_progress_, cancellation = apply_cancellation_.token(),
+         held = held_conversions_.back(), progress = apply_progress_,
+         cancellation = apply_cancellation_.token(),
          staged = artwork_ != nullptr ? artwork_->pendingIntents()
                                       : std::vector<metadata::ArtworkWritePlanIntent>{},
          artwork = services_.tools.artwork, policy = SettingsKeys::artworkPolicy()]() mutable {
             return std::make_shared<core::Result<Conversion>>(
                 convert(
-                    std::move(paths), std::move(preset),
+                    std::move(paths), std::move(preset), held,
                     [progress](const std::size_t done, const std::size_t of) {
                         progress->completed.store(done);
                         if (of > 0U) {
@@ -244,26 +264,25 @@ void TaggerSession::finishConversion() {
         }
     }
     // All or nothing: the editor goes on with what was made only when every
-    // file was. What was made stays beside its original either way.
+    // file was; the engine keeps none of it otherwise.
     if (!rows.empty() || selection.item_count() == 0U) {
         const auto summary =
-            QStringLiteral("%1 of %2 files converted. Nothing else was done; the files below "
-                           "were not converted, and those that were are beside their originals.")
-                .arg(converted.size())
-                .arg(converted.size() + rows.size());
-        setStatus(QStringLiteral("%1 converted · %2 not · nothing else done")
-                      .arg(converted.size())
-                      .arg(rows.size()));
+            QStringLiteral("Nothing was changed: the files below could not be converted, and "
+                           "Apply goes on only with all of them.");
+        setStatus(QStringLiteral("Nothing was changed · %1 not converted").arg(rows.size()));
         emit changed();
-        showFeedback(QStringLiteral("Converted with problems"), summary, std::move(rows));
+        showFeedback(QStringLiteral("Not converted"), summary, std::move(rows));
         return;
     }
     converted_ = true;
+    for (const auto& [original, file] : converted) {
+        homes_.emplace(file, std::filesystem::path{original}.parent_path().native());
+    }
     if (artwork_ != nullptr && artwork_->hasPendingChanges()) {
         artwork_->replacePendingIntents(std::move((*outcome)->artwork));
     }
     converted_status_ =
-        QStringLiteral("Converted %1 %2 beside the originals")
+        QStringLiteral("Converted %1 %2")
             .arg(converted.size())
             .arg(pluralized(converted.size(), QStringLiteral("file"), QStringLiteral("files")));
     // Read where they were made, the draft kept for them; Apply goes on.

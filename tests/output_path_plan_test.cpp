@@ -106,6 +106,32 @@ void renameAndMoveUseFinalMetadataAndExposeSanitization() {
     CHECK(plan->sources[1].target_raw_path == "/library/Artist/Album/02 - Two.flac");
 }
 
+// A file converted is in a folder of the engine's own, and belongs where its
+// original is.
+void aFilePlacedAtHomeKeepsItsFolderAsItIs() {
+    using namespace trackknife::operations;
+    auto item = OutputPathPlanningItem{.item_index = 0U,
+                                       .source_raw_path = "/state/converted/0/a.flac",
+                                       .source_revision = revision(1U),
+                                       .final_metadata = document("One"),
+                                       .home_raw_path = "/library/Artist/Disc 1"};
+    auto speaking = layout();
+    speaking.relative_directory_expression = "Sorted";
+    speaking.basename_expression = "$right($info(directory),6)";
+    const auto moved = plan_output_paths({&item, 1U}, {.rename_files = true, .move_files = true},
+                                         speaking, destination());
+    CHECK(moved && moved->ready());
+    // Bytes that are no text, and what a layout's folder would be cleaned of.
+    item.relative_directory = "Artist./\xff Disc 1";
+    const auto placed = plan_output_paths({&item, 1U}, {.rename_files = false, .move_files = true},
+                                          layout(), destination());
+    CHECK(placed && placed->ready());
+    if (moved && placed) {
+        CHECK(moved->sources[0].target_raw_path == "/library/Sorted/Disc 1.flac");
+        CHECK(placed->sources[0].target_raw_path == "/library/Artist./\xff Disc 1/a.flac");
+    }
+}
+
 void independentTogglesPreserveDirectoryExtensionAndRawFilename() {
     using namespace trackknife::operations;
     auto rename_layout = layout();
@@ -547,6 +573,7 @@ void mirrorModeReproducesSourceStructureBelowTheRoot() {
 int main() {
     mirrorModeReproducesSourceStructureBelowTheRoot();
     renameAndMoveUseFinalMetadataAndExposeSanitization();
+    aFilePlacedAtHomeKeepsItsFolderAsItIs();
     independentTogglesPreserveDirectoryExtensionAndRawFilename();
     forcedTargetExtensionRenamesAndResolvesInExpressions();
     linuxSanitizationAndTechnicalContextAreExact();

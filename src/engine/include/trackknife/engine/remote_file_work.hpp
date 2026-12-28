@@ -123,13 +123,16 @@ class RemoteFileWork final {
     [[nodiscard]] core::Result<void>
     release_undo_copies(std::span<const operations::UndoRequest> requests);
 
-    // These files converted by the engine with `preset`, each
-    // beside the file it is made from (convert.apply {beside}); `report`
-    // hears how many of how many are done.
+    // These files converted by the engine with `preset`, into a folder of its
+    // own under the id `held` (convert.apply {held}) until they are put in
+    // place or discarded; `report` hears how many of how many are done.
     using ConvertReport = std::function<void(std::size_t completed, std::size_t total)>;
     [[nodiscard]] core::Result<ConvertedFiles>
-    convert_beside(const std::vector<std::string>& raw_paths, const convert::EncoderPreset& preset,
-                   const ConvertReport& report, const core::CancellationToken& cancellation);
+    convert_held(const std::vector<std::string>& raw_paths, const convert::EncoderPreset& preset,
+                 const std::string& held, const ConvertReport& report,
+                 const core::CancellationToken& cancellation);
+    // What is left of them removed (convert.discard).
+    [[nodiscard]] core::Result<void> discard_converted(const std::string& held);
     // Stage 6: a library file as it is, fetched into `to` on this computer
     // (streams.ticket, then the stream port) -- what the converter reads
     // when it cannot reach the engine's files itself.

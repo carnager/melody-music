@@ -2353,10 +2353,10 @@ void write_wav_24_96(const std::filesystem::path& path) {
 }
 
 // The tagger's Convert step -- files converted by the engine
-// holding them, with a preset as Melody holds it, each beside the file it
-// is made from, which is left as it is.
-void the_engine_converts_beside_the_originals(const std::filesystem::path& directory,
-                                              const std::filesystem::path& fixtures) {
+// holding them, with a preset as Melody holds it, into a folder of its own
+// until the tagger puts them in place.
+void the_engine_holds_what_it_converts(const std::filesystem::path& directory,
+                                       const std::filesystem::path& fixtures) {
     namespace metadata = trackknife::metadata;
     const auto folder = directory / "beside";
     std::filesystem::create_directories(folder);
@@ -2401,22 +2401,36 @@ void the_engine_converts_beside_the_originals(const std::filesystem::path& direc
     require(!engine::decode_encoder_preset(malformed), "an invalid artwork flag is refused");
 
     Jobs jobs{directory / "beside.sqlite3"};
-    engine::register_convert_jobs(jobs.catalog, jobs.catalogue);
+    const auto converted = directory / "converted";
+    engine::register_convert_jobs(jobs.catalog, jobs.catalogue, converted);
+    engine::register_convert_methods(jobs.dispatcher, converted);
+    const auto held = core::StableId::random().to_string();
+    const auto discard = [&jobs](const std::string& id) {
+        return jobs.dispatcher.dispatch(protocol::Request{
+            .id = 1, .method = "convert.discard", .params = over_the_wire({{"held", id}})});
+    };
     const protocol::Json paths{protocol::encode_raw_path(hires.string()),
                                protocol::encode_raw_path(flac.string())};
     require(jobs.run("convert.apply", {{"paths", paths},
-                                       {"beside", true},
+                                       {"held", held},
                                        {"to", protocol::encode_raw_path(folder.string())},
                                        {"encoder", encoder}})
                 .contains("refused"),
-            "beside takes no folder to convert into");
-    require(jobs.run("convert.apply", {{"paths", paths}, {"beside", true}, {"encoder", both}})
+            "what is held is given no folder to go to");
+    require(jobs.run("convert.apply", {{"paths", paths}, {"held", held}, {"encoder", both}})
                 .contains("refused"),
             "nor an encoder it would refuse to save");
 
+    for (const auto* id : {"", ".", "../beside", "/"}) {
+        require(jobs.run("convert.apply", {{"paths", paths}, {"held", id}, {"encoder", encoder}})
+                        .contains("refused") &&
+                    discard(id).error,
+                "nor held under anything but an id");
+    }
+
     const auto outcome =
-        jobs.run("convert.apply", {{"paths", paths}, {"beside", true}, {"encoder", encoder}});
-    require(outcome.contains("result"), "the engine converts beside them");
+        jobs.run("convert.apply", {{"paths", paths}, {"held", held}, {"encoder", encoder}});
+    require(outcome.contains("result"), "the engine converts them");
     const auto made = engine::decode_converted_files(outcome.at("result"));
     require(made && made->files.size() == 2U && made->problems.empty(), "both are converted");
     const auto made_of = [&made](const std::filesystem::path& source) {
@@ -2429,12 +2443,14 @@ void the_engine_converts_beside_the_originals(const std::filesystem::path& direc
     };
     const auto from_hires = made_of(hires);
     const auto from_flac = made_of(flac);
-    require(from_hires == folder / "01 Hi-Res.flac",
+    require(from_hires == converted / held / "0" / "01 Hi-Res.flac",
             "a file of another format keeps its name, with the preset's extension");
-    require(from_flac == folder / "02 Tagged (FLAC 16-44).flac",
-            "one of the same format is named with the preset, never replacing itself");
+    require(from_flac == converted / held / "0" / "02 Tagged (FLAC 16-44).flac",
+            "one of the same format is named with the preset, to go beside itself");
     require(read_bytes(hires) == hires_before && read_bytes(flac) == flac_before,
             "the originals are left exactly as they were");
+    require(std::distance(std::filesystem::directory_iterator{folder}, {}) == 2,
+            "and nothing is put beside them");
     const auto probed = trackknife::formats::probe_local_media(from_hires.native());
     require(probed && probed->best_audio_stream &&
                 probed->audio_streams[static_cast<std::size_t>(*probed->best_audio_stream)]
@@ -2450,15 +2466,41 @@ void the_engine_converts_beside_the_originals(const std::filesystem::path& direc
                 original_tags->document.first_effective_value("title").has_value(),
             "with the tags of the file it was made from");
 
-    const auto again = jobs.run(
-        "convert.apply", {{"paths", protocol::Json{protocol::encode_raw_path(flac.string())}},
-                          {"beside", true},
+    // Files of one name are kept apart, and one whose names are taken beside
+    // it is numbered.
+    std::filesystem::create_directories(folder / "Disc 2");
+    const auto other = materialize(fixtures, "tagged-tone-flac", folder / "Disc 2/02 Tagged.flac");
+    std::ofstream{folder / "02 Tagged (FLAC 16-44).flac"} << "taken";
+    const auto second = core::StableId::random().to_string();
+    const auto again = jobs.run("convert.apply", {{"paths",
+                                                   {protocol::encode_raw_path(flac.string()),
+                                                    protocol::encode_raw_path(other.string())}},
+                                                  {"held", second},
+                                                  {"encoder", encoder}});
+    require(again.contains("result") &&
+                std::filesystem::exists(converted / second / "0/02 Tagged (FLAC 16-44) 2.flac") &&
+                std::filesystem::exists(converted / second / "1/02 Tagged (FLAC 16-44).flac"),
+            "what is made has a name of its own beside its original");
+    require(jobs.run("convert.apply", {{"paths", paths}, {"held", second}, {"encoder", encoder}})
+                .contains("refused"),
+            "an id holds one conversion");
+
+    require(!discard(second).error && !std::filesystem::exists(converted / second) &&
+                std::filesystem::exists(from_flac),
+            "discarded, those held under the id are gone, and only those");
+    require(!discard(second).error, "and there is no harm in saying so twice");
+
+    // One that cannot be converted: nothing is held.
+    std::ofstream{folder / "03 Broken.flac"} << "no audio";
+    const auto failed = core::StableId::random().to_string();
+    const auto partly = jobs.run(
+        "convert.apply", {{"paths",
+                           {protocol::encode_raw_path(flac.string()),
+                            protocol::encode_raw_path((folder / "03 Broken.flac").string())}},
+                          {"held", failed},
                           {"encoder", encoder}});
-    const auto twice = again.contains("result") ? engine::decode_converted_files(again.at("result"))
-                                                : trackknife::core::Result<engine::ConvertedFiles>{
-                                                      std::unexpected(trackknife::core::Error{})};
-    require(twice && twice->files.empty() && twice->problems.size() == 1U,
-            "both names taken, nothing is replaced and it is said why");
+    require(partly.contains("result") && !std::filesystem::exists(converted / failed),
+            "all of them are held, or none");
 }
 
 int main(int argc, char** argv) {
@@ -2484,7 +2526,7 @@ int main(int argc, char** argv) {
     other_players_ratings_are_imported(directory, argv[1]);
     naming_and_destinations_are_the_engines(directory);
     the_engine_writes_replaygain_in_one_job(directory, argv[1]);
-    the_engine_converts_beside_the_originals(directory, argv[1]);
+    the_engine_holds_what_it_converts(directory, argv[1]);
     a_client_does_file_work_through_the_engine(directory, argv[1]);
     the_engine_makes_the_taggers_lookups(directory);
     the_engine_measures_as_this_process_would(directory, argv[1]);

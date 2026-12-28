@@ -312,8 +312,9 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                 return undone;
             },
             .release_undo =
-                [work, ledger](std::vector<operations::UndoRequest> requests) {
-                    if (!work || requests.empty()) {
+                [work, ledger](std::vector<operations::UndoRequest> requests,
+                               std::vector<std::string> converted) {
+                    if (!work) {
                         return;
                     }
                     // What was sent goes from the outbox now: the library
@@ -321,16 +322,23 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                     auto sent = ledger->letGo(requests);
                     // Off the window's thread, and whether or not it is
                     // still there: the engine is told when it can be.
-                    static_cast<void>(QtConcurrent::run(
-                        [work, requests = std::move(requests), sent = std::move(sent)] {
-                            if (!sent.empty()) {
-                                static_cast<void>(work->release_sent(sent));
-                            }
+                    static_cast<void>(QtConcurrent::run([work, requests = std::move(requests),
+                                                         sent = std::move(sent),
+                                                         converted = std::move(converted)] {
+                        if (!sent.empty()) {
+                            static_cast<void>(work->release_sent(sent));
+                        }
+                        if (!requests.empty()) {
                             static_cast<void>(work->release_undo_copies(requests));
-                        }));
+                        }
+                        for (const auto& held : converted) {
+                            static_cast<void>(work->discard_converted(held));
+                        }
+                    }));
                 },
             // Converted where the files are, with Melody's preset.
             .convert = [work](std::vector<std::string> paths, convert::EncoderPreset preset,
+                              std::string held,
                               std::function<void(std::size_t, std::size_t)> report,
                               const core::CancellationToken& cancellation)
                 -> core::Result<engine::ConvertedFiles> {
@@ -338,7 +346,7 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                     return core::fail(core::ErrorCode::unsupported,
                                       "No engine to convert the files");
                 }
-                return work->convert_beside(paths, preset, report, cancellation);
+                return work->convert_held(paths, preset, held, report, cancellation);
             },
             .load_encoder_presets = presetAction(presets, &PresetService::loadEncoderPresets),
         },

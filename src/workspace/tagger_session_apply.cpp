@@ -210,7 +210,9 @@ void TaggerSession::startWritePlan() {
     const auto cover_policy = SettingsKeys::artworkPolicy();
     const auto has_path_operation =
         operation_selection.rename_files || operation_selection.move_files;
-    if (grid_model_ == nullptr || (!operation_selection.save_tags && !has_path_operation)) {
+    auto homes = unplacedHomes();
+    if (grid_model_ == nullptr ||
+        (!operation_selection.save_tags && !has_path_operation && homes.empty())) {
         return;
     }
     const auto refuse = [this](const QString& text) {
@@ -241,7 +243,7 @@ void TaggerSession::startWritePlan() {
     }
     auto draft = save_tags_ ? grid_model_->patches() : metadata::StagedMetadataPatchSet{};
     if (grid_model_->selection().item_count() == 0U ||
-        (draft.empty() && !has_path_operation && artwork_intents.empty())) {
+        (draft.empty() && !has_path_operation && artwork_intents.empty() && homes.empty())) {
         return;
     }
 
@@ -259,6 +261,7 @@ void TaggerSession::startWritePlan() {
         .artwork = std::move(artwork_intents),
         .cover_policy = cover_policy,
         .tools = services_.tools,
+        .homes = std::move(homes),
     };
     const auto cancellation = write_plan_cancellation_.token();
     write_plan_running_ = true;

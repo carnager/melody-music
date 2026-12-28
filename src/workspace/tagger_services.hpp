@@ -89,13 +89,15 @@ struct TaggerServices {
         std::vector<operations::UndoRequest>, const core::CancellationToken&)>
         undo;
     // The undo copies of those writes let go of, when the tagger
-    // that kept them closes. Asynchronous; nothing to wait for.
-    std::function<void(std::vector<operations::UndoRequest>)> release_undo;
-    // Files converted by the engine holding them with a preset,
-    // each beside the file it is made from; told how many of how many are
-    // done. Run on a worker.
+    // that kept them closes, and then what is left of the conversions it held
+    // under these ids. Asynchronous; nothing to wait for.
+    std::function<void(std::vector<operations::UndoRequest>, std::vector<std::string>)>
+        release_undo;
+    // Files converted by the engine holding them with a preset, into a
+    // folder of its own under an id until Apply puts them in place; told how
+    // many of how many are done. Run on a worker.
     std::function<core::Result<engine::ConvertedFiles>(
-        std::vector<std::string>, convert::EncoderPreset,
+        std::vector<std::string>, convert::EncoderPreset, std::string,
         std::function<void(std::size_t, std::size_t)>, const core::CancellationToken&)>
         convert{};
     // The person's saved encoder presets, beside the built-ins.

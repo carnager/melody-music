@@ -165,10 +165,13 @@ There are two ways to convert.
   this computer's files where they are, and downloads another engine's from
   it first, into a temporary folder removed afterwards.
 - **Convert** in the tag editor is an Apply action done by the engine holding
-  the files: each file is converted beside its original, the editor then
-  holds what was made, and the rest of Apply works on that. Whole files only.
+  the files: it converts them into a temporary folder of its own, the editor
+  then holds what was made, and the rest of Apply works on that and puts it in
+  place, beside the originals or where it is moved to. Whole files only.
   It is all or nothing: if one file fails, no other Apply action runs. The
-  source is kept and nothing is replaced.
+  source is kept and nothing is replaced. Until Apply succeeds nothing is
+  among the music, and Apply can be repeated without converting again; closing
+  the editor throws away what was not put in place.
 
 ### What a conversion does
 

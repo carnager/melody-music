@@ -59,6 +59,12 @@ struct OutputPathPlanningItem {
     std::string source_raw_path;
     core::LocalSourceRevision source_revision;
     metadata::MetadataDocument final_metadata;
+    // The folder the layout's %directory% and %path% speak of, where that is
+    // not the one the file is in: a file converted belongs to its original's.
+    std::optional<std::string> home_raw_path{};
+    // Moved to this place below the destination, as it is, rather than to where
+    // the layout's directory expression says.
+    std::optional<std::string> relative_directory{};
 };
 
 enum class ObservedOutputPathKind : std::uint8_t { file, directory, other };

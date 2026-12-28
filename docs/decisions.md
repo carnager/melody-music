@@ -78,7 +78,7 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 - **FFmpeg writes the audio, the tag layer writes the tags**, then everything is reread and must match, or the output is discarded.
 - **Loudness tags are always stripped from converted files**: the signal may have changed.
 - **Permanent gain is off at every start and preset, and confirmed each time**, because it cannot be undone by deleting tags.
-- **The tagger's Convert keeps the source and replaces nothing.** If one file fails, no other Apply action runs.
+- **The tagger's Convert keeps the source and replaces nothing.** If one file fails, no other Apply action runs. The files are made in a folder of the engine's own and are among the music only once Apply puts them there: made beside the originals, a refused Apply left them behind, and they blocked the next one.
 
 ## Library and schema
 

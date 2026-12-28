@@ -391,7 +391,8 @@ class TaggerSession final : public QObject {
     // flight to stop, and said so.
     [[nodiscard]] CloseAnswer requestClose();
     // It closes: the check in flight dropped, the draft thrown away when
-    // `discard`, and what its writes kept to undo let go of.
+    // `discard`, and what its writes kept to undo let go of, as what it
+    // converted and did not put in place.
     void closing(bool discard);
     // A feedback window closed, not to retry: the files Apply changed are
     // read again.
@@ -643,6 +644,13 @@ class TaggerSession final : public QObject {
     std::vector<persistence::SavedEncoderPreset> saved_encoder_presets_;
     // Converted once in this editor: what it holds is what was made.
     bool converted_{false};
+    // The ids the engine holds conversions under, let go of on closing; and
+    // for each file made there, the folder of its original. Kept once it is in
+    // place: undoing that puts it back where it was made.
+    std::vector<std::string> held_conversions_;
+    std::map<std::string, std::string> homes_;
+    // Of the files open, those not in place yet.
+    [[nodiscard]] std::map<std::string, std::string> unplacedHomes() const;
     QString converted_status_;
     // What was made, and the pending covers carried onto it.
     struct Conversion {

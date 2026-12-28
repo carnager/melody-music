@@ -428,9 +428,10 @@ RemoteFileWork::replaygain(const ReplayGainRequest& request, const ReplayGainRep
 }
 
 core::Result<ConvertedFiles>
-RemoteFileWork::convert_beside(const std::vector<std::string>& raw_paths,
-                               const convert::EncoderPreset& preset, const ConvertReport& report,
-                               const core::CancellationToken& cancellation) {
+RemoteFileWork::convert_held(const std::vector<std::string>& raw_paths,
+                             const convert::EncoderPreset& preset, const std::string& held,
+                             const ConvertReport& report,
+                             const core::CancellationToken& cancellation) {
     auto paths = Json::array();
     for (const auto& path : raw_paths) {
         paths.push_back(protocol::encode_raw_path(path));
@@ -438,7 +439,7 @@ RemoteFileWork::convert_beside(const std::vector<std::string>& raw_paths,
     auto outcome = requests::run_job(
         client(), "convert.apply",
         Json{{"paths", std::move(paths)},
-             {"beside", true},
+             {"held", held},
              {"encoder", encode_encoder_preset(preset)}},
         [&report](const Json& reported) {
             if (report && reported.is_object()) {
@@ -448,6 +449,11 @@ RemoteFileWork::convert_beside(const std::vector<std::string>& raw_paths,
         },
         cancellation);
     return outcome_of(outcome, decode_converted_files);
+}
+
+core::Result<void> RemoteFileWork::discard_converted(const std::string& held) {
+    return requests::acknowledge(
+        requests::call(client(), "convert.discard", Json{{"held", held}}, std::chrono::minutes{1}));
 }
 
 core::Result<FileTechnicals> RemoteFileWork::probe(const std::string& raw_path,

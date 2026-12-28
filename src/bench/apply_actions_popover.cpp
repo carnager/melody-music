@@ -83,8 +83,8 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     };
     int row = 0;
 
-    // Converted first, beside the originals; the rest is done to
-    // what was made. The presets are those of the Convert window.
+    // Converted first; the rest is done to what was made. The presets are those of the Convert
+    // window.
     convert_ = new QCheckBox(QStringLiteral("Convert"), this);
     convert_->setObjectName(QStringLiteral("bench-actions-convert"));
     connect(convert_, &QCheckBox::clicked, &session, &TaggerSession::chooseConvert);

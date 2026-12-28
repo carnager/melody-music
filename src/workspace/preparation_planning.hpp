@@ -35,6 +35,9 @@ struct PreparationRequest {
     std::vector<metadata::ArtworkWritePlanIntent> artwork;
     metadata::ArtworkStoragePolicy cover_policy;
     FileWorkTools tools;
+    // The folder of the original of each file converted and not yet in place.
+    // It goes there unless it is moved.
+    std::map<std::string, std::string> homes{};
 };
 
 // A ready plan can require cover confirmation. A blocked one lists

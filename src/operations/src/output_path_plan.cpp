@@ -531,9 +531,15 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
             item.source.raw_basename =
                 dot == std::string::npos || dot == 0U ? filename : filename.substr(0U, dot);
         } else {
-            const PathEvaluationContext context{input.final_metadata, input.source_raw_path,
-                                                target_extension};
-            if (operations.move_files) {
+            const auto spoken_of = input.home_raw_path
+                                       ? (std::filesystem::path{*input.home_raw_path} /
+                                          std::filesystem::path{input.source_raw_path}.filename())
+                                             .native()
+                                       : input.source_raw_path;
+            const PathEvaluationContext context{input.final_metadata, spoken_of, target_extension};
+            if (input.relative_directory) {
+                item.source.raw_relative_directory = *input.relative_directory;
+            } else if (operations.move_files) {
                 auto evaluated = titleformat::evaluate(
                     *directory_program, context,
                     titleformat::EvaluationOptions{.maximum_steps = 100'000U,
@@ -569,7 +575,7 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
             }
             if (auto valid = validate_utf8(item.source.raw_relative_directory,
                                            "evaluated relative directory");
-                !valid) {
+                !valid && !input.relative_directory) {
                 add_item_issue(item, OutputPathPlanIssueKind::invalid_expression_output,
                                valid.error().message);
             }
@@ -588,7 +594,11 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
 
         const auto portable = plan.layout.sanitization_policy.name == "portable";
         const auto sanitized_directory =
-            sanitize_directory(item.source.raw_relative_directory, portable);
+            input.relative_directory
+                ? SanitizedDirectory{.value = *input.relative_directory,
+                                     .components = {},
+                                     .changed = false}
+                : sanitize_directory(item.source.raw_relative_directory, portable);
         item.source.sanitized_relative_directory = sanitized_directory.value;
         SanitizedComponent sanitized_basename;
         if (operations.rename_files) {

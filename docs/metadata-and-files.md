@@ -104,9 +104,12 @@ at most twice, waiting as long as the service asks.
 The editor's **Apply** runs the actions checked in its popover, in this order:
 
 1. **Convert**, with an encoder preset from the Convert window: the engine
-   converts each whole file beside its source, which it keeps, and the rest of
-   Apply, staged covers included, is done to what was made. CUE tracks and subsongs are not files of
-   their own and cannot be converted here.
+   converts each whole file into a temporary folder, and the rest of Apply,
+   staged covers included, is done to what was made. That goes beside its
+   source, which is kept, or where **Move files** puts it. If Apply is refused,
+   fix what it lists and apply again; closing the editor instead throws the
+   converted files away. CUE tracks and subsongs are not files of their own and
+   cannot be converted here.
 2. **Save tags**: the draft, as the grid shows it.
 3. **Rename files** with a naming layout, **Move files** to a move destination
    of the engine holding the files.

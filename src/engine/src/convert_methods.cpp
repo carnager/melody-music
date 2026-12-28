@@ -2,6 +2,7 @@
 
 #include "trackknife/convert/preset.hpp"
 #include "trackknife/convert/scan.hpp"
+#include "trackknife/core/stable_id.hpp"
 #include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/engine/job_methods.hpp"
 #include "trackknife/engine/local_catalogue.hpp"
@@ -14,6 +15,7 @@
 #include <atomic>
 #include <cctype>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <set>
 #include <thread>
@@ -41,39 +43,51 @@ using protocol::Json;
     return std::ranges::contains(extensions, extension);
 }
 
-// Where a file converted beside it goes -- its own name with the
+// What a file's conversion is called beside it -- its own name with the
 // preset's extension, or, that being the file itself or taken, the preset's
-// name added: "01 Song (FLAC 16-44).flac". Nothing when that is taken too;
-// what is there is never replaced, nor one this job makes (`planned`).
-[[nodiscard]] std::optional<std::string> beside_target(const std::filesystem::path& source,
-                                                       const convert::EncoderPreset& preset,
-                                                       std::set<std::string>& planned) {
+// name added: "01 Song (FLAC 16-44).flac", and a number where that is taken
+// too. What is there is never replaced, nor one this job makes (`planned`).
+[[nodiscard]] std::string beside_name(const std::filesystem::path& source,
+                                      const convert::EncoderPreset& preset,
+                                      std::set<std::string>& planned) {
     const auto folder = source.parent_path();
     const auto stem = source.stem().native();
     const auto extension = "." + preset.file_extension;
     std::error_code looked;
     const auto free = [&](const std::filesystem::path& candidate) {
         return candidate != source && !planned.contains(candidate.native()) &&
-               !std::filesystem::exists(candidate, looked) && !looked;
+               !std::filesystem::exists(candidate, looked);
     };
     auto named = stem;
-    named.append(" (").append(preset.display_name).append(")").append(extension);
+    named.append(" (").append(preset.display_name).append(")");
     std::ranges::replace(named, '/', '-');
-    for (const auto& candidate : {folder / (stem + extension), folder / named}) {
-        if (free(candidate)) {
-            planned.insert(candidate.native());
-            return candidate.native();
-        }
+    auto candidate = folder / (stem + extension);
+    for (int number = 1; !free(candidate); ++number) {
+        candidate = folder / (number == 1 ? std::format("{}{}", named, extension)
+                                          : std::format("{} {}{}", named, number, extension));
     }
-    return std::nullopt;
+    planned.insert(candidate.native());
+    return candidate.filename().native();
+}
+
+// Where the conversions a client holds under this id are. Nothing for what is
+// no id: it names a folder.
+[[nodiscard]] std::optional<std::filesystem::path>
+held_folder(const std::filesystem::path& directory, const Json& params) {
+    const auto held = params.find("held");
+    if (held == params.end() || !held->is_string()) {
+        return std::nullopt;
+    }
+    const auto id = core::StableId::parse(held->get<std::string>());
+    return id ? std::optional{directory / id->to_string()} : std::nullopt;
 }
 
 struct ConvertRequest {
     std::vector<std::string> paths;
     std::string to;
-    // Each file converted into its own folder, beside the file it
-    // is made from, which is left as it is -- the tagger's Convert step.
-    bool beside{false};
+    // Converted into this folder of the engine's own, for the client that
+    // names it to put in place -- the tagger's Convert step.
+    std::optional<std::filesystem::path> held;
     // The naming layout itself, as the asker holds it -- an engine
     // keeps none; none keeps the files' places below the music folder.
     std::optional<operations::OutputLayoutProfile> layout;
@@ -84,7 +98,8 @@ struct ConvertRequest {
     bool dry_run{false};
 };
 
-[[nodiscard]] core::Result<ConvertRequest> request_of(const Json& params) {
+[[nodiscard]] core::Result<ConvertRequest> request_of(const Json& params,
+                                                      const std::filesystem::path& directory) {
     ConvertRequest request;
     const auto paths = params.find("paths");
     if (paths == params.end() || !paths->is_array() || paths->empty() || paths->size() > 100'000) {
@@ -98,12 +113,17 @@ struct ConvertRequest {
         }
         request.paths.push_back(std::move(*raw));
     }
-    request.beside = params.value("beside", false);
-    if (request.beside && (params.contains("to") || params.contains("layout"))) {
-        return std::unexpected(
-            bad_params("beside converts into each file's folder; no to or layout", "beside"));
-    }
-    if (!request.beside) {
+    if (params.contains("held")) {
+        request.held = held_folder(directory, params);
+        std::error_code looked;
+        if (!request.held || std::filesystem::exists(*request.held, looked)) {
+            return std::unexpected(bad_params("held is a new id", "held"));
+        }
+        if (params.contains("to") || params.contains("layout")) {
+            return std::unexpected(
+                bad_params("held conversions are put in place later; no to or layout", "held"));
+        }
+    } else {
         auto to = protocol::decode_raw_path(params.value("to", std::string{}));
         if (!to || !std::filesystem::path{*to}.is_absolute()) {
             return std::unexpected(bad_params("to is an absolute folder, an encoded path", "to"));
@@ -171,7 +191,21 @@ struct ConvertRequest {
 
 } // namespace
 
-void register_convert_methods(protocol::Dispatcher& dispatcher) {
+void register_convert_methods(protocol::Dispatcher& dispatcher,
+                              const std::filesystem::path& directory) {
+    dispatcher.on("convert.discard", [directory](const Json& params) -> core::Result<Json> {
+        const auto folder = held_folder(directory, params);
+        if (!folder) {
+            return std::unexpected(bad_params("the id held is required", "held"));
+        }
+        std::error_code error;
+        std::filesystem::remove_all(*folder, error);
+        if (error) {
+            return core::fail(core::ErrorCode::io,
+                              "the conversions could not be removed: " + error.message());
+        }
+        return Json::object();
+    });
     dispatcher.on("convert.presets", [](const Json&) -> core::Result<Json> {
         auto presets = Json::array();
         for (const auto& preset : convert::builtin_encoder_presets()) {
@@ -186,15 +220,17 @@ void register_convert_methods(protocol::Dispatcher& dispatcher) {
     });
 }
 
-void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
-    jobs.on("convert.apply", [&catalogue](const Json& params) -> core::Result<JobRegistry::Work> {
-        auto request = request_of(params);
+void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue,
+                           const std::filesystem::path& directory) {
+    using Work = core::Result<JobRegistry::Work>;
+    jobs.on("convert.apply", [&catalogue, directory](const Json& params) -> Work {
+        auto request = request_of(params, directory);
         if (!request) {
             return std::unexpected(std::move(request.error()));
         }
         auto layout = request->layout;
         std::vector<std::string> roots;
-        if (!layout && !request->beside) {
+        if (!layout && !request->held) {
             if (auto known = catalogue.roots()) {
                 for (const auto& root : *known) {
                     roots.push_back(
@@ -206,6 +242,17 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
                 roots = std::move(roots)](const core::CancellationToken& token,
                                           const JobRegistry::Reporter& report) {
             Json problems = Json::array();
+            // Held only once all of them are made; until then, whatever ends
+            // this leaves nothing behind.
+            struct Held {
+                std::optional<std::filesystem::path> folder;
+                ~Held() {
+                    if (folder) {
+                        std::error_code ignored;
+                        std::filesystem::remove_all(*folder, ignored);
+                    }
+                }
+            } unfinished{.folder = request.held};
             // The files, and the audio files in the folders.
             std::vector<std::string> sources;
             for (const auto& path : request.paths) {
@@ -242,6 +289,8 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
             std::vector<metadata::MetadataDocument> documents;
             std::vector<convert::ConversionScanItem> work;
             std::set<std::string> beside_targets;
+            // Files of one name in different folders are kept apart.
+            std::map<std::string, std::size_t> held_folders;
             for (const auto& path : sources) {
                 if (token.is_cancellation_requested()) {
                     return Json{{"error", Json{{"message", "stopped"}}}};
@@ -252,19 +301,20 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
                                        read.error().message);
                     continue;
                 }
-                if (request.beside) {
-                    auto target = beside_target(path, request.preset, beside_targets);
-                    if (!target) {
-                        problems.push_back(protocol::displayable_text(path) +
-                                           ": its conversion's name is taken beside it");
-                        continue;
-                    }
+                if (request.held) {
+                    const auto number =
+                        held_folders
+                            .try_emplace(std::filesystem::path{path}.parent_path().native(),
+                                         held_folders.size())
+                            .first->second;
+                    const auto target = *request.held / std::to_string(number) /
+                                        beside_name(path, request.preset, beside_targets);
                     work.push_back(
                         convert::ConversionScanItem{.item_index = documents.size(),
                                                     .source_raw_path = path,
                                                     .selection = {},
                                                     .range = std::nullopt,
-                                                    .destination_raw_path = std::move(*target),
+                                                    .destination_raw_path = target.native(),
                                                     .metadata = read->document});
                     documents.push_back(std::move(read->document));
                     continue;
@@ -368,13 +418,18 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
             if (!scanned) {
                 return Json{{"error", Json{{"message", scanned.error().message}}}};
             }
+            bool all_made = problems.empty() && !token.is_cancellation_requested();
             for (const auto& item : scanned->items) {
                 const bool made = item.state == convert::ConversionScanState::converted;
+                all_made = all_made && made;
                 files.push_back(
                     Json{{"source", protocol::encode_raw_path(item.source_raw_path)},
                          {"target", protocol::encode_raw_path(item.destination_raw_path)},
                          {"converted", made},
                          {"error", made || !item.issue ? Json() : Json(item.issue->message)}});
+            }
+            if (all_made) {
+                unfinished.folder.reset();
             }
             return Json{{"result", Json{{"files", std::move(files)},
                                         {"passed", passed},

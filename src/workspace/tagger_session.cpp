@@ -263,9 +263,6 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
 }
 
 TaggerSession::~TaggerSession() {
-    // Closed without closing(), what it kept to undo goes all the
-    // same.
-    releaseUndoCopies();
     write_plan_cancellation_.request_cancellation();
     apply_cancellation_.request_cancellation();
     if (write_plan_running_) {
@@ -286,6 +283,10 @@ TaggerSession::~TaggerSession() {
     }
     technical_cancellation_.request_cancellation();
     selection_watcher_.waitForFinished();
+    convert_watcher_.waitForFinished();
+    // Closed without closing(), what it kept to undo goes all the
+    // same.
+    releaseUndoCopies();
 }
 
 void TaggerSession::start() {
@@ -1277,6 +1278,8 @@ void TaggerSession::updateApplySummary() {
     }
     if (move_files_) {
         parts << QStringLiteral("move");
+    } else if (!unplacedHomes().empty()) {
+        parts << QStringLiteral("put beside the originals");
     }
     apply_summary_ = parts.isEmpty()
                          ? QString{}
@@ -1316,7 +1319,7 @@ bool TaggerSession::canApply() const {
     const auto converts = convert_on_apply_ && convertAvailable();
     return grid_model_ != nullptr && !provisional_ && !replaygain_running_ && !fetchingCovers() &&
            (has_metadata_effect || has_path_effect || replaygain_on_apply_ || converts ||
-            (artwork_ != nullptr && artwork_->hasPendingChanges())) &&
+            !unplacedHomes().empty() || (artwork_ != nullptr && artwork_->hasPendingChanges())) &&
            !transformation_catalog_loading_ && !write_plan_running_ && !applyRunning() &&
            !artwork_operation_running_;
 }
@@ -2906,8 +2909,9 @@ void TaggerSession::releaseUndoCopies() {
     for (auto& write : std::exchange(writes_, {})) {
         kept.insert(kept.end(), write.begin(), write.end());
     }
-    if (!kept.empty() && services_.release_undo) {
-        services_.release_undo(std::move(kept));
+    auto held = std::exchange(held_conversions_, {});
+    if ((!kept.empty() || !held.empty()) && services_.release_undo) {
+        services_.release_undo(std::move(kept), std::move(held));
     }
 }
 

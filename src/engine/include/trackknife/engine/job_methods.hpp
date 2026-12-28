@@ -95,7 +95,11 @@ class Workspace;
 //     total} and finishes with {result: {files: [{source, target,
 //     converted, error}], passed, problems: [message]}} -- `converted` false
 //     on a dry run -- or {error}.
-void register_convert_methods(protocol::Dispatcher& dispatcher);
-void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue);
+// `directory` is where conversions a client holds are kept until it puts them
+// in place.
+void register_convert_methods(protocol::Dispatcher& dispatcher,
+                              const std::filesystem::path& directory);
+void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue,
+                           const std::filesystem::path& directory);
 
 } // namespace trackknife::engine

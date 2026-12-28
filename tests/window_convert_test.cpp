@@ -3,6 +3,7 @@
 // The window test: converting files.
 
 #include "trackknife/convert/preset.hpp"
+#include "trackknife/core/engine_state.hpp"
 #include "trackknife/formats/probe.hpp"
 #include "trackknife/metadata/flac_mapping.hpp"
 #include "window_test.hpp"
@@ -21,6 +22,7 @@ class BenchMainWindowTest::Convert final : public window_test::Fixture {
     void convertDialogFetchesFilesItCannotReach();
     void theTaggerConvertsBesideBeforeTheRest();
     void coversStagedFollowTheConvertedFiles();
+    void whatIsConvertedIsPutInPlaceOnlyByApply();
 };
 
 void BenchMainWindowTest::Convert::ffmpegEncoderIsTheTagTagLibCallsEncoding() {
@@ -209,9 +211,9 @@ void BenchMainWindowTest::Convert::convertDialogFetchesFilesItCannotReach() {
 }
 
 // Convert in the tagger's Actions, with a preset of Melody's.
-// The engine holding the file converts it beside the original, which is
-// left as it is; the editor holds what was made, and the draft is written
-// to that.
+// The engine holding the file converts it in a folder of its own; the editor
+// holds what was made, the draft is written to that, and it ends beside the
+// original, which is left as it is.
 void BenchMainWindowTest::Convert::theTaggerConvertsBesideBeforeTheRest() {
     QSettings{}.setValue(QStringLiteral("properties/actions/rename-files"), false);
     QSettings{}.setValue(QStringLiteral("properties/actions/move-files"), false);
@@ -395,6 +397,148 @@ void BenchMainWindowTest::Convert::coversStagedFollowTheConvertedFiles() {
     QCOMPARE(fronts, 1);
     QVERIFY(source.open(QIODevice::ReadOnly));
     QCOMPARE(source.readAll(), original);
+}
+
+// Two discs with a file of one name, converted with a folder cover staged. An
+// Apply that is refused leaves nothing beside the originals and can be made
+// again; undone, what was made leaves the music too, and closing drops it.
+void BenchMainWindowTest::Convert::whatIsConvertedIsPutInPlaceOnlyByApply() {
+    for (const auto* action : {"rename-files", "move-files", "replaygain", "convert"}) {
+        QSettings{}.setValue(QStringLiteral("properties/actions/") + QLatin1String(action), false);
+    }
+    QSettings{}.setValue(QLatin1String(SettingsKeys::artwork_folder_image_key), true);
+    const auto restore = qScopeGuard(
+        [] { QSettings{}.remove(QLatin1String(SettingsKeys::artwork_folder_image_key)); });
+    QTemporaryDir media;
+    QVERIFY(media.isValid());
+    std::vector<std::string> originals;
+    for (const auto* disc : {"Disc 1", "Disc 2"}) {
+        QVERIFY(QDir{media.path()}.mkpath(QLatin1String(disc)));
+        const auto path = media.filePath(QLatin1String(disc) + QStringLiteral("/tune.flac"));
+        QVERIFY(materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"), path));
+        originals.push_back(QFile::encodeName(path).toStdString());
+    }
+    const auto save_cover = [](const QString& path, const QColor& colour) {
+        QImage cover{40, 40, QImage::Format_RGB32};
+        cover.fill(colour);
+        return cover.save(path);
+    };
+    const auto is_blue = [](const QString& path) {
+        return QImage{path}.pixelColor(5, 5).blue() > 128;
+    };
+    const auto picked = media.filePath(QStringLiteral("picked.png"));
+    QVERIFY(save_cover(picked, Qt::yellow));
+    // The folder covers there are replaced. A file is in the way of the name
+    // the layout gives.
+    for (const auto* disc : {"Disc 1", "Disc 2"}) {
+        QVERIFY(save_cover(media.filePath(QLatin1String(disc) + QStringLiteral("/cover.jpg")),
+                           Qt::blue));
+    }
+    QFile in_the_way{media.filePath(QStringLiteral("Disc 2/taken.flac"))};
+    QVERIFY(in_the_way.open(QIODevice::WriteOnly));
+    in_the_way.close();
+    const auto files_in = [&media](const QString& disc) {
+        return QDir{media.filePath(disc)}.entryList(QDir::Files | QDir::Hidden, QDir::Name);
+    };
+    const auto disc_1 = files_in(QStringLiteral("Disc 1"));
+    const auto disc_2 = files_in(QStringLiteral("Disc 2"));
+    const auto held = [] {
+        std::error_code none;
+        const auto folder = core::engine_state_directory() / "converted";
+        return std::filesystem::exists(folder, none) && !std::filesystem::is_empty(folder, none);
+    };
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    bool saved = false;
+    window.workspace_->preset_service_->saveOutputLayoutProfile(
+        persistence::SavedOutputLayoutProfile{
+            .id = core::StableId::random(),
+            .profile = operations::OutputLayoutProfile{.schema_version = 1U,
+                                                       .name = "In the way",
+                                                       .dialect = {},
+                                                       .relative_directory_expression = {},
+                                                       .basename_expression = "taken",
+                                                       .sanitization_policy = {"linux", 1U}}},
+        [&saved](const QString& error) { saved = error.isEmpty(); });
+    QTRY_VERIFY(saved);
+    window.workspace_->openLocalPaths(originals);
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    QTRY_COMPARE(tabs->count(), 1);
+    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
+    QTRY_COMPARE_WITH_TIMEOUT(view->model()->rowCount(), 2, 5'000);
+    view->selectAll();
+    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
+    window.findChild<QAction*>(QStringLiteral("action-track-properties"))->trigger();
+    auto* properties = window.findChild<QDialog*>(QStringLiteral("bench-metadata-properties"));
+    QVERIFY(properties != nullptr);
+    TaggerSession* session = nullptr;
+    ArtworkSession* artwork = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((session = properties->findChild<TaggerSession*>()) != nullptr &&
+                                 (artwork = properties->findChild<ArtworkSession*>()) != nullptr &&
+                                 session->convertAvailable() && session->renameAvailable(),
+                             10'000);
+    session->chooseRename(true);
+    session->chooseConvert(true);
+    const auto presets = session->encoderPresets();
+    const auto flac =
+        std::ranges::find(presets, QStringLiteral("flac"), &TaggerSession::Choice::id);
+    QVERIFY(flac != presets.end());
+    session->selectEncoderPreset(static_cast<int>(std::distance(presets.begin(), flac)));
+    artwork->setActive(true);
+    QTRY_VERIFY_WITH_TIMEOUT(artwork->canAdd(), 10'000);
+    artwork->stageFrontCover(picked);
+    QTRY_VERIFY(session->canApply());
+    session->startWritePlan();
+
+    QDialog* feedback = nullptr;
+    QTRY_VERIFY2_WITH_TIMEOUT((feedback = properties->findChild<QDialog*>(
+                                   QStringLiteral("bench-preparation-feedback"))) != nullptr,
+                              qPrintable(session->status()), 30'000);
+    feedback->close();
+    QCOMPARE(files_in(QStringLiteral("Disc 1")), disc_1);
+    QCOMPARE(files_in(QStringLiteral("Disc 2")), disc_2);
+    QVERIFY(held());
+
+    // Again, under the names they have.
+    session->chooseRename(false);
+    QTRY_VERIFY(session->canApply());
+    session->startWritePlan();
+    QDialogButtonBox* review = nullptr;
+    QTRY_VERIFY2_WITH_TIMEOUT((review = properties->findChild<QDialogButtonBox*>(
+                                   QStringLiteral("bench-folder-cover-review-buttons"))) != nullptr,
+                              qPrintable(session->status()), 10'000);
+    review->button(QDialogButtonBox::Save)->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(session->canUndoWrite(), qPrintable(session->status()), 10'000);
+    const auto name = QStringLiteral("tune (%1).flac").arg(flac->name);
+    for (const auto* disc : {"Disc 1", "Disc 2"}) {
+        const auto folder = media.filePath(QLatin1String(disc));
+        const auto made = metadata::read_local_artwork_inventory(
+            QFile::encodeName(folder + QLatin1Char('/') + name).toStdString());
+        QVERIFY(made.has_value());
+        QVERIFY(std::ranges::any_of(made->items, [](const auto& item) {
+            return item.role == metadata::ArtworkRole::front && item.width == 40U;
+        }));
+        QVERIFY(QFile::exists(folder + QStringLiteral("/cover.jpg")));
+        QVERIFY(!is_blue(folder + QStringLiteral("/cover.jpg")));
+    }
+
+    session->undoWrite();
+    QTRY_VERIFY_WITH_TIMEOUT(!session->undoingWrite() && !session->readingWritten(), 10'000);
+    QCOMPARE(files_in(QStringLiteral("Disc 1")), disc_1);
+    QCOMPARE(files_in(QStringLiteral("Disc 2")), disc_2);
+    QVERIFY(is_blue(media.filePath(QStringLiteral("Disc 1/cover.jpg"))));
+    QVERIFY(held());
+    // And once more: what was undone is still there to put in place.
+    QTRY_VERIFY(session->canApply());
+    session->startWritePlan();
+    const auto placed = media.filePath(QStringLiteral("Disc 2/") + name);
+    QTRY_VERIFY2_WITH_TIMEOUT(QFile::exists(placed), qPrintable(session->status()), 10'000);
+    QVERIFY(window_test::closeTaggerAfterWrite(window, 30'000));
+    QTRY_VERIFY_WITH_TIMEOUT(!held(), 10'000);
+    QVERIFY(QFile::exists(placed));
+    QVERIFY(QFile::exists(QFile::decodeName(QByteArray::fromStdString(originals.front()))));
 }
 
 } // namespace trackknife::bench

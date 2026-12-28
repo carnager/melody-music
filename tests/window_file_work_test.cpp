@@ -573,7 +573,7 @@ void BenchMainWindowTest::FileWork::applyMovesIntoAChosenFolder() {
                     return work->undo(requests, {}, cancellation);
                 },
             .release_undo =
-                [work](std::vector<operations::UndoRequest> requests) {
+                [work](std::vector<operations::UndoRequest> requests, std::vector<std::string>) {
                     static_cast<void>(work->release_undo_copies(requests));
                 },
         });

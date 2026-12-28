@@ -10,6 +10,19 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 49 (2026-12-28)
+
+What the tagger converts is held by the engine until it is put in place.
+
+- `convert.apply` takes `held`, in place of `to`, `layout` and level 38's
+  `beside`, which is gone: a new id the asker makes. The files are converted
+  into a folder of the engine's own, named as they would be beside their
+  originals -- with a number where both names are taken. The answer's targets
+  are the files there, to be tagged and moved as any file is. If one of them
+  is not converted, or the job is stopped, none is held.
+- `convert.discard {held}` -> `{}`: what is left under the id is removed.
+  An engine that starts removes all of them.
+
 ### Level 48 (2026-12-25)
 
 - The `artist.set_image` job accepts `{artist, image}` and returns

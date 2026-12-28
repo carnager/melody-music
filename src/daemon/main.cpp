@@ -765,11 +765,16 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     const auto follow_moves = engine::follow_moves(*workspace, catalogue, player.get(), list_sink);
     engine::register_file_work_jobs(job_catalogue, database, catalogue, follow_moves);
     // Conversion where the files are, as melody-cli convert asks it.
-    engine::register_convert_jobs(job_catalogue, catalogue);
-    engine::register_convert_methods(dispatcher);
+    const auto held_conversions = state_directory / "converted";
+    engine::register_convert_jobs(job_catalogue, catalogue, held_conversions);
+    engine::register_convert_methods(dispatcher, held_conversions);
     // Restore the configured backup location before recovering any interrupted writes.
     operations::set_undo_copy_folder(engine::undo_copy_folder(*workspace, database));
     auto file_work_recovery = engine::recover_file_work(database, catalogue, follow_moves);
+    // Conversions held by a client from before: nobody puts them in place now.
+    // After recovery, which may have been of one of them.
+    std::error_code left;
+    std::filesystem::remove_all(held_conversions, left);
     // Undo copies left from before -- by a tagger that never said
     // it closed -- are let go of once clients are answered, not before.
     const auto left_undo_copies = engine::kept_undo_copies(database);

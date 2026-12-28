@@ -17,10 +17,82 @@
 #include <utility>
 
 namespace trackknife::bench {
+namespace {
+
+[[nodiscard]] std::optional<std::string> valueOf(const std::map<std::string, std::string>& values,
+                                                 const std::string& key) {
+    const auto found = values.find(key);
+    return found == values.end() ? std::nullopt : std::optional{found->second};
+}
+
+struct Placement {
+    operations::DestinationProfile destination;
+    // Each file's folder below it.
+    std::map<std::string, std::string> relative;
+};
+
+// A move of every file to the folder it belongs in: its original's for one
+// converted, else the one it is in.
+[[nodiscard]] core::Result<Placement>
+placeAtHome(const metadata::StagedMetadataSelection& selection,
+            const std::map<std::string, std::string>& homes) {
+    std::map<std::string, std::filesystem::path> folders;
+    std::filesystem::path root;
+    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
+        const auto& path = selection.source(item).raw_path;
+        const std::filesystem::path home{
+            valueOf(homes, path).value_or(std::filesystem::path{path}.parent_path().native())};
+        folders.emplace(path, home);
+        if (root.empty()) {
+            root = home;
+            continue;
+        }
+        const auto [end, unused] =
+            std::mismatch(root.begin(), root.end(), home.begin(), home.end());
+        std::filesystem::path common;
+        for (auto part = root.begin(); part != end; ++part) {
+            common /= *part;
+        }
+        root = std::move(common);
+    }
+    if (root == root.root_path()) {
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "the originals share no folder; convert those of one folder at a time");
+    }
+    Placement placed{.destination = folderDestination(root.native()), .relative = {}};
+    for (const auto& [path, home] : folders) {
+        const auto below = home.lexically_relative(root);
+        placed.relative.emplace(path, below == "." ? std::string{} : below.native());
+    }
+    return placed;
+}
+
+} // namespace
 
 core::Result<operations::PreparationPlan>
 planPreparation(PreparationRequest request, const core::CancellationToken& cancellation) {
-    const auto& operation_selection = request.operations;
+    auto operation_selection = request.operations;
+    // Files converted go beside their originals unless they are moved elsewhere.
+    std::map<std::string, std::string> places;
+    if (!request.homes.empty() && !operation_selection.move_files) {
+        auto placed = placeAtHome(*request.selection, request.homes);
+        if (!placed) {
+            return std::unexpected(std::move(placed.error()));
+        }
+        operation_selection.move_files = true;
+        request.destination = std::move(placed->destination);
+        places = std::move(placed->relative);
+        if (!request.layout) {
+            // Neither renamed nor moved, it keeps its name.
+            request.layout =
+                operations::OutputLayoutProfile{.schema_version = 1U,
+                                                .name = "in place",
+                                                .dialect = {},
+                                                .relative_directory_expression = {},
+                                                .basename_expression = "$info(filename)",
+                                                .sanitization_policy = {"linux", 1U}};
+        }
+    }
     const auto& tools = request.tools;
     const auto& draft = request.draft;
     // Automatic scripts already staged their edits into the draft.
@@ -83,6 +155,8 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
                 .source_raw_path = source.raw_path,
                 .source_revision = *source.source_revision,
                 .final_metadata = std::move((*documents)[item_index]),
+                .home_raw_path = valueOf(request.homes, source.raw_path),
+                .relative_directory = valueOf(places, source.raw_path),
             });
         }
         auto planned = operations::plan_output_paths(
@@ -137,6 +211,14 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
             auto artwork = std::make_shared<metadata::ArtworkWritePlanSource>(*source.artwork);
             artwork->folder_image->raw_path =
                 (std::filesystem::path{*found->second.begin()} / image.filename()).native();
+            if (!artwork->folder_image->original) {
+                auto there =
+                    tools.artwork.destination(artwork->folder_image->raw_path, cancellation);
+                if (!there) {
+                    return std::unexpected(std::move(there.error()));
+                }
+                artwork->folder_image->original = std::move(*there);
+            }
             source.artwork = std::move(artwork);
         }
     }
