@@ -73,19 +73,19 @@ album_group_input(const std::string& raw_path, const metadata::MetadataDocument&
     };
 }
 
-// What the Actions popover was last set to.
-constexpr auto remembered_save_tags_key = "properties/actions/save-tags";
-constexpr auto remembered_rename_key = "properties/actions/rename-files";
-constexpr auto remembered_move_key = "properties/actions/move-files";
-constexpr auto remembered_layout_key = "properties/actions/naming-layout";
-constexpr auto remembered_destination_prefix = "properties/actions/move-destination/";
-constexpr auto remembered_move_target_prefix = "properties/actions/move-target/";
-constexpr auto remembered_move_folder_prefix = "properties/actions/move-folder/";
-constexpr auto remembered_library_folder_prefix = "properties/actions/move-library-folder/";
-constexpr auto remembered_replaygain_key = "properties/actions/replaygain";
-constexpr auto remembered_skip_existing_gain_key = "properties/actions/replaygain-skip-existing";
-constexpr auto remembered_convert_key = "properties/actions/convert";
-constexpr auto remembered_convert_preset_key = "properties/actions/convert-preset";
+// What the Actions popover was last set to, in the group its application keeps.
+constexpr auto remembered_save_tags_key = "save-tags";
+constexpr auto remembered_rename_key = "rename-files";
+constexpr auto remembered_move_key = "move-files";
+constexpr auto remembered_layout_key = "naming-layout";
+constexpr auto remembered_destination_prefix = "move-destination/";
+constexpr auto remembered_move_target_prefix = "move-target/";
+constexpr auto remembered_move_folder_prefix = "move-folder/";
+constexpr auto remembered_library_folder_prefix = "move-library-folder/";
+constexpr auto remembered_replaygain_key = "replaygain";
+constexpr auto remembered_skip_existing_gain_key = "replaygain-skip-existing";
+constexpr auto remembered_convert_key = "convert";
+constexpr auto remembered_convert_preset_key = "convert-preset";
 
 constexpr auto properties_geometry_key = "workspace/metadata-properties-geometry-v1";
 constexpr auto properties_metadata_splitter_key =
@@ -128,7 +128,8 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
     loading_text_ = QStringLiteral("Preparing metadata grid…");
     output_profile_status_ = QStringLiteral("Loading output profiles…");
     {
-        const QSettings remembered;
+        QSettings remembered;
+        remembered.beginGroup(services_.choices_group);
         save_tags_ = remembered.value(QLatin1String(remembered_save_tags_key), true).toBool();
         wants_rename_ = remembered.value(QLatin1String(remembered_rename_key), false).toBool();
         wants_move_ = remembered.value(QLatin1String(remembered_move_key), false).toBool();
@@ -2809,6 +2810,7 @@ void TaggerSession::reconcileOutputProfileChoices() {
 
 void TaggerSession::rememberActionChoices() const {
     QSettings settings;
+    settings.beginGroup(services_.choices_group);
     settings.setValue(QLatin1String(remembered_save_tags_key), save_tags_);
     settings.setValue(QLatin1String(remembered_rename_key), wants_rename_);
     settings.setValue(QLatin1String(remembered_move_key), wants_move_);

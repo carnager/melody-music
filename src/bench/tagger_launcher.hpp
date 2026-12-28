@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-#include "bench/remote_engines.hpp"
 #include "trackknife/core/cancellation.hpp"
 
 #include <QWidget>
@@ -25,7 +24,7 @@ class TaggerLauncher final : public QWidget {
     Q_OBJECT
   public:
     explicit TaggerLauncher(PresetService& presets);
-    void openFiles(std::vector<std::string> paths, std::optional<RemoteEngineSetting> remote = {});
+    void openFiles(std::vector<std::string> paths);
 
   protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -34,7 +33,6 @@ class TaggerLauncher final : public QWidget {
   private:
     void busy(bool opening);
     void edit(TaggerFiles files);
-    void chooseRemoteFolder(const RemoteEngineSetting& remote);
     PresetService& presets_;
     QLabel* status_;
     QWidget* choices_;

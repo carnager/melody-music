@@ -233,6 +233,11 @@ OutputProfilesManager::OutputProfilesManager(OutputProfileStore store, QTabWidge
     typed(directory_expression_, &ProfilesSession::setDirectoryExpression);
     typed(basename_expression_, &ProfilesSession::setBasenameExpression);
     typed(destination_name_, &ProfilesSession::setDestinationName);
+    connect(destination_root_, &QLineEdit::textChanged, this, [this](const QString& text) {
+        if (!syncing_) {
+            session_->chooseRoot(QFile::encodeName(text).toStdString());
+        }
+    });
     connect(sanitization_policy_, &QComboBox::currentIndexChanged, this, [this] {
         if (!syncing_) {
             session_->setSanitization(sanitization_policy_->currentData().toString());

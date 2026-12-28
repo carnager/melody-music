@@ -251,18 +251,11 @@ QString ProfilesSession::summary() const {
     for (const auto& held : held_) {
         destinations += held.destinations.size();
     }
-    auto text =
-        QStringLiteral("%1 naming %2 · %3 move %4")
-            .arg(layouts_.size())
-            .arg(layouts_.size() == 1U ? QStringLiteral("layout") : QStringLiteral("layouts"))
-            .arg(destinations)
-            .arg(destinations == 1U ? QStringLiteral("destination")
-                                    : QStringLiteral("destinations"));
-    // One place: which one; more: each lists its own.
-    if (places_.size() == 1U) {
-        text += QStringLiteral(" on %1").arg(places_.front().name);
-    }
-    return text;
+    return QStringLiteral("%1 naming %2 · %3 move %4")
+        .arg(layouts_.size())
+        .arg(layouts_.size() == 1U ? QStringLiteral("layout") : QStringLiteral("layouts"))
+        .arg(destinations)
+        .arg(destinations == 1U ? QStringLiteral("destination") : QStringLiteral("destinations"));
 }
 
 void ProfilesSession::rebuildLists(const std::optional<core::StableId> layout_id,

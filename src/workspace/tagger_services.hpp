@@ -103,6 +103,8 @@ struct TaggerServices {
     // The person's saved encoder presets, beside the built-ins.
     std::function<void(std::function<void(std::vector<persistence::SavedEncoderPreset>, QString)>)>
         load_encoder_presets{};
+    // Where what Apply was last set to is remembered: each application its own.
+    QString choices_group{QStringLiteral("properties/actions")};
 };
 
 // What a tag editor is given for files `work` holds: where it
@@ -121,12 +123,9 @@ struct LocalTrackRow;
 [[nodiscard]] std::span<const std::string_view> taggerFields();
 [[nodiscard]] MetadataPropertiesSourceReader taggerFileSources(std::vector<LocalTrackRow> files);
 
-// An editor that owns no playlist. Keep the preset service alive until the
-// last editor closes. The engine is fixed for the lifetime of the selection.
-[[nodiscard]] TaggerOpening taggerForEngine(PresetService& presets, const EngineKey& key,
-                                            const QString& name,
-                                            const std::shared_ptr<engine::RemoteFileWork>& work);
-[[nodiscard]] EngineFolderLister taggerFolders(QObject* context,
-                                               const std::shared_ptr<engine::RemoteFileWork>& work);
+// Melody Tagger's editor: files on this computer and no playlist. Keep the
+// preset service alive until the last editor closes.
+[[nodiscard]] TaggerOpening standaloneTagger(PresetService& presets,
+                                             const std::shared_ptr<engine::RemoteFileWork>& work);
 
 } // namespace trackknife::bench

@@ -2,7 +2,6 @@
 #include "bench/tagger_launcher.hpp"
 
 #include "bench/catalogue_source.hpp"
-#include "bench/engine_folder_dialog.hpp"
 #include "bench/metadata_properties_dialog.hpp"
 #include "bench/settings_dialog.hpp"
 #include "bench/undo_location_widget.hpp"
@@ -18,7 +17,6 @@
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QProgressBar>
@@ -33,38 +31,26 @@ namespace trackknife::bench {
 
 struct TaggerFiles {
     std::shared_ptr<engine::RemoteFileWork> work;
-    EngineKey key;
-    QString name;
     DiscoveryOutcome discovered;
     std::vector<EngineInterruption> interruptions;
 };
 
 namespace {
 TaggerFiles readSelection(const std::vector<std::string>& paths,
-                          const std::optional<RemoteEngineSetting>& remote,
                           const core::CancellationToken& cancelled) {
     TaggerFiles result;
     if (cancelled.is_cancellation_requested())
         return result;
     auto& error = result.discovered.failure;
-    auto source = remote
-                      ? std::make_unique<CatalogueSource>(remote->address, sharedEnginePassword())
-                      : std::make_unique<CatalogueSource>();
-    if (source->endpoint() && source->endpoint()->tcp()) {
-        static_cast<void>(source->open());
+    CatalogueSource source;
+    if (source.endpoint() && source.endpoint()->tcp()) {
+        static_cast<void>(source.open());
     }
-    if (!source->reachable()) {
-        error = source->describe();
+    if (!source.reachable()) {
+        error = source.describe();
         return result;
     }
-    if (remote && (source->engineId().isEmpty() ||
-                   (!remote->id.isEmpty() && source->engineId() != remote->id))) {
-        error = QObject::tr("The engine at this address does not match the saved engine.");
-        return result;
-    }
-    result.key = remote ? EngineKey::fromText(source->engineId()) : EngineKey::local();
-    result.name = remote ? source->name() : QObject::tr("This computer");
-    result.work = std::make_shared<engine::RemoteFileWork>(*source->endpoint());
+    result.work = std::make_shared<engine::RemoteFileWork>(*source.endpoint());
     if (cancelled.is_cancellation_requested())
         return result;
     auto report = result.work->interrupted();
@@ -83,10 +69,9 @@ TaggerFiles readSelection(const std::vector<std::string>& paths,
 void showSettings(MetadataPropertiesDialog* editor, const TaggerFiles& target,
                   const OutputProfileStore& profiles, SettingsPage page, bool destinations) {
     const auto& work = target.work;
-    auto undo = [work, key = target.key, name = target.name](QWidget* parent) {
-        auto folders = key.isLocal() ? EngineFolderLister{} : taggerFolders(parent, work);
-        auto* session = new UndoLocationSession(work, std::move(folders), parent);
-        return new UndoLocationWidget(*session, name, parent);
+    auto undo = [work](QWidget* parent) {
+        auto* session = new UndoLocationSession(work, {}, parent);
+        return new UndoLocationWidget(*session, QObject::tr("This computer"), parent);
     };
     auto* settings = new SettingsDialog(editor, profiles, {}, {}, {}, std::move(undo),
                                         SettingsDialog::Scope::tagger);
@@ -101,7 +86,7 @@ void showSettings(MetadataPropertiesDialog* editor, const TaggerFiles& target,
         static_cast<void>(QtConcurrent::run([work] { configureTaggerLookups(*work, true); }));
     });
     if (destinations)
-        settings->showDestinationsOf(target.key.text());
+        settings->showDestinationsOf(EngineKey::local().text());
     else if (page == SettingsPage::naming)
         settings->showNamingLayouts();
     else
@@ -164,38 +149,11 @@ TaggerLauncher::TaggerLauncher(PresetService& presets) : presets_(presets) {
             openFiles({QFile::encodeName(path).toStdString()});
     });
     choices->addWidget(folder);
-    const auto engines = loadRemoteEngines();
-    if (!engines.empty()) {
-        auto* pick = new QPushButton(tr("Open from engine…"), choices_);
-        auto* menu = new QMenu(pick);
-        for (const auto& engine : engines) {
-            menu->addAction(engine.label(), this, [this, engine] { chooseRemoteFolder(engine); });
-        }
-        pick->setMenu(menu);
-        choices->addWidget(pick);
-    }
     retry_ = new QPushButton(tr("Retry"), choices_);
     choices->addWidget(retry_);
     layout->addWidget(choices_);
     busy(false);
     new QShortcut(QKeySequence::Cancel, this, [this] { close(); });
-}
-
-void TaggerLauncher::chooseRemoteFolder(const RemoteEngineSetting& remote) {
-    auto endpoint = protocol::Endpoint::parse(remote.address.toStdString(),
-                                              sharedEnginePassword().toStdString());
-    if (!endpoint) {
-        status_->setText(tr("Invalid engine address"));
-        return;
-    }
-    auto work = std::make_shared<engine::RemoteFileWork>(std::move(*endpoint));
-    auto folders = taggerFolders(this, work);
-    folders.make = {};
-    auto* picker = new EngineFolderDialog(remote.label(), std::move(folders), {}, this);
-    picker->setAttribute(Qt::WA_DeleteOnClose);
-    connect(picker, &EngineFolderDialog::folderChosen, this,
-            [this, remote](const QByteArray& path) { openFiles({path.toStdString()}, remote); });
-    picker->open();
 }
 
 void TaggerLauncher::busy(bool opening) {
@@ -233,8 +191,7 @@ bool TaggerLauncher::eventFilter(QObject* watched, QEvent* event) {
     return QWidget::eventFilter(watched, event);
 }
 
-void TaggerLauncher::openFiles(std::vector<std::string> paths,
-                               std::optional<RemoteEngineSetting> remote) {
+void TaggerLauncher::openFiles(std::vector<std::string> paths) {
     show();
     raise();
     activateWindow();
@@ -245,7 +202,7 @@ void TaggerLauncher::openFiles(std::vector<std::string> paths,
     status_->setText(tr("Opening files…"));
     busy(true);
     auto* watcher = new QFutureWatcher<TaggerFiles>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token, paths, remote] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token, paths] {
         watcher->deleteLater();
         if (token.is_cancellation_requested())
             return;
@@ -257,8 +214,7 @@ void TaggerLauncher::openFiles(std::vector<std::string> paths,
         if (!found.failure.isEmpty() || found.rows.empty()) {
             status_->setText(found.failure.isEmpty() ? tr("No audio files could be opened.")
                                                      : found.failure);
-            connect(retry_, &QPushButton::clicked, this,
-                    [this, paths, remote] { openFiles(paths, remote); });
+            connect(retry_, &QPushButton::clicked, this, [this, paths] { openFiles(paths); });
             retry_->show();
             adjustSize();
             return;
@@ -276,19 +232,17 @@ void TaggerLauncher::openFiles(std::vector<std::string> paths,
         edit(std::move(result));
         hide();
     });
-    watcher->setFuture(QtConcurrent::run([paths = std::move(paths), remote = std::move(remote),
-                                          token] { return readSelection(paths, remote, token); }));
+    watcher->setFuture(QtConcurrent::run(
+        [paths = std::move(paths), token] { return readSelection(paths, token); }));
 }
 
 void TaggerLauncher::edit(TaggerFiles files) {
-    auto opening = taggerForEngine(presets_, files.key, files.name, files.work);
+    auto opening = standaloneTagger(presets_, files.work);
     auto profiles = opening.services.output_profile_store;
     auto& rows = files.discovered.rows;
     const auto count = rows.size();
     auto reader = taggerFileSources(std::move(rows));
     auto* editor = createTaggerWindow(count, std::move(reader), std::move(opening));
-    if (!files.key.isLocal())
-        editor->setWindowTitle(editor->windowTitle() + tr(" · %1").arg(files.name));
     editor->enableStandaloneActions(this);
     connect(editor, &MetadataPropertiesDialog::openFilesRequested, this, [this] { openFiles({}); });
     auto* recovery = interruptedFilesDialog(files.interruptions, editor);

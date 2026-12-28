@@ -4,7 +4,8 @@
 Choose **Open With → Melody Tagger** on an album folder or a selection of
 audio files. The same [Edit tags](metadata-and-files.md#the-tag-editor)
 window you get with **Alt+Return** in Melody opens. You can use it without
-starting the player, creating a playlist or adding a library root.
+starting the player, creating a playlist or adding a library root. It edits
+files on this computer; tag those of another engine from Melody.
 
 From a shell or another player, pass each file or folder as a separate
 argument. The optional `--` ends option handling.
@@ -17,10 +18,7 @@ melody-tagger -- "01 - First.flac" "02 - Second.flac"
 ## Choosing files
 
 - Start **Melody Tagger** without arguments to drop a selection, **Open
-  files…** or **Open folder…**. These paths belong to this computer.
-- **Open from engine…** appears when you have engines saved in Melody.
-  Pick one and browse its folders. Files and move destinations belong to
-  the chosen engine for the life of that window.
+  files…** or **Open folder…**.
 - **Open…** (**Ctrl+O**) or dropping files on the file list opens another
   editor. Dropping a cover on the artwork area still sets the cover.
 - Cancelling an opening discards its result. The engine can finish a folder
@@ -35,9 +33,10 @@ in the review and are applied. The usual [Apply rules](metadata-and-files.md#app
 cover tags, artwork and moves. Keep the editor open while you need to undo
 its writes. Closing the last window exits the tagger.
 
-The tagger shares Melody's scripts, layouts, encoder presets and preferences.
-**Settings** shows file operations, covers and metadata services. Use Melody
-to manage engine connections or to send files to a different library.
+The tagger shares Melody's scripts, naming layouts and encoder presets, and
+keeps to itself what Apply was last set to. **Settings** shows file
+operations, covers and metadata services, and the folders files are moved to:
+**Move destinations**, picked with **Browse…** or typed.
 
 ## Installation
 
@@ -61,7 +60,7 @@ Both applications use [createTaggerWindow](../src/bench/metadata_properties_dial
 and [TaggerSession](../src/workspace/tagger_session.hpp) in process. The
 [internal C++ interface](../src/workspace/tagger_services.hpp) pairs a source
 reader with the services of one engine. The standalone host uses
-`taggerFileSources` and `taggerForEngine`. Melody supplies playlist rows and
+`taggerFileSources` and `standaloneTagger`. Melody supplies playlist rows and
 adds callbacks for refreshing tabs and sending files to a library.
 
 The session keeps the original revisions and raw paths, draft, review and

@@ -29,6 +29,7 @@ class StandaloneTaggerTest final : public window_test::Fixture {
     void folderEditsAndUndoesWithoutImporting();
     void editorsKeepTheirOwnSelection();
     void cancelledOpenDoesNotReplaceNextSelection();
+    void keepsItsOwnChoicesAndATypedDestination();
 };
 
 void StandaloneTaggerTest::folderEditsAndUndoesWithoutImporting() {
@@ -103,8 +104,7 @@ void StandaloneTaggerTest::editorsKeepTheirOwnSelection() {
     QTRY_VERIFY(first_session && first_session->ready() && !first_session->provisional());
     QCOMPARE(first_session->gridModel()->selection().source(0).raw_path, raw);
     QVERIFY(first_session->gridModel()->selection().source(0).source_revision);
-    launcher.openFiles({QFile::encodeName(second).toStdString()},
-                       RemoteEngineSetting{.address = engine_.socket(), .id = {}, .name = {}});
+    launcher.openFiles({QFile::encodeName(second).toStdString()});
     QTRY_VERIFY(visibleEditor(first));
     QPointer<MetadataPropertiesDialog> other{visibleEditor(first)};
     auto* session = other->findChild<TaggerSession*>();
@@ -153,6 +153,53 @@ void StandaloneTaggerTest::cancelledOpenDoesNotReplaceNextSelection() {
     QVERIFY(!visibleEditor(editor));
     editor->close();
     QTRY_VERIFY(!editor);
+}
+
+// What Apply was last set to here is not what Melody's own tagger is set to;
+// and the folder typed for a move destination is the one saved.
+void StandaloneTaggerTest::keepsItsOwnChoicesAndATypedDestination() {
+    QTemporaryDir media;
+    const auto path = media.filePath(QStringLiteral("track.flac"));
+    QVERIFY(materialize_audio_fixture(QStringLiteral("rich-metadata-flac.b64"), path));
+    const auto rename = QStringLiteral("properties/actions/rename-files");
+    QSettings{}.setValue(rename, true);
+    PresetService presets{core::presets_database_path()};
+    TaggerLauncher launcher{presets};
+    launcher.openFiles({QFile::encodeName(path).toStdString()});
+    QTRY_VERIFY(visibleEditor());
+    QPointer<MetadataPropertiesDialog> editor{visibleEditor()};
+    auto* session = editor->findChild<TaggerSession*>();
+    QTRY_VERIFY(session && session->ready() && !session->provisional());
+    QVERIFY(!session->renameFiles());
+    session->chooseReplayGain(true);
+    QVERIFY(QSettings{}.value(QStringLiteral("tagger/actions/replaygain")).toBool());
+    QVERIFY(!QSettings{}.contains(QStringLiteral("properties/actions/replaygain")));
+    QVERIFY(QSettings{}.value(rename).toBool());
+
+    emit editor->openDestinationsRequested();
+    auto* dialog = editor->findChild<SettingsDialog*>();
+    QVERIFY(dialog);
+    auto* name = dialog->findChild<QLineEdit*>(QStringLiteral("bench-destination-name"));
+    auto* root = dialog->findChild<QLineEdit*>(QStringLiteral("bench-destination-root"));
+    auto* save = dialog->findChild<QPushButton*>(QStringLiteral("bench-destination-save"));
+    QVERIFY(name && root && save);
+    QTRY_VERIFY(root->isEnabled());
+    name->setText(QStringLiteral("Rips"));
+    const auto folder = media.filePath(QStringLiteral("Rips"));
+    root->clear();
+    QTest::keyClicks(root, folder);
+    QCOMPARE(root->text(), folder);
+    QVERIFY(save->isEnabled());
+    save->click();
+    QTRY_COMPARE(session->destinations().size(), 1U);
+    QCOMPARE(session->destinations().front().name, QStringLiteral("Rips"));
+    session->selectDestination(0);
+    QCOMPARE(session->moveFolderStart(), QFile::encodeName(folder).toStdString());
+    dialog->close();
+    editor->close();
+    QTRY_VERIFY(!editor);
+    QSettings{}.remove(QStringLiteral("properties/actions"));
+    QSettings{}.remove(QStringLiteral("tagger/actions"));
 }
 } // namespace trackknife::bench
 

@@ -608,6 +608,7 @@ void Workspace::dropSentRows(const std::vector<std::string>& raw_paths) {
     }
 }
 
+namespace {
 EngineFolderLister taggerFolders(QObject* context,
                                  const std::shared_ptr<engine::RemoteFileWork>& work) {
     EngineFolderLister lister;
@@ -636,6 +637,7 @@ EngineFolderLister taggerFolders(QObject* context,
     };
     return lister;
 }
+} // namespace
 
 EngineFolderLister
 Workspace::engineFolderLister(const std::shared_ptr<engine::RemoteFileWork>& work) {
@@ -900,11 +902,14 @@ OutputProfileStore profileStore(PresetService* presets, DestinationPlace destina
 
 } // namespace
 
-TaggerOpening taggerForEngine(PresetService& presets, const EngineKey& key, const QString& name,
-                              const std::shared_ptr<engine::RemoteFileWork>& work) {
-    auto place = destinationPlace(&presets, key, name, work);
-    return editorServices(&presets, key, work, profileStore(&presets, place, {place}),
-                          std::make_shared<SentLedger>(), {});
+TaggerOpening standaloneTagger(PresetService& presets,
+                               const std::shared_ptr<engine::RemoteFileWork>& work) {
+    const auto key = EngineKey::local();
+    auto place = destinationPlace(&presets, key, QObject::tr("this computer"), work);
+    auto opening = editorServices(&presets, key, work, profileStore(&presets, place, {place}),
+                                  std::make_shared<SentLedger>(), {});
+    opening.services.choices_group = QStringLiteral("tagger/actions");
+    return opening;
 }
 
 OutputProfileStore Workspace::buildOutputProfileStore(const EngineKey& destinations_of) {
