@@ -126,12 +126,6 @@ void ListsCatalog::open(const EngineKey& engine, const QString& id) {
     work_.openEngineList(engine, id);
 }
 
-void ListsCatalog::close(const EngineKey&, const QString& id) {
-    if (auto* tab = work_.tabForDocument(id); tab != nullptr && !tab->document.pinned) {
-        emit closeWanted(id);
-    }
-}
-
 void ListsCatalog::save(const EngineKey& engine, const QString& id) {
     const QPointer self{this};
     work_.openEngineList(engine, id, [self] {

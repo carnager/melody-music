@@ -245,7 +245,10 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void refreshTabActions();
     void refreshListHistoryActions() override;
     void replayListEdit(bool undo);
-    void closeTabAt(int index);
+    void closeTabAt(int index, bool end_queue = false);
+    // Closed by the person here: the list that is playing asks first, and
+    // stops with its tab.
+    void closeTabAsked(int index);
     // Most-recently-visited tabs, newest first, so closing one returns to
     // where you came from rather than to its neighbour.
     QList<QPointer<QWidget>> tab_visit_history_;

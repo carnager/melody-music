@@ -674,6 +674,11 @@ class Workspace final : public QObject {
     void previous();
     void next();
     void stop();
+    // Whether the engine that plays is on this list, paused included.
+    [[nodiscard]] bool playsFrom(const ListTab& tab) const;
+    // Stops it and empties its queue when that is this list: a queue left
+    // would open the list again at the next connection.
+    void endQueueOf(const ListTab& tab);
     void setVolume(int percent);
     void setRepeat(bool on);
     void setRandom(bool on);

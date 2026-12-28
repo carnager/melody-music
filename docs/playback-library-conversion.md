@@ -85,7 +85,8 @@ player can follow it even when you change the order.
   desktop's empty startup tab appears on the engine once you edit it.
 - **Save** gives the playlist a file in the engine's playlist folder.
   Its identity stays the same and later edits also update the file.
-- **Close** hides a tab on this desktop. **Delete** removes the playlist
+- **Close** hides a tab on this desktop, and stops playback when it is the
+  one playing. **Delete** removes the playlist
   for everyone on that engine. Its file, if any, moves to `.deleted/`.
   The current queue and music files stay in place.
 - Edits use the revision you saw. If another client edited the playlist

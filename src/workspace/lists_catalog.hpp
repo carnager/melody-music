@@ -55,7 +55,6 @@ class ListsCatalog final : public QObject {
     void open(const EngineKey& engine, const QString& id);
     // Opened first when it is not open, then: its tab to close, save or
     // rename -- the window asks for a name as it would for its tab.
-    void close(const EngineKey& engine, const QString& id);
     void save(const EngineKey& engine, const QString& id);
     // Renamed where it is: the tab open here, or the engine's list.
     void rename(const EngineKey& engine, const QString& id, const QString& name);

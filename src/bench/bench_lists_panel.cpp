@@ -146,8 +146,11 @@ void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
             menu.addAction(QStringLiteral("Open"), this,
                            [this, engine, id] { lists_catalog_->open(engine, id); });
         } else {
-            auto* close = menu.addAction(QStringLiteral("Close"), this,
-                                         [this, engine, id] { lists_catalog_->close(engine, id); });
+            auto* close = menu.addAction(QStringLiteral("Close"), this, [this, id] {
+                if (auto* open = workspace_->tabForDocument(id)) {
+                    closeTabAsked(tabs_->indexOf(open->view));
+                }
+            });
             close->setEnabled(!tab->document.pinned);
             if (tab->document.kind != persistence::ListKind::saved || tab->document.dirty) {
                 menu.addAction(QStringLiteral("Save"), this,

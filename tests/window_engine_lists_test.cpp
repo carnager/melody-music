@@ -32,6 +32,7 @@ class BenchMainWindowTest::EngineLists final : public window_test::Fixture {
     void aListFromTheEngineCarriesItsLibraryTags();
     void aMoveIsFollowedInListsNotOpenHere();
     void workingListsSurviveClosingTheirTabs();
+    void closingWhatPlaysAsksAndStops();
     void aPlayingTabsEditsReachTheQueueAsEdits();
     void aListDeletedElsewhereWhileBeingWrittenStaysDeleted();
     void upNextFromAnotherClientShows();
@@ -754,6 +755,59 @@ void BenchMainWindowTest::EngineLists::workingListsSurviveClosingTheirTabs() {
     QCOMPARE(kept->value("kind", std::string{}), "saved");
     QCOMPARE(kept->value("name", std::string{}), "Kept");
     QVERIFY(QSettings{}.value(QStringLiteral("lists/pending-removals")).toStringList().isEmpty());
+    (*engine)->close();
+}
+
+// Closing the playlist that plays asks; confirmed, playback stops, and with
+// the engine's queue empty nothing opens it again. The playlist is kept.
+void BenchMainWindowTest::EngineLists::closingWhatPlaysAsksAndStops() {
+    QTemporaryDir media;
+    QVERIFY(media.isValid());
+    const auto path = media.filePath(QStringLiteral("long.wav"));
+    write_wave(path, wave_sample_rate * 60U);
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
+    window.localPlayback()->setVolume(0);
+    auto* tab = window.workspace_->addScratchList("Party", EngineKey::local(), true);
+    const auto id = QString::fromStdString(tab->document.id.to_string());
+    LocalTrackRow row;
+    row.raw_path = QFile::encodeName(path).toStdString();
+    tab->model->appendRows({row});
+    window.workspace_->markTabDirty(*tab);
+    window.workspace_->playRow(*tab, 0);
+    const auto state = [&window] { return window.localPlayback()->state(); };
+    QTRY_COMPARE_WITH_TIMEOUT(state().status, QStringLiteral("playing"), 10'000);
+    QTRY_VERIFY(window.workspace_->playsFrom(*tab));
+
+    const auto answer = [&window](const QMessageBox::StandardButton button) {
+        window.closeCurrentTab();
+        auto* box = window.findChild<QMessageBox*>(QStringLiteral("bench-close-playing"));
+        if (box == nullptr) {
+            return false;
+        }
+        QTest::mouseClick(box->button(button), Qt::LeftButton);
+        return true;
+    };
+    QVERIFY(answer(QMessageBox::Cancel));
+    QCOMPARE(window.workspace_->tabForDocument(id), tab);
+    QCOMPARE(state().status, QStringLiteral("playing"));
+    QTRY_VERIFY(window.findChild<QMessageBox*>(QStringLiteral("bench-close-playing")) == nullptr);
+
+    QVERIFY(answer(QMessageBox::Yes));
+    QTRY_VERIFY(window.workspace_->tabForDocument(id) == nullptr);
+    QTRY_COMPARE(state().status, QStringLiteral("stopped"));
+    QTRY_COMPARE(state().queue_size, std::size_t{0});
+    QTRY_VERIFY(!window.localPlayback()->settling());
+    window.workspace_->reattachToEngine();
+    QCoreApplication::processEvents();
+    QVERIFY(window.workspace_->tabForDocument(id) == nullptr);
+    auto engine = protocol::Client::connect(protocol::Endpoint{
+        .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(engine.has_value());
+    const auto kept = (*engine)->call("list.get", protocol::Json{{"id", id.toStdString()}});
+    QVERIFY(kept && kept->at("items").size() == 1U);
     (*engine)->close();
 }
 

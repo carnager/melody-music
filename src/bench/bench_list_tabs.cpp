@@ -933,7 +933,27 @@ QPointer<QWidget> BenchMainWindow::previouslyVisitedTab(QWidget* closed) const {
     return {};
 }
 
-void BenchMainWindow::closeTabAt(const int index) {
+void BenchMainWindow::closeTabAsked(const int index) {
+    auto* view = qobject_cast<QTableView*>(tabs_->widget(index));
+    const auto* tab = tabForView(view);
+    if (tab == nullptr || tab->document.pinned || !workspace_->playsFrom(*tab)) {
+        closeTabAt(index, true);
+        return;
+    }
+    confirmDialog(
+        this, tr("Close playlist"),
+        tr("Stop playback and close “%1”?").arg(displayText(tab->document.name)),
+        tr("Stop and close"),
+        [this, closing = QPointer{view}] {
+            if (closing != nullptr) {
+                closeTabAt(tabs_->indexOf(closing), true);
+            }
+        },
+        QMessageBox::Question, {}, QStringLiteral("bench-close-playing"), QMessageBox::Yes,
+        QMessageBox::Cancel);
+}
+
+void BenchMainWindow::closeTabAt(const int index, const bool end_queue) {
     // The tab being closed may not be the current one, and the close path
     // runs asynchronously for some kinds, so the restore happens after.
     auto* closing = tabs_->widget(index);
@@ -965,7 +985,7 @@ void BenchMainWindow::closeTabAt(const int index) {
         statusBar()->showMessage(QStringLiteral("Unpin this list before closing it"), 3'000);
         return;
     }
-    auto finish_close = [this, view_guard = QPointer<QTableView>{view}] {
+    auto finish_close = [this, end_queue, view_guard = QPointer<QTableView>{view}] {
         if (view_guard.isNull()) {
             return;
         }
@@ -976,6 +996,9 @@ void BenchMainWindow::closeTabAt(const int index) {
         auto* current_tab = tabForView(view_guard);
         if (current_tab == nullptr || current_tab->document.pinned) {
             return;
+        }
+        if (end_queue) {
+            workspace_->endQueueOf(*current_tab);
         }
         workspace_->closeList(*current_tab);
         refreshTabActions();
@@ -995,7 +1018,7 @@ void BenchMainWindow::closeTabAt(const int index) {
     finish_close();
 }
 
-void BenchMainWindow::closeCurrentTab() { closeTabAt(tabs_->currentIndex()); }
+void BenchMainWindow::closeCurrentTab() { closeTabAsked(tabs_->currentIndex()); }
 
 void BenchMainWindow::createList() { createListOn(workspace_->libraryKey()); }
 

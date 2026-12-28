@@ -94,6 +94,8 @@ Tabs are working surfaces, as in foobar2000, not a way to switch screens.
 - Files the tagger moved into the library of another engine leave this
   computer's working lists when the tagger closes, as they are not here any
   more. A saved playlist keeps them, greyed.
+- Closing the playlist that is playing or paused asks first, then stops
+  playback and empties the engine's queue.
 - Closing a tab sends pending edits first. If the engine is unavailable
   the tab stays open. Use **Delete** in Playlists to remove a playlist
   for everyone on its engine.

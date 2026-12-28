@@ -69,6 +69,23 @@ void Workspace::stop() {
     }
 }
 
+bool Workspace::playsFrom(const ListTab& tab) const {
+    return playingOnEngine() && tab.document.id == playback_.anchors.document &&
+           transport_->state().status != QStringLiteral("stopped");
+}
+
+void Workspace::endQueueOf(const ListTab& tab) {
+    if (!playingOnEngine() || tab.document.id != playback_.anchors.document) {
+        return;
+    }
+    // Stopped first: a track asked for in Up Next outlives the queue.
+    transport_->stop();
+    transport_->replaceQueue({});
+    playback_.requests.finished();
+    resetPlaybackTracking();
+    view_->refreshUpNext();
+}
+
 void Workspace::setVolume(const int percent) {
     if (playingOnEngine()) {
         // The engine owns the output, so the volume lives there: another
