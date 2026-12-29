@@ -103,6 +103,8 @@ inline constexpr std::string_view columns_view_id = "plain-columns";
 // beneath, the year with its genre, the length with its format, the rating
 // with how often it played.
 inline constexpr std::string_view two_line_view_id = "two-line-tracks";
+// The album view with each file's codec, to sort by.
+inline constexpr std::string_view codecs_view_id = "codecs";
 [[nodiscard]] const std::vector<ListView>& shipped_list_views();
 [[nodiscard]] const ListView* shipped_list_view(std::string_view id);
 

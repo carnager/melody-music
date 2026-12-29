@@ -369,6 +369,36 @@ builtin_columns(const std::initializer_list<std::string_view> shown) {
             .row_lines = 2};
 }
 
+// The album view with what each file is encoded as. A click on that column
+// brings each codec together and keeps its albums whole.
+[[nodiscard]] ListView codecs() {
+    auto columns = builtin_columns({"artwork", "track-number", "title", "length"});
+    columns.insert(
+        std::ranges::find(columns, std::string_view{"artist"}, &ViewColumn::id),
+        ViewColumn{.id = "codec",
+                   .visible = true,
+                   .title = "Codec",
+                   .display = "$info(codec)",
+                   .sort = "$info(codec)|%albumartist%|%album%|%discnumber%|%tracknumber%",
+                   .alignment = ColumnAlignment::left,
+                   .expands = false,
+                   .style = {},
+                   .second_line = {},
+                   .width = 96});
+    return {.id = std::string{codecs_view_id},
+            .name = "Codecs",
+            .artwork = ViewArtwork::beside,
+            .grouping = ViewGrouping::album,
+            .group_key = {},
+            .group_title = {},
+            .group_details = {},
+            .subgroup = std::nullopt,
+            .row_style = {},
+            .columns = std::move(columns),
+            .builtin = true,
+            .row_lines = 1};
+}
+
 } // namespace
 
 std::string_view builtin_column_expression(const std::string_view id) {
@@ -396,9 +426,8 @@ bool is_builtin_column(const std::string_view id) {
 }
 
 const std::vector<ListView>& shipped_list_views() {
-    // Two, deliberately: albums with their covers beside them, and plain
-    // columns. Everything else is a view of the user's own, made in the
-    // editor -- the many shipped before were more menu than help.
+    // Few, deliberately: everything else is a view of the user's own, made in
+    // the editor -- the many shipped before were more menu than help.
     static const std::vector<ListView> views{
         {.id = std::string{albums_beside_view_id},
          .name = "Albums with side artwork",
@@ -427,6 +456,7 @@ const std::vector<ListView>& shipped_list_views() {
          .builtin = true,
          .row_lines = 1},
         two_line_tracks(),
+        codecs(),
     };
     return views;
 }

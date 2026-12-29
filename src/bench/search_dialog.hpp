@@ -64,9 +64,9 @@ class SearchDialog final : public QDialog {
   signals:
     // Every scope carries cached rows directly; opening never starts file
     // discovery. `engine`: whose library the rows are, for a tab of that
-    // engine.
+    // engine. `list_view`: what a new tab is drawn by.
     void rowsRequested(QString name, std::vector<LocalTrackRow> rows, LocalLibraryAction action,
-                       const trackknife::ui::EngineKey& engine);
+                       const trackknife::ui::EngineKey& engine, const QString& list_view);
 
   private:
     EngineKey library_engine_;
@@ -74,6 +74,7 @@ class SearchDialog final : public QDialog {
     void usePreset(int preset);
     void sync();
     void syncSaved();
+    void fillListViews();
     void syncResults();
     void openSelected(LocalLibraryAction action);
 
@@ -91,6 +92,7 @@ class SearchDialog final : public QDialog {
     QLabel* error_{nullptr};
     QListWidget* results_{nullptr};
     QLabel* status_{nullptr};
+    QComboBox* list_view_{nullptr};
     QPushButton* open_button_{nullptr};
 };
 

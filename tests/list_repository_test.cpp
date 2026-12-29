@@ -91,6 +91,7 @@ void saved_searches_are_persistent_and_conflict_checked() {
         updated.expression = "Jazz";
         updated.dialect = "words-1";
         updated.scope = persistence::SavedSearchScope::current_tab;
+        updated.list_view = "codecs";
         require(other->save_search(updated).has_value(), "query and scope can be updated");
         require(!repository->save_search(search), "stale writer cannot overwrite another update");
         require(!repository->remove_search(search), "stale deletion cannot erase another update");
@@ -106,7 +107,8 @@ void saved_searches_are_persistent_and_conflict_checked() {
         require(!repository->save_search(invalid), "oversized names are rejected");
         loaded = other->load_saved_searches();
         require(loaded && loaded->size() == 1 && loaded->front().revision == 2 &&
-                    loaded->front().name == updated.name,
+                    loaded->front().name == updated.name &&
+                    loaded->front().list_view == updated.list_view,
                 "failed writes preserve the winning update");
         require(repository->remove_search(loaded->front()).has_value(),
                 "current revision can be deleted");

@@ -29,6 +29,8 @@ struct SavedSearch {
     std::string expression;
     std::string dialect{"tkq-1"};
     SavedSearchScope scope{SavedSearchScope::library};
+    // The list view its results open in, by id; empty, as new lists do.
+    std::string list_view{};
     std::uint64_t revision{0U}; // zero creates; loaded revisions gate updates/deletion
     friend bool operator==(const SavedSearch&, const SavedSearch&) = default;
 };

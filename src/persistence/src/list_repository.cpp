@@ -1291,6 +1291,7 @@ core::Result<void> validate_search(const SavedSearch& search) {
         search.name.find('\0') != std::string::npos || search.expression.empty() ||
         search.expression.size() > 4096U ||
         (search.dialect != "tkq-1" && search.dialect != "words-1") ||
+        search.list_view.size() > 256U || search.list_view.find('\0') != std::string::npos ||
         (search.scope != SavedSearchScope::library &&
          search.scope != SavedSearchScope::current_tab &&
          search.scope != SavedSearchScope::server) ||
@@ -1318,8 +1319,8 @@ core::Result<void> validate_search(const SavedSearch& search) {
 
 core::Result<std::vector<SavedSearch>> ListRepository::load_saved_searches() const {
     auto* database = connection_->db;
-    auto statement = prepare(database, "SELECT id, name, expression, dialect, scope, revision FROM "
-                                       "saved_searches ORDER BY name, id");
+    auto statement = prepare(database, "SELECT id, name, expression, dialect, scope, revision, "
+                                       "list_view FROM saved_searches ORDER BY name, id");
     if (!statement) {
         return std::unexpected(statement.error());
     }
@@ -1337,6 +1338,7 @@ core::Result<std::vector<SavedSearch>> ListRepository::load_saved_searches() con
                            .expression = column_blob(statement->get(), 2),
                            .dialect = column_text(statement->get(), 3),
                            .scope = static_cast<SavedSearchScope>(scope),
+                           .list_view = column_text(statement->get(), 6),
                            .revision = static_cast<std::uint64_t>(revision)};
         if (auto valid = validate_search(search); !valid) {
             return std::unexpected(valid.error());
@@ -1354,12 +1356,14 @@ core::Result<void> ListRepository::save_search(const SavedSearch& search) {
         return valid;
     }
     auto* database = connection_->db;
-    auto statement = prepare(
-        database, search.revision == 0
-                      ? "INSERT INTO saved_searches(id,name,expression,dialect,scope,revision) "
-                        "SELECT ?1,?2,?3,?4,?5,1 WHERE (SELECT count(*) FROM saved_searches) < 256"
-                      : "UPDATE saved_searches SET name=?2, expression=?3, dialect=?4, scope=?5, "
-                        "revision=revision+1 WHERE id=?1 AND revision=?6");
+    auto statement =
+        prepare(database,
+                search.revision == 0
+                    ? "INSERT INTO "
+                      "saved_searches(id,name,expression,dialect,scope,list_view,revision) "
+                      "SELECT ?1,?2,?3,?4,?5,?6,1 WHERE (SELECT count(*) FROM saved_searches) < 256"
+                    : "UPDATE saved_searches SET name=?2, expression=?3, dialect=?4, scope=?5, "
+                      "list_view=?6, revision=revision+1 WHERE id=?1 AND revision=?7");
     if (!statement) {
         return std::unexpected(statement.error());
     }
@@ -1367,8 +1371,9 @@ core::Result<void> ListRepository::save_search(const SavedSearch& search) {
     if (!bind_text(stmt, 1, search.id.to_string()) || !bind_blob(stmt, 2, search.name) ||
         !bind_blob(stmt, 3, search.expression) || !bind_text(stmt, 4, search.dialect) ||
         sqlite3_bind_int(stmt, 5, static_cast<int>(search.scope)) != SQLITE_OK ||
+        !bind_text(stmt, 6, search.list_view) ||
         (search.revision != 0 &&
-         sqlite3_bind_int64(stmt, 6, static_cast<sqlite3_int64>(search.revision)) != SQLITE_OK)) {
+         sqlite3_bind_int64(stmt, 7, static_cast<sqlite3_int64>(search.revision)) != SQLITE_OK)) {
         return std::unexpected(database_error(database, "Could not bind saved search"));
     }
     if (sqlite3_step(stmt) != SQLITE_DONE) {

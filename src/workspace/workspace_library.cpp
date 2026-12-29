@@ -81,7 +81,8 @@ int Workspace::insertionForNext(const ListTab& target) {
 }
 
 void Workspace::placeFoundRows(const QString& name, std::vector<LocalTrackRow> rows,
-                               const LocalLibraryAction action, const EngineKey& engine) {
+                               const LocalLibraryAction action, const EngineKey& engine,
+                               const QString& list_view) {
     auto* destination = view_->currentList();
     if (destination == nullptr || EngineKey::of(destination->document) != engine) {
         const auto first = std::ranges::find_if(list_tabs_, [&engine](const auto& tab) {
@@ -93,7 +94,7 @@ void Workspace::placeFoundRows(const QString& name, std::vector<LocalTrackRow> r
     }
     int insertion = -1;
     if (action == LocalLibraryAction::new_list) {
-        destination = addScratchList(utf8Bytes(name), engine, true);
+        destination = addScratchList(utf8Bytes(name), engine, true, list_view);
         schedulePersist();
     } else if (destination != nullptr && action == LocalLibraryAction::next) {
         insertion = insertionForNext(*destination);

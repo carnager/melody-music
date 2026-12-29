@@ -600,8 +600,9 @@ void BenchMainWindow::openSearchDialog() {
     watch_tab();
     connect(search_dialog_, &SearchDialog::rowsRequested, this,
             [this](const QString& name, std::vector<LocalTrackRow> rows,
-                   const LocalLibraryAction action, const EngineKey& engine) {
-                workspace_->placeFoundRows(name, std::move(rows), action, engine);
+                   const LocalLibraryAction action, const EngineKey& engine,
+                   const QString& list_view) {
+                workspace_->placeFoundRows(name, std::move(rows), action, engine, list_view);
             });
     search_dialog_->show();
     search_dialog_->focusInput();

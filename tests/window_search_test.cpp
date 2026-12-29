@@ -25,6 +25,7 @@ class BenchMainWindowTest::Search final : public window_test::Fixture {
     void searchDialogSearchesTheTabsRows();
     void savedSearchesSurviveTheDialogAndRejectStaleEdits();
     void presetsReportOpenFailureToQueuedRequests();
+    void resultsOpenInTheirLayout();
 };
 
 namespace {
@@ -144,6 +145,7 @@ void BenchMainWindowTest::Search::savedSearchesSurviveTheDialogAndRejectStaleEdi
             SearchSession first{catalogue, presets, EngineKey::local(), {}};
             QTRY_VERIFY(first.savedAvailable());
             first.setText(QStringLiteral("album"));
+            first.setListView(QStringLiteral("plain-columns"));
             first.saveAs(QStringLiteral("Albums"));
             // Close before the worker replies. The queued save must still run.
         }
@@ -155,6 +157,15 @@ void BenchMainWindowTest::Search::savedSearchesSurviveTheDialogAndRejectStaleEdi
         stale.selectSaved(1);
         editor.rename(QStringLiteral("My albums"));
         QTRY_COMPARE(editor.selectedName(), QStringLiteral("My albums"));
+        // The layout is saved with it, and another is a change to save.
+        editor.useSaved(1);
+        QCOMPARE(editor.listView(), QStringLiteral("plain-columns"));
+        QVERIFY(!editor.canUpdate());
+        editor.setListView(QStringLiteral("codecs"));
+        QVERIFY(editor.canUpdate());
+        editor.update();
+        QTRY_VERIFY(editor.savedAvailable());
+        QVERIFY(!editor.canUpdate());
         stale.remove();
         QTRY_VERIFY(stale.savedStatus().contains(QStringLiteral("changed or was deleted")));
     }
@@ -162,7 +173,8 @@ void BenchMainWindowTest::Search::savedSearchesSurviveTheDialogAndRejectStaleEdi
     SearchSession current{catalogue, reopened, EngineKey::local(), {}};
     QTRY_VERIFY(current.savedAvailable());
     QCOMPARE(current.savedNames().last(), QStringLiteral("My albums"));
-    current.selectSaved(1);
+    current.useSaved(1);
+    QCOMPARE(current.listView(), QStringLiteral("codecs"));
     current.remove();
     QTRY_COMPARE(current.savedNames().size(), 1);
 }
@@ -190,6 +202,52 @@ void BenchMainWindowTest::Search::presetsReportOpenFailureToQueuedRequests() {
     CatalogueSource catalogue;
     SearchSession retry{catalogue, presets, EngineKey::local(), {}};
     QTRY_VERIFY(retry.savedAvailable());
+}
+
+// A preset's layout is a shipped one, is shown to be changed, and draws the new
+// tab; the tab searched keeps its own.
+void BenchMainWindowTest::Search::resultsOpenInTheirLayout() {
+    for (const auto& preset : query::search_presets()) {
+        QVERIFY(preset.list_view.empty() || lists::shipped_list_view(preset.list_view) != nullptr);
+    }
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    auto* searched = window.currentListTab();
+    QVERIFY(searched != nullptr);
+    const auto before = searched->view_layout.view;
+    std::vector<LocalTrackRow> rows(2);
+    rows[0].raw_path = "/music/one.mp3";
+    rows[0].title = "One";
+    rows[0].technicals = LocalTrackTechnicals{.codec = "mp3"};
+    rows[1].raw_path = "/music/two.flac";
+    rows[1].title = "Two";
+    rows[1].technicals = LocalTrackTechnicals{.codec = "flac"};
+    rows[0].probed = rows[1].probed = true;
+    searched->model->replaceRows(rows, true);
+
+    window.openSearchDialog();
+    auto* dialog = window.findChild<SearchDialog*>(QStringLiteral("bench-search-dialog"));
+    QVERIFY(dialog != nullptr);
+    dialog->findChild<QComboBox*>(QStringLiteral("bench-search-scope"))->setCurrentIndex(1);
+    auto* layout = dialog->findChild<QComboBox*>(QStringLiteral("bench-search-list-view"));
+    auto* open = dialog->findChild<QPushButton*>(QStringLiteral("bench-search-open-tab"));
+    auto* presets = dialog->findChild<QMenu*>(QStringLiteral("bench-search-presets-menu"));
+    QVERIFY(layout && open && presets);
+    QCOMPARE(layout->currentIndex(), 0);
+    emit presets->aboutToShow();
+    dialog->findChild<QAction*>(QStringLiteral("search-preset-by-codec"))->trigger();
+    QCOMPARE(layout->currentData().toString(), QStringLiteral("codecs"));
+    QTRY_VERIFY(open->isEnabled());
+    open->click();
+    auto* opened = window.currentListTab();
+    QVERIFY(opened != searched);
+    QCOMPARE(opened->view_layout.view, QStringLiteral("codecs"));
+    QCOMPARE(QString::fromStdString(opened->document.name),
+             QStringLiteral("Search: Everything, sorted by codec"));
+    QCOMPARE(opened->model->rowCount(), 2);
+    QCOMPARE(opened->model->rows().front().title, std::string{"Two"});
+    QCOMPARE(searched->view_layout.view, before);
 }
 
 void BenchMainWindowTest::Search::quickAlbumFindsByWords() {

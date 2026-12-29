@@ -157,7 +157,7 @@ not one per kind of list.
 A **list view** says how: its columns, how rows group, the artwork, how many
 lines a row has (one to three) and a row style. Views are declarative data
 (`lists::ListView`, compiled once and shared by every tab using it), not code.
-Melody ships three, which cannot be changed:
+Melody ships four, which cannot be changed:
 
 - **Albums with side artwork**, the default: rows grouped by album, the
   header saying artist, album and date, the cover beside the album's rows;
@@ -165,6 +165,9 @@ Melody ships three, which cannot be changed:
 - **Plain columns**: no grouping or artwork, compact rows.
 - **Two-line tracks**: each row the title and length over artist, album and
   date, with year and genre, length and format, rating and play count.
+- **Codecs**: the album view with a Codec column. Clicking its header brings
+  each codec together and keeps its albums whole; the search preset
+  **Everything, sorted by codec** opens the whole library in it.
 
 The user's own views are kept in Settings (`lists/views`). **Workspace › Track
 list layout** chooses the view of the current list, edits or makes one, shows

@@ -71,6 +71,7 @@ For example:
 | Files missing album ReplayGain | `REPLAYGAIN_ALBUM_GAIN MISSING` |
 | Lossy files | `codec IS lossy` |
 | Lossless files | `codec IS lossless` |
+| Everything, sorted by codec, albums whole | `ALL SORT BY $info(codec)\|%albumartist%\|%album%\|$num(%discnumber%,2)\|$num(%tracknumber%,3)` |
 | Files above 48 kHz | `samplerate GREATER 48000` |
 | FLAC files without an album tag | `codec IS flac AND album MISSING` |
 
@@ -100,7 +101,12 @@ and press **Save as…**. Selecting its name in **Saved searches…** restores t
 query, mode, and scope and evaluates it again. Current tab means the tab
 active at that moment. Library queries use the cached index without scanning.
 
-Change the query and press **Update** to replace the selected definition;
+**New tab's layout** chooses the track list layout that a new tab of the
+results opens in. It is saved with the search, so each saved search can have its
+own; **As new lists** uses the layout new lists start in. To give a preset
+another layout, choose one and press **Save as…**.
+
+Change the query or the layout and press **Update** to replace the selected definition;
 **Rename…** changes its name and **Delete…** removes it. Names must be unique.
 A search can be saved even when it has no results. **Open results in tab**
 creates a snapshot; these tabs do not update automatically. Database-search tabs

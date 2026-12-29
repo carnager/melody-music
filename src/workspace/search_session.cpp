@@ -90,6 +90,7 @@ void SearchSession::setText(const QString& text) {
         return;
     }
     text_ = text;
+    name_.clear();
     scheduleSearch();
 }
 
@@ -101,6 +102,15 @@ void SearchSession::setQueryMode(const bool on) {
     QSettings{}.setValue(QStringLiteral("search/query-mode"), on);
     error_.clear();
     scheduleSearch();
+}
+
+void SearchSession::setListView(const QString& id) {
+    if (id == list_view_) {
+        return;
+    }
+    list_view_ = id;
+    emit changed();
+    emit savedChanged();
 }
 
 void SearchSession::watchCurrentModel(QAbstractItemModel* model) {
@@ -180,13 +190,20 @@ bool SearchSession::canSave() const { return savedAvailable() && !text_.trimmed(
 
 bool SearchSession::canUpdate() const {
     const auto selected = selectedSearch();
-    const bool differs =
-        selected &&
-        (selected->expression != utf8Bytes(text_.trimmed()) ||
-         selected->dialect != (query_mode_ ? "tkq-1" : "words-1") ||
-         selected->scope != (databaseScope() ? persistence::SavedSearchScope::library
-                                             : persistence::SavedSearchScope::current_tab));
-    return canSave() && differs;
+    if (!selected || !canSave()) {
+        return false;
+    }
+    auto draft = *selected;
+    writeDraft(draft);
+    return draft != *selected;
+}
+
+void SearchSession::writeDraft(persistence::SavedSearch& search) const {
+    search.expression = utf8Bytes(text_.trimmed());
+    search.dialect = query_mode_ ? "tkq-1" : "words-1";
+    search.scope = databaseScope() ? persistence::SavedSearchScope::library
+                                   : persistence::SavedSearchScope::current_tab;
+    search.list_view = utf8Bytes(list_view_);
 }
 
 bool SearchSession::canRenameOrDelete() const {
@@ -245,6 +262,7 @@ void SearchSession::useSaved(const int index) {
     }
     const auto& search = catalog_[static_cast<std::size_t>(index - 1)];
     text_ = displayText(search.expression);
+    name_ = displayText(search.name);
     // A saved library search runs in whichever library is chosen.
     if (search.scope == persistence::SavedSearchScope::current_tab) {
         scope_ = 1;
@@ -252,6 +270,7 @@ void SearchSession::useSaved(const int index) {
         scope_ = 0;
     }
     query_mode_ = search.dialect == "tkq-1";
+    list_view_ = displayText(search.list_view);
     QSettings{}.setValue(QStringLiteral("search/query-mode"), query_mode_);
     error_.clear();
     scheduleSearch();
@@ -263,10 +282,7 @@ void SearchSession::saveAs(const QString& name) {
     }
     persistence::SavedSearch search{
         .id = core::StableId::random(), .name = utf8Bytes(name.trimmed()), .expression = {}};
-    search.expression = utf8Bytes(text_.trimmed());
-    search.dialect = query_mode_ ? "tkq-1" : "words-1";
-    search.scope = databaseScope() ? persistence::SavedSearchScope::library
-                                   : persistence::SavedSearchScope::current_tab;
+    writeDraft(search);
     loadSavedSearches(search);
 }
 
@@ -278,10 +294,7 @@ void SearchSession::update() {
     if (!search) {
         return;
     }
-    search->expression = utf8Bytes(text_.trimmed());
-    search->dialect = query_mode_ ? "tkq-1" : "words-1";
-    search->scope = databaseScope() ? persistence::SavedSearchScope::library
-                                    : persistence::SavedSearchScope::current_tab;
+    writeDraft(*search);
     loadSavedSearches(*search);
 }
 
@@ -362,6 +375,10 @@ void SearchSession::usePreset(const int index, const QString& value) {
     QSettings{}.setValue(QStringLiteral("search/query-mode"), true);
     error_.clear();
     text_ = displayText(*source);
+    // One that asks for a value is told apart by its query.
+    name_ = preset.input == query::PresetInput::none ? displayText(std::string{preset.title})
+                                                     : QString{};
+    list_view_ = displayText(std::string{preset.list_view});
     scheduleSearch();
 }
 
@@ -692,12 +709,12 @@ void SearchSession::finishSearch() {
 }
 
 QString SearchSession::resultName() const {
-    return QStringLiteral("Search: %1").arg(result_query_);
+    return QStringLiteral("Search: %1").arg(name_.isEmpty() ? result_query_ : name_);
 }
 
 void SearchSession::openAll(const LocalLibraryAction action) {
     if (!result_rows_.empty()) {
-        emit rowsRequested(resultName(), result_rows_, action, result_engine_);
+        emit rowsRequested(resultName(), result_rows_, action, result_engine_, list_view_);
         return;
     }
     if (!result_paths_.empty()) {
@@ -746,7 +763,7 @@ void SearchSession::openRows(std::vector<int> chosen, const LocalLibraryAction a
         return;
     }
     if (!rows.empty()) {
-        emit rowsRequested(resultName(), std::move(rows), action, result_engine_);
+        emit rowsRequested(resultName(), std::move(rows), action, result_engine_, list_view_);
     }
 }
 
@@ -760,13 +777,13 @@ void SearchSession::resolveTracks(std::vector<std::string> paths,
     auto* watcher = new QFutureWatcher<std::vector<LocalTrackRow>>(this);
     connect(watcher, &QFutureWatcherBase::finished, this,
             [this, watcher, name = resultName(), action, picked = std::move(picked),
-             engine = result_engine_]() mutable {
+             engine = result_engine_, list_view = list_view_]() mutable {
                 watcher->deleteLater();
                 auto resolved = watcher->future().takeResult();
                 resolved.insert(resolved.end(), std::make_move_iterator(picked.begin()),
                                 std::make_move_iterator(picked.end()));
                 if (!resolved.empty()) {
-                    emit rowsRequested(name, std::move(resolved), action, engine);
+                    emit rowsRequested(name, std::move(resolved), action, engine, list_view);
                 }
             });
     watcher->setFuture(QtConcurrent::run(

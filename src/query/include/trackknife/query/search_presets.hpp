@@ -22,6 +22,8 @@ struct SearchPreset {
     std::string_view example = {};
     int minimum = 0;
     int maximum = 0;
+    // The shipped list view its results open in; empty, as new lists do.
+    std::string_view list_view = {};
 };
 
 [[nodiscard]] std::span<const SearchPreset> search_presets();

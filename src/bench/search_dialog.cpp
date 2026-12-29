@@ -5,6 +5,7 @@
 #include "bench/bench_main_window_helpers.hpp"
 #include "bench/dialog_helpers.hpp"
 #include "uicommon/colour_mix.hpp"
+#include "workspace/list_view_definitions.hpp"
 
 #include <QAction>
 #include <QCheckBox>
@@ -232,8 +233,24 @@ SearchDialog::SearchDialog(const CatalogueSource& library, PresetService& preset
     connect(open_button_, &QPushButton::clicked, this,
             [this] { session_->openAll(LocalLibraryAction::new_list); });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
-    layout->addWidget(buttons);
+    // How a new tab of the results looks; saved with the search.
+    list_view_ = new QComboBox(this);
+    list_view_->setObjectName(QStringLiteral("bench-search-list-view"));
+    list_view_->setToolTip(QStringLiteral(
+        "The track list layout a new tab of these results opens in; kept with a saved search"));
+    auto* list_view_label = new QLabel(QStringLiteral("New tab's layout"), this);
+    list_view_label->setBuddy(list_view_);
+    auto* bottom = new QHBoxLayout;
+    bottom->addWidget(list_view_label);
+    bottom->addWidget(list_view_);
+    bottom->addWidget(buttons, 1);
+    layout->addLayout(bottom);
     disableAutoDefault(this);
+    fillListViews();
+    connect(&ListViewCatalog::instance(), &ListViewCatalog::changed, this,
+            &SearchDialog::fillListViews);
+    connect(list_view_, &QComboBox::activated, this,
+            [this] { session_->setListView(list_view_->currentData().toString()); });
 
     connect(input_, &QLineEdit::textChanged, session_, &SearchSession::setText);
     connect(scope_, &QComboBox::currentIndexChanged, session_, &SearchSession::setScope);
@@ -340,6 +357,17 @@ void SearchDialog::sync() {
     error_->setVisible(!session_->error().isEmpty());
     status_->setText(session_->status());
     open_button_->setEnabled(session_->canOpen());
+    // A view since removed opens as new lists do.
+    list_view_->setCurrentIndex(std::max(0, list_view_->findData(session_->listView())));
+}
+
+void SearchDialog::fillListViews() {
+    list_view_->clear();
+    list_view_->addItem(QStringLiteral("As new lists"), QString{});
+    for (const auto& view : listViews()) {
+        list_view_->addItem(displayText(view.name), QString::fromStdString(view.id));
+    }
+    list_view_->setCurrentIndex(std::max(0, list_view_->findData(session_->listView())));
 }
 
 void SearchDialog::syncSaved() {

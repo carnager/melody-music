@@ -306,13 +306,16 @@ class Workspace final : public QObject {
 
     // The lists. One is added with its rows as its document holds them, and
     // the window is asked to show it; its tags and covers are looked for.
-    ListTab* addScratchList(std::string name, const EngineKey& engine, bool select);
+    ListTab* addScratchList(std::string name, const EngineKey& engine, bool select,
+                            const QString& list_view = {});
     ListTab* addList(persistence::ListDocument document, bool select);
     // A list with its rows already made from its items -- made off the
     // window's thread, as restoring does.
     struct PreparedList {
         persistence::ListDocument document;
         std::vector<LocalTrackRow> rows;
+        // The list view it starts in; empty, the one new lists do.
+        QString list_view{};
     };
     ListTab* addList(PreparedList prepared, bool select);
     // The stored lists as rows, for a worker thread: the slow part of a start.
@@ -320,9 +323,11 @@ class Workspace final : public QObject {
     prepareLists(std::vector<persistence::ListDocument> documents);
     // Rows a search found, put in a tab of the engine
     // whose library they are: the current one if it is, else that engine's
-    // first, else (for another engine) its own tab; or a new tab.
+    // first, else (for another engine) its own tab; or a new tab, drawn by
+    // `list_view` (empty: as new lists are).
     void placeFoundRows(const QString& name, std::vector<LocalTrackRow> rows,
-                        LocalLibraryAction action, const EngineKey& engine);
+                        LocalLibraryAction action, const EngineKey& engine,
+                        const QString& list_view = {});
     // Appends rows into the library engine's current or default tab and starts
     // playing from the first appended row without clearing existing items.
     void playFoundRows(std::vector<LocalTrackRow> rows, const EngineKey& engine);

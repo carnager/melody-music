@@ -6,11 +6,11 @@
 
 namespace trackknife::persistence::detail {
 
-// The whole state schema, version 61, as one script. A database is
+// The whole state schema, version 62, as one script. A database is
 // created from it; one at an older version is upgraded by the steps below,
-// one after another; one older than the first step is not opened. 61 lets
-// a tagging script title-case values (action kind 21).
-inline constexpr unsigned current_schema_version = 61U;
+// one after another; one older than the first step is not opened. 62 keeps
+// the list view a saved search opens in.
+inline constexpr unsigned current_schema_version = 62U;
 
 // One upgrade, from `from` to the version after it.
 struct UpgradeStep {
@@ -79,6 +79,11 @@ DROP TABLE metadata_transformation_actions;
 ALTER TABLE metadata_transformation_actions_61 RENAME TO metadata_transformation_actions;
 UPDATE schema_version SET version = 61;
 )sql"},
+    // The list view a saved search opens in; empty, as new lists do.
+    UpgradeStep{61U, R"sql(
+ALTER TABLE saved_searches ADD COLUMN list_view TEXT NOT NULL DEFAULT '';
+UPDATE schema_version SET version = 62;
+)sql"},
 };
 static_assert(upgrade_steps.back().from + 1U == current_schema_version);
 
@@ -143,7 +148,8 @@ CREATE TABLE saved_searches (
     expression BLOB NOT NULL CHECK(length(expression) BETWEEN 1 AND 4096),
     dialect TEXT NOT NULL CHECK(dialect IN ('tkq-1', 'words-1')),
     scope INTEGER NOT NULL CHECK(scope IN (0, 1, 2)),
-    revision INTEGER NOT NULL CHECK(revision > 0)
+    revision INTEGER NOT NULL CHECK(revision > 0),
+    list_view TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS "operation_journal" (id TEXT PRIMARY KEY NOT NULL, kind INTEGER NOT NULL CHECK(kind = 0), state INTEGER NOT NULL CHECK(state BETWEEN 0 AND 5), source_path BLOB NOT NULL, prepared_path BLOB NOT NULL, backup_path BLOB NOT NULL, expected_device BLOB NOT NULL, expected_inode BLOB NOT NULL, expected_size BLOB NOT NULL, expected_mtime_seconds BLOB NOT NULL, expected_mtime_nanoseconds BLOB NOT NULL, prepared_device BLOB, prepared_inode BLOB, prepared_size BLOB, prepared_mtime_seconds BLOB, prepared_mtime_nanoseconds BLOB, published_device BLOB, published_inode BLOB, published_size BLOB, published_mtime_seconds BLOB, published_mtime_nanoseconds BLOB, error_code INTEGER, error_message BLOB, content_kind INTEGER NOT NULL DEFAULT 0 CHECK(content_kind BETWEEN 0 AND 4), backup_device BLOB, backup_inode BLOB, backup_size BLOB, backup_mtime_seconds BLOB, backup_mtime_nanoseconds BLOB, in_place INTEGER NOT NULL DEFAULT 0
     CHECK(in_place IN (0, 1)));
@@ -270,7 +276,7 @@ CREATE UNIQUE INDEX engine_lists_draft ON engine_lists(draft_of) WHERE draft_of 
 CREATE INDEX file_publication_backups_state_time
     ON file_publication_backups(state, completed_at_unix_seconds DESC);
 CREATE INDEX local_library_album_date ON local_library_tracks(album_key, date);
-UPDATE schema_version SET version = 61;
+UPDATE schema_version SET version = 62;
 )sql";
 
 } // namespace trackknife::persistence::detail

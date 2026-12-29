@@ -68,8 +68,8 @@ tags(std::initializer_list<std::pair<std::string, std::vector<std::string>>> fie
 
 void shippedViewsAreValidAndAsTheyWere() {
     const auto& shipped = lists::shipped_list_views();
-    // Albums with side artwork, plain columns, and two-line tracks.
-    CHECK(shipped.size() == 3U);
+    // Albums with side artwork, plain columns, two-line tracks, and codecs.
+    CHECK(shipped.size() == 4U);
     for (const auto& view : shipped) {
         CHECK(view.builtin);
         CHECK(lists::validate_list_view(view).empty());
@@ -538,9 +538,36 @@ void columnsSortNaturallyAndStably() {
     CHECK(labels && (*labels == std::vector<std::string>{"warp", "interscope"}));
 }
 
+// The shipped codecs view: its Codec column brings each codec together, and
+// keeps the albums within it whole and in track order.
+void codecsSortKeepsAlbumsWhole() {
+    const auto compiled =
+        lists::CompiledListView::compile(*lists::shipped_list_view(lists::codecs_view_id));
+    CHECK(compiled.has_value());
+    if (!compiled) {
+        return;
+    }
+    const auto track = [](const char* album, const char* number) {
+        return tags({{"ALBUMARTIST", {"Autechre"}}, {"ALBUM", {album}}, {"TRACKNUMBER", {number}}});
+    };
+    const std::vector documents{track("Incunabula", "1"), track("Amber", "10"), track("Amber", "2"),
+                                track("Incunabula", "2"), track("Amber", "1")};
+    const std::vector<std::string_view> codecs{"mp3", "flac", "flac", "mp3", "mp3"};
+    std::vector<lists::ViewRow> rows;
+    for (std::size_t at = 0U; at < documents.size(); ++at) {
+        lists::ViewRow row;
+        row.metadata = &documents[at];
+        row.codec = codecs[at];
+        rows.push_back(row);
+    }
+    const auto keys = lists::list_sort_keys(*compiled, "codec", rows);
+    CHECK(keys && (lists::list_sort_order(*keys, false) == std::vector<int>{2, 1, 4, 0, 3}));
+}
+
 } // namespace
 
 int main() {
+    codecsSortKeepsAlbumsWhole();
     shippedViewsAreValidAndAsTheyWere();
     viewsRoundTripAndRefuseWhatTheyCannotRead();
     rightToLeftValuesKeepTheirPlace();

@@ -122,21 +122,27 @@ Workspace::prepareLists(std::vector<persistence::ListDocument> documents) {
     return prepared;
 }
 
-ListTab* Workspace::addScratchList(std::string name, const EngineKey& engine, const bool select) {
-    return addList(persistence::ListDocument{.id = core::StableId::random(),
-                                             .kind = persistence::ListKind::scratch,
-                                             .name = std::move(name),
-                                             .pinned = false,
-                                             .dirty = false,
-                                             .items = {},
-                                             .engine = engine.stored()},
-                   select);
+ListTab* Workspace::addScratchList(std::string name, const EngineKey& engine, const bool select,
+                                   const QString& list_view) {
+    return addList(
+        PreparedList{.document = persistence::ListDocument{.id = core::StableId::random(),
+                                                           .kind = persistence::ListKind::scratch,
+                                                           .name = std::move(name),
+                                                           .pinned = false,
+                                                           .dirty = false,
+                                                           .items = {},
+                                                           .engine = engine.stored()},
+                     .rows = {},
+                     .list_view = list_view},
+        select);
 }
 
 ListTab* Workspace::addList(persistence::ListDocument document, const bool select) {
     auto rows = rowsOfDocument(document);
     document.items = {};
-    return addList(PreparedList{.document = std::move(document), .rows = std::move(rows)}, select);
+    return addList(
+        PreparedList{.document = std::move(document), .rows = std::move(rows), .list_view = {}},
+        select);
 }
 
 ListTab* Workspace::addList(PreparedList prepared, const bool select) {
@@ -148,6 +154,7 @@ ListTab* Workspace::addList(PreparedList prepared, const bool select) {
     tab->document = std::move(prepared.document);
     tab->document.items = {};
     tab->model = model;
+    tab->view_layout.view = prepared.list_view;
     auto* raw_tab = tab.get();
     list_tabs_.push_back(std::move(tab));
     // Whenever it gains rows, which of their files are gone.
@@ -810,7 +817,9 @@ ui::TrackViewLayout Workspace::newListTrackViewLayout() {
 }
 
 ui::TrackViewLayout Workspace::restoredTrackViewLayout(ListTab& tab) {
-    auto layout = newListTrackViewLayout();
+    // A list opened in a view of its own starts there.
+    const auto chosen = findListView(tab.view_layout.view);
+    auto layout = chosen ? trackViewLayoutFor(*chosen) : newListTrackViewLayout();
     const auto binding = QStringLiteral("local:%1").arg(document_text(tab.document.id));
     const auto stored = restored_track_view_layouts_.value(binding);
     if (stored.isEmpty()) {

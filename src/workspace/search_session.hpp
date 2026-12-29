@@ -93,6 +93,10 @@ class SearchSession final : public QObject {
     void setScope(int index);
     void setText(const QString& text);
     void setQueryMode(bool on);
+    // The list view a new tab of the results is drawn by; empty, as new
+    // lists are. Part of what is saved.
+    [[nodiscard]] QString listView() const { return list_view_; }
+    void setListView(const QString& id);
     // The current tab's model, whose edits rerun a current-tab search.
     void watchCurrentModel(QAbstractItemModel* model);
 
@@ -140,9 +144,9 @@ class SearchSession final : public QObject {
     void savedChanged();
     // Every scope carries cached rows directly; opening never starts file
     // discovery. `engine`: whose library the rows are, for a tab of that
-    // engine.
+    // engine. `list_view`: what a new tab is drawn by.
     void rowsRequested(QString name, std::vector<LocalTrackRow> rows, LocalLibraryAction action,
-                       const trackknife::ui::EngineKey& engine);
+                       const trackknife::ui::EngineKey& engine, const QString& list_view);
 
   private:
     struct Outcome {
@@ -163,6 +167,8 @@ class SearchSession final : public QObject {
                            bool remove = false);
     void finishSavedSearches(std::vector<persistence::SavedSearch> searches, const QString& error);
     [[nodiscard]] std::optional<persistence::SavedSearch> selectedSearch() const;
+    // The draft as it would be saved in `search`.
+    void writeDraft(persistence::SavedSearch& search) const;
     void scheduleSearch();
     void startSearch();
     void finishSearch();
@@ -181,7 +187,10 @@ class SearchSession final : public QObject {
     std::vector<Scope> scopes_;
     int scope_{0};
     QString text_;
+    // The preset or saved search the text is, while it is unchanged.
+    QString name_;
     bool query_mode_{false};
+    QString list_view_;
     QString error_;
     QString status_;
     std::vector<Result> results_;
