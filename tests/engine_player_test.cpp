@@ -1084,6 +1084,44 @@ void an_agents_sink_is_not_kept_as_this_machines(const std::filesystem::path& di
     std::filesystem::remove(database, ignored);
 }
 
+// Played to the end of the queue, the output lets go of the file: held open, it
+// could not be removed from every file system. What finished stays shown, and
+// play starts it again.
+void the_end_of_the_queue_lets_go_of_the_file() {
+    RecordingAudition output;
+    RecordingAudition other;
+    auto player = engine::Player::create_without_audio();
+    const auto first = entry("/music/a.flac");
+    const auto last = entry("/music/b.flac");
+    player->replace_queue({first, last});
+    require(player->set_output(&output) && player->play_entry(last.entry_id), "the last plays");
+    output.finish();
+    require(!player->advance_if_ended(), "nothing follows it");
+    require(output.snapshot().state == audio::LocalAuditionState::empty &&
+                output.snapshot().raw_path.empty(),
+            "the output holds no file");
+    require(player->state().status == "stopped" && player->state().entry == last.entry_id,
+            "what finished is still shown");
+    require(player->seek_ms(1'000) && player->state().position_ms == 0,
+            "with nothing loaded there is no place to seek");
+    require(player->set_output(&other) &&
+                other.snapshot().state == audio::LocalAuditionState::empty,
+            "other speakers do not open it again");
+
+    require(player->resume().has_value() && other.snapshot().raw_path == last.source.raw_path &&
+                player->state().status == "playing" && player->state().entry == last.entry_id,
+            "play starts it again");
+
+    auto modes = player->modes();
+    modes.consume = audio::ModeState::on;
+    player->set_modes(modes);
+    other.finish();
+    static_cast<void>(player->advance_if_ended());
+    require(player->queue().size() == 1U && player->resume().has_value() &&
+                player->state().entry == first.entry_id,
+            "consumed, what is left plays instead");
+}
+
 void requests_follow_the_same_entries_after_a_handover() {
     for (const bool gapless : {false, true}) {
         RecordingAudition output;
@@ -1528,6 +1566,7 @@ int main(int argc, char** argv) {
     the_player_plays_on_the_output_it_is_given();
     play_reloads_a_failed_track();
     what_the_output_was_told_shows_until_it_catches_up();
+    the_end_of_the_queue_lets_go_of_the_file();
     requests_follow_the_same_entries_after_a_handover();
     speaker_queues_become_playlists(directory);
     saving_a_position_only_copies_a_changed_queue(directory);

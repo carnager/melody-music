@@ -139,6 +139,11 @@ class RecordingAudition final : public audio::Audition {
         return gain_;
     }
 
+    void finish() {
+        const std::lock_guard guard{mutex_};
+        state_ = audio::LocalAuditionState::ended;
+    }
+
     void fail_playback() {
         const std::lock_guard guard{mutex_};
         state_ = audio::LocalAuditionState::failed;

@@ -177,7 +177,6 @@ class LocalAuditionService final : public Audition {
     // system default. A loaded source reconnects in place, preserving its
     // position, volume, and play/pause state.
     [[nodiscard]] core::Result<void> set_output_target(std::optional<std::string> target) override;
-    [[nodiscard]] core::Result<void> clear();
 
   private:
     struct Impl;

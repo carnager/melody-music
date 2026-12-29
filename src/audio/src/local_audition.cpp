@@ -30,7 +30,6 @@ enum class CommandKind {
     set_buffer,
     refresh_devices,
     set_target,
-    clear,
     queue_next,
     queue_network_stream,
     clear_next,
@@ -301,7 +300,7 @@ struct LocalAuditionService::Impl {
             next.output = output->snapshot();
         }
         // A failed load stays failed across unrelated publishes (volume or
-        // device updates) until the next load or clear resets it.
+        // device updates) until the next load or stop resets it.
         if (!next.error && sticky_failure) {
             next.error = sticky_failure;
         }
@@ -447,7 +446,9 @@ struct LocalAuditionService::Impl {
         return true;
     }
 
-    void clear_source() {
+    // Lets go of the file and the output: a file held open cannot be removed
+    // from every file system, nor its folder. What plays next is loaded.
+    void stop() {
         if (!close_source()) {
             return;
         }
@@ -639,9 +640,10 @@ struct LocalAuditionService::Impl {
         publish();
     }
 
+    // Pausing, seeking and arming what follows with nothing loaded are not
+    // failures: there is nothing to do them to.
     void pause() {
         if (!source) {
-            publish(no_source_error("pause"));
             return;
         }
         source->pause();
@@ -656,49 +658,9 @@ struct LocalAuditionService::Impl {
         publish();
     }
 
-    void stop() {
-        if (!source) {
-            publish(no_source_error("stop"));
-            return;
-        }
-        acknowledge_transitions();
-        if (output) {
-            auto quiet = output->quiesce();
-            if (!quiet) {
-                fail(std::move(quiet.error()));
-                return;
-            }
-            output_active = false;
-        }
-        auto stopped = source->stop();
-        ++playback_instance;
-        // The core collapses the chain back to single-source semantics.
-        track_base = 0;
-        pending_next = {};
-        if (!stopped) {
-            // Cancelled: a load asked for since has superseded this source,
-            // and replaces it next. Not a failure -- reported, it reached the
-            // player after the load, which took it for the new track's and
-            // stopped.
-            if (stopped.error().code == core::ErrorCode::cancelled) {
-                publish();
-                return;
-            }
-            fail(std::move(stopped.error()));
-            return;
-        }
-        track_base = source->sample_range().start_sample;
-        const auto stopped_snapshot = source->snapshot();
-        current_duration_samples = stopped_snapshot.end_sample
-                                       ? std::optional{*stopped_snapshot.end_sample - track_base}
-                                       : std::nullopt;
-        publish();
-    }
-
     void queue_next_source(Command&& command) {
         const auto local_source = command.kind == CommandKind::queue_next;
         if (!source) {
-            publish(no_source_error("queue a gapless continuation for"));
             return;
         }
         acknowledge_transitions();
@@ -762,7 +724,6 @@ struct LocalAuditionService::Impl {
 
     void seek(const std::int64_t target_sample) {
         if (!source) {
-            publish(no_source_error("seek"));
             return;
         }
         acknowledge_transitions();
@@ -959,9 +920,6 @@ struct LocalAuditionService::Impl {
             break;
         case CommandKind::set_target:
             set_target(std::move(command.target));
-            break;
-        case CommandKind::clear:
-            clear_source();
             break;
         case CommandKind::queue_next:
         case CommandKind::queue_network_stream:
@@ -1287,10 +1245,6 @@ core::Result<void> LocalAuditionService::set_output_target(std::optional<std::st
     }
     return implementation_->enqueue(
         Command{.kind = CommandKind::set_target, .target = std::move(target)});
-}
-
-core::Result<void> LocalAuditionService::clear() {
-    return implementation_->enqueue(Command{.kind = CommandKind::clear});
 }
 
 std::string_view playback_buffer_preset_id(const PlaybackBufferPreset preset) noexcept {

@@ -53,6 +53,7 @@ class Audition {
     [[nodiscard]] virtual core::Result<void> clear_gapless_next() = 0;
     [[nodiscard]] virtual core::Result<void> play() = 0;
     [[nodiscard]] virtual core::Result<void> pause() = 0;
+    // Unloads: the output lets go of the file, and play() has nothing to play.
     [[nodiscard]] virtual core::Result<void> stop() = 0;
     [[nodiscard]] virtual core::Result<void> seek_to_seconds(double target_seconds) = 0;
     [[nodiscard]] virtual core::Result<void> set_volume_percent(int percent) = 0;

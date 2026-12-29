@@ -35,6 +35,9 @@ whole set together, so the buttons and the engine agree after a reconnect.
   played entries from the list and never touches the files; with Single it
   removes one entry and stops. One-shot switches itself off after one track.
 
+Stop, and the end of the list, close the file that played, so it and its folder
+can be deleted. Pause keeps it open.
+
 Up Next requests play once, in order, and suspend these modes while they
 play.
 

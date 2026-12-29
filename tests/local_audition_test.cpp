@@ -7,6 +7,7 @@
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -15,6 +16,7 @@
 #include <iostream>
 #include <ranges>
 #include <string_view>
+#include <system_error>
 #include <thread>
 
 namespace {
@@ -66,6 +68,20 @@ void write_silent_wave(const std::filesystem::path& path, const std::uint32_t fr
     for (std::uint32_t frame = 0U; frame < frame_count; ++frame) {
         output.write(silence.data(), static_cast<std::streamsize>(silence.size()));
     }
+}
+
+// Where the system says what this process has open; elsewhere nothing is known.
+[[nodiscard]] bool open_descriptors_known() { return std::filesystem::exists("/proc/self/fd"); }
+
+[[nodiscard]] bool holds_open(const std::filesystem::path& path) {
+    if (!open_descriptors_known()) {
+        return false;
+    }
+    return std::ranges::any_of(std::filesystem::directory_iterator{"/proc/self/fd"},
+                               [&path](const std::filesystem::directory_entry& descriptor) {
+                                   std::error_code gone;
+                                   return std::filesystem::read_symlink(descriptor, gone) == path;
+                               });
 }
 
 template <typename Predicate>
@@ -359,11 +375,11 @@ int main() {
 
     CHECK((*service)->stop().has_value());
     const auto stopped = wait_for(**service, [](const auto& snapshot) {
-        return snapshot.state == LocalAuditionState::ready;
+        return snapshot.state == LocalAuditionState::empty;
     });
-    CHECK(stopped.state == LocalAuditionState::ready);
+    CHECK(stopped.state == LocalAuditionState::empty);
+    CHECK(stopped.raw_path.empty());
     CHECK(stopped.position_sample == 0);
-    CHECK(stopped.output.state == trackknife::audio::PipeWireOutputState::paused);
 
     constexpr trackknife::formats::SampleRange second_segment{
         .start_sample = 12'000,
@@ -384,7 +400,7 @@ int main() {
     CHECK(segment_playback.position_sample >= 0);
     CHECK(segment_playback.position_sample <= 12'000);
 
-    CHECK((*service)->clear().has_value());
+    CHECK((*service)->stop().has_value());
     const auto cleared = wait_for(**service, [](const auto& snapshot) {
         return snapshot.state == LocalAuditionState::empty;
     });
@@ -439,7 +455,7 @@ int main() {
     CHECK(!crossed.next_replay_gain_override);
     CHECK(!crossed.next_source_revision);
     CHECK(crossed.chain_transitions == playing_first.chain_transitions + 1U);
-    CHECK((*service)->clear().has_value());
+    CHECK((*service)->stop().has_value());
 
     std::filesystem::remove(path);
 
@@ -465,6 +481,31 @@ int main() {
             CHECK(ended.state == LocalAuditionState::ended);
             CHECK(ended.position_sample == 4 * 48'000);
             CHECK(std::chrono::steady_clock::now() - started < 2s);
+
+            // A file that is open cannot be removed from every file system,
+            // nor the folder it is in: stopped, none is held.
+            CHECK(!open_descriptors_known() || holds_open(offline_path));
+            CHECK((*offline)->stop().has_value());
+            const auto stopped_offline = wait_for(**offline, [](const auto& snapshot) {
+                return snapshot.state == LocalAuditionState::empty;
+            });
+            CHECK(stopped_offline.state == LocalAuditionState::empty);
+            CHECK(!holds_open(offline_path));
+
+            // Nothing is loaded, so there is nothing these could fail at.
+            CHECK((*offline)->pause().has_value());
+            CHECK((*offline)->seek_to_seconds(1.0).has_value());
+            CHECK((*offline)
+                      ->queue_gapless_next({.raw_path = offline_path.native()}, std::nullopt, 0U)
+                      .has_value());
+            CHECK((*offline)->stop().has_value());
+            CHECK((*offline)->set_volume_percent(40).has_value());
+            const auto idle = wait_for(
+                **offline, [](const auto& snapshot) { return snapshot.volume_percent == 40; });
+            CHECK(idle.volume_percent == 40);
+            CHECK(idle.state == LocalAuditionState::empty);
+            CHECK(!idle.error);
+            CHECK(!holds_open(offline_path));
         }
         std::filesystem::remove(offline_path);
     }

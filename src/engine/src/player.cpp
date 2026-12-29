@@ -159,6 +159,9 @@ core::Result<void> Player::set_output(audio::Audition* output) {
     seen_transitions_ = audition_->snapshot().chain_transitions;
     asked_volume_.reset();
     asked_place_.reset();
+    if (!loaded_) {
+        return {};
+    }
     return take_up_locked(position_ms, was_playing,
                           restored_position_ ? restored_position_->revision
                                              : before.source_revision);
@@ -167,6 +170,9 @@ core::Result<void> Player::set_output(audio::Audition* output) {
 core::Result<void> Player::resume_output(std::optional<std::int64_t> position_ms,
                                          std::optional<bool> playing) {
     const std::lock_guard guard{mutex_};
+    if (!loaded_) {
+        return {};
+    }
     const auto pending = pending_resume_;
     return take_up_locked(position_ms.value_or(pending ? pending->position_ms : 0),
                           playing.value_or(pending && pending->playing), std::nullopt);
@@ -203,6 +209,7 @@ core::Result<void> Player::take_up_locked(const std::int64_t position_ms, const 
     // old session, and its count of handovers is where it now stands.
     gapless_entry_.reset();
     advanced_from_.reset();
+    loaded_ = true;
     auto restored =
         audition_->restore_paused(entry->source, revision.value_or(core::LocalSourceRevision{}),
                                   position_ms, gain_of(*entry));
@@ -311,6 +318,7 @@ core::Result<void> Player::start_locked(const QueueEntry& entry, const bool from
     if (!started) {
         return std::unexpected(std::move(started.error()));
     }
+    loaded_ = true;
     stale_failure_ = before.error ? std::optional{StaleFailure{.instance = before.playback_instance,
                                                                .message = before.error->message}}
                                   : std::nullopt;
@@ -376,7 +384,18 @@ void Player::consume_locked(const core::StableId& entry_id) {
     reset_order_locked();
 }
 
+core::Result<void> Player::unload_locked() {
+    loaded_ = false;
+    gapless_entry_.reset();
+    asked_place_.reset();
+    return audition_->stop();
+}
+
 void Player::refresh_gapless_locked() {
+    // Nothing plays that anything could follow.
+    if (!loaded_) {
+        return;
+    }
     // What plays next if nothing interrupts: a request first, then the order.
     const QueueEntry* next = nullptr;
     bool next_is_request = false;
@@ -502,7 +521,7 @@ void Player::replace_queue_locked(std::vector<QueueEntry> entries, std::string l
     // track that toggle resumes and nothing shows.
     if (row_ < 0 && !anchors_.current.is_nil() &&
         !std::ranges::contains(asks_, anchors_.current, &QueueEntry::entry_id)) {
-        static_cast<void>(audition_->stop());
+        static_cast<void>(unload_locked());
         anchors_.current = core::StableId{};
         anchors_.source = {};
     }
@@ -760,12 +779,13 @@ void Player::restore_local_settings(const Output& settings) {
 
 core::Result<void> Player::resume() {
     const std::lock_guard guard{mutex_};
-    // Only what the engine holds as playing is resumed: the output may still
-    // have a track loaded after its entry left the queue, and that is not
-    // something to bring back.
-    if (anchors_.current.is_nil()) {
-        // Stopped: play starts the queue again, from its first entry, as a
-        // player's Play does.
+    if (!loaded_) {
+        // Played to its end: that track again, from its beginning. Stopped, or
+        // that one consumed: the queue from its first entry, as a player's Play
+        // does.
+        if (const auto* entry = find_locked(anchors_.current)) {
+            return start_locked(*entry, playing_request_);
+        }
         if (queue_.empty()) {
             return core::fail(core::ErrorCode::not_found, "nothing to play");
         }
@@ -791,7 +811,7 @@ core::Result<void> Player::pause() {
 
 core::Result<void> Player::stop() {
     const std::lock_guard guard{mutex_};
-    auto stopped = audition_->stop();
+    auto stopped = unload_locked();
     if (!anchors_.current.is_nil()) {
         ++revision_;
     }
@@ -806,6 +826,9 @@ core::Result<void> Player::seek_ms(const std::int64_t position_ms) {
     const std::lock_guard guard{mutex_};
     if (position_ms < 0) {
         return core::fail(core::ErrorCode::invalid_argument, "a position cannot be negative");
+    }
+    if (!loaded_) {
+        return {};
     }
     auto sought = audition_->seek_to_seconds(static_cast<double>(position_ms) / 1000.0);
     if (sought) {
@@ -905,6 +928,9 @@ bool Player::advance_if_ended() {
         if (modes_.expire_single()) {
             reset_order_locked();
         }
+        // The output lets go of the file, which could not be removed while it
+        // is open.
+        static_cast<void>(unload_locked());
         return false;
     }
     const auto started = start_locked(queue_[static_cast<std::size_t>(*choice)]);
@@ -1008,6 +1034,7 @@ bool Player::restore(SavedQueue state, const Position& position) {
         return false;
     }
     restored_position_ = position;
+    loaded_ = true;
     // Paused rather than playing: coming back from a restart and starting to
     // make noise unasked is not a restore, it is a surprise.
     auto restored = audition_->restore_paused(entry.source, *position.revision,

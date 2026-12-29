@@ -426,6 +426,8 @@ class Player final {
     // than remembered, because a queue edit or a mode change can make the
     // answer different from the one offered a moment ago.
     void refresh_gapless_locked();
+    // Stops the output, which lets go of the file.
+    [[nodiscard]] core::Result<void> unload_locked();
     // The engine increments a counter when it actually hands over to the
     // queued continuation. Following that, rather than guessing from
     // position, is what keeps the anchors honest across a gapless boundary.
@@ -458,6 +460,10 @@ class Player final {
     std::unique_ptr<audio::LocalAuditionService> local_;
     std::unique_ptr<audio::Audition> silent_;
     audio::Audition* audition_{nullptr};
+    // Whether an output holds a track, or one waits for an output to take it up:
+    // not when stopped, nor when the queue has played to its end. Known here, as
+    // an agent says what it holds only a moment after it was told.
+    bool loaded_{false};
     // Where playback waits to resume when its output could not take it up.
     struct PendingResume final {
         std::int64_t position_ms{0};
