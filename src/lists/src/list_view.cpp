@@ -371,7 +371,8 @@ builtin_columns(const std::initializer_list<std::string_view> shown) {
 }
 
 // The album view with what each file is encoded as. A click on that column
-// brings each codec together and keeps its albums whole.
+// brings each codec together and keeps its albums whole. Lossless is green,
+// and each common lossy codec has a colour of its own.
 [[nodiscard]] ListView codecs() {
     auto columns = builtin_columns({"artwork", "track-number", "title", "length"});
     columns.insert(
@@ -383,7 +384,14 @@ builtin_columns(const std::initializer_list<std::string_view> shown) {
                    .sort = "$info(codec)|%albumartist%|%album%|%discnumber%|%tracknumber%",
                    .alignment = ColumnAlignment::left,
                    .expands = false,
-                   .style = {},
+                   .style = "$if($or($eq($info(codec),flac),$eq($info(codec),alac),"
+                            "$eq($info(codec),wavpack),$eq($info(codec),ape),"
+                            "$eq($info(codec),tta),$eq($left($info(codec),4),pcm_),"
+                            "$eq($left($info(codec),4),dsd_)),success,)"
+                            "$if($eq($info(codec),mp3),error,)"
+                            "$if($eq($info(codec),aac),warning,)"
+                            "$if($eq($info(codec),opus),link,)"
+                            "$if($eq($info(codec),vorbis),link_visited,)",
                    .second_line = {},
                    .width = 96});
     return {.id = std::string{codecs_view_id},

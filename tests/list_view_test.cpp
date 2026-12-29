@@ -564,6 +564,19 @@ void codecsSortKeepsAlbumsWhole() {
         row.codec = codecs[at];
         rows.push_back(row);
     }
+    // Coloured by what it is; one it does not know, not at all.
+    const auto style_of = [&](const std::string_view codec) {
+        auto row = rows.front();
+        row.codec = codec;
+        const auto evaluated = lists::evaluate_list_rows(*compiled, std::vector{row});
+        return evaluated && !evaluated->front().cell_styles.empty()
+                   ? evaluated->front().cell_styles.front()
+                   : std::string{"none"};
+    };
+    CHECK(style_of("flac") == "success" && style_of("pcm_s16le") == "success");
+    CHECK(style_of("mp3") == "error" && style_of("aac") == "warning");
+    CHECK(style_of("opus") == "link" && style_of("vorbis") == "link_visited");
+    CHECK(style_of("wmav2").empty());
     const auto keys = lists::list_sort_keys(*compiled, "codec", rows);
     CHECK(keys && (lists::list_sort_order(*keys, false) == std::vector<int>{2, 1, 4, 0, 3}));
 }

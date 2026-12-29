@@ -166,7 +166,8 @@ Melody ships four, which cannot be changed:
 - **Two-line tracks**: each row the title and length over artist, album and
   date, with year and genre, length and format, rating and play count.
 - **Codecs**: the album view with a Codec column. Clicking its header brings
-  each codec together and keeps its albums whole; the search preset
+  each codec together and keeps its albums whole. Lossless codecs are green,
+  MP3, AAC, Opus and Vorbis each a colour of their own. The search preset
   **Everything, sorted by codec** opens the whole library in it.
 
 The user's own views are kept in Settings (`lists/views`). **Workspace › Track
@@ -180,12 +181,9 @@ editor previews the current list's first rows as the list draws them.
 A row's or a column's **Style** is an expression too, and answers with words:
 `bold`, `italic`, and a colour of the [theme's](themes.md) -- `quiet` (its
 `muted`), `accent`, `link`, `link_visited`, `success`, `warning` or `error`.
-Being the theme's, they change with it. Empty, nothing is coloured. A Codec
-column where each codec has a colour, for example:
-
-```text
-$if($eq($info(codec),flac),success,)$if($eq($info(codec),mp3),error,)$if($eq($info(codec),aac),warning,)$if($eq($info(codec),opus),link,)
-```
+Being the theme's, they change with it. Empty, nothing is coloured. The Codecs
+view's Codec column is an example; `$if($eq($info(codec),mp3),error,)` colours
+one codec.
 
 Column widths are kept per list. Column order and visibility are the view's,
 so moving a column rearranges every tab drawn by that view; doing it to a
