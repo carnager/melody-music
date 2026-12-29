@@ -105,6 +105,12 @@ void remove_shadowed_probed_metadata(metadata::MetadataDocument& document);
 cached_library_rows(const engine::Catalogue& catalogue, const std::vector<std::string>& paths,
                     const core::CancellationToken& cancellation = {});
 
+// The files' codec, rate, depth and channels, one each in order, as a list's
+// rows hold them; for rows that came without.
+[[nodiscard]] core::Result<std::vector<std::optional<LocalTrackTechnicals>>>
+list_technicals(const engine::Catalogue& catalogue, const std::vector<std::string>& paths,
+                const core::CancellationToken& cancellation = {});
+
 // The stable CUE logical identity, as formats writes it.
 
 using formats::CueLogicalReferenceParts;

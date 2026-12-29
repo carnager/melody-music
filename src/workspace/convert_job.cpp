@@ -77,6 +77,14 @@ constexpr std::array<EditorFormat, 4> editor_formats{{
     return displayText(codec).toUpper();
 }
 
+// What an encoder makes, by the name its files say.
+[[nodiscard]] std::string_view encodedCodec(const std::string_view encoder) {
+    return encoder == "libopus"      ? "opus"
+           : encoder == "libmp3lame" ? "mp3"
+           : encoder == "libvorbis"  ? "vorbis"
+                                     : encoder;
+}
+
 // "MP3 320", "FLAC 96 kHz": what tells one file's quality from another's.
 [[nodiscard]] QString formatLabel(const ConvertDialogItem& item) {
     const auto name = codecLabel(item.codec);
@@ -341,7 +349,7 @@ std::vector<ConvertJob::SourceFormat> ConvertJob::sourceFormats() const {
         if (same != found.end()) {
             ++same->files;
         } else {
-            found.push_back({name, 1U, formats::is_lossy_codec(item.codec)});
+            found.push_back({name, 1U, lists::codec_colour(item.codec)});
         }
     }
     std::ranges::stable_sort(found, std::ranges::greater{}, &SourceFormat::files);
@@ -919,10 +927,20 @@ void ConvertJob::refreshPreview() {
     }
     // The lossy first, so that a long list does not hide them.
     std::vector<PreviewRow> rest;
-    const auto show = [this, &rest](const ConvertDialogItem& item, const QString& becomes,
-                                    const QString& file, const bool left_out) {
+    const auto made_colour = lists::codec_colour(encodedCodec(preset->codec_name));
+    const auto show = [this, &rest, made_colour](const ConvertDialogItem& item,
+                                                 const QString& becomes, const QString& file,
+                                                 const bool left_out) {
         const auto lossy = formats::is_lossy_codec(item.codec);
-        (lossy ? preview_ : rest).push_back({formatLabel(item), becomes, file, lossy, left_out});
+        (lossy ? preview_ : rest)
+            .push_back({.now = formatLabel(item),
+                        .becomes = becomes,
+                        .file = file,
+                        .now_colour = lists::codec_colour(item.codec),
+                        .becomes_colour = left_out       ? lists::StyleColour::none
+                                          : copies(item) ? lists::codec_colour(item.codec)
+                                                         : made_colour,
+                        .left_out = left_out});
     };
     const auto show_all = [this, &rest] {
         std::ranges::move(rest, std::back_inserter(preview_));

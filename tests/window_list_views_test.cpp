@@ -7,6 +7,7 @@
 #include "trackknife/core/engine_state.hpp"
 #include "trackknife/persistence/list_types.hpp"
 #include "workspace/artwork_session.hpp"
+#include "workspace/search_session.hpp"
 #include "workspace/sources.hpp"
 #include "workspace/startup.hpp"
 #include "workspace/tab_store.hpp"
@@ -28,6 +29,7 @@ class BenchMainWindowTest::ListViews final : public window_test::Fixture {
     void listViewsReadListeningHistory();
     void aTabKeepsItsOwnArrangement();
     void layoutsAreMadeAndRemovedInTheirWindow();
+    void aKeptListAsksWhatItsFilesAre();
 };
 
 // A list view of the user's own -- an expression column, rows
@@ -178,7 +180,7 @@ void BenchMainWindowTest::ListViews::listViewsReadListeningHistory() {
     played.title = "Played";
     played.probed = true;
     model->appendRows({played});
-    QSignalSpy wanted{model, &LocalListModel::historyWanted};
+    QSignalSpy wanted{model, &LocalListModel::factsWanted};
     window.chooseListView(QStringLiteral("view-plays"));
     const auto column = model->columnOf(QStringLiteral("expression-1"));
     // Asked of the engine, which knows no listens of it: none.
@@ -375,9 +377,17 @@ void BenchMainWindowTest::ListViews::layoutsAreMadeAndRemovedInTheirWindow() {
     const auto made = QString::fromStdString(customListViews()->front().id);
     QCOMPARE(tab->view_layout.view, made);
 
+    // Made the default, once saved.
+    QVERIFY(open());
+    QVERIFY(button("list-layouts-default")->isEnabled());
+    button("list-layouts-default")->click();
+    QVERIFY(!button("list-layouts-default")->isEnabled());
+    QCOMPARE(newListsViewId(), default_list_view_id);
+    button("list-layouts-save")->click();
+    QCOMPARE(newListsViewId(), made);
+
     // Removed only when the user says so, as a tab uses it; and only saved
     // when the window is.
-    setNewListsViewId(made);
     QVERIFY(open());
     QCOMPARE(name()->text(), QStringLiteral("codecs of mine"));
     const auto confirm = [&](const QMessageBox::StandardButton with) {
@@ -404,6 +414,58 @@ void BenchMainWindowTest::ListViews::layoutsAreMadeAndRemovedInTheirWindow() {
     QVERIFY(customListViews()->empty());
     QCOMPARE(newListsViewId(), default_list_view_id);
     QCOMPARE(tab->view_layout.view, default_list_view_id);
+    QVERIFY(window.close());
+}
+
+// A list kept from the last session has its tags and not its files' codecs: a
+// layout that shows them asks its engine, and so does a search of the tab.
+void BenchMainWindowTest::ListViews::aKeptListAsksWhatItsFilesAre() {
+    QTemporaryDir media;
+    const auto path = media.filePath(QStringLiteral("tune.flac"));
+    QVERIFY(window_test::materialize_audio_fixture(QStringLiteral("art-tone-flac.b64"), path));
+    const auto shows_codec = [](BenchMainWindow& window) {
+        const auto* model = window.currentListTab()->model;
+        return model->rowCount() == 1 &&
+               model->index(0, model->columnOf(QStringLiteral("codec"))).data().toString() ==
+                   QStringLiteral("flac");
+    };
+    {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        window.workspace_->openLocalPaths({QFile::encodeName(path).toStdString()});
+        QTRY_VERIFY(window.currentListTab() != nullptr &&
+                    window.currentListTab()->model->rowCount() == 1);
+        window.chooseListView(QStringLiteral("codecs"));
+        QTRY_VERIFY(shows_codec(window));
+        QVERIFY(window.close());
+    }
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    for (const auto& tab : window.workspace_->list_tabs_) {
+        if (tab->model->rowCount() == 1) {
+            tabs->setCurrentWidget(tab->view);
+        }
+    }
+    QTRY_VERIFY(shows_codec(window));
+
+    LocalTrackRow row;
+    row.raw_path = QFile::encodeName(path).toStdString();
+    row.title = "Tune";
+    auto* catalogue = window.workspace_->catalogueOf(EngineKey::local());
+    SearchSession session{*catalogue, *window.workspace_->preset_service_, EngineKey::local(),
+                          [&row, catalogue] {
+                              return SearchSession::TabSnapshot{
+                                  {}, {row}, EngineKey::local(), catalogue->openDeferred()};
+                          }};
+    session.setScope(1);
+    session.setQueryMode(true);
+    session.setText(QStringLiteral("codec IS lossless"));
+    QTRY_COMPARE(session.results().size(), std::size_t{1});
+    session.setText(QStringLiteral("codec IS lossy"));
+    QTRY_VERIFY(session.results().empty());
     QVERIFY(window.close());
 }
 

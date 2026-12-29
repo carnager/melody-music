@@ -83,6 +83,9 @@ class LocalCatalogue final : public Catalogue {
     [[nodiscard]] core::Result<std::vector<std::optional<persistence::LibraryTrackSnapshot>>>
     described_tracks(const std::vector<std::string>& raw_paths,
                      const core::CancellationToken& cancellation = {}) const;
+    [[nodiscard]] core::Result<std::vector<std::optional<persistence::TkqRowTechnicals>>>
+    technicals(const std::vector<std::string>& raw_paths,
+               const core::CancellationToken& cancellation = {}) const override;
     [[nodiscard]] core::Result<std::vector<std::array<std::int64_t, 6>>>
     history_facts(const std::vector<persistence::LibraryHistorySource>& sources,
                   const core::CancellationToken& cancellation = {}) const override;

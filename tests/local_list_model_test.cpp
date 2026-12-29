@@ -95,7 +95,7 @@ void listen(LocalListModel& model, Told& told, const int role) {
 
 // Evaluated and grouped, headers and all.
 void settle(LocalListModel& model) {
-    QObject::connect(&model, &LocalListModel::historyWanted, &model, [&model] {
+    QObject::connect(&model, &LocalListModel::factsWanted, &model, [&model] {
         std::vector<core::StableId> entries;
         for (const auto& request : model.takeHistoryRequests()) {
             entries.push_back(request.entry);

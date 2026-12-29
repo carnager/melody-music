@@ -176,6 +176,26 @@ cached_library_rows(const engine::Catalogue& catalogue, const std::vector<std::s
     return rows;
 }
 
+core::Result<std::vector<std::optional<LocalTrackTechnicals>>>
+list_technicals(const engine::Catalogue& catalogue, const std::vector<std::string>& paths,
+                const core::CancellationToken& cancellation) {
+    auto found = catalogue.technicals(paths, cancellation);
+    if (!found) {
+        return std::unexpected(std::move(found.error()));
+    }
+    std::vector<std::optional<LocalTrackTechnicals>> technicals;
+    technicals.reserve(found->size());
+    for (auto& file : *found) {
+        technicals.push_back(file && !file->codec.empty() ? std::optional{LocalTrackTechnicals{
+                                                                .codec = std::move(file->codec),
+                                                                .sample_rate = file->sample_rate,
+                                                                .bits = file->bits,
+                                                                .channels = file->channels}}
+                                                          : std::nullopt);
+    }
+    return technicals;
+}
+
 LocalTrackRow cached_library_row(persistence::LibraryTrackSnapshot snapshot) {
     LocalTrackRow row;
     row.raw_path = std::move(snapshot.raw_path);

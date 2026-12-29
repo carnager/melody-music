@@ -526,9 +526,9 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
             [this, view](const int logical) { sortListByColumn(view, logical); });
     // A view reading listening history has it fetched from the
     // list's engine.
-    connect(raw_tab->model, &LocalListModel::historyWanted, this, [this, id] {
+    connect(raw_tab->model, &LocalListModel::factsWanted, this, [this, id] {
         if (auto* wanting = workspace_->tabForDocument(id)) {
-            workspace_->loadListHistory(*wanting);
+            workspace_->loadListFacts(*wanting);
         }
     });
     connect(raw_tab->model, &LocalListModel::expressionGroupsChanged, this, [this, id] {

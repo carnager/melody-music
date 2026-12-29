@@ -11,8 +11,6 @@
 #include <QBrush>
 #include <QFont>
 #include <QFuture>
-#include <QGuiApplication>
-#include <QPalette>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -260,6 +258,50 @@ void LocalListModel::forgetHistory(const std::vector<std::string>& raw_paths) {
     }
 }
 
+std::vector<LocalListModel::TechnicalsRequest> LocalListModel::takeTechnicalsRequests() {
+    std::vector<TechnicalsRequest> requests;
+    if (!list_view_ || !list_view_->reads_technicals()) {
+        return requests;
+    }
+    for (auto& row : rows_) {
+        if (!row.technicals && !row.technicals_loaded && !row.technicals_requested) {
+            row.technicals_requested = true;
+            requests.push_back({.entry = row.entry_id, .raw_path = row.raw_path});
+        }
+    }
+    return requests;
+}
+
+void LocalListModel::applyTechnicals(
+    const std::vector<core::StableId>& entries,
+    const std::vector<std::optional<LocalTrackTechnicals>>& technicals) {
+    int hint = 0;
+    for (std::size_t at = 0U; at < entries.size(); ++at) {
+        const auto row = rowOfEntry(entries[at], hint);
+        if (row < 0) {
+            continue;
+        }
+        hint = row + 1;
+        auto& target = rows_[static_cast<std::size_t>(row)];
+        target.technicals_requested = false;
+        target.technicals_loaded = true;
+        // Read with the rest of the row meanwhile: those are newer.
+        if (!target.technicals && at < technicals.size()) {
+            target.technicals = technicals[at];
+        }
+        forgetEvaluation(target);
+    }
+    scheduleEvaluation();
+}
+
+void LocalListModel::askUnansweredFacts() {
+    for (auto& row : rows_) {
+        row.history_loaded = row.history_loaded && row.history.has_value();
+        row.technicals_loaded = row.technicals_loaded && row.technicals.has_value();
+    }
+    scheduleEvaluation();
+}
+
 void LocalListModel::forgetEvaluation(LocalTrackRow& row) {
     row.evaluated.reset();
     ++row.evaluation_ticket;
@@ -288,14 +330,19 @@ void LocalListModel::evaluatePending() {
     }
     std::vector<PendingEvaluation> pending;
     std::vector<lists::OwnedViewRow> copies;
-    // A view that reads listening history evaluates a row once its history
-    // is here; the rows without are asked for.
+    // A view that reads listening history, or technicals, evaluates a row once
+    // they are here; the rows without are asked for.
     const auto needs_history = list_view_->reads_history();
+    const auto needs_technicals = list_view_->reads_technicals();
     bool wanted = false;
     for (std::size_t at = 0U; at < rows_.size() && pending.size() < evaluation_batch; ++at) {
         const auto& row = rows_[at];
         if (needs_history && !row.history_loaded) {
             wanted = wanted || !row.history_requested;
+            continue;
+        }
+        if (needs_technicals && !row.technicals && !row.technicals_loaded) {
+            wanted = wanted || !row.technicals_requested;
             continue;
         }
         if (!evaluatedNow(row)) {
@@ -306,7 +353,7 @@ void LocalListModel::evaluatePending() {
         }
     }
     if (wanted) {
-        emit historyWanted();
+        emit factsWanted();
     }
     if (pending.empty()) {
         regroup();
@@ -564,27 +611,8 @@ QVariant LocalListModel::viewStyle(const QModelIndex& index, const int role) con
     if (index.row() == current_row_ || index.column() == local_rating_column) {
         return {};
     }
-    const auto palette = QGuiApplication::palette();
-    const auto& semantic = ColorSchemes::instance().semantic();
-    switch (style.colour) {
-    case lists::StyleColour::none:
-        return {};
-    case lists::StyleColour::quiet:
-        return QBrush{palette.color(QPalette::PlaceholderText)};
-    case lists::StyleColour::accent:
-        return QBrush{palette.color(QPalette::Highlight).lighter(115)};
-    case lists::StyleColour::link:
-        return QBrush{palette.color(QPalette::Link)};
-    case lists::StyleColour::link_visited:
-        return QBrush{palette.color(QPalette::LinkVisited)};
-    case lists::StyleColour::success:
-        return QBrush{semantic.success};
-    case lists::StyleColour::warning:
-        return QBrush{semantic.warning};
-    case lists::StyleColour::error:
-        return QBrush{semantic.error};
-    }
-    return {};
+    const auto colour = styleColour(style.colour);
+    return colour ? QVariant{QBrush{*colour}} : QVariant{};
 }
 
 QVariant LocalListModel::viewData(const QModelIndex& index, const int role) const {

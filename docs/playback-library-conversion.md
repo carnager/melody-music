@@ -225,7 +225,7 @@ destination root), named by a `tkfmt-1` naming layout of folders and file
 names, or **Mirror source folders**, which recreates each source's whole
 folder path below the destination and keeps its file name. Every target path
 is previewed before Convert, beside the format the file is in and what it
-becomes.
+becomes, each in its codec's colour in the Codecs layout.
 
 The window counts the selection by format, and says when some of it is lossy
 already: compressing that again costs quality, and making it lossless only

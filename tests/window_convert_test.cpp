@@ -266,8 +266,12 @@ void BenchMainWindowTest::Convert::filesAlreadyLossyAreSaidAndCopiedOrLeftOut() 
     using Row = ConvertJob::PreviewRow;
     const auto opus = job.presets()[static_cast<std::size_t>(job.presetIndex())].name;
     QCOMPARE(job.preview().size(), 3U);
-    QVERIFY(job.preview()[0] ==
-            (Row{QStringLiteral("MP3 320"), opus, QStringLiteral("Old.opus"), true, false}));
+    QVERIFY(job.preview()[0] == (Row{.now = QStringLiteral("MP3 320"),
+                                     .becomes = opus,
+                                     .file = QStringLiteral("Old.opus"),
+                                     .now_colour = lists::codec_colour("mp3"),
+                                     .becomes_colour = lists::codec_colour("opus"),
+                                     .left_out = false}));
     QCOMPARE(job.preview()[2].file, QStringLiteral("Loud.opus"));
     QCOMPARE(job.runLabel(), QStringLiteral("Convert 3 files"));
 

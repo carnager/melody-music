@@ -5,6 +5,7 @@
 #include "trackknife/core/cancellation.hpp"
 #include "trackknife/persistence/library_types.hpp"
 #include "trackknife/persistence/list_repository.hpp"
+#include "trackknife/persistence/tkq_row.hpp"
 
 #include <atomic>
 #include <filesystem>
@@ -78,6 +79,11 @@ class LocalLibrary final {
     core::Result<std::vector<LibraryTrackSnapshot>>
     read_tracks(const std::vector<std::string>& raw_paths,
                 const core::CancellationToken& cancellation = {}) const;
+    // Only the codec, rate, depth and channels of these files, in input
+    // order, as read_tracks finds them; nothing for one that cannot be read.
+    core::Result<std::vector<std::optional<TkqRowTechnicals>>>
+    technicals(const std::vector<std::string>& raw_paths,
+               const core::CancellationToken& cancellation = {}) const;
     core::Result<std::optional<std::string>>
     artwork_source(const std::string& album_key,
                    const core::CancellationToken& cancellation = {}) const;

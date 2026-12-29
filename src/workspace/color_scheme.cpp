@@ -858,4 +858,28 @@ void ColorSchemes::apply(const QString& requested_id, const QColor& accent_overr
     emit applied();
 }
 
+std::optional<QColor> styleColour(const lists::StyleColour colour) {
+    const auto palette = QGuiApplication::palette();
+    const auto& semantic = ColorSchemes::instance().semantic();
+    switch (colour) {
+    case lists::StyleColour::none:
+        break;
+    case lists::StyleColour::quiet:
+        return palette.color(QPalette::PlaceholderText);
+    case lists::StyleColour::accent:
+        return palette.color(QPalette::Highlight).lighter(115);
+    case lists::StyleColour::link:
+        return palette.color(QPalette::Link);
+    case lists::StyleColour::link_visited:
+        return palette.color(QPalette::LinkVisited);
+    case lists::StyleColour::success:
+        return semantic.success;
+    case lists::StyleColour::warning:
+        return semantic.warning;
+    case lists::StyleColour::error:
+        return semantic.error;
+    }
+    return std::nullopt;
+}
+
 } // namespace trackknife::bench

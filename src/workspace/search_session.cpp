@@ -4,6 +4,7 @@
 
 #include "bench/bench_main_window_helpers.hpp"
 #include "trackknife/engine/catalogue.hpp"
+#include "trackknife/lists/list_view.hpp"
 #include "trackknife/persistence/library_types.hpp"
 #include "trackknife/persistence/tkq_row.hpp"
 #include "uicommon/track_row_roles.hpp"
@@ -559,6 +560,31 @@ void SearchSession::startSearch() {
                 return outcome;
             }
             histories = std::move(*loaded);
+        }
+        // A kept list's rows came without what the files are.
+        if (handle && ((query.sort && lists::reads_technicals(query.sort->program)) ||
+                       std::ranges::any_of(query.programs, lists::reads_technicals) ||
+                       std::ranges::any_of(query.predicates, [](const auto& p) {
+                           return lists::technical_field(p.field);
+                       }))) {
+            std::vector<std::size_t> without;
+            std::vector<std::string> paths;
+            for (std::size_t position = 0U; position < rows.size(); ++position) {
+                if (!rows[position].technicals) {
+                    without.push_back(position);
+                    paths.push_back(rows[position].raw_path);
+                }
+            }
+            if (!paths.empty()) {
+                auto technicals = list_technicals(*handle, paths, token);
+                if (!technicals) {
+                    outcome.error = displayText(technicals.error().message);
+                    return outcome;
+                }
+                for (std::size_t at = 0U; at < without.size(); ++at) {
+                    rows[without[at]].technicals = std::move((*technicals)[at]);
+                }
+            }
         }
         struct Keyed {
             std::string key;

@@ -10,6 +10,7 @@
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/engine/file_technicals.hpp"
 #include "trackknife/formats/decoder.hpp"
+#include "trackknife/lists/list_view.hpp"
 #include "trackknife/metadata/document.hpp"
 #include "trackknife/operations/output_path_plan.hpp"
 #include "trackknife/persistence/saved_encoder_preset.hpp"
@@ -95,13 +96,15 @@ class ConvertJob final : public QObject {
     // What becomes of the files that are lossy already: compressing those
     // again costs quality.
     enum class LossyChoice : std::uint8_t { convert, copy, leave_out };
-    // A file and what it becomes; the lossy ones come first.
+    // A file and what it becomes, each format in its codec's colour; the lossy
+    // ones come first.
     struct PreviewRow {
         QString now;
         QString becomes;
         // Below the destination; the file's own name where it is left out.
         QString file;
-        bool lossy{false};
+        lists::StyleColour now_colour{lists::StyleColour::none};
+        lists::StyleColour becomes_colour{lists::StyleColour::none};
         bool left_out{false};
 
         friend bool operator==(const PreviewRow&, const PreviewRow&) = default;
@@ -110,7 +113,7 @@ class ConvertJob final : public QObject {
     struct SourceFormat {
         QString name;
         std::size_t files{0U};
-        bool lossy{false};
+        lists::StyleColour colour{lists::StyleColour::none};
     };
     // The new-preset editor: one fixed encode format per row keeps user
     // presets inside the qualified encoder set.

@@ -577,6 +577,15 @@ void codecsSortKeepsAlbumsWhole() {
     CHECK(style_of("mp3") == "error" && style_of("aac") == "warning");
     CHECK(style_of("opus") == "link" && style_of("vorbis") == "link_visited");
     CHECK(style_of("wmav2").empty());
+    // Named elsewhere, in the same colour.
+    CHECK(lists::codec_colour("flac") == lists::StyleColour::success);
+    CHECK(lists::codec_colour("opus") == lists::StyleColour::link);
+    CHECK(lists::codec_colour("wmav2") == lists::StyleColour::none);
+    // It reads what a kept list has to ask for; plain columns do not.
+    CHECK(compiled->reads_technicals());
+    const auto plain =
+        lists::CompiledListView::compile(*lists::shipped_list_view(lists::columns_view_id));
+    CHECK(plain && !plain->reads_technicals());
     const auto keys = lists::list_sort_keys(*compiled, "codec", rows);
     CHECK(keys && (lists::list_sort_order(*keys, false) == std::vector<int>{2, 1, 4, 0, 3}));
 }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "trackknife/lists/list_view.hpp"
+
 #include <QColor>
 #include <QObject>
 #include <QPalette>
@@ -165,5 +167,8 @@ class ColorSchemes final : public QObject {
     QFileSystemWatcher* watcher_{nullptr};
     QTimer* reload_timer_{nullptr};
 };
+
+// A style word's colour in the theme shown; none for no colour.
+[[nodiscard]] std::optional<QColor> styleColour(lists::StyleColour colour);
 
 } // namespace trackknife::bench

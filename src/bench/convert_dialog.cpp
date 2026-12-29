@@ -471,9 +471,10 @@ void ConvertDialog::sync() {
     for (const auto& format : job.sourceFormats()) {
         const auto text =
             QStringLiteral("%1 × %2").arg(format.files).arg(format.name.toHtmlEscaped());
+        const auto colour = styleColour(format.colour);
         formats.push_back(
-            format.lossy ? QStringLiteral("<span style=\"color:%1\">%2</span>").arg(warning, text)
-                         : text);
+            colour ? QStringLiteral("<span style=\"color:%1\">%2</span>").arg(colour->name(), text)
+                   : text);
     }
     source_->setText(formats.join(QStringLiteral(" · ")));
     lossy_->setVisible(!job.lossyWarning().isEmpty());
@@ -502,7 +503,6 @@ void ConvertDialog::syncPreview() {
     shown_ = job_->preview();
     shown_rest_ = job_->previewRest();
     preview_->clear();
-    const auto warning = ColorSchemes::instance().semantic().warning;
     const auto quiet = palette().brush(QPalette::Disabled, QPalette::Text);
     QList<QTreeWidgetItem*> rows;
     for (const auto& file : shown_) {
@@ -511,8 +511,13 @@ void ConvertDialog::syncPreview() {
             for (int column = 0; column < 3; ++column) {
                 row->setForeground(column, quiet);
             }
-        } else if (file.lossy) {
-            row->setForeground(0, warning);
+        } else {
+            if (const auto colour = styleColour(file.now_colour)) {
+                row->setForeground(0, *colour);
+            }
+            if (const auto colour = styleColour(file.becomes_colour)) {
+                row->setForeground(1, *colour);
+            }
         }
         rows.push_back(row);
     }

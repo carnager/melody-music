@@ -128,6 +128,10 @@ struct LocalTrackRow {
     std::optional<std::array<std::int64_t, 6>> history{};
     bool history_requested{false};
     bool history_loaded{false};
+    // The same for `technicals`, where its layout reads them: a kept list has
+    // none. Loaded and still none, its engine cannot say.
+    bool technicals_requested{false};
+    bool technicals_loaded{false};
 
     // A snapshot supplies the rating keys. Tag edits refresh only the displayed columns.
     void restoreSnapshotFields();
@@ -307,6 +311,17 @@ class LocalListModel final : public QAbstractTableModel {
                       const std::vector<std::array<std::int64_t, 6>>& history);
     void historyUnavailable(const std::vector<core::StableId>& entries);
     void forgetHistory(const std::vector<std::string>& raw_paths);
+    // The same for the codec, rate, depth and channels.
+    struct TechnicalsRequest {
+        core::StableId entry;
+        std::string raw_path;
+    };
+    [[nodiscard]] std::vector<TechnicalsRequest> takeTechnicalsRequests();
+    // One for each entry; none where the engine could not say.
+    void applyTechnicals(const std::vector<core::StableId>& entries,
+                         const std::vector<std::optional<LocalTrackTechnicals>>& technicals);
+    // Its engine is reached again: what it could not say is asked for again.
+    void askUnansweredFacts();
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] int columnCount(const QModelIndex& parent = {}) const override;
@@ -319,8 +334,8 @@ class LocalListModel final : public QAbstractTableModel {
   signals:
     // The groups of an expression grouping became known, or stopped being.
     void expressionGroupsChanged();
-    // Rows of a view that reads listening history have none yet.
-    void historyWanted();
+    // Rows of a view that reads listening history or technicals have none yet.
+    void factsWanted();
     void historyChanged();
     void historyRowsRestored(const QList<int>& rows);
     void historyDiscarded(const QString& reason);

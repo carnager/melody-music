@@ -141,6 +141,14 @@ void adding_and_scanning_a_folder_works(engine::Catalogue& catalogue, const std:
         require(facts.has_value(), label + ": reading cached facts");
         require(facts->size() == indexed->size(), label + ": one per path, in order");
         require((*facts)[0].raw_path == (*indexed)[0], label + ": paths survive exactly");
+        auto asked = *indexed;
+        asked.push_back("/not/there.flac");
+        const auto technicals = catalogue.technicals(asked);
+        require(technicals && technicals->size() == asked.size() && !technicals->back(),
+                label + ": technicals, one per path, none for no file");
+        require(technicals->front() && technicals->front()->codec == (*facts)[0].facts.codec &&
+                    technicals->front()->sample_rate == (*facts)[0].facts.sample_rate,
+                label + ": as the index has them");
         const auto unchanged = catalogue.refresh(*indexed, {}, true);
         require(unchanged && *unchanged == 0U,
                 label + ": changed-only refresh skips unchanged files");

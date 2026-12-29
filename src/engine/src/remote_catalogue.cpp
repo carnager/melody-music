@@ -548,6 +548,30 @@ RemoteCatalogue::read_tracks(const std::vector<std::string>& raw_paths,
         raw_paths, cancellation, protocol::encode_raw_path, append_snapshot);
 }
 
+core::Result<std::vector<std::optional<persistence::TkqRowTechnicals>>>
+RemoteCatalogue::technicals(const std::vector<std::string>& raw_paths,
+                            const core::CancellationToken& cancellation) const {
+    using Technicals = std::optional<persistence::TkqRowTechnicals>;
+    return requests::batches<std::vector<Technicals>>(
+        connection(cancellation), {"catalogue.technicals", "paths", "technicals"}, raw_paths,
+        cancellation, protocol::encode_raw_path, [](auto& technicals, const Json& value) {
+            if (value.is_null()) {
+                technicals.emplace_back();
+                return true;
+            }
+            if (!value.is_array() || value.size() != 4U || !value[0].is_string() ||
+                !value[1].is_number_integer() || !value[2].is_number_integer() ||
+                !value[3].is_number_integer()) {
+                return false;
+            }
+            technicals.push_back(persistence::TkqRowTechnicals{.codec = value[0].get<std::string>(),
+                                                               .sample_rate = value[1].get<int>(),
+                                                               .bits = value[2].get<int>(),
+                                                               .channels = value[3].get<int>()});
+            return true;
+        });
+}
+
 namespace {
 Json history_source(const persistence::LibraryHistorySource& source) {
     Json entry = Json::object();

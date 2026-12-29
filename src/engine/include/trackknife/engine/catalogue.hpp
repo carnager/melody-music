@@ -117,6 +117,13 @@ class Catalogue {
     [[nodiscard]] virtual core::Result<std::vector<persistence::LibraryTrackSnapshot>>
     read_tracks(const std::vector<std::string>& raw_paths,
                 const core::CancellationToken& cancellation = {}) const = 0;
+    // Only the codec, rate, depth and channels of these files, one each in
+    // input order, from where read_tracks has them; nothing for one that
+    // cannot be read. For a list whose layout or search reads them: a kept
+    // list has its tags already, and not these.
+    [[nodiscard]] virtual core::Result<std::vector<std::optional<persistence::TkqRowTechnicals>>>
+    technicals(const std::vector<std::string>& raw_paths,
+               const core::CancellationToken& cancellation = {}) const = 0;
 
     // A query's matches, each as its file and one line in `format` (tkfmt-1,
     // formatted with the track's whole row), at most `limit` (0: every one),

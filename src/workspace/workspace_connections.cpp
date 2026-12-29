@@ -136,6 +136,11 @@ void Workspace::connectLocalEngine() {
         // A new engine, or this one restarted: compared again, and given its
         // lists -- and any moves it missed.
         list_sync_->reconnected(localPlayback());
+        for (const auto& tab : list_tabs_) {
+            if (EngineKey::of(tab->document).isLocal()) {
+                tab->model->askUnansweredFacts();
+            }
+        }
         flushEngineRelocations();
         view_->engineListsChanged();
         QTimer::singleShot(0, this, [this] { renewOutdatedLocalEngine(); });
@@ -353,6 +358,7 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
             if (EngineKey::of(tab->document) == link->key) {
                 enqueueUnprobedRows(*tab);
                 syncArtwork(*tab);
+                tab->model->askUnansweredFacts();
             }
         }
         refreshRatings();
@@ -402,11 +408,12 @@ void Workspace::adoptListen(const EngineKey& engine, const std::string& raw_path
     }
 }
 
-void Workspace::loadListHistory(ListTab& tab) {
-    loadListHistory(*tab.model, EngineKey::of(tab.document));
+void Workspace::loadListFacts(ListTab& tab) {
+    loadListFacts(*tab.model, EngineKey::of(tab.document));
 }
 
-void Workspace::loadListHistory(LocalListModel& model, const EngineKey& engine) {
+void Workspace::loadListFacts(LocalListModel& model, const EngineKey& engine) {
+    loadListTechnicals(model, engine);
     auto requests = model.takeHistoryRequests();
     if (requests.empty()) {
         return;
@@ -440,6 +447,40 @@ void Workspace::loadListHistory(LocalListModel& model, const EngineKey& engine) 
                 loaded->historyUnavailable(entries);
             }
         });
+}
+
+void Workspace::loadListTechnicals(LocalListModel& model, const EngineKey& engine) {
+    auto requests = model.takeTechnicalsRequests();
+    if (requests.empty()) {
+        return;
+    }
+    std::vector<core::StableId> entries;
+    std::vector<std::string> paths;
+    entries.reserve(requests.size());
+    paths.reserve(requests.size());
+    for (auto& request : requests) {
+        entries.push_back(request.entry);
+        paths.push_back(std::move(request.raw_path));
+    }
+    auto* catalogues = catalogueOf(engine);
+    if (catalogues == nullptr) {
+        model.applyTechnicals(entries, {});
+        return;
+    }
+    QtConcurrent::run([catalogue = catalogues->openDeferred(), paths = std::move(paths)] {
+        return list_technicals(*catalogue, paths);
+    })
+        .then(
+            this,
+            [loaded = QPointer{&model}, entries = std::move(entries)](
+                const core::Result<std::vector<std::optional<LocalTrackTechnicals>>>& technicals) {
+                // Its list closed meanwhile.
+                if (loaded != nullptr) {
+                    loaded->applyTechnicals(
+                        entries, technicals ? *technicals
+                                            : std::vector<std::optional<LocalTrackTechnicals>>{});
+                }
+            });
 }
 
 void Workspace::adoptLibraryChange(const EngineKey& engine, const std::vector<std::string>& paths,

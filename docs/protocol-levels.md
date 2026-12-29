@@ -10,6 +10,15 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 50 (2026-12-29)
+
+A kept list asks what its files are.
+
+- `catalogue.technicals {paths}` -> `{technicals: [[codec, sample_rate, bits,
+  channels] | null]}`, one for each path in the order asked: an indexed track
+  from the index, any other file read from its file and not indexed. Null for
+  one that cannot be read; zero for what is not known.
+
 ### Level 49 (2026-12-28)
 
 What the tagger converts is held by the engine until it is put in place.

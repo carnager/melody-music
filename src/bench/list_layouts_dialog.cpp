@@ -60,6 +60,9 @@ ListLayoutsDialog::ListLayoutsDialog(std::vector<lists::ListView> views, const Q
     copy->setObjectName(QStringLiteral("list-layouts-copy"));
     remove_ = new QPushButton(tr("Remove"), side);
     remove_->setObjectName(QStringLiteral("list-layouts-remove"));
+    make_default_ = new QPushButton(tr("Make default"), side);
+    make_default_->setObjectName(QStringLiteral("list-layouts-default"));
+    make_default_->setToolTip(tr("New lists start in the default layout"));
     auto* actions = new QHBoxLayout;
     actions->addWidget(add_new);
     actions->addWidget(copy);
@@ -68,6 +71,7 @@ ListLayoutsDialog::ListLayoutsDialog(std::vector<lists::ListView> views, const Q
     side_layout->setContentsMargins(0, 0, 0, 0);
     side_layout->addWidget(list_, 1);
     side_layout->addLayout(actions);
+    side_layout->addWidget(make_default_);
 
     editor_ = new ListViewEditor(std::move(rows), covers, splitter);
     splitter->setStretchFactor(0, 0);
@@ -114,8 +118,11 @@ ListLayoutsDialog::ListLayoutsDialog(std::vector<lists::ListView> views, const Q
         confirmDialog(
             this, tr("Remove layout"), tr("“%1” is used by %2.").arg(text(view->name), used),
             tr("Remove"), [this] { removeCurrent(); }, QMessageBox::Question,
-            tr("They will use the layout new lists start in."),
-            QStringLiteral("list-layouts-confirm-remove"));
+            tr("They will use the default layout."), QStringLiteral("list-layouts-confirm-remove"));
+    });
+    connect(make_default_, &QPushButton::clicked, this, [this] {
+        dirty_ = true;
+        setDefault(text(shown_));
     });
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
         if (save()) {
@@ -138,6 +145,30 @@ ListLayoutsDialog::ListLayoutsDialog(std::vector<lists::ListView> views, const Q
 }
 
 LocalListModel* ListLayoutsDialog::previewModel() const noexcept { return editor_->previewModel(); }
+
+void ListLayoutsDialog::setDefault(const QString& id) {
+    default_ = id.toStdString();
+    for (int group = 0; group < list_->topLevelItemCount(); ++group) {
+        auto* heading = list_->topLevelItem(group);
+        for (int row = 0; row < heading->childCount(); ++row) {
+            describe(*heading->child(row));
+        }
+    }
+    check();
+}
+
+// What it is used for, beside its name.
+void ListLayoutsDialog::describe(QTreeWidgetItem& item) const {
+    const auto id = item.data(0, id_role).toString();
+    QStringList uses;
+    if (id.toStdString() == default_) {
+        uses << tr("default");
+    }
+    if (const auto count = tabs_.value(id); count > 0) {
+        uses << (count == 1 ? tr("1 tab") : tr("%1 tabs").arg(count));
+    }
+    item.setText(1, uses.join(QStringLiteral(" · ")));
+}
 
 void ListLayoutsDialog::setTabOpen(const bool open) {
     tab_open_ = open;
@@ -170,10 +201,8 @@ void ListLayoutsDialog::fillList() {
         }
         auto* item = new QTreeWidgetItem(view.builtin ? shipped : own, {text(view.name)});
         item->setData(0, id_role, text(view.id));
-        if (const auto count = tabs_.value(text(view.id)); count > 0) {
-            item->setText(1, count == 1 ? tr("1 tab") : tr("%1 tabs").arg(count));
-            item->setForeground(1, palette().color(QPalette::PlaceholderText));
-        }
+        item->setForeground(1, palette().color(QPalette::PlaceholderText));
+        describe(*item);
     }
     list_->expandAll();
 }
@@ -236,6 +265,9 @@ void ListLayoutsDialog::removeCurrent() {
         return;
     }
     // The next one, or the one before the last.
+    if (found->id == default_) {
+        default_ = default_list_view_id.toStdString();
+    }
     const auto next = views_.erase(found);
     const auto id = next != views_.end() ? next->id : views_.back().id;
     dirty_ = true;
@@ -272,6 +304,7 @@ QStringList ListLayoutsDialog::problems(const lists::ListView& view) const {
 void ListLayoutsDialog::check() {
     const auto* shown = current();
     remove_->setEnabled(shown != nullptr && !shown->builtin);
+    make_default_->setEnabled(shown != nullptr && shown->id != default_);
     // What is wrong with the one shown, then with another left so.
     QStringList messages = shown != nullptr ? problems(*shown) : QStringList{};
     for (const auto& view : views_) {
@@ -296,7 +329,7 @@ bool ListLayoutsDialog::save() {
     std::vector<lists::ListView> own;
     std::ranges::copy_if(views_, std::back_inserter(own),
                          [](const lists::ListView& view) { return !view.builtin; });
-    emit saved(own);
+    emit saved(own, text(default_));
     return true;
 }
 

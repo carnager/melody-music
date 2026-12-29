@@ -209,6 +209,11 @@ struct OwnedViewRow {
     }
 };
 
+// Whether that is a file's codec, rate, depth or channels, and whether an
+// expression reads one: a kept list does not hold them with its tags.
+[[nodiscard]] bool technical_field(std::string_view name);
+[[nodiscard]] bool reads_technicals(const titleformat::Program& program);
+
 // A view's expressions, compiled once.
 class CompiledListView final {
   public:
@@ -227,6 +232,8 @@ class CompiledListView final {
     // field in an expression, or a history column shown -- so the list's
     // history is fetched before its rows are evaluated.
     [[nodiscard]] bool reads_history() const noexcept { return reads_history_; }
+    // Whether any reads a file's codec, rate, depth or channels.
+    [[nodiscard]] bool reads_technicals() const noexcept { return reads_technicals_; }
     // The columns with a second line, built-in or not, in the
     // view's order -- EvaluatedRow::second_lines holds theirs so.
     [[nodiscard]] const std::vector<std::string>& second_line_columns() const noexcept {
@@ -261,6 +268,7 @@ class CompiledListView final {
     std::vector<std::optional<titleformat::Program>> builtin_sorts_;
     std::vector<std::optional<titleformat::Program>> builtin_styles_;
     bool reads_history_{false};
+    bool reads_technicals_{false};
 };
 
 // What a view makes of one row.
@@ -355,6 +363,8 @@ struct CellStyle {
     friend bool operator==(const CellStyle&, const CellStyle&) = default;
 };
 [[nodiscard]] CellStyle parse_cell_style(std::string_view words);
+// A codec's colour in the shipped Codecs layout, wherever a codec is named.
+[[nodiscard]] StyleColour codec_colour(std::string_view codec);
 // A row's style with its cell's over it: a cell says what it says, and the
 // row the rest.
 [[nodiscard]] CellStyle combined_style(const CellStyle& row, const CellStyle& cell);

@@ -743,6 +743,16 @@ core::Result<std::vector<ListView>> deserialize_list_views(const std::string_vie
     return views;
 }
 
+bool technical_field(const std::string_view name) {
+    static constexpr std::array<std::string_view, 4> technicals{"codec", "samplerate",
+                                                                "bitspersample", "channels"};
+    return std::ranges::contains(technicals, metadata::canonicalize_native_field_name(name));
+}
+
+bool reads_technicals(const titleformat::Program& program) {
+    return std::ranges::any_of(program.technicalDependencies(), technical_field);
+}
+
 core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
     if (const auto problems = validate_list_view(view); !problems.empty()) {
         return std::unexpected(problem(problems.front().message));
@@ -760,17 +770,20 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
         compiled.second_line_ids_.push_back(column.id);
         compiled.second_lines_.push_back(std::move(*line));
     }
-    const auto reads = [](const titleformat::Program& program) {
-        return std::ranges::any_of(program.fieldDependencies(), [](const std::string& field) {
-            return std::ranges::contains(history_field_names,
-                                         metadata::canonicalize_field_name(field));
-        });
+    // What its expressions read that a list's rows may have to be asked for.
+    const auto note = [&compiled](const titleformat::Program& program) {
+        compiled.reads_history_ =
+            compiled.reads_history_ ||
+            std::ranges::any_of(program.fieldDependencies(), [](const std::string& field) {
+                return std::ranges::contains(history_field_names,
+                                             metadata::canonicalize_field_name(field));
+            });
+        compiled.reads_technicals_ = compiled.reads_technicals_ || lists::reads_technicals(program);
     };
     compiled.reads_history_ = std::ranges::any_of(view.columns, [](const ViewColumn& column) {
         return column.visible && (column.id == "play-count" || column.id == "last-played");
     });
-    compiled.reads_history_ =
-        compiled.reads_history_ || std::ranges::any_of(compiled.second_lines_, reads);
+    std::ranges::for_each(compiled.second_lines_, note);
     for (const auto& column : view.columns) {
         if (!column.builtin() ||
             (column.display.empty() && column.sort.empty() && column.style.empty())) {
@@ -778,7 +791,7 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
         }
         // A built-in column's own expressions.
         const auto optional_program =
-            [&reads, &compiled](
+            [&note](
                 const std::string& source,
                 const FormatContextKind kind) -> core::Result<std::optional<titleformat::Program>> {
             if (source.empty()) {
@@ -788,7 +801,7 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
             if (!program) {
                 return std::unexpected(std::move(program.error()));
             }
-            compiled.reads_history_ = compiled.reads_history_ || reads(*program);
+            note(*program);
             return std::optional{std::move(*program)};
         };
         auto display = optional_program(column.display, FormatContextKind::list_item);
@@ -812,7 +825,7 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
         if (!display) {
             return std::unexpected(std::move(display.error()));
         }
-        compiled.reads_history_ = compiled.reads_history_ || reads(*display);
+        note(*display);
         compiled.expression_ids_.push_back(column.id);
         compiled.displays_.push_back(std::move(*display));
         if (column.style.empty()) {
@@ -822,7 +835,7 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
             if (!style) {
                 return std::unexpected(std::move(style.error()));
             }
-            compiled.reads_history_ = compiled.reads_history_ || reads(*style);
+            note(*style);
             compiled.cell_styles_.emplace_back(std::move(*style));
         }
         if (column.sort.empty()) {
@@ -832,7 +845,7 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
             if (!sort) {
                 return std::unexpected(std::move(sort.error()));
             }
-            compiled.reads_history_ = compiled.reads_history_ || reads(*sort);
+            note(*sort);
             compiled.sorts_.emplace_back(std::move(*sort));
         }
     }
@@ -841,7 +854,7 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
         if (!style) {
             return std::unexpected(std::move(style.error()));
         }
-        compiled.reads_history_ = compiled.reads_history_ || reads(*style);
+        note(*style);
         compiled.row_style_ = std::move(*style);
     }
     if (view.grouping == ViewGrouping::expression) {
@@ -852,7 +865,8 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
         if (!key || !title) {
             return std::unexpected(!key ? key.error() : title.error());
         }
-        compiled.reads_history_ = compiled.reads_history_ || reads(*key) || reads(*title);
+        note(*key);
+        note(*title);
         compiled.group_key_ = std::move(*key);
         compiled.group_title_ = std::move(*title);
         if (!view.group_details.empty()) {
@@ -860,7 +874,7 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
             if (!details) {
                 return std::unexpected(std::move(details.error()));
             }
-            compiled.reads_history_ = compiled.reads_history_ || reads(*details);
+            note(*details);
             compiled.group_details_ = std::move(*details);
         }
         if (view.subgroup) {
@@ -869,7 +883,8 @@ core::Result<CompiledListView> CompiledListView::compile(const ListView& view) {
             if (!sub_key || !label) {
                 return std::unexpected(!sub_key ? sub_key.error() : label.error());
             }
-            compiled.reads_history_ = compiled.reads_history_ || reads(*sub_key) || reads(*label);
+            note(*sub_key);
+            note(*label);
             compiled.subgroup_key_ = std::move(*sub_key);
             compiled.subgroup_label_ = std::move(*label);
         }
@@ -1131,6 +1146,18 @@ CellStyle parse_cell_style(const std::string_view words) {
         at = end + 1U;
     }
     return style;
+}
+
+StyleColour codec_colour(const std::string_view codec) {
+    // As the shipped layout says it, in one place.
+    static const auto style = [] {
+        const auto* codecs = shipped_list_view(codecs_view_id);
+        return std::ranges::find(codecs->columns, "codec", &ViewColumn::id)->style;
+    }();
+    ViewRow row;
+    row.codec = codec;
+    const auto words = evaluate_view_expression(style, FormatContextKind::list_item, row);
+    return words ? parse_cell_style(*words).colour : StyleColour::none;
 }
 
 CellStyle combined_style(const CellStyle& row, const CellStyle& cell) {

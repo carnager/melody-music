@@ -573,6 +573,7 @@ void BenchMainWindow::manageListLayouts() {
                                          std::move(tabs), std::move(sample), covers, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setTabOpen(tab != nullptr);
+    dialog->setDefault(newListsViewId());
     if (workspace_->preset_service_ != nullptr) {
         workspace_->preset_service_->savedSearches(
             std::nullopt, false,
@@ -592,29 +593,29 @@ void BenchMainWindow::manageListLayouts() {
     // The preview's play counts, from the list's engine.
     if (tab != nullptr) {
         auto* preview = dialog->previewModel();
-        connect(preview, &LocalListModel::historyWanted, dialog,
+        connect(preview, &LocalListModel::factsWanted, dialog,
                 [this, preview, engine = EngineKey::of(tab->document)] {
-                    workspace_->loadListHistory(*preview, engine);
+                    workspace_->loadListFacts(*preview, engine);
                 });
     }
     connect(dialog, &ListLayoutsDialog::saved, this,
-            [this](const std::vector<lists::ListView>& own) {
+            [this](const std::vector<lists::ListView>& own, const QString& default_id) {
                 const auto known = [&own](const QString& id) {
                     const auto text = id.toStdString();
                     return lists::shipped_list_view(text) != nullptr ||
                            std::ranges::contains(own, text, &lists::ListView::id);
                 };
-                if (!known(newListsViewId())) {
-                    setNewListsViewId({});
-                }
                 // A tab whose layout was removed looks as a new list does.
                 for (auto& listed : workspace_->list_tabs_) {
                     if (!known(listed->view_layout.view)) {
-                        listed->view_layout.view = newListsViewId();
+                        listed->view_layout.view = default_id;
                         listed->view_layout.arranged = false;
                     }
                 }
-                saveListLayouts(own);
+                if (saveListLayouts(own)) {
+                    setNewListsViewId(default_id);
+                    refreshTrackViewActions();
+                }
                 workspace_->schedulePersist();
             });
     connect(dialog, &ListLayoutsDialog::chosen, this, &BenchMainWindow::chooseListView);

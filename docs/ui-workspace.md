@@ -179,7 +179,8 @@ current tab, shows and hides columns, and sets the layout new lists start in.
 and an editor. **New** and **Copy** make one, **Remove** deletes one of the
 user's -- asking first when a tab or a saved search uses it; those then look as
 new lists do. Shipped layouts can be copied, not changed. A layout cannot take
-a name another has. Nothing changes until **Save**; **Use in this tab** also
+a name another has. **Make default** has new lists start in the chosen one.
+Nothing changes until **Save**; **Use in this tab** also
 shows the current tab in the chosen one. The editor previews the current list's
 first rows as the list draws them.
 

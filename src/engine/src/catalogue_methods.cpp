@@ -400,6 +400,25 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
         return Json{{"tracks", render_snapshots(*snapshots)}};
     });
 
+    // The codec, rate, depth and channels of those alone.
+    dispatcher.on("catalogue.technicals", [&catalogue](const Json& params) -> core::Result<Json> {
+        auto raw_paths = track_paths(params);
+        if (!raw_paths) {
+            return std::unexpected(std::move(raw_paths.error()));
+        }
+        auto technicals = catalogue.technicals(*raw_paths);
+        if (!technicals) {
+            return std::unexpected(std::move(technicals.error()));
+        }
+        auto rendered = Json::array();
+        for (const auto& file : *technicals) {
+            rendered.push_back(
+                file ? Json::array({file->codec, file->sample_rate, file->bits, file->channels})
+                     : Json{});
+        }
+        return Json{{"technicals", std::move(rendered)}};
+    });
+
     // Whether the library changed since a listing, for a client that keeps
     // one: equal revisions, the same library.
     dispatcher.on("catalogue.revision", [&catalogue](const Json&) -> core::Result<Json> {

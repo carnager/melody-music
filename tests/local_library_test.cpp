@@ -1371,6 +1371,17 @@ void LocalLibraryTest::databaseSearchOpensCachedRowsWithoutFiles() {
     QCOMPARE(cached->at(1).facts.title, std::string{"Alpha"});
     QVERIFY(cached->at(1).facts.sample_rate > 0);
     QVERIFY(!library->cached_tracks({"/not-indexed.flac"}));
+    // The technicals alone: indexed or read from the file, one for each path.
+    const auto elsewhere = fixture(base / "elsewhere", "03.flac", "Gamma");
+    const auto technicals = library->technicals({beta, "/not-there.flac", alpha, elsewhere, beta});
+    QVERIFY(technicals && technicals->size() == 5);
+    QVERIFY(!technicals->at(1));
+    for (const auto at : {0U, 2U, 3U, 4U}) {
+        QVERIFY(technicals->at(at));
+        QCOMPARE(technicals->at(at)->codec, std::string{"flac"});
+        QCOMPARE(technicals->at(at)->sample_rate,
+                 static_cast<int>(cached->at(0).facts.sample_rate));
+    }
     core::CancellationSource cancellation;
     cancellation.request_cancellation();
     const auto cancelled = library->cached_tracks({alpha}, cancellation.token());

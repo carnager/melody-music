@@ -131,8 +131,8 @@ void BenchMainWindow::showDynamicPlaylists() {
     // Play counts, where shown, from the engine the results come
     // from.
     if (auto* local_model = qobject_cast<LocalListModel*>(result_view->model()))
-        connect(local_model, &LocalListModel::historyWanted, dialog, [this, dialog, local_model] {
-            workspace_->loadListHistory(*local_model, dialog->engine());
+        connect(local_model, &LocalListModel::factsWanted, dialog, [this, dialog, local_model] {
+            workspace_->loadListFacts(*local_model, dialog->engine());
         });
     for (const bool prepend : {true, false}) {
         auto* original = findChild<QAction*>(prepend ? QStringLiteral("action-queue-next")

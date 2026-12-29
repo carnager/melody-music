@@ -2843,6 +2843,53 @@ LocalLibrary::read_tracks(const std::vector<std::string>& raw_paths,
     return result;
 }
 
+core::Result<std::vector<std::optional<TkqRowTechnicals>>>
+LocalLibrary::technicals(const std::vector<std::string>& raw_paths,
+                         const core::CancellationToken& cancellation) const {
+    std::vector<std::size_t> unindexed;
+    auto found = checked([&] {
+        if (raw_paths.size() > filter_match_cap) {
+            fail("Selection exceeds 100000 files", core::ErrorCode::limit_exceeded);
+        }
+        auto* db = connection_->db;
+        QueryCancellation guard{db, cancellation};
+        Statement select{db, "SELECT codec_name,sample_rate,bits,channels "
+                             "FROM local_library_tracks WHERE raw_path=?"};
+        std::vector<std::optional<TkqRowTechnicals>> result(raw_paths.size());
+        for (std::size_t index = 0; index < raw_paths.size(); ++index) {
+            if (cancellation.is_cancellation_requested()) {
+                fail("Library query cancelled", core::ErrorCode::cancelled);
+            }
+            select.reset();
+            select.blob(1, raw_paths[index]);
+            if (!select.next()) {
+                unindexed.push_back(index);
+                continue;
+            }
+            result[index] = TkqRowTechnicals{.codec = select.bytes(0),
+                                             .sample_rate = static_cast<int>(select.number(1)),
+                                             .bits = static_cast<int>(select.number(2)),
+                                             .channels = static_cast<int>(select.number(3))};
+        }
+        return result;
+    });
+    // A list may hold files from anywhere.
+    for (const auto index : found ? unindexed : std::vector<std::size_t>{}) {
+        auto read = read_tracks({raw_paths[index]}, cancellation);
+        if (!read) {
+            return std::unexpected(std::move(read.error()));
+        }
+        if (!read->empty()) {
+            auto& facts = read->front().facts;
+            (*found)[index] = TkqRowTechnicals{.codec = std::move(facts.codec),
+                                               .sample_rate = static_cast<int>(facts.sample_rate),
+                                               .bits = static_cast<int>(facts.bits),
+                                               .channels = static_cast<int>(facts.channels)};
+        }
+    }
+    return found;
+}
+
 core::Result<std::vector<AlbumArrival>>
 LocalLibrary::albums_arrived_since(const std::int64_t since) const {
     return checked([&] {
