@@ -333,6 +333,65 @@ void companionsTravelWithTheirAlbum() {
     CHECK(companions_of(*staying).empty());
 }
 
+// A track's sidecar and lyrics go with it, named as it is, however little of
+// its folder moves.
+void aTracksOwnFilesFollowIt() {
+    using namespace trackknife;
+    using namespace trackknife::operations;
+    TemporaryDirectory directory;
+    const auto album = directory.path() / "album";
+    std::filesystem::create_directories(album);
+    for (const auto* name : {"01.wav", "01.wav.tkmeta", "01.LRC", "02.wav", "02.wav.tkmeta",
+                             "02.lrc", "03.wav", "03.flac", "03.lrc", "rip.log"}) {
+        write_file(album / name);
+    }
+    const auto moves = [&](const std::vector<std::pair<std::string, std::filesystem::path>>& all) {
+        auto plan =
+            ready_plan(album / all.front().first, all.front().second,
+                       *core::observe_local_source_revision((album / all.front().first).native()),
+                       all.front().second.parent_path() != album, directory.path());
+        for (std::size_t index = 1U; index < all.size(); ++index) {
+            auto next = plan.sources.front();
+            next.source_raw_path = (album / all[index].first).native();
+            next.target_raw_path = all[index].second.native();
+            next.source_revision = *core::observe_local_source_revision(next.source_raw_path);
+            next.item_indexes = {index};
+            plan.sources.push_back(next);
+        }
+        std::map<std::string, std::string> followers;
+        const auto checked = preflight_output_paths_with_companions(plan);
+        CHECK(checked.has_value() && checked->ready());
+        for (const auto& source : checked->sources) {
+            if (source.planned.companion) {
+                followers.emplace(
+                    std::filesystem::path{source.planned.source_raw_path}.filename().string(),
+                    std::filesystem::path{source.planned.target_raw_path}
+                        .lexically_relative(directory.path())
+                        .string());
+            }
+        }
+        return followers;
+    };
+    // Renamed where it is, alone.
+    CHECK((moves({{"01.wav", album / "One.wav"}}) ==
+           std::map<std::string, std::string>{{"01.wav.tkmeta", "album/One.wav.tkmeta"},
+                                              {"01.LRC", "album/One.LRC"}}));
+    // Lyrics of two files, one of which stays, stay.
+    CHECK(moves({{"03.wav", album / "Three.wav"}}).empty());
+    // The whole folder: the log travels too.
+    const auto target = directory.path() / "sorted";
+    CHECK((moves({{"01.wav", target / "One.wav"},
+                  {"02.wav", target / "02.wav"},
+                  {"03.wav", target / "Three.wav"},
+                  {"03.flac", target / "Three.flac"}}) ==
+           std::map<std::string, std::string>{{"01.wav.tkmeta", "sorted/One.wav.tkmeta"},
+                                              {"01.LRC", "sorted/One.LRC"},
+                                              {"02.wav.tkmeta", "sorted/02.wav.tkmeta"},
+                                              {"02.lrc", "sorted/02.lrc"},
+                                              {"03.lrc", "sorted/Three.lrc"},
+                                              {"rip.log", "sorted/rip.log"}}));
+}
+
 // A sheet's FILE names renamed, every other byte kept.
 void cueSheetsNameTheFilesAsRenamed() {
     using trackknife::operations::rewrite_cue_file_names;
@@ -354,6 +413,7 @@ void cueSheetsNameTheFilesAsRenamed() {
 int main() {
     cueSheetsNameTheFilesAsRenamed();
     companionsTravelWithTheirAlbum();
+    aTracksOwnFilesFollowIt();
     classifiesSameFilesystemAndMissingDirectoriesWithoutMutation();
     changedHardLinkedOccupiedAndSymlinkedPathsFailClosed();
     noChangeIsReadyAndCancellationIsTyped();

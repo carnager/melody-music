@@ -95,11 +95,12 @@ preflight_output_paths(const OutputPathPlan& plan,
 [[nodiscard]] std::optional<std::string>
 rewrite_cue_file_names(std::string_view sheet, const std::map<std::string, std::string>& renamed);
 
-// The same, with the companions of the files that move: where
-// every audio file of a folder goes to one other folder, that folder's
-// images, CUE sheets and playlists go with them, planned as further sources
-// (`companion`) and checked as every source is. A CUE sheet naming a file the
-// plan renames travels rewritten to name it as renamed.
+// The same, with the companions of the files that move, planned as further
+// sources (`companion`) and checked as every source is. A track's `.tkmeta`
+// sidecar and `.lrc` lyrics always go with it, named as it is. Where every
+// audio file of a folder goes to one other folder, so do that folder's
+// images, CUE sheets, playlists, logs and checksums. A CUE sheet naming a
+// file the plan renames travels rewritten to name it as renamed.
 [[nodiscard]] core::Result<OutputPathPreflight>
 preflight_output_paths_with_companions(const OutputPathPlan& plan,
                                        const core::CancellationToken& cancellation = {});

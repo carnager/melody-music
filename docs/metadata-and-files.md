@@ -291,9 +291,11 @@ only then is the source removed. When the tags change too, the new file is
 prepared and verified directly at its destination rather than written in place
 and then moved.
 
-Where every audio file of a folder goes to one other folder, the folder's
-images, CUE sheets and playlists go with them, planned and checked like the
-audio; a CUE sheet naming a renamed file has its `FILE` lines rewritten and
+A track's own files -- its `.tkmeta` sidecar and its `.lrc` lyrics -- go with
+it on every rename and move, named as it is. Where every audio file of a folder
+goes to one other folder, the folder's images, CUE sheets, playlists, logs
+(`.log`, `.nfo`, `.accurip`) and checksums (`.md5`, `.sfv`, `.ffp`) go with
+them, planned and checked like the audio; anything else stays. A CUE sheet naming a renamed file has its `FILE` lines rewritten and
 every other byte kept. The emptied folder is removed -- only that folder, never
 a parent, which may be the library. Save folder covers before moving files away
 from them.

@@ -4,6 +4,7 @@
 #include "trackknife/operations/output_path_preflight.hpp"
 
 #include "trackknife/core/local_sources.hpp"
+#include "trackknife/metadata/loudness_sidecar.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -400,22 +401,66 @@ preflight_output_paths(const OutputPathPlan& plan, const core::CancellationToken
 
 namespace {
 
-// What travels with an album's audio.
-[[nodiscard]] bool companion_name(const std::string& name) {
-    if (name.empty() || name.front() == '.') {
-        return false;
-    }
+[[nodiscard]] std::string lower_extension(const std::string& name) {
     const auto dot = name.find_last_of('.');
     if (dot == std::string::npos) {
-        return false;
+        return {};
     }
     std::string extension = name.substr(dot + 1U);
     std::ranges::transform(extension, extension.begin(), [](const unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
-    static const std::set<std::string> kinds{"jpg", "jpeg", "png", "gif", "bmp",  "webp",
-                                             "tif", "tiff", "cue", "m3u", "m3u8", "pls"};
-    return kinds.contains(extension);
+    return extension;
+}
+
+// What travels with an album's audio.
+[[nodiscard]] bool companion_name(const std::string& name) {
+    static const std::set<std::string> kinds{"jpg",  "jpeg", "png", "gif",     "bmp", "webp", "tif",
+                                             "tiff", "cue",  "m3u", "m3u8",    "pls", "log",  "nfo",
+                                             "md5",  "sfv",  "ffp", "accurip", "lrc"};
+    return !name.empty() && name.front() != '.' && kinds.contains(lower_extension(name));
+}
+
+// The files of a folder a plan moves something of.
+struct LeavingFolder {
+    // Every folder its files are in afterwards.
+    std::set<std::string> targets;
+    std::set<std::string> files;
+    std::map<std::string, std::filesystem::path> moves;
+};
+
+// Where a file belonging to one track goes with it, named as it is: its
+// `.tkmeta` sidecar and its `.lrc` lyrics. Nothing for any other file, and
+// for lyrics that also belong to a track that goes elsewhere or stays.
+[[nodiscard]] std::optional<std::filesystem::path>
+track_file_target(const std::string& name, const LeavingFolder& leaving,
+                  const std::vector<std::string>& audio) {
+    for (const auto& [track, target] : leaving.moves) {
+        if (name == metadata::loudness_sidecar_path(track)) {
+            return metadata::loudness_sidecar_path(target.native());
+        }
+    }
+    if (lower_extension(name) != "lrc") {
+        return std::nullopt;
+    }
+    const std::filesystem::path lyrics{name};
+    std::optional<std::filesystem::path> found;
+    for (const auto& track : audio) {
+        if (std::filesystem::path{track}.stem() != lyrics.stem()) {
+            continue;
+        }
+        const auto move = leaving.moves.find(track);
+        if (move == leaving.moves.end()) {
+            return std::nullopt;
+        }
+        auto target = move->second.parent_path() / move->second.stem();
+        target += lyrics.extension();
+        if (found && *found != target) {
+            return std::nullopt;
+        }
+        found = std::move(target);
+    }
+    return found;
 }
 
 } // namespace
@@ -428,12 +473,7 @@ preflight_output_paths_with_companions(const OutputPathPlan& plan,
     }
     auto with = plan;
     std::vector<OutputPathPreflightIssue> issues;
-    // The folders the plan moves files out of, and where to.
-    struct Leaving {
-        std::set<std::string> targets;
-        std::set<std::string> files;
-    };
-    std::map<std::string, Leaving> folders;
+    std::map<std::string, LeavingFolder> folders;
     for (const auto& source : plan.sources) {
         const std::filesystem::path from{source.source_raw_path};
         const std::filesystem::path to{source.target_raw_path};
@@ -441,6 +481,9 @@ preflight_output_paths_with_companions(const OutputPathPlan& plan,
         folder.targets.insert(source.no_change ? from.parent_path().native()
                                                : to.parent_path().native());
         folder.files.insert(from.filename().native());
+        if (!source.no_change) {
+            folder.moves.emplace(from.filename().native(), to);
+        }
     }
     std::set<std::string> taken;
     for (const auto& source : plan.sources) {
@@ -450,68 +493,66 @@ preflight_output_paths_with_companions(const OutputPathPlan& plan,
         if (cancellation.is_cancellation_requested()) {
             return core::fail(core::ErrorCode::cancelled, "filesystem preflight was cancelled");
         }
-        // All of it to one other folder: what stays is nothing of the album.
-        if (leaving.targets.size() != 1U || *leaving.targets.begin() == folder) {
+        if (leaving.moves.empty()) {
             continue;
         }
-        const auto& target_folder = *leaving.targets.begin();
         std::error_code listing;
         std::filesystem::directory_iterator entries{std::filesystem::path{folder}, listing};
         if (listing) {
             continue;
         }
-        std::vector<std::string> companions;
-        bool audio_left = false;
+        std::vector<std::string> audio;
+        std::vector<std::string> others;
         for (; entries != std::filesystem::directory_iterator{}; entries.increment(listing)) {
             if (listing) {
                 break;
             }
             const auto name = entries->path().filename().native();
-            const auto path = std::filesystem::path{folder} / name;
             struct stat status{};
-            if (::lstat(path.c_str(), &status) != 0 || !S_ISREG(status.st_mode)) {
-                continue;
-            }
-            if (core::is_audio_path(path.native())) {
-                // Audio the plan does not move: the album is not all leaving.
-                audio_left = audio_left || !leaving.files.contains(name);
-                continue;
-            }
-            if (companion_name(name)) {
-                companions.push_back(name);
+            if (::lstat(entries->path().c_str(), &status) == 0 && S_ISREG(status.st_mode)) {
+                (core::is_audio_path(name) ? audio : others).push_back(name);
             }
         }
-        if (audio_left) {
-            continue;
-        }
-        std::ranges::sort(companions);
-        for (const auto& name : companions) {
+        std::ranges::sort(others);
+        // All of it to one other folder: what stays is nothing of the album.
+        const bool whole = leaving.targets.size() == 1U && *leaving.targets.begin() != folder &&
+                           std::ranges::all_of(audio, [&](const auto& name) {
+                               return leaving.files.contains(name);
+                           });
+        for (const auto& name : others) {
+            auto to = track_file_target(name, leaving, audio);
+            if (!to && whole && companion_name(name)) {
+                to = std::filesystem::path{*leaving.targets.begin()} / name;
+            }
+            if (!to) {
+                continue;
+            }
             const auto from = std::filesystem::path{folder} / name;
-            const auto to = std::filesystem::path{target_folder} / name;
             struct stat status{};
-            if (::lstat(from.c_str(), &status) != 0) {
+            if (::lstat(from.c_str(), &status) != 0 || *to == from) {
                 continue;
             }
+            const auto named = to->filename().native();
             PlannedOutputPathSource companion{.source_raw_path = from.native(),
                                               .source_revision = core::revision_from_stat(status),
-                                              .target_raw_path = to.native(),
+                                              .target_raw_path = to->native(),
                                               .raw_relative_directory = {},
                                               .sanitized_relative_directory = {},
-                                              .raw_basename = name,
-                                              .sanitized_basename = name,
+                                              .raw_basename = named,
+                                              .sanitized_basename = named,
                                               .item_indexes = {},
                                               .sanitized = false,
                                               .no_change = false,
                                               .companion = true};
-            if (!taken.insert(to.native()).second) {
+            if (!taken.insert(to->native()).second) {
                 issues.push_back(OutputPathPreflightIssue{
                     .kind = OutputPathPreflightIssueKind::companion_target_conflict,
                     .blocking = true,
-                    .message = "Another file is already going to " + to.filename().string() +
+                    .message = "Another file is already going to " + to->filename().string() +
                                " in the folder the album moves to",
                     .item_indexes = {},
                     .source_raw_path = from.native(),
-                    .target_raw_path = to.native()});
+                    .target_raw_path = to->native()});
                 continue;
             }
             with.sources.push_back(std::move(companion));
