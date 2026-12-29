@@ -84,7 +84,7 @@ struct ListView {
     std::string group_details;
     std::optional<ViewSubgroup> subgroup;
     // How each row is drawn -- an expression answering style words
-    // (`quiet`, `accent`, `warning`, `bold`, `italic`); empty, as always.
+    // (`bold`, `italic`, and a StyleColour's name); empty, as always.
     std::string row_style;
     // In their order; every built-in column is here, shown or not.
     std::vector<ViewColumn> columns;
@@ -342,13 +342,16 @@ evaluate_list_groups(const CompiledListView& compiled, std::span<const ViewRow> 
 
 // Style words as an expression answers them -- separated by
 // spaces or commas, unknown ones ignored, so a newer word reads as nothing.
+// The colours are the theme's, by the names its file gives them (`quiet` is its
+// `muted`), so they suit its ground; of several, the last here is drawn.
+enum class StyleColour { none, quiet, accent, link, link_visited, success, warning, error };
 struct CellStyle {
-    bool quiet{false};
-    bool accent{false};
-    bool warning{false};
+    StyleColour colour{StyleColour::none};
     bool bold{false};
     bool italic{false};
-    [[nodiscard]] bool any() const noexcept { return quiet || accent || warning || bold || italic; }
+    [[nodiscard]] bool any() const noexcept {
+        return colour != StyleColour::none || bold || italic;
+    }
     friend bool operator==(const CellStyle&, const CellStyle&) = default;
 };
 [[nodiscard]] CellStyle parse_cell_style(std::string_view words);

@@ -9,6 +9,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
@@ -1096,14 +1097,24 @@ core::Result<std::string> evaluate_view_expression(const std::string_view source
 }
 
 CellStyle parse_cell_style(const std::string_view words) {
+    static constexpr std::array<std::pair<std::string_view, StyleColour>, 7> colours{
+        {{"quiet", StyleColour::quiet},
+         {"accent", StyleColour::accent},
+         {"link", StyleColour::link},
+         {"link_visited", StyleColour::link_visited},
+         {"success", StyleColour::success},
+         {"warning", StyleColour::warning},
+         {"error", StyleColour::error}}};
     CellStyle style;
     std::size_t at = 0U;
     while (at < words.size()) {
         const auto end = words.find_first_of(" ,", at);
         const auto word = words.substr(at, end == std::string_view::npos ? end : end - at);
-        style.quiet = style.quiet || word == "quiet";
-        style.accent = style.accent || word == "accent";
-        style.warning = style.warning || word == "warning";
+        for (const auto& [name, colour] : colours) {
+            if (word == name) {
+                style.colour = std::max(style.colour, colour);
+            }
+        }
         style.bold = style.bold || word == "bold";
         style.italic = style.italic || word == "italic";
         if (end == std::string_view::npos) {
@@ -1116,10 +1127,7 @@ CellStyle parse_cell_style(const std::string_view words) {
 
 CellStyle combined_style(const CellStyle& row, const CellStyle& cell) {
     // One colour: the cell's, where it gives one.
-    const bool coloured = cell.quiet || cell.accent || cell.warning;
-    return {.quiet = coloured ? cell.quiet : row.quiet,
-            .accent = coloured ? cell.accent : row.accent,
-            .warning = coloured ? cell.warning : row.warning,
+    return {.colour = cell.colour != StyleColour::none ? cell.colour : row.colour,
             .bold = row.bold || cell.bold,
             .italic = row.italic || cell.italic};
 }

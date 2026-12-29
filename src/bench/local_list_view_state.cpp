@@ -565,14 +565,24 @@ QVariant LocalListModel::viewStyle(const QModelIndex& index, const int role) con
         return {};
     }
     const auto palette = QGuiApplication::palette();
-    if (style.warning) {
-        return QBrush{ColorSchemes::instance().semantic().warning};
-    }
-    if (style.accent) {
-        return QBrush{palette.color(QPalette::Highlight).lighter(115)};
-    }
-    if (style.quiet) {
+    const auto& semantic = ColorSchemes::instance().semantic();
+    switch (style.colour) {
+    case lists::StyleColour::none:
+        return {};
+    case lists::StyleColour::quiet:
         return QBrush{palette.color(QPalette::PlaceholderText)};
+    case lists::StyleColour::accent:
+        return QBrush{palette.color(QPalette::Highlight).lighter(115)};
+    case lists::StyleColour::link:
+        return QBrush{palette.color(QPalette::Link)};
+    case lists::StyleColour::link_visited:
+        return QBrush{palette.color(QPalette::LinkVisited)};
+    case lists::StyleColour::success:
+        return QBrush{semantic.success};
+    case lists::StyleColour::warning:
+        return QBrush{semantic.warning};
+    case lists::StyleColour::error:
+        return QBrush{semantic.error};
     }
     return {};
 }

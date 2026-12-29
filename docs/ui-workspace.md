@@ -177,6 +177,16 @@ expression of its own, alignment, width and an optional second line; grouping
 is by album, none, or an expression with a header, details and a subgroup. The
 editor previews the current list's first rows as the list draws them.
 
+A row's or a column's **Style** is an expression too, and answers with words:
+`bold`, `italic`, and a colour of the [theme's](themes.md) -- `quiet` (its
+`muted`), `accent`, `link`, `link_visited`, `success`, `warning` or `error`.
+Being the theme's, they change with it. Empty, nothing is coloured. A Codec
+column where each codec has a colour, for example:
+
+```text
+$if($eq($info(codec),flac),success,)$if($eq($info(codec),mp3),error,)$if($eq($info(codec),aac),warning,)$if($eq($info(codec),opus),link,)
+```
+
 Column widths are kept per list. Column order and visibility are the view's,
 so moving a column rearranges every tab drawn by that view; doing it to a
 shipped view gives the tab a copy of its own ("… (customised)") instead. A

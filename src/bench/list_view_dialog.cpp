@@ -290,7 +290,9 @@ QWidget* ListViewDialog::columnsPage() {
     own_form->addRow(reset_column_);
     own_form->addRow(hint(QStringLiteral("Expressions are tkfmt-1: %tag%, $if(…), "
                                          "$info(codec). Beneath each, what it gives for this "
-                                         "list's first track."),
+                                         "list's first track. Style gives words: bold, italic, "
+                                         "or a colour of the theme's (quiet, accent, link, "
+                                         "link_visited, success, warning, error)."),
                           form_box));
 
     auto* layout = new QHBoxLayout(page);
@@ -325,9 +327,11 @@ QWidget* ListViewDialog::rowsPage() {
                                  QStringLiteral("e.g. $if(%playcount%,,quiet)"),
                                  FormatContextKind::list_item));
     row_style_.where = "view:row_style";
-    form->addRow(hint(QStringLiteral("Gives words a row is drawn by: quiet, accent, warning, "
-                                     "bold, italic. A column's own Style goes over it."),
-                      page));
+    form->addRow(
+        hint(QStringLiteral("Gives words a row is drawn by: bold, italic, and a colour of the "
+                            "theme's -- quiet, accent, link, link_visited, success, "
+                            "warning, error. A column's own Style goes over it."),
+             page));
     return page;
 }
 

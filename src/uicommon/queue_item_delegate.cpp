@@ -441,8 +441,9 @@ void QueueItemDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
         } else if (index.row() % 2 == 1) {
             // Subtle alternating shade across metadata columns (leaving the
             // artwork gutter clean) so wide lists stay easy to scan across.
-            item.backgroundBrush = ui::mix(item.palette.color(QPalette::Base),
-                                           item.palette.color(QPalette::Text), 0.025);
+            // One shade, whatever colour a cell's text has.
+            item.backgroundBrush = ui::mix(option.palette.color(QPalette::Base),
+                                           option.palette.color(QPalette::Text), 0.025);
         }
         // Focus is one outline around the current row, drawn by the view,
         // not a box around each cell.

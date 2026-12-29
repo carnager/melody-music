@@ -239,13 +239,17 @@ void rowsSayWhatTheyAre() {
 // Style words as expressions answer them, a cell's over its row's.
 void stylesAreWordsExpressionsAnswer() {
     const auto quiet_bold = lists::parse_cell_style("quiet, bold  sparkly");
-    CHECK(quiet_bold.quiet && quiet_bold.bold && !quiet_bold.italic && !quiet_bold.warning);
+    CHECK(quiet_bold.colour == lists::StyleColour::quiet && quiet_bold.bold && !quiet_bold.italic);
     CHECK(!lists::parse_cell_style("").any());
     const auto warned = lists::combined_style(quiet_bold, lists::parse_cell_style("warning"));
     // One colour, the cell's; and the row's weight still.
-    CHECK(warned.warning && !warned.quiet && warned.bold);
+    CHECK(warned.colour == lists::StyleColour::warning && warned.bold);
     const auto kept = lists::combined_style(quiet_bold, lists::parse_cell_style("italic"));
-    CHECK(kept.quiet && kept.bold && kept.italic);
+    CHECK(kept.colour == lists::StyleColour::quiet && kept.bold && kept.italic);
+    // A whole word each, and of several colours always the same one.
+    CHECK(lists::parse_cell_style("link").colour == lists::StyleColour::link);
+    CHECK(lists::parse_cell_style("link_visited").colour == lists::StyleColour::link_visited);
+    CHECK(lists::parse_cell_style("error quiet") == lists::parse_cell_style("quiet error"));
 
     const auto compiled = lists::CompiledListView::compile(user_view());
     const auto warp = tags({{"LABEL", {"Warp"}}});
