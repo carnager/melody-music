@@ -284,14 +284,12 @@ class TaggerSession final : public QObject {
     [[nodiscard]] std::string moveFolderStart() const;
     // The destination Move goes to; none for the library folder each is in.
     [[nodiscard]] std::optional<operations::DestinationProfile> moveDestination() const;
-    // How far up the folders a move leaves empty are removed: none but the
-    // files' own, or all below a top folder, which Apply marks. The engine is
-    // asked (readFolderTops) which it is and which it could be.
+    // Which of the folders a move leaves empty are removed, as the engine
+    // answers when asked (readFolderTops); empty until then. Only said: a
+    // person marks a folder to keep with a file in it.
     void readFolderTops();
-    [[nodiscard]] bool folderTopsAvailable() const;
-    [[nodiscard]] QStringList folderTops() const;
-    [[nodiscard]] int folderTopIndex() const;
-    void chooseFolderTop(int index);
+    [[nodiscard]] QString emptyFoldersText() const;
+    [[nodiscard]] bool leavesFolders() const;
     [[nodiscard]] QString outputProfileStatus() const { return output_profile_status_; }
     [[nodiscard]] QString destinationsOn() const {
         return services_.output_profile_store.destinations_on;
@@ -583,11 +581,10 @@ class TaggerSession final : public QObject {
     // destination) make them possible.
     bool wants_rename_{false};
     bool wants_move_{false};
-    // The folders the files are in, what the engine said of them, and the
-    // top folder chosen since, for the next Apply.
+    // The folders the files are in, and the top folder of each once the
+    // engine has answered.
     std::vector<std::string> left_folders_;
-    std::optional<operations::FolderTops> folder_tops_;
-    std::optional<operations::FolderTopChoice> folder_top_;
+    std::vector<std::optional<std::string>> folder_tops_;
     int replaygain_grouping_{0};
     QString replaygain_expression_;
     std::vector<std::size_t> replaygain_retry_items_;

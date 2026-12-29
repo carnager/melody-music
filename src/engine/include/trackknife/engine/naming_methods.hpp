@@ -35,10 +35,9 @@ class Workspace;
 // `roots`, are where browsing starts (level 20).
 //   folders.make {path, name}       -> {path}
 // A new folder `name` in `path`; one already there is a conflict.
-//   folders.tops {folders: [path]}  -> {choices: [path], top, differing,
-//                                       none_possible}
-// What moving files out of `folders` cleans up to, and what it could
-// (operations::FolderTops).
+//   folders.tops {folders: [path]}  -> {tops: [path|null]}
+// How far up moving files out of each cleans: its top folder, or none
+// (operations/left_folders.hpp).
 inline constexpr std::size_t folder_list_limit = 10'000U;
 void register_naming_methods(protocol::Dispatcher& dispatcher, Workspace& workspace, EventSink sink,
                              const LocalCatalogue* catalogue = nullptr);

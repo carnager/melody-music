@@ -13,6 +13,11 @@ ElidingLabel::ElidingLabel(QWidget* parent) : QLabel(parent) {
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 }
 
+void ElidingLabel::setElideMode(const Qt::TextElideMode mode) {
+    elide_mode_ = mode;
+    update();
+}
+
 QSize ElidingLabel::minimumSizeHint() const { return {0, fontMetrics().height()}; }
 
 QSize ElidingLabel::sizeHint() const {
@@ -22,7 +27,7 @@ QSize ElidingLabel::sizeHint() const {
 void ElidingLabel::paintEvent(QPaintEvent* /*event*/) {
     QPainter painter{this};
     const auto area = contentsRect();
-    const auto shown = fontMetrics().elidedText(text(), Qt::ElideRight, area.width());
+    const auto shown = fontMetrics().elidedText(text(), elide_mode_, area.width());
     QStyleOption option;
     option.initFrom(this);
     style()->drawItemText(&painter, area, static_cast<int>(alignment()), option.palette,

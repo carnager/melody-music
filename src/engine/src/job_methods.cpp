@@ -330,30 +330,21 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
             write_job(database, catalogue, wire::decode_artwork_plan, apply_artwork_plan,
                       "an artwork plan to write is required",
                       "the artwork plan has blocking issues; nothing was written"));
-    jobs.on("paths.preflight",
-            [own_folders](const Json& params) -> core::Result<JobRegistry::Work> {
-                const auto given = params.find("plan");
-                if (given == params.end()) {
-                    return std::unexpected(bad_params("a path plan to check is required", "plan"));
-                }
-                auto plan = wire::decode_path_plan(*given);
-                if (!plan) {
-                    return std::unexpected(std::move(plan.error()));
-                }
-                return [plan = std::move(*plan), own_folders](const core::CancellationToken& token,
-                                                              const JobRegistry::Reporter&) {
-                    auto checked = operations::preflight_output_paths_with_companions(plan, token);
-                    if (checked && plan.folder_top) {
-                        if (const auto folders = own_folders()) {
-                            auto issues = operations::check_folder_top(plan, *folders);
-                            std::ranges::move(issues, std::back_inserter(checked->issues));
-                        } else {
-                            checked = std::unexpected(folders.error());
-                        }
-                    }
-                    return job_outcome(checked);
-                };
-            });
+    jobs.on("paths.preflight", [](const Json& params) -> core::Result<JobRegistry::Work> {
+        const auto given = params.find("plan");
+        if (given == params.end()) {
+            return std::unexpected(bad_params("a path plan to check is required", "plan"));
+        }
+        auto plan = wire::decode_path_plan(*given);
+        if (!plan) {
+            return std::unexpected(std::move(plan.error()));
+        }
+        return [plan = std::move(*plan)](const core::CancellationToken& token,
+                                         const JobRegistry::Reporter&) {
+            auto checked = operations::preflight_output_paths_with_companions(plan, token);
+            return job_outcome(checked);
+        };
+    });
 
     jobs.on(
         "preparation.apply",

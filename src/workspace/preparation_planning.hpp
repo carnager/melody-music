@@ -38,8 +38,6 @@ struct PreparationRequest {
     // The folder of the original of each file converted and not yet in place.
     // It goes there unless it is moved.
     std::map<std::string, std::string> homes{};
-    // How far up the folders left empty go, where it was chosen.
-    std::optional<operations::FolderTopChoice> folder_top{};
 };
 
 // A ready plan can require cover confirmation. A blocked one lists

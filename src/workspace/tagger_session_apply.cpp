@@ -251,7 +251,6 @@ void TaggerSession::startWritePlan() {
     write_plan_job_generation_ = write_plan_generation_;
     write_plan_cancellation_.request_cancellation();
     write_plan_cancellation_ = core::CancellationSource{};
-    auto folder_top = operation_selection.move_files && homes.empty() ? folder_top_ : std::nullopt;
     PreparationRequest request{
         .selection = grid_model_->sharedSelection(),
         .draft = std::move(draft),
@@ -263,7 +262,6 @@ void TaggerSession::startWritePlan() {
         .cover_policy = cover_policy,
         .tools = services_.tools,
         .homes = std::move(homes),
-        .folder_top = std::move(folder_top),
     };
     const auto cancellation = write_plan_cancellation_.token();
     write_plan_running_ = true;
@@ -477,8 +475,6 @@ void TaggerSession::finishApply() {
     apply_committed_ = apply_committed_ || write.saved > 0;
     const auto* files = std::get_if<operations::FilePublicationApplyResult>(&*write.outcome);
     if (files) {
-        // Marked by now, so no longer a choice to make.
-        folder_top_.reset();
         if (services_.file_apply_observer)
             services_.file_apply_observer(*files);
     } else if (services_.apply_observer) {

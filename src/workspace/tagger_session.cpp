@@ -2724,81 +2724,47 @@ void TaggerSession::readFolderTops() {
     }
     std::vector<std::string> left{folders.begin(), folders.end()};
     if (left != left_folders_) {
-        folder_tops_.reset();
-        folder_top_.reset();
+        folder_tops_.clear();
         left_folders_ = left;
     }
     if (left.empty()) {
         return;
     }
     const QPointer self{this};
-    services_.folder_tops(left, [self, left](core::Result<operations::FolderTops> tops) {
-        if (self && tops && left == self->left_folders_) {
-            self->folder_tops_ = std::move(*tops);
-            emit self->changed();
-        }
-    });
+    services_.folder_tops(left,
+                          [self, left](core::Result<std::vector<std::optional<std::string>>> tops) {
+                              if (self && tops && left == self->left_folders_) {
+                                  self->folder_tops_ = std::move(*tops);
+                                  emit self->changed();
+                              }
+                          });
 }
 
-bool TaggerSession::folderTopsAvailable() const {
-    // What is converted leaves the originals where they are.
-    return move_files_ && folder_tops_ && !(convert_on_apply_ && convertAvailable()) &&
-           unplacedHomes().empty();
-}
-
-QStringList TaggerSession::folderTops() const {
-    QStringList names;
-    if (!folder_tops_) {
-        return names;
+QString TaggerSession::emptyFoldersText() const {
+    if (folder_tops_.empty()) {
+        return {};
     }
     const bool one = left_folders_.size() == 1U;
     const auto own =
-        one ? display_raw_path(std::filesystem::path{left_folders_.front()}.filename().native())
-            : QString{};
-    if (folder_tops_->none_possible) {
-        names << (one ? QStringLiteral("Only “%1”").arg(own)
-                      : QStringLiteral("Only the %1 folders the files are in")
-                            .arg(left_folders_.size()));
+        display_raw_path(std::filesystem::path{left_folders_.front()}.filename().native());
+    if (std::ranges::equal(left_folders_, folder_tops_)) {
+        return one ? QStringLiteral("None removed, “%1” is kept").arg(own)
+                   : QStringLiteral("None removed");
     }
-    for (const auto& folder : folder_tops_->choices) {
-        names << (one && folder == left_folders_.front()
-                      ? QStringLiteral("None, keep “%1”").arg(own)
-                      : QStringLiteral("Below %1").arg(display_raw_path(folder)));
+    const auto& top = folder_tops_.front();
+    if (std::ranges::any_of(folder_tops_, [&top](const auto& other) { return other != top; })) {
+        return QStringLiteral("Removed, not as far up for all files");
     }
-    return names;
+    if (top) {
+        return QStringLiteral("Removed up to %1").arg(display_raw_path(*top));
+    }
+    return one ? QStringLiteral("Only “%1” is removed").arg(own)
+               : QStringLiteral("Only the folders the files are in are removed");
 }
 
-int TaggerSession::folderTopIndex() const {
-    if (!folder_tops_ || (folder_tops_->differing && !folder_top_)) {
-        return -1;
-    }
-    const auto top = folder_top_ ? folder_top_->raw_path : folder_tops_->top.value_or("");
-    const int first = folder_tops_->none_possible ? 1 : 0;
-    if (top.empty()) {
-        return first - 1;
-    }
-    const auto found = std::ranges::find(folder_tops_->choices, top);
-    return found == folder_tops_->choices.end()
-               ? -1
-               : first + static_cast<int>(std::distance(folder_tops_->choices.begin(), found));
-}
-
-void TaggerSession::chooseFolderTop(const int index) {
-    if (!folder_tops_ || index < 0) {
-        return;
-    }
-    const auto choice = static_cast<std::size_t>(index);
-    const std::size_t first = folder_tops_->none_possible ? 1U : 0U;
-    if (choice >= first + folder_tops_->choices.size()) {
-        return;
-    }
-    auto top = choice < first ? std::string{} : folder_tops_->choices[choice - first];
-    if (!folder_tops_->differing && top == folder_tops_->top.value_or("")) {
-        folder_top_.reset();
-    } else {
-        folder_top_ = operations::FolderTopChoice{.raw_path = std::move(top)};
-    }
-    invalidateWritePlan();
+bool TaggerSession::leavesFolders() const {
+    // What is converted leaves the originals where they are.
+    return move_files_ && !(convert_on_apply_ && convertAvailable()) && unplacedHomes().empty();
 }
 
 std::optional<operations::DestinationProfile> TaggerSession::moveDestination() const {

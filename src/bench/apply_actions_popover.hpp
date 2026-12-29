@@ -10,6 +10,10 @@
 class QCheckBox;
 class QComboBox;
 
+namespace trackknife::ui {
+class ElidingLabel;
+}
+
 namespace trackknife::bench {
 
 class TaggerSession;
@@ -43,7 +47,7 @@ class ApplyActionsPopover final : public QFrame {
     QComboBox* layout_;
     QCheckBox* move_;
     QComboBox* destination_;
-    QComboBox* folder_top_;
+    ui::ElidingLabel* empty_folders_;
     QCheckBox* replaygain_;
     QComboBox* grouping_;
     QCheckBox* skip_gain_;

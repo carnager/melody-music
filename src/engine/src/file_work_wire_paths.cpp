@@ -48,7 +48,7 @@ constexpr std::array<std::pair<operations::OutputPathPlanIssueKind, std::string_
          "mirror_source_outside_root"},
     }};
 
-constexpr std::array<std::pair<operations::OutputPathPreflightIssueKind, std::string_view>, 19>
+constexpr std::array<std::pair<operations::OutputPathPreflightIssueKind, std::string_view>, 18>
     preflight_issue_kinds{{
         {operations::OutputPathPreflightIssueKind::source_missing, "source_missing"},
         {operations::OutputPathPreflightIssueKind::source_symlink, "source_symlink"},
@@ -73,7 +73,6 @@ constexpr std::array<std::pair<operations::OutputPathPreflightIssueKind, std::st
         {operations::OutputPathPreflightIssueKind::companion_target_conflict,
          "companion_target_conflict"},
         {operations::OutputPathPreflightIssueKind::cue_reference_broken, "cue_reference_broken"},
-        {operations::OutputPathPreflightIssueKind::folder_top_unusable, "folder_top_unusable"},
         {operations::OutputPathPreflightIssueKind::path_too_long, "path_too_long"},
         {operations::OutputPathPreflightIssueKind::filesystem_observation_failed,
          "filesystem_observation_failed"},
@@ -267,8 +266,6 @@ constexpr std::array<std::pair<operations::FilePublicationApplySourceState, std:
         {"destination", plan.destination ? encode_destination(*plan.destination) : Json()},
         {"operations", Json{{"rename_files", plan.operations.rename_files},
                             {"move_files", plan.operations.move_files}}},
-        {"folder_top",
-         plan.folder_top ? Json(protocol::encode_raw_path(plan.folder_top->raw_path)) : Json()},
         {"sources", encode_list(plan.sources, encode_planned)},
         {"issues", encode_list(plan.issues, [](const operations::OutputPathPlanIssue& issue) {
              return Json{{"kind", name_of(issue.kind, plan_issue_kinds)},
@@ -310,9 +307,6 @@ constexpr std::array<std::pair<operations::FilePublicationApplySourceState, std:
         issue.target_raw_path = optional_bytes(issue_in, "target_path");
         return issue;
     });
-    if (auto top = optional_bytes(in, "folder_top")) {
-        plan.folder_top = operations::FolderTopChoice{.raw_path = std::move(*top)};
-    }
     return plan;
 }
 

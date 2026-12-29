@@ -328,16 +328,6 @@ void remove_left_folders(FilePublicationApplyResult& result,
     result.removed_folder_raw_paths = operations::remove_left_folders(left, *kept);
 }
 
-[[nodiscard]] core::Result<void> mark_top(const OutputPathPreflight& preflight,
-                                          const FilePublicationApplyOptions& options) {
-    if (preflight.plan.folder_top && !options.kept_folders) {
-        return std::unexpected(apply_error(
-            core::ErrorCode::io, "The engine's own folders could not be read; nothing was moved"));
-    }
-    return options.kept_folders ? mark_folder_top(preflight.plan, *options.kept_folders)
-                                : core::Result<void>{};
-}
-
 using State = FilePublicationApplySourceState;
 using Kind = OutputPathPublicationKind;
 
@@ -582,9 +572,6 @@ apply_file_publications(const OutputPathPreflight& preflight, FilePublicationJou
             "1–8 workers"));
     }
 
-    if (auto marked = mark_top(preflight, options); !marked) {
-        return std::unexpected(std::move(marked.error()));
-    }
     SynchronizedJournal files{journal};
     const PublicationBatch batch{preflight, files, dependent_state_committer, cancellation};
     auto result = batch.run(progress, options.maximum_parallelism);
@@ -675,9 +662,6 @@ core::Result<FilePublicationApplyResult> apply_preparation_publications(
             stripped.changes.empty() && !stripped.artwork ? nullptr : &stripped;
     }
 
-    if (auto marked = mark_top(preflight, options); !marked) {
-        return std::unexpected(std::move(marked.error()));
-    }
     SynchronizedJournal files{file_journal};
     SynchronizedMetadataJournal tags{metadata_journal};
     const MetadataWork edits{metadata_sources, tags, metadata_dependent_state_committer,

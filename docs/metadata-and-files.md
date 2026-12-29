@@ -306,19 +306,20 @@ file managers write (`Thumbs.db`, `.DS_Store`, `desktop.ini`) does not count,
 and goes with the folder. How far up this goes is a **top folder**: it is never
 removed itself, and every folder emptied below it is. A folder is one when it
 
-- holds a file named `.nodelete`, made by hand or by Melody, or
+- holds a file named `.nodelete`, or
 - is a music folder of the library or a move destination, unless it is the home
   folder or above it.
 
-The nearest one counts. Below none, only the folder the files were in goes, so
-a download folder with a `.nodelete` in it survives being emptied.
+The nearest one counts. Below none, only the folder the files were in goes. To
+keep a download folder and have it cleaned up, put a mark in it once:
 
-**Remove empty folders**, below **Move files** in the Apply actions, shows what
-holds for the files being edited and changes it: only their own folder, none,
-or everything below one of the folders they are in. **Apply** then makes the
-`.nodelete` there and deletes those nearer to the files -- empty ones only; one
-with something written in it blocks Apply. Undo makes the folders again, and
-leaves the `.nodelete`.
+```
+touch ~/Downloads/Music/.nodelete
+```
+
+Melody only reads the mark; it never makes or deletes one. **Empty folders**,
+below **Move files** in the Apply actions, says what will happen to the folders
+of the files being edited. Undo makes the removed folders again.
 
 After a move the engine's library, lists, history and playback follow the new
 path; playback does not stop, and the queue and Up Next follow. Other engines

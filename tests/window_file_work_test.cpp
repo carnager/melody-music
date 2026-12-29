@@ -508,6 +508,7 @@ void BenchMainWindowTest::FileWork::applyMovesIntoAChosenFolder() {
                            .token = {}});
     const auto path = media.filePath(QStringLiteral("in/Artist/Album/one.flac"));
     QVERIFY(QDir{}.mkpath(media.filePath(QStringLiteral("in/Artist/Album"))));
+    QVERIFY(QFile{media.filePath(QStringLiteral("in/.nodelete"))}.open(QIODevice::WriteOnly));
     QVERIFY(QDir{}.mkpath(media.filePath(QStringLiteral("chosen"))));
     QVERIFY(materialize_audio_fixture(QStringLiteral("tagged-tone-flac.b64"), path));
     const auto raw_path = QFile::encodeName(path).toStdString();
@@ -594,20 +595,15 @@ void BenchMainWindowTest::FileWork::applyMovesIntoAChosenFolder() {
     tagger->chooseRename(true);
     tagger->chooseMove(true);
     QTRY_VERIFY(tagger->moveFiles() && tagger->canApply());
-    // Emptied folders go up to the one chosen beside the move.
+    // Emptied folders go up to the one marked, said beside the move.
     properties->findChild<QToolButton*>(QStringLiteral("bench-metadata-actions"))->click();
     auto* popover =
         properties->findChild<QFrame*>(QStringLiteral("bench-metadata-actions-popover"));
     QVERIFY(popover != nullptr);
-    auto* tops = popover->findChild<QComboBox*>(QStringLiteral("bench-actions-folder-top"));
-    QTRY_VERIFY(tops->isEnabled());
-    QCOMPARE(tops->currentText(), QStringLiteral("Only “Album”"));
-    QCOMPARE(tops->itemText(1), QStringLiteral("None, keep “Album”"));
-    const auto below =
-        tops->findText(QStringLiteral("Below %1").arg(media.filePath(QStringLiteral("in"))));
-    QVERIFY(below > 0);
-    emit tops->activated(below);
-    QCOMPARE(tops->currentIndex(), below);
+    const auto* empty = popover->findChild<QLabel*>(QStringLiteral("bench-actions-empty-folders"));
+    QTRY_COMPARE(empty->text(),
+                 QStringLiteral("Removed up to %1").arg(media.filePath(QStringLiteral("in"))));
+    QVERIFY(empty->isEnabled());
     popover->close();
     properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-apply-changes"))->click();
     QVERIFY(window_test::closeTaggerAfterWrite(guard));

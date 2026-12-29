@@ -135,21 +135,12 @@ struct PlannedOutputPathSource {
                            const PlannedOutputPathSource&) = default;
 };
 
-// The top folder of the files moved, chosen: empty, none (left_folders.hpp).
-struct FolderTopChoice {
-    std::string raw_path;
-
-    friend bool operator==(const FolderTopChoice&, const FolderTopChoice&) = default;
-};
-
 struct OutputPathPlan {
     OutputLayoutProfile layout;
     std::optional<DestinationProfile> destination;
     OutputPathOperationSelection operations;
     std::vector<PlannedOutputPathSource> sources;
     std::vector<OutputPathPlanIssue> issues;
-    // None: left as it is.
-    std::optional<FolderTopChoice> folder_top{};
 
     [[nodiscard]] bool ready() const noexcept;
 

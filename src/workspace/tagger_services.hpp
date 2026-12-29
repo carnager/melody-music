@@ -103,10 +103,10 @@ struct TaggerServices {
     // The person's saved encoder presets, beside the built-ins.
     std::function<void(std::function<void(std::vector<persistence::SavedEncoderPreset>, QString)>)>
         load_encoder_presets{};
-    // What a move out of these folders cleans up to, and could, asked of the
-    // engine holding them.
+    // The top folder of each of these, up to which a move out of it cleans,
+    // asked of the engine holding them.
     std::function<void(std::vector<std::string>,
-                       std::function<void(core::Result<operations::FolderTops>)>)>
+                       std::function<void(core::Result<std::vector<std::optional<std::string>>>)>)>
         folder_tops{};
     // Where what Apply was last set to is remembered: each application its own.
     QString choices_group{QStringLiteral("properties/actions")};

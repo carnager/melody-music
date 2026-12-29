@@ -10,6 +10,14 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 52 (2026-12-29)
+
+A `.nodelete` is only read.
+
+- `folders.tops {folders}` -> `{tops: [path | null]}`: the top folder of each,
+  in place of level 51's answer.
+- A path plan's `folder_top` and the issue `folder_top_unusable` are gone.
+
 ### Level 51 (2026-12-29)
 
 What a move leaves empty is cleaned up to a top folder.

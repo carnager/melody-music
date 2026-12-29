@@ -8,18 +8,23 @@ class QPaintEvent;
 
 namespace trackknife::ui {
 
-// A one-line label that ends in "…" when its text does not fit, instead of
-// being cut off mid-letter. It asks for no width of its own, so a long title
+// A one-line label with "…" -- at its end, or as set -- when its text does not
+// fit, instead of being cut off mid-letter. It asks for no width of its own, so a long title
 // never pushes the controls beside it aside.
 class ElidingLabel final : public QLabel {
   public:
     explicit ElidingLabel(QWidget* parent = nullptr);
+
+    void setElideMode(Qt::TextElideMode mode);
 
     [[nodiscard]] QSize minimumSizeHint() const override;
     [[nodiscard]] QSize sizeHint() const override;
 
   protected:
     void paintEvent(QPaintEvent* event) override;
+
+  private:
+    Qt::TextElideMode elide_mode_{Qt::ElideRight};
 };
 
 } // namespace trackknife::ui

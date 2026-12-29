@@ -64,9 +64,9 @@ void register_catalogue_jobs(JobCatalog& jobs, LocalCatalogue& catalogue);
 //
 // Stage 5, moves and renames. paths.preflight {plan} looks at the engine's
 // filesystem for a path plan the client built -- which files move how,
-// whose target is taken, whether the top folder chosen can be one -- and
-// finishes with {result} (the preflight) or {error}; it writes nothing. preparation.apply {plan}
-// publishes a reviewed preparation (tags, paths, or both), journaled like metadata.apply; every
+// whose target is taken -- and finishes with {result} (the preflight) or
+// {error}; it writes nothing. preparation.apply {plan} publishes a reviewed
+// preparation (tags, paths, or both), journaled like metadata.apply; every
 // file moved is followed by `follow` in the same commit, and it finishes
 // with {result} or {error}. The folders left empty are removed
 // (operations/left_folders.hpp), but never one of `kept`. A plan that is not

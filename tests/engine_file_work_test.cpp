@@ -642,8 +642,8 @@ void companions_travel_with_their_album(const std::filesystem::path& directory,
                                        .root_raw_path = (root / "sorted").string(),
                                        .containment_policy = {"lexical-beneath-root", 1U}});
     require(plan && plan->ready(), "the album's move is planned");
-    // What it leaves empty goes, up to the folder it was put in.
-    plan->folder_top = operations::FolderTopChoice{.raw_path = (root / "In").string()};
+    // What it leaves empty goes, up to the folder marked.
+    std::ofstream{root / "In" / ".nodelete"}.close();
     const auto checked = jobs.run("paths.preflight", {{"plan", wire::encode(*plan)}});
     require(checked.contains("result"), "the engine looks at the album's folder");
     const auto preflight = wire::decode_path_preflight(checked.at("result"));
@@ -666,7 +666,7 @@ void companions_travel_with_their_album(const std::filesystem::path& directory,
     require(std::filesystem::is_regular_file(target / (title + ".flac")), "and so is the track");
     require(!std::filesystem::exists(album.parent_path()), "the folders it left are gone");
     require(result->removed_folder_raw_paths.size() == 2U, "and said to be");
-    require(std::filesystem::exists(root / "In" / ".nodelete"), "the one chosen is marked");
+    require(std::filesystem::exists(root / "In" / ".nodelete"), "the one marked is not");
 
     // Undone: everything back where it was, the folders made again.
     std::vector<operations::UndoRequest> undo;
@@ -1510,12 +1510,16 @@ void naming_and_destinations_are_the_engines(const std::filesystem::path& direct
     require(
         call("folders.list", {{"path", protocol::encode_raw_path("relative")}}).error.has_value(),
         "only absolute paths");
+    std::filesystem::create_directories(root / "a" / "album");
+    std::ofstream{root / "a" / ".nodelete"}.close();
     const auto tops =
-        call("folders.tops", {{"folders", {protocol::encode_raw_path((root / "a").string())}}});
-    require(
-        tops.result && tops.result->at("top").is_null() && !tops.result->at("choices").empty() &&
-            tops.result->at("choices").front() == protocol::encode_raw_path((root / "a").string()),
-        "what a move out of a folder could clean up to");
+        call("folders.tops", {{"folders",
+                               {protocol::encode_raw_path((root / "a" / "album").string()),
+                                protocol::encode_raw_path((root / "b").string())}}});
+    require(tops.result && tops.result->at("tops") ==
+                               protocol::Json::array(
+                                   {protocol::encode_raw_path((root / "a").string()), nullptr}),
+            "how far up a move out of each folder cleans");
     require(call("folders.tops", {{"folders", {protocol::encode_raw_path("relative")}}})
                 .error.has_value(),
             "only absolute paths here either");

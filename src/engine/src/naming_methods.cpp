@@ -210,15 +210,12 @@ void register_naming_methods(protocol::Dispatcher& dispatcher, Workspace& worksp
             if (!kept) {
                 return std::unexpected(std::move(kept.error()));
             }
-            const auto tops = operations::folder_tops(folders, *kept);
-            auto choices = Json::array();
-            for (const auto& choice : tops.choices) {
-                choices.push_back(protocol::encode_raw_path(choice));
+            auto tops = Json::array();
+            for (const auto& folder : folders) {
+                const auto top = operations::top_folder(folder, *kept);
+                tops.push_back(top ? Json(protocol::encode_raw_path(*top)) : Json());
             }
-            return Json{{"choices", std::move(choices)},
-                        {"top", tops.top ? Json(protocol::encode_raw_path(*tops.top)) : Json()},
-                        {"differing", tops.differing},
-                        {"none_possible", tops.none_possible}};
+            return Json{{"tops", std::move(tops)}};
         });
 
     dispatcher.on("folders.make", [](const Json& params) -> core::Result<Json> {

@@ -1270,7 +1270,7 @@ core::Result<std::string> RemoteFileWork::make_folder(const std::string& path,
     return std::move(*made);
 }
 
-core::Result<operations::FolderTops>
+core::Result<std::vector<std::optional<std::string>>>
 RemoteFileWork::folder_tops(const std::vector<std::string>& folders) {
     auto listed = Json::array();
     for (const auto& folder : folders) {
@@ -1280,26 +1280,20 @@ RemoteFileWork::folder_tops(const std::vector<std::string>& folders) {
     if (!answer) {
         return std::unexpected(std::move(answer.error()));
     }
-    const auto malformed = [] { return std::unexpected(unexpected_answer("the folders to keep")); };
-    operations::FolderTops tops;
-    for (const auto& choice : answer->value("choices", Json::array())) {
-        auto folder = choice.is_string()
-                          ? protocol::decode_raw_path(choice.get<std::string>())
-                          : core::Result<std::string>{std::unexpected(core::Error{})};
-        if (!folder) {
-            return malformed();
+    std::vector<std::optional<std::string>> tops;
+    for (const auto& given : answer->value("tops", Json::array())) {
+        auto& top = tops.emplace_back();
+        if (given.is_string()) {
+            auto folder = protocol::decode_raw_path(given.get<std::string>());
+            if (!folder) {
+                return std::unexpected(std::move(folder.error()));
+            }
+            top = std::move(*folder);
         }
-        tops.choices.push_back(std::move(*folder));
     }
-    if (const auto top = answer->find("top"); top != answer->end() && top->is_string()) {
-        auto folder = protocol::decode_raw_path(top->get<std::string>());
-        if (!folder) {
-            return malformed();
-        }
-        tops.top = std::move(*folder);
+    if (tops.size() != folders.size()) {
+        return std::unexpected(unexpected_answer("the folders to keep"));
     }
-    tops.differing = answer->value("differing", false);
-    tops.none_possible = answer->value("none_possible", true);
     return tops;
 }
 
