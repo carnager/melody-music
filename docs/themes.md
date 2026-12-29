@@ -111,8 +111,8 @@ Omitted tokens are derived automatically from the four core colours:
 | `button_text` | `QPalette::ButtonText` (defaults to `text`). |
 | `bright_text` | `QPalette::BrightText` (defaults to `#ffffff`). |
 | `highlighted_text` | Text on top of `accent` (`QPalette::HighlightedText`; auto white/black for contrast). |
-| `link` | Hyperlinks (`QPalette::Link`). |
-| `link_visited` | Visited links (`QPalette::LinkVisited`). |
+| `link` | Hyperlinks, and Opus in the Codecs layout (`QPalette::Link`). |
+| `link_visited` | Visited links, and Vorbis in the Codecs layout (`QPalette::LinkVisited`). |
 | `muted` | Secondary / placeholder text (`QPalette::PlaceholderText`). |
 | `tooltip_base` | Tooltip background (`QPalette::ToolTipBase`). |
 | `tooltip_text` | Tooltip text (`QPalette::ToolTipText`). |
@@ -126,10 +126,19 @@ Omitted tokens are derived automatically from the four core colours:
 | Token | Meaning |
 | --- | --- |
 | `star` | Rating stars (default `#f5c518`). |
-| `success` | Positive status: added tags, good MusicBrainz track matches. |
-| `warning` | Caution status: modified tags, doubtful matches, expression warnings. |
-| `error` | Error status: removed tags, poor matches, broken plugin cards. |
+| `success` | Positive status: added tags, good MusicBrainz track matches; lossless codecs in the Codecs layout. |
+| `warning` | Caution status: modified tags, doubtful matches, expression warnings; AAC in the Codecs layout. |
+| `error` | Error status: removed tags, poor matches, broken plugin cards; MP3 in the Codecs layout. |
 | `playing` | Currently playing track row, playing tab dot, and playing rows in plugin panels (defaults to `accent`). |
+
+#### Colours in lists
+
+The **Style** of a [list layout](ui-workspace.md#how-a-list-is-drawn) colours
+rows and cells by `accent`, `link`, `link_visited`, `success`, `warning`,
+`error`, and `muted` under the name `quiet`. The Codecs layout and the Convert
+window tell codecs apart by five of them, so keep `success`, `error`,
+`warning`, `link` and `link_visited` distinct from each other and readable on
+`base`.
 
 #### Optional chrome surface overrides
 

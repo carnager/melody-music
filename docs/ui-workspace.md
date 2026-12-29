@@ -191,9 +191,10 @@ none, or an expression with a header, details and a subgroup.
 A row's or a column's **Style** is an expression too, and answers with words:
 `bold`, `italic`, and a colour of the [theme's](themes.md) -- `quiet` (its
 `muted`), `accent`, `link`, `link_visited`, `success`, `warning` or `error`.
-Being the theme's, they change with it. Empty, nothing is coloured. The Codecs
-layout's Codec column is an example; `$if($eq($info(codec),mp3),error,)` colours
-one codec.
+Being the theme's, they change with it. Of several colours the one last in that
+list is drawn, and a column's goes over its row's. Empty, nothing is coloured.
+The Codecs layout's Codec column is an example;
+`$if($eq($info(codec),mp3),error,)` colours one codec.
 
 Column widths are kept per tab. A column moved, shown or hidden in a list is so
 in that tab only: the layout and its other tabs stay as they were, and no layout
