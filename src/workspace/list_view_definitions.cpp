@@ -50,7 +50,7 @@ std::vector<lists::ListView> listViews() {
 
 core::Result<void> saveCustomListViews(const std::vector<lists::ListView>& views) {
     if (const auto saved = customListViews(); !saved) {
-        return std::unexpected(invalid("The saved list views cannot be read, so they are not "
+        return std::unexpected(invalid("The saved list layouts cannot be read, so they are not "
                                        "written over: " +
                                        saved.error().message));
     }
@@ -121,29 +121,21 @@ QString newListViewId() {
     return QStringLiteral("view-") + QString::fromStdString(core::StableId::random().to_string());
 }
 
-core::Result<QString> listViewCopy(const lists::ListView& from,
-                                   std::vector<lists::ViewColumn> arranged, const QString& name) {
-    auto custom = customListViews();
-    if (!custom) {
-        return std::unexpected(std::move(custom.error()));
+bool listViewNameTaken(const std::vector<lists::ListView>& views, const QString& name,
+                       const std::string& except) {
+    const auto wanted = name.trimmed();
+    return std::ranges::any_of(views, [&](const lists::ListView& view) {
+        return view.id != except && QString::fromStdString(view.name).trimmed().compare(
+                                        wanted, Qt::CaseInsensitive) == 0;
+    });
+}
+
+QString freeListViewName(const std::vector<lists::ListView>& views, const QString& wanted) {
+    auto name = wanted;
+    for (int number = 2; listViewNameTaken(views, name); ++number) {
+        name = QStringLiteral("%1 %2").arg(wanted).arg(number);
     }
-    auto copy = from;
-    copy.builtin = false;
-    copy.name = name.toStdString();
-    copy.columns = std::move(arranged);
-    for (const auto& existing : *custom) {
-        auto same = existing;
-        same.id = copy.id;
-        if (same == copy) {
-            return QString::fromStdString(existing.id);
-        }
-    }
-    copy.id = newListViewId().toStdString();
-    custom->push_back(copy);
-    if (auto saved = saveCustomListViews(*custom); !saved) {
-        return std::unexpected(std::move(saved.error()));
-    }
-    return QString::fromStdString(copy.id);
+    return name;
 }
 
 ListViewCatalog& ListViewCatalog::instance() {

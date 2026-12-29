@@ -101,7 +101,7 @@ and press **Save as…**. Selecting its name in **Saved searches…** restores t
 query, mode, and scope and evaluates it again. Current tab means the tab
 active at that moment. Library queries use the cached index without scanning.
 
-**New tab's layout** chooses the track list layout that a new tab of the
+**List layout** chooses the layout that a new tab of the
 results opens in. It is saved with the search, so each saved search can have its
 own; **As new lists** uses the layout new lists start in. The presets about
 codecs open in the Codecs layout. To give a preset

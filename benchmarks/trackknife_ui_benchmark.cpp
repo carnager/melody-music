@@ -219,9 +219,9 @@ int main(int argc, char* argv[]) {
             QTest::qWait(5);
         }
     }
-    auto* plain = window.findChild<QAction*>(QStringLiteral("action-list-view-menu-plain-columns"));
+    auto* plain = window.findChild<QAction*>(QStringLiteral("action-list-layout-plain-columns"));
     auto* grouped =
-        window.findChild<QAction*>(QStringLiteral("action-list-view-menu-albums-side-artwork"));
+        window.findChild<QAction*>(QStringLiteral("action-list-layout-albums-side-artwork"));
     if (tabs == nullptr || view == nullptr || model == nullptr || plain == nullptr ||
         grouped == nullptr) {
         std::cerr << "benchmark could not locate the Trackknife list workspace\n";

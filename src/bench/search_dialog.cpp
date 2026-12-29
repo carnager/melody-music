@@ -236,9 +236,9 @@ SearchDialog::SearchDialog(const CatalogueSource& library, PresetService& preset
     // How a new tab of the results looks; saved with the search.
     list_view_ = new QComboBox(this);
     list_view_->setObjectName(QStringLiteral("bench-search-list-view"));
-    list_view_->setToolTip(QStringLiteral(
-        "The track list layout a new tab of these results opens in; kept with a saved search"));
-    auto* list_view_label = new QLabel(QStringLiteral("New tab's layout"), this);
+    list_view_->setToolTip(
+        QStringLiteral("The layout a new tab of these results opens in; kept with a saved search"));
+    auto* list_view_label = new QLabel(QStringLiteral("List layout"), this);
     list_view_label->setBuddy(list_view_);
     auto* bottom = new QHBoxLayout;
     bottom->addWidget(list_view_label);
@@ -357,14 +357,19 @@ void SearchDialog::sync() {
     error_->setVisible(!session_->error().isEmpty());
     status_->setText(session_->status());
     open_button_->setEnabled(session_->canOpen());
-    // A view since removed opens as new lists do.
+    // A layout since removed opens as new lists do.
     list_view_->setCurrentIndex(std::max(0, list_view_->findData(session_->listView())));
 }
 
 void SearchDialog::fillListViews() {
     list_view_->clear();
     list_view_->addItem(QStringLiteral("As new lists"), QString{});
+    bool own = false;
     for (const auto& view : listViews()) {
+        // The user's own after the shipped ones.
+        if (!view.builtin && !std::exchange(own, true)) {
+            list_view_->insertSeparator(list_view_->count());
+        }
         list_view_->addItem(displayText(view.name), QString::fromStdString(view.id));
     }
     list_view_->setCurrentIndex(std::max(0, list_view_->findData(session_->listView())));

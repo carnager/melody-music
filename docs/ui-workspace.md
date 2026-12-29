@@ -154,8 +154,8 @@ a working playlist -- is the same model and view (`LocalListModel`,
 `ui::QueueTableView`) over rows from its engine. There is one presentation,
 not one per kind of list.
 
-A **list view** says how: its columns, how rows group, the artwork, how many
-lines a row has (one to three) and a row style. Views are declarative data
+A **list layout** says how: its columns, how rows group, the artwork, how many
+lines a row has (one to three) and a row style. Layouts are declarative data
 (`lists::ListView`, compiled once and shared by every tab using it), not code.
 Melody ships four, which cannot be changed:
 
@@ -170,32 +170,45 @@ Melody ships four, which cannot be changed:
   MP3, AAC, Opus and Vorbis each a colour of their own. The search preset
   **Everything, sorted by codec** opens the whole library in it.
 
-The user's own views are kept in Settings (`lists/views`). **Workspace › Track
-list layout** chooses the view of the current list, edits or makes one, shows
-and hides columns, resets the list's layout, and sets the view new lists start
-in. A column is a `tkfmt-1` display expression with an optional sort
-expression of its own, alignment, width and an optional second line; grouping
-is by album, none, or an expression with a header, details and a subgroup. The
-editor previews the current list's first rows as the list draws them.
+The user's own layouts are kept in Settings (`lists/views`). **Workspace › List
+layout**, and the same menu on a right-clicked column header, lists the shipped
+layouts and the user's own under headings of their own, chooses one for the
+current tab, shows and hides columns, and sets the layout new lists start in.
+
+**Manage layouts…** opens a window with every layout, how many tabs use each,
+and an editor. **New** and **Copy** make one, **Remove** deletes one of the
+user's -- asking first when a tab or a saved search uses it; those then look as
+new lists do. Shipped layouts can be copied, not changed. A layout cannot take
+a name another has. Nothing changes until **Save**; **Use in this tab** also
+shows the current tab in the chosen one. The editor previews the current list's
+first rows as the list draws them.
+
+A column is a `tkfmt-1` display expression with an optional sort expression of
+its own, alignment, width and an optional second line; grouping is by album,
+none, or an expression with a header, details and a subgroup.
 
 A row's or a column's **Style** is an expression too, and answers with words:
 `bold`, `italic`, and a colour of the [theme's](themes.md) -- `quiet` (its
 `muted`), `accent`, `link`, `link_visited`, `success`, `warning` or `error`.
 Being the theme's, they change with it. Empty, nothing is coloured. The Codecs
-view's Codec column is an example; `$if($eq($info(codec),mp3),error,)` colours
+layout's Codec column is an example; `$if($eq($info(codec),mp3),error,)` colours
 one codec.
 
-Column widths are kept per list. Column order and visibility are the view's,
-so moving a column rearranges every tab drawn by that view; doing it to a
-shipped view gives the tab a copy of its own ("… (customised)") instead. A
-folded group is kept with the tab. Clicking a column header sorts the list by
-that column. Cells and group
-labels stay on their lines and elide rather than wrap.
+Column widths are kept per tab. A column moved, shown or hidden in a list is so
+in that tab only: the layout and its other tabs stay as they were, and no layout
+is ever made without being asked for. The menu then says the layout is
+**changed in this tab** and offers **Save as new layout…**, which asks for a
+name, **Save to this layout**, for the user's own and every tab in it, and
+**Back to the layout**.
 
-Saved views that cannot be read -- written by a newer Melody, say -- are an
+A folded group is kept with the tab. Clicking a column header sorts the list by
+that column. Cells and group labels stay on their lines and elide rather than
+wrap.
+
+Saved layouts that cannot be read -- written by a newer Melody, say -- are an
 error, and are then not written over.
 
-Expressions in views, like every `tkfmt-1` expression, have no side effects:
+Expressions in layouts, like every `tkfmt-1` expression, have no side effects:
 they cannot touch files, the network or processes. Those are commands with
 their own previews. The language is in [title-formatting.md](title-formatting.md).
 

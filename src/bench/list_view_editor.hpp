@@ -5,10 +5,10 @@
 #include "bench/local_list_model.hpp"
 #include "trackknife/lists/list_view.hpp"
 
-#include <QDialog>
 #include <QHash>
 #include <QImage>
 #include <QTimer>
+#include <QWidget>
 
 #include <optional>
 #include <string>
@@ -16,11 +16,11 @@
 
 class QCheckBox;
 class QComboBox;
-class QDialogButtonBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QTabWidget;
 
 namespace trackknife::ui {
 class QueueTableView;
@@ -28,29 +28,35 @@ class QueueTableView;
 
 namespace trackknife::bench {
 
-// Edits one list view. Its columns are a list, each
-// chosen to edit what it shows and what beneath; its rows and its grouping
-// are pages of their own. Beneath every expression, what it gives for the
-// list's first track or what is wrong with it; below it all, the list's first
-// rows drawn by the view as edited. A view with an error is not saved.
-class ListViewDialog final : public QDialog {
+// What is wrong with a list view, each said where it is; none, and it can be
+// saved.
+[[nodiscard]] QStringList listViewProblems(const lists::ListView& view);
+
+// Edits one list view, or shows a shipped one, which cannot be changed. Its
+// columns are a list, each chosen to edit what it shows and what beneath; its
+// rows and its grouping are pages of their own. Beneath every expression, what
+// it gives for the list's first track or what is wrong with it; below it all,
+// the list's first rows drawn by the view as edited.
+class ListViewEditor final : public QWidget {
     Q_OBJECT
 
   public:
     // `rows`, `covers`: a few of the list's own rows and their albums'
-    // covers, to preview. `removable`: a view of the user's own already saved.
-    ListViewDialog(lists::ListView view, std::vector<LocalTrackRow> rows,
-                   const QHash<QString, QImage>& covers, bool removable, QWidget* parent);
+    // covers, to preview.
+    ListViewEditor(std::vector<LocalTrackRow> rows, const QHash<QString, QImage>& covers,
+                   QWidget* parent);
 
+    void setView(const lists::ListView& view);
+    // As edited so far.
     [[nodiscard]] const lists::ListView& view() const noexcept { return view_; }
+    // To name one just made.
+    void chooseName();
     // The preview's rows: their listening history, where the view reads it,
     // is asked of the list's engine by whoever opened the editor.
     [[nodiscard]] LocalListModel* previewModel() const noexcept { return preview_model_; }
 
   signals:
-    // The view as edited, to be saved.
-    void saved(const lists::ListView& view);
-    void removed(const QString& id);
+    void changed();
 
   private:
     // An expression's field and the line beneath it saying what it gives.
@@ -95,6 +101,8 @@ class ListViewDialog final : public QDialog {
     std::size_t example_tracks_{0U};
 
     QLineEdit* name_{nullptr};
+    QLabel* shipped_note_{nullptr};
+    QTabWidget* pages_{nullptr};
     // Columns.
     QListWidget* columns_{nullptr};
     QPushButton* remove_column_{nullptr};
@@ -121,10 +129,8 @@ class ListViewDialog final : public QDialog {
     Field subgroup_key_;
     Field subgroup_label_;
     // The rest.
-    QLabel* problems_{nullptr};
     LocalListModel* preview_model_{nullptr};
     ui::QueueTableView* preview_{nullptr};
-    QDialogButtonBox* buttons_{nullptr};
 };
 
 } // namespace trackknife::bench

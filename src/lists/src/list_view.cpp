@@ -515,13 +515,13 @@ std::vector<ViewProblem> validate_list_view(const ListView& view) {
         }
     };
     if (view.id.empty()) {
-        add({}, "A view needs an id");
+        add({}, "A layout needs an id");
     }
     if (view.name.empty()) {
-        add({}, "A view needs a name");
+        add({}, "A layout needs a name");
     }
     if (view.columns.size() > maximum_columns) {
-        add({}, "A view may have at most 64 columns");
+        add({}, "A layout may have at most 64 columns");
     }
     if (view.row_lines < 1 || view.row_lines > 3) {
         add({}, "A row has one to three lines");
@@ -645,22 +645,22 @@ std::string serialize_list_views(const std::vector<ListView>& views) {
 core::Result<std::vector<ListView>> deserialize_list_views(const std::string_view text) {
     const auto parsed = Json::parse(text, nullptr, false);
     if (parsed.is_discarded() || !parsed.is_object()) {
-        return std::unexpected(problem("Saved list views are not JSON"));
+        return std::unexpected(problem("Saved list layouts are not JSON"));
     }
     const auto schema = parsed.value("schema", 0);
     if (schema != list_view_schema_version) {
         return std::unexpected(problem(schema > list_view_schema_version
-                                           ? "Saved list views are from a newer Melody"
-                                           : "Saved list views have no known schema",
+                                           ? "Saved list layouts are from a newer Melody"
+                                           : "Saved list layouts have no known schema",
                                        core::ErrorCode::unsupported));
     }
     if (parsed.value("dialect", std::string{}) != dialect_name) {
         return std::unexpected(
-            problem("Saved list views are of another dialect", core::ErrorCode::unsupported));
+            problem("Saved list layouts are of another dialect", core::ErrorCode::unsupported));
     }
     const auto found = parsed.find("views");
     if (found == parsed.end() || !found->is_array() || found->size() > maximum_views) {
-        return std::unexpected(problem("Saved list views are malformed"));
+        return std::unexpected(problem("Saved list layouts are malformed"));
     }
     const auto text_of = [](const Json& object, const char* key) {
         const auto value = object.find(key);
@@ -670,7 +670,7 @@ core::Result<std::vector<ListView>> deserialize_list_views(const std::string_vie
     std::vector<ListView> views;
     for (const auto& entry : *found) {
         if (!entry.is_object() || !entry.contains("columns") || !entry["columns"].is_array()) {
-            return std::unexpected(problem("A saved list view is malformed"));
+            return std::unexpected(problem("A saved list layout is malformed"));
         }
         ListView view;
         view.id = text_of(entry, "id");
@@ -731,12 +731,12 @@ core::Result<std::vector<ListView>> deserialize_list_views(const std::string_vie
             }
         }
         if (const auto problems = validate_list_view(view); !problems.empty()) {
-            return std::unexpected(problem("Saved list view \"" + view.name +
+            return std::unexpected(problem("Saved list layout \"" + view.name +
                                            "\" is not valid: " + problems.front().message));
         }
         if (shipped_list_view(view.id) != nullptr ||
             std::ranges::contains(views, view.id, &ListView::id)) {
-            return std::unexpected(problem("Two saved list views share an id"));
+            return std::unexpected(problem("Two saved list layouts share an id"));
         }
         views.push_back(std::move(view));
     }

@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-#include "bench/list_view_dialog.hpp"
+#include "bench/list_view_editor.hpp"
 
-#include "bench/dialog_helpers.hpp"
 #include "bench/list_view_apply.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "workspace/color_scheme.hpp"
@@ -10,7 +9,6 @@
 
 #include <QCheckBox>
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -68,26 +66,64 @@ constexpr std::size_t preview_rows = 40U;
 
 } // namespace
 
-ListViewDialog::ListViewDialog(lists::ListView view, std::vector<LocalTrackRow> rows,
-                               const QHash<QString, QImage>& covers, const bool removable,
-                               QWidget* parent)
-    : QDialog(parent), view_(std::move(view)) {
-    setObjectName(QStringLiteral("bench-list-view-dialog"));
-    setWindowTitle(QStringLiteral("List view"));
-    rememberDialogGeometry(this, QStringLiteral("dialogs/list-view"), {980, 780});
+QStringList listViewProblems(const lists::ListView& view) {
+    const auto place = [&view](const std::string& where) -> QString {
+        static const std::map<std::string, QString> places{
+            {"view:row_style", QStringLiteral("Rows, row style")},
+            {"group:key", QStringLiteral("Grouping, group by")},
+            {"group:title", QStringLiteral("Grouping, header")},
+            {"group:details", QStringLiteral("Grouping, beside it")},
+            {"subgroup:key", QStringLiteral("Grouping, subgroup by")},
+            {"subgroup:label", QStringLiteral("Grouping, its label")}};
+        if (const auto found = places.find(where); found != places.end()) {
+            return found->second;
+        }
+        if (!where.starts_with("column:")) {
+            return {};
+        }
+        const auto part_at = where.rfind(':');
+        const auto id = where.substr(7U, part_at - 7U);
+        const auto part = where.substr(part_at + 1U);
+        const auto column = std::ranges::find(view.columns, id, &lists::ViewColumn::id);
+        const auto name = column == view.columns.end() ? text(id) : column_name(*column);
+        static const std::map<std::string, QString> parts{
+            {"title", QStringLiteral("header")},
+            {"display", QStringLiteral("shows")},
+            {"sort", QStringLiteral("sorts by")},
+            {"style", QStringLiteral("style")},
+            {"second_line", QStringLiteral("second line")}};
+        const auto named = parts.find(part);
+        return QStringLiteral("Column “%1”, %2")
+            .arg(name, named == parts.end() ? text(part) : named->second);
+    };
+    QStringList messages;
+    for (const auto& problem : lists::validate_list_view(view)) {
+        const auto where = place(problem.where);
+        messages << (where.isEmpty() ? text(problem.message)
+                                     : QStringLiteral("%1: %2").arg(where, text(problem.message)));
+    }
+    messages.removeDuplicates();
+    return messages;
+}
 
+ListViewEditor::ListViewEditor(std::vector<LocalTrackRow> rows,
+                               const QHash<QString, QImage>& covers, QWidget* parent)
+    : QWidget(parent) {
     name_ = new QLineEdit(this);
     name_->setObjectName(QStringLiteral("bench-list-view-name"));
-    connect(name_, &QLineEdit::textEdited, this, &ListViewDialog::edited);
+    connect(name_, &QLineEdit::textEdited, this, &ListViewEditor::edited);
     auto* name_row = new QHBoxLayout;
     name_row->addWidget(new QLabel(QStringLiteral("Name"), this));
     name_row->addWidget(name_, 1);
 
-    auto* pages = new QTabWidget(this);
-    pages->setObjectName(QStringLiteral("bench-list-view-pages"));
-    pages->addTab(columnsPage(), QStringLiteral("Columns"));
-    pages->addTab(rowsPage(), QStringLiteral("Rows"));
-    pages->addTab(groupingPage(), QStringLiteral("Grouping"));
+    shipped_note_ = hint(QStringLiteral("Shipped with Melody: copy it to change it."), this);
+    shipped_note_->setObjectName(QStringLiteral("bench-list-view-shipped"));
+
+    pages_ = new QTabWidget(this);
+    pages_->setObjectName(QStringLiteral("bench-list-view-pages"));
+    pages_->addTab(columnsPage(), QStringLiteral("Columns"));
+    pages_->addTab(rowsPage(), QStringLiteral("Rows"));
+    pages_->addTab(groupingPage(), QStringLiteral("Grouping"));
 
     // The preview: the list's first rows, drawn as the list draws them.
     if (rows.size() > preview_rows) {
@@ -108,72 +144,71 @@ ListViewDialog::ListViewDialog(lists::ListView view, std::vector<LocalTrackRow> 
     // Rows evaluated again: their history came, and the notes say more.
     connect(preview_model_, &QAbstractItemModel::dataChanged, this, [this] {
         refreshExample();
-        if (buttons_ != nullptr) {
-            check();
-        }
+        check();
     });
     preview_ = new ui::QueueTableView(this);
     preview_->setObjectName(QStringLiteral("bench-list-view-preview"));
     preview_->setModel(preview_model_);
     preview_->setAlternatingRowColors(true);
     preview_->setEmptyMessage(QStringLiteral("Nothing to preview"),
-                              QStringLiteral("Open the editor on a list with tracks in it"));
+                              QStringLiteral("Open the layouts on a list with tracks in it"));
     // Expression groups come once their rows are evaluated.
     connect(preview_model_, &LocalListModel::expressionGroupsChanged, this,
             [this] { preview_timer_.start(); });
     preview_timer_.setSingleShot(true);
     preview_timer_.setInterval(150);
-    connect(&preview_timer_, &QTimer::timeout, this, &ListViewDialog::preview);
+    connect(&preview_timer_, &QTimer::timeout, this, &ListViewEditor::preview);
     auto* preview_box = new QWidget(this);
     auto* preview_layout = new QVBoxLayout(preview_box);
     preview_layout->setContentsMargins(0, 0, 0, 0);
     preview_layout->addWidget(
-        hint(QStringLiteral("Preview: this list's first tracks, as the view draws them"), this));
+        hint(QStringLiteral("Preview: this list's first tracks, as the layout draws them"), this));
     preview_layout->addWidget(preview_, 1);
 
     auto* splitter = new QSplitter(Qt::Vertical, this);
     splitter->setChildrenCollapsible(false);
-    splitter->addWidget(pages);
+    splitter->addWidget(pages_);
     splitter->addWidget(preview_box);
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 2);
 
-    problems_ = new QLabel(this);
-    problems_->setObjectName(QStringLiteral("bench-list-view-problems"));
-    problems_->setWordWrap(true);
-    problems_->setTextFormat(Qt::PlainText);
-
-    buttons_ = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel, this);
-    if (removable) {
-        auto* remove =
-            buttons_->addButton(QStringLiteral("Remove view"), QDialogButtonBox::DestructiveRole);
-        remove->setObjectName(QStringLiteral("bench-list-view-remove"));
-        connect(remove, &QPushButton::clicked, this, [this] {
-            emit removed(text(view_.id));
-            reject();
-        });
-    }
-    connect(buttons_, &QDialogButtonBox::accepted, this, [this] {
-        readEdits();
-        if (lists::validate_list_view(view_).empty()) {
-            emit saved(view_);
-            accept();
-        }
-    });
-    connect(buttons_, &QDialogButtonBox::rejected, this, &QDialog::reject);
-
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(name_row);
+    layout->addWidget(shipped_note_);
     layout->addWidget(splitter, 1);
-    layout->addWidget(problems_);
-    layout->addWidget(buttons_);
+}
 
+void ListViewEditor::setView(const lists::ListView& view) {
+    shown_column_ = -1;
+    view_ = view;
+    const bool editable = !view_.builtin;
+    shipped_note_->setVisible(!editable);
+    name_->setReadOnly(!editable);
+    for (auto* edit : pages_->findChildren<QLineEdit*>()) {
+        edit->setReadOnly(!editable);
+    }
+    for (auto* choice : pages_->findChildren<QComboBox*>()) {
+        choice->setEnabled(editable);
+    }
+    for (auto* button : pages_->findChildren<QAbstractButton*>()) {
+        // The pages' own scroll buttons are theirs.
+        if (qobject_cast<QPushButton*>(button) != nullptr ||
+            qobject_cast<QCheckBox*>(button) != nullptr) {
+            button->setEnabled(editable);
+        }
+    }
     fill();
     check();
     preview();
 }
 
-QWidget* ListViewDialog::expressionField(Field& field, const char* name, const QString& placeholder,
+void ListViewEditor::chooseName() {
+    name_->setFocus();
+    name_->selectAll();
+}
+
+QWidget* ListViewEditor::expressionField(Field& field, const char* name, const QString& placeholder,
                                          const FormatContextKind context) {
     auto* box = new QWidget(this);
     auto* layout = new QVBoxLayout(box);
@@ -189,16 +224,16 @@ QWidget* ListViewDialog::expressionField(Field& field, const char* name, const Q
     field.context = context;
     layout->addWidget(field.edit);
     layout->addWidget(field.note);
-    connect(field.edit, &QLineEdit::textEdited, this, &ListViewDialog::edited);
+    connect(field.edit, &QLineEdit::textEdited, this, &ListViewEditor::edited);
     return box;
 }
 
-QWidget* ListViewDialog::columnsPage() {
+QWidget* ListViewEditor::columnsPage() {
     auto* page = new QWidget(this);
     // The columns in their order, ticked where shown.
     columns_ = new QListWidget(page);
     columns_->setObjectName(QStringLiteral("bench-list-view-columns"));
-    connect(columns_, &QListWidget::currentRowChanged, this, &ListViewDialog::showColumn);
+    connect(columns_, &QListWidget::currentRowChanged, this, &ListViewEditor::showColumn);
     connect(columns_, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (filling_) {
             return;
@@ -209,10 +244,10 @@ QWidget* ListViewDialog::columnsPage() {
     });
     auto* add = new QPushButton(QStringLiteral("Add column"), page);
     add->setObjectName(QStringLiteral("bench-list-view-add-column"));
-    connect(add, &QPushButton::clicked, this, &ListViewDialog::addColumn);
+    connect(add, &QPushButton::clicked, this, &ListViewEditor::addColumn);
     remove_column_ = new QPushButton(QStringLiteral("Remove"), page);
     remove_column_->setObjectName(QStringLiteral("bench-list-view-remove-column"));
-    connect(remove_column_, &QPushButton::clicked, this, &ListViewDialog::removeColumn);
+    connect(remove_column_, &QPushButton::clicked, this, &ListViewEditor::removeColumn);
     auto* up = new QPushButton(QStringLiteral("Up"), page);
     up->setObjectName(QStringLiteral("bench-list-view-column-up"));
     connect(up, &QPushButton::clicked, this, [this] { moveColumn(-1); });
@@ -241,7 +276,7 @@ QWidget* ListViewDialog::columnsPage() {
     own_form->addRow(column_note_);
     column_title_ = new QLineEdit(form_box);
     column_title_->setObjectName(QStringLiteral("bench-list-view-column-title"));
-    connect(column_title_, &QLineEdit::textEdited, this, &ListViewDialog::edited);
+    connect(column_title_, &QLineEdit::textEdited, this, &ListViewEditor::edited);
     own_form->addRow(QStringLiteral("Header"), column_title_);
     own_form->addRow(QStringLiteral("Shows"),
                      expressionField(column_display_, "bench-list-view-column-display",
@@ -262,11 +297,11 @@ QWidget* ListViewDialog::columnsPage() {
     column_align_->setObjectName(QStringLiteral("bench-list-view-column-align"));
     column_align_->addItems(
         {QStringLiteral("Left"), QStringLiteral("Right"), QStringLiteral("Centre")});
-    connect(column_align_, &QComboBox::currentIndexChanged, this, &ListViewDialog::edited);
+    connect(column_align_, &QComboBox::currentIndexChanged, this, &ListViewEditor::edited);
     own_form->addRow(QStringLiteral("Aligned"), column_align_);
     column_expands_ = new QCheckBox(QStringLiteral("Takes up spare room"), form_box);
     column_expands_->setObjectName(QStringLiteral("bench-list-view-column-expands"));
-    connect(column_expands_, &QCheckBox::toggled, this, &ListViewDialog::edited);
+    connect(column_expands_, &QCheckBox::toggled, this, &ListViewEditor::edited);
     own_form->addRow(column_expands_);
     reset_column_ = new QPushButton(QStringLiteral("Reset to default"), form_box);
     reset_column_->setObjectName(QStringLiteral("bench-list-view-column-reset"));
@@ -301,14 +336,14 @@ QWidget* ListViewDialog::columnsPage() {
     return page;
 }
 
-QWidget* ListViewDialog::rowsPage() {
+QWidget* ListViewEditor::rowsPage() {
     auto* page = new QWidget(this);
     auto* form = new QFormLayout(page);
     row_lines_ = new QComboBox(page);
     row_lines_->setObjectName(QStringLiteral("bench-list-view-row-lines"));
     row_lines_->addItems(
         {QStringLiteral("One line"), QStringLiteral("Two lines"), QStringLiteral("Three lines")});
-    connect(row_lines_, &QComboBox::currentIndexChanged, this, &ListViewDialog::edited);
+    connect(row_lines_, &QComboBox::currentIndexChanged, this, &ListViewEditor::edited);
     form->addRow(QStringLiteral("Each row has"), row_lines_);
     form->addRow(hint(QStringLiteral("With more than one line, each column shows its Second "
                                      "line beneath (Columns page)."),
@@ -317,7 +352,7 @@ QWidget* ListViewDialog::rowsPage() {
     artwork_->setObjectName(QStringLiteral("bench-list-view-artwork"));
     artwork_->addItems({QStringLiteral("Beside the rows"), QStringLiteral("In the group header"),
                         QStringLiteral("None")});
-    connect(artwork_, &QComboBox::currentIndexChanged, this, &ListViewDialog::edited);
+    connect(artwork_, &QComboBox::currentIndexChanged, this, &ListViewEditor::edited);
     form->addRow(QStringLiteral("Covers"), artwork_);
     form->addRow(hint(QStringLiteral("Grouped, a group has one cover; not grouped, every row "
                                      "shows its own."),
@@ -335,7 +370,7 @@ QWidget* ListViewDialog::rowsPage() {
     return page;
 }
 
-QWidget* ListViewDialog::groupingPage() {
+QWidget* ListViewEditor::groupingPage() {
     auto* page = new QWidget(this);
     auto* form = new QFormLayout(page);
     grouping_ = new QComboBox(page);
@@ -378,7 +413,7 @@ QWidget* ListViewDialog::groupingPage() {
     subgroup_ = new QCheckBox(QStringLiteral("Subgroups within a group, where it has several"),
                               expression_grouping_);
     subgroup_->setObjectName(QStringLiteral("bench-list-view-subgroup"));
-    connect(subgroup_, &QCheckBox::toggled, this, &ListViewDialog::edited);
+    connect(subgroup_, &QCheckBox::toggled, this, &ListViewEditor::edited);
     grouped->addRow(subgroup_);
     grouped->addRow(QStringLiteral("Subgroup by"),
                     expressionField(subgroup_key_, "bench-list-view-subgroup-key",
@@ -394,7 +429,7 @@ QWidget* ListViewDialog::groupingPage() {
     return page;
 }
 
-void ListViewDialog::fill() {
+void ListViewEditor::fill() {
     filling_ = true;
     name_->setText(text(view_.name));
     row_lines_->setCurrentIndex(std::clamp(view_.row_lines, 1, 3) - 1);
@@ -420,7 +455,7 @@ void ListViewDialog::fill() {
         title == view_.columns.end() ? 0 : static_cast<int>(title - view_.columns.begin()));
 }
 
-void ListViewDialog::fillColumnList() {
+void ListViewEditor::fillColumnList() {
     const bool was = filling_;
     filling_ = true;
     columns_->clear();
@@ -432,27 +467,28 @@ void ListViewDialog::fillColumnList() {
             font.setItalic(true);
             item->setFont(font);
         }
-        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable |
+                       (view_.builtin ? Qt::NoItemFlags : Qt::ItemIsUserCheckable));
         item->setCheckState(column.visible ? Qt::Checked : Qt::Unchecked);
-        // The cover is the view's Covers (Rows page), not a column to tick.
+        // The cover is the layout's Covers (Rows page), not a column to tick.
         item->setHidden(column.id == "artwork");
     }
     filling_ = was;
 }
 
-lists::ViewColumn* ListViewDialog::currentColumn() {
+lists::ViewColumn* ListViewEditor::currentColumn() {
     return shown_column_ >= 0 && shown_column_ < static_cast<int>(view_.columns.size())
                ? &view_.columns[static_cast<std::size_t>(shown_column_)]
                : nullptr;
 }
 
-void ListViewDialog::showColumn(const int row) {
-    if (!filling_) {
+void ListViewEditor::showColumn(const int row) {
+    if (!filling_ && !view_.builtin) {
         readColumn();
     }
     shown_column_ = row;
     const auto* column = currentColumn();
-    remove_column_->setEnabled(column != nullptr && !column->builtin());
+    remove_column_->setEnabled(!view_.builtin && column != nullptr && !column->builtin());
     if (column == nullptr) {
         return;
     }
@@ -498,7 +534,7 @@ void ListViewDialog::showColumn(const int row) {
     check();
 }
 
-void ListViewDialog::readColumn() {
+void ListViewEditor::readColumn() {
     auto* column = currentColumn();
     if (column == nullptr) {
         return;
@@ -525,7 +561,7 @@ void ListViewDialog::readColumn() {
     column->expands = column_expands_->isChecked();
 }
 
-void ListViewDialog::readEdits() {
+void ListViewEditor::readEdits() {
     view_.name = name_->text().trimmed().toStdString();
     view_.row_lines = row_lines_->currentIndex() + 1;
     view_.artwork = artwork_->currentIndex() == 0   ? lists::ViewArtwork::beside
@@ -546,7 +582,7 @@ void ListViewDialog::readEdits() {
     readColumn();
 }
 
-void ListViewDialog::edited() {
+void ListViewEditor::edited() {
     if (filling_) {
         return;
     }
@@ -563,9 +599,10 @@ void ListViewDialog::edited() {
     }
     check();
     preview_timer_.start();
+    emit changed();
 }
 
-void ListViewDialog::note(Field& field, const std::vector<lists::ViewProblem>& problems) const {
+void ListViewEditor::note(Field& field, const std::vector<lists::ViewProblem>& problems) const {
     const auto problem = std::ranges::find(problems, field.where, &lists::ViewProblem::where);
     const auto source = field.edit->text().toStdString();
     auto palette = field.note->palette();
@@ -607,7 +644,7 @@ void ListViewDialog::note(Field& field, const std::vector<lists::ViewProblem>& p
                                        : QStringLiteral("→ ") + text(*value));
 }
 
-void ListViewDialog::check() {
+void ListViewEditor::check() {
     expression_grouping_->setVisible(grouping_->currentIndex() == 2);
     subgroup_key_.edit->setEnabled(subgroup_->isChecked());
     subgroup_label_.edit->setEnabled(subgroup_->isChecked());
@@ -617,49 +654,9 @@ void ListViewDialog::check() {
           &group_key_, &group_title_, &group_details_, &subgroup_key_, &subgroup_label_}) {
         note(*field, problems);
     }
-    // Every problem, said where it is: the Save button waits on them.
-    const auto place = [this](const std::string& where) -> QString {
-        static const std::map<std::string, QString> places{
-            {"view:row_style", QStringLiteral("Rows, row style")},
-            {"group:key", QStringLiteral("Grouping, group by")},
-            {"group:title", QStringLiteral("Grouping, header")},
-            {"group:details", QStringLiteral("Grouping, beside it")},
-            {"subgroup:key", QStringLiteral("Grouping, subgroup by")},
-            {"subgroup:label", QStringLiteral("Grouping, its label")}};
-        if (const auto found = places.find(where); found != places.end()) {
-            return found->second;
-        }
-        if (!where.starts_with("column:")) {
-            return {};
-        }
-        const auto part_at = where.rfind(':');
-        const auto id = where.substr(7U, part_at - 7U);
-        const auto part = where.substr(part_at + 1U);
-        const auto column = std::ranges::find(view_.columns, id, &lists::ViewColumn::id);
-        const auto name = column == view_.columns.end() ? text(id) : column_name(*column);
-        static const std::map<std::string, QString> parts{
-            {"title", QStringLiteral("header")},
-            {"display", QStringLiteral("shows")},
-            {"sort", QStringLiteral("sorts by")},
-            {"style", QStringLiteral("style")},
-            {"second_line", QStringLiteral("second line")}};
-        const auto named = parts.find(part);
-        return QStringLiteral("Column “%1”, %2")
-            .arg(name, named == parts.end() ? text(part) : named->second);
-    };
-    QStringList messages;
-    for (const auto& problem : problems) {
-        const auto where = place(problem.where);
-        messages << (where.isEmpty() ? text(problem.message)
-                                     : QStringLiteral("%1: %2").arg(where, text(problem.message)));
-    }
-    messages.removeDuplicates();
-    problems_->setText(messages.join(QLatin1Char('\n')));
-    problems_->setVisible(!messages.isEmpty());
-    buttons_->button(QDialogButtonBox::Save)->setEnabled(problems.empty());
 }
 
-void ListViewDialog::preview() {
+void ListViewEditor::preview() {
     // A view that does not compile keeps the last one drawn.
     auto compiled = lists::CompiledListView::compile(view_);
     if (!compiled) {
@@ -670,7 +667,7 @@ void ListViewDialog::preview() {
         Workspace::trackViewLayoutFor(view_)));
 }
 
-void ListViewDialog::refreshExample() {
+void ListViewEditor::refreshExample() {
     auto copies = preview_model_->viewRows();
     example_tracks_ = copies.size();
     if (copies.empty()) {
@@ -680,7 +677,7 @@ void ListViewDialog::refreshExample() {
     }
 }
 
-void ListViewDialog::addColumn() {
+void ListViewEditor::addColumn() {
     readEdits();
     int number = 1;
     while (std::ranges::contains(view_.columns, "expression-" + std::to_string(number),
@@ -705,7 +702,7 @@ void ListViewDialog::addColumn() {
     edited();
 }
 
-void ListViewDialog::removeColumn() {
+void ListViewEditor::removeColumn() {
     const auto row = shown_column_;
     if (const auto* column = currentColumn(); column == nullptr || column->builtin()) {
         return;
@@ -721,7 +718,7 @@ void ListViewDialog::removeColumn() {
     edited();
 }
 
-void ListViewDialog::moveColumn(const int by) {
+void ListViewEditor::moveColumn(const int by) {
     readColumn();
     const auto row = shown_column_;
     auto to = row + by;

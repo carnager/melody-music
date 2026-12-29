@@ -59,6 +59,7 @@ QByteArray serializeTrackViewLayout(const TrackViewLayout& layout) {
             {QStringLiteral("schema"), layout.schema_version},
             {QStringLiteral("presentation"), trackViewPresentationId(layout.presentation)},
             {QStringLiteral("view"), layout.view},
+            {QStringLiteral("arranged"), layout.arranged},
             {QStringLiteral("collapsed"), QJsonArray::fromStringList(layout.collapsed)},
             {QStringLiteral("columns"), columns},
         }}
@@ -164,6 +165,7 @@ std::optional<TrackViewLayout> deserializeTrackViewLayout(const QByteArray& byte
                            .presentation = *presentation,
                            .columns = std::move(columns),
                            .view = view,
+                           .arranged = object.value(QStringLiteral("arranged")).toBool(),
                            .collapsed = std::move(collapsed)};
 }
 

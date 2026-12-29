@@ -5,13 +5,15 @@
 #include "workspace/workspace.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
+#include "bench/dialog_helpers.hpp"
+#include "bench/list_layouts_dialog.hpp"
 #include "bench/list_view_apply.hpp"
-#include "bench/list_view_dialog.hpp"
 #include "uicommon/queue_item_delegate.hpp"
 #include "uicommon/queue_table_view.hpp"
 #include "uicommon/track_row_roles.hpp"
 #include "uicommon/track_view_layout.hpp"
 #include "workspace/list_view_definitions.hpp"
+#include "workspace/preset_service.hpp"
 
 #include <QAction>
 #include <QActionGroup>
@@ -41,7 +43,7 @@ ui::TrackViewLayout drawListView(QTableView* view, const lists::ListView& defini
                                  const ui::TrackViewLayout& layout) {
     auto* queue_view = static_cast<ui::QueueTableView*>(view);
     auto* model = qobject_cast<LocalListModel*>(view->model());
-    auto applied = Workspace::trackViewLayoutFor(definition, layout.columns);
+    auto applied = Workspace::trackViewLayoutFor(definition, layout.columns, layout.arranged);
     if (model != nullptr && model->listView() != compiled.get()) {
         model->setListView(compiled);
     }
@@ -244,68 +246,91 @@ void BenchMainWindow::chooseListView(const QString& id) {
     workspace_->schedulePersist();
 }
 
-void BenchMainWindow::rearrangeListView(ListTab& tab, const ui::TrackViewLayout& captured) {
-    auto definition = findListView(captured.view);
-    if (!definition) {
-        return;
-    }
-    // The view's columns as the header has them now.
-    std::vector<lists::ViewColumn> arranged;
-    arranged.reserve(definition->columns.size());
-    for (const auto& column : captured.columns) {
-        const auto found =
-            std::ranges::find(definition->columns, column.id.toStdString(), &lists::ViewColumn::id);
-        if (found != definition->columns.end()) {
-            auto placed = *found;
-            placed.visible = column.visible;
-            arranged.push_back(std::move(placed));
-        }
-    }
-    for (const auto& column : definition->columns) {
-        if (!std::ranges::contains(arranged, column.id, &lists::ViewColumn::id)) {
-            arranged.push_back(column);
-        }
-    }
+void BenchMainWindow::arrangeTab(ListTab& tab, ui::TrackViewLayout layout) {
     tab.view_layout_persistence_protected = false;
     tab.preserved_view_layout.clear();
-    if (arranged == definition->columns) {
-        tab.view_layout = captured;
-        workspace_->schedulePersist();
-        return;
+    layout.arranged = true;
+    applyTrackViewLayout(tab, layout);
+    workspace_->schedulePersist();
+}
+
+namespace {
+
+// The view with its columns in the tab's order, shown as the tab shows them.
+[[nodiscard]] lists::ListView arrangedAs(lists::ListView view, const ui::TrackViewLayout& layout) {
+    std::vector<lists::ViewColumn> columns;
+    columns.reserve(view.columns.size());
+    for (const auto& arranged :
+         Workspace::trackViewLayoutFor(view, layout.columns, layout.arranged).columns) {
+        auto column =
+            *std::ranges::find(view.columns, arranged.id.toStdString(), &lists::ViewColumn::id);
+        column.visible = arranged.visible;
+        columns.push_back(std::move(column));
     }
-    if (definition->builtin) {
-        // A shipped view is not changed: this tab gets a copy arranged so.
-        auto copy = listViewCopy(*definition, std::move(arranged),
-                                 QString::fromStdString(definition->name) +
-                                     QStringLiteral(" (customised)"));
-        if (!copy) {
-            statusBar()->showMessage(QString::fromStdString(copy.error().message), 7'000);
-            applyTrackViewLayout(tab, tab.view_layout);
+    view.columns = std::move(columns);
+    return view;
+}
+
+} // namespace
+
+bool BenchMainWindow::saveListLayouts(const std::vector<lists::ListView>& own) {
+    if (auto saved = saveCustomListViews(own); !saved) {
+        statusBar()->showMessage(QString::fromStdString(saved.error().message), 7'000);
+        return false;
+    }
+    return true;
+}
+
+void BenchMainWindow::saveTabLayoutAs(const QString& wanted, const QString& label) {
+    promptTextDialog(this, tr("Save as new layout"), label, wanted, [this](const QString& entered) {
+        auto* tab = currentListTab();
+        const auto from = tab != nullptr ? findListView(tab->view_layout.view) : std::nullopt;
+        if (!from) {
             return;
         }
-        auto layout = captured;
-        layout.view = *copy;
-        applyTrackViewLayout(tab, layout);
+        const auto name = entered.trimmed();
+        if (name.isEmpty() || listViewNameTaken(listViews(), name)) {
+            saveTabLayoutAs(name, name.isEmpty() ? tr("A layout needs a name:")
+                                                 : tr("There is a layout “%1” already. "
+                                                      "Another name:")
+                                                       .arg(name));
+            return;
+        }
+        auto own = customListViews();
+        if (!own) {
+            statusBar()->showMessage(QString::fromStdString(own.error().message), 7'000);
+            return;
+        }
+        auto made = arrangedAs(*from, captureTrackViewLayout(*tab));
+        made.id = newListViewId().toStdString();
+        made.name = name.toStdString();
+        made.builtin = false;
+        own->push_back(made);
+        if (saveListLayouts(*own)) {
+            applyTrackViewLayout(*tab,
+                                 Workspace::trackViewLayoutFor(made, tab->view_layout.columns));
+            workspace_->schedulePersist();
+        }
+    });
+}
+
+void BenchMainWindow::saveTabLayout() {
+    auto* tab = currentListTab();
+    auto own = customListViews();
+    if (tab == nullptr || !own) {
+        return;
+    }
+    const auto found =
+        std::ranges::find(*own, tab->view_layout.view.toStdString(), &lists::ListView::id);
+    if (found == own->end()) {
+        return;
+    }
+    *found = arrangedAs(*found, captureTrackViewLayout(*tab));
+    // Every tab of it is drawn again (ListViewCatalog::changed), this one as
+    // the layout has it now.
+    if (saveListLayouts(*own)) {
         workspace_->schedulePersist();
-        return;
     }
-    auto custom = customListViews();
-    if (!custom) {
-        statusBar()->showMessage(QString::fromStdString(custom.error().message), 7'000);
-        applyTrackViewLayout(tab, tab.view_layout);
-        return;
-    }
-    if (const auto found = std::ranges::find(*custom, definition->id, &lists::ListView::id);
-        found != custom->end()) {
-        found->columns = std::move(arranged);
-    }
-    tab.view_layout = captured;
-    // Every tab of the view is drawn again (ListViewCatalog::changed).
-    if (auto saved = saveCustomListViews(*custom); !saved) {
-        statusBar()->showMessage(QString::fromStdString(saved.error().message), 7'000);
-        applyTrackViewLayout(tab, tab.view_layout);
-    }
-    workspace_->schedulePersist();
 }
 
 void BenchMainWindow::redrawListViews() {
@@ -331,7 +356,7 @@ void BenchMainWindow::setTrackColumnVisible(const QString& column_id, const bool
         return;
     }
     found->visible = visible;
-    rearrangeListView(*tab, layout);
+    arrangeTab(*tab, std::move(layout));
 }
 
 void BenchMainWindow::sortListByColumn(QTableView* view, const int logical) {
@@ -400,17 +425,6 @@ void BenchMainWindow::sortListByColumn(QTableView* view, const int logical) {
         });
 }
 
-void BenchMainWindow::resetTrackViewLayout() {
-    auto* tab = currentListTab();
-    if (tab == nullptr) {
-        return;
-    }
-    tab->view_layout_persistence_protected = false;
-    tab->preserved_view_layout.clear();
-    applyTrackViewLayout(*tab, Workspace::newListTrackViewLayout());
-    workspace_->schedulePersist();
-}
-
 void BenchMainWindow::copyTrackViewLayoutToAllTabs() {
     auto* source = currentListTab();
     if (source == nullptr) {
@@ -432,47 +446,66 @@ void BenchMainWindow::rebuildListViewActions() {
     for (auto* action : track_presentation_group_->actions()) {
         delete action;
     }
+    bool own = false;
     for (const auto& definition : listViews()) {
         const auto id = QString::fromStdString(definition.id);
         auto* action = new QAction(QString::fromStdString(definition.name), track_layout_menu_);
-        action->setObjectName(QStringLiteral("action-list-view-menu-%1").arg(id));
+        action->setObjectName(QStringLiteral("action-list-layout-%1").arg(id));
         action->setCheckable(true);
         action->setData(id);
         track_presentation_group_->addAction(action);
-        track_layout_menu_->insertAction(list_views_end_, action);
+        track_layout_menu_->insertAction(
+            definition.builtin ? own_layouts_heading_ : track_layout_changed_heading_, action);
+        own = own || !definition.builtin;
         connect(action, &QAction::triggered, this, [this, id] { chooseListView(id); });
     }
+    own_layouts_heading_->setVisible(own);
     refreshTrackViewActions();
 }
 
 void BenchMainWindow::refreshTrackViewActions() {
     // Not before the whole menu is made.
-    if (track_presentation_group_ == nullptr || track_layout_reset_action_ == nullptr ||
-        track_layout_copy_action_ == nullptr || track_layout_new_lists_action_ == nullptr) {
+    if (track_layout_new_lists_action_ == nullptr) {
         return;
     }
     auto* tab = currentListTab();
     const auto available = tab != nullptr;
-    for (auto* action :
-         {track_layout_reset_action_, track_layout_copy_action_, track_layout_new_lists_action_}) {
+    for (auto* action : {track_layout_copy_action_, track_layout_new_lists_action_}) {
         action->setEnabled(available);
     }
     for (auto* action : track_presentation_group_->actions()) {
         action->setEnabled(available);
     }
     for (auto it = track_column_actions_.cbegin(); it != track_column_actions_.cend(); ++it) {
-        // The cover column follows the view's artwork, not this menu.
+        // The cover column follows the layout's artwork, not this menu.
         it.value()->setVisible(it.key() != QStringLiteral("artwork"));
         it.value()->setEnabled(available);
     }
+    const bool changed = available && tab->view_layout.arranged;
+    const auto* shipped =
+        available ? lists::shipped_list_view(tab->view_layout.view.toStdString()) : nullptr;
+    for (auto* action :
+         {track_layout_changed_heading_, track_layout_save_as_action_, track_layout_back_action_}) {
+        action->setVisible(changed);
+    }
+    track_layout_save_action_->setVisible(changed && shipped == nullptr);
+    const bool grouped =
+        available && static_cast<ui::QueueTableView*>(tab->view)->albumGroupingEnabled();
+    collapse_groups_action_->setVisible(grouped);
+    expand_groups_action_->setVisible(grouped);
     if (!available) {
         return;
     }
     const auto layout = captureTrackViewLayout(*tab);
-    // The view shown, checked: shipped or the user's own.
+    // The layout shown, checked: shipped or the user's own.
     for (auto* action : track_presentation_group_->actions()) {
         const QSignalBlocker blocker{action};
-        action->setChecked(action->data().toString() == layout.view);
+        const bool current = action->data().toString() == layout.view;
+        action->setChecked(current);
+        if (current && changed) {
+            track_layout_changed_heading_->setText(
+                tr("“%1”, changed in this tab").arg(action->text()));
+        }
     }
     {
         const QSignalBlocker blocker{track_layout_new_lists_action_};
@@ -489,87 +522,39 @@ void BenchMainWindow::refreshTrackViewActions() {
     }
 }
 
+// The layout's own columns, after the built-in ones, as the menu opens.
+void BenchMainWindow::fillExpressionColumns() {
+    qDeleteAll(std::exchange(expression_column_actions_, {}));
+    const auto* tab = currentListTab();
+    if (tab == nullptr || tab->model == nullptr || tab->model->expressionColumnCount() == 0) {
+        return;
+    }
+    expression_column_actions_ << track_columns_menu_->addSeparator();
+    const auto layout = captureTrackViewLayout(*tab);
+    for (int column = local_column_count; column < tab->model->columnCount(); ++column) {
+        const auto id = tab->model->columnId(column);
+        auto* action = track_columns_menu_->addAction(
+            tab->model->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString());
+        action->setObjectName(QStringLiteral("action-track-column-%1").arg(id));
+        action->setCheckable(true);
+        const auto found = std::ranges::find(layout.columns, id, &ui::TrackViewColumnLayout::id);
+        action->setChecked(found != layout.columns.end() && found->visible);
+        connect(action, &QAction::toggled, this,
+                [this, id](const bool shown) { setTrackColumnVisible(id, shown); });
+        expression_column_actions_ << action;
+    }
+}
+
 void BenchMainWindow::showTrackViewHeaderMenu(QTableView* view, const QPoint& position) {
     if (view == nullptr) {
         return;
     }
     tabs_->setCurrentWidget(view);
-    auto* tab = currentListTab();
-    QMenu menu(this);
-    menu.addSection(QStringLiteral("View"));
-    auto* views = new QActionGroup(&menu);
-    for (const auto& definition : listViews()) {
-        const auto id = QString::fromStdString(definition.id);
-        auto* action = menu.addAction(QString::fromStdString(definition.name));
-        action->setObjectName(QStringLiteral("action-list-view-%1").arg(id));
-        action->setCheckable(true);
-        action->setChecked(tab != nullptr && tab->view_layout.view == id);
-        views->addAction(action);
-        connect(action, &QAction::triggered, this, [this, id] { chooseListView(id); });
-    }
-    menu.addSeparator();
-    auto* edit = menu.addAction(QStringLiteral("Edit view…"));
-    edit->setObjectName(QStringLiteral("action-edit-list-view"));
-    connect(edit, &QAction::triggered, this, [this] { editListView(false); });
-    auto* make = menu.addAction(QStringLiteral("New view…"));
-    make->setObjectName(QStringLiteral("action-new-list-view"));
-    connect(make, &QAction::triggered, this, [this] { editListView(true); });
-    auto* columns = menu.addMenu(QStringLiteral("Columns"));
-    for (const auto& spec : track_column_specs) {
-        if (spec.logical != local_artwork_column) {
-            columns->addAction(track_column_actions_.value(QString::fromLatin1(spec.id)));
-        }
-    }
-    // The view's own columns, after the built-in ones.
-    if (const auto* model = tab != nullptr ? tab->model : nullptr;
-        model != nullptr && model->expressionColumnCount() > 0) {
-        columns->addSeparator();
-        const auto layout = captureTrackViewLayout(*tab);
-        for (int column = local_column_count; column < model->columnCount(); ++column) {
-            const auto id = model->columnId(column);
-            auto* action = columns->addAction(
-                model->headerData(column, Qt::Horizontal, Qt::DisplayRole).toString());
-            action->setObjectName(QStringLiteral("action-track-column-%1").arg(id));
-            action->setCheckable(true);
-            const auto found =
-                std::ranges::find(layout.columns, id, &ui::TrackViewColumnLayout::id);
-            action->setChecked(found != layout.columns.end() && found->visible);
-            connect(action, &QAction::toggled, this,
-                    [this, id](const bool shown) { setTrackColumnVisible(id, shown); });
-        }
-    }
-    // Every group folded, or none.
-    if (auto* queue_view = static_cast<ui::QueueTableView*>(view);
-        queue_view->albumGroupingEnabled()) {
-        menu.addSeparator();
-        auto* fold = menu.addAction(QStringLiteral("Collapse all groups"));
-        fold->setObjectName(QStringLiteral("action-collapse-groups"));
-        connect(fold, &QAction::triggered, queue_view,
-                [queue_view] { queue_view->setAllGroupsCollapsed(true); });
-        auto* unfold = menu.addAction(QStringLiteral("Expand all groups"));
-        unfold->setObjectName(QStringLiteral("action-expand-groups"));
-        connect(unfold, &QAction::triggered, queue_view,
-                [queue_view] { queue_view->setAllGroupsCollapsed(false); });
-    }
-    menu.addSeparator();
-    menu.addAction(track_layout_reset_action_);
-    menu.addAction(track_layout_new_lists_action_);
-    menu.exec(view->horizontalHeader()->mapToGlobal(position));
+    track_layout_menu_->popup(view->horizontalHeader()->mapToGlobal(position));
 }
 
-void BenchMainWindow::editListView(const bool make_new) {
+void BenchMainWindow::manageListLayouts() {
     auto* tab = currentListTab();
-    auto current = findListView(tab != nullptr ? tab->view_layout.view : default_list_view_id);
-    if (!current) {
-        current = findListView(default_list_view_id);
-    }
-    auto edited = *current;
-    // A shipped view is not changed: the editor makes a copy of it.
-    if (make_new || edited.builtin) {
-        edited.builtin = false;
-        edited.id = newListViewId().toStdString();
-        edited.name = make_new ? "New view" : current->name + " (copy)";
-    }
     // A few of the list's rows, and their covers, to preview.
     std::vector<LocalTrackRow> sample;
     QHash<QString, QImage> covers;
@@ -579,10 +564,31 @@ void BenchMainWindow::editListView(const bool make_new) {
                                                        std::min<std::size_t>(rows.size(), 40U)));
         covers = tab->model->artworks();
     }
-    const auto removable = !make_new && !current->builtin;
-    auto* dialog =
-        new ListViewDialog(std::move(edited), std::move(sample), covers, removable, this);
+    QHash<QString, int> tabs;
+    for (const auto& listed : workspace_->list_tabs_) {
+        ++tabs[listed->view_layout.view];
+    }
+    auto* dialog = new ListLayoutsDialog(listViews(),
+                                         tab != nullptr ? tab->view_layout.view : newListsViewId(),
+                                         std::move(tabs), std::move(sample), covers, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setTabOpen(tab != nullptr);
+    if (workspace_->preset_service_ != nullptr) {
+        workspace_->preset_service_->savedSearches(
+            std::nullopt, false,
+            [dialog = QPointer{dialog}](const std::vector<persistence::SavedSearch>& searches,
+                                        const QString&) {
+                if (!dialog) {
+                    return;
+                }
+                QHash<QString, QStringList> using_it;
+                for (const auto& search : searches) {
+                    using_it[QString::fromStdString(search.list_view)]
+                        << QString::fromStdString(search.name);
+                }
+                dialog->setSearches(std::move(using_it));
+            });
+    }
     // The preview's play counts, from the list's engine.
     if (tab != nullptr) {
         auto* preview = dialog->previewModel();
@@ -591,48 +597,27 @@ void BenchMainWindow::editListView(const bool make_new) {
                     workspace_->loadListHistory(*preview, engine);
                 });
     }
-    const auto document = tab != nullptr ? std::optional{tab->document.id} : std::nullopt;
-    connect(dialog, &ListViewDialog::saved, this, [this, document](const lists::ListView& view) {
-        auto custom = customListViews();
-        if (!custom) {
-            statusBar()->showMessage(QString::fromStdString(custom.error().message), 7'000);
-            return;
-        }
-        const auto found = std::ranges::find(*custom, view.id, &lists::ListView::id);
-        if (found != custom->end()) {
-            *found = view;
-        } else {
-            custom->push_back(view);
-        }
-        if (auto saved = saveCustomListViews(*custom); !saved) {
-            statusBar()->showMessage(QString::fromStdString(saved.error().message), 7'000);
-            return;
-        }
-        // The list it was opened from is drawn by it.
-        if (auto* edited_tab = document ? workspace_->tabForDocument(*document) : nullptr) {
-            applyTrackViewLayout(
-                *edited_tab, Workspace::trackViewLayoutFor(view, edited_tab->view_layout.columns));
-            workspace_->schedulePersist();
-        }
-    });
-    connect(dialog, &ListViewDialog::removed, this, [this](const QString& id) {
-        auto custom = customListViews();
-        if (!custom) {
-            statusBar()->showMessage(QString::fromStdString(custom.error().message), 7'000);
-            return;
-        }
-        std::erase_if(*custom, [&id](const auto& view) { return view.id == id.toStdString(); });
-        // Its lists are drawn as albums again.
-        for (auto& listed : workspace_->list_tabs_) {
-            if (listed->view_layout.view == id) {
-                listed->view_layout.view = default_list_view_id;
-            }
-        }
-        if (auto saved = saveCustomListViews(*custom); !saved) {
-            statusBar()->showMessage(QString::fromStdString(saved.error().message), 7'000);
-        }
-        workspace_->schedulePersist();
-    });
+    connect(dialog, &ListLayoutsDialog::saved, this,
+            [this](const std::vector<lists::ListView>& own) {
+                const auto known = [&own](const QString& id) {
+                    const auto text = id.toStdString();
+                    return lists::shipped_list_view(text) != nullptr ||
+                           std::ranges::contains(own, text, &lists::ListView::id);
+                };
+                if (!known(newListsViewId())) {
+                    setNewListsViewId({});
+                }
+                // A tab whose layout was removed looks as a new list does.
+                for (auto& listed : workspace_->list_tabs_) {
+                    if (!known(listed->view_layout.view)) {
+                        listed->view_layout.view = newListsViewId();
+                        listed->view_layout.arranged = false;
+                    }
+                }
+                saveListLayouts(own);
+                workspace_->schedulePersist();
+            });
+    connect(dialog, &ListLayoutsDialog::chosen, this, &BenchMainWindow::chooseListView);
     dialog->open();
 }
 

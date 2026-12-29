@@ -63,6 +63,37 @@ std::vector<LocalTrackRow> rowsOfDocument(const persistence::ListDocument& docum
     return rows;
 }
 
+// `columns`, a view's, in the order `kept` has them and shown as it says; one
+// it does not know stays as it is, at the end.
+std::vector<ui::TrackViewColumnLayout>
+arrangedColumns(const std::vector<ui::TrackViewColumnLayout>& columns,
+                const std::vector<ui::TrackViewColumnLayout>& kept) {
+    const auto artwork = QStringLiteral("artwork");
+    std::vector<ui::TrackViewColumnLayout> arranged;
+    arranged.reserve(columns.size());
+    for (const auto& column : kept) {
+        const auto found = std::ranges::find(columns, column.id, &ui::TrackViewColumnLayout::id);
+        if (found != columns.end()) {
+            arranged.push_back(*found);
+            // The cover is shown by the view's artwork, never by its column.
+            if (column.id != artwork) {
+                arranged.back().visible = column.visible;
+            }
+        }
+    }
+    for (const auto& column : columns) {
+        if (!std::ranges::contains(arranged, column.id, &ui::TrackViewColumnLayout::id)) {
+            arranged.push_back(column);
+        }
+    }
+    // The view may have lost the only ones shown.
+    return std::ranges::any_of(
+               arranged,
+               [&artwork](const auto& column) { return column.visible && column.id != artwork; })
+               ? arranged
+               : columns;
+}
+
 } // namespace
 
 // A stored list's rows, as a tab shows them: what was cached with each is
@@ -770,14 +801,15 @@ Workspace::defaultTrackViewLayout(const ui::TrackViewPresentation presentation) 
 
 ui::TrackViewLayout
 Workspace::trackViewLayoutFor(const lists::ListView& view,
-                              const std::vector<ui::TrackViewColumnLayout>& widths) {
+                              const std::vector<ui::TrackViewColumnLayout>& kept,
+                              const bool arranged) {
     std::vector<ui::TrackViewColumnLayout> columns;
     columns.reserve(view.columns.size());
     for (const auto& column : view.columns) {
         const auto id = QString::fromStdString(column.id);
-        const auto saved = std::ranges::find(widths, id, &ui::TrackViewColumnLayout::id);
+        const auto saved = std::ranges::find(kept, id, &ui::TrackViewColumnLayout::id);
         auto width = 150;
-        if (saved != widths.end()) {
+        if (saved != kept.end()) {
             width = saved->width;
         } else if (column.width > 0) {
             width = column.width;
@@ -792,6 +824,19 @@ Workspace::trackViewLayoutFor(const lists::ListView& view,
         }
         columns.push_back({.id = id, .width = width, .visible = column.visible});
     }
+    auto own = arranged ? arrangedColumns(columns, kept) : columns;
+    const auto shown = [&view](const std::vector<ui::TrackViewColumnLayout>& of) {
+        QStringList ids;
+        for (const auto& column : of) {
+            if (column.id == QStringLiteral("artwork") ? view.artwork != lists::ViewArtwork::none
+                                                       : column.visible) {
+                ids << column.id;
+            }
+        }
+        return ids;
+    };
+    // Put back as the view has them, they are the view's again.
+    const bool differs = shown(own) != shown(columns);
     // What the window's presentation actions say: the shipped view this is,
     // or the one it looks like.
     auto presentation = ui::TrackViewPresentation::plain_columns;
@@ -804,8 +849,9 @@ Workspace::trackViewLayoutFor(const lists::ListView& view,
     }
     return ui::TrackViewLayout{.schema_version = ui::track_view_layout_schema_version,
                                .presentation = presentation,
-                               .columns = std::move(columns),
+                               .columns = differs ? std::move(own) : std::move(columns),
                                .view = QString::fromStdString(view.id),
+                               .arranged = differs,
                                .collapsed = {}};
 }
 
@@ -839,10 +885,10 @@ ui::TrackViewLayout Workspace::restoredTrackViewLayout(ListTab& tab) {
     auto view = findListView(decoded->view);
     if (!view) {
         view_->showMessage(
-            QStringLiteral("This list's view is gone; it is shown as albums instead"), 7'000);
+            QStringLiteral("This list's layout is gone; it is shown as a new list instead"), 7'000);
         return layout;
     }
-    auto restored = trackViewLayoutFor(*view, decoded->columns);
+    auto restored = trackViewLayoutFor(*view, decoded->columns, decoded->arranged);
     restored.collapsed = decoded->collapsed;
     return restored;
 }

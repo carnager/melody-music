@@ -14,8 +14,8 @@ namespace trackknife::ui {
 // 2: album views no longer show artist, album and date columns by default;
 // the album header says them. Version 1 layouts are migrated on reading.
 // 3: a tab names the list view it is drawn by; its columns'
-// order and visibility are that view's, their widths the tab's. Versions 1
-// and 2 are read for the workspace to migrate.
+// order and visibility are that view's unless the tab is `arranged`, their
+// widths the tab's.
 inline constexpr int track_view_layout_schema_version = 3;
 
 enum class TrackViewPresentation {
@@ -43,9 +43,11 @@ struct TrackViewLayout {
     int schema_version{track_view_layout_schema_version};
     TrackViewPresentation presentation{TrackViewPresentation::albums_side_artwork};
     std::vector<TrackViewColumnLayout> columns;
-    // The list view's id; empty in a layout read from version 1
-    // or 2, which the workspace migrates to one.
+    // The list view's id.
     QString view;
+    // The columns were moved, shown or hidden in this tab: `columns` says
+    // their order and which are shown, not the view.
+    bool arranged{false};
     // The groups folded to their headers, by their keys.
     QStringList collapsed;
 

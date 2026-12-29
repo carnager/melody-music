@@ -26,8 +26,8 @@ inline const QString default_list_view_id =
 [[nodiscard]] core::Result<std::vector<lists::ListView>> customListViews();
 // Replaces the user's views; each must be valid.
 [[nodiscard]] core::Result<void> saveCustomListViews(const std::vector<lists::ListView>& views);
-// The view a new list starts in: the one chosen with Track list layout ›
-// Use for new lists, while it exists, else the default.
+// The view a new list starts in: the one chosen with List layout ›
+// New lists start in this layout, while it exists, else the default.
 [[nodiscard]] QString newListsViewId();
 // Chooses it; an empty id goes back to the default.
 void setNewListsViewId(const QString& id);
@@ -37,12 +37,12 @@ void setNewListsViewId(const QString& id);
 [[nodiscard]] std::shared_ptr<const lists::CompiledListView> compiledListView(const QString& id);
 // An id no view has.
 [[nodiscard]] QString newListViewId();
-// `from` with its columns arranged as `arranged` -- the user's own copy, named
-// after it, which is added and returned; an existing copy that is already so
-// is reused rather than made again.
-[[nodiscard]] core::Result<QString> listViewCopy(const lists::ListView& from,
-                                                 std::vector<lists::ViewColumn> arranged,
-                                                 const QString& name);
+// Whether one of `views` other than `except` has the name, case and spaces
+// around it aside; and `wanted`, numbered when it is taken.
+[[nodiscard]] bool listViewNameTaken(const std::vector<lists::ListView>& views, const QString& name,
+                                     const std::string& except = {});
+[[nodiscard]] QString freeListViewName(const std::vector<lists::ListView>& views,
+                                       const QString& wanted);
 
 // Says when the user's views changed, so every list drawn by one redraws.
 class ListViewCatalog final : public QObject {

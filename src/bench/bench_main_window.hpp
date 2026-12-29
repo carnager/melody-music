@@ -413,12 +413,19 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // The current tab drawn by a list view; every tab of a view
     // drawn again when it changes; a column's header sorting its list.
     void chooseListView(const QString& id);
-    void rearrangeListView(ListTab& tab, const ui::TrackViewLayout& captured);
+    // The tab's columns moved, shown or hidden: in this tab only, its layout
+    // stays as it is.
+    void arrangeTab(ListTab& tab, ui::TrackViewLayout layout);
+    // The tab's arrangement as a layout of its own, named by the user, or as
+    // the user's layout it is drawn by, for every tab of it.
+    void saveTabLayoutAs(const QString& wanted, const QString& label);
+    void saveTabLayout();
+    bool saveListLayouts(const std::vector<lists::ListView>& own);
     void redrawListViews();
     void sortListByColumn(QTableView* view, int logical);
-    void editListView(bool make_new);
+    void manageListLayouts();
+    void fillExpressionColumns();
     void setTrackColumnVisible(const QString& column_id, bool visible);
-    void resetTrackViewLayout();
     void copyTrackViewLayoutToAllTabs();
     void refreshTrackViewActions();
     void stopBackgroundWork();
@@ -509,15 +516,21 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QAction* find_list_action_{nullptr};
     QAction* find_next_action_{nullptr};
     QAction* find_previous_action_{nullptr};
-    // Workspace › Track list layout lists every list view --
-    // shipped and the user's own -- the one shown checked; made again when
-    // they change, before `list_views_end_`.
+    // Workspace › List layout, and a list's header right-clicked: the
+    // shipped layouts, then the user's own, the one shown checked -- made
+    // again when they change -- and what a tab changed of its layout.
     QMenu* track_layout_menu_{nullptr};
-    QAction* list_views_end_{nullptr};
+    QAction* own_layouts_heading_{nullptr};
+    QAction* track_layout_changed_heading_{nullptr};
+    QAction* track_layout_save_as_action_{nullptr};
+    QAction* track_layout_save_action_{nullptr};
+    QAction* track_layout_back_action_{nullptr};
+    QAction* collapse_groups_action_{nullptr};
+    QAction* expand_groups_action_{nullptr};
+    QList<QAction*> expression_column_actions_;
     void rebuildListViewActions();
-    QAction* track_layout_reset_action_{nullptr};
     QAction* track_layout_copy_action_{nullptr};
-    // Checked when the current list's view is the one new lists start in.
+    // Checked when the current list's layout is the one new lists start in.
     QAction* track_layout_new_lists_action_{nullptr};
     QSlider* seek_{nullptr};
     QLabel* elapsed_{nullptr};

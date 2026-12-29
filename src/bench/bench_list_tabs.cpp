@@ -494,9 +494,7 @@ void BenchMainWindow::listAdded(ListTab& added, const bool select) {
                 if (moved_tab == nullptr) {
                     return;
                 }
-                // The order is the view's, so every tab of it.
-                rearrangeListView(*moved_tab, captureTrackViewLayout(*moved_tab));
-                refreshTrackViewActions();
+                arrangeTab(*moved_tab, captureTrackViewLayout(*moved_tab));
             });
     connect(view->horizontalHeader(), &QHeaderView::sectionResized, this,
             [this, id](const int, const int, const int) {

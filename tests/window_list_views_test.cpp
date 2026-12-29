@@ -13,6 +13,7 @@
 
 #include <QCheckBox>
 #include <QGroupBox>
+#include <QInputDialog>
 #include <QMessageBox>
 #include <sqlite3.h>
 
@@ -25,12 +26,13 @@ class BenchMainWindowTest::ListViews final : public window_test::Fixture {
     void listViewsShowExpressionsGroupAndSort();
     void builtinColumnsShowTheirExpressions();
     void listViewsReadListeningHistory();
+    void aTabKeepsItsOwnArrangement();
+    void layoutsAreMadeAndRemovedInTheirWindow();
 };
 
 // A list view of the user's own -- an expression column, rows
 // grouped by an expression with a header and subgroups of their own -- and a
-// header click sorting the list by a column, again the other way. Changing
-// a shipped view makes a copy, which the list is then drawn by.
+// header click sorting the list by a column, again the other way.
 void BenchMainWindowTest::ListViews::listViewsShowExpressionsGroupAndSort() {
     auto by_label = *lists::shipped_list_view(lists::columns_view_id);
     by_label.id = "view-test";
@@ -131,19 +133,17 @@ void BenchMainWindowTest::ListViews::listViewsShowExpressionsGroupAndSort() {
         emit view->horizontalHeader()->sectionClicked(label);
         QTRY_COMPARE(model->index(0, label).data().toString(), QStringLiteral("Interscope"));
 
-        // A shipped view is not changed: hiding one of its columns makes a
-        // copy, which the list is drawn by.
+        // A hidden column is hidden in this tab: its layout stays as it is,
+        // and nothing is made of it.
         window.chooseListView(QStringLiteral("plain-columns"));
         QCOMPARE(model->columnCount(), local_column_count);
         QVERIFY(!view->isColumnHidden(local_date_column));
         window.setTrackColumnVisible(QStringLiteral("date"), false);
         auto* tab = window.currentListTab();
-        const auto customised = tab->view_layout.view;
-        QVERIFY(customised.startsWith(QStringLiteral("view-")));
-        QVERIFY(findListView(customised).has_value());
+        QCOMPARE(tab->view_layout.view, QStringLiteral("plain-columns"));
+        QVERIFY(tab->view_layout.arranged);
         QVERIFY(view->isColumnHidden(local_date_column));
-        QVERIFY(lists::shipped_list_view(lists::columns_view_id)->columns ==
-                findListView(QStringLiteral("plain-columns"))->columns);
+        QCOMPARE(customListViews()->size(), std::size_t{1});
         QVERIFY(window.close());
     }
 }
@@ -225,6 +225,185 @@ void BenchMainWindowTest::ListViews::builtinColumnsShowTheirExpressions() {
                  QStringLiteral("03"));
     QCOMPARE(model->index(0, local_date_column).data().toString(), QStringLiteral("1998"));
     QCOMPARE(model->index(0, local_artist_column).data().toString(), QStringLiteral("Air"));
+    QVERIFY(window.close());
+}
+
+// Columns moved or hidden belong to their tab. They become a layout only when
+// the user says so, by a name no other has, and go when the layout is chosen
+// again.
+void BenchMainWindowTest::ListViews::aTabKeepsItsOwnArrangement() {
+    BenchMainWindow window;
+    window.show();
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    QTRY_COMPARE(tabs->count(), 1);
+    auto* first = window.currentListTab();
+    auto* second = window.workspace_->duplicateList(*first);
+    QVERIFY(second != nullptr);
+    const auto choose = [&](ListTab* tab, const QString& id) {
+        tabs->setCurrentWidget(tab->view);
+        window.chooseListView(id);
+    };
+    const auto action = [&window](const char* name) {
+        return window.findChild<QAction*>(QString::fromLatin1(name));
+    };
+    choose(second, QStringLiteral("plain-columns"));
+    choose(first, QStringLiteral("plain-columns"));
+    QVERIFY(!action("action-save-layout-as")->isVisible());
+
+    // Moved by its header, in this tab alone.
+    auto* header = first->view->horizontalHeader();
+    const auto place = header->visualIndex(local_length_column);
+    header->moveSection(place, 1);
+    QVERIFY(first->view_layout.arranged);
+    QVERIFY(!second->view_layout.arranged);
+    QCOMPARE(second->view->horizontalHeader()->visualIndex(local_length_column), place);
+    QVERIFY(customListViews()->empty());
+    QVERIFY(action("action-save-layout-as")->isVisible());
+    QVERIFY(action("action-back-to-layout")->isVisible());
+    // A shipped layout is not saved to.
+    QVERIFY(!action("action-save-layout")->isVisible());
+
+    // What is stored of the tab brings it back so.
+    const auto stored = ui::serializeTrackViewLayout(window.captureTrackViewLayout(*first));
+    const auto read = ui::deserializeTrackViewLayout(stored, trackColumnIds());
+    QVERIFY(read.has_value());
+    const auto definition = *findListView(QStringLiteral("plain-columns"));
+    QCOMPARE(Workspace::trackViewLayoutFor(definition, read->columns, read->arranged).columns,
+             first->view_layout.columns);
+
+    // Put back by hand, it is the layout again.
+    header->moveSection(1, place);
+    QVERIFY(!first->view_layout.arranged);
+
+    window.setTrackColumnVisible(QStringLiteral("date"), false);
+    action("action-back-to-layout")->trigger();
+    QVERIFY(!first->view_layout.arranged);
+    QVERIFY(!first->view->isColumnHidden(local_date_column));
+
+    // Saved as a layout: a taken name is asked for again.
+    window.setTrackColumnVisible(QStringLiteral("date"), false);
+    const auto answer = [&window](const QString& name) {
+        QInputDialog* prompt = nullptr;
+        for (auto* found : window.findChildren<QInputDialog*>()) {
+            if (found->isVisible()) {
+                prompt = found;
+            }
+        }
+        if (prompt == nullptr) {
+            return false;
+        }
+        prompt->setTextValue(name);
+        prompt->accept();
+        return true;
+    };
+    action("action-save-layout-as")->trigger();
+    QVERIFY(answer(QString::fromStdString(definition.name).toUpper()));
+    QVERIFY(customListViews()->empty());
+    QVERIFY(answer(QStringLiteral("Mine")));
+    QCOMPARE(customListViews()->size(), std::size_t{1});
+    const auto mine = QString::fromStdString(customListViews()->front().id);
+    QCOMPARE(first->view_layout.view, mine);
+    QVERIFY(!first->view_layout.arranged);
+    QVERIFY(first->view->isColumnHidden(local_date_column));
+
+    // Saved to the user's own layout, every tab of it follows -- but for one
+    // with an arrangement of its own.
+    choose(second, mine);
+    auto* third = window.workspace_->duplicateList(*first);
+    choose(third, mine);
+    window.setTrackColumnVisible(QStringLiteral("album"), false);
+    tabs->setCurrentWidget(first->view);
+    window.setTrackColumnVisible(QStringLiteral("date"), true);
+    QVERIFY(second->view->isColumnHidden(local_date_column));
+    QVERIFY(action("action-save-layout")->isVisible());
+    action("action-save-layout")->trigger();
+    QVERIFY(!first->view_layout.arranged);
+    QVERIFY(!second->view->isColumnHidden(local_date_column));
+    QVERIFY(third->view->isColumnHidden(local_date_column));
+    QVERIFY(third->view->isColumnHidden(local_album_column));
+    QVERIFY(window.close());
+}
+
+void BenchMainWindowTest::ListViews::layoutsAreMadeAndRemovedInTheirWindow() {
+    BenchMainWindow window;
+    window.show();
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    QTRY_COMPARE(tabs->count(), 1);
+    auto* tab = window.currentListTab();
+    window.chooseListView(QStringLiteral("codecs"));
+    QCOMPARE(tab->view_layout.view, QStringLiteral("codecs"));
+    ListLayoutsDialog* dialog = nullptr;
+    const auto open = [&] {
+        window.manageListLayouts();
+        dialog = nullptr;
+        for (auto* found : window.findChildren<ListLayoutsDialog*>()) {
+            if (found->isVisible()) {
+                dialog = found;
+            }
+        }
+        return dialog != nullptr;
+    };
+    const auto button = [&dialog](const char* name) {
+        return dialog->findChild<QPushButton*>(QString::fromLatin1(name));
+    };
+    const auto name = [&dialog] {
+        return dialog->findChild<QLineEdit*>(QStringLiteral("bench-list-view-name"));
+    };
+
+    // A shipped layout is shown, not changed.
+    QVERIFY(open());
+    QCOMPARE(name()->text(), QStringLiteral("Codecs"));
+    QVERIFY(name()->isReadOnly());
+    QVERIFY(!button("list-layouts-remove")->isEnabled());
+    QVERIFY(!button("list-layouts-save")->isEnabled());
+    QVERIFY(!button("bench-list-view-add-column")->isEnabled());
+
+    // A copy is the user's, by a name of its own.
+    button("list-layouts-copy")->click();
+    QCOMPARE(name()->text(), QStringLiteral("Codecs (copy)"));
+    QVERIFY(!name()->isReadOnly());
+    QVERIFY(button("list-layouts-remove")->isEnabled());
+    name()->clear();
+    QTest::keyClicks(name(), QStringLiteral("codecs"));
+    QVERIFY(!button("list-layouts-save")->isEnabled());
+    QTest::keyClicks(name(), QStringLiteral(" of mine"));
+    QVERIFY(button("list-layouts-save")->isEnabled());
+    QVERIFY(customListViews()->empty());
+    button("list-layouts-use")->click();
+    QCOMPARE(customListViews()->size(), std::size_t{1});
+    QCOMPARE(customListViews()->front().name, std::string{"codecs of mine"});
+    const auto made = QString::fromStdString(customListViews()->front().id);
+    QCOMPARE(tab->view_layout.view, made);
+
+    // Removed only when the user says so, as a tab uses it; and only saved
+    // when the window is.
+    setNewListsViewId(made);
+    QVERIFY(open());
+    QCOMPARE(name()->text(), QStringLiteral("codecs of mine"));
+    const auto confirm = [&](const QMessageBox::StandardButton with) {
+        button("list-layouts-remove")->click();
+        auto* box = dialog->findChild<QMessageBox*>(QStringLiteral("list-layouts-confirm-remove"));
+        if (box == nullptr) {
+            return false;
+        }
+        const bool counted = box->text().contains(QStringLiteral("1 tab"));
+        box->button(with)->click();
+        delete box;
+        return counted;
+    };
+    QVERIFY(confirm(QMessageBox::No));
+    QCOMPARE(name()->text(), QStringLiteral("codecs of mine"));
+    QVERIFY(confirm(QMessageBox::Yes));
+    QVERIFY(name()->text() != QStringLiteral("codecs of mine"));
+    dialog->reject();
+    QCOMPARE(customListViews()->size(), std::size_t{1});
+
+    QVERIFY(open());
+    QVERIFY(confirm(QMessageBox::Yes));
+    button("list-layouts-save")->click();
+    QVERIFY(customListViews()->empty());
+    QCOMPARE(newListsViewId(), default_list_view_id);
+    QCOMPARE(tab->view_layout.view, default_list_view_id);
     QVERIFY(window.close());
 }
 

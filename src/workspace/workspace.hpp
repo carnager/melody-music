@@ -376,10 +376,12 @@ class Workspace final : public QObject {
     [[nodiscard]] static ui::TrackViewLayout defaultTrackViewLayout(
         ui::TrackViewPresentation presentation = ui::TrackViewPresentation::albums_side_artwork);
     // A list view's columns, in its order and shown as it shows them, at the
-    // widths `widths` has for them -- else their own.
+    // widths `kept` has for them -- else their own. `arranged`: in the order
+    // of `kept` and shown as it says, a column it does not know at the end.
     [[nodiscard]] static ui::TrackViewLayout
     trackViewLayoutFor(const lists::ListView& view,
-                       const std::vector<ui::TrackViewColumnLayout>& widths = {});
+                       const std::vector<ui::TrackViewColumnLayout>& kept = {},
+                       bool arranged = false);
     // The columns a list was saved with, or the default when there are none
     // -- or they cannot be read, when what was saved is kept and not
     // overwritten.

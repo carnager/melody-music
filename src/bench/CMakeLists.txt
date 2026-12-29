@@ -77,8 +77,10 @@ qt_add_library(
     track_list_find_bar.hpp
     library_views_dialog.cpp
     list_view_apply.hpp
-    list_view_dialog.cpp
-    list_view_dialog.hpp
+    list_layouts_dialog.cpp
+    list_layouts_dialog.hpp
+    list_view_editor.cpp
+    list_view_editor.hpp
     library_views_dialog.hpp
     local_library_panel.cpp
     local_library_panel.hpp

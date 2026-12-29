@@ -536,28 +536,48 @@ void BenchMainWindow::buildWorkspace() {
     connect(close_tab_action_, &QAction::triggered, this, &BenchMainWindow::closeCurrentTab);
 
     workspace_menu->addSeparator();
-    track_layout_menu_ = workspace_menu->addMenu(QStringLiteral("Track list layout"));
-    auto* track_layout_menu = track_layout_menu_;
-    track_layout_menu->setObjectName(QStringLiteral("menu-track-list-layout"));
-    track_presentation_group_ = new QActionGroup(track_layout_menu);
+    track_layout_menu_ = workspace_menu->addMenu(tr("List layout"));
+    auto* layouts = track_layout_menu_;
+    layouts->setObjectName(QStringLiteral("menu-list-layout"));
+    connect(layouts, &QMenu::aboutToShow, this, &BenchMainWindow::refreshTrackViewActions);
+    const auto entry = [this, layouts](const QString& name, const QString& label,
+                                       auto&& triggered) {
+        auto* action = layouts->addAction(label);
+        action->setObjectName(name);
+        connect(action, &QAction::triggered, this, std::forward<decltype(triggered)>(triggered));
+        return action;
+    };
+    track_presentation_group_ = new QActionGroup(layouts);
     track_presentation_group_->setExclusive(true);
-    // Every list view, the shipped and the user's own, filled in
-    // before this.
-    list_views_end_ = track_layout_menu->addSeparator();
-    auto* edit_view = track_layout_menu->addAction(QStringLiteral("Edit list view…"));
-    edit_view->setObjectName(QStringLiteral("action-edit-list-view-menu"));
-    connect(edit_view, &QAction::triggered, this, [this] { editListView(false); });
-    auto* new_view = track_layout_menu->addAction(QStringLiteral("New list view…"));
-    new_view->setObjectName(QStringLiteral("action-new-list-view-menu"));
-    connect(new_view, &QAction::triggered, this, [this] { editListView(true); });
-    connect(&ListViewCatalog::instance(), &ListViewCatalog::changed, this,
-            &BenchMainWindow::redrawListViews);
-    connect(&ListViewCatalog::instance(), &ListViewCatalog::changed, this,
-            &BenchMainWindow::rebuildListViewActions);
-    rebuildListViewActions();
-    track_layout_menu->addSeparator();
-    track_columns_menu_ = track_layout_menu->addMenu(QStringLiteral("Columns"));
+    // Every layout, shipped and the user's own, is filled in beneath its
+    // heading.
+    layouts->addSection(tr("Shipped"));
+    own_layouts_heading_ = layouts->addSection(tr("Yours"));
+    // Columns moved, shown or hidden are the tab's until they are saved.
+    track_layout_changed_heading_ = layouts->addSection({});
+    track_layout_save_as_action_ =
+        entry(QStringLiteral("action-save-layout-as"), tr("Save as new layout…"), [this] {
+            const auto* tab = currentListTab();
+            if (const auto from =
+                    tab != nullptr ? findListView(tab->view_layout.view) : std::nullopt) {
+                saveTabLayoutAs(freeListViewName(listViews(), QString::fromStdString(from->name)),
+                                tr("Name:"));
+            }
+        });
+    track_layout_save_action_ = entry(QStringLiteral("action-save-layout"),
+                                      tr("Save to this layout"), [this] { saveTabLayout(); });
+    track_layout_save_action_->setToolTip(tr("Changes every tab in this layout"));
+    track_layout_back_action_ =
+        entry(QStringLiteral("action-back-to-layout"), tr("Back to the layout"), [this] {
+            if (const auto* tab = currentListTab()) {
+                chooseListView(tab->view_layout.view);
+            }
+        });
+    layouts->addSeparator();
+    track_columns_menu_ = layouts->addMenu(tr("Columns"));
     track_columns_menu_->setObjectName(QStringLiteral("menu-track-columns"));
+    connect(track_columns_menu_, &QMenu::aboutToShow, this,
+            &BenchMainWindow::fillExpressionColumns);
     for (const auto& spec : track_column_specs) {
         const auto id = QString::fromLatin1(spec.id);
         auto* action = track_columns_menu_->addAction(QString::fromLatin1(spec.label));
@@ -567,25 +587,35 @@ void BenchMainWindow::buildWorkspace() {
                 [this, id](const bool visible) { setTrackColumnVisible(id, visible); });
         track_column_actions_.insert(id, action);
     }
-    track_layout_reset_action_ =
-        track_layout_menu->addAction(QStringLiteral("Reset current list layout"));
-    track_layout_reset_action_->setObjectName(QStringLiteral("action-reset-track-layout"));
-    connect(track_layout_reset_action_, &QAction::triggered, this,
-            &BenchMainWindow::resetTrackViewLayout);
-    track_layout_copy_action_ = track_layout_menu->addAction(
-        QStringLiteral("Apply current layout to all queues and lists"));
-    track_layout_copy_action_->setObjectName(QStringLiteral("action-copy-track-layout"));
-    connect(track_layout_copy_action_, &QAction::triggered, this,
-            &BenchMainWindow::copyTrackViewLayoutToAllTabs);
+    const auto fold = [this](const bool collapsed) {
+        if (auto* tab = currentListTab()) {
+            static_cast<ui::QueueTableView*>(tab->view)->setAllGroupsCollapsed(collapsed);
+        }
+    };
+    collapse_groups_action_ = entry(QStringLiteral("action-collapse-groups"),
+                                    tr("Collapse all groups"), [fold] { fold(true); });
+    expand_groups_action_ = entry(QStringLiteral("action-expand-groups"), tr("Expand all groups"),
+                                  [fold] { fold(false); });
+    layouts->addSeparator();
+    track_layout_copy_action_ =
+        entry(QStringLiteral("action-copy-track-layout"), tr("Use this layout in every tab"),
+              [this] { copyTrackViewLayoutToAllTabs(); });
     track_layout_new_lists_action_ =
-        track_layout_menu->addAction(QStringLiteral("Use current view for new lists"));
-    track_layout_new_lists_action_->setObjectName(QStringLiteral("action-new-lists-view"));
+        entry(QStringLiteral("action-new-lists-layout"), tr("New lists start in this layout"),
+              [this](const bool on) {
+                  const auto* tab = currentListTab();
+                  setNewListsViewId(on && tab != nullptr ? tab->view_layout.view : QString{});
+                  refreshTrackViewActions();
+              });
     track_layout_new_lists_action_->setCheckable(true);
-    connect(track_layout_new_lists_action_, &QAction::triggered, this, [this](const bool on) {
-        const auto* tab = currentListTab();
-        setNewListsViewId(on && tab != nullptr ? tab->view_layout.view : QString{});
-        refreshTrackViewActions();
-    });
+    layouts->addSeparator();
+    entry(QStringLiteral("action-manage-layouts"), tr("Manage layouts…"),
+          [this] { manageListLayouts(); });
+    connect(&ListViewCatalog::instance(), &ListViewCatalog::changed, this,
+            &BenchMainWindow::redrawListViews);
+    connect(&ListViewCatalog::instance(), &ListViewCatalog::changed, this,
+            &BenchMainWindow::rebuildListViewActions);
+    rebuildListViewActions();
 
     panels_menu_ = workspace_menu->addMenu(QStringLiteral("Panels"));
     panels_menu_->setObjectName(QStringLiteral("menu-panels"));

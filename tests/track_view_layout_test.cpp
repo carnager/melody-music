@@ -27,6 +27,7 @@ void TrackViewLayoutTest::roundTripsPresentationAndColumns() {
                     // An expression column's id is its view's own.
                     {.id = QStringLiteral("expression-1"), .width = 140, .visible = true}},
         .view = QStringLiteral("view-1"),
+        .arranged = true,
         // Folded groups by key, an album's with its separators.
         .collapsed = {QStringLiteral("Artist") + QChar::Null + QStringLiteral("Album"),
                       QStringLiteral("Label")},
