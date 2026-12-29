@@ -210,6 +210,11 @@ void BenchMainWindowTest::Search::resultsOpenInTheirLayout() {
     for (const auto& preset : query::search_presets()) {
         QVERIFY(preset.list_view.empty() || lists::shipped_list_view(preset.list_view) != nullptr);
     }
+    // One of the user's own by the same name is another view.
+    auto mine = *lists::shipped_list_view(lists::codecs_view_id);
+    mine.id = "view-mine";
+    mine.builtin = false;
+    QVERIFY(saveCustomListViews({mine}).has_value());
     BenchMainWindow window;
     window.show();
     QTRY_VERIFY(window.workspace_->lists_restored_);
@@ -229,13 +234,21 @@ void BenchMainWindowTest::Search::resultsOpenInTheirLayout() {
     window.openSearchDialog();
     auto* dialog = window.findChild<SearchDialog*>(QStringLiteral("bench-search-dialog"));
     QVERIFY(dialog != nullptr);
-    dialog->findChild<QComboBox*>(QStringLiteral("bench-search-scope"))->setCurrentIndex(1);
     auto* layout = dialog->findChild<QComboBox*>(QStringLiteral("bench-search-list-view"));
     auto* open = dialog->findChild<QPushButton*>(QStringLiteral("bench-search-open-tab"));
     auto* presets = dialog->findChild<QMenu*>(QStringLiteral("bench-search-presets-menu"));
     QVERIFY(layout && open && presets);
     QCOMPARE(layout->currentIndex(), 0);
     emit presets->aboutToShow();
+    // In the library, every preset about codecs; and one that is not goes back.
+    for (const auto* codecs : {"lossy", "lossless", "by-codec"}) {
+        dialog->findChild<QAction*>(QStringLiteral("search-preset-%1").arg(QLatin1String(codecs)))
+            ->trigger();
+        QCOMPARE(layout->currentData().toString(), QStringLiteral("codecs"));
+        dialog->findChild<QAction*>(QStringLiteral("search-preset-unrated-tracks"))->trigger();
+        QCOMPARE(layout->currentIndex(), 0);
+    }
+    dialog->findChild<QComboBox*>(QStringLiteral("bench-search-scope"))->setCurrentIndex(1);
     dialog->findChild<QAction*>(QStringLiteral("search-preset-by-codec"))->trigger();
     QCOMPARE(layout->currentData().toString(), QStringLiteral("codecs"));
     QTRY_VERIFY(open->isEnabled());

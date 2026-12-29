@@ -103,7 +103,8 @@ active at that moment. Library queries use the cached index without scanning.
 
 **New tab's layout** chooses the track list layout that a new tab of the
 results opens in. It is saved with the search, so each saved search can have its
-own; **As new lists** uses the layout new lists start in. To give a preset
+own; **As new lists** uses the layout new lists start in. The presets about
+codecs open in the Codecs layout. To give a preset
 another layout, choose one and press **Save as…**.
 
 Change the query or the layout and press **Update** to replace the selected definition;
