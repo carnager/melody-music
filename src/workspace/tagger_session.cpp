@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <array>
+#include <filesystem>
 #include <limits>
 #include <numeric>
 #include <ranges>
@@ -2709,6 +2710,95 @@ std::string TaggerSession::moveFolderStart() const {
     return index >= 0 && static_cast<std::size_t>(index) < destination_catalog_.size()
                ? destination_catalog_[static_cast<std::size_t>(index)].profile.root_raw_path
                : std::string{};
+}
+
+void TaggerSession::readFolderTops() {
+    if (!services_.folder_tops || grid_model_ == nullptr) {
+        return;
+    }
+    std::set<std::string> folders;
+    const auto& selection = grid_model_->selection();
+    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
+        folders.insert(
+            std::filesystem::path{selection.source(item).raw_path}.parent_path().native());
+    }
+    std::vector<std::string> left{folders.begin(), folders.end()};
+    if (left != left_folders_) {
+        folder_tops_.reset();
+        folder_top_.reset();
+        left_folders_ = left;
+    }
+    if (left.empty()) {
+        return;
+    }
+    const QPointer self{this};
+    services_.folder_tops(left, [self, left](core::Result<operations::FolderTops> tops) {
+        if (self && tops && left == self->left_folders_) {
+            self->folder_tops_ = std::move(*tops);
+            emit self->changed();
+        }
+    });
+}
+
+bool TaggerSession::folderTopsAvailable() const {
+    // What is converted leaves the originals where they are.
+    return move_files_ && folder_tops_ && !(convert_on_apply_ && convertAvailable()) &&
+           unplacedHomes().empty();
+}
+
+QStringList TaggerSession::folderTops() const {
+    QStringList names;
+    if (!folder_tops_) {
+        return names;
+    }
+    const bool one = left_folders_.size() == 1U;
+    const auto own =
+        one ? display_raw_path(std::filesystem::path{left_folders_.front()}.filename().native())
+            : QString{};
+    if (folder_tops_->none_possible) {
+        names << (one ? QStringLiteral("Only “%1”").arg(own)
+                      : QStringLiteral("Only the %1 folders the files are in")
+                            .arg(left_folders_.size()));
+    }
+    for (const auto& folder : folder_tops_->choices) {
+        names << (one && folder == left_folders_.front()
+                      ? QStringLiteral("None, keep “%1”").arg(own)
+                      : QStringLiteral("Below %1").arg(display_raw_path(folder)));
+    }
+    return names;
+}
+
+int TaggerSession::folderTopIndex() const {
+    if (!folder_tops_ || (folder_tops_->differing && !folder_top_)) {
+        return -1;
+    }
+    const auto top = folder_top_ ? folder_top_->raw_path : folder_tops_->top.value_or("");
+    const int first = folder_tops_->none_possible ? 1 : 0;
+    if (top.empty()) {
+        return first - 1;
+    }
+    const auto found = std::ranges::find(folder_tops_->choices, top);
+    return found == folder_tops_->choices.end()
+               ? -1
+               : first + static_cast<int>(std::distance(folder_tops_->choices.begin(), found));
+}
+
+void TaggerSession::chooseFolderTop(const int index) {
+    if (!folder_tops_ || index < 0) {
+        return;
+    }
+    const auto choice = static_cast<std::size_t>(index);
+    const std::size_t first = folder_tops_->none_possible ? 1U : 0U;
+    if (choice >= first + folder_tops_->choices.size()) {
+        return;
+    }
+    auto top = choice < first ? std::string{} : folder_tops_->choices[choice - first];
+    if (!folder_tops_->differing && top == folder_tops_->top.value_or("")) {
+        folder_top_.reset();
+    } else {
+        folder_top_ = operations::FolderTopChoice{.raw_path = std::move(top)};
+    }
+    invalidateWritePlan();
 }
 
 std::optional<operations::DestinationProfile> TaggerSession::moveDestination() const {

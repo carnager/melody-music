@@ -506,8 +506,8 @@ void BenchMainWindowTest::FileWork::applyMovesIntoAChosenFolder() {
                            .host = {},
                            .port = 0,
                            .token = {}});
-    const auto path = media.filePath(QStringLiteral("in/one.flac"));
-    QVERIFY(QDir{}.mkpath(media.filePath(QStringLiteral("in"))));
+    const auto path = media.filePath(QStringLiteral("in/Artist/Album/one.flac"));
+    QVERIFY(QDir{}.mkpath(media.filePath(QStringLiteral("in/Artist/Album"))));
     QVERIFY(QDir{}.mkpath(media.filePath(QStringLiteral("chosen"))));
     QVERIFY(materialize_audio_fixture(QStringLiteral("tagged-tone-flac.b64"), path));
     const auto raw_path = QFile::encodeName(path).toStdString();
@@ -576,6 +576,8 @@ void BenchMainWindowTest::FileWork::applyMovesIntoAChosenFolder() {
                 [work](std::vector<operations::UndoRequest> requests, std::vector<std::string>) {
                     static_cast<void>(work->release_undo_copies(requests));
                 },
+            .folder_tops = [work](std::vector<std::string> folders,
+                                  auto done) { done(work->folder_tops(folders)); },
         });
     const QPointer<MetadataPropertiesDialog> guard{properties};
     properties->setProperty("trackknife-move-folder",
@@ -592,12 +594,28 @@ void BenchMainWindowTest::FileWork::applyMovesIntoAChosenFolder() {
     tagger->chooseRename(true);
     tagger->chooseMove(true);
     QTRY_VERIFY(tagger->moveFiles() && tagger->canApply());
+    // Emptied folders go up to the one chosen beside the move.
+    properties->findChild<QToolButton*>(QStringLiteral("bench-metadata-actions"))->click();
+    auto* popover =
+        properties->findChild<QFrame*>(QStringLiteral("bench-metadata-actions-popover"));
+    QVERIFY(popover != nullptr);
+    auto* tops = popover->findChild<QComboBox*>(QStringLiteral("bench-actions-folder-top"));
+    QTRY_VERIFY(tops->isEnabled());
+    QCOMPARE(tops->currentText(), QStringLiteral("Only “Album”"));
+    QCOMPARE(tops->itemText(1), QStringLiteral("None, keep “Album”"));
+    const auto below =
+        tops->findText(QStringLiteral("Below %1").arg(media.filePath(QStringLiteral("in"))));
+    QVERIFY(below > 0);
+    emit tops->activated(below);
+    QCOMPARE(tops->currentIndex(), below);
+    popover->close();
     properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-apply-changes"))->click();
     QVERIFY(window_test::closeTaggerAfterWrite(guard));
     const auto moved =
         media.filePath(QStringLiteral("chosen/Trackknife Project/Fixture Tone.flac"));
     QVERIFY2(QFile::exists(moved), qPrintable(moved));
-    QVERIFY(!QFile::exists(path));
+    QVERIFY(!QFile::exists(media.filePath(QStringLiteral("in/Artist"))));
+    QVERIFY(QFile::exists(media.filePath(QStringLiteral("in/.nodelete"))));
     QSettings{}.remove(QStringLiteral("properties/actions"));
 }
 

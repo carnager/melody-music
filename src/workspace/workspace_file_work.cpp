@@ -376,6 +376,17 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                 return work->convert_held(paths, preset, held, report, cancellation);
             },
             .load_encoder_presets = presetAction(presets, &PresetService::loadEncoderPresets),
+            .folder_tops =
+                [work, presets](std::vector<std::string> folders, auto done) {
+                    if (work) {
+                        offThread(
+                            presets,
+                            [work, folders = std::move(folders)] {
+                                return work->folder_tops(folders);
+                            },
+                            std::move(done));
+                    }
+                },
         },
         .artwork_applier = taggerApplier(work, &engine::RemoteFileWork::artwork_apply),
         .artwork_observer = {},

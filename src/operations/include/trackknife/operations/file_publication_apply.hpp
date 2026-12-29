@@ -8,6 +8,7 @@
 #include "trackknife/metadata/document.hpp"
 #include "trackknife/operations/file_publication.hpp"
 #include "trackknife/operations/file_publication_journal.hpp"
+#include "trackknife/operations/left_folders.hpp"
 #include "trackknife/operations/metadata_commit.hpp"
 #include "trackknife/operations/metadata_journal.hpp"
 #include "trackknife/operations/output_path_preflight.hpp"
@@ -66,6 +67,8 @@ struct FilePublicationApplyProgress {
 struct FilePublicationApplyResult {
     std::vector<FilePublicationApplySourceResult> sources;
     bool cancellation_requested{false};
+    // The folders the files left empty, removed.
+    std::vector<std::string> removed_folder_raw_paths{};
 
     [[nodiscard]] std::size_t committed_source_count() const noexcept;
     [[nodiscard]] std::size_t unchanged_source_count() const noexcept;
@@ -81,6 +84,8 @@ struct FilePublicationApplyOptions {
     // targets share a missing directory prefix serialize only until each
     // required directory has been created by a successful batch member.
     std::size_t maximum_parallelism{2U};
+    // The engine's own folders, never removed. Not known: no folder is.
+    std::optional<KeptFolders> kept_folders{KeptFolders{}};
 };
 
 using FilePublicationApplyProgressCallback =

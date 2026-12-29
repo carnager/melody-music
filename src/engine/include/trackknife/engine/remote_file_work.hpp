@@ -275,6 +275,10 @@ class RemoteFileWork final {
     [[nodiscard]] core::Result<std::string> make_folder(const std::string& path,
                                                         const std::string& name);
 
+    // What a move out of `folders` cleans up to, and could (folders.tops).
+    [[nodiscard]] core::Result<operations::FolderTops>
+    folder_tops(const std::vector<std::string>& folders);
+
     // metadata.interrupted: what the engine recovered at startup and what it
     // could not.
     [[nodiscard]] core::Result<protocol::Json> interrupted();

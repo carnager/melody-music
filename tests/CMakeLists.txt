@@ -477,6 +477,13 @@ target_link_libraries(
 )
 add_test(NAME output-path-preflight COMMAND trackknife_output_path_preflight_tests)
 
+add_executable(trackknife_left_folders_tests left_folders_test.cpp)
+target_link_libraries(
+    trackknife_left_folders_tests
+    PRIVATE Trackknife::Operations trackknife_project_options trackknife_project_warnings
+)
+add_test(NAME left-folders COMMAND trackknife_left_folders_tests)
+
 add_executable(trackknife_preparation_plan_tests preparation_plan_test.cpp)
 target_link_libraries(
     trackknife_preparation_plan_tests

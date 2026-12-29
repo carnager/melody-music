@@ -205,6 +205,8 @@ std::string_view output_path_preflight_issue_kind_name(const OutputPathPreflight
         return "companion target conflict";
     case OutputPathPreflightIssueKind::cue_reference_broken:
         return "cue reference broken";
+    case OutputPathPreflightIssueKind::folder_top_unusable:
+        return "folder to keep";
     }
     return "output path preflight issue";
 }

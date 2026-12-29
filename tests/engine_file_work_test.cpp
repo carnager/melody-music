@@ -87,6 +87,8 @@ const engine::MoveFollower no_follow = [](const auto&, const auto*) -> core::Res
     return {};
 };
 
+const engine::KeptFoldersReader no_kept = [] { return trackknife::operations::KeptFolders{}; };
+
 [[nodiscard]] protocol::Json over_the_wire(const protocol::Json& value) {
     return protocol::Json::parse(value.dump());
 }
@@ -272,7 +274,8 @@ void the_engine_measures_as_this_process_would(const std::filesystem::path& dire
     }};
     engine::JobCatalog jobs;
     engine::LocalCatalogue catalogue{directory / "library.sqlite3"};
-    engine::register_file_work_jobs(jobs, directory / "library.sqlite3", catalogue, no_follow);
+    engine::register_file_work_jobs(jobs, directory / "library.sqlite3", catalogue, no_follow,
+                                    no_kept);
     protocol::Dispatcher dispatcher;
     engine::register_job_methods(dispatcher, registry, jobs);
 
@@ -429,7 +432,9 @@ struct Jobs {
           registry([this](const protocol::Event& event) { record(event); }),
           follow(engine::follow_moves(workspace, catalogue, player.get(),
                                       [this](const protocol::Event& event) { record(event); })) {
-        engine::register_file_work_jobs(catalog, database, catalogue, follow);
+        engine::register_file_work_jobs(catalog, database, catalogue, follow, [this] {
+            return engine::kept_folders(workspace, &catalogue);
+        });
         engine::register_job_methods(dispatcher, registry, catalog);
     }
 
@@ -601,7 +606,7 @@ void companions_travel_with_their_album(const std::filesystem::path& directory,
     namespace metadata = trackknife::metadata;
     namespace operations = trackknife::operations;
     const auto root = directory / "companions";
-    const auto album = root / "Album";
+    const auto album = root / "In" / "Artist" / "Album";
     std::filesystem::create_directories(album);
     std::filesystem::create_directories(root / "sorted");
     const auto staged = materialize(fixtures, "tagged-tone-flac", album / "staged.flac").string();
@@ -624,7 +629,7 @@ void companions_travel_with_their_album(const std::filesystem::path& directory,
                                            .source_raw_path = flac,
                                            .source_revision = read->source_revision,
                                            .final_metadata = read->document}};
-    const auto plan = operations::plan_output_paths(
+    auto plan = operations::plan_output_paths(
         items, {.rename_files = true, .move_files = true},
         operations::OutputLayoutProfile{.schema_version = 1U,
                                         .name = "Title",
@@ -637,6 +642,8 @@ void companions_travel_with_their_album(const std::filesystem::path& directory,
                                        .root_raw_path = (root / "sorted").string(),
                                        .containment_policy = {"lexical-beneath-root", 1U}});
     require(plan && plan->ready(), "the album's move is planned");
+    // What it leaves empty goes, up to the folder it was put in.
+    plan->folder_top = operations::FolderTopChoice{.raw_path = (root / "In").string()};
     const auto checked = jobs.run("paths.preflight", {{"plan", wire::encode(*plan)}});
     require(checked.contains("result"), "the engine looks at the album's folder");
     const auto preflight = wire::decode_path_preflight(checked.at("result"));
@@ -657,9 +664,11 @@ void companions_travel_with_their_album(const std::filesystem::path& directory,
         require(std::filesystem::is_regular_file(target / name), "a companion is with the album");
     }
     require(std::filesystem::is_regular_file(target / (title + ".flac")), "and so is the track");
-    require(!std::filesystem::exists(album), "the folder it left is gone");
+    require(!std::filesystem::exists(album.parent_path()), "the folders it left are gone");
+    require(result->removed_folder_raw_paths.size() == 2U, "and said to be");
+    require(std::filesystem::exists(root / "In" / ".nodelete"), "the one chosen is marked");
 
-    // Undone: everything back where it was, the folder made again.
+    // Undone: everything back where it was, the folders made again.
     std::vector<operations::UndoRequest> undo;
     for (const auto& source : result->sources) {
         require(source.commit.has_value(), "each move is journaled");
@@ -1501,6 +1510,15 @@ void naming_and_destinations_are_the_engines(const std::filesystem::path& direct
     require(
         call("folders.list", {{"path", protocol::encode_raw_path("relative")}}).error.has_value(),
         "only absolute paths");
+    const auto tops =
+        call("folders.tops", {{"folders", {protocol::encode_raw_path((root / "a").string())}}});
+    require(
+        tops.result && tops.result->at("top").is_null() && !tops.result->at("choices").empty() &&
+            tops.result->at("choices").front() == protocol::encode_raw_path((root / "a").string()),
+        "what a move out of a folder could clean up to");
+    require(call("folders.tops", {{"folders", {protocol::encode_raw_path("relative")}}})
+                .error.has_value(),
+            "only absolute paths here either");
     const auto top = call("folders.list", {{"path", protocol::encode_raw_path("/")}});
     require(top.result && top.result->at("parent").is_null(), "the root has no parent");
 }
@@ -1658,7 +1676,7 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
         }
     }};
     engine::JobCatalog jobs;
-    engine::register_file_work_jobs(jobs, database, catalogue, no_follow);
+    engine::register_file_work_jobs(jobs, database, catalogue, no_follow, no_kept);
     protocol::Dispatcher dispatcher;
     engine::register_job_methods(dispatcher, registry, jobs);
     engine::register_file_work_methods(dispatcher, database, {});

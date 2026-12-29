@@ -170,6 +170,7 @@ planPreparation(PreparationRequest request, const core::CancellationToken& cance
             return std::unexpected(std::move(planned.error()));
         }
         path_plan = std::move(*planned);
+        path_plan->folder_top = std::move(request.folder_top);
         if (path_plan->ready()) {
             auto checked =
                 tools.preflight

@@ -26,6 +26,7 @@
 #ifndef __APPLE__
 #include <sys/syscall.h>
 #endif
+#include <ranges>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -113,19 +114,28 @@ system_error(const std::string_view operation, const int number, const std::stri
     return path.is_absolute() && path == path.lexically_normal();
 }
 
-// The folder an album left is removed once empty; undone, the
-// album comes back to it, made again -- that folder only, in the folder it
-// was in, never further up.
-void restore_left_folder(const std::filesystem::path& folder) {
+// The folder an album left is removed once empty, and those above it up to
+// its top folder; undone, the album comes back to them, made again. More than
+// the one only on the filesystem `device` they were on: where that is not
+// mounted, nothing is made in its place.
+void restore_left_folders(const std::filesystem::path& folder, const std::uint64_t device) {
+    std::vector<std::filesystem::path> missing;
     struct stat status{};
-    if (::lstat(folder.c_str(), &status) == 0 || errno != ENOENT) {
+    for (auto each = folder; ::lstat(each.c_str(), &status) != 0; each = each.parent_path()) {
+        if (errno != ENOENT) {
+            return;
+        }
+        missing.push_back(each);
+    }
+    if (!S_ISDIR(status.st_mode) ||
+        (missing.size() > 1U && static_cast<std::uint64_t>(status.st_dev) != device)) {
         return;
     }
-    struct stat parent{};
-    if (::stat(folder.parent_path().c_str(), &parent) != 0 || !S_ISDIR(parent.st_mode)) {
-        return;
+    for (const auto& each : missing | std::views::reverse) {
+        if (::mkdir(each.c_str(), 0755) != 0 && errno != EEXIST) {
+            return;
+        }
     }
-    static_cast<void>(::mkdir(folder.c_str(), 0755));
 }
 
 [[nodiscard]] core::Result<DirectoryWalk>
@@ -1479,7 +1489,7 @@ core::Result<FilePublicationCommitResult> undo_same_filesystem_publication(
         return std::unexpected(std::move(source.error()));
     }
     const auto target_path = std::filesystem::path{original.source_raw_path};
-    restore_left_folder(target_path.parent_path());
+    restore_left_folders(target_path.parent_path(), original.expected_source_revision.device);
     auto target_parent =
         walk_directory(target_path.parent_path().native(), false, original.target_raw_path,
                        original.source_raw_path, original.id);
@@ -2317,7 +2327,7 @@ finish_publication_undo(const FilePublicationBackupRecord& backup, FilePublicati
             return std::unexpected(cancelled(record.source_raw_path, record.target_raw_path));
         }
         const std::filesystem::path source_path{record.source_raw_path};
-        restore_left_folder(source_path.parent_path());
+        restore_left_folders(source_path.parent_path(), record.expected_source_revision.device);
         auto source_parent =
             walk_directory(source_path.parent_path().native(), false, record.source_raw_path,
                            record.target_raw_path, record.id);

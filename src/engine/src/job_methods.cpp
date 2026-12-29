@@ -279,7 +279,8 @@ void register_catalogue_jobs(JobCatalog& jobs, LocalCatalogue& catalogue) {
 }
 
 void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
-                             LocalCatalogue& catalogue, MoveFollower follow) {
+                             LocalCatalogue& catalogue, MoveFollower follow,
+                             KeptFoldersReader own_folders) {
     jobs.on("loudness.scan", [](const Json& params) -> core::Result<JobRegistry::Work> {
         const auto listed = params.find("items");
         if (listed == params.end() || !listed->is_array()) {
@@ -329,26 +330,35 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
             write_job(database, catalogue, wire::decode_artwork_plan, apply_artwork_plan,
                       "an artwork plan to write is required",
                       "the artwork plan has blocking issues; nothing was written"));
-    jobs.on("paths.preflight", [](const Json& params) -> core::Result<JobRegistry::Work> {
-        const auto given = params.find("plan");
-        if (given == params.end()) {
-            return std::unexpected(bad_params("a path plan to check is required", "plan"));
-        }
-        auto plan = wire::decode_path_plan(*given);
-        if (!plan) {
-            return std::unexpected(std::move(plan.error()));
-        }
-        return [plan = std::move(*plan)](const core::CancellationToken& token,
-                                         const JobRegistry::Reporter&) {
-            auto checked = operations::preflight_output_paths_with_companions(plan, token);
-            return job_outcome(checked);
-        };
-    });
+    jobs.on("paths.preflight",
+            [own_folders](const Json& params) -> core::Result<JobRegistry::Work> {
+                const auto given = params.find("plan");
+                if (given == params.end()) {
+                    return std::unexpected(bad_params("a path plan to check is required", "plan"));
+                }
+                auto plan = wire::decode_path_plan(*given);
+                if (!plan) {
+                    return std::unexpected(std::move(plan.error()));
+                }
+                return [plan = std::move(*plan), own_folders](const core::CancellationToken& token,
+                                                              const JobRegistry::Reporter&) {
+                    auto checked = operations::preflight_output_paths_with_companions(plan, token);
+                    if (checked && plan.folder_top) {
+                        if (const auto folders = own_folders()) {
+                            auto issues = operations::check_folder_top(plan, *folders);
+                            std::ranges::move(issues, std::back_inserter(checked->issues));
+                        } else {
+                            checked = std::unexpected(folders.error());
+                        }
+                    }
+                    return job_outcome(checked);
+                };
+            });
 
     jobs.on(
         "preparation.apply",
-        [database = database, &catalogue,
-         follow](const Json& params) -> core::Result<JobRegistry::Work> {
+        [database = database, &catalogue, follow,
+         own_folders](const Json& params) -> core::Result<JobRegistry::Work> {
             const auto given = params.find("plan");
             if (given == params.end()) {
                 return std::unexpected(bad_params("a reviewed plan is required", "plan"));
@@ -364,7 +374,7 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                     .context = {{.key = "param", .value = "plan"}}});
             }
             const bool keep_undo = params.value("keep_undo", false);
-            return [plan = std::move(*plan), database, &catalogue, follow, keep_undo](
+            return [plan = std::move(*plan), database, &catalogue, follow, keep_undo, own_folders](
                        const core::CancellationToken& token, const JobRegistry::Reporter& report) {
                 auto file_opened = persistence::SqliteFilePublicationJournal::open(database);
                 if (!file_opened) {
@@ -385,13 +395,18 @@ void register_file_work_jobs(JobCatalog& jobs, std::filesystem::path database,
                               const metadata::MetadataDocument& document) {
                         return follow(result, &document);
                     };
+                operations::FilePublicationApplyOptions options{.maximum_parallelism = 2U,
+                                                                .kept_folders = std::nullopt};
+                if (auto folders = own_folders()) {
+                    options.kept_folders = std::move(*folders);
+                }
                 auto applied = operations::apply_preparation_publications(
                     plan, file_journal, metadata_journal, refresh_after_write(catalogue),
                     file_dependent, artifact_dependent,
                     [&report](const operations::FilePublicationApplyProgress& progress) {
                         report(wire::encode(progress));
                     },
-                    token, operations::FilePublicationApplyOptions{.maximum_parallelism = 2U});
+                    token, options);
                 // What the moves replaced let go of, unless a
                 // tagger keeps it to undo them.
                 if (applied && !keep_undo) {

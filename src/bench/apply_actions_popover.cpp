@@ -137,6 +137,20 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     });
     grid->addWidget(move_, row, 0);
     grid->addWidget(destination_, row++, 1);
+    folder_top_ = new QComboBox(this);
+    folder_top_->setObjectName(QStringLiteral("bench-actions-folder-top"));
+    folder_top_->setAccessibleName(QStringLiteral("Remove empty folders"));
+    folder_top_->setPlaceholderText(QStringLiteral("Not the same for all files"));
+    folder_top_->setToolTip(
+        QStringLiteral("Which folders go once the move has emptied them. The one they are below "
+                       "is kept: Apply puts a file named .nodelete in it, and the next move "
+                       "finds it there."));
+    // A path is long; the panel is as wide as its other choices make it.
+    folder_top_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    folder_top_->setMinimumContentsLength(24);
+    connect(folder_top_, &QComboBox::activated, &session, &TaggerSession::chooseFolderTop);
+    grid->addWidget(new QLabel(QStringLiteral("Remove empty folders"), this), row, 0);
+    grid->addWidget(folder_top_, row++, 1);
     auto* manage = new QHBoxLayout;
     manage->setSpacing(16);
     manage->addWidget(link(QStringLiteral("Manage naming layouts…"),
@@ -219,6 +233,7 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
     fillLists();
     connect(&session, &TaggerSession::changed, this, &ApplyActionsPopover::sync);
     connect(&session, &TaggerSession::outputProfilesChanged, this, &ApplyActionsPopover::fillLists);
+    session.readFolderTops();
 }
 
 void ApplyActionsPopover::fillLists() {
@@ -257,11 +272,11 @@ void ApplyActionsPopover::sync() {
         return;
     }
     const auto& session = *session_;
-    const QSignalBlocker blockers[]{QSignalBlocker{convert_},     QSignalBlocker{encoder_preset_},
-                                    QSignalBlocker{save_tags_},   QSignalBlocker{rename_},
-                                    QSignalBlocker{move_},        QSignalBlocker{layout_},
-                                    QSignalBlocker{destination_}, QSignalBlocker{replaygain_},
-                                    QSignalBlocker{grouping_},    QSignalBlocker{skip_gain_}};
+    const QSignalBlocker blockers[]{
+        QSignalBlocker{convert_},     QSignalBlocker{encoder_preset_}, QSignalBlocker{save_tags_},
+        QSignalBlocker{rename_},      QSignalBlocker{move_},           QSignalBlocker{layout_},
+        QSignalBlocker{destination_}, QSignalBlocker{folder_top_},     QSignalBlocker{replaygain_},
+        QSignalBlocker{grouping_},    QSignalBlocker{skip_gain_}};
     convert_->setChecked(session.convertOnApply() && session.convertAvailable());
     convert_->setEnabled(session.convertAvailable());
     convert_->setToolTip(session.convertTooltip());
@@ -278,6 +293,10 @@ void ApplyActionsPopover::sync() {
     layout_->setCurrentIndex(session.layoutIndex());
     destination_->setEnabled(session.destinationsAvailable());
     destination_->setCurrentIndex(session.destinationIndex());
+    folder_top_->clear();
+    folder_top_->addItems(session.folderTops());
+    folder_top_->setEnabled(session.folderTopsAvailable());
+    folder_top_->setCurrentIndex(session.folderTopIndex());
     replaygain_->setChecked(session.replayGainOnApply());
     grouping_->setCurrentIndex(session.replayGainGrouping());
     grouping_->setEnabled(session.replayGainOnApply());

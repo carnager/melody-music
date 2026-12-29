@@ -39,6 +39,28 @@ using protocol::Json;
 
 } // namespace
 
+core::Result<operations::KeptFolders> kept_folders(const Workspace& workspace,
+                                                   const LocalCatalogue* catalogue) {
+    operations::KeptFolders kept;
+    auto destinations = workspace.load_destination_profiles();
+    if (!destinations) {
+        return std::unexpected(std::move(destinations.error()));
+    }
+    for (const auto& destination : *destinations) {
+        operations::keep_folder(kept, destination.profile.root_raw_path);
+    }
+    if (catalogue != nullptr) {
+        auto roots = catalogue->roots();
+        if (!roots) {
+            return std::unexpected(std::move(roots.error()));
+        }
+        for (const auto& root : *roots) {
+            operations::keep_folder(kept, root.raw_path);
+        }
+    }
+    return kept;
+}
+
 void register_naming_methods(protocol::Dispatcher& dispatcher, Workspace& workspace, EventSink sink,
                              const LocalCatalogue* catalogue) {
     dispatcher.on("destinations.list", [&workspace](const Json&) -> core::Result<Json> {
@@ -164,6 +186,40 @@ void register_naming_methods(protocol::Dispatcher& dispatcher, Workspace& worksp
                                                              : Json(nullptr)},
                     {"roots", std::move(roots)}};
     });
+
+    dispatcher.on(
+        "folders.tops", [&workspace, catalogue](const Json& params) -> core::Result<Json> {
+            const auto given = params.find("folders");
+            std::vector<std::string> folders;
+            if (given != params.end() && given->is_array()) {
+                for (const auto& value : *given) {
+                    auto decoded = value.is_string()
+                                       ? protocol::decode_raw_path(value.get<std::string>())
+                                       : core::Result<std::string>{std::unexpected(core::Error{})};
+                    if (!decoded || !decoded->starts_with('/')) {
+                        folders.clear();
+                        break;
+                    }
+                    folders.push_back(std::move(*decoded));
+                }
+            }
+            if (folders.empty()) {
+                return std::unexpected(bad_params("folders are absolute encoded paths", "folders"));
+            }
+            auto kept = kept_folders(workspace, catalogue);
+            if (!kept) {
+                return std::unexpected(std::move(kept.error()));
+            }
+            const auto tops = operations::folder_tops(folders, *kept);
+            auto choices = Json::array();
+            for (const auto& choice : tops.choices) {
+                choices.push_back(protocol::encode_raw_path(choice));
+            }
+            return Json{{"choices", std::move(choices)},
+                        {"top", tops.top ? Json(protocol::encode_raw_path(*tops.top)) : Json()},
+                        {"differing", tops.differing},
+                        {"none_possible", tops.none_possible}};
+        });
 
     dispatcher.on("folders.make", [](const Json& params) -> core::Result<Json> {
         const auto given = [&params](const char* key) -> std::optional<std::string> {

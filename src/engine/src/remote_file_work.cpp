@@ -1270,6 +1270,39 @@ core::Result<std::string> RemoteFileWork::make_folder(const std::string& path,
     return std::move(*made);
 }
 
+core::Result<operations::FolderTops>
+RemoteFileWork::folder_tops(const std::vector<std::string>& folders) {
+    auto listed = Json::array();
+    for (const auto& folder : folders) {
+        listed.push_back(protocol::encode_raw_path(folder));
+    }
+    auto answer = requests::call(client(), "folders.tops", Json{{"folders", std::move(listed)}});
+    if (!answer) {
+        return std::unexpected(std::move(answer.error()));
+    }
+    const auto malformed = [] { return std::unexpected(unexpected_answer("the folders to keep")); };
+    operations::FolderTops tops;
+    for (const auto& choice : answer->value("choices", Json::array())) {
+        auto folder = choice.is_string()
+                          ? protocol::decode_raw_path(choice.get<std::string>())
+                          : core::Result<std::string>{std::unexpected(core::Error{})};
+        if (!folder) {
+            return malformed();
+        }
+        tops.choices.push_back(std::move(*folder));
+    }
+    if (const auto top = answer->find("top"); top != answer->end() && top->is_string()) {
+        auto folder = protocol::decode_raw_path(top->get<std::string>());
+        if (!folder) {
+            return malformed();
+        }
+        tops.top = std::move(*folder);
+    }
+    tops.differing = answer->value("differing", false);
+    tops.none_possible = answer->value("none_possible", true);
+    return tops;
+}
+
 core::Result<Json> RemoteFileWork::interrupted() {
     return requests::call(client(), "metadata.interrupted");
 }

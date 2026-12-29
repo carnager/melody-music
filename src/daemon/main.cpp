@@ -763,7 +763,9 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     // A file moved here is followed, in the same commit, by the
     // workspace, the library, the lists and the queue.
     const auto follow_moves = engine::follow_moves(*workspace, catalogue, player.get(), list_sink);
-    engine::register_file_work_jobs(job_catalogue, database, catalogue, follow_moves);
+    engine::register_file_work_jobs(
+        job_catalogue, database, catalogue, follow_moves,
+        [&workspace, &catalogue] { return engine::kept_folders(*workspace, &catalogue); });
     // Conversion where the files are, as melody-cli convert asks it.
     const auto held_conversions = state_directory / "converted";
     engine::register_convert_jobs(job_catalogue, catalogue, held_conversions);

@@ -42,7 +42,8 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 - **A new tag write must prove it kept what it did not change**: audio and foreign data compared in each format's own way, MP4 chunk offsets, Ogg packets and covers included. Without that proof a format is not writable.
 - **Symlinked and hard-linked files are refused**, because a rename would break the link.
 - **Moves never replace a file that is there**, and follow no symlinked folder.
-- **A moved album takes its covers, CUE sheets, playlists, logs and checksums, and a track its sidecar and lyrics**, the sheet's FILE names rewritten and every other byte kept. Only its own emptied folder goes, never a parent, which may be the library.
+- **A moved album takes its covers, CUE sheets, playlists, logs and checksums, and a track its sidecar and lyrics**, the sheet's FILE names rewritten and every other byte kept.
+- **Emptied folders go only below a top folder**: one with a `.nodelete`, a music folder or a move destination. Below none only the files' own folder goes, never a parent, because nobody said the parent may. The mark is a file and not a setting, so that it is where the folder is, for every engine and by hand.
 - **Undo copies live only while the tagger that made them is open.** Nothing is retained or checked at start, because checking old copies once held an engine's start for minutes.
 - **Undo is by renames and is refused when the file is no longer what was written.** It needs no atomic exchange, so it works on NFS and SMB.
 - **Inodes are not compared where the filesystem invents them** (SMB, FUSE, some renames). Use `core::same_file` with the path, or the descriptor for an open file; elsewhere another inode is another file.

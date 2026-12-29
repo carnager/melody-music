@@ -284,6 +284,14 @@ class TaggerSession final : public QObject {
     [[nodiscard]] std::string moveFolderStart() const;
     // The destination Move goes to; none for the library folder each is in.
     [[nodiscard]] std::optional<operations::DestinationProfile> moveDestination() const;
+    // How far up the folders a move leaves empty are removed: none but the
+    // files' own, or all below a top folder, which Apply marks. The engine is
+    // asked (readFolderTops) which it is and which it could be.
+    void readFolderTops();
+    [[nodiscard]] bool folderTopsAvailable() const;
+    [[nodiscard]] QStringList folderTops() const;
+    [[nodiscard]] int folderTopIndex() const;
+    void chooseFolderTop(int index);
     [[nodiscard]] QString outputProfileStatus() const { return output_profile_status_; }
     [[nodiscard]] QString destinationsOn() const {
         return services_.output_profile_store.destinations_on;
@@ -575,6 +583,11 @@ class TaggerSession final : public QObject {
     // destination) make them possible.
     bool wants_rename_{false};
     bool wants_move_{false};
+    // The folders the files are in, what the engine said of them, and the
+    // top folder chosen since, for the next Apply.
+    std::vector<std::string> left_folders_;
+    std::optional<operations::FolderTops> folder_tops_;
+    std::optional<operations::FolderTopChoice> folder_top_;
     int replaygain_grouping_{0};
     QString replaygain_expression_;
     std::vector<std::size_t> replaygain_retry_items_;

@@ -42,6 +42,8 @@ enum class OutputPathPreflightIssueKind : std::uint8_t {
     companion_target_conflict,
     // A CUE sheet names an audio file the plan renames.
     cue_reference_broken,
+    // The top folder chosen cannot be made one.
+    folder_top_unusable,
 };
 
 [[nodiscard]] std::string_view

@@ -10,6 +10,21 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 51 (2026-12-29)
+
+What a move leaves empty is cleaned up to a top folder.
+
+- `folders.tops {folders}` -> `{choices, top, differing, none_possible}`: for
+  files in `folders`, the folders that can be their top folder, nearest first,
+  and the one that is now -- null for none, or with `differing` when it is not
+  the same for all. `none_possible` is false below a music folder or a move
+  destination, which always is one.
+- A path plan (`paths.preflight`, `preparation.apply`) takes `folder_top`: the
+  top folder chosen, marked with a `.nodelete` before anything moves; an empty
+  path, none; null, as it is. Where it cannot be marked the preflight answers a
+  blocking `folder_top_unusable`.
+- `preparation.apply` answers `removed_folders`.
+
 ### Level 50 (2026-12-29)
 
 A kept list asks what its files are.

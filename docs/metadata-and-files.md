@@ -295,10 +295,30 @@ A track's own files -- its `.tkmeta` sidecar and its `.lrc` lyrics -- go with
 it on every rename and move, named as it is. Where every audio file of a folder
 goes to one other folder, the folder's images, CUE sheets, playlists, logs
 (`.log`, `.nfo`, `.accurip`) and checksums (`.md5`, `.sfv`, `.ffp`) go with
-them, planned and checked like the audio; anything else stays. A CUE sheet naming a renamed file has its `FILE` lines rewritten and
-every other byte kept. The emptied folder is removed -- only that folder, never
-a parent, which may be the library. Save folder covers before moving files away
-from them.
+them, planned and checked like the audio; anything else stays. A CUE sheet
+naming a renamed file has its `FILE` lines rewritten and every other byte kept.
+Save folder covers before moving files away from them.
+
+### Empty folders
+
+A folder a move leaves empty is removed; one that holds anything stays. What
+file managers write (`Thumbs.db`, `.DS_Store`, `desktop.ini`) does not count,
+and goes with the folder. How far up this goes is a **top folder**: it is never
+removed itself, and every folder emptied below it is. A folder is one when it
+
+- holds a file named `.nodelete`, made by hand or by Melody, or
+- is a music folder of the library or a move destination, unless it is the home
+  folder or above it.
+
+The nearest one counts. Below none, only the folder the files were in goes, so
+a download folder with a `.nodelete` in it survives being emptied.
+
+**Remove empty folders**, below **Move files** in the Apply actions, shows what
+holds for the files being edited and changes it: only their own folder, none,
+or everything below one of the folders they are in. **Apply** then makes the
+`.nodelete` there and deletes those nearer to the files -- empty ones only; one
+with something written in it blocks Apply. Undo makes the folders again, and
+leaves the `.nodelete`.
 
 After a move the engine's library, lists, history and playback follow the new
 path; playback does not stop, and the queue and Up Next follow. Other engines
