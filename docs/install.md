@@ -7,37 +7,29 @@ the features described here.
 
 ## Arch Linux
 
-### Signed packages for x86_64
-
-Follow the [Mooned repository instructions](https://repo.mooned.de/) to
-trust the signing key and add `[mooned]` to `/etc/pacman.conf`. Then pick the
-command for this machine.
-
-| What you want | Install |
+| What you want | Package |
 | --- | --- |
-| Desktop player with its local engine and `melody-pick` | `sudo pacman -Syu melody-git` |
-| [Melody Tagger](standalone-tagger.md) with its local engine | `sudo pacman -Syu melody-tagger-git` |
-| Both desktop applications | `sudo pacman -Syu melody-git melody-tagger-git` |
-| [Library server](setup.md#the-library-on-a-server) with the CLI for setup | `sudo pacman -Syu melodyd-git melody-cli-git` |
-| [Speakers](setup.md#speakers-and-the-phone) on a machine without an engine | `sudo pacman -Syu melody-agent-git` |
-| Command-line control and scripts | `sudo pacman -Syu melody-cli-git` |
-| File change notifications from a [NAS](melody.md#a-nas-that-cant-run-the-engine) | `sudo pacman -Syu melody-watch-git` |
-| Server for [listening together](together.md) with friends | `sudo pacman -Syu melody-together-git` |
+| Desktop player with its local engine and `melody-pick` | `melody-git` |
+| [Melody Tagger](standalone-tagger.md) with its local engine | `melody-tagger-git` |
+| [Library server](setup.md#the-library-on-a-server) with the CLI for setup | `melodyd-git` and `melody-cli-git` |
+| [Speakers](setup.md#speakers-and-the-phone) on a machine without an engine | `melody-agent-git` |
+| Command-line control and scripts | `melody-cli-git` |
+| File change notifications from a [NAS](melody.md#a-nas-that-cant-run-the-engine) | `melody-watch-git` |
+| Server for [listening together](together.md) with friends | `melody-together-git` |
+
+The AUR has all of them but `melody-tagger-git` and `melody-together-git`. For
+example, `yay -S melody-git` builds the desktop app and its dependencies. Use
+`yay -Syu --devel` to rebuild them when Melody has changed.
 
 Start **Melody** to [set up your library](setup.md). For tagging alone,
 right-click a folder and choose **Open With → Melody Tagger**. Both apps
 depend on `melodyd-git` and share the same local engine.
 
-### Building Arch packages
+### Building from the recipes
 
-The AUR has `melody-git`, `melodyd-git`, `melody-agent-git`, `melody-cli-git`
-and `melody-watch-git`. For example, `yay -S melody-git` builds the desktop
-app and its dependencies. Use `yay -Syu --devel` to rebuild packages installed
-from the AUR. The signed packages above update with `pacman -Syu`.
-
-The [Arch recipes](../packaging/arch/README.md) also include the standalone
-tagger and the listening-room server. The `melodyd-git` recipe builds both
-the engine and the agent. To build and install both, start in the
+The [Arch recipes](../packaging/arch/README.md) build every package, the
+standalone tagger and the listening-room server included. The `melodyd-git`
+recipe builds both the engine and the agent. To build and install both, start in the
 repository root.
 
 ```sh

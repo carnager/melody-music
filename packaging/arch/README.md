@@ -1,6 +1,6 @@
 # Arch Linux packages
 
-For prebuilt x86_64 packages, follow the [Arch installation guide](../../docs/install.md#arch-linux).
+Which one to install is in the [installation guide](../../docs/install.md#arch-linux).
 The recipes here build the following packages.
 
 | Package | What |
