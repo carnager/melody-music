@@ -68,6 +68,11 @@ class FakeAudiodump(http.server.BaseHTTPRequestHandler):
         drive = FakeAudiodump.drive
         if path == "/drives":
             return self.answer(200, {"drives": [drive]})
+        if path == "/drives/sr0/releases" and drive["disc"]["discid"] == "disc-unknown":
+            return self.answer(200, {"discid": "disc-unknown", "found_by": "lengths", "releases": [
+                {"release": DIGITAL_RELEASE,
+                 "medium": {"medium": 1, "fits": True, "discid_match": False,
+                            "note": "fits: every track within 0.4 s"}}]})
         if path == "/drives/sr0/releases":
             return self.answer(200, {"discid": drive["disc"]["discid"], "releases": [
                 {"release": release(CD, "Record", [("CD", 3), ("CD", 2)]),
@@ -161,6 +166,20 @@ class AudiodumpPluginTest(unittest.TestCase):
     def button(self, answer, text):
         return next(b for p in answer["parts"] for b in p.get("buttons") or []
                     if b["text"] == text)
+
+    def test_a_disc_musicbrainz_does_not_know_shows_releases_as_long(self):
+        FakeAudiodump.drive["disc"] = disc("disc-unknown", 3)
+        answer = self.run_plugin("panel")
+        headings = [p["heading"] for p in answer["parts"] if "heading" in p]
+        self.assertIn("Releases with tracks as long", headings)
+        self.assertNotIn("Releases with this disc", headings)
+        row = self.rows(answer)[1]
+        self.assertEqual(row["track"], "Record")
+        self.assertTrue(row["detail"].endswith("disc 1 · fits: every track within 0.4 s"), row)
+        # A guess is not the button to press.
+        self.assertEqual((row["buttons"][0]["text"], row["buttons"][0]["role"]), ("Rip", "normal"))
+        # Kept with the lookup: said the same the next time.
+        self.assertEqual(self.run_plugin("panel")["parts"], answer["parts"])
 
     def test_a_disc_is_ripped_with_a_release_of_its_disc_id(self):
         answer = self.run_plugin("panel")

@@ -193,7 +193,8 @@ def choose_link(drive, disc, release):
 
 
 def lookup(daemon, state, drive, disc, again=False):
-    """The releases holding the disc's disc ID, asked once per disc: MusicBrainz is slow."""
+    """The releases holding the disc's disc ID -- or, when MusicBrainz doesn't
+    know it, those with tracks as long -- asked once per disc: MusicBrainz is slow."""
     discid = disc.get("discid")
     if not discid:
         return {"releases": []}
@@ -201,8 +202,9 @@ def lookup(daemon, state, drive, disc, again=False):
     if discid in lookups and not again:
         return lookups[discid]
     try:
-        found = {"releases": daemon.ask("GET", "/drives/%s/releases" % drive["id"],
-                                        timeout=25).get("releases") or []}
+        answer = daemon.ask("GET", "/drives/%s/releases" % drive["id"], timeout=25)
+        found = {"releases": answer.get("releases") or [],
+                 "by_length": answer.get("found_by") == "lengths"}
     except Refused as error:
         # Not kept: asked again next time.
         return {"error": str(error)}
@@ -298,7 +300,12 @@ def disc_parts(daemon, state, drive, parts):
                                "url": choose_link(drive, disc, first), "role": "primary"},
                               {"text": "Rip without tags", "action": "rip",
                                "value": json.dumps({"drive": drive["id"]}), "role": "quiet"}]})
-    parts.append({"heading": "Releases with this disc"})
+    by_length = found.get("by_length") and found["releases"]
+    parts.append({"heading": "Releases with tracks as long" if by_length
+                  else "Releases with this disc"})
+    if by_length:
+        parts.append({"paragraph": "MusicBrainz does not know this disc. These have tracks as "
+                                   "long as its, the closest first: check that it is the one."})
     if found.get("error"):
         parts.append({"status": found["error"],
                       "buttons": [{"text": "Ask again", "action": "lookup",
@@ -311,8 +318,13 @@ def disc_parts(daemon, state, drive, parts):
         detail = release_facts(release)
         if len(release.get("media") or []) > 1 and fitted.get("medium"):
             detail += " · disc %d" % fitted["medium"]
+        button = rip_button(drive, release.get("id"), fitted)
+        if by_length:
+            # A guess: said how near, and not offered as the thing to do.
+            detail = " · ".join(p for p in (detail, fitted.get("note")) if p)
+            button["role"] = "normal"
         parts.append({"track": release.get("title") or "", "artist": release.get("artist") or "",
-                      "detail": detail, "buttons": [rip_button(drive, release.get("id"), fitted)]})
+                      "detail": detail, "buttons": [button]})
 
 
 def track_detail(track, rip):
