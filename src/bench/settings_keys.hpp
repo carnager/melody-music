@@ -22,6 +22,8 @@ struct SettingsKeys {
     static constexpr auto discogs_token_key = "musicbrainz/discogs-token";
     // Artist photos prefer fanart.tv where a personal API key is set.
     static constexpr auto fanart_api_key = "musicbrainz/fanart-api-key";
+    // A MusicBrainz server of one's own, asked instead of musicbrainz.org.
+    static constexpr auto musicbrainz_server_key = "musicbrainz/server";
     // Whether the engine also saves fetched artist images into the music library,
     // and where ("artist-folder" or "library-hidden").
     static constexpr auto artist_image_store_key = "artwork/artist-image-store";

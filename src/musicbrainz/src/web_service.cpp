@@ -25,8 +25,6 @@ bool is_musicbrainz_id(const std::string_view id) { return core::StableId::parse
 
 namespace {
 
-constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
-
 // Lucene phrase escaping: the value is embedded inside double quotes, so
 // only the quote and backslash need escaping.
 [[nodiscard]] std::string lucene_phrase(const std::string_view value) {

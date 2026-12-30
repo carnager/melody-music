@@ -190,6 +190,8 @@ class RemoteFileWork final {
     [[nodiscard]] core::Result<void> set_discogs_token(const std::string& token);
     // The fanart.tv API key for artist-photo lookups (empty: forgotten).
     [[nodiscard]] core::Result<void> set_fanart_key(const std::string& key);
+    // The MusicBrainz server asked instead of musicbrainz.org (empty: none).
+    [[nodiscard]] core::Result<void> set_musicbrainz_server(const std::string& address);
     // Whether fetched artist images are also saved into the music library,
     // and where ("artist-folder" or "library-hidden").
     [[nodiscard]] core::Result<void> set_artist_image_storage(bool store,

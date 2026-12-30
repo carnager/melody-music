@@ -6,6 +6,7 @@
 
 #include "test_checks.hpp"
 #include "trackknife/convert/preset.hpp"
+#include "trackknife/core/posix.hpp"
 #include "trackknife/engine/convert_wire.hpp"
 #include "trackknife/engine/file_work_methods.hpp"
 #include "trackknife/engine/file_work_wire.hpp"
@@ -44,14 +45,18 @@
 #include <fileref.h>
 #include <tpropertymap.h>
 
+#include <arpa/inet.h>
 #include <flacfile.h>
 #include <id3v2tag.h>
 #include <mp4file.h>
 #include <mp4tag.h>
 #include <mpegfile.h>
+#include <netinet/in.h>
 #include <popularimeterframe.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <textidentificationframe.h>
+#include <unistd.h>
 #include <xiphcomment.h>
 
 #include <array>
@@ -69,6 +74,7 @@
 #include <numbers>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -1933,6 +1939,11 @@ void a_client_does_file_work_through_the_engine(const std::filesystem::path& dir
     // And the Discogs token, on its own.
     require(remote.set_discogs_token("handed-over").has_value() && services.has_discogs_token(),
             "the Discogs token is handed to the engine");
+    require(remote.set_musicbrainz_server("server:5000").has_value() &&
+                services.musicbrainz_server() == "http://server:5000",
+            "and the MusicBrainz server's address");
+    require(remote.set_musicbrainz_server("").has_value() && services.musicbrainz_server().empty(),
+            "which is forgotten when emptied");
     // Artwork: what a file holds, an image handed over, a plan built from the
     // engine's reading and written by it.
     {
@@ -2129,6 +2140,58 @@ void the_engine_makes_the_taggers_lookups(const std::filesystem::path& parent) {
     }
     const auto served = services.fetch(url, {});
     require(served && *served == cached, "a cached answer is served as it was");
+
+    // A MusicBrainz server of one's own is asked in musicbrainz.org's place, not
+    // the cache, and what it says is not kept.
+    {
+        const auto listener = core::socket_cloexec(AF_INET, SOCK_STREAM, 0);
+        require(listener >= 0, "a socket for a server of one's own");
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        socklen_t length = sizeof(address);
+        require(::bind(listener, reinterpret_cast<sockaddr*>(&address), length) == 0 &&
+                    ::listen(listener, 1) == 0 &&
+                    ::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &length) == 0,
+                "a server of one's own listens");
+        std::string request;
+        std::thread own{[listener, &request] {
+            const auto connection = core::accept_cloexec(listener);
+            if (connection < 0) {
+                return;
+            }
+            std::array<char, 4096> buffer{};
+            while (!request.contains("\r\n\r\n")) {
+                const auto received = ::recv(connection, buffer.data(), buffer.size(), 0);
+                if (received <= 0) {
+                    break;
+                }
+                request.append(buffer.data(), static_cast<std::size_t>(received));
+            }
+            const std::string_view answer = "HTTP/1.1 200 OK\r\nContent-Length: 14\r\n"
+                                            "Connection: close\r\n\r\n{\"id\":\"asked\"}";
+            static_cast<void>(::send(connection, answer.data(), answer.size(), 0));
+            ::close(connection);
+        }};
+        const auto server = "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port));
+        const auto set = services.set_musicbrainz_server(server + "/ws/2/");
+        const auto asked = services.fetch(url, {});
+        ::shutdown(listener, SHUT_RDWR);
+        own.join();
+        ::close(listener);
+        require(set.has_value() && services.musicbrainz_server() == server, "its address is kept");
+        require(asked && *asked == R"({"id":"asked"})", "it is asked, not the cache");
+        require(request.starts_with("GET /ws/2/release/cached?fmt=json HTTP/"),
+                "for what musicbrainz.org would have been");
+        require(!services.set_musicbrainz_server("ftp://server") &&
+                    services.musicbrainz_server() == server,
+                "an address that is none changes nothing");
+        require(services.set_musicbrainz_server("").has_value() &&
+                    services.musicbrainz_server().empty(),
+                "and forgotten when emptied");
+        const auto back = services.fetch(url, {});
+        require(back && *back == cached, "its answer was not kept in the cache");
+    }
 
     // Only answers are served from the cache: an archive's 404 page an older
     // engine kept for a release with no covers is not served as its listing

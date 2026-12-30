@@ -702,6 +702,7 @@ void configureTaggerLookups(engine::RemoteFileWork& work, bool include_cleared) 
     send(SettingsKeys::acoustid_client_key, &engine::RemoteFileWork::set_acoustid_key);
     send(SettingsKeys::discogs_token_key, &engine::RemoteFileWork::set_discogs_token);
     send(SettingsKeys::fanart_api_key, &engine::RemoteFileWork::set_fanart_key);
+    send(SettingsKeys::musicbrainz_server_key, &engine::RemoteFileWork::set_musicbrainz_server);
     if (chosen.contains(QLatin1String(SettingsKeys::artist_image_store_key)) ||
         chosen.contains(QLatin1String(SettingsKeys::artist_image_location_key))) {
         static_cast<void>(work.set_artist_image_storage(

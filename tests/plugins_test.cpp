@@ -1036,9 +1036,11 @@ printf '%s|%s\n' "$MELODY_PLUGIN_STATE_DIR" "$MELODY_PLUGIN_CACHE_DIR"
         base.insert(QStringLiteral("PATH"),
                     QStringList{QStringLiteral("/custom/bin"), QStringLiteral("/usr/bin")}.join(
                         QDir::listSeparator()));
-        const auto linux_like = pluginProcessEnvironment(base, expected_state, expected_cache,
-                                                         QStringLiteral("/usr/bin"),
-                                                         QStringLiteral("/usr/bin/melody-cli"));
+        const auto linux_like = pluginProcessEnvironment(
+            base, expected_state, expected_cache, QStringLiteral("/usr/bin"),
+            QStringLiteral("/usr/bin/melody-cli"), {}, {}, QStringLiteral("http://server:5000"));
+        QCOMPARE(linux_like.value(QStringLiteral("MELODY_MUSICBRAINZ")),
+                 QStringLiteral("http://server:5000"));
         QCOMPARE(linux_like.value(QStringLiteral("MELODY_CLI")),
                  QStringLiteral("/usr/bin/melody-cli"));
         const auto linux_path =

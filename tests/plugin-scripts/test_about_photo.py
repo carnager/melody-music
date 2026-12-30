@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PLUGIN = os.path.join(os.path.dirname(__file__), "..", "..", "plugins", "about", "about")
 MBID = "05106775-5d45-4131-aecc-1177f813ba11"
@@ -23,6 +24,29 @@ def load():
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
+
+
+class OwnServer(unittest.TestCase):
+    def test_it_is_asked_in_musicbrainz_orgs_place_without_waiting(self):
+        about = load()
+        asked = []
+
+        def urlopen(request, timeout):
+            asked.append(request.full_url)
+            return io.BytesIO(b"{}")
+
+        def turn():
+            asked.append("turn")
+        about.musicbrainz_turn = turn
+        path = "/ws/2/artist/%s?fmt=json" % MBID
+        with mock.patch.object(about.urllib.request, "urlopen", urlopen):
+            with mock.patch.dict(os.environ, {"MELODY_MUSICBRAINZ": "http://server:5000"}):
+                about.fetch("https://musicbrainz.org" + path)
+            with mock.patch.dict(os.environ):
+                os.environ.pop("MELODY_MUSICBRAINZ", None)
+                about.fetch("https://musicbrainz.org" + path)
+        self.assertEqual(asked, ["http://server:5000" + path,
+                                 "turn", "https://musicbrainz.org" + path])
 
 
 class ArtistPhoto(unittest.TestCase):

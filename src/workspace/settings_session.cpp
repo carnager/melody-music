@@ -9,6 +9,7 @@
 #include "trackknife/audio/local_audition.hpp"
 #include "trackknife/audio/local_playback.hpp"
 #include "trackknife/metadata/ratings.hpp"
+#include "trackknife/musicbrainz/web_service.hpp"
 #include "workspace/color_scheme.hpp"
 #include "workspace/sources.hpp"
 
@@ -115,6 +116,7 @@ SettingsSession::SettingsSession(QObject* parent) : QObject(parent) {
     read(QLatin1String(SettingsKeys::acoustid_client_key), QString{});
     read(QLatin1String(SettingsKeys::discogs_token_key), QString{});
     read(QLatin1String(SettingsKeys::fanart_api_key), QString{});
+    read(QLatin1String(SettingsKeys::musicbrainz_server_key), QString{});
     read(QLatin1String(SettingsKeys::artist_image_store_key), false);
     read(QLatin1String(SettingsKeys::artist_image_location_key), QStringLiteral("artist-folder"));
 
@@ -157,6 +159,16 @@ QString SettingsSession::ratingBackupNote(const QString& name) {
             .arg(name.trimmed().toUpper());
     }
     return {};
+}
+
+QString SettingsSession::musicbrainzServerNote(const QString& address) {
+    if (!musicbrainz::server_address(address.toStdString())) {
+        return QStringLiteral("This is no server's address, which is like http://server:5000: "
+                              "it is not used.");
+    }
+    return QStringLiteral("A MusicBrainz server of your own, such as http://server:5000, asked "
+                          "instead of musicbrainz.org. Engines ask it, so it has to be reachable "
+                          "from their computers. Empty: musicbrainz.org, which needs no account.");
 }
 
 std::vector<SettingsSession::Choice> SettingsSession::colorSchemes() {
@@ -314,9 +326,10 @@ std::optional<SettingsSession::Page> SettingsSession::save() {
         }
         settings.setValue(entry.key(), entry.value());
     }
-    for (const auto* key : {SettingsKeys::acoustid_client_key, SettingsKeys::discogs_token_key,
-                            SettingsKeys::fanart_api_key, SettingsKeys::engine_listen_key,
-                            SettingsKeys::artwork_folder_image_name_key}) {
+    for (const auto* key :
+         {SettingsKeys::acoustid_client_key, SettingsKeys::discogs_token_key,
+          SettingsKeys::fanart_api_key, SettingsKeys::musicbrainz_server_key,
+          SettingsKeys::engine_listen_key, SettingsKeys::artwork_folder_image_name_key}) {
         settings.setValue(QLatin1String(key), trimmed(QLatin1String(key)));
     }
     // The engines elsewhere, those with an address.

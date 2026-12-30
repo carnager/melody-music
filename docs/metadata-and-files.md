@@ -70,6 +70,11 @@ files already tagged with a release start on it. Each version of a release is
 its own candidate. Where the engine has a Discogs token, Discogs is asked
 after MusicBrainz and its releases are listed after.
 
+A MusicBrainz server of your own, set under Settings › Metadata services, is
+asked instead of musicbrainz.org -- without the pause of a second between
+requests, and with nothing kept, as it is as quick as the cache. The engine
+asks it, so its address has to be right from the engine's computer.
+
 A selection holding several albums is identified one album at a time
 (**Previous**/**Next**, **Alt+Page Up/Down**); the albums ahead are looked up
 in the background. **Skip** leaves an album as it is. **Apply N albums**

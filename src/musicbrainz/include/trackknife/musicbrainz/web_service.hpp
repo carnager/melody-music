@@ -21,6 +21,15 @@ inline constexpr int minimum_request_interval_ms = 1'100;
 inline constexpr std::int64_t response_cache_ttl_seconds = 14LL * 24 * 60 * 60;
 inline constexpr std::size_t response_cache_maximum_entries = 10'000U;
 
+// Every request names musicbrainz.org; an engine with a MusicBrainz server of
+// one's own asks that one instead.
+inline constexpr std::string_view musicbrainz_origin = "https://musicbrainz.org";
+inline constexpr std::string_view web_service_root = "https://musicbrainz.org/ws/2";
+// The address of such a server as typed -- http:// when it does not say, with
+// or without /ws/2 -- as what stands in for musicbrainz_origin. Empty for none,
+// and for musicbrainz.org itself.
+[[nodiscard]] core::Result<std::string> server_address(std::string_view typed);
+
 [[nodiscard]] bool is_musicbrainz_id(std::string_view id);
 
 struct WebServiceLimits {

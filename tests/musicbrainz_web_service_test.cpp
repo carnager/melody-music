@@ -17,6 +17,22 @@ using checks::failures;
 
 using namespace trackknife::musicbrainz;
 
+void serverAddressReadsWhatIsTyped() {
+    for (const auto* typed : {"server:5000", " http://server:5000/ ", "http://server:5000/ws/2",
+                              "http://server:5000/ws/2/"}) {
+        const auto address = server_address(typed);
+        CHECK(address.has_value() && *address == "http://server:5000");
+    }
+    CHECK(server_address("https://home.example/mb").value_or("") == "https://home.example/mb");
+    for (const auto* none : {"", "  ", "musicbrainz.org", "https://musicbrainz.org/ws/2/"}) {
+        const auto address = server_address(none);
+        CHECK(address.has_value() && address->empty());
+    }
+    for (const auto* wrong : {"ftp://server", "http://", "/ws/2", "my server", "server?x=1"}) {
+        CHECK(!server_address(wrong).has_value());
+    }
+}
+
 void searchUrlEscapesLuceneAndPercentEncodes() {
     const auto url = build_release_search_url(ReleaseSearchQuery{
         .artist = "AC/DC \"Live\"",
@@ -699,6 +715,7 @@ void discogsReleasesSplitIntoDiscs() {
 } // namespace
 
 int main() {
+    serverAddressReadsWhatIsTyped();
     searchUrlEscapesLuceneAndPercentEncodes();
     lookupUrlRequiresAReleaseId();
     releaseIdsAreFoundInLinks();

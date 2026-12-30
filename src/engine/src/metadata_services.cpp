@@ -96,8 +96,10 @@ perform(const std::string& url, const std::optional<std::string>& form,
     CollectTarget target{.body = &body, .limit = max_bytes};
     Transfer transfer{.cancellation = &cancellation};
     curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
-    curl_easy_setopt(curl.get(), CURLOPT_PROTOCOLS_STR, "https");
-    curl_easy_setopt(curl.get(), CURLOPT_REDIR_PROTOCOLS_STR, "https");
+    // Only a MusicBrainz server of one's own is ever asked over HTTP.
+    const auto* protocols = url.starts_with("http://") ? "http,https" : "https";
+    curl_easy_setopt(curl.get(), CURLOPT_PROTOCOLS_STR, protocols);
+    curl_easy_setopt(curl.get(), CURLOPT_REDIR_PROTOCOLS_STR, protocols);
     curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 1L);
     curl_easy_setopt(curl.get(), CURLOPT_MAXREDIRS, 5L);
     curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, user_agent);
@@ -192,7 +194,8 @@ namespace {
 
 MetadataServices::MetadataServices(std::filesystem::path database, std::filesystem::path state)
     : database_(std::move(database)), key_file_(state / "acoustid.key"),
-      discogs_file_(state / "discogs.token"), fanart_file_(state / "fanart.key") {}
+      discogs_file_(state / "discogs.token"), fanart_file_(state / "fanart.key"),
+      server_file_(state / "musicbrainz.server") {}
 
 core::Result<MetadataServices::HttpAnswer>
 MetadataServices::https_get(const std::string& url, const core::CancellationToken& cancellation,
@@ -285,13 +288,20 @@ core::Result<std::string> MetadataServices::fetch(const std::string& url,
         }
         authorization = "Discogs token=" + token;
     }
+    // A MusicBrainz server of one's own is asked in musicbrainz.org's place, as
+    // often as wanted, and nothing it says is kept: it is as quick, and newer.
+    const auto server =
+        url.starts_with(musicbrainz::web_service_root) ? musicbrainz_server() : std::string{};
+    const auto asked =
+        server.empty() ? url : server + url.substr(musicbrainz::musicbrainz_origin.size());
     const auto now = static_cast<std::int64_t>(std::time(nullptr));
     // A release's listing of covers, as against one of its images.
     const auto listing = is_cover_listing(url);
     // Cache first: a lookup already made is not made again, and not paced.
     // Only answers are kept -- a cached page that is no JSON where JSON is
     // answered is an error page an older engine kept, and is asked again.
-    if (auto cache = persistence::SqliteMusicBrainzResponseCache::open(database_)) {
+    if (auto cache = persistence::SqliteMusicBrainzResponseCache::open(database_);
+        server.empty() && cache) {
         if (auto loaded = cache->load(url, now, musicbrainz::response_cache_ttl_seconds);
             loaded && *loaded) {
             const auto& bytes = **loaded;
@@ -321,13 +331,13 @@ core::Result<std::string> MetadataServices::fetch(const std::string& url,
         if (discogs) {
             pace(last_discogs_,
                  std::chrono::milliseconds{musicbrainz::discogs_minimum_request_interval_ms});
-        } else {
+        } else if (server.empty()) {
             pace(last_musicbrainz_,
                  std::chrono::milliseconds{musicbrainz::minimum_request_interval_ms});
         }
         std::int64_t retry_after = 0;
         status = 0;
-        body = perform(url, std::nullopt, cancellation, &status, &retry_after, authorization);
+        body = perform(asked, std::nullopt, cancellation, &status, &retry_after, authorization);
         // No answer, or a failure on the service's side, is asked
         // again before it is handed on: a lookup is not lost to one dropped
         // connection.
@@ -369,7 +379,8 @@ core::Result<std::string> MetadataServices::fetch(const std::string& url,
         status = 200;
     }
     if (status >= 200 && status < 300) {
-        if (auto cache = persistence::SqliteMusicBrainzResponseCache::open(database_)) {
+        if (auto cache = persistence::SqliteMusicBrainzResponseCache::open(database_);
+            server.empty() && cache) {
             static_cast<void>(cache->store(url, *body, now, musicbrainz::response_cache_ttl_seconds,
                                            musicbrainz::response_cache_maximum_entries));
         }
@@ -514,6 +525,16 @@ core::Result<void> MetadataServices::set_fanart_key(const std::string& key) {
     return keep_secret(fanart_file_, key);
 }
 
+std::string MetadataServices::musicbrainz_server() { return secret(server_file_); }
+
+core::Result<void> MetadataServices::set_musicbrainz_server(const std::string& address) {
+    auto server = musicbrainz::server_address(address);
+    if (!server) {
+        return std::unexpected(std::move(server.error()));
+    }
+    return keep_secret(server_file_, *server);
+}
+
 core::Result<void> MetadataServices::keep_secret(const std::filesystem::path& file,
                                                  const std::string& key) {
     const std::lock_guard guard{key_mutex_};
@@ -602,7 +623,8 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
     const auto status_json = [&services, artist_images] {
         Json answer{{"acoustid", services.has_acoustid_key()},
                     {"discogs", services.has_discogs_token()},
-                    {"fanart", services.has_fanart_key()}};
+                    {"fanart", services.has_fanart_key()},
+                    {"musicbrainz_server", services.musicbrainz_server()}};
         if (artist_images != nullptr) {
             answer["artist_image_store"] = artist_images->store_in_library();
             answer["artist_image_location"] =
@@ -620,6 +642,7 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
             const auto key = params.find("acoustid_client_key");
             const auto token = params.find("discogs_token");
             const auto fanart = params.find("fanart_key");
+            const auto server = params.find("musicbrainz_server");
             const auto store = params.find("artist_image_store");
             const auto location = params.find("artist_image_location");
             const auto given_str = [&params](const Json::const_iterator found) {
@@ -628,8 +651,8 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
             const auto given_bool = [&params](const Json::const_iterator found) {
                 return found != params.end() && found->is_boolean();
             };
-            if (!given_str(key) && !given_str(token) && !given_str(fanart) && !given_bool(store) &&
-                !given_str(location)) {
+            if (!given_str(key) && !given_str(token) && !given_str(fanart) && !given_str(server) &&
+                !given_bool(store) && !given_str(location)) {
                 return core::fail(core::ErrorCode::invalid_argument,
                                   "at least one metadata service setting is required",
                                   {{.key = "param", .value = "acoustid_client_key"}});
@@ -656,6 +679,12 @@ void register_metadata_service_methods(protocol::Dispatcher& dispatcher, Metadat
             }
             if (given_str(fanart)) {
                 if (auto kept = services.set_fanart_key(fanart->get<std::string>()); !kept) {
+                    return std::unexpected(std::move(kept.error()));
+                }
+            }
+            if (given_str(server)) {
+                if (auto kept = services.set_musicbrainz_server(server->get<std::string>());
+                    !kept) {
                     return std::unexpected(std::move(kept.error()));
                 }
             }

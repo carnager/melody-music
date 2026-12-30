@@ -3,6 +3,7 @@
 #include "workspace/plugins.hpp"
 
 #include "bench/settings_keys.hpp"
+#include "trackknife/musicbrainz/web_service.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -1961,7 +1962,8 @@ QProcessEnvironment pluginProcessEnvironment(QProcessEnvironment env, const QStr
                                              const QString& cache_dir, const QString& app_dir,
                                              const QString& melody_cli,
                                              const QString& engine_address,
-                                             const QString& engine_password) {
+                                             const QString& engine_password,
+                                             const QString& musicbrainz_server) {
     env.insert(QStringLiteral("MELODY_PLUGIN_STATE_DIR"), state_dir);
     env.insert(QStringLiteral("MELODY_PLUGIN_CACHE_DIR"), cache_dir);
     if (!melody_cli.isEmpty()) {
@@ -1972,6 +1974,9 @@ QProcessEnvironment pluginProcessEnvironment(QProcessEnvironment env, const QStr
     }
     if (!engine_password.isEmpty()) {
         env.insert(QStringLiteral("MELODY_PASSWORD"), engine_password);
+    }
+    if (!musicbrainz_server.isEmpty()) {
+        env.insert(QStringLiteral("MELODY_MUSICBRAINZ"), musicbrainz_server);
     }
     // Append missing fallback directories to the end of PATH so GUI launches
     // with a stripped PATH (such as macOS .app bundles) still find melody-cli
@@ -2078,9 +2083,15 @@ void PluginProgram::start(QByteArray input, QObject& context,
     }
     const auto engine_password =
         QSettings{}.value(QLatin1String(SettingsKeys::engine_password_key)).toString().trimmed();
-    const auto env = pluginProcessEnvironment(QProcessEnvironment::systemEnvironment(), state_dir,
-                                              cache_dir, QCoreApplication::applicationDirPath(),
-                                              melody_cli, engine_address, engine_password);
+    const auto musicbrainz_server =
+        musicbrainz::server_address(QSettings{}
+                                        .value(QLatin1String(SettingsKeys::musicbrainz_server_key))
+                                        .toString()
+                                        .toStdString());
+    const auto env = pluginProcessEnvironment(
+        QProcessEnvironment::systemEnvironment(), state_dir, cache_dir,
+        QCoreApplication::applicationDirPath(), melody_cli, engine_address, engine_password,
+        QString::fromStdString(musicbrainz_server.value_or(std::string{})));
     process->setProcessEnvironment(env);
 #ifdef Q_OS_UNIX
     process->setChildProcessModifier([] { ::setpgid(0, 0); });

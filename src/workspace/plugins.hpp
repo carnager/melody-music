@@ -527,13 +527,13 @@ struct PluginOutcome {
 
 // The environment a plugin process runs with: MELODY_PLUGIN_STATE_DIR,
 // MELODY_PLUGIN_CACHE_DIR, MELODY_CLI when found, MELODY_SERVER /
-// MELODY_PASSWORD for the engine Melody is talking to, and missing fallback
+// MELODY_PASSWORD for the engine Melody is talking to, MELODY_MUSICBRAINZ
+// where a MusicBrainz server of one's own is set, and missing fallback
 // directories appended (never prepended) to PATH.
-[[nodiscard]] QProcessEnvironment
-pluginProcessEnvironment(QProcessEnvironment base, const QString& state_dir,
-                         const QString& cache_dir, const QString& app_dir,
-                         const QString& melody_cli, const QString& engine_address = {},
-                         const QString& engine_password = {});
+[[nodiscard]] QProcessEnvironment pluginProcessEnvironment(
+    QProcessEnvironment base, const QString& state_dir, const QString& cache_dir,
+    const QString& app_dir, const QString& melody_cli, const QString& engine_address = {},
+    const QString& engine_password = {}, const QString& musicbrainz_server = {});
 
 // Everything a queued program needs from the manifest, even after a reload.
 // Destroying its context stops the process and discards the reply.

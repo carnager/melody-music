@@ -160,6 +160,9 @@ It runs in its own folder and gets the choice on stdin, as one JSON object:
   directly to it, passes `MELODY_SERVER` (when talking to a remote engine) and
   `MELODY_PASSWORD` (when set in Settings), and appends any missing fallback
   bin directories to the end of `PATH` (never shadowing the user's own `PATH`).
+- `MELODY_MUSICBRAINZ` is the MusicBrainz server set in Settings, such as
+  `http://server:5000`: ask it instead of `https://musicbrainz.org`, and as
+  often as you like. Unset, there is none.
 - An album is its album artist, title and date; tracks without an album tag
   are an album of their folder.
 - `engine` is where the files are; a plugin that wants more can ask it

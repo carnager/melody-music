@@ -50,6 +50,9 @@ class SettingsSession final : public QObject {
     // the copy, a warning when it is an official tag whose content the copy
     // replaces, or nothing.
     [[nodiscard]] static QString ratingBackupNote(const QString& name);
+    // What to say under the MusicBrainz server's address: what it is for, or
+    // why it is none.
+    [[nodiscard]] static QString musicbrainzServerNote(const QString& address);
     [[nodiscard]] static std::vector<Choice> fetchSources();
     [[nodiscard]] static std::vector<Choice> artistImageLocations();
     [[nodiscard]] static QStringList folderImageNames();

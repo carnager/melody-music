@@ -10,6 +10,15 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 53 (2026-12-30)
+
+A MusicBrainz server of one's own.
+
+- `metadata_services.set` accepts `musicbrainz_server` (string, empty for
+  musicbrainz.org), and `metadata_services.status` answers it. The engine asks
+  it wherever a `musicbrainz.fetch` or a lookup of its own names
+  `https://musicbrainz.org/ws/2/`: clients go on naming that.
+
 ### Level 52 (2026-12-29)
 
 A `.nodelete` is only read.

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 # What an engine without Qt needs -- building an AcoustID request,
-# and telling Discogs' interface and images.
+# telling Discogs' interface and images, and reading a server's address.
 add_library(trackknife_musicbrainz_core ${MELODY_LIBRARY_TYPE} src/acoustid_request.cpp src/bandcamp.cpp
-                                              src/discogs_request.cpp
+                                              src/discogs_request.cpp src/server_address.cpp
                                               include/trackknife/musicbrainz/acoustid.hpp
                                               include/trackknife/musicbrainz/bandcamp.hpp
                                               include/trackknife/musicbrainz/discogs.hpp)

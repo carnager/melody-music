@@ -24,11 +24,12 @@ class JobCatalog;
 //
 // Fetches reach only MusicBrainz's web service, the Cover Art Archive,
 // Bandcamp's album pages and Discogs' interface and images, over HTTPS: an
-// engine is not a way to fetch anything for anyone.
+// engine is not a way to fetch anything for anyone. A MusicBrainz server of
+// one's own takes musicbrainz.org's place, over HTTP too.
 class MetadataServices final {
   public:
-    // `database` holds the response cache; `state` the AcoustID key and the
-    // Discogs token.
+    // `database` holds the response cache; `state` the keys, the Discogs token
+    // and the MusicBrainz server's address.
     MetadataServices(std::filesystem::path database, std::filesystem::path state);
 
     [[nodiscard]] core::Result<std::string> fetch(const std::string& url,
@@ -56,6 +57,9 @@ class MetadataServices final {
     [[nodiscard]] core::Result<void> set_fanart_key(const std::string& key);
     [[nodiscard]] bool has_fanart_key();
     [[nodiscard]] std::string fanart_key();
+    // The MusicBrainz server asked instead of musicbrainz.org; empty for none.
+    [[nodiscard]] core::Result<void> set_musicbrainz_server(const std::string& address);
+    [[nodiscard]] std::string musicbrainz_server();
 
     // One HTTPS GET on behalf of engine-internal lookups (never exposed to
     // arbitrary client URLs). Follows HTTPS redirects only and respects
@@ -104,6 +108,7 @@ class MetadataServices final {
     std::filesystem::path key_file_;
     std::filesystem::path discogs_file_;
     std::filesystem::path fanart_file_;
+    std::filesystem::path server_file_;
     std::mutex pacing_;
     std::chrono::steady_clock::time_point last_musicbrainz_{};
     std::chrono::steady_clock::time_point last_acoustid_{};
@@ -119,9 +124,10 @@ class MetadataServices final {
 void register_metadata_service_jobs(JobCatalog& jobs, MetadataServices& services);
 
 // metadata_services.set {acoustid_client_key?, discogs_token?, fanart_key?,
-// artist_image_store?, artist_image_location?} keeps what it is given (an
-// empty key forgets it); metadata_services.status answers {acoustid, discogs,
-// fanart, artist_image_store, artist_image_location}.
+// musicbrainz_server?, artist_image_store?, artist_image_location?} keeps what
+// it is given (an empty key or address forgets it); metadata_services.status
+// answers {acoustid, discogs, fanart, musicbrainz_server, artist_image_store,
+// artist_image_location}.
 void register_metadata_service_methods(protocol::Dispatcher& dispatcher, MetadataServices& services,
                                        ArtistImages* artist_images = nullptr);
 

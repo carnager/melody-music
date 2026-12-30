@@ -608,6 +608,11 @@ core::Result<void> RemoteFileWork::set_fanart_key(const std::string& key) {
         requests::call(client(), "metadata_services.set", Json{{"fanart_key", key}}));
 }
 
+core::Result<void> RemoteFileWork::set_musicbrainz_server(const std::string& address) {
+    return requests::acknowledge(
+        requests::call(client(), "metadata_services.set", Json{{"musicbrainz_server", address}}));
+}
+
 core::Result<void> RemoteFileWork::set_artist_image_storage(const bool store,
                                                             const std::string& location) {
     return requests::acknowledge(

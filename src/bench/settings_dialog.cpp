@@ -1134,11 +1134,23 @@ QWidget* SettingsDialog::coversPage() {
 QWidget* SettingsDialog::metadataServicesPage() {
     auto* metadata_services = new QWidget(this);
     auto* metadata_layout = pageLayout(metadata_services);
-    auto* musicbrainz_note =
-        settingsNote(QStringLiteral("MusicBrainz text search works without an account or API key. "
-                                    "Lookups start only when you request identification."),
-                     metadata_services);
-    metadata_layout->addWidget(musicbrainz_note);
+    auto* musicbrainz = new SectionCard(QStringLiteral("MusicBrainz"), metadata_services);
+    auto* musicbrainz_form = new QFormLayout;
+    auto* server = new QLineEdit(musicbrainz);
+    server->setObjectName(QStringLiteral("bench-settings-musicbrainz-server"));
+    server->setMaximumWidth(380);
+    server->setPlaceholderText(QStringLiteral("musicbrainz.org"));
+    bind(server, musicbrainz_server_key);
+    musicbrainz_form->addRow(QStringLiteral("Server:"), server);
+    musicbrainz->bodyLayout()->addLayout(musicbrainz_form);
+    auto* server_note = settingsNote({}, musicbrainz);
+    musicbrainz->bodyLayout()->addWidget(server_note);
+    const auto tell = [server, server_note] {
+        server_note->setText(SettingsSession::musicbrainzServerNote(server->text()));
+    };
+    connect(server, &QLineEdit::textChanged, this, tell);
+    tell();
+    metadata_layout->addWidget(musicbrainz);
 
     struct Service {
         QString name;
