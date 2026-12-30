@@ -295,6 +295,7 @@ class MusicBrainzIdentifyView final : public QWidget {
         auto* bottom = new QHBoxLayout;
         place_ = new QLabel(this);
         place_->setObjectName(QStringLiteral("bench-musicbrainz-identify-place"));
+        place_->setWordWrap(true);
         bottom->addWidget(place_, 1);
         previous_ = new QPushButton(QStringLiteral("Previous"), this);
         previous_->setObjectName(QStringLiteral("bench-musicbrainz-identify-previous"));
@@ -431,7 +432,7 @@ class MusicBrainzIdentifyView final : public QWidget {
                                                      .arg(at + 1U)
                                                      .arg(session_->count())
                                                      .arg(session_->name(at))
-                                               : QString{});
+                                               : session_->refusal(at));
         previous_->setEnabled(at > 0U);
         next_->setEnabled(at + 1U < session_->count());
         const auto ready = session_->readyCount();

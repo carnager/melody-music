@@ -52,27 +52,44 @@ namespace {
 [[nodiscard]] std::vector<std::string> writable_values(const StagedMetadataSelection& selection,
                                                        const StagedMetadataPatchSet& draft,
                                                        const std::size_t item_index,
-                                                       const std::string& canonical_field) {
-    auto field_index = selection.field_index(canonical_field);
+                                                       const std::string& canonical_field,
+                                                       const std::string_view display_field = {}) {
+    const auto field_index = selection.existing_field(canonical_field, display_field);
     if (!field_index) {
-        // Non-conventional names such as TRACKTOTAL live in the exact-native
-        // registry once the draft ensures them; their patches count the same.
-        field_index = selection.exact_native_field_index(canonical_field);
+        return {};
     }
-    if (field_index) {
-        if (const auto* patch = draft.patch(item_index, *field_index)) {
-            return patch->kind == StagedMetadataPatchKind::remove_field ? std::vector<std::string>{}
-                                                                        : patch->values;
-        }
+    if (const auto* patch = draft.patch(item_index, *field_index)) {
+        return patch->kind == StagedMetadataPatchKind::remove_field ? std::vector<std::string>{}
+                                                                    : patch->values;
     }
+    const auto& exact = selection.field(*field_index).exact_native_name;
     std::vector<std::string> values;
     for (const auto& field : selection.source(item_index).baseline.fields) {
-        if (field.canonical_name == canonical_field &&
+        if ((exact ? canonicalize_native_field_name(field.native_name) == *exact
+                   : field.canonical_name == canonical_field) &&
             field.provenance == FieldProvenance::embedded) {
             values.insert(values.end(), field.values.begin(), field.values.end());
         }
     }
     return values;
+}
+
+// What the grid shows of the field, draft and all: a field no format names --
+// DISCOGS_RELEASE_ID -- by its spelling, as the grid knows it.
+[[nodiscard]] std::vector<std::string> shown_values(const StagedMetadataSelection& selection,
+                                                    const MetadataDocument& document,
+                                                    const ProposedFieldValues& proposed) {
+    const auto field_index =
+        selection.existing_field(proposed.canonical_field, proposed.display_field);
+    if (!field_index) {
+        return {};
+    }
+    const auto& exact = selection.field(*field_index).exact_native_name;
+    if (!exact) {
+        return document.effective_values(proposed.canonical_field);
+    }
+    auto field = document.effective_native_field(*exact);
+    return field ? std::move(field->values) : std::vector<std::string>{};
 }
 
 } // namespace
@@ -174,11 +191,11 @@ core::Result<MetadataTransformationPreview> metadata_proposal_preview(
             if (field.confidence < minimum_confidence) {
                 continue;
             }
-            auto before = document.effective_values(field.canonical_field);
+            auto before = shown_values(selection, document, field);
             // Unchanged means the WRITABLE state already matches; an equal
             // cached or stream projection is not a written tag.
-            if (writable_values(selection, draft, item.item_index, field.canonical_field) ==
-                field.values) {
+            if (writable_values(selection, draft, item.item_index, field.canonical_field,
+                                field.display_field) == field.values) {
                 if (before.empty()) {
                     ++preview.unchanged_missing_cell_count;
                 } else {

@@ -1909,6 +1909,8 @@ void TaggerSession::startProposals() {
 
 void TaggerSession::finishProposals() {
     proposal_running_ = false;
+    // None where these are suggestions.
+    auto proposals = std::exchange(staging_proposals_, std::nullopt);
     const auto result = proposal_watcher_.result();
     if (!result || !*result) {
         const auto message = result ? display_utf8(result->error().message)
@@ -1932,15 +1934,10 @@ void TaggerSession::finishProposals() {
     }
     // A draft that moved under the preview -- an edit, a script -- is no
     // reason to give up: previewed again against it, twice at most.
-    if (!grid_model_->previewStillApplies(preview) && staging_proposals_ &&
-        proposal_attempts_ < 3) {
-        auto again = std::move(*staging_proposals_);
-        staging_proposals_.reset();
-        applyMusicBrainzProposals(std::move(again));
+    if (!grid_model_->previewStillApplies(preview) && proposals && proposal_attempts_ < 3) {
+        previewProposals(std::move(*proposals));
         return;
     }
-    staging_proposals_.reset();
-    proposal_attempts_ = 0;
     if (!stageTransformation(preview, QStringList{display_utf8(preview.chain.name)})) {
         emit changed();
         emit proposalsSettled(false);
@@ -2134,9 +2131,11 @@ void TaggerSession::applyMusicBrainzProposals(metadata::MetadataProposalSet prop
         waiting_proposals_ = std::move(proposals);
         return;
     }
-    if (!staging_proposals_ || proposal_attempts_ == 0) {
-        proposal_attempts_ = 0;
-    }
+    proposal_attempts_ = 0;
+    previewProposals(std::move(proposals));
+}
+
+void TaggerSession::previewProposals(metadata::MetadataProposalSet proposals) {
     staging_proposals_ = proposals;
     ++proposal_attempts_;
     proposal_running_ = true;

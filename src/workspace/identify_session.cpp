@@ -1267,6 +1267,8 @@ MultiIdentifySession::MultiIdentifySession(TaggerSession& tagger, MusicBrainzLoo
                 match->avoid(std::move(taken));
                 // Ready once paired.
                 connect(match, &TrackMatchSession::changed, this, &MultiIdentifySession::changed);
+                // Another version: what was said of the last one is not of it.
+                albums_[index].refusal.clear();
             });
         albums_.push_back(Album{.files = std::move(files),
                                 .session = session,
@@ -1274,7 +1276,8 @@ MultiIdentifySession::MultiIdentifySession(TaggerSession& tagger, MusicBrainzLoo
                                 .skipped = false,
                                 .applied = false,
                                 .staged = false,
-                                .note = {}});
+                                .note = {},
+                                .refusal = {}});
     }
     connect(&tagger, &TaggerSession::proposalsSettled, this, &MultiIdentifySession::settled);
     // The tagger busy -- reading the files, staging something else --
@@ -1334,6 +1337,9 @@ QString MultiIdentifySession::stateText(const std::size_t index) const {
         return {};
     }
     const auto& album = albums_[index];
+    if (!album.refusal.isEmpty() && !album.applied && !album.skipped) {
+        return album.refusal;
+    }
     switch (state(index)) {
     case State::waiting:
         return QStringLiteral("Waiting");
@@ -1353,9 +1359,6 @@ QString MultiIdentifySession::stateText(const std::size_t index) const {
         // Which version: its row's.
         const auto row = album.session->matchedRow();
         const auto& rows = album.session->candidates();
-        if (!album.note.isEmpty()) {
-            return album.note;
-        }
         if (row < 0 || static_cast<std::size_t>(row) >= rows.size()) {
             return QStringLiteral("✓");
         }
@@ -1371,6 +1374,10 @@ QString MultiIdentifySession::stateText(const std::size_t index) const {
         return QStringLiteral("Staged");
     }
     return {};
+}
+
+QString MultiIdentifySession::refusal(const std::size_t index) const {
+    return index < albums_.size() ? albums_[index].refusal : QString{};
 }
 
 void MultiIdentifySession::setCurrent(const std::size_t index) {
@@ -1447,8 +1454,11 @@ void MultiIdentifySession::apply() {
         album.session->match()->stage();
         if (to_stage_.size() > queued) {
             album.applied = true;
-            album.note.clear();
+            album.refusal.clear();
             applied_.push_back(index);
+        } else {
+            album.refusal =
+                QStringLiteral("Could not be staged: %1").arg(album.session->match()->status());
         }
     }
     emit changed();
@@ -1478,8 +1488,8 @@ void MultiIdentifySession::settled(const bool staged) {
         album.applied = false;
         refused_ = true;
         const auto why = tagger_.isNull() ? QString{} : tagger_->status();
-        album.note = why.isEmpty() ? QStringLiteral("Could not be staged")
-                                   : QStringLiteral("Could not be staged: %1").arg(why);
+        album.refusal = why.isEmpty() ? QStringLiteral("Could not be staged")
+                                      : QStringLiteral("Could not be staged: %1").arg(why);
     }
     emit changed();
     stageNext();

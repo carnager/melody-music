@@ -11,6 +11,24 @@
 #include <utility>
 
 namespace trackknife::metadata {
+namespace {
+
+// A field no format names is known by its spelling. Asked for by its bare
+// logical name -- "fmpsrating", as a script step's result is -- its spelling
+// is the display name's, "FMPS_RATING", when that is this field: so the
+// file's own field of that spelling is the one found, not a second one beside
+// it that verification cannot read back. A name that is a spelling already
+// ("NEW_FIELD") stays one.
+[[nodiscard]] std::string_view freeform_spelling(const std::string_view name,
+                                                 const std::string_view display_name) {
+    const auto canonical_name = canonicalize_field_name(name);
+    const bool bare = canonicalize_native_field_name(name) == canonical_name;
+    return bare && !display_name.empty() && canonicalize_field_name(display_name) == canonical_name
+               ? display_name
+               : name;
+}
+
+} // namespace
 
 std::string_view metadata_selection_field_state_name(const MetadataSelectionFieldState state) {
     switch (state) {
@@ -244,18 +262,8 @@ StagedMetadataSelection::ensure_missing_field(const std::string_view name,
                           "metadata field name is empty after canonicalization");
     }
     if (!is_conventional_metadata_field(canonical_name)) {
-        // A field no format names is known by its spelling. Asked for by its
-        // bare logical name -- "fmpsrating", as a script step's result is --
-        // its spelling is the display name's, "FMPS_RATING", when that is
-        // this field: so the file's own field of that spelling is the one
-        // found, not a second one beside it that verification cannot read
-        // back. A name that is a spelling already ("NEW_FIELD") stays one.
-        const bool bare = canonicalize_native_field_name(name) == canonical_name;
-        const auto spelled =
-            bare && !display_name.empty() && canonicalize_field_name(display_name) == canonical_name
-                ? display_name
-                : name;
-        return ensure_exact_native_field(spelled, display_name, maximum_fields);
+        return ensure_exact_native_field(freeform_spelling(name, display_name), display_name,
+                                         maximum_fields);
     }
     if (const auto existing = field_positions_.find(canonical_name);
         existing != field_positions_.end()) {
@@ -394,6 +402,14 @@ std::optional<std::size_t> StagedMetadataSelection::field_index(const std::strin
     const auto found = field_positions_.find(canonical_name);
     return found == field_positions_.end() ? std::nullopt
                                            : std::optional<std::size_t>{found->second};
+}
+
+std::optional<std::size_t>
+StagedMetadataSelection::existing_field(const std::string_view name,
+                                        const std::string_view display_name) const {
+    return is_conventional_metadata_field(canonicalize_field_name(name))
+               ? field_index(name)
+               : exact_native_field_index(freeform_spelling(name, display_name));
 }
 
 std::optional<std::size_t>

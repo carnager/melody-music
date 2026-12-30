@@ -466,9 +466,10 @@ bool MetadataGridModel::previewStillApplies(
         if (cell.item_index >= selection_->item_count()) {
             return false;
         }
-        const auto field = cell.match_mode == metadata::MetadataFieldMatchMode::exact_native
-                               ? selection_->exact_native_field_index(cell.display_field)
-                               : selection_->field_index(cell.canonical_field);
+        const auto field =
+            cell.match_mode == metadata::MetadataFieldMatchMode::exact_native
+                ? selection_->exact_native_field_index(cell.display_field)
+                : selection_->existing_field(cell.canonical_field, cell.display_field);
         // A field none of the files has yet: absent, as the preview saw it?
         if (!field) {
             if (cell.before) {

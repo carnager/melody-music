@@ -310,6 +310,8 @@ class MultiIdentifySession final : public QObject {
     [[nodiscard]] QString name(std::size_t index) const;
     [[nodiscard]] State state(std::size_t index) const;
     [[nodiscard]] QString stateText(std::size_t index) const;
+    // Why the album could not be staged when last applied; empty when it was.
+    [[nodiscard]] QString refusal(std::size_t index) const;
     [[nodiscard]] std::size_t current() const { return current_; }
     // The album shown: looked up at once if it has not been.
     void setCurrent(std::size_t index);
@@ -342,7 +344,9 @@ class MultiIdentifySession final : public QObject {
         bool skipped{false};
         bool applied{false};
         bool staged{false};
+        // Nothing to search by.
         QString note;
+        QString refusal;
     };
     [[nodiscard]] bool ready(const Album& album) const;
     void lookUp(std::size_t index);

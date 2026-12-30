@@ -306,6 +306,57 @@ void previewRejectsMalformedProposals() {
                .has_value());
 }
 
+// A field no format names is known by its spelling: what the file already
+// says of it is seen, and replaced in place, not staged as though missing.
+void freeformFieldIsFoundByItsSpelling() {
+    const auto tagged = [](std::string path, std::string id) {
+        // As a reader gives it: the native spelling, case folded.
+        auto discogs = field("DISCOGS_RELEASE_ID", {std::move(id)});
+        discogs.canonical_name = "discogs_release_id";
+        return source(std::move(path), {field("TITLE", {"One"}), std::move(discogs)});
+    };
+    const auto selection =
+        StagedMetadataSelection::create({tagged("/music/1.flac", "1"), tagged("/music/2.flac", "2"),
+                                         source("/music/3.flac", {field("TITLE", {"Three"})})});
+    CHECK(selection.has_value());
+    trackknife::metadata::MetadataProposalSet proposals{
+        .provider_name = "Discogs", .provider_detail = {}, .items = {}};
+    for (std::size_t item = 0U; item < 3U; ++item) {
+        proposals.items.push_back(trackknife::metadata::MetadataProposalItem{
+            .item_index = item,
+            .fields = {trackknife::metadata::ProposedFieldValues{
+                .canonical_field = "discogsreleaseid",
+                .display_field = "DISCOGS_RELEASE_ID",
+                .match_mode = trackknife::metadata::MetadataFieldMatchMode::logical,
+                .values = {"1"},
+                .confidence = 1.0,
+                .rationale = {},
+            }},
+            .artwork = {},
+        });
+    }
+    trackknife::metadata::StagedMetadataPatchSet draft;
+    const auto preview =
+        trackknife::metadata::metadata_proposal_preview(*selection, draft, proposals, 0.5);
+    CHECK(preview.has_value());
+    CHECK(preview->unchanged_present_cell_count == 1U);
+    CHECK(preview->cells.size() == 2U);
+    CHECK(preview->cells[0].item_index == 1U);
+    CHECK(preview->cells[0].before == std::vector<std::string>{"2"});
+    CHECK(preview->cells[1].item_index == 2U);
+    CHECK(!preview->cells[1].before.has_value());
+
+    // And a draft of it.
+    const auto index = selection->existing_field("discogsreleaseid", "DISCOGS_RELEASE_ID");
+    CHECK(index.has_value());
+    CHECK(draft.replace_values(*selection, 0U, *index, {"3"}).has_value());
+    const auto redrafted =
+        trackknife::metadata::metadata_proposal_preview(*selection, draft, proposals, 0.5);
+    CHECK(redrafted.has_value());
+    CHECK(redrafted->cells.size() == 3U);
+    CHECK(redrafted->cells[0].before == std::vector<std::string>{"3"});
+}
+
 } // namespace
 
 int main() {
@@ -317,6 +368,7 @@ int main() {
     phantomProvenanceDoesNotSatisfy();
     previewStagesOnlyConfidentChanges();
     previewRejectsMalformedProposals();
+    freeformFieldIsFoundByItsSpelling();
     if (failures != 0) {
         std::cerr << failures << " check(s) failed\n";
         return 1;

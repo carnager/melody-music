@@ -28,6 +28,7 @@ class BenchMainWindowTest::MusicBrainz final : public window_test::Fixture {
     void musicBrainzIdentifyStepsThroughAlbums();
     void musicBrainzFingerprintScanRanksAndStages();
     void musicBrainzStagesFromCachedSearchMetadata();
+    void discogsStagesOverItsOwnTags();
     void identifyFetchesTheCoversOfTheAlbumsApplied();
     void aReleaseIsChosenForACdsTracks();
 };
@@ -679,6 +680,40 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzStagesFromCachedSearchMetadata
     QCOMPARE(grid->patches().patch_count(), 1U);
     QVERIFY(grid->undo());
     QCOMPARE(grid->patches().patch_count(), 0U);
+}
+
+// Files tagged from Discogs before are identified there again: their
+// DISCOGS_RELEASE_ID is replaced, the draft not refused as changed.
+void BenchMainWindowTest::MusicBrainz::discogsStagesOverItsOwnTags() {
+    auto selection = metadata::StagedMetadataSelection::create(
+        {{.raw_path = "/music/1.flac",
+          .source_revision = {},
+          .baseline = {.fields = {{.canonical_name = "discogs_release_id",
+                                   .native_name = "DISCOGS_RELEASE_ID",
+                                   .values = {"1"},
+                                   .qualifier = {}}},
+                       .unsupported_native_objects = {}}}});
+    QVERIFY(selection);
+    MetadataGridModel grid{std::move(*selection), {QStringLiteral("One")}};
+    const auto fields = grid.selection().field_count();
+    const metadata::MetadataProposalSet proposals{
+        .provider_name = "Discogs",
+        .provider_detail = {},
+        .items = {{.item_index = 0,
+                   .fields = {{.canonical_field = "discogsreleaseid",
+                               .display_field = "DISCOGS_RELEASE_ID",
+                               .values = {"2"},
+                               .confidence = 1.0,
+                               .rationale = {}}},
+                   .artwork = {}}}};
+    const auto preview =
+        metadata::metadata_proposal_preview(grid.selection(), grid.patches(), proposals, 0.5);
+    QVERIFY(preview);
+    QVERIFY(grid.previewStillApplies(*preview));
+    QVERIFY(grid.stageTransformation(*preview, {QStringLiteral("Discogs")}));
+    QCOMPARE(grid.patches().patch_count(), 1U);
+    // The file's own field, no second one beside it.
+    QCOMPARE(grid.selection().field_count(), fields);
 }
 
 // With Fetch covers ticked, each album Identify applies has its

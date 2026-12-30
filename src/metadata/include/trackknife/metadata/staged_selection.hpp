@@ -144,6 +144,10 @@ class StagedMetadataSelection final {
                                                  std::size_t field_index) const;
     [[nodiscard]] std::span<const std::size_t> present_field_indexes(std::size_t item_index) const;
     [[nodiscard]] std::optional<std::size_t> field_index(std::string_view name) const;
+    // The field ensure_missing_field gives for these names, where it is there
+    // already: one no format names is found by its spelling.
+    [[nodiscard]] std::optional<std::size_t> existing_field(std::string_view name,
+                                                            std::string_view display_name) const;
     // Extends only the field vocabulary; item baselines remain shared and
     // immutable. Copy a published selection before calling this method.
     [[nodiscard]] core::Result<std::size_t>

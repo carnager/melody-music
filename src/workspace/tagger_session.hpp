@@ -636,6 +636,7 @@ class TaggerSession final : public QObject {
     bool readAgain(metadata::MetadataReread reason, const RereadPaths& paths);
     void writeUndone(std::shared_ptr<core::Result<std::vector<operations::UndoOutcome>>> outcome);
     void releaseUndoCopies();
+    void previewProposals(metadata::MetadataProposalSet proposals);
     // Proposals waiting for the automatic scripts to finish staging, and
     // the set being staged, previewed again when the draft moved under it.
     std::optional<metadata::MetadataProposalSet> waiting_proposals_;
