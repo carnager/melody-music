@@ -20,6 +20,7 @@
 
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <QLabel>
@@ -456,6 +457,10 @@ void BenchMainWindowTest::RemoteEngines::aRemoteTabPlaysAndEditsOnItsEngine() {
     QVERIFY(pid > 0);
     QVERIFY(::kill(pid, SIGSTOP) == 0);
     const auto resume = qScopeGuard([pid] { ::kill(pid, SIGCONT); });
+    // The signal is only on its way: a loaded machine's engine answered the
+    // edit before it stopped.
+    siginfo_t stopped{};
+    QVERIFY(::waitid(P_PID, static_cast<id_t>(pid), &stopped, WSTOPPED | WNOWAIT) == 0);
     tab->model->appendRows({extra});
     window.workspace_->markTabDirty(*tab);
     QVERIFY(window.remotePlayback()->settling());
