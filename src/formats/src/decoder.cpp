@@ -360,9 +360,13 @@ core::Result<AudioDecoder> AudioDecoder::open_selected(std::string raw_path,
                                              decoder->raw_path, decoder->cancellation));
     }
     if (decoder->codec->sample_rate <= 0 || decoder->codec->ch_layout.nb_channels <= 0) {
+        const auto rate = decoder->codec->sample_rate;
+        const auto channels = decoder->codec->ch_layout.nb_channels;
         return core::fail(core::ErrorCode::unsupported,
-                          "audio stream has no usable sample rate or channel layout",
-                          {{.key = "path", .value = decoder->raw_path}});
+                          rate <= 0 ? "Invalid audio sample rate" : "Invalid audio channel count",
+                          {{.key = "path", .value = decoder->raw_path},
+                           {.key = "sample_rate", .value = std::to_string(rate)},
+                           {.key = "channels", .value = std::to_string(channels)}});
     }
     decoder->seek_preroll_samples =
         std::max({std::int64_t{0}, static_cast<std::int64_t>(parameters->initial_padding),

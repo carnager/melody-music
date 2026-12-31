@@ -36,11 +36,11 @@ void append_u32(std::array<unsigned char, 44>& header, const std::size_t offset,
     }
 }
 
-void write_silent_wave(const std::filesystem::path& path, const std::uint32_t frame_count) {
+void write_silent_wave(const std::filesystem::path& path, const std::uint32_t frame_count,
+                       const std::uint16_t channels = 1U) {
     constexpr std::uint32_t sample_rate = 8'000U;
-    constexpr std::uint16_t channels = 1U;
     constexpr std::uint16_t bits_per_sample = 16U;
-    const auto data_bytes = frame_count * (bits_per_sample / 8U);
+    const auto data_bytes = frame_count * channels * (bits_per_sample / 8U);
     std::array<unsigned char, 44> header{};
     constexpr std::array riff{'R', 'I', 'F', 'F'};
     constexpr std::array wave{'W', 'A', 'V', 'E'};
@@ -54,8 +54,8 @@ void write_silent_wave(const std::filesystem::path& path, const std::uint32_t fr
     append_u16(header, 20U, 1U);
     append_u16(header, 22U, channels);
     append_u32(header, 24U, sample_rate);
-    append_u32(header, 28U, sample_rate * (bits_per_sample / 8U));
-    append_u16(header, 32U, bits_per_sample / 8U);
+    append_u32(header, 28U, sample_rate * channels * (bits_per_sample / 8U));
+    append_u16(header, 32U, static_cast<std::uint16_t>(channels * bits_per_sample / 8U));
     append_u16(header, 34U, bits_per_sample);
     std::ranges::copy(data, header.begin() + 36);
     append_u32(header, 40U, data_bytes);
@@ -63,7 +63,7 @@ void write_silent_wave(const std::filesystem::path& path, const std::uint32_t fr
     std::ofstream output{path, std::ios::binary};
     output.write(reinterpret_cast<const char*>(header.data()),
                  static_cast<std::streamsize>(header.size()));
-    for (std::uint32_t frame = 0U; frame < frame_count; ++frame) {
+    for (std::uint32_t frame = 0U; frame < frame_count * channels; ++frame) {
         constexpr std::array<char, 2> silence{};
         output.write(silence.data(), static_cast<std::streamsize>(silence.size()));
     }
@@ -211,6 +211,31 @@ int main() {
     CHECK(final.invalid_buffer_count == 0U);
     CHECK(final.error_message.empty());
 
+#ifdef __linux__
+    const auto surround_path = path.string() + ".surround.wav";
+    write_silent_wave(surround_path, 800U, 6U);
+    auto surround = trackknife::audio::LocalPlayback::open(
+        {.raw_path = surround_path}, {.capacity_frames = 800U, .start_threshold_frames = 400U});
+    CHECK(surround.has_value());
+    if (surround) {
+        CHECK(surround->output_format().channels == 6);
+        auto stream = trackknife::audio::PipeWireOutput::connect(*surround, {});
+        CHECK(stream.has_value());
+        if (stream) {
+            CHECK(surround->play().has_value());
+            CHECK(surround->fill_buffer().has_value());
+            CHECK(stream->activate().has_value());
+            const auto deadline = std::chrono::steady_clock::now() + 3s;
+            while (stream->snapshot().source_frames < 800U &&
+                   std::chrono::steady_clock::now() < deadline) {
+                std::this_thread::sleep_for(5ms);
+            }
+            CHECK(stream->snapshot().source_frames == 800U);
+            CHECK(stream->snapshot().invalid_buffer_count == 0U);
+        }
+    }
+    std::filesystem::remove(surround_path);
+#endif
     std::filesystem::remove(path);
     return failures == 0 ? 0 : 1;
 }

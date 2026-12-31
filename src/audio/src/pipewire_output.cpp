@@ -2,6 +2,10 @@
 
 #include "device_output.hpp"
 
+extern "C" {
+#include <libavutil/channel_layout.h>
+}
+
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/keys.h>
 #include <pipewire/pipewire.h>
@@ -29,6 +33,38 @@
 
 namespace trackknife::audio {
 namespace {
+
+bool set_positions(spa_audio_info_raw& info, const std::string& description) {
+    if (info.channels == 1U) {
+        info.position[0] = SPA_AUDIO_CHANNEL_MONO;
+        return true;
+    }
+    AVChannelLayout layout{};
+    if (av_channel_layout_from_string(&layout, description.c_str()) < 0) {
+        return false;
+    }
+    if (layout.order == AV_CHANNEL_ORDER_UNSPEC) {
+        av_channel_layout_uninit(&layout);
+        av_channel_layout_default(&layout, static_cast<int>(info.channels));
+    }
+    // The first 18 AVChannel values follow WAVE speaker mask order.
+    constexpr std::array speakers{
+        SPA_AUDIO_CHANNEL_FL,  SPA_AUDIO_CHANNEL_FR,  SPA_AUDIO_CHANNEL_FC,  SPA_AUDIO_CHANNEL_LFE,
+        SPA_AUDIO_CHANNEL_RL,  SPA_AUDIO_CHANNEL_RR,  SPA_AUDIO_CHANNEL_FLC, SPA_AUDIO_CHANNEL_FRC,
+        SPA_AUDIO_CHANNEL_RC,  SPA_AUDIO_CHANNEL_SL,  SPA_AUDIO_CHANNEL_SR,  SPA_AUDIO_CHANNEL_TC,
+        SPA_AUDIO_CHANNEL_TFL, SPA_AUDIO_CHANNEL_TFC, SPA_AUDIO_CHANNEL_TFR, SPA_AUDIO_CHANNEL_TRL,
+        SPA_AUDIO_CHANNEL_TRC, SPA_AUDIO_CHANNEL_TRR};
+    bool valid = layout.nb_channels == static_cast<int>(info.channels);
+    for (unsigned i = 0; valid && i < info.channels; ++i) {
+        const auto channel = av_channel_layout_channel_from_index(&layout, i);
+        valid = channel >= AV_CHAN_FRONT_LEFT && channel <= AV_CHAN_TOP_BACK_RIGHT;
+        if (valid) {
+            info.position[i] = speakers.at(static_cast<std::size_t>(channel));
+        }
+    }
+    av_channel_layout_uninit(&layout);
+    return valid;
+}
 
 constexpr std::size_t maximum_output_device_count = 256U;
 
@@ -305,12 +341,26 @@ core::Result<DeviceOutput> DeviceOutput::connect(LocalPlayback& source,
         return std::unexpected(invalid_config("PipeWire transition timeout must be positive"));
     }
     const auto& format = source.output_format();
-    if (format.sample_rate <= 0 || (format.channels != 1 && format.channels != 2)) {
-        return std::unexpected(invalid_config(
-            "PipeWire output currently requires positive-rate mono or stereo source PCM"));
+    const auto details = std::to_string(format.channels) + " channels, " +
+                         std::to_string(format.sample_rate) + " Hz";
+    if (format.sample_rate <= 0) {
+        return std::unexpected(invalid_config("Invalid sample rate (" + details + ")"));
+    }
+    spa_audio_info_raw audio_info{};
+    audio_info.format = SPA_AUDIO_FORMAT_F32;
+    audio_info.rate = static_cast<std::uint32_t>(format.sample_rate);
+    audio_info.channels = static_cast<std::uint32_t>(format.channels);
+    if (format.channels <= 0 || audio_info.channels > SPA_AUDIO_MAX_CHANNELS ||
+        !set_positions(audio_info, format.channel_layout)) {
+        return std::unexpected(invalid_config("Unsupported speaker layout (" + details + ")"));
     }
 
     initialize_pipewire();
+    if (pw_log_level_enabled(SPA_LOG_LEVEL_DEBUG)) {
+        pw_log_log(SPA_LOG_LEVEL_DEBUG, __FILE__, __LINE__, __func__,
+                   "Melody playback: %d channels, %d Hz, %s", format.channels, format.sample_rate,
+                   format.channel_layout.c_str());
+    }
     auto output = std::make_unique<Impl>(source, std::move(config));
     output->loop = pw_thread_loop_new("melody-pipewire", nullptr);
     if (output->loop == nullptr) {
@@ -335,16 +385,6 @@ core::Result<DeviceOutput> DeviceOutput::connect(LocalPlayback& source,
         return core::fail(core::ErrorCode::backend, "could not create PipeWire playback stream");
     }
 
-    spa_audio_info_raw audio_info{};
-    audio_info.format = SPA_AUDIO_FORMAT_F32;
-    audio_info.rate = static_cast<std::uint32_t>(format.sample_rate);
-    audio_info.channels = static_cast<std::uint32_t>(format.channels);
-    if (format.channels == 1) {
-        audio_info.position[0] = SPA_AUDIO_CHANNEL_MONO;
-    } else {
-        audio_info.position[0] = SPA_AUDIO_CHANNEL_FL;
-        audio_info.position[1] = SPA_AUDIO_CHANNEL_FR;
-    }
     std::byte pod_storage[1'024]{};
     spa_pod_builder builder{};
     spa_pod_builder_init(&builder, pod_storage, sizeof(pod_storage));

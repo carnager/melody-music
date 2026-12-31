@@ -17,6 +17,10 @@ If reading or decoding a seekable HTTP stream fails, Melody tries once to
 reopen it at the next sample. If playback still fails, Play reloads the
 track at the last position heard.
 
+On Linux, Melody sends the decoded speaker positions to PipeWire, which can
+play surround audio on matching speakers or mix it down for stereo. When a
+file omits speaker positions, Melody uses FFmpeg’s default for its channel count.
+
 ### Modes
 
 The status bar and the Playback menu offer Repeat, Random, Album shuffle,
