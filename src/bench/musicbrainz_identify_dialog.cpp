@@ -33,6 +33,7 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <string>
@@ -372,11 +373,11 @@ class MusicBrainzIdentifyView final : public QWidget {
             }
         });
         connect(join_, &QPushButton::clicked, this, [this] {
-            const auto chosen = chosenAlbums();
-            if (chosen.size() == 1U) {
+            if (const auto chosen = chosenAlbums();
+                chosen.size() == 1U && session_->canSplit(chosen.front())) {
                 session_->split(chosen.front());
             } else {
-                session_->join(chosen);
+                session_->join(toJoin());
             }
         });
         connect(session_, &MultiIdentifySession::albumsChanged, this, [this] {
@@ -441,18 +442,31 @@ class MusicBrainzIdentifyView final : public QWidget {
         return chosen;
     }
 
+    // The albums chosen; all of them where no more than the one shown is.
+    [[nodiscard]] std::vector<std::size_t> toJoin() const {
+        auto chosen = chosenAlbums();
+        if (chosen.size() < 2U) {
+            chosen.resize(session_->count());
+            std::iota(chosen.begin(), chosen.end(), std::size_t{0U});
+        }
+        return chosen;
+    }
+
     // One joined album chosen is taken apart; any others are joined.
     void syncJoin() {
         const auto chosen = chosenAlbums();
         const auto splits = chosen.size() == 1U && session_->canSplit(chosen.front());
+        const auto joined = toJoin();
         join_->setText(splits ? QStringLiteral("Split into its albums")
-                              : QStringLiteral("Identify as one album"));
+                       : joined.size() == session_->count()
+                           ? QStringLiteral("Identify all as one album")
+                           : QStringLiteral("Identify %1 as one album").arg(joined.size()));
         join_->setToolTip(
             splits ? QStringLiteral("Identify each of the albums joined here by itself again")
-                   : QStringLiteral("Identify the albums selected as one release, each on the "
-                                    "disc it fits — the CDs of a box. Select several with Ctrl "
-                                    "or Shift, all with Ctrl+A"));
-        join_->setEnabled(splits || session_->canJoin(chosen));
+                   : QStringLiteral("Look these albums up as one release, each on the disc it "
+                                    "fits — the CDs of a box. Only some of them: select those "
+                                    "with Ctrl or Shift"));
+        join_->setEnabled(splits || session_->canJoin(joined));
     }
 
     void step(const int direction) {

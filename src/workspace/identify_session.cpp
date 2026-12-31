@@ -551,6 +551,16 @@ void IdentifySession::setBusy(const bool busy) {
     emit changed();
 }
 
+void IdentifySession::clearFound() {
+    dropMatch();
+    rows_.clear();
+    row_candidates_.clear();
+    candidates_.clear();
+    suggested_ = -1;
+    discogs_ = Discogs::none;
+    ++search_;
+}
+
 // AcoustID identification: fingerprint every selected file, vote
 // releases by how many files matched a recording on them, then load the top
 // candidates into the same version picker.
@@ -558,11 +568,7 @@ void IdentifySession::scan() {
     if (!canScan()) {
         return;
     }
-    dropMatch();
-    rows_.clear();
-    row_candidates_.clear();
-    candidates_.clear();
-    suggested_ = -1;
+    clearFound();
     scan_votes_.clear();
     scan_matched_files_ = 0U;
     setBusy(true);
@@ -769,11 +775,7 @@ void IdentifySession::search(const QString& artist, const QString& release) {
     musicbrainz_failure_.clear();
     discogs_failure_.clear();
     status_ = QStringLiteral("Searching MusicBrainz…");
-    dropMatch();
-    rows_.clear();
-    row_candidates_.clear();
-    candidates_.clear();
-    suggested_ = -1;
+    clearFound();
     setBusy(true);
     const QPointer self{this};
     service_.fetch(QString::fromStdString(*url), [self](core::Result<QByteArray> body) {
@@ -813,12 +815,18 @@ void IdentifySession::finishSearch(core::Result<QByteArray> body) {
         musicbrainz_failure_ = text(parsed.error().message);
     }
     if (service_.discogs) {
-        searchDiscogs();
-        return;
+        discogs_ = Discogs::waiting;
     }
     busy_ = false;
     sayFound();
     emit changed();
+}
+
+void IdentifySession::askDiscogs() {
+    if (discogs_ == Discogs::waiting) {
+        discogs_ = Discogs::asking;
+        searchDiscogs(false);
+    }
 }
 
 void IdentifySession::searchDiscogs(const bool by_title) {
@@ -832,19 +840,17 @@ void IdentifySession::searchDiscogs(const bool by_title) {
         finishDiscogsSearch(std::unexpected(url.error()), by_title);
         return;
     }
-    busy_ = true;
-    status_ = QStringLiteral("Searching Discogs…");
-    emit changed();
     const QPointer self{this};
-    service_.fetch(QString::fromStdString(*url), [self, by_title](core::Result<QByteArray> body) {
-        if (!self.isNull()) {
-            self->finishDiscogsSearch(std::move(body), by_title);
-        }
-    });
+    service_.fetch(QString::fromStdString(*url),
+                   [self, by_title, search = search_](core::Result<QByteArray> body) {
+                       // Searched for something else meanwhile: not of it.
+                       if (!self.isNull() && self->search_ == search) {
+                           self->finishDiscogsSearch(std::move(body), by_title);
+                       }
+                   });
 }
 
 void IdentifySession::finishDiscogsSearch(core::Result<QByteArray> body, const bool by_title) {
-    busy_ = false;
     auto parsed =
         body ? musicbrainz::parse_discogs_search(
                    std::string_view{body->constData(), static_cast<std::size_t>(body->size())},
@@ -883,6 +889,7 @@ void IdentifySession::finishDiscogsSearch(core::Result<QByteArray> body, const b
     } else {
         discogs_failure_ = text(parsed.error().message);
     }
+    discogs_ = Discogs::none;
     sayFound();
     emit changed();
 }
@@ -899,18 +906,24 @@ void IdentifySession::sayFound() {
     if (!discogs_failure_.isEmpty()) {
         failures.push_back(QStringLiteral("Discogs: %1").arg(discogs_failure_));
     }
-    const auto failed = failures.join(QStringLiteral(" · "));
+    if (discogs_ != Discogs::none) {
+        failures.push_back(QStringLiteral("searching Discogs…"));
+    }
+    const auto rest = failures.join(QStringLiteral(" · "));
+    // Said once the version loading has come.
+    auto& said = busy_ ? listed_status_ : status_;
     if (candidates_.empty()) {
-        status_ = failed.isEmpty() ? QStringLiteral("No releases found — adjust the search text")
-                                   : QStringLiteral("Search failed · %1").arg(failed);
+        said = rest.isEmpty() ? QStringLiteral("No releases found — adjust the search text")
+               : discogs_ != Discogs::none ? QStringLiteral("Nothing found yet · %1").arg(rest)
+                                           : QStringLiteral("Search failed · %1").arg(rest);
         return;
     }
-    status_ =
+    said =
         QStringLiteral("%1 release %2%3 · every version of an album is its own row%4")
             .arg(candidates_.size())
             .arg(candidates_.size() == 1U ? QStringLiteral("version") : QStringLiteral("versions"))
             .arg(discogs == 0U ? QString{} : QStringLiteral(" · %1 from Discogs").arg(discogs))
-            .arg(failed.isEmpty() ? QString{} : QStringLiteral(" · ") + failed);
+            .arg(rest.isEmpty() ? QString{} : QStringLiteral(" · ") + rest);
     suggested_ = 0;
 }
 
@@ -926,11 +939,7 @@ void IdentifySession::lookUp(const musicbrainz::ReleaseSource source, const std:
         return;
     }
     status_ = QStringLiteral("Looking up the release…");
-    dropMatch();
-    rows_.clear();
-    row_candidates_.clear();
-    candidates_.clear();
-    suggested_ = -1;
+    clearFound();
     setBusy(true);
     const QPointer self{this};
     service_.fetch(QString::fromStdString(*url),
@@ -1006,11 +1015,7 @@ void IdentifySession::lookUpGroup(const musicbrainz::ReleaseSource source,
     }
     if (named == Named::group) {
         status_ = QStringLiteral("Listing the album's versions…");
-        dropMatch();
-        rows_.clear();
-        row_candidates_.clear();
-        candidates_.clear();
-        suggested_ = -1;
+        clearFound();
         setBusy(true);
     } else {
         status_ = QStringLiteral("Listing the album's other versions…");
@@ -1233,6 +1238,25 @@ void IdentifySession::back() {
 
 namespace {
 
+// "Artist - Album - Year", as folders are named, the year anywhere or left
+// out: the artist and the album of it. Any other name is the album's, whole.
+void nameByFolder(TaggerSession::Identify& album, const QString& folder) {
+    static const QRegularExpression bracketed{QStringLiteral(R"(\s*[(\[]\d{4}[)\]])")};
+    static const QRegularExpression year{QStringLiteral(R"(^\d{4}$)")};
+    auto name = folder;
+    auto parts = name.remove(bracketed).split(QStringLiteral(" - "), Qt::SkipEmptyParts);
+    if (parts.size() > 1) {
+        parts.removeIf([](const QString& part) { return year.match(part.trimmed()).hasMatch(); });
+    }
+    if (parts.size() == 2 && (album.artist.isEmpty() ||
+                              album.artist.compare(parts[0].trimmed(), Qt::CaseInsensitive) == 0)) {
+        album.artist = parts[0].trimmed();
+        album.release = parts[1].trimmed();
+    } else {
+        album.release = parts.size() == 1 ? parts[0].trimmed() : folder;
+    }
+}
+
 // Several albums as the files of one, each a part of it. What they do not
 // agree on is not said, and one without a common title goes by the folder
 // they share.
@@ -1276,7 +1300,7 @@ joinedAlbum(const std::vector<TaggerSession::Identify>& parts) {
                 folder = QFileInfo{folder}.path();
             }
         }
-        joined.release = QFileInfo{folder}.fileName();
+        nameByFolder(joined, QFileInfo{folder}.fileName());
     }
     return joined;
 }
@@ -1455,7 +1479,8 @@ MultiIdentifySession::State MultiIdentifySession::state(const std::size_t index)
     if (!album.started) {
         return State::waiting;
     }
-    if (album.session->busy()) {
+    if (album.session->busy() ||
+        (album.session->candidates().empty() && album.session->discogsToCome())) {
         return State::looking_up;
     }
     return album.session->candidates().empty() ? State::nothing_found : State::found;
@@ -1473,7 +1498,8 @@ QString MultiIdentifySession::stateText(const std::size_t index) const {
     case State::waiting:
         return QStringLiteral("Waiting");
     case State::looking_up:
-        return QStringLiteral("Looking up…");
+        return album.session->busy() ? QStringLiteral("Looking up…")
+                                     : QStringLiteral("Not on MusicBrainz · asking Discogs…");
     case State::found: {
         if (!album.note.isEmpty()) {
             return album.note;
@@ -1551,6 +1577,9 @@ void MultiIdentifySession::lookUp(const std::size_t index) {
 }
 
 void MultiIdentifySession::lookAhead() {
+    if (current_ < albums_.size()) {
+        albums_[current_].session->askDiscogs();
+    }
     // One at a time, besides the one shown: MusicBrainz is asked once a
     // second, and the one shown is asked first.
     for (std::size_t index = 0; index < albums_.size(); ++index) {
@@ -1566,6 +1595,22 @@ void MultiIdentifySession::lookAhead() {
             if (albums_[index].session->busy()) {
                 return;
             }
+        }
+    }
+    // Discogs last, and only for what MusicBrainz does not have: it takes a
+    // second a question however near MusicBrainz is. Any other album asks it
+    // once it is shown.
+    if (std::ranges::any_of(albums_, [](const Album& album) {
+            return album.session->busy() || album.session->askingDiscogs();
+        })) {
+        return;
+    }
+    for (std::size_t step = 1U; step < albums_.size(); ++step) {
+        const auto& album = albums_[(current_ + step) % albums_.size()];
+        if (!album.skipped && !album.applied && album.session->candidates().empty() &&
+            album.session->discogsToCome()) {
+            album.session->askDiscogs();
+            return;
         }
     }
 }

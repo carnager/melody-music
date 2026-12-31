@@ -68,7 +68,7 @@ tags: a search by the artist and album typed in works for untagged files, and
 or release group's link or id typed in the search is looked up directly, and
 files already tagged with a release start on it. Each version of a release is
 its own candidate. Where the engine has a Discogs token, Discogs is asked
-after MusicBrainz and its releases are listed after.
+after MusicBrainz and its releases are listed after; nothing waits for it.
 
 A MusicBrainz server of your own, set under Settings › Metadata services, is
 asked instead of musicbrainz.org -- without the pause of a second between
@@ -77,14 +77,17 @@ asks it, so its address has to be right from the engine's computer.
 
 A selection holding several albums is identified one album at a time
 (**Previous**/**Next**, **Alt+Page Up/Down**); the albums ahead are looked up
-in the background. **Skip** leaves an album as it is. **Apply N albums**
+in the background, on MusicBrainz first; those it does not have are then asked
+of Discogs. **Skip** leaves an album as it is. **Apply N albums**
 stages every album with a chosen version into the draft -- one undoable edit
 each -- and nothing is written until the editor's Apply.
 
-The CDs of a box are often tagged as albums of their own. Select them in the
-list of albums (all with **Ctrl+A**) and **Identify as one album**: they are
-looked up as one release, and each goes on the disc its titles and lengths fit.
-**Split into its albums** takes them apart again.
+The CDs of a box are often tagged as albums of their own. **Identify all as one
+album** looks them up as one release, and each goes on the disc its titles and
+lengths fit; for some of them only, select those in the list first. The lookups
+under way need not finish. Where the CDs share no title, the folder they are in
+names the search, as `Artist - Album - Year`. **Split into its albums** takes
+them apart again.
 
 Choosing a version opens the pairing: the files on the left, the release's
 tracks on the right in album order, each file beside the track it gets. The

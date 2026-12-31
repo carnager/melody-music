@@ -34,7 +34,9 @@ inline constexpr std::string_view web_service_root = "https://musicbrainz.org/ws
 
 struct WebServiceLimits {
     std::size_t releases{25U};
-    std::size_t media{64U};
+    // A box can hold hundreds of discs, and a search that found one too large
+    // would answer nothing at all.
+    std::size_t media{1'000U};
     std::size_t tracks_per_medium{256U};
     std::size_t artist_credits{32U};
     std::size_t identifiers{16U};

@@ -198,6 +198,11 @@ class IdentifySession final : public QObject {
     // Searched for -- or, where either names a release by its link or id,
     // that release looked up.
     void search(const QString& artist, const QString& release);
+    // A search's second half, its releases listed after MusicBrainz's: asked
+    // when whoever holds the session says so, and nothing waits for it.
+    void askDiscogs();
+    [[nodiscard]] bool discogsToCome() const { return discogs_ != Discogs::none; }
+    [[nodiscard]] bool askingDiscogs() const { return discogs_ == Discogs::asking; }
     void scan();
     // The candidate at `row`, its track list loaded to be matched.
     void use(int row);
@@ -217,17 +222,18 @@ class IdentifySession final : public QObject {
 
   private:
     void setBusy(bool busy);
+    // Before something else is looked for.
+    void clearFound();
     void scanFile(std::size_t position);
     void finishScan();
     void loadScanCandidate(std::size_t rank);
     void finishSearch(core::Result<QByteArray> body);
-    // Discogs asked after MusicBrainz, its releases listed after.
     // `by_title`: by the album's title alone, the artist's kept -- asked
     // again so where Discogs knows the artist by another name ("The Neon
     // Droid" for "Neon Droid") and found nothing.
-    void searchDiscogs(bool by_title = false);
+    void searchDiscogs(bool by_title);
     void finishDiscogsSearch(core::Result<QByteArray> body, bool by_title);
-    // What the search said once every source has answered.
+    // What the search said, of the sources that have answered.
     void sayFound();
     void finishLookup(musicbrainz::ReleaseSource source, core::Result<QByteArray> body);
     // The release a row is, with its tracks: its matching opened.
@@ -255,6 +261,10 @@ class IdentifySession final : public QObject {
     QString searched_release_;
     QString musicbrainz_failure_;
     QString discogs_failure_;
+    enum class Discogs : std::uint8_t { none, waiting, asking };
+    Discogs discogs_{Discogs::none};
+    // Which search the candidates are of.
+    std::size_t search_{0U};
     std::vector<musicbrainz::Release> candidates_;
     // Parallel to rows_: the candidate each row is.
     std::vector<std::size_t> row_candidates_;

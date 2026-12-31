@@ -228,6 +228,21 @@ constexpr std::string_view lookup_fixture = R"json({
   ]
 })json";
 
+// A box of more discs than most: it is listed, and so is what else was found.
+void searchParsingTakesLargeBoxes() {
+    std::string media;
+    for (int disc = 1; disc <= 200; ++disc) {
+        media += (disc == 1 ? "" : ",") + std::string{R"({"format": "CD", "track-count": 10})"};
+    }
+    const auto result = parse_release_search(
+        R"({"count": 2, "releases": [{"id": "aaaaaaaa-0000-4000-8000-000000000001",)"
+        R"( "title": "The Box", "media": [)" +
+        media + R"(]}, {"id": "aaaaaaaa-0000-4000-8000-000000000002", "title": "Highlights"}]})");
+    CHECK(result.has_value());
+    CHECK(result->releases.size() == 2U);
+    CHECK(result->releases.front().media.size() == 200U);
+}
+
 void lookupParsingAlignsTracksAndRecordings() {
     const auto release = parse_release_lookup(lookup_fixture);
     CHECK(release.has_value());
@@ -721,6 +736,7 @@ int main() {
     releaseIdsAreFoundInLinks();
     releaseGroupReleasesAreListed();
     searchParsingCarriesVersionDetail();
+    searchParsingTakesLargeBoxes();
     lookupParsingAlignsTracksAndRecordings();
     malformedAndOversizedPayloadsFailTyped();
     coverArtUrlRequiresAReleaseId();

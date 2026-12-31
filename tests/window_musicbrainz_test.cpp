@@ -27,6 +27,7 @@ class BenchMainWindowTest::MusicBrainz final : public window_test::Fixture {
     void musicBrainzIdentifyStagesChosenVersion();
     void musicBrainzIdentifyStepsThroughAlbums();
     void albumsAreIdentifiedAsOne();
+    void discogsIsAskedLast();
     void musicBrainzFingerprintScanRanksAndStages();
     void musicBrainzStagesFromCachedSearchMetadata();
     void discogsStagesOverItsOwnTags();
@@ -593,7 +594,9 @@ void BenchMainWindowTest::MusicBrainz::albumsAreIdentifiedAsOne() {
     auto* apply = view->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-apply"));
     QVERIFY(albums != nullptr && join != nullptr && apply != nullptr);
     QCOMPARE(albums->topLevelItemCount(), 2);
-    QVERIFY(!join->isEnabled());
+    // Of all of them, until some are chosen.
+    QCOMPARE(join->text(), QStringLiteral("Identify all as one album"));
+    QVERIFY(join->isEnabled());
 
     // The mouse chooses the second as well as the first.
     const auto click = [albums](const int row, const Qt::KeyboardModifiers modifiers) {
@@ -632,6 +635,77 @@ void BenchMainWindowTest::MusicBrainz::albumsAreIdentifiedAsOne() {
                  QStringList{discs[row]});
     }
     delete properties;
+}
+
+// Three albums MusicBrainz does not have: it is asked for all of them before
+// Discogs is, whose answer nothing waits for -- joining them neither. Joined,
+// they go by the folder they share; what Discogs says of a search gone by is
+// not listed.
+void BenchMainWindowTest::MusicBrainz::discogsIsAskedLast() {
+    TaggerSession tagger{0U, {}, {}, {}};
+    std::vector<TaggerSession::Identify> albums;
+    for (const auto* name : {"One", "Two", "Three"}) {
+        TaggerSession::Identify album;
+        album.artist = QStringLiteral("%1's Band").arg(QLatin1String(name));
+        album.release = QLatin1String(name);
+        album.local_paths = {
+            QStringLiteral("/music/Band - The Box - 2015/%1/1.flac").arg(album.release)};
+        album.items = {albums.size()};
+        album.descriptors.resize(1U);
+        albums.push_back(std::move(album));
+    }
+    static constexpr auto none = R"json({"count": 0, "releases": []})json";
+    static constexpr auto box = R"json({"count": 1, "releases": [{
+        "id": "11111111-2222-3333-4444-555555555555", "score": 100, "title": "The Box",
+        "track-count": 3}]})json";
+    static constexpr auto on_discogs = R"json({"results": [{"id": 7, "type": "release",
+        "title": "Band - The Box", "format": ["CD"]}]})json";
+    QStringList asked;
+    std::vector<std::function<void(core::Result<QByteArray>)>> discogs;
+    const MusicBrainzLookupService service{
+        .fetch =
+            [&](const QString& url, std::function<void(core::Result<QByteArray>)> completion) {
+                const auto plain = QUrl::fromPercentEncoding(url.toUtf8());
+                if (plain.contains(QStringLiteral("api.discogs.com"))) {
+                    asked << QStringLiteral("discogs");
+                    discogs.push_back(std::move(completion));
+                    return;
+                }
+                asked << QStringLiteral("musicbrainz");
+                completion(QByteArray{
+                    plain.contains(QStringLiteral("artist:\"Band\" AND release:\"The Box\""))
+                        ? box
+                        : none});
+            },
+        .fingerprint = {},
+        .acoustid_lookup = {},
+        .discogs = true,
+    };
+    MultiIdentifySession session{tagger, service, albums};
+    session.setCurrent(0U);
+    QCOMPARE(asked.count(QStringLiteral("musicbrainz")), 3);
+    QCOMPARE(asked.count(QStringLiteral("discogs")), 1);
+    QVERIFY(session.album(0U)->canSearch());
+    QVERIFY(session.canJoin({0U, 1U, 2U}));
+
+    session.join({0U, 1U, 2U});
+    QCOMPARE(session.count(), 1U);
+    session.setCurrent(0U);
+    auto* joined = session.album(0U);
+    QCOMPARE(joined->initialArtist(), QStringLiteral("Band"));
+    QCOMPARE(joined->initialRelease(), QStringLiteral("The Box"));
+    QCOMPARE(joined->candidates().size(), 1U);
+    QCOMPARE(joined->suggested(), 0);
+
+    // Searched again while Discogs has not answered: that answer is dropped.
+    QCOMPARE(discogs.size(), 2U);
+    joined->search(QStringLiteral("Band"), QStringLiteral("Elsewhere"));
+    QCOMPARE(discogs.size(), 3U);
+    discogs[1](QByteArray{on_discogs});
+    QVERIFY(joined->candidates().empty());
+    discogs[2](QByteArray{on_discogs});
+    QCOMPARE(joined->candidates().size(), 1U);
+    QVERIFY(!joined->discogsToCome());
 }
 
 void BenchMainWindowTest::MusicBrainz::musicBrainzFingerprintScanRanksAndStages() {
