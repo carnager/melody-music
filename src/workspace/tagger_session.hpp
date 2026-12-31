@@ -323,8 +323,14 @@ class TaggerSession final : public QObject {
     // made from, which is left as it is. The editor then holds what was
     // made, the draft carried onto it, and gains, tags, renaming and moving
     // are done to that. Done, it is not done again in this editor.
-    [[nodiscard]] bool convertOnApply() const { return convert_on_apply_; }
+    //
+    // Where every track is a part of a larger file -- a CUE sheet's -- it is
+    // what splits them, chosen and remembered by itself: on unless turned off,
+    // to FLAC unless another preset is chosen. Not on by itself where the
+    // files are lossy, or not known not to be.
+    [[nodiscard]] bool convertOnApply() const;
     [[nodiscard]] bool convertAvailable() const;
+    [[nodiscard]] QString convertText() const;
     [[nodiscard]] QString convertTooltip() const;
     // The built-in presets, then the person's saved ones.
     [[nodiscard]] std::vector<Choice> encoderPresets() const;
@@ -551,6 +557,7 @@ class TaggerSession final : public QObject {
         std::make_shared<std::vector<MetadataPropertiesAudioSource>>()};
     // Each source's length as its list knew it, by item.
     std::vector<std::optional<std::int64_t>> durations_;
+    std::vector<std::string> codecs_;
     std::vector<std::string> preferred_fields_;
     std::vector<std::string> recent_field_names_;
     std::vector<FieldLayout> field_layouts_;
@@ -653,6 +660,12 @@ class TaggerSession final : public QObject {
     // and read again at what was made, Apply going on once read.
     bool convert_on_apply_{false};
     QString encoder_preset_id_;
+    // The same for splitting: as remembered, and as chosen in this editor.
+    bool split_on_apply_{true};
+    std::optional<bool> split_chosen_;
+    QString split_preset_id_;
+    [[nodiscard]] bool splitsTracks() const;
+    [[nodiscard]] bool knownLossless() const;
     std::vector<persistence::SavedEncoderPreset> saved_encoder_presets_;
     // Converted once in this editor: what it holds is what was made.
     bool converted_{false};

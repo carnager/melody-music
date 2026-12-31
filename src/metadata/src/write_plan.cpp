@@ -565,16 +565,16 @@ build_metadata_write_plan(const StagedMetadataSelection& selection, StagedMetada
                     is_non_embedded(selection, intent, change.field_index);
             }
             if (change.conflicting_intents) {
-                add_issue(source, MetadataWritePlanIssueKind::conflicting_logical_edits,
-                          planner_error(
-                              core::ErrorCode::conflict,
-                              "the tracks in this file would each write their own \u201c" +
-                                  (change.display_name.empty() ? change.canonical_name
-                                                               : change.display_name) +
-                                  "\u201d, and a file holds only one; Convert, in the same Apply, "
-                                  "makes a file of each",
-                              source.raw_path),
-                          change.field_index, intent_items);
+                add_issue(
+                    source, MetadataWritePlanIssueKind::conflicting_logical_edits,
+                    planner_error(core::ErrorCode::conflict,
+                                  "the tracks in this file would each write their own \u201c" +
+                                      (change.display_name.empty() ? change.canonical_name
+                                                                   : change.display_name) +
+                                      "\u201d, and a file holds only one; the first choice under "
+                                      "Actions makes a file of each",
+                                  source.raw_path),
+                    change.field_index, intent_items);
             }
             if (change.unresolved_non_embedded_target) {
                 const auto blocked = std::ranges::find_if(change.intents, [&](const auto& intent) {

@@ -86,7 +86,7 @@ ApplyActionsPopover::ApplyActionsPopover(TaggerSession& session, Links links, QW
 
     // Converted first; the rest is done to what was made. The presets are those of the Convert
     // window.
-    convert_ = new QCheckBox(QStringLiteral("Convert"), this);
+    convert_ = new QCheckBox(session.convertText(), this);
     convert_->setObjectName(QStringLiteral("bench-actions-convert"));
     connect(convert_, &QCheckBox::clicked, &session, &TaggerSession::chooseConvert);
     encoder_preset_ = new QComboBox(this);
@@ -270,7 +270,8 @@ void ApplyActionsPopover::sync() {
                                     QSignalBlocker{move_},        QSignalBlocker{layout_},
                                     QSignalBlocker{destination_}, QSignalBlocker{replaygain_},
                                     QSignalBlocker{grouping_},    QSignalBlocker{skip_gain_}};
-    convert_->setChecked(session.convertOnApply() && session.convertAvailable());
+    convert_->setText(session.convertText());
+    convert_->setChecked(session.convertOnApply());
     convert_->setEnabled(session.convertAvailable());
     convert_->setToolTip(session.convertTooltip());
     encoder_preset_->setEnabled(session.convertAvailable());

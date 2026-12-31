@@ -87,6 +87,8 @@ constexpr auto remembered_replaygain_key = "replaygain";
 constexpr auto remembered_skip_existing_gain_key = "replaygain-skip-existing";
 constexpr auto remembered_convert_key = "convert";
 constexpr auto remembered_convert_preset_key = "convert-preset";
+constexpr auto remembered_split_key = "split";
+constexpr auto remembered_split_preset_key = "split-preset";
 
 constexpr auto properties_geometry_key = "workspace/metadata-properties-geometry-v1";
 constexpr auto properties_metadata_splitter_key =
@@ -141,6 +143,10 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
         convert_on_apply_ = remembered.value(QLatin1String(remembered_convert_key), false).toBool();
         encoder_preset_id_ =
             remembered.value(QLatin1String(remembered_convert_preset_key)).toString();
+        split_on_apply_ = remembered.value(QLatin1String(remembered_split_key), true).toBool();
+        split_preset_id_ =
+            remembered.value(QLatin1String(remembered_split_preset_key), QStringLiteral("flac"))
+                .toString();
         const auto id_of = [&remembered](const QString& key) -> std::optional<core::StableId> {
             auto id = core::StableId::parse(remembered.value(key).toString().toStdString());
             return id ? std::optional{*id} : std::nullopt;
@@ -260,6 +266,11 @@ TaggerSession::TaggerSession(const std::size_t requested_item_count,
             --technical_summary_.pending;
             includeTechnicalFile(file);
             showTechnicalSummary();
+        }
+        // Whether the tracks are split unasked hangs on it.
+        if (splitsTracks()) {
+            updateApplySummary();
+            emit changed();
         }
     });
 }
@@ -708,6 +719,7 @@ void TaggerSession::captureSources() {
             sources_.push_back(std::move(snapshot->source));
             audio_sources_->push_back(snapshot->audio);
             durations_.push_back(snapshot->duration_ms);
+            codecs_.push_back(std::move(snapshot->codec));
             track_labels_.push_back(std::move(snapshot->track_label));
         }
         ++capture_index_;
@@ -1276,8 +1288,8 @@ void TaggerSession::updateDraftState(const int patch_count, const bool can_undo,
 
 void TaggerSession::updateApplySummary() {
     QStringList parts;
-    if (convert_on_apply_ && convertAvailable()) {
-        parts << QStringLiteral("convert");
+    if (convertOnApply()) {
+        parts << (splitsTracks() ? QStringLiteral("split") : QStringLiteral("convert"));
     }
     if (save_tags_ && draft_count_ > 0) {
         parts << QStringLiteral("tags");
@@ -1328,9 +1340,8 @@ bool TaggerSession::canScanReplayGain() const { return canSuggest() && !replayga
 bool TaggerSession::canApply() const {
     const auto has_metadata_effect = save_tags_ && draft_count_ > 0;
     const auto has_path_effect = rename_files_ || move_files_;
-    const auto converts = convert_on_apply_ && convertAvailable();
     return grid_model_ != nullptr && !provisional_ && !replaygain_running_ && !fetchingCovers() &&
-           (has_metadata_effect || has_path_effect || replaygain_on_apply_ || converts ||
+           (has_metadata_effect || has_path_effect || replaygain_on_apply_ || convertOnApply() ||
             !unplacedHomes().empty() || (artwork_ != nullptr && artwork_->hasPendingChanges())) &&
            !transformation_catalog_loading_ && !write_plan_running_ && !applyRunning() &&
            !artwork_operation_running_;
@@ -2777,7 +2788,7 @@ QString TaggerSession::emptyFoldersText() const {
 
 bool TaggerSession::leavesFolders() const {
     // What is converted leaves the originals where they are.
-    return move_files_ && !(convert_on_apply_ && convertAvailable()) && unplacedHomes().empty();
+    return move_files_ && !convertOnApply() && unplacedHomes().empty();
 }
 
 std::optional<operations::DestinationProfile> TaggerSession::moveDestination() const {
@@ -2889,6 +2900,8 @@ void TaggerSession::rememberActionChoices() const {
     if (!encoder_preset_id_.isEmpty()) {
         settings.setValue(QLatin1String(remembered_convert_preset_key), encoder_preset_id_);
     }
+    settings.setValue(QLatin1String(remembered_split_key), split_on_apply_);
+    settings.setValue(QLatin1String(remembered_split_preset_key), split_preset_id_);
     if (editing_output_layout_id_) {
         settings.setValue(QLatin1String(remembered_layout_key),
                           QString::fromStdString(editing_output_layout_id_->to_string()));

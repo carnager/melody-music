@@ -176,7 +176,7 @@ There are two ways to convert.
   the files: it converts them into a temporary folder of its own, the editor
   then holds what was made, and the rest of Apply works on that and puts it in
   place, beside the originals or where it is moved to. A CUE sheet's tracks
-  become files of their own.
+  become files of their own (**Split into one file per track**).
   It is all or nothing: if one file fails, no other Apply action runs. The
   source is kept and nothing is replaced. Until Apply succeeds nothing is
   among the music, and Apply can be repeated without converting again; closing

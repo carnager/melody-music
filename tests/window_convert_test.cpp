@@ -24,6 +24,7 @@ class BenchMainWindowTest::Convert final : public window_test::Fixture {
     void theTaggerConvertsBesideBeforeTheRest();
     void coversStagedFollowTheConvertedFiles();
     void aCueSheetsTracksBecomeFiles();
+    void onlyLosslessTracksAreSplitUnasked();
     void whatIsConvertedIsPutInPlaceOnlyByApply();
 };
 
@@ -496,6 +497,11 @@ void BenchMainWindowTest::Convert::aCueSheetsTracksBecomeFiles() {
     for (const auto* action : {"rename-files", "move-files", "replaygain", "convert"}) {
         QSettings{}.setValue(QStringLiteral("properties/actions/") + QLatin1String(action), false);
     }
+    QSettings{}.remove(QStringLiteral("properties/actions/split"));
+    QSettings{}.remove(QStringLiteral("properties/actions/split-preset"));
+    // Convert's is another choice.
+    QSettings{}.setValue(QStringLiteral("properties/actions/convert-preset"),
+                         QStringLiteral("opus-192"));
     QTemporaryDir media;
     QVERIFY(media.isValid());
     const auto disc = media.filePath(QStringLiteral("disc.wav"));
@@ -574,19 +580,20 @@ void BenchMainWindowTest::Convert::aCueSheetsTracksBecomeFiles() {
     QTRY_VERIFY_WITH_TIMEOUT(session->moveAvailable(), 10'000);
     session->chooseRename(true);
     session->chooseMove(true);
-    // Not converted, they have no file to rename: said, and nothing done.
+    // Split unasked, to FLAC.
+    QTRY_VERIFY(session->convertOnApply());
+    QVERIFY(session->applySummary().contains(QStringLiteral("split")));
+    QCOMPARE(
+        session->encoderPresets().at(static_cast<std::size_t>(session->encoderPresetIndex())).id,
+        QStringLiteral("flac"));
+    // Not split, they have no file to rename: said, and nothing done.
     session->chooseConvert(false);
     QTRY_VERIFY(session->canApply());
     session->startWritePlan();
-    QVERIFY2(session->status().contains(QStringLiteral("check Convert")),
+    QVERIFY2(session->status().contains(QStringLiteral("Split into one file per track")),
              qPrintable(session->status()));
     QVERIFY(session->canApply());
     session->chooseConvert(true);
-    const auto presets = session->encoderPresets();
-    const auto flac =
-        std::ranges::find(presets, QStringLiteral("flac"), &TaggerSession::Choice::id);
-    QVERIFY(flac != presets.end());
-    session->selectEncoderPreset(static_cast<int>(std::distance(presets.begin(), flac)));
     QTRY_VERIFY(session->canApply());
     session->startWritePlan();
 
@@ -614,6 +621,55 @@ void BenchMainWindowTest::Convert::aCueSheetsTracksBecomeFiles() {
     QVERIFY(window_test::closeTaggerAfterWrite(window, 30'000));
     QCOMPARE(bytes(disc), disc_before);
     QCOMPARE(bytes(sheet), sheet_before);
+}
+
+// A sheet's tracks are split unasked where FLAC keeps what they are; turned off
+// or on for the others, that is not remembered.
+void BenchMainWindowTest::Convert::onlyLosslessTracksAreSplitUnasked() {
+    QSettings{}.remove(QStringLiteral("properties/actions"));
+    struct Case {
+        const char* codec;
+        bool part;
+        bool splits;
+    };
+    for (const auto& [codec, part, splits] :
+         {Case{"flac", true, true}, Case{"mp3", true, false}, Case{"dsd_lsbf_planar", true, false},
+          Case{"", true, false}, Case{"flac", false, false}}) {
+        TaggerServices services;
+        services.convert = [](auto&&...) -> core::Result<engine::ConvertedFiles> {
+            return engine::ConvertedFiles{};
+        };
+        services.tools.probe = [codec](const std::string&, const core::CancellationToken&) {
+            return core::Result<engine::FileTechnicals>{engine::FileTechnicals{.codec = codec}};
+        };
+        // The last of them a whole file in the last case: Convert, for all.
+        TaggerSession session{
+            2U,
+            [part](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
+                MetadataPropertiesSource track;
+                track.source.raw_path = index == 0U ? "/music/disc.flac" : "/music/other.flac";
+                if (index == 0U || part) {
+                    track.audio.range = formats::SampleRange{};
+                }
+                return track;
+            },
+            {},
+            std::move(services)};
+        session.start();
+        QTRY_VERIFY(session.convertAvailable());
+        QCOMPARE(session.convertText(), part ? QStringLiteral("Split into one file per track")
+                                             : QStringLiteral("Convert"));
+        QTRY_VERIFY(session.technical().contains(QStringLiteral("2 tracks")) &&
+                    !session.technical().contains(QStringLiteral("analyzing")));
+        QCOMPARE(session.convertOnApply(), splits);
+        if (!splits && part) {
+            session.chooseConvert(true);
+            QVERIFY(session.convertOnApply());
+            session.chooseConvert(false);
+            QVERIFY(QSettings{}.value(QStringLiteral("properties/actions/split")).toBool());
+        }
+        QVERIFY(!QSettings{}.value(QStringLiteral("properties/actions/convert")).toBool());
+    }
 }
 
 // Two discs with a file of one name, converted with a folder cover staged. An

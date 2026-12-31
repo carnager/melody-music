@@ -734,6 +734,7 @@ MetadataPropertiesSource taggerSource(const LocalTrackRow& row, QString label) {
         .track_label = std::move(label),
         .audio = {.selection = row.selection, .range = row.segment},
         .duration_ms = row.duration_ms,
+        .codec = row.technicals ? row.technicals->codec : std::string{},
     };
 }
 } // namespace

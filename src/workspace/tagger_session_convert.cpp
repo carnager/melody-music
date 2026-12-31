@@ -16,6 +16,7 @@
 #include "trackknife/convert/preset.hpp"
 #include "trackknife/core/local_sources.hpp"
 #include "trackknife/core/stable_id.hpp"
+#include "trackknife/formats/probe.hpp"
 #include "trackknife/metadata/artwork_write_plan.hpp"
 
 #include <QSettings>
@@ -84,12 +85,62 @@ bool TaggerSession::convertAvailable() const {
     return services_.convert && !converted_ && grid_model_ != nullptr;
 }
 
+bool TaggerSession::splitsTracks() const {
+    if (grid_model_ == nullptr || converted_) {
+        return false;
+    }
+    const auto& selection = grid_model_->selection();
+    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
+        if (!selection.source(item).cue_sheet && !(*audio_sources_)[item].range) {
+            return false;
+        }
+    }
+    return selection.item_count() > 0U;
+}
+
+bool TaggerSession::knownLossless() const {
+    // DSD is lossless, but does not stay what it is as FLAC.
+    const auto kept = [](const std::string_view codec) {
+        return formats::is_lossless_codec(codec) && !codec.starts_with("dsd_");
+    };
+    const auto& selection = grid_model_->selection();
+    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
+        const auto read = technical_cache_.find(selection.source(item).raw_path);
+        const auto probed = read != technical_cache_.end() && read->second.info;
+        if (!kept(probed ? read->second.info->codec : codecs_[item])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool TaggerSession::convertOnApply() const {
+    if (!convertAvailable()) {
+        return false;
+    }
+    if (!splitsTracks()) {
+        return convert_on_apply_;
+    }
+    return split_chosen_ ? *split_chosen_ : split_on_apply_ && knownLossless();
+}
+
+QString TaggerSession::convertText() const {
+    return splitsTracks() ? QStringLiteral("Split into one file per track")
+                          : QStringLiteral("Convert");
+}
+
 QString TaggerSession::convertTooltip() const {
     if (!services_.convert) {
         return QStringLiteral("No engine to convert these files");
     }
     if (converted_) {
         return QStringLiteral("Converted already: these are the files made");
+    }
+    if (splitsTracks()) {
+        return QStringLiteral(
+            "Each track becomes a file of its own first; the rest is done to the files made, "
+            "which then go beside the originals, or where they are moved. The originals are left "
+            "as they are. FLAC keeps the sound exactly as it is");
     }
     return QStringLiteral(
         "Converted first; the rest is done to the files made, which then go "
@@ -126,12 +177,13 @@ std::vector<TaggerSession::Choice> TaggerSession::encoderPresets() const {
 
 int TaggerSession::encoderPresetIndex() const {
     const auto choices = encoderPresets();
-    const auto found = std::ranges::find(choices, encoder_preset_id_, &Choice::id);
+    const auto found = std::ranges::find(
+        choices, splitsTracks() ? split_preset_id_ : encoder_preset_id_, &Choice::id);
     if (found != choices.end()) {
         return static_cast<int>(std::distance(choices.begin(), found));
     }
     // None chosen yet: the person's own first, else FLAC.
-    if (!saved_encoder_presets_.empty()) {
+    if (!splitsTracks() && !saved_encoder_presets_.empty()) {
         return static_cast<int>(convert::builtin_encoder_presets().size());
     }
     const auto flac = std::ranges::find(choices, QStringLiteral("flac"), &Choice::id);
@@ -154,7 +206,15 @@ std::optional<convert::EncoderPreset> TaggerSession::chosenEncoderPreset() const
 }
 
 void TaggerSession::chooseConvert(const bool on) {
-    convert_on_apply_ = on;
+    if (splitsTracks()) {
+        split_chosen_ = on;
+        // Turned on for lossy files, it is for these.
+        if (knownLossless()) {
+            split_on_apply_ = on;
+        }
+    } else {
+        convert_on_apply_ = on;
+    }
     rememberActionChoices();
     invalidateWritePlan();
 }
@@ -164,7 +224,8 @@ void TaggerSession::selectEncoderPreset(const int index) {
     if (index < 0 || static_cast<std::size_t>(index) >= choices.size()) {
         return;
     }
-    encoder_preset_id_ = choices[static_cast<std::size_t>(index)].id;
+    (splitsTracks() ? split_preset_id_ : encoder_preset_id_) =
+        choices[static_cast<std::size_t>(index)].id;
     rememberActionChoices();
     invalidateWritePlan();
 }

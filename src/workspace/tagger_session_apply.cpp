@@ -184,7 +184,7 @@ void TaggerSession::startWritePlan() {
     }
     // Converted first; the rest is done to what was made, once it
     // is read (finishSelection calls this again).
-    if (convert_on_apply_ && convertAvailable()) {
+    if (convertOnApply()) {
         startConversion();
         return;
     }
@@ -199,8 +199,9 @@ void TaggerSession::startWritePlan() {
         for (std::size_t item = 0U; item < selection.item_count(); ++item) {
             if (selection.source(item).logical_track) {
                 refuse(QStringLiteral("Nothing was changed · Tracks inside a larger file cannot be "
-                                      "renamed or moved: check Convert under Actions to make a "
-                                      "file of each"));
+                                      "renamed or moved: check “%1” under Actions to make a file "
+                                      "of each")
+                           .arg(convertText()));
                 return;
             }
         }

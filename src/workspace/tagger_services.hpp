@@ -29,6 +29,8 @@ struct MetadataPropertiesSource {
     MetadataPropertiesAudioSource audio{};
     // The length the list knows, for matching to a release.
     std::optional<std::int64_t> duration_ms{};
+    // The codec the list knows; empty when it does not.
+    std::string codec{};
 };
 
 using MetadataWritePlanApplier = std::function<core::Result<operations::MetadataApplyResult>(
