@@ -31,9 +31,10 @@
 #include <atomic>
 #include <chrono>
 #include <ctime>
+#include <format>
 #include <fstream>
 #include <iostream>
-
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -417,7 +418,38 @@ constexpr std::size_t opened_item_limit = 100'000U;
     const auto found = std::ranges::find_if(
         track.remarks.rbegin(), track.remarks.rend(),
         [name](const formats::CueMetadataField& field) { return field.name == name; });
-    return found == track.remarks.rend() ? std::string{} : found->value;
+    if (found == track.remarks.rend()) {
+        return {};
+    }
+    // Quoted where it has spaces, by most programs.
+    const auto& value = found->value;
+    return value.size() >= 2U && value.front() == '"' && value.back() == '"'
+               ? value.substr(1U, value.size() - 2U)
+               : value;
+}
+
+// What else the sheet says of the track. The file's own tags stand in where
+// they can be of the whole disc; a track number or ISRC there is not of it.
+[[nodiscard]] std::map<std::string, std::string>
+cue_fields(const formats::CueLogicalTrack& cue, const metadata::MetadataDocument* embedded) {
+    std::map<std::string, std::string> fields{
+        {"TRACKNUMBER", std::format("{:02}", cue.track_number)}};
+    if (cue.isrc && !cue.isrc->empty()) {
+        fields.emplace("ISRC", *cue.isrc);
+    }
+    for (const std::string name : {"DISCNUMBER", "TOTALDISCS", "GENRE", "COMPOSER"}) {
+        auto value = cue_remark(cue, name);
+        if (value.empty() && name == "COMPOSER") {
+            value = cue.songwriter.value_or("");
+        }
+        if (value.empty() && embedded != nullptr) {
+            value = embedded->first_effective_value(name).value_or("");
+        }
+        if (!value.empty()) {
+            fields.emplace(name, std::move(value));
+        }
+    }
+    return fields;
 }
 
 // A sheet's track as a list item: the sheet's words where it has them, the
@@ -454,7 +486,8 @@ constexpr std::size_t opened_item_limit = 100'000U;
         // A sheet's ReplayGain is not in the file; the engine plays
         // it from the item.
         .replay_gain = formats::cue_replay_gain(
-            [&cue](std::string_view name) { return cue_remark(cue, name); })};
+            [&cue](std::string_view name) { return cue_remark(cue, name); }),
+        .fields = cue_fields(cue, embedded)};
 }
 
 struct OpenedPaths {

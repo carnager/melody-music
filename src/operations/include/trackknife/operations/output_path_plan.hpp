@@ -68,6 +68,9 @@ struct OutputPathPlanningItem {
     // In a converted publication, copied as it is: named with the extension
     // it has rather than the target's.
     bool keeps_extension{false};
+    // One track of a file holding several, as a CUE sheet's: mirrored, it is
+    // named by its number and title, the file's name being all of theirs.
+    bool part_of_file{false};
 };
 
 enum class ObservedOutputPathKind : std::uint8_t { file, directory, other };

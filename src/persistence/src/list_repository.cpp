@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -1777,6 +1778,28 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
     return sqlite3_column_int64(statement, column);
 }
 
+// An entry's other fields as one value: NAME=value, each ended by a NUL.
+[[nodiscard]] std::string joined_fields(const std::map<std::string, std::string>& fields) {
+    std::string joined;
+    for (const auto& [name, value] : fields) {
+        joined.append(name).append(1U, '=');
+        joined.append(value, 0U, value.find('\0')).append(1U, '\0');
+    }
+    return joined;
+}
+
+[[nodiscard]] std::map<std::string, std::string> split_fields(std::string_view joined) {
+    std::map<std::string, std::string> fields;
+    while (!joined.empty()) {
+        const auto field = joined.substr(0, joined.find('\0'));
+        if (const auto equals = field.find('='); equals != std::string_view::npos) {
+            fields.emplace(field.substr(0, equals), field.substr(equals + 1U));
+        }
+        joined.remove_prefix(std::min(joined.size(), field.size() + 1U));
+    }
+    return fields;
+}
+
 [[nodiscard]] core::Result<void> insert_engine_list_items(sqlite3* database,
                                                           const core::StableId& id,
                                                           std::span<const EngineListItem> items,
@@ -1785,8 +1808,10 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
         database, "INSERT INTO engine_list_items(list_id, position, entry_id, raw_path, "
                   "logical_reference, segment_start_sample, segment_end_sample, "
                   "audio_stream_index, subsong_index, duration_ms, title, artist, album, "
-                  "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak) "
-                  "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19) "
+                  "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak, "
+                  "fields) "
+                  "VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,"
+                  "?20) "
                   "ON CONFLICT(list_id, entry_id) DO NOTHING");
     if (!statement) {
         return std::unexpected(std::move(statement.error()));
@@ -1816,7 +1841,8 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
             bind_optional_real(raw, 16, gain.track_gain_db) &&
             bind_optional_real(raw, 17, gain.track_peak) &&
             bind_optional_real(raw, 18, gain.album_gain_db) &&
-            bind_optional_real(raw, 19, gain.album_peak);
+            bind_optional_real(raw, 19, gain.album_peak) &&
+            bind_blob(raw, 20, joined_fields(item.fields));
         if (!bound) {
             return std::unexpected(database_error(database, "Could not bind a list entry"));
         }
@@ -1842,7 +1868,7 @@ select_engine_list_items(sqlite3* database, const core::StableId& id,
                                  "segment_start_sample, segment_end_sample, audio_stream_index, "
                                  "subsong_index, duration_ms, title, artist, album, album_artist, "
                                  "date, track_gain_db, track_peak, album_gain_db, album_peak, "
-                                 "position FROM engine_list_items "
+                                 "position, fields FROM engine_list_items "
                                  "WHERE list_id=?1 ORDER BY position"};
     auto statement = prepare(database, sql.c_str());
     if (!statement || !bind_text(statement->get(), 1, id.to_string())) {
@@ -1866,7 +1892,8 @@ select_engine_list_items(sqlite3* database, const core::StableId& id,
                             .album = column_blob(row, 10),
                             .album_artist = column_blob(row, 11),
                             .date = column_blob(row, 12),
-                            .replay_gain = std::nullopt};
+                            .replay_gain = std::nullopt,
+                            .fields = split_fields(column_blob(row, 18))};
         const formats::ReplayGainInfo gain{.track_gain_db = column_optional_real(row, 13),
                                            .track_peak = column_optional_real(row, 14),
                                            .album_gain_db = column_optional_real(row, 15),
@@ -2385,7 +2412,7 @@ core::Result<EngineListSummary> ListRepository::draft_engine_list(const core::St
                 "INSERT INTO engine_list_items SELECT ?1, position, entry_id, raw_path, "
                 "logical_reference, segment_start_sample, segment_end_sample, "
                 "audio_stream_index, subsong_index, duration_ms, title, artist, album, "
-                "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak "
+                "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak, fields "
                 "FROM engine_list_items WHERE list_id=?2",
                 {id.to_string(), of.to_string()}, "Could not begin a draft");
             !copied) {
@@ -2429,7 +2456,7 @@ ListRepository::commit_engine_list_draft(const core::StableId& id, const bool fo
               "INSERT INTO engine_list_items SELECT ?1, position, entry_id, raw_path, "
               "logical_reference, segment_start_sample, segment_end_sample, "
               "audio_stream_index, subsong_index, duration_ms, title, artist, album, "
-              "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak "
+              "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak, fields "
               "FROM engine_list_items WHERE list_id=?2",
               "DELETE FROM engine_lists WHERE id=?2"}) {
             if (auto done =

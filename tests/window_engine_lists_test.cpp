@@ -544,6 +544,7 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     items[0]["segment"] = {{"start_sample", 123}, {"end_sample", 456}};
     items[0]["selection"] = {{"stream_index", 0}};
     items[0]["replay_gain"] = {{"track_gain_db", -3.251}, {"album_peak", 0.9123456}};
+    items[0]["fields"] = {{"TRACKNUMBER", "03"}, {"TOTALDISCS", "60"}, {"UNKNOWN", "x"}};
     auto made = (*other)->call(
         "list.save",
         protocol::Json{{"name", "From elsewhere"}, {"kind", "saved"}, {"items", std::move(items)}});
@@ -565,7 +566,10 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     QCOMPARE(*cue.source_selection->stream_index, 0);
     QCOMPARE(*cue.replay_gain->track_gain_db, -3.251);
     QCOMPARE(*cue.replay_gain->album_peak, 0.9123456);
+    const std::map<std::string, std::string> fields{{"TOTALDISCS", "60"}, {"TRACKNUMBER", "03"}};
+    QCOMPARE(cue.fields, fields);
     const auto& rows = tab->model->rows();
+    QCOMPARE(rows.front().track_number, std::string{"03"});
     const auto sent = window.localPlayback()->queueCalls(rows, {});
     QVERIFY(sent.front().second.at("entries")[0].at("replay_gain").at("track_gain_db") == -3.251);
     auto before = EnginePlayback::queuePrints(rows);
@@ -579,6 +583,9 @@ void BenchMainWindowTest::EngineLists::aListFromElsewhereOpensAsATab() {
     QVERIFY(update[0].at("replay_gain").at("album_peak") == 0.9123456);
     auto changed = cue;
     changed.replay_gain->album_peak = 0.9123457;
+    QVERIFY(EngineListSync::fingerprint(changed) != EngineListSync::fingerprint(cue));
+    changed = cue;
+    changed.fields["TRACKNUMBER"] = "04";
     QVERIFY(EngineListSync::fingerprint(changed) != EngineListSync::fingerprint(cue));
     window.workspace_->persistNow(false);
     QTRY_VERIFY(!window.workspace_->list_sync_->busy());

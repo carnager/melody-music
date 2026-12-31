@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -494,6 +495,20 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
         });
     };
 
+    // The folders with parts of more than one file: there their numbers and
+    // titles need the file's name before them.
+    std::unordered_map<std::string, std::string> parted_folders;
+    std::unordered_set<std::string> shared_folders;
+    for (const auto& input : items) {
+        if (mirror_root && input.part_of_file) {
+            auto folder = input.source_raw_path.substr(0U, input.source_raw_path.rfind('/'));
+            const auto [known, added] = parted_folders.emplace(folder, input.source_raw_path);
+            if (!added && known->second != input.source_raw_path) {
+                shared_folders.insert(std::move(folder));
+            }
+        }
+    }
+
     for (const auto& input : items) {
         if (cancellation.is_cancellation_requested()) {
             return core::fail(core::ErrorCode::cancelled, "output path planning was cancelled");
@@ -531,6 +546,20 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
             const auto dot = filename.rfind('.');
             item.source.raw_basename =
                 dot == std::string::npos || dot == 0U ? filename : filename.substr(0U, dot);
+            if (input.part_of_file) {
+                std::string name;
+                const auto add = [&name](const std::string& part) {
+                    name += (name.empty() || part.empty() ? "" : " - ") + part;
+                };
+                if (shared_folders.contains(source.substr(0U, slash))) {
+                    add(item.source.raw_basename);
+                }
+                add(input.final_metadata.first_effective_value("tracknumber").value_or(""));
+                add(input.final_metadata.first_effective_value("title").value_or(""));
+                if (!name.empty()) {
+                    item.source.raw_basename = std::move(name);
+                }
+            }
         } else {
             const auto spoken_of = input.home_raw_path
                                        ? (std::filesystem::path{*input.home_raw_path} /

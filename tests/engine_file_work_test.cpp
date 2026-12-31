@@ -1013,11 +1013,16 @@ void a_sheet_of_whole_files_opens_the_files(const std::filesystem::path& directo
     const auto imaged = directory / "imaged";
     std::filesystem::create_directories(imaged);
     const auto image = materialize(fixtures, "rich-metadata-long-flac", imaged / "image.flac");
-    std::ofstream{imaged / "image.cue"} << "FILE \"image.flac\" WAVE\n"
-                                           "TRACK 01 AUDIO\nREM REPLAYGAIN_TRACK_GAIN +3.00 dB\n"
-                                           "REM REPLAYGAIN_TRACK_PEAK 0.9\nINDEX 01 00:00:00\n"
-                                           "TRACK 02 AUDIO\nREM REPLAYGAIN_TRACK_GAIN 61 dB\n"
-                                           "REM REPLAYGAIN_TRACK_PEAK 0.9\nINDEX 01 00:00:38\n";
+    std::ofstream{imaged / "image.cue"}
+        << "REM GENRE \"Chamber Music\"\nREM DISCNUMBER 7\n"
+           "SONGWRITER \"Dvorak\"\n"
+           "FILE \"image.flac\" WAVE\n"
+           "TRACK 01 AUDIO\nTITLE \"Allegro\"\nREM REPLAYGAIN_TRACK_GAIN +3.00 dB\n"
+           "REM REPLAYGAIN_TRACK_PEAK 0.9\nINDEX 01 00:00:00\n"
+           "TRACK 02 AUDIO\nTITLE \"Allegro\"\n"
+           "ISRC NLA507000001\n"
+           "REM REPLAYGAIN_TRACK_GAIN 61 dB\n"
+           "REM REPLAYGAIN_TRACK_PEAK 0.9\nINDEX 01 00:00:38\n";
 
     protocol::Dispatcher methods;
     engine::register_file_work_methods(methods, directory / "opened.sqlite3", {});
@@ -1036,6 +1041,11 @@ void a_sheet_of_whole_files_opens_the_files(const std::filesystem::path& directo
         if (!item.at("logical").is_null()) {
             require(*path == std::filesystem::canonical(image).native(),
                     "only the image's tracks are parts of a file");
+            const auto& fields = item.at("fields");
+            require(fields.at("TRACKNUMBER") == (parts == 0U ? "01" : "02") &&
+                        fields.at("DISCNUMBER") == "7" && fields.at("GENRE") == "Chamber Music" &&
+                        fields.contains("ISRC") == (parts == 1U),
+                    "with the number, disc and genre the sheet gives them");
             if (item.at("segment").at("start_sample") == 0) {
                 require(item.at("replay_gain").at("track_gain_db") == 3.0 &&
                             item.at("replay_gain").at("track_peak") == 0.9,

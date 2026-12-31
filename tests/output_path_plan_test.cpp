@@ -555,8 +555,31 @@ void mirrorModeReproducesSourceStructureBelowTheRoot() {
     CHECK(outside.has_value() && !outside->ready());
     CHECK(outside && has_issue(*outside, OutputPathPlanIssueKind::mirror_source_outside_root));
 
-    // Logical items sharing one physical source map onto one mirrored name:
-    // the duplicate-target conflict fails closed, mirror mode never splits.
+    // Tracks of one larger file are named by number and title, with the
+    // file's name before them only where its folder holds another such file.
+    const auto part = [](const std::size_t index, const char* source, const char* track) {
+        return OutputPathPlanningItem{.item_index = index,
+                                      .source_raw_path = source,
+                                      .source_revision = revision(10U + index),
+                                      .final_metadata = document("Allegro/Coda", track),
+                                      .part_of_file = true};
+    };
+    const std::array parts{
+        part(0U, "/music/Box/CD1/image.flac", "01"), part(1U, "/music/Box/CD1/image.flac", "02"),
+        part(2U, "/music/Box/CD 2.flac", "01"), part(3U, "/music/Box/CD 3.flac", "01")};
+    const auto parted =
+        plan_output_paths(parts, {.rename_files = true, .move_files = true}, layout(),
+                          destination(), {}, {}, {}, mirrored_policy("/music"));
+    CHECK(parted.has_value() && parted->ready() && parted->sources.size() == 4U);
+    if (parted && parted->sources.size() == 4U) {
+        CHECK(parted->sources[0].target_raw_path == "/library/Box/CD1/01 - Allegro_Coda.opus");
+        CHECK(parted->sources[1].target_raw_path == "/library/Box/CD1/02 - Allegro_Coda.opus");
+        CHECK(parted->sources[2].target_raw_path == "/library/Box/CD 2 - 01 - Allegro_Coda.opus");
+        CHECK(parted->sources[3].target_raw_path == "/library/Box/CD 3 - 01 - Allegro_Coda.opus");
+    }
+
+    // One whole file twice maps onto one mirrored name: the duplicate-target
+    // conflict fails closed.
     const std::array shared_items{
         OutputPathPlanningItem{.item_index = 0U,
                                .source_raw_path = "/music/Artist/image.flac",

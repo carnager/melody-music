@@ -50,6 +50,9 @@ cue_track_document(const persistence::EngineListItem& item) {
     add("ALBUM", item.album, FieldProvenance::sidecar);
     add("ALBUMARTIST", item.album_artist, FieldProvenance::sidecar);
     add("DATE", item.date, FieldProvenance::sidecar);
+    for (const auto& [name, value] : item.fields) {
+        add(name, value, FieldProvenance::sidecar);
+    }
     if (item.replay_gain) {
         const auto& gain = *item.replay_gain;
         const auto db = [](const std::optional<double>& value) {

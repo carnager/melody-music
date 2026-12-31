@@ -88,6 +88,9 @@ persistence::ListItem list_item_for_tab(EngineListItem item,
     add("ALBUM", std::move(item.album), source);
     add("ALBUMARTIST", std::move(item.album_artist), source);
     add("DATE", std::move(item.date), source);
+    for (auto& [name, value] : item.fields) {
+        add(name.c_str(), std::move(value), source);
+    }
     if (item.replay_gain &&
         (!saved || (listed.logical_reference && listed.logical_reference->starts_with("cue-v1")))) {
         const auto& gain = *item.replay_gain;
@@ -110,6 +113,10 @@ persistence::ListItem list_item_for_tab(EngineListItem item,
 std::size_t EngineListSync::fingerprint(const EngineListItem& item) {
     const auto selection = item.source_selection.value_or(formats::AudioSourceSelection{});
     const auto gain = item.replay_gain.value_or(formats::ReplayGainInfo{});
+    std::string fields;
+    for (const auto& [name, value] : item.fields) {
+        fields.append(name).append(1U, '=').append(value).append(1U, '\n');
+    }
     return entry_fingerprint(
         item.raw_path, item.logical_reference,
         item.segment ? std::optional{item.segment->start_sample} : std::nullopt,
@@ -117,7 +124,7 @@ std::size_t EngineListSync::fingerprint(const EngineListItem& item) {
         selection.subsong_index,
         item.duration_ms && *item.duration_ms >= 0 ? item.duration_ms : std::nullopt, item.title,
         item.artist, item.album, item.album_artist, item.date, gain.track_gain_db, gain.track_peak,
-        gain.album_gain_db, gain.album_peak);
+        gain.album_gain_db, gain.album_peak, fields);
 }
 
 namespace {

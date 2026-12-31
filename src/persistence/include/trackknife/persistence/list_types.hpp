@@ -8,9 +8,12 @@
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/metadata/document.hpp"
 
+#include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -99,6 +102,11 @@ struct ListDocumentWrite {
     bool items{true};
 };
 
+// The other fields an entry can hold of a CUE sheet's track. No file has them
+// as tags of its own, so what the entry does not keep is lost.
+inline constexpr std::array<std::string_view, 6> listed_fields{
+    "TRACKNUMBER", "DISCNUMBER", "TOTALDISCS", "GENRE", "COMPOSER", "ISRC"};
+
 // One entry of a list, as its engine stores it. The track
 // is named by its path on the engine's machine; the entry keeps its identity.
 // Title, artist and album are what the client that saved it
@@ -119,6 +127,8 @@ struct EngineListItem {
     std::string album_artist;
     std::string date;
     std::optional<formats::ReplayGainInfo> replay_gain;
+    // By their names in `listed_fields`; a CUE sheet's track alone has any.
+    std::map<std::string, std::string> fields{};
 
     friend bool operator==(const EngineListItem&, const EngineListItem&) = default;
 };

@@ -923,6 +923,7 @@ void ConvertJob::refreshPreview() {
             .source_revision = *item.source_revision,
             .final_metadata = item.metadata,
             .keeps_extension = copies(item),
+            .part_of_file = item.segment || item.selection != formats::AudioSourceSelection{},
         });
     }
     // The lossy first, so that a long list does not hide them.

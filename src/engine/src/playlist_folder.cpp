@@ -138,7 +138,7 @@ struct Stat {
     }
     const auto all = list_item_json(item);
     Json kept = Json::object();
-    for (const auto* key : {"segment", "selection", "logical", "replay_gain"}) {
+    for (const auto* key : {"segment", "selection", "logical", "replay_gain", "fields"}) {
         if (const auto found = all.find(key); found != all.end() && !found->is_null()) {
             kept[key] = *found;
         }
@@ -454,6 +454,7 @@ void PlaylistFolder::sync_locked() {
                         made.source_selection = read->source_selection;
                         made.logical_reference = read->logical_reference;
                         made.replay_gain = read->replay_gain;
+                        made.fields = std::move(read->fields);
                     }
                 }
             }

@@ -145,6 +145,9 @@ Json list_item_json(const persistence::EngineListItem& item, const ListItemForm 
     if (item.replay_gain) {
         rendered["replay_gain"] = output::gain_json(*item.replay_gain);
     }
+    for (const auto& [name, value] : item.fields) {
+        rendered["fields"][name] = protocol::displayable_text(value);
+    }
     if (item.logical_reference) {
         rendered["logical"] = protocol::encode_raw_path(*item.logical_reference);
     } else if (full) {
@@ -227,6 +230,19 @@ core::Result<persistence::EngineListItem> list_item_from_json(const Json& value)
                 return std::unexpected(bad_params("an item's text must be a string", "items"));
             }
             field->get_to(*text);
+        }
+    }
+    if (const auto fields_of = value.find("fields"); fields_of != value.end()) {
+        if (!fields_of->is_object()) {
+            return std::unexpected(bad_params("an item's fields must be an object", "items"));
+        }
+        for (const auto name : persistence::listed_fields) {
+            if (const auto field = fields_of->find(name); field != fields_of->end()) {
+                if (!field->is_string()) {
+                    return std::unexpected(bad_params("an item's text must be a string", "items"));
+                }
+                item.fields.emplace(name, field->get<std::string>());
+            }
         }
     }
     // Library picks and player queues carry album details under group.

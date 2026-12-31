@@ -236,7 +236,8 @@ ConvertDialog::ConvertDialog(std::vector<ConvertDialogItem> items,
     mirror_structure_->setObjectName(QStringLiteral("bench-convert-mirror"));
     mirror_structure_->setToolTip(
         QStringLiteral("Recreates each source's complete folder path beneath the destination, "
-                       "keeping source file names instead of the expressions"));
+                       "keeping source file names instead of the expressions. Tracks of one "
+                       "larger file are named by number and title"));
     form->addRow(QString{}, mirror_structure_);
 
     directory_expression_ = new QLineEdit(this);

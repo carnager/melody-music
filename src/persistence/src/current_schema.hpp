@@ -6,11 +6,11 @@
 
 namespace trackknife::persistence::detail {
 
-// The whole state schema, version 62, as one script. A database is
+// The whole state schema, version 63, as one script. A database is
 // created from it; one at an older version is upgraded by the steps below,
-// one after another; one older than the first step is not opened. 62 keeps
-// the list view a saved search opens in.
-inline constexpr unsigned current_schema_version = 62U;
+// one after another; one older than the first step is not opened. 63 keeps
+// the track number and other fields of a CUE sheet's tracks in lists.
+inline constexpr unsigned current_schema_version = 63U;
 
 // One upgrade, from `from` to the version after it.
 struct UpgradeStep {
@@ -83,6 +83,11 @@ UPDATE schema_version SET version = 61;
     UpgradeStep{61U, R"sql(
 ALTER TABLE saved_searches ADD COLUMN list_view TEXT NOT NULL DEFAULT '';
 UPDATE schema_version SET version = 62;
+)sql"},
+    // The other fields of a CUE sheet's track.
+    UpgradeStep{62U, R"sql(
+ALTER TABLE engine_list_items ADD COLUMN fields BLOB NOT NULL DEFAULT X'';
+UPDATE schema_version SET version = 63;
 )sql"},
 };
 static_assert(upgrade_steps.back().from + 1U == current_schema_version);
@@ -201,7 +206,7 @@ CREATE TABLE engine_list_items (
     duration_ms INTEGER,
     title BLOB NOT NULL DEFAULT X'',
     artist BLOB NOT NULL DEFAULT X'',
-    album BLOB NOT NULL DEFAULT X'', album_artist BLOB NOT NULL DEFAULT X'', date BLOB NOT NULL DEFAULT X'', track_gain_db REAL, track_peak REAL, album_gain_db REAL, album_peak REAL,
+    album BLOB NOT NULL DEFAULT X'', album_artist BLOB NOT NULL DEFAULT X'', date BLOB NOT NULL DEFAULT X'', track_gain_db REAL, track_peak REAL, album_gain_db REAL, album_peak REAL, fields BLOB NOT NULL DEFAULT X'',
     PRIMARY KEY(list_id, position),
     UNIQUE(list_id, entry_id)
 );
@@ -276,7 +281,7 @@ CREATE UNIQUE INDEX engine_lists_draft ON engine_lists(draft_of) WHERE draft_of 
 CREATE INDEX file_publication_backups_state_time
     ON file_publication_backups(state, completed_at_unix_seconds DESC);
 CREATE INDEX local_library_album_date ON local_library_tracks(album_key, date);
-UPDATE schema_version SET version = 62;
+UPDATE schema_version SET version = 63;
 )sql";
 
 } // namespace trackknife::persistence::detail

@@ -10,6 +10,15 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 54 (2026-12-31)
+
+A CUE sheet's tracks keep what else the sheet says of them.
+
+- A list's item, and one `files.open` answers, can carry `fields`: an object
+  of texts by name, `TRACKNUMBER`, `DISCNUMBER`, `TOTALDISCS`, `GENRE`,
+  `COMPOSER` and `ISRC`. Other names are ignored. Only a CUE sheet's track has
+  them; any other's are its file's tags.
+
 ### Level 53 (2026-12-30)
 
 A MusicBrainz server of one's own.

@@ -17,11 +17,27 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
 
 namespace trackknife::bench {
+namespace {
+// Any other row's are its file's tags, which the engine reads there.
+std::map<std::string, std::string> cueFields(const LocalTrackRow& row) {
+    std::map<std::string, std::string> fields;
+    if (row.logical_reference && row.logical_reference->starts_with("cue-v1")) {
+        for (const auto name : persistence::listed_fields) {
+            if (auto value = row.metadata.first_effective_value(name); value && !value->empty()) {
+                fields.emplace(name, std::move(*value));
+            }
+        }
+    }
+    return fields;
+}
+} // namespace
+
 std::vector<persistence::EngineListItem> Workspace::engineItemsOf(const ListTab& tab) {
     std::vector<persistence::EngineListItem> items;
     items.reserve(tab.model->rows().size());
@@ -37,7 +53,8 @@ std::vector<persistence::EngineListItem> Workspace::engineItemsOf(const ListTab&
                          .album = row.album,
                          .album_artist = row.album_artist,
                          .date = row.date,
-                         .replay_gain = cueReplayGain(row)});
+                         .replay_gain = cueReplayGain(row),
+                         .fields = cueFields(row)});
     }
     return items;
 }

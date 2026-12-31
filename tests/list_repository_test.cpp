@@ -853,7 +853,8 @@ void engine_lists_round_trip_and_refuse_stale_writes() {
         .replay_gain = trackknife::formats::ReplayGainInfo{.track_gain_db = -7.25,
                                                            .track_peak = 0.98,
                                                            .album_gain_db = std::nullopt,
-                                                           .album_peak = std::nullopt}};
+                                                           .album_peak = std::nullopt},
+        .fields = {{"GENRE", "a=b"}, {"TRACKNUMBER", "01"}}};
     persistence::EngineListItem plain{.entry_id = StableId::random(),
                                       .raw_path = "/music/Album/02.flac",
                                       .logical_reference = std::nullopt,
@@ -1214,7 +1215,8 @@ void a_saved_lists_draft_is_saved_into_it() {
                                            .date = {},
                                            .replay_gain = std::nullopt};
     };
-    const std::vector items{item("/a.flac"), item("/b.flac")};
+    std::vector items{item("/a.flac"), item("/b.flac")};
+    items.front().fields = {{"TRACKNUMBER", "01"}};
     const auto saved_id = StableId::random();
     auto saved = repository.save_engine_list(saved_id, "Kept", persistence::EngineListKind::saved,
                                              items, 0U, 1'000);

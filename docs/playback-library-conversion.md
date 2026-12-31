@@ -230,7 +230,9 @@ depth; **Export…** writes one as JSON. Presets are Melody's, in
 The Convert window writes below a destination folder (typed, or a saved
 destination root), named by a `tkfmt-1` naming layout of folders and file
 names, or **Mirror source folders**, which recreates each source's whole
-folder path below the destination and keeps its file name. Every target path
+folder path below the destination and keeps its file name. A track of a larger
+file, such as a CUE sheet's, is named by its number and title there, after the
+file's name where a folder holds several such files. Every target path
 is previewed before Convert, beside the format the file is in and what it
 becomes, each in its codec's colour in the Codecs layout.
 
