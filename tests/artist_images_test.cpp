@@ -18,6 +18,7 @@
 #include <tpropertymap.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -26,6 +27,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -496,12 +498,20 @@ void test_cached_lookup_indexed_mbid_and_fetch_missing(const std::filesystem::pa
     // 2. Batch fetch_missing skips Local Hero, hits fanart.tv directly for
     //    Testament using its indexed MUSICBRAINZ_ALBUMARTISTID (no MusicBrainz
     //    search), and negatively caches Unknown Band.
-    engine::ArtistImageFetchProgress fetch_progress;
-    auto batch = remote.fetch_missing_artist_images({}, fetch_progress);
-    require(batch.has_value(), "fetch_missing_artist_images succeeded");
-    require(batch->total == 3U && batch->existing == 1U && batch->fetched == 1U &&
-                batch->missing == 1U && batch->failed == 0U && !batch->cancelled,
-            "fetch_missing_artist_images counts match");
+    const auto fetched_all = [&] {
+        auto state = remote.artist_image_fetch(true);
+        for (int wait = 0; wait < 500 && state && state->running; ++wait) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+            state = remote.artist_image_fetch(std::nullopt);
+        }
+        return state;
+    };
+    auto batch = fetched_all();
+    require(batch && !batch->running, "the fetch came to its end");
+    require(batch->total == 3U && batch->done == 3U && batch->existing == 1U &&
+                batch->fetched == 1U && batch->missing == 1U && batch->failed == 0U &&
+                !batch->cancelled,
+            "the counts of the fetch match");
     require(std::ranges::any_of(asked, [&](const std::string& url) { return url == fanart_url; }),
             "fanart.tv queried directly from indexed MBID");
     require(std::ranges::none_of(
@@ -560,7 +570,7 @@ void test_cached_lookup_indexed_mbid_and_fetch_missing(const std::filesystem::pa
     const auto persisted = reopened.lookup_cached({.artist = "local hero"});
     require(persisted && persisted->source == "custom" && persisted->bytes == *chosen,
             "the independent copy survives failed replacements and reopening");
-    auto again = remote.fetch_missing_artist_images({}, fetch_progress);
+    auto again = fetched_all();
     require(again && again->existing == 3 && again->fetched == 0,
             "batch lookup counts a custom photo as existing");
     require(work.set_artist_image("Local Hero", std::nullopt).has_value(), "reset custom photo");
@@ -568,6 +578,82 @@ void test_cached_lookup_indexed_mbid_and_fetch_missing(const std::filesystem::pa
     require(asked.empty(), "custom photo and reset made no network requests");
 
     (*server)->stop();
+}
+
+// A fetch is the engine's own: stopped in the middle with it, it goes on when
+// it starts again; stopped by someone, or through, it does not.
+void test_fetch_outlives_the_engine(const std::filesystem::path& fixture_dir) {
+    TempDir temp{"fetch-resumes"};
+    const auto state_dir = temp.path / "state";
+    const auto db_path = state_dir / "lists.sqlite";
+    const auto music_root = temp.path / "music";
+    std::filesystem::create_directories(state_dir);
+    for (const std::string artist : {"Alpha", "Beta", "Gamma"}) {
+        write_tagged_flac(fixture_dir, music_root / artist / "Debut" / "01.flac", artist, "Debut");
+    }
+    engine::LocalCatalogue catalogue{db_path};
+    require(catalogue.prepare().has_value(), "catalogue prepared");
+    require(catalogue.add_root(music_root.string()).has_value(), "music root added");
+    persistence::LibraryScanProgress scan_progress;
+    require(catalogue.scan({}, scan_progress).has_value(), "library scanned");
+    auto workspace = engine::Workspace::open(db_path);
+    require(workspace.has_value(), "workspace opened");
+    engine::MetadataServices services{db_path, state_dir};
+
+    // Beta's lookup hangs until it is told to stop.
+    std::atomic<bool> hang{true};
+    std::atomic<bool> hanging{false};
+    const engine::ArtistImages::HttpGetter getter = [&](const std::string& url, const std::string&,
+                                                        const core::CancellationToken& token)
+        -> core::Result<engine::ArtistImages::HttpResponse> {
+        if (hang && url.find("Beta") != std::string::npos) {
+            hanging = true;
+            while (!token.is_cancellation_requested()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+            }
+            return core::fail(core::ErrorCode::cancelled, "stopped");
+        }
+        return engine::ArtistImages::HttpResponse{404, {}};
+    };
+    const auto until = [](const auto& met) {
+        for (int wait = 0; wait < 500 && !met(); ++wait) {
+            std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        }
+        return met();
+    };
+    {
+        engine::ArtistImages images{state_dir, services, catalogue, *workspace, getter};
+        images.resume_fetch();
+        require(!images.fetch_state().running, "nothing was left to go on with");
+        require(images.start_fetch().running, "started");
+        require(until([&] { return hanging.load(); }), "at the second artist");
+        require(images.start_fetch().running, "started twice, it runs once");
+    }
+    hang = false;
+    {
+        engine::ArtistImages images{state_dir, services, catalogue, *workspace, getter};
+        images.resume_fetch();
+        require(until([&] { return !images.fetch_state().running; }), "through");
+        const auto state = images.fetch_state();
+        require(state.done == 3U && state.missing == 3U && !state.cancelled,
+                "the fetch went on after a restart, to its end");
+    }
+    std::filesystem::remove_all(state_dir / "artist-images");
+    hang = true;
+    hanging = false;
+    {
+        engine::ArtistImages images{state_dir, services, catalogue, *workspace, getter};
+        images.resume_fetch();
+        require(!images.fetch_state().running, "a fetch that is through is not gone on with");
+        images.start_fetch();
+        require(until([&] { return hanging.load(); }), "at the second artist again");
+        images.stop_fetch();
+        require(until([&] { return !images.fetch_state().running; }), "stopped");
+        require(images.fetch_state().cancelled, "and says so");
+    }
+    engine::ArtistImages images{state_dir, services, catalogue, *workspace, getter};
+    images.resume_fetch();
+    require(!images.fetch_state().running, "one stopped by someone is not gone on with");
 }
 
 } // namespace
@@ -578,6 +664,7 @@ int main(int argc, char** argv) {
     test_lookup_priority_cache_and_storage();
     require(argc >= 2, "audio fixture directory argument required");
     test_cached_lookup_indexed_mbid_and_fetch_missing(std::filesystem::path{argv[1]});
+    test_fetch_outlives_the_engine(std::filesystem::path{argv[1]});
     std::cout << "artist-images tests passed\n";
     return 0;
 }

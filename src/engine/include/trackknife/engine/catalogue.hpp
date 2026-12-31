@@ -210,13 +210,11 @@ class Catalogue {
                           "this catalogue cannot fetch artist images");
     }
 
-    // Fetches missing artist images for the library on the engine, feeding
-    // `progress` as it runs.
-    [[nodiscard]] virtual core::Result<ArtistImageFetchResult>
-    fetch_missing_artist_images(const core::CancellationToken& cancellation,
-                                ArtistImageFetchProgress& progress) {
-        static_cast<void>(cancellation);
-        static_cast<void>(progress);
+    // The engine's fetch of all missing artist images, which goes on without
+    // whoever asked for it: started, stopped, or only asked about.
+    [[nodiscard]] virtual core::Result<ArtistImageFetch>
+    artist_image_fetch(const std::optional<bool> on) {
+        static_cast<void>(on);
         return core::fail(core::ErrorCode::unsupported,
                           "this catalogue cannot fetch artist images");
     }

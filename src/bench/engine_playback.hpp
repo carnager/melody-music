@@ -8,6 +8,7 @@
 #include "trackknife/audio/playback_modes.hpp"
 #include "trackknife/audio/request_queue.hpp"
 #include "trackknife/core/cancellation.hpp"
+#include "trackknife/engine/catalogue_types.hpp"
 #include "trackknife/formats/decoder.hpp"
 #include "trackknife/protocol/client.hpp"
 
@@ -339,6 +340,9 @@ class EnginePlayback final : public QObject {
     // An artist's photo was cached or saved on this engine (artist_image.changed,
     // level 43). Emitted on this object's thread.
     void artistImageChanged(const QString& artist);
+    // How its fetch of all missing photos stands, whoever started it
+    // (artist_images.fetching, level 56).
+    void artistImagesFetching(const engine::ArtistImageFetch& state);
 
   private:
     // Parsed from list.continuations' answer or event.

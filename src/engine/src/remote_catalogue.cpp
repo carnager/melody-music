@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 #include "trackknife/engine/remote_catalogue.hpp"
+#include "trackknife/engine/artist_images.hpp"
 
 #include "requests.hpp"
 #include "trackknife/engine/revision_wire.hpp"
@@ -322,37 +323,13 @@ RemoteCatalogue::fetch_artist_image(const std::string& artist, const bool force,
            !image->get_ref<const std::string&>().empty();
 }
 
-core::Result<ArtistImageFetchResult>
-RemoteCatalogue::fetch_missing_artist_images(const core::CancellationToken& cancellation,
-                                             ArtistImageFetchProgress& progress) {
-    auto outcome = requests::run_job(
-        connection(), "artist.fetch_missing", Json::object(),
-        [&progress](const Json& reported) {
-            progress.done.store(reported.value("done", std::size_t{0}));
-            progress.total.store(reported.value("total", std::size_t{0}));
-            progress.fetched.store(reported.value("fetched", std::size_t{0}));
-            progress.existing.store(reported.value("existing", std::size_t{0}));
-            progress.missing.store(reported.value("missing", std::size_t{0}));
-            progress.failed.store(reported.value("failed", std::size_t{0}));
-        },
-        cancellation);
-    auto result = artist_result(std::move(outcome), "artist image fetch failed");
-    if (!result) {
-        return std::unexpected(std::move(result.error()));
+core::Result<ArtistImageFetch> RemoteCatalogue::artist_image_fetch(const std::optional<bool> on) {
+    auto params = Json::object();
+    if (on) {
+        params["on"] = *on;
     }
-    ArtistImageFetchResult summary{.total = result->value("total", std::size_t{0}),
-                                   .fetched = result->value("fetched", std::size_t{0}),
-                                   .existing = result->value("existing", std::size_t{0}),
-                                   .missing = result->value("missing", std::size_t{0}),
-                                   .failed = result->value("failed", std::size_t{0}),
-                                   .cancelled = result->value("cancelled", false)};
-    progress.done.store(summary.fetched + summary.existing + summary.missing + summary.failed);
-    progress.total.store(summary.total);
-    progress.fetched.store(summary.fetched);
-    progress.existing.store(summary.existing);
-    progress.missing.store(summary.missing);
-    progress.failed.store(summary.failed);
-    return summary;
+    return requests::call(connection(), "artist_images.fetch", std::move(params))
+        .transform(decode_artist_image_fetch);
 }
 
 core::Result<void> RemoteCatalogue::add_root(const std::string& raw_path) {

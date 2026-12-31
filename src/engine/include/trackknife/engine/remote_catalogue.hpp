@@ -88,9 +88,8 @@ class RemoteCatalogue final : public Catalogue {
     fetch_artist_image(const std::string& artist, bool force = false,
                        const core::CancellationToken& cancellation = {}) override;
 
-    [[nodiscard]] core::Result<ArtistImageFetchResult>
-    fetch_missing_artist_images(const core::CancellationToken& cancellation,
-                                ArtistImageFetchProgress& progress) override;
+    [[nodiscard]] core::Result<ArtistImageFetch>
+    artist_image_fetch(std::optional<bool> on) override;
 
   private:
     // Only the first caller opens the connection. Other callers see the

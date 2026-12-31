@@ -70,7 +70,10 @@ excuse for a weak default.
   circle of the name's own colour, as a list draws an album without a cover.
   Missing artist photos are never fetched on scroll; fetch one from an artist's
   context menu (**Fetch artist image**) or all missing ones from the library
-  footer button or **Workspace › Fetch missing artist images**.
+  footer button or **Workspace › Fetch missing artist images**. The engine
+  fetches those, about one or two a second: it goes on when the window is
+  closed or the engine restarts, every window shows how far it is, and only
+  **Stop** ends it.
 
 ## Lists as tabs
 

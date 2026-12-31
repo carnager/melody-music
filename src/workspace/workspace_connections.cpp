@@ -107,6 +107,12 @@ void Workspace::connectLocalEngine() {
                     found->browser->artistImageChanged(artist);
                 }
             });
+    connect(localPlayback(), &EnginePlayback::artistImagesFetching, this,
+            [this](const engine::ArtistImageFetch& state) {
+                if (auto* found = link(EngineKey::local()); found != nullptr && found->browser) {
+                    found->browser->artistImagesFetching(state);
+                }
+            });
     list_sync_ = new EngineListSync(
         [this](const core::StableId& id) {
             const auto* tab = tabForDocument(id);
@@ -340,6 +346,13 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
                 if (auto* found = link->browser ? link : this->link(link->key);
                     found != nullptr && found->browser) {
                     found->browser->artistImageChanged(artist);
+                }
+            });
+    connect(link->playback, &EnginePlayback::artistImagesFetching, this,
+            [this, link](const engine::ArtistImageFetch& state) {
+                if (auto* found = link->browser ? link : this->link(link->key);
+                    found != nullptr && found->browser) {
+                    found->browser->artistImagesFetching(state);
                 }
             });
     const auto attached = [this, link] {

@@ -39,6 +39,10 @@ using protocol::Json;
 
 constexpr std::string_view store_state_key = "artist_images.store";
 constexpr std::string_view location_state_key = "artist_images.location";
+// "1" from a fetch's start until it is through or stopped by someone.
+constexpr std::string_view fetching_state_key = "artist_images.fetching";
+// The longest a fetch says nothing of how far it is.
+constexpr auto fetch_report_interval = std::chrono::milliseconds{250};
 
 constexpr std::int64_t cache_ttl_seconds = 7LL * 24 * 3600;
 constexpr std::int64_t retry_ttl_seconds = 3600;
@@ -554,6 +558,16 @@ ArtistImages::ArtistImages(const std::filesystem::path& state_directory,
         if (const auto parsed = parse_artist_image_location(**stored)) {
             location_ = *parsed;
         }
+    }
+}
+
+ArtistImages::~ArtistImages() {
+    {
+        const std::lock_guard guard{fetch_mutex_};
+        fetch_cancellation_.request_cancellation();
+    }
+    if (fetcher_.joinable()) {
+        fetcher_.join();
     }
 }
 
@@ -1543,9 +1557,85 @@ ArtistImages::lookup_impl(const ArtistImageRequest& request,
     return ArtistImageResult{};
 }
 
-core::Result<ArtistImageFetchResult>
-ArtistImages::fetch_missing(const core::CancellationToken& cancellation,
-                            const JobRegistry::Reporter& reporter) {
+protocol::Json encode(const ArtistImageFetch& state) {
+    return Json{
+        {"running", state.running}, {"done", state.done},           {"total", state.total},
+        {"fetched", state.fetched}, {"existing", state.existing},   {"missing", state.missing},
+        {"failed", state.failed},   {"cancelled", state.cancelled}, {"error", state.error}};
+}
+
+ArtistImageFetch decode_artist_image_fetch(const protocol::Json& json) {
+    const auto count = [&json](const char* key) { return json.value(key, std::size_t{0}); };
+    return {.running = json.value("running", false),
+            .done = count("done"),
+            .total = count("total"),
+            .fetched = count("fetched"),
+            .existing = count("existing"),
+            .missing = count("missing"),
+            .failed = count("failed"),
+            .cancelled = json.value("cancelled", false),
+            .error = json.value("error", std::string{})};
+}
+
+ArtistImageFetch ArtistImages::fetch_state() const {
+    const std::lock_guard guard{fetch_mutex_};
+    return fetch_;
+}
+
+void ArtistImages::tell_fetch(const ArtistImageFetch& state) {
+    {
+        const std::lock_guard guard{fetch_mutex_};
+        fetch_ = state;
+    }
+    if (events_) {
+        events_(protocol::Event{.name = "artist_images.fetching", .data = encode(state)});
+    }
+}
+
+ArtistImageFetch ArtistImages::start_fetch() {
+    const std::lock_guard guard{fetch_mutex_};
+    if (fetch_.running) {
+        return fetch_;
+    }
+    if (fetcher_.joinable()) {
+        fetcher_.join();
+    }
+    // Not remembered, it is only not gone on with after a restart.
+    static_cast<void>(workspace_.save_engine_state(fetching_state_key, "1", now_ms()));
+    fetch_ = ArtistImageFetch{.running = true};
+    fetch_cancellation_ = core::CancellationSource{};
+    fetcher_ = std::thread{[this, token = fetch_cancellation_.token()] { walk_artists(token); }};
+    return fetch_;
+}
+
+ArtistImageFetch ArtistImages::stop_fetch() {
+    static_cast<void>(workspace_.save_engine_state(fetching_state_key, "0", now_ms()));
+    auto state = [this] {
+        const std::lock_guard guard{fetch_mutex_};
+        fetch_cancellation_.request_cancellation();
+        return fetch_;
+    }();
+    // Whoever asked took it to be running.
+    if (!state.running) {
+        tell_fetch(state);
+    }
+    return state;
+}
+
+void ArtistImages::resume_fetch() {
+    if (const auto left = workspace_.load_engine_state(fetching_state_key);
+        left && *left && **left == "1") {
+        static_cast<void>(start_fetch());
+    }
+}
+
+void ArtistImages::walk_artists(const core::CancellationToken& cancellation) {
+    ArtistImageFetch state{.running = true};
+    const auto finish = [this, &state] {
+        state.running = false;
+        tell_fetch(state);
+    };
+    tell_fetch(state);
     // Collect every distinct artist in the library first so progress has a
     // stable denominator.
     std::vector<std::string> artists;
@@ -1553,16 +1643,15 @@ ArtistImages::fetch_missing(const core::CancellationToken& cancellation,
     constexpr std::size_t page_size = 500U;
     std::size_t offset = 0U;
     while (true) {
-        if (cancellation.is_cancellation_requested()) {
-            return ArtistImageFetchResult{.cancelled = true};
-        }
         persistence::LibraryQuery request;
         request.kind = persistence::LibraryEntryKind::artist;
         request.offset = offset;
         request.limit = page_size;
         auto page = catalogue_.query(request, cancellation);
         if (!page) {
-            return std::unexpected(std::move(page.error()));
+            state.cancelled = cancellation.is_cancellation_requested();
+            state.error = state.cancelled ? std::string{} : page.error().message;
+            return finish();
         }
         for (const auto& entry : page->entries) {
             const auto& name = entry.artist.empty() ? entry.label : entry.artist;
@@ -1576,65 +1665,43 @@ ArtistImages::fetch_missing(const core::CancellationToken& cancellation,
         offset += page->entries.size();
     }
 
-    ArtistImageFetchResult summary{.total = artists.size()};
-    std::size_t done = 0U;
-    const auto report = [&](const std::string& current) {
-        if (reporter) {
-            reporter(Json{{"done", done},
-                          {"total", summary.total},
-                          {"fetched", summary.fetched},
-                          {"existing", summary.existing},
-                          {"missing", summary.missing},
-                          {"failed", summary.failed},
-                          {"current", protocol::displayable_text(current)}});
-        }
-    };
-    report({});
-
+    state.total = artists.size();
+    tell_fetch(state);
+    auto told = std::chrono::steady_clock::now();
     for (const auto& artist : artists) {
-        if (cancellation.is_cancellation_requested()) {
-            summary.cancelled = true;
-            break;
-        }
         bool network_used = false;
         auto found =
             lookup_impl(ArtistImageRequest{.artist = artist}, cancellation, true, &network_used);
-        if (!found) {
-            if (found.error().code == core::ErrorCode::cancelled) {
-                summary.cancelled = true;
-                break;
-            }
-            ++summary.failed;
-        } else if (!found->bytes.empty()) {
-            if (found->source == "custom" || found->source == "local" ||
-                found->source == "library" || found->source == "cache") {
-                ++summary.existing;
-            } else {
-                ++summary.fetched;
-            }
-        } else {
-            ++summary.missing;
+        if (cancellation.is_cancellation_requested()) {
+            state.cancelled = true;
+            return finish();
         }
-        ++done;
-        report(artist);
-
+        if (!found) {
+            ++state.failed;
+        } else if (found->bytes.empty()) {
+            ++state.missing;
+        } else if (found->source == "custom" || found->source == "local" ||
+                   found->source == "library" || found->source == "cache") {
+            ++state.existing;
+        } else {
+            ++state.fetched;
+        }
+        ++state.done;
+        if (const auto now = std::chrono::steady_clock::now();
+            now - told >= fetch_report_interval) {
+            told = now;
+            tell_fetch(state);
+        }
         // Gently pace consecutive remote lookups (skipped when a custom HTTP
         // getter is injected in tests).
-        if (network_used && !getter_ && done < summary.total) {
-            for (int slice = 0; slice < 5; ++slice) {
-                if (cancellation.is_cancellation_requested()) {
-                    summary.cancelled = true;
-                    break;
-                }
+        if (network_used && !getter_) {
+            for (int slice = 0; slice < 5 && !cancellation.is_cancellation_requested(); ++slice) {
                 std::this_thread::sleep_for(std::chrono::milliseconds{50});
-            }
-            if (summary.cancelled) {
-                break;
             }
         }
     }
-
-    return summary;
+    static_cast<void>(workspace_.save_engine_state(fetching_state_key, "0", now_ms()));
+    finish();
 }
 
 void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImages& artist_images) {
@@ -1662,6 +1729,19 @@ void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImage
                                         reinterpret_cast<const char*>(found->bytes.data()),
                                         found->bytes.size()}));
             return answer;
+        });
+    dispatcher.on(
+        "artist_images.fetch", [&artist_images](const Json& params) -> core::Result<Json> {
+            const auto on = params.find("on");
+            if (on == params.end()) {
+                return encode(artist_images.fetch_state());
+            }
+            if (!on->is_boolean()) {
+                return core::fail(core::ErrorCode::invalid_argument, "on is true or false",
+                                  {{.key = "param", .value = "on"}});
+            }
+            return encode(on->get<bool>() ? artist_images.start_fetch()
+                                          : artist_images.stop_fetch());
         });
 }
 
@@ -1754,23 +1834,6 @@ void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images) {
                     auto saved = artist_images.set_image(name, data, token);
                     return saved ? Json{{"result", Json::object()}}
                                  : Json{{"error", wire::encode(saved.error())}};
-                };
-            });
-
-    jobs.on("artist.fetch_missing",
-            [&artist_images](const Json&) -> core::Result<JobRegistry::Work> {
-                return [&artist_images](const core::CancellationToken& token,
-                                        const JobRegistry::Reporter& reporter) {
-                    auto summary = artist_images.fetch_missing(token, reporter);
-                    if (!summary) {
-                        return Json{{"error", wire::encode(summary.error())}};
-                    }
-                    return Json{{"result", Json{{"total", summary->total},
-                                                {"fetched", summary->fetched},
-                                                {"existing", summary->existing},
-                                                {"missing", summary->missing},
-                                                {"failed", summary->failed},
-                                                {"cancelled", summary->cancelled}}}};
                 };
             });
 }

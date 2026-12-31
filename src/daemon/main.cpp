@@ -870,6 +870,7 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     engine::register_together_methods(dispatcher, together);
     // Back into the room it was in when it stopped -- an update, a restart.
     together.resume();
+    artist_images.resume_fetch();
 
     GuestPlayback guests{*player};
     if (!guests.configure(settings, engine_id, guest_endpoints)) {

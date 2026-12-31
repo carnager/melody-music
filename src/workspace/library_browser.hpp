@@ -89,7 +89,7 @@ class LibraryBrowser final : public QObject {
     [[nodiscard]] bool sourceShown() const { return source_shown_; }
     [[nodiscard]] QString sourceTooltip() const { return source_tooltip_; }
     [[nodiscard]] bool scanning() const { return scanning_; }
-    [[nodiscard]] bool fetchingArtistImages() const { return fetching_artist_images_; }
+    [[nodiscard]] bool fetchingArtistImages() const { return artist_fetch_.running; }
     // The files the last scan could not read, and why -- the first
     // `LibraryScanResult::unreadable_named` of `unreadableCount()`. Empty
     // until a scan ends with some, and again once the next one starts.
@@ -141,7 +141,6 @@ class LibraryBrowser final : public QObject {
     void toggleScan();
     void startScan();
     void toggleFetchArtistImages();
-    void startFetchArtistImages();
     void fetchArtistImage(const QString& artist);
     void stop();
 
@@ -165,6 +164,8 @@ class LibraryBrowser final : public QObject {
     [[nodiscard]] bool hasArtistImage(const QString& artist) const;
     void invalidateArtistImages();
     void artistImageChanged(const QString& artist);
+    // The engine's fetch of all missing photos, wherever it was started.
+    void artistImagesFetching(const engine::ArtistImageFetch& state);
 
     // A file's album, or its artist, found in the tree and shown.
     void locatePath(std::string raw_path, bool album);
@@ -261,10 +262,6 @@ class LibraryBrowser final : public QObject {
         persistence::LibraryScanResult result;
         QString error;
     };
-    struct ArtistFetchOutcome {
-        engine::ArtistImageFetchResult result;
-        QString error;
-    };
 
     void enqueue(Task task);
     void pump();
@@ -293,7 +290,8 @@ class LibraryBrowser final : public QObject {
                             std::shared_ptr<const query::CompiledTkq> compiled);
     void refreshSourceLabel();
     void updateProgress();
-    void updateArtistFetchProgress();
+    // Started, stopped, or only asked about.
+    void askArtistFetch(std::optional<bool> on);
     void requestCovers();
     void requestArtistImages();
     [[nodiscard]] QString idleStatus() const;
@@ -311,7 +309,6 @@ class LibraryBrowser final : public QObject {
     QThreadPool pool_;
     QFutureWatcher<Outcome> query_watcher_;
     QFutureWatcher<ScanOutcome> scan_watcher_;
-    QFutureWatcher<ArtistFetchOutcome> artist_fetch_watcher_;
     // The albums' covers, by album key; the ones in view.
     CoverLoader covers_{256};
     QStringList wanted_covers_;
@@ -323,12 +320,9 @@ class LibraryBrowser final : public QObject {
     core::CancellationSource lifetime_cancellation_;
     core::CancellationSource view_cancellation_;
     core::CancellationSource scan_cancellation_;
-    core::CancellationSource artist_fetch_cancellation_;
     std::shared_ptr<persistence::LibraryScanProgress> progress_;
-    std::shared_ptr<engine::ArtistImageFetchProgress> artist_fetch_progress_;
     QTimer search_timer_;
     QTimer poll_timer_;
-    QTimer artist_fetch_poll_timer_;
     QTimer change_timer_;
     // How long the refresh after a change took, for --debug.
     QElapsedTimer elapsed_refresh_;
@@ -368,7 +362,8 @@ class LibraryBrowser final : public QObject {
     std::size_t locate_ticket_{0};
     bool querying_{false};
     bool scanning_{false};
-    bool fetching_artist_images_{false};
+    engine::ArtistImageFetch artist_fetch_;
+    bool artist_fetch_stopping_{false};
     bool stopped_{false};
 };
 

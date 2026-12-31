@@ -4,6 +4,7 @@
 #include "bench/catalogue_source.hpp"
 
 #include "bench/list_requests.hpp"
+#include "trackknife/engine/artist_images.hpp"
 #include "trackknife/engine/playback_methods.hpp"
 #include "trackknife/formats/cue_sheet.hpp"
 #include "trackknife/output/source_wire.hpp"
@@ -212,6 +213,19 @@ std::unique_ptr<protocol::Client> EnginePlayback::handshake() {
                     [self, artist] {
                         if (self) {
                             emit self->artistImageChanged(artist);
+                        }
+                    },
+                    Qt::QueuedConnection);
+            }
+            return;
+        }
+        if (event.name == "artist_images.fetching") {
+            if (self) {
+                QMetaObject::invokeMethod(
+                    self,
+                    [self, state = engine::decode_artist_image_fetch(event.data)] {
+                        if (self) {
+                            emit self->artistImagesFetching(state);
                         }
                     },
                     Qt::QueuedConnection);

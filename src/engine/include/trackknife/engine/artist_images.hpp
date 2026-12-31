@@ -18,6 +18,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace trackknife::engine {
@@ -106,6 +107,11 @@ class ArtistImages final {
     ArtistImages(const std::filesystem::path& state_directory, MetadataServices& metadata_services,
                  LocalCatalogue& catalogue, Workspace& workspace, HttpGetter getter = {},
                  EventSink events = {});
+    ArtistImages(const ArtistImages&) = delete;
+    ArtistImages(ArtistImages&&) = delete;
+    ArtistImages& operator=(const ArtistImages&) = delete;
+    ArtistImages& operator=(ArtistImages&&) = delete;
+    ~ArtistImages();
 
     [[nodiscard]] bool store_in_library() const;
     [[nodiscard]] ArtistImageLocation storage_location() const;
@@ -127,13 +133,19 @@ class ArtistImages final {
     lookup_cached(const ArtistImageRequest& request,
                   const core::CancellationToken& cancellation = {});
 
-    // Walks every artist in the library and fetches images for those without a
-    // local or cached photo yet.
-    [[nodiscard]] core::Result<ArtistImageFetchResult>
-    fetch_missing(const core::CancellationToken& cancellation = {},
-                  const JobRegistry::Reporter& reporter = {});
+    // Fetches images for every artist in the library without a local or cached
+    // one, on a thread of its own: an hour's work for a large library, so it
+    // outlasts the window that asked for it, and an engine stopped in the
+    // middle goes on with it. Told of by `artist_images.fetching`.
+    ArtistImageFetch start_fetch();
+    ArtistImageFetch stop_fetch();
+    [[nodiscard]] ArtistImageFetch fetch_state() const;
+    // The one this engine was stopped in the middle of, if any.
+    void resume_fetch();
 
   private:
+    void walk_artists(const core::CancellationToken& cancellation);
+    void tell_fetch(const ArtistImageFetch& state);
     struct ResolvedIdentity {
         std::string artist;
         std::string mbid;
@@ -193,13 +205,22 @@ class ArtistImages final {
     mutable std::mutex settings_mutex_;
     bool store_in_library_{false};
     ArtistImageLocation location_{ArtistImageLocation::artist_folder};
+
+    mutable std::mutex fetch_mutex_;
+    ArtistImageFetch fetch_;
+    core::CancellationSource fetch_cancellation_;
+    std::thread fetcher_;
 };
+
+[[nodiscard]] protocol::Json encode(const ArtistImageFetch& state);
+[[nodiscard]] ArtistImageFetch decode_artist_image_fetch(const protocol::Json& json);
 
 // Registers synchronous artist-image RPC methods:
 // - `catalogue.artist_artwork {artist, size?}` -> `{image: base64|null}` (local/cache only)
+// - `artist_images.fetch {on?}` -> how the fetch of all missing images stands
 void register_artist_image_methods(protocol::Dispatcher& dispatcher, ArtistImages& artist_images);
 
-// Registers the `artist.image`, `artist.set_image` and `artist.fetch_missing` async jobs.
+// Registers the `artist.image` and `artist.set_image` async jobs.
 void register_artist_image_jobs(JobCatalog& jobs, ArtistImages& artist_images);
 
 } // namespace trackknife::engine

@@ -10,6 +10,19 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 56 (2027-01-01)
+
+The engine fetches missing artist images by itself, whoever asked.
+
+- `artist_images.fetch {on?} -> {running, done, total, fetched, existing,
+  missing, failed, cancelled, error}` starts or stops the fetch of every
+  library artist's missing photo, or only answers how it stands. It does not
+  end with the client that started it, and an engine stopped in the middle goes
+  on with it when it starts again.
+- `artist_images.fetching`, with the same, is broadcast while it runs and once
+  it ends.
+- The job `artist.fetch_missing` is gone.
+
 ### Level 55 (2026-12-31)
 
 The tagger converts the tracks of a CUE sheet.
