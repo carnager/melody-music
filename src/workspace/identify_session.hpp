@@ -315,6 +315,13 @@ class MultiIdentifySession final : public QObject {
     [[nodiscard]] std::size_t current() const { return current_; }
     // The album shown: looked up at once if it has not been.
     void setCurrent(std::size_t index);
+    // Several albums identified as one release -- the CDs of a box, each an
+    // album by its tags -- in the place of the first; and apart again. Not
+    // those applied.
+    [[nodiscard]] bool canJoin(const std::vector<std::size_t>& indexes) const;
+    void join(std::vector<std::size_t> indexes);
+    [[nodiscard]] bool canSplit(std::size_t index) const;
+    void split(std::size_t index);
     // Left out of apply(), or back in.
     void setSkipped(std::size_t index, bool skipped);
     // The albums apply() would stage.
@@ -333,12 +340,17 @@ class MultiIdentifySession final : public QObject {
 
   signals:
     void changed();
+    // Albums joined or split: others are at the indexes. The sessions of those
+    // gone are deleted once this returns.
+    void albumsChanged();
     // Every album applied is staged.
     void finished();
 
   private:
     struct Album {
         TaggerSession::Identify files;
+        // The albums it was joined from; none, it is one as grouped.
+        std::vector<TaggerSession::Identify> parts;
         QPointer<IdentifySession> session;
         bool started{false};
         bool skipped{false};
@@ -349,12 +361,18 @@ class MultiIdentifySession final : public QObject {
         QString refusal;
     };
     [[nodiscard]] bool ready(const Album& album) const;
+    [[nodiscard]] Album albumOf(TaggerSession::Identify files,
+                                std::vector<TaggerSession::Identify> parts);
+    [[nodiscard]] std::size_t indexOf(const IdentifySession* session) const;
+    // `made` in the place of the albums at `indexes`, ascending.
+    void replace(const std::vector<std::size_t>& indexes, std::vector<Album> made);
     void lookUp(std::size_t index);
     void lookAhead();
     void stageNext();
     void settled(bool staged);
 
     QPointer<TaggerSession> tagger_;
+    MusicBrainzLookupService service_;
     std::vector<Album> albums_;
     std::size_t current_{0U};
     std::deque<std::pair<std::size_t, metadata::MetadataProposalSet>> to_stage_;

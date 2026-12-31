@@ -23,6 +23,9 @@ struct LocalTrackDescriptor {
     std::optional<std::size_t> track_number;
     std::optional<std::size_t> disc_number;
     std::optional<std::int64_t> duration_ms;
+    // Files known to be on one disc together, where none says which: the
+    // albums the person joined into this one, numbered.
+    std::size_t part{0U};
 
     friend bool operator==(const LocalTrackDescriptor&, const LocalTrackDescriptor&) = default;
 };
@@ -123,7 +126,8 @@ enum class PairFit : std::uint8_t { good, doubtful, poor };
                                   const ClearMatchRule& rule = {});
 
 // Assigns local files to a looked-up release's tracks. Preference order:
-// exact (disc, track-number) permutation, then plain order when counts
+// exact (disc, track-number) permutation -- each part, where no file names its
+// disc, on the disc its titles and lengths fit best -- then plain order when counts
 // match, then a conservative greedy assignment by title similarity and
 // duration proximity. Assignments are never duplicated and never invented —
 // a file that fits nothing stays unmatched with zero confidence. Cancellation

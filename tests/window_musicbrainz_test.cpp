@@ -26,6 +26,7 @@ class BenchMainWindowTest::MusicBrainz final : public window_test::Fixture {
     void musicBrainzIdentifyStagesChosenVersion_data();
     void musicBrainzIdentifyStagesChosenVersion();
     void musicBrainzIdentifyStepsThroughAlbums();
+    void albumsAreIdentifiedAsOne();
     void musicBrainzFingerprintScanRanksAndStages();
     void musicBrainzStagesFromCachedSearchMetadata();
     void discogsStagesOverItsOwnTags();
@@ -483,6 +484,153 @@ void BenchMainWindowTest::MusicBrainz::musicBrainzIdentifyStepsThroughAlbums() {
              QStringList{QString::fromStdString(alpha_id)});
     QCOMPARE(grid_model->index(2, *title).data(metadata_cell_values_role).toStringList(),
              QStringList{QStringLiteral("Beta")});
+    delete properties;
+}
+
+// The CDs of a box, each an album by its tags and each disc 1 of itself:
+// joined, split and joined again, they are one release, each on its own disc.
+void BenchMainWindowTest::MusicBrainz::albumsAreIdentifiedAsOne() {
+    QSettings{}.setValue(QStringLiteral("identify/fetch-covers"), false);
+    const auto make_source = [](const std::string& album, const std::string& title,
+                                const std::string& number) {
+        std::vector<metadata::MetadataField> fields;
+        for (const auto& [name, value] :
+             std::vector<std::pair<std::string, std::string>>{{"ALBUM", album},
+                                                              {"ARTIST", "Band"},
+                                                              {"TITLE", title},
+                                                              {"TRACKNUMBER", number},
+                                                              {"DISCNUMBER", "1"}}) {
+            fields.push_back(metadata::MetadataField{
+                .canonical_name = metadata::canonicalize_field_name(name),
+                .native_name = name,
+                .values = {value},
+                .qualifier = {},
+                .provenance = metadata::FieldProvenance::embedded,
+            });
+        }
+        return MetadataPropertiesSource{
+            .source =
+                metadata::StagedMetadataSource{
+                    .raw_path = "/music/The Box/" + album + "/" + number + ".flac",
+                    .source_revision = std::nullopt,
+                    .baseline = metadata::MetadataDocument{.fields = std::move(fields),
+                                                           .unsupported_native_objects = {}},
+                },
+            .track_label = QString::fromStdString(title),
+        };
+    };
+    // The second disc first.
+    const std::vector sources{make_source("Late", "Three", "1"), make_source("Late", "Four", "2"),
+                              make_source("Early", "One", "1"), make_source("Early", "Two", "2")};
+    static constexpr auto box_search = R"json({
+      "count": 1,
+      "releases": [{
+        "id": "11111111-2222-3333-4444-555555555555",
+        "score": 100, "title": "The Box", "status": "Official", "track-count": 4,
+        "artist-credit": [{"name": "Band",
+          "artist": {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "Band"}}],
+        "release-group": {"id": "99999999-8888-7777-6666-555555555555"},
+        "media": [{"format": "CD", "track-count": 2}, {"format": "CD", "track-count": 2}]
+      }]
+    })json";
+    static constexpr auto box = R"json({
+      "id": "11111111-2222-3333-4444-555555555555", "title": "The Box", "status": "Official",
+      "release-group": {"id": "99999999-8888-7777-6666-555555555555"},
+      "artist-credit": [{"name": "Band",
+        "artist": {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "Band"}}],
+      "media": [
+        {"position": 1, "format": "CD", "track-count": 2, "tracks": [
+          {"id": "aaaa1111-0000-0000-0000-000000000001", "position": 1, "number": "1",
+           "title": "One", "recording": {"id": "bbbb1111-0000-0000-0000-000000000001"}},
+          {"id": "aaaa1111-0000-0000-0000-000000000002", "position": 2, "number": "2",
+           "title": "Two", "recording": {"id": "bbbb1111-0000-0000-0000-000000000002"}}]},
+        {"position": 2, "format": "CD", "track-count": 2, "tracks": [
+          {"id": "aaaa1111-0000-0000-0000-000000000003", "position": 1, "number": "1",
+           "title": "Three", "recording": {"id": "bbbb1111-0000-0000-0000-000000000003"}},
+          {"id": "aaaa1111-0000-0000-0000-000000000004", "position": 2, "number": "2",
+           "title": "Four", "recording": {"id": "bbbb1111-0000-0000-0000-000000000004"}}]}]
+    })json";
+    // Only the box is found: neither CD is a release by its own name.
+    const MusicBrainzLookupService service{
+        .fetch =
+            [](const QString& url, std::function<void(core::Result<QByteArray>)> completion) {
+                const auto plain = QUrl::fromPercentEncoding(url.toUtf8());
+                if (plain.contains(QStringLiteral("?query="))) {
+                    completion(plain.contains(QStringLiteral("The Box"))
+                                   ? QByteArray{box_search}
+                                   : QByteArray{R"json({"count": 0, "releases": []})json"});
+                } else if (plain.contains(QStringLiteral("release?release-group="))) {
+                    completion(QByteArray{R"json({"release-count": 0, "releases": []})json"});
+                } else {
+                    completion(QByteArray{box});
+                }
+            },
+        .fingerprint = {},
+        .acoustid_lookup = {},
+    };
+    auto* properties = new MetadataPropertiesDialog(
+        sources.size(),
+        [sources](const std::size_t index) -> std::optional<MetadataPropertiesSource> {
+            return index < sources.size() ? std::optional{sources[index]} : std::nullopt;
+        },
+        {}, {}, {}, {}, {}, {}, {}, nullptr, {}, service);
+    properties->show();
+    QTableView* files = nullptr;
+    QTRY_VERIFY((files = properties->fileListView()) != nullptr);
+    auto* grid_model = qobject_cast<MetadataGridModel*>(files->model());
+    auto* identify = properties->findChild<QPushButton*>(QStringLiteral("bench-metadata-identify"));
+    QVERIFY(grid_model != nullptr && identify != nullptr);
+    files->selectAll();
+    QTRY_VERIFY(identify->isEnabled());
+    identify->click();
+    QWidget* view = nullptr;
+    QTRY_VERIFY((view = properties->findChild<QWidget*>(
+                     QStringLiteral("bench-musicbrainz-identify"))) != nullptr);
+    QPointer<QWidget> open = view;
+    auto* albums =
+        view->findChild<QTreeWidget*>(QStringLiteral("bench-musicbrainz-identify-albums"));
+    auto* join = view->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-join"));
+    auto* apply = view->findChild<QPushButton*>(QStringLiteral("bench-musicbrainz-identify-apply"));
+    QVERIFY(albums != nullptr && join != nullptr && apply != nullptr);
+    QCOMPARE(albums->topLevelItemCount(), 2);
+    QVERIFY(!join->isEnabled());
+
+    // The mouse chooses the second as well as the first.
+    const auto click = [albums](const int row, const Qt::KeyboardModifiers modifiers) {
+        QTest::mouseClick(albums->viewport(), Qt::LeftButton, modifiers,
+                          albums->visualItemRect(albums->topLevelItem(row)).center());
+    };
+    click(0, Qt::NoModifier);
+    click(1, Qt::ControlModifier);
+    releaseHeldModifiers(albums);
+    QCOMPARE(albums->selectedItems().size(), 2);
+    QVERIFY(join->isEnabled());
+    join->click();
+    QCOMPARE(albums->topLevelItemCount(), 1);
+    QVERIFY(join->isEnabled());
+    join->click();
+    QCOMPARE(albums->topLevelItemCount(), 2);
+    click(0, Qt::NoModifier);
+    QTest::keySequence(albums, QKeySequence::SelectAll);
+    releaseHeldModifiers(albums);
+    QCOMPARE(albums->selectedItems().size(), 2);
+    join->click();
+    QCOMPARE(albums->topLevelItemCount(), 1);
+
+    QTRY_VERIFY(apply->isEnabled());
+    apply->click();
+    QTRY_VERIFY(open.isNull());
+    const auto release = grid_model->fieldColumn(QStringLiteral("MUSICBRAINZ_ALBUMID"));
+    const auto disc = grid_model->fieldColumn(QStringLiteral("DISCNUMBER"));
+    QVERIFY(release.has_value() && disc.has_value());
+    const auto discs = QStringList{QStringLiteral("2"), QStringLiteral("2"), QStringLiteral("1"),
+                                   QStringLiteral("1")};
+    for (int row = 0; row < 4; ++row) {
+        QCOMPARE(grid_model->index(row, *release).data(metadata_cell_values_role).toStringList(),
+                 QStringList{QStringLiteral("11111111-2222-3333-4444-555555555555")});
+        QCOMPARE(grid_model->index(row, *disc).data(metadata_cell_values_role).toStringList(),
+                 QStringList{discs[row]});
+    }
     delete properties;
 }
 

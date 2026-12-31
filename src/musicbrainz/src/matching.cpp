@@ -6,7 +6,10 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdlib>
+#include <functional>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -240,47 +243,73 @@ ReleaseAlignment align_release_tracks(const std::span<const LocalTrackDescriptor
     std::vector<std::optional<std::size_t>> assignment(local_tracks.size());
 
     // 1) Exact (disc, track-number) permutation: every local file names a
-    // distinct existing release position. Where no file names its disc --
-    // a CD's tracks, or files without disc tags -- every disc holding all
-    // their numbers is tried, and the one whose titles and lengths fit
-    // best wins: disc 2's tracks are not disc 1's by their numbers alone.
-    if (media_count > 1U && std::ranges::none_of(local_tracks, [](const auto& local) {
-            return local.disc_number.has_value();
-        })) {
-        double best = -1.0;
-        for (std::size_t medium_index = 0U; medium_index < media_count; ++medium_index) {
-            if (cancellation.is_cancellation_requested()) {
-                return {};
-            }
-            const auto& medium = release.media[medium_index];
-            const auto position = medium.position == 0U ? medium_index + 1U : medium.position;
-            std::vector<std::optional<std::size_t>> on_disc(local_tracks.size());
-            std::set<std::size_t> used;
-            double score = 0.0;
-            auto complete = true;
-            for (std::size_t local_index = 0U; local_index < local_tracks.size() && complete;
-                 ++local_index) {
-                const auto& local = local_tracks[local_index];
-                complete = false;
-                for (std::size_t release_index = 0U;
-                     release_index < alignment.release_tracks.size(); ++release_index) {
-                    const auto& release_track = alignment.release_tracks[release_index];
-                    if (release_track.medium_position == position &&
-                        !used.contains(release_index) &&
-                        position_matches(local, release_track, media_count)) {
-                        used.insert(release_index);
-                        on_disc[local_index] = release_index;
-                        score += pair_confidence(local, release_track, true);
-                        complete = true;
+    // distinct existing release position. Files of one part are on one disc,
+    // and where they do not say which -- a CD's tracks, or files without disc
+    // tags -- every disc holding all their numbers is tried. The parts whose
+    // titles and lengths fit best are placed first: disc 2's tracks are not
+    // disc 1's by their numbers alone.
+    if (media_count > 1U) {
+        std::map<std::size_t, std::vector<std::size_t>> parts;
+        for (std::size_t local_index = 0U; local_index < local_tracks.size(); ++local_index) {
+            parts[local_tracks[local_index].part].push_back(local_index);
+        }
+        struct Placement {
+            double score{0.0};
+            std::size_t part{0U};
+            // One release track for each of the part's files.
+            std::vector<std::size_t> targets;
+        };
+        std::vector<Placement> placements;
+        for (const auto& [part, files] : parts) {
+            for (std::size_t medium_index = 0U; medium_index < media_count; ++medium_index) {
+                if (cancellation.is_cancellation_requested()) {
+                    return {};
+                }
+                Placement placement{.part = part, .targets = {}};
+                std::set<std::size_t> used;
+                for (const auto local_index : files) {
+                    const auto& local = local_tracks[local_index];
+                    const auto found = std::ranges::find_if(
+                        alignment.release_tracks, [&](const FlattenedReleaseTrack& release_track) {
+                            return release_track.medium_index == medium_index &&
+                                   position_matches(local, release_track, media_count);
+                        });
+                    const auto release_index = static_cast<std::size_t>(
+                        std::distance(alignment.release_tracks.begin(), found));
+                    if (found == alignment.release_tracks.end() ||
+                        !used.insert(release_index).second) {
                         break;
                     }
+                    placement.targets.push_back(release_index);
+                    placement.score +=
+                        pair_confidence(local, *found, true) / static_cast<double>(files.size());
+                }
+                if (placement.targets.size() == files.size()) {
+                    placements.push_back(std::move(placement));
                 }
             }
-            if (complete && score > best) {
-                best = score;
-                assignment = std::move(on_disc);
-                alignment.method = AlignmentMethod::numbers;
+        }
+        std::ranges::stable_sort(placements, std::ranges::greater{}, &Placement::score);
+        std::set<std::size_t> placed;
+        std::set<std::size_t> taken;
+        for (const auto& placement : placements) {
+            if (placed.contains(placement.part) ||
+                std::ranges::any_of(placement.targets, [&taken](const std::size_t target) {
+                    return taken.contains(target);
+                })) {
+                continue;
             }
+            placed.insert(placement.part);
+            taken.insert(placement.targets.begin(), placement.targets.end());
+            const auto& files = parts[placement.part];
+            for (std::size_t at = 0U; at < files.size(); ++at) {
+                assignment[files[at]] = placement.targets[at];
+            }
+        }
+        if (placed.size() == parts.size()) {
+            alignment.method = AlignmentMethod::numbers;
+        } else {
+            std::ranges::fill(assignment, std::nullopt);
         }
     }
     if (alignment.method == AlignmentMethod::none) {

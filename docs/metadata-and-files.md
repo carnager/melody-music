@@ -81,6 +81,11 @@ in the background. **Skip** leaves an album as it is. **Apply N albums**
 stages every album with a chosen version into the draft -- one undoable edit
 each -- and nothing is written until the editor's Apply.
 
+The CDs of a box are often tagged as albums of their own. Select them in the
+list of albums (all with **Ctrl+A**) and **Identify as one album**: they are
+looked up as one release, and each goes on the disc its titles and lengths fit.
+**Split into its albums** takes them apart again.
+
 Choosing a version opens the pairing: the files on the left, the release's
 tracks on the right in album order, each file beside the track it gets. The
 suggested pairing is computed off the UI thread from titles, numbers and

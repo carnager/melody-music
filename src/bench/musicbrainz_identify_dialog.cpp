@@ -274,19 +274,24 @@ class MusicBrainzIdentifyView final : public QWidget {
 
         auto* splitter = new QSplitter(this);
         splitter->setChildrenCollapsible(false);
-        albums_ = new QTreeWidget(splitter);
+        auto* side = new QWidget(splitter);
+        auto* side_layout = new QVBoxLayout(side);
+        side_layout->setContentsMargins(0, 0, 0, 0);
+        albums_ = new QTreeWidget(side);
         albums_->setObjectName(QStringLiteral("bench-musicbrainz-identify-albums"));
         albums_->setAccessibleName(QStringLiteral("Albums to identify"));
         // Two lines each: the album, and how far it is.
         twoLines(albums_);
-        for (std::size_t index = 0; index < session_->count(); ++index) {
-            auto* item = new QTreeWidgetItem(albums_);
-            item->setText(0, session_->name(index));
-            item->setToolTip(0, session_->name(index));
-        }
-        albums_->setVisible(many);
+        albums_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+        listAlbums();
+        side_layout->addWidget(albums_, 1);
+        join_ = new QPushButton(side);
+        join_->setObjectName(QStringLiteral("bench-musicbrainz-identify-join"));
+        join_->setAutoDefault(false);
+        side_layout->addWidget(join_);
+        side->setVisible(many);
         pages_ = new QStackedWidget(splitter);
-        splitter->addWidget(albums_);
+        splitter->addWidget(side);
         splitter->addWidget(pages_);
         splitter->setStretchFactor(1, 1);
         splitter->setSizes({260, 1000});
@@ -361,6 +366,35 @@ class MusicBrainzIdentifyView final : public QWidget {
                 showAlbum(static_cast<std::size_t>(albums_->indexOfTopLevelItem(item)));
             }
         });
+        connect(albums_, &QTreeWidget::itemSelectionChanged, this, [this] {
+            if (!showing_) {
+                syncJoin();
+            }
+        });
+        connect(join_, &QPushButton::clicked, this, [this] {
+            const auto chosen = chosenAlbums();
+            if (chosen.size() == 1U) {
+                session_->split(chosen.front());
+            } else {
+                session_->join(chosen);
+            }
+        });
+        connect(session_, &MultiIdentifySession::albumsChanged, this, [this] {
+            // The pages of the albums gone, before their sessions.
+            std::erase_if(pages_by_album_, [this](const auto& shown) {
+                for (std::size_t index = 0; index < session_->count(); ++index) {
+                    if (session_->album(index) == shown.first) {
+                        return false;
+                    }
+                }
+                delete shown.second;
+                return true;
+            });
+            showing_ = true;
+            listAlbums();
+            showing_ = false;
+            showAlbum(session_->current());
+        });
         connect(session_, &MultiIdentifySession::changed, this, &MusicBrainzIdentifyView::sync);
         // Every album applied staged: done.
         connect(session_, &MultiIdentifySession::finished, this, &MusicBrainzIdentifyView::finish);
@@ -390,6 +424,37 @@ class MusicBrainzIdentifyView final : public QWidget {
         }
     }
 
+    void listAlbums() {
+        albums_->clear();
+        for (std::size_t index = 0; index < session_->count(); ++index) {
+            auto* item = new QTreeWidgetItem(albums_);
+            item->setText(0, session_->name(index));
+            item->setToolTip(0, session_->name(index));
+        }
+    }
+
+    [[nodiscard]] std::vector<std::size_t> chosenAlbums() const {
+        std::vector<std::size_t> chosen;
+        for (auto* item : albums_->selectedItems()) {
+            chosen.push_back(static_cast<std::size_t>(albums_->indexOfTopLevelItem(item)));
+        }
+        return chosen;
+    }
+
+    // One joined album chosen is taken apart; any others are joined.
+    void syncJoin() {
+        const auto chosen = chosenAlbums();
+        const auto splits = chosen.size() == 1U && session_->canSplit(chosen.front());
+        join_->setText(splits ? QStringLiteral("Split into its albums")
+                              : QStringLiteral("Identify as one album"));
+        join_->setToolTip(
+            splits ? QStringLiteral("Identify each of the albums joined here by itself again")
+                   : QStringLiteral("Identify the albums selected as one release, each on the "
+                                    "disc it fits — the CDs of a box. Select several with Ctrl "
+                                    "or Shift, all with Ctrl+A"));
+        join_->setEnabled(splits || session_->canJoin(chosen));
+    }
+
     void step(const int direction) {
         const auto count = static_cast<int>(session_->count());
         const auto at = static_cast<int>(session_->current()) + direction;
@@ -402,17 +467,24 @@ class MusicBrainzIdentifyView final : public QWidget {
         if (index >= session_->count()) {
             return;
         }
-        auto*& page = pages_by_album_[index];
+        auto*& page = pages_by_album_[session_->album(index)];
         if (page == nullptr) {
             page = new IdentifyAlbumPage(session_->album(index), pages_);
             pages_->addWidget(page);
         }
         pages_->setCurrentWidget(page);
         session_->setCurrent(index);
-        {
+        // Chosen in the list, the list keeps its selection and the focus: more
+        // may be added to it.
+        if (auto* item = albums_->topLevelItem(static_cast<int>(index));
+            albums_->currentItem() != item || albums_->selectedItems().isEmpty()) {
             showing_ = true;
-            albums_->setCurrentItem(albums_->topLevelItem(static_cast<int>(index)));
+            albums_->setCurrentItem(item);
             showing_ = false;
+        }
+        if (albums_->hasFocus()) {
+            sync();
+            return;
         }
         if (auto* field =
                 page->findChild<QLineEdit*>(QStringLiteral("bench-musicbrainz-identify-release"))) {
@@ -427,6 +499,7 @@ class MusicBrainzIdentifyView final : public QWidget {
                 item->setData(0, second_line_role, session_->stateText(index));
             }
         }
+        syncJoin();
         const auto at = session_->current();
         place_->setText(session_->count() > 1U ? QStringLiteral("Album %1 of %2 · %3")
                                                      .arg(at + 1U)
@@ -452,8 +525,9 @@ class MusicBrainzIdentifyView final : public QWidget {
     std::function<void()> on_done_;
     bool finished_{false};
     QTreeWidget* albums_{nullptr};
+    QPushButton* join_{nullptr};
     QStackedWidget* pages_{nullptr};
-    std::map<std::size_t, IdentifyAlbumPage*> pages_by_album_;
+    std::map<const IdentifySession*, IdentifyAlbumPage*> pages_by_album_;
     QLabel* place_{nullptr};
     QPushButton* previous_{nullptr};
     QPushButton* next_{nullptr};

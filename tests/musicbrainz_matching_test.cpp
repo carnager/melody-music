@@ -589,6 +589,24 @@ void tracksWithoutADiscGoOnTheDiscTheyFit() {
     const std::vector both{local("One", 1U, 61'000), local("Two", 2U, 59'000),
                            local("Three", 1U, 63'000), local("Four", 2U, 70'000)};
     CHECK((discs(align_release_tracks(both, release)) == std::vector<std::size_t>{1U, 1U, 2U, 2U}));
+    // Albums joined, the second disc first: each part on the disc it fits.
+    const auto in_part = [&local](const std::size_t part, std::string title,
+                                  const std::size_t number, const std::int64_t length) {
+        auto file = local(std::move(title), number, length);
+        file.part = part;
+        return file;
+    };
+    const std::vector joined{in_part(0U, "Three", 1U, 63'000), in_part(0U, "Four", 2U, 70'000),
+                             in_part(1U, "One", 1U, 61'000), in_part(1U, "Two", 2U, 59'000)};
+    CHECK(
+        (discs(align_release_tracks(joined, release)) == std::vector<std::size_t>{2U, 2U, 1U, 1U}));
+    // One that says nothing takes the disc the other left, though it comes first.
+    const std::vector left{in_part(0U, {}, 1U, 0), in_part(0U, {}, 2U, 0),
+                           in_part(1U, "One", 1U, 61'000), in_part(1U, "Two", 2U, 59'000)};
+    CHECK((discs(align_release_tracks(left, release)) == std::vector<std::size_t>{2U, 2U, 1U, 1U}));
+    // One disc in two parts, by an artist's tag say: both on it.
+    const std::vector halves{in_part(0U, "Three", 1U, 63'000), in_part(1U, "Four", 2U, 70'000)};
+    CHECK((discs(align_release_tracks(halves, release)) == std::vector<std::size_t>{2U, 2U}));
 }
 
 int main() {

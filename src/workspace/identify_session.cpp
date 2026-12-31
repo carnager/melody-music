@@ -17,6 +17,8 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
+#include <iterator>
+#include <ranges>
 #include <utility>
 
 namespace trackknife::bench {
@@ -1229,30 +1231,92 @@ void IdentifySession::back() {
     emit changed();
 }
 
+namespace {
+
+// Several albums as the files of one, each a part of it. What they do not
+// agree on is not said, and one without a common title goes by the folder
+// they share.
+[[nodiscard]] TaggerSession::Identify
+joinedAlbum(const std::vector<TaggerSession::Identify>& parts) {
+    const auto shared = [&parts](QString TaggerSession::Identify::* field) {
+        const auto& first = parts.front().*field;
+        return std::ranges::all_of(parts, [&](const auto& part) { return part.*field == first; })
+                   ? first
+                   : QString{};
+    };
+    TaggerSession::Identify joined;
+    joined.artist = shared(&TaggerSession::Identify::artist);
+    joined.release = shared(&TaggerSession::Identify::release);
+    joined.release_id = shared(&TaggerSession::Identify::release_id);
+    std::set<std::pair<std::size_t, std::size_t>> positions;
+    auto repeated = false;
+    for (std::size_t part = 0; part < parts.size(); ++part) {
+        const auto& files = parts[part];
+        std::ranges::copy(files.local_paths, std::back_inserter(joined.local_paths));
+        std::ranges::copy(files.items, std::back_inserter(joined.items));
+        for (auto descriptor : files.descriptors) {
+            descriptor.part = part;
+            if (descriptor.disc_number && descriptor.track_number) {
+                repeated |=
+                    !positions.emplace(*descriptor.disc_number, *descriptor.track_number).second;
+            }
+            joined.descriptors.push_back(std::move(descriptor));
+        }
+    }
+    // Every CD tagged as disc 1 of itself: that is not its disc in the box.
+    if (repeated) {
+        for (auto& descriptor : joined.descriptors) {
+            descriptor.disc_number.reset();
+        }
+    }
+    if (joined.release.isEmpty() && !joined.local_paths.empty()) {
+        auto folder = QFileInfo{joined.local_paths.front()}.path();
+        for (const auto& path : joined.local_paths) {
+            while (folder.size() > 1 && !path.startsWith(folder + QLatin1Char{'/'})) {
+                folder = QFileInfo{folder}.path();
+            }
+        }
+        joined.release = QFileInfo{folder}.fileName();
+    }
+    return joined;
+}
+
+} // namespace
+
 MultiIdentifySession::MultiIdentifySession(TaggerSession& tagger, MusicBrainzLookupService service,
                                            std::vector<TaggerSession::Identify> albums,
                                            QObject* parent)
-    : QObject(parent), tagger_(&tagger) {
+    : QObject(parent), tagger_(&tagger), service_(std::move(service)) {
     albums_.reserve(albums.size());
     for (auto& files : albums) {
-        auto* session =
-            new IdentifySession(service, files.descriptors, files.local_paths, files.items,
-                                files.artist, files.release, files.release_id, this);
-        const auto index = albums_.size();
-        connect(session, &IdentifySession::changed, this, [this] {
-            emit changed();
-            lookAhead();
-        });
-        // Its pairing, asked for by apply().
-        connect(session, &IdentifySession::accepted, this,
-                [this, index](metadata::MetadataProposalSet proposals) {
-                    to_stage_.emplace_back(index, std::move(proposals));
-                });
-        connect(
-            session, &IdentifySession::matchOpened, this, [this, index](TrackMatchSession* match) {
+        albums_.push_back(albumOf(std::move(files), {}));
+    }
+    connect(&tagger, &TaggerSession::proposalsSettled, this, &MultiIdentifySession::settled);
+    // The tagger busy -- reading the files, staging something else --
+    // staging waits for it.
+    connect(&tagger, &TaggerSession::changed, this, &MultiIdentifySession::stageNext);
+}
+
+MultiIdentifySession::Album
+MultiIdentifySession::albumOf(TaggerSession::Identify files,
+                              std::vector<TaggerSession::Identify> parts) {
+    auto* session = new IdentifySession(service_, files.descriptors, files.local_paths, files.items,
+                                        files.artist, files.release, files.release_id, this);
+    connect(session, &IdentifySession::changed, this, [this] {
+        emit changed();
+        lookAhead();
+    });
+    // Its pairing, asked for by apply().
+    connect(session, &IdentifySession::accepted, this,
+            [this, session](metadata::MetadataProposalSet proposals) {
+                to_stage_.emplace_back(indexOf(session), std::move(proposals));
+            });
+    connect(session, &IdentifySession::matchOpened, this,
+            [this, session](TrackMatchSession* match) {
                 // The same release as another album here --
                 // a set whose discs repeat each other, split in two
                 // by their tags -- pairs with the tracks that one left.
+                const auto index = indexOf(session);
                 std::set<TrackMatchSession::TrackKey> taken;
                 for (std::size_t other = 0; other < albums_.size(); ++other) {
                     const auto* elsewhere = other == index || albums_[other].skipped
@@ -1270,19 +1334,84 @@ MultiIdentifySession::MultiIdentifySession(TaggerSession& tagger, MusicBrainzLoo
                 // Another version: what was said of the last one is not of it.
                 albums_[index].refusal.clear();
             });
-        albums_.push_back(Album{.files = std::move(files),
-                                .session = session,
-                                .started = false,
-                                .skipped = false,
-                                .applied = false,
-                                .staged = false,
-                                .note = {},
-                                .refusal = {}});
+    return Album{.files = std::move(files),
+                 .parts = std::move(parts),
+                 .session = session,
+                 .started = false,
+                 .skipped = false,
+                 .applied = false,
+                 .staged = false,
+                 .note = {},
+                 .refusal = {}};
+}
+
+std::size_t MultiIdentifySession::indexOf(const IdentifySession* const session) const {
+    return static_cast<std::size_t>(
+        std::distance(albums_.begin(), std::ranges::find_if(albums_, [session](const Album& album) {
+                          return album.session.data() == session;
+                      })));
+}
+
+bool MultiIdentifySession::canJoin(const std::vector<std::size_t>& indexes) const {
+    return indexes.size() > 1U && !staging() &&
+           std::ranges::all_of(indexes, [this](const std::size_t index) {
+               return index < albums_.size() && !albums_[index].applied;
+           });
+}
+
+void MultiIdentifySession::join(std::vector<std::size_t> indexes) {
+    std::ranges::sort(indexes);
+    indexes.erase(std::ranges::unique(indexes).begin(), indexes.end());
+    if (!canJoin(indexes)) {
+        return;
     }
-    connect(&tagger, &TaggerSession::proposalsSettled, this, &MultiIdentifySession::settled);
-    // The tagger busy -- reading the files, staging something else --
-    // staging waits for it.
-    connect(&tagger, &TaggerSession::changed, this, &MultiIdentifySession::stageNext);
+    std::vector<TaggerSession::Identify> parts;
+    for (const auto index : indexes) {
+        const auto& album = albums_[index];
+        if (album.parts.empty()) {
+            parts.push_back(album.files);
+        } else {
+            std::ranges::copy(album.parts, std::back_inserter(parts));
+        }
+    }
+    auto files = joinedAlbum(parts);
+    std::vector<Album> made;
+    made.push_back(albumOf(std::move(files), std::move(parts)));
+    replace(indexes, std::move(made));
+}
+
+bool MultiIdentifySession::canSplit(const std::size_t index) const {
+    return index < albums_.size() && !albums_[index].parts.empty() && !albums_[index].applied &&
+           !staging();
+}
+
+void MultiIdentifySession::split(const std::size_t index) {
+    if (!canSplit(index)) {
+        return;
+    }
+    std::vector<Album> made;
+    for (auto& files : albums_[index].parts) {
+        made.push_back(albumOf(std::move(files), {}));
+    }
+    replace({index}, std::move(made));
+}
+
+void MultiIdentifySession::replace(const std::vector<std::size_t>& indexes,
+                                   std::vector<Album> made) {
+    std::vector<IdentifySession*> gone;
+    for (const auto index : std::views::reverse(indexes)) {
+        auto* session = albums_[index].session.data();
+        session->disconnect(this);
+        gone.push_back(session);
+        albums_.erase(albums_.begin() + static_cast<std::ptrdiff_t>(index));
+    }
+    current_ = indexes.front();
+    albums_.insert(albums_.begin() + static_cast<std::ptrdiff_t>(current_),
+                   std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
+    emit albumsChanged();
+    for (auto* session : gone) {
+        session->deleteLater();
+    }
 }
 
 MultiIdentifySession::~MultiIdentifySession() = default;
