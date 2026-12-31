@@ -123,7 +123,8 @@ The editor's **Apply** runs the actions checked in its popover, in this order:
    fix what it lists and apply again; closing the editor instead throws the
    converted files away. Each track of a CUE sheet, or subsong, becomes a file
    of its own: that is how such tracks can be tagged one by one, as all of them
-   share one file until then. The sheet and its file stay as they are.
+   share one file until then, and renamed or moved. The sheet and its file stay
+   as they are.
 2. **Save tags**: the draft, as the grid shows it.
 3. **Rename files** with a naming layout, **Move files** to a move destination
    of the engine holding the files.

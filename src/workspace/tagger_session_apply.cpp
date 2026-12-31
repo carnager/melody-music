@@ -188,6 +188,23 @@ void TaggerSession::startWritePlan() {
         startConversion();
         return;
     }
+    const auto refuse = [this](const QString& text) {
+        setStatus(text);
+        emit changed();
+    };
+    // The file a track is a part of is the others' too: named after one of
+    // them, or moved for it, it would be lost to its sheet.
+    if ((rename_files_ || move_files_) && grid_model_ != nullptr) {
+        const auto& selection = grid_model_->selection();
+        for (std::size_t item = 0U; item < selection.item_count(); ++item) {
+            if (selection.source(item).logical_track) {
+                refuse(QStringLiteral("Nothing was changed · Tracks inside a larger file cannot be "
+                                      "renamed or moved: check Convert under Actions to make a "
+                                      "file of each"));
+                return;
+            }
+        }
+    }
     // ReplayGain first, into the draft; then this again, writing it all.
     if (replaygain_on_apply_ && !std::exchange(gains_measured_, false) && grid_model_ != nullptr) {
         std::vector<std::size_t> all(grid_model_->selection().item_count());
@@ -215,10 +232,6 @@ void TaggerSession::startWritePlan() {
         (!operation_selection.save_tags && !has_path_operation && homes.empty())) {
         return;
     }
-    const auto refuse = [this](const QString& text) {
-        setStatus(text);
-        emit changed();
-    };
     std::optional<operations::OutputLayoutProfile> output_layout;
     std::optional<operations::DestinationProfile> destination;
     if (has_path_operation) {

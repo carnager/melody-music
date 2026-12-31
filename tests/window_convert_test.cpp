@@ -574,6 +574,13 @@ void BenchMainWindowTest::Convert::aCueSheetsTracksBecomeFiles() {
     QTRY_VERIFY_WITH_TIMEOUT(session->moveAvailable(), 10'000);
     session->chooseRename(true);
     session->chooseMove(true);
+    // Not converted, they have no file to rename: said, and nothing done.
+    session->chooseConvert(false);
+    QTRY_VERIFY(session->canApply());
+    session->startWritePlan();
+    QVERIFY2(session->status().contains(QStringLiteral("check Convert")),
+             qPrintable(session->status()));
+    QVERIFY(session->canApply());
     session->chooseConvert(true);
     const auto presets = session->encoderPresets();
     const auto flac =
