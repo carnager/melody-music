@@ -288,7 +288,7 @@ void PlaylistFolder::write_locked(const core::StableId& id) {
         return;
     }
     const auto& summary = (*list)->summary;
-    if (summary.kind != persistence::EngineListKind::saved || summary.draft_of) {
+    if (summary.kind != persistence::EngineListKind::saved) {
         return;
     }
     // Playlists in the music folder is made when first needed -- inside a
@@ -356,7 +356,7 @@ void PlaylistFolder::sync_locked() {
             // Still the lists are written, once it can be made.
             for (const auto& list : workspace_.load_engine_lists().value_or(
                      std::vector<persistence::EngineListSummary>{})) {
-                if (list.kind == persistence::EngineListKind::saved && !list.draft_of) {
+                if (list.kind == persistence::EngineListKind::saved) {
                     write_locked(list.id);
                     if (!fs::is_directory(*folder, error)) {
                         break;
@@ -528,7 +528,7 @@ void PlaylistFolder::sync_locked() {
     syncing_ = false;
     for (const auto& list :
          workspace_.load_engine_lists().value_or(std::vector<persistence::EngineListSummary>{})) {
-        if (list.kind == persistence::EngineListKind::saved && !list.draft_of &&
+        if (list.kind == persistence::EngineListKind::saved &&
             !filed.contains(list.id.to_string())) {
             write_locked(list.id);
         }

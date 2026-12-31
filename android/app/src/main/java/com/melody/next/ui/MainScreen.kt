@@ -383,14 +383,14 @@ private fun QueuePage(vm: MainViewModel, onSave: () -> Unit) {
     val queue by followed.queue.collectAsState()
     val upNext by followed.upNext.collectAsState()
     val state by followed.state.collectAsState()
-    val listId = state.listId
+    val listId = state.playlistId.ifEmpty { state.listId }
     var playlist by remember(followed, listId) { mutableStateOf<EngineList?>(null) }
     LaunchedEffect(followed, listId) {
         if (listId.isEmpty()) return@LaunchedEffect
         followed.listsChanged.onStart { emit(listId) }.collect { id ->
             if (id == listId) {
                 try {
-                    playlist = followed.lists().firstOrNull { it.id == listId }
+                    playlist = followed.listOf(listId)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -404,7 +404,7 @@ private fun QueuePage(vm: MainViewModel, onSave: () -> Unit) {
         if (queue.isNotEmpty() || upNext.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 val list = playlist
-                val link = if (list == null) Modifier else Modifier.clickable(onClickLabel = "Open playlist") {
+                val link = if (list == null || state.playlistId.isEmpty()) Modifier else Modifier.clickable(onClickLabel = "Open playlist") {
                     vm.openPlaylist(followed, list)
                 }
                 Column(Modifier.weight(1f).then(link)) {
@@ -413,8 +413,9 @@ private fun QueuePage(vm: MainViewModel, onSave: () -> Unit) {
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     val duration = remember(queue, upNext) { (queue + upNext).sumOf { it.durationMs.coerceAtLeast(0) } }
-                    val shared = if (listId.isEmpty()) "" else "Shared playlist · "
-                    Text("$shared${tracksCount(queue.size + upNext.size)} · ${formatMinutes(duration)}",
+                    // What is changed here changes in that window too.
+                    val tab = if (state.listId.isEmpty()) "" else "Open in a window · "
+                    Text("$tab${tracksCount(queue.size + upNext.size)} · ${formatMinutes(duration)}",
                         style = MaterialTheme.typography.bodySmall, color = tones.secondary)
                 }
                 if (queue.isNotEmpty()) {

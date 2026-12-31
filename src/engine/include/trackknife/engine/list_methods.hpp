@@ -14,12 +14,18 @@ class Outputs;
 class Player;
 class Workspace;
 
-// Saved lists shared by every client.
+// Playlists, shared by every client, and the working lists that are the
+// clients' tabs. The two are apart: `list.open` makes a tab of a playlist's
+// contents, `list.store` writes a tab over a playlist or as a new one, and
+// nothing done to the one reaches the other in between.
 //
 //   list.all                                   -> {"lists": [summary]}
 //   list.get {id}                              -> summary + {"items": [item]}
 //   list.save {id?, name, kind?, items, revision?} -> summary
-//   list.edit {id, revision, edits, name?, kind?} -> summary
+//   list.open {id, as?, revision?}             -> list.get of the new tab +
+//                                                 {"playlist": {id, revision}}
+//   list.store {id, playlist?, name, revision?} -> summary of the playlist
+//   list.edit {id, revision, edits, name?}     -> summary
 //   list.rename {id, name, revision?}          -> summary
 //   list.delete {id, revision?}                -> {"deleted": bool}
 //   list.from_query {query, name, words?}      -> summary of a new saved list
@@ -30,7 +36,7 @@ class Workspace;
 //   event list.changed {id, revision?, deleted}
 //
 // A summary is {id, name, kind: "working"|"saved", revision, tracks,
-// modified_ms, draft_of, draft_base}. An item is a queue entry's fields -- entry,
+// modified_ms}. An item is a queue entry's fields -- entry,
 // path, segment, selection, duration_ms -- plus logical, title, artist and album. A write with
 // `revision` is refused as a conflict when the list has moved on since; for a new list, `revision`
 // 0 refuses if the id is taken.

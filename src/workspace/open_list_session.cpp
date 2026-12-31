@@ -25,38 +25,33 @@ OpenListSession::OpenListSession(Workspace& work, QObject* parent) : QObject(par
     for (std::size_t group = 0; group < groups_.size(); ++group) {
         const QPointer self{this};
         work_.playbackOf(groups_[group].engine)
-            ->request(QStringLiteral("list.all"), protocol::Json::object(),
-                      [self, group](const core::Result<protocol::Json>& answer) {
-                          if (!self) {
-                              return;
-                          }
-                          auto& shown = self->groups_[group];
-                          auto lists = answer
-                                           ? answer->value("lists", std::vector<protocol::Json>{})
-                                           : std::vector<protocol::Json>{};
-                          std::ranges::stable_partition(lists, [](const protocol::Json& list) {
-                              return list.value("kind", std::string{}) == "saved";
-                          });
-                          shown.lists.clear();
-                          for (const auto& list : lists) {
-                              auto label =
-                                  QString::fromStdString(list.value("name", std::string{}));
-                              if (list.value("kind", std::string{}) != "saved") {
-                                  label += tr(" (working)");
-                              }
-                              shown.lists.push_back(
-                                  {.id = QString::fromStdString(list.value("id", std::string{})),
-                                   .label = label,
-                                   .tracks = list.value("tracks", 0)});
-                          }
-                          shown.note =
-                              !lists.empty() ? QString{}
-                              : answer ? tr("No lists")
-                                       : tr("Cannot say: %1")
-                                             .arg(QString::fromStdString(answer.error().message));
-                          shown.answered = true;
-                          emit self->changed();
-                      });
+            ->request(
+                QStringLiteral("list.all"), protocol::Json::object(),
+                [self, group](const core::Result<protocol::Json>& answer) {
+                    if (!self) {
+                        return;
+                    }
+                    auto& shown = self->groups_[group];
+                    auto lists = answer ? answer->value("lists", std::vector<protocol::Json>{})
+                                        : std::vector<protocol::Json>{};
+                    std::erase_if(lists, [](const protocol::Json& list) {
+                        return list.value("kind", std::string{}) != "saved";
+                    });
+                    shown.lists.clear();
+                    for (const auto& list : lists) {
+                        shown.lists.push_back(
+                            {.id = QString::fromStdString(list.value("id", std::string{})),
+                             .label = QString::fromStdString(list.value("name", std::string{})),
+                             .tracks = list.value("tracks", 0)});
+                    }
+                    shown.note = !lists.empty() ? QString{}
+                                 : answer
+                                     ? tr("No playlists")
+                                     : tr("Cannot say: %1")
+                                           .arg(QString::fromStdString(answer.error().message));
+                    shown.answered = true;
+                    emit self->changed();
+                });
     }
 }
 
@@ -68,7 +63,7 @@ void OpenListSession::open(const int group, const int row) {
     if (row < 0 || row >= static_cast<int>(shown.lists.size())) {
         return;
     }
-    work_.openEngineList(shown.engine, shown.lists[static_cast<std::size_t>(row)].id);
+    work_.openPlaylist(shown.engine, shown.lists[static_cast<std::size_t>(row)].id);
     emit opened();
 }
 

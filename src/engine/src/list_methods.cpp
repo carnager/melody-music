@@ -42,16 +42,34 @@ using protocol::Json;
         .count();
 }
 
-[[nodiscard]] core::Result<core::StableId> required_id(const Json& params) {
-    const auto found = params.find("id");
+[[nodiscard]] core::Result<core::StableId> list_named(const Json& params, const char* key) {
+    const auto found = params.find(key);
     if (found == params.end() || !found->is_string()) {
-        return std::unexpected(bad_params("a list is named by its id", "id"));
+        return std::unexpected(bad_params("a list is named by its id", key));
     }
     auto parsed = core::StableId::parse(found->get<std::string>());
     if (!parsed || parsed->is_nil()) {
-        return std::unexpected(bad_params("id is not an identity", "id"));
+        return std::unexpected(bad_params("a list is named by its identity", key));
     }
     return *parsed;
+}
+
+[[nodiscard]] core::Result<core::StableId> required_id(const Json& params) {
+    return list_named(params, "id");
+}
+
+[[nodiscard]] core::Result<persistence::EngineListSummary> saved_list(const Workspace& workspace,
+                                                                      const core::StableId& id) {
+    auto lists = workspace.load_engine_lists();
+    if (!lists) {
+        return std::unexpected(std::move(lists.error()));
+    }
+    const auto found = std::ranges::find(*lists, id, &persistence::EngineListSummary::id);
+    if (found == lists->end() || found->kind != persistence::EngineListKind::saved) {
+        return core::fail(core::ErrorCode::not_found, "there is no such playlist",
+                          {{.key = "id", .value = id.to_string()}});
+    }
+    return *found;
 }
 
 [[nodiscard]] core::Result<std::optional<std::uint64_t>> optional_revision(const Json& params) {
@@ -74,15 +92,12 @@ using protocol::Json;
 }
 
 [[nodiscard]] Json summary_json(const persistence::EngineListSummary& summary) {
-    return Json{
-        {"id", summary.id.to_string()},
-        {"name", protocol::displayable_text(summary.name)},
-        {"kind", summary.kind == persistence::EngineListKind::saved ? "saved" : "working"},
-        {"revision", summary.revision},
-        {"tracks", summary.tracks},
-        {"modified_ms", summary.modified_ms},
-        {"draft_of", summary.draft_of ? Json(summary.draft_of->to_string()) : Json(nullptr)},
-        {"draft_base", summary.draft_base}};
+    return Json{{"id", summary.id.to_string()},
+                {"name", protocol::displayable_text(summary.name)},
+                {"kind", summary.kind == persistence::EngineListKind::saved ? "saved" : "working"},
+                {"revision", summary.revision},
+                {"tracks", summary.tracks},
+                {"modified_ms", summary.modified_ms}};
 }
 
 // Text a list item may hold, cut at a character's start; the library keeps
@@ -485,11 +500,9 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         return Json{{"lists", std::move(rendered)}};
     });
 
-    dispatcher.on("list.get", [&workspace, catalogue](const Json& params) -> core::Result<Json> {
-        auto id = required_id(params);
-        if (!id) {
-            return std::unexpected(std::move(id.error()));
-        }
+    const auto rendered_list = [&workspace, catalogue](const core::StableId& list_id,
+                                                       const Json& params) -> core::Result<Json> {
+        const auto* id = &list_id;
         auto list = workspace.load_engine_list(*id);
         if (!list) {
             return std::unexpected(std::move(list.error()));
@@ -532,6 +545,92 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         }
         rendered["items"] = std::move(items);
         return rendered;
+    };
+    dispatcher.on("list.get", [rendered_list](const Json& params) -> core::Result<Json> {
+        auto id = required_id(params);
+        if (!id) {
+            return std::unexpected(std::move(id.error()));
+        }
+        return rendered_list(*id, params);
+    });
+
+    // A playlist's contents as a tab: a working list of its own, the playlist
+    // named with the revision it was read at.
+    dispatcher.on(
+        "list.open",
+        [&workspace, changed, &player, rendered_list](const Json& params) -> core::Result<Json> {
+            auto id = required_id(params);
+            if (!id) {
+                return std::unexpected(std::move(id.error()));
+            }
+            auto tab = params.contains("as")
+                           ? list_named(params, "as")
+                           : core::Result<core::StableId>{core::StableId::random()};
+            if (!tab) {
+                return std::unexpected(std::move(tab.error()));
+            }
+            auto revision = optional_revision(params);
+            if (!revision) {
+                return std::unexpected(std::move(revision.error()));
+            }
+            const auto playlist = saved_list(workspace, *id);
+            if (!playlist) {
+                return std::unexpected(playlist.error());
+            }
+            auto made = workspace.copy_engine_list(*id, *tab, std::nullopt,
+                                                   persistence::EngineListKind::working,
+                                                   revision->value_or(0U), now_ms());
+            if (!made) {
+                return std::unexpected(std::move(made.error()));
+            }
+            if (player.queue_list() == tab->to_string()) {
+                auto list = workspace.load_engine_list(*tab);
+                if (list && *list) {
+                    std::vector<core::StableId> entries;
+                    entries.reserve((*list)->items.size());
+                    for (const auto& item : (*list)->items) {
+                        entries.push_back(item.entry_id);
+                    }
+                    player.follow_list(tab->to_string(), queue_of(std::move((*list)->items)),
+                                       entries);
+                }
+            }
+            changed(&*made, *tab);
+            auto rendered = rendered_list(*tab, Json::object());
+            if (rendered) {
+                (*rendered)["playlist"] =
+                    Json{{"id", id->to_string()}, {"revision", playlist->revision}};
+            }
+            return rendered;
+        });
+
+    // A tab written over a playlist, or as a new one.
+    dispatcher.on("list.store", [&workspace, changed](const Json& params) -> core::Result<Json> {
+        auto id = required_id(params);
+        if (!id) {
+            return std::unexpected(std::move(id.error()));
+        }
+        auto playlist = params.contains("playlist")
+                            ? list_named(params, "playlist")
+                            : core::Result<core::StableId>{core::StableId::random()};
+        if (!playlist) {
+            return std::unexpected(std::move(playlist.error()));
+        }
+        auto name = required_name(params);
+        if (!name) {
+            return std::unexpected(std::move(name.error()));
+        }
+        auto revision = optional_revision(params);
+        if (!revision) {
+            return std::unexpected(std::move(revision.error()));
+        }
+        auto stored = workspace.copy_engine_list(
+            *id, *playlist, *name, persistence::EngineListKind::saved, *revision, now_ms());
+        if (!stored) {
+            return std::unexpected(std::move(stored.error()));
+        }
+        changed(&*stored, stored->id);
+        return summary_json(*stored);
     });
 
     dispatcher.on(
@@ -643,25 +742,13 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                 }
                 name = std::move(*given);
             }
-            std::optional<persistence::EngineListKind> kind;
-            if (const auto given = params.find("kind"); given != params.end()) {
-                if (*given == "working") {
-                    return core::fail(core::ErrorCode::unsupported,
-                                      "a saved playlist cannot be demoted");
-                }
-                if (*given == "saved") {
-                    kind = persistence::EngineListKind::saved;
-                } else {
-                    return std::unexpected(bad_params("kind is working or saved", "kind"));
-                }
-            }
             // The items come back only for a queue to follow: reading a long
             // list back for every batch it is made in would cost its length each
             // time.
             const bool played = player.queue_list() == id->to_string();
             auto edited = workspace.edit_engine_list(
                 *id, revision->get<std::uint64_t>(), parsed, now_ms(),
-                name ? std::optional<std::string_view>{*name} : std::nullopt, kind, played);
+                name ? std::optional<std::string_view>{*name} : std::nullopt, played);
             if (!edited) {
                 return std::unexpected(std::move(edited.error()));
             }
@@ -693,38 +780,26 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
         return summary_json(*renamed);
     });
 
-    dispatcher.on(
-        "list.delete", [&workspace, changed, &player](const Json& params) -> core::Result<Json> {
-            auto id = required_id(params);
-            if (!id) {
-                return std::unexpected(std::move(id.error()));
-            }
-            auto revision = optional_revision(params);
-            if (!revision) {
-                return std::unexpected(std::move(revision.error()));
-            }
-            // A saved list's draft goes with it, and is told as gone too.
-            std::optional<core::StableId> draft;
-            if (auto lists = workspace.load_engine_lists()) {
-                const auto found = std::ranges::find(*lists, std::optional{*id},
-                                                     &persistence::EngineListSummary::draft_of);
-                if (found != lists->end()) {
-                    draft = found->id;
-                }
-            }
-            auto deleted = workspace.delete_engine_list(*id, *revision);
-            if (!deleted) {
-                return std::unexpected(std::move(deleted.error()));
-            }
-            if (*deleted) {
-                player.forget_queue_list(id->to_string());
-                changed(nullptr, *id);
-                if (draft) {
-                    changed(nullptr, *draft);
-                }
-            }
-            return Json{{"deleted", *deleted}};
-        });
+    dispatcher.on("list.delete",
+                  [&workspace, changed, &player](const Json& params) -> core::Result<Json> {
+                      auto id = required_id(params);
+                      if (!id) {
+                          return std::unexpected(std::move(id.error()));
+                      }
+                      auto revision = optional_revision(params);
+                      if (!revision) {
+                          return std::unexpected(std::move(revision.error()));
+                      }
+                      auto deleted = workspace.delete_engine_list(*id, *revision);
+                      if (!deleted) {
+                          return std::unexpected(std::move(deleted.error()));
+                      }
+                      if (*deleted) {
+                          player.forget_queue_list(id->to_string());
+                          changed(nullptr, *id);
+                      }
+                      return Json{{"deleted", *deleted}};
+                  });
 
     // What the library knows of some of a list's entries, for a
     // client that shows the list's own names first and fills in the rest a
@@ -975,12 +1050,12 @@ void register_list_methods(protocol::Dispatcher& dispatcher, Workspace& workspac
                                   "the selected entry is no longer in the list");
             }
             const auto load = [&]() -> core::Result<Json> {
-                // The queue knows its list, for the list's continuation.
-                if (!player.replace_queue(queue_of(std::move((*list)->items)), id->to_string(), {},
-                                          params.value("require_empty", false)))
-                    return core::fail(
-                        core::ErrorCode::conflict,
-                        "Another controller started a queue here. Check it before replacing it.");
+                // The queue follows a tab's list. Of a playlist it is a copy:
+                // it only knows where it came from, for what continues it.
+                const bool tab = (*list)->summary.kind == persistence::EngineListKind::working;
+                player.replace_queue(queue_of(std::move((*list)->items)),
+                                     tab ? id->to_string() : std::string{}, {},
+                                     tab ? std::string{} : id->to_string());
                 if (!params.value("start", true)) {
                     return Json{{"playing", nullptr}};
                 }

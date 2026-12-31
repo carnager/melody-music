@@ -322,13 +322,14 @@ class EngineClientTest {
             assertTrue(client.state.value.playing)
             assertEquals(500, client.state.value.positionMs)
 
-            // An edit sends back the engine's own entries, whole: what this
-            // client does not show -- a segment -- survives it.
-            client.removeFromQueue(client.queue.value.last().entry)
-            val sent = eventually("the edit", { engine.asked.lastOrNull { it.getString("method") == "playback.replace_queue" } }) { it != null }!!
-            val entries = sent.getJSONObject("params").getJSONArray("entries")
-            assertEquals(1, entries.length())
-            assertEquals(5, entries.getJSONObject(0).getJSONObject("segment").getInt("start_sample"))
+            // An edit sends what changed: the engine's own entries stay as
+            // they are, with what this client does not show.
+            val last = client.queue.value.last().entry
+            client.removeFromQueue(last)
+            val sent = eventually("the edit", { asked(engine, "playback.edit_queue").lastOrNull() }) { it != null }!!
+            val edits = sent.getJSONObject("params").getJSONArray("edits")
+            assertEquals(1, edits.length())
+            assertEquals(last, edits.getJSONObject(0).getJSONArray("remove").getString(0))
             client.disconnect()
         }
     }
@@ -420,20 +421,18 @@ class EngineClientTest {
     }
 
     @Test
-    fun playingASelectionCreatesAWorkingPlaylistAtTheTappedEntry() = runBlocking {
+    fun playingASelectionMakesItTheQueueFromTheTappedEntry() = runBlocking {
         FakeEngine().use { engine ->
             val client = EngineClient(scope, clock = { 0L }, speakerName = { "Pixel" })
             client.connect(engine.endpoint)
             eventually("connected", { client.connection.value }) { it is ConnectionState.Connected }
             client.play(listOf(QueueEntry(FakeEngine.entry("a", "Alpha")), QueueEntry(FakeEngine.entry("b", "Beta"))), 1)
-            val play = eventually("play working playlist", { asked(engine, "list.play").firstOrNull() }) { it != null }!!
-            val save = asked(engine, "list.save").single().getJSONObject("params")
-            assertEquals("working", save.getString("kind"))
-            assertEquals(2, save.getJSONArray("items").length())
-            assertEquals("new", play.getJSONObject("params").getString("id"))
+            val play = eventually("played", { asked(engine, "playback.play").firstOrNull() }) { it != null }!!
+            val queue = asked(engine, "playback.replace_queue").single().getJSONObject("params").getJSONArray("entries")
+            assertEquals(2, queue.length())
             assertEquals("agent:Pixel", play.getJSONObject("params").getString("fallback_output"))
-            assertEquals(save.getJSONArray("items").getJSONObject(1).getString("entry"), play.getJSONObject("params").getString("entry"))
-            assertTrue(asked(engine, "playback.replace_queue").isEmpty())
+            assertEquals(queue.getJSONObject(1).getString("entry"), play.getJSONObject("params").getString("entry"))
+            assertTrue(asked(engine, "list.save").isEmpty())
             client.disconnect()
         }
     }
@@ -488,6 +487,49 @@ class EngineClientTest {
             val ids = (0 until items.length()).map { items.getJSONObject(it).getString("entry") }
             assertEquals(2, ids.toSet().size)
             assertFalse(ids.any { it == "first" || it == "last" })
+            client.disconnect()
+        }
+    }
+
+    @Test
+    fun aQueueOfAPlaylistIsEditedAndKeptWithoutTouchingThePlaylist() = runBlocking {
+        FakeEngine().use { engine ->
+            engine.state.put("playlist", "P")
+            val client = EngineClient(scope, clock = { 0L })
+            client.connect(engine.endpoint)
+            eventually("queue read", { client.queue.value.size }) { it == 1 }
+            assertEquals("P", client.state.value.playlistId)
+            client.append(listOf(QueueEntry(FakeEngine.entry("b", "Beta"))))
+            val sent = eventually("added", { asked(engine, "playback.edit_queue").firstOrNull() }) { it != null }!!
+            val insert = sent.getJSONObject("params").getJSONArray("edits").getJSONObject(0)
+            assertEquals(client.queue.value.first().entry, insert.getString("after"))
+            assertTrue(asked(engine, "list.edit").isEmpty())
+
+            client.saveQueue("Mine")
+            val saved = asked(engine, "list.save").single().getJSONObject("params")
+            assertEquals("saved", saved.getString("kind"))
+            assertFalse(saved.has("id"))
+            // A CUE segment is kept with it.
+            assertEquals(5, saved.getJSONArray("items").getJSONObject(0).getJSONObject("segment").getInt("start_sample"))
+
+            client.restore(client.snapshot())
+            val restored = eventually("put back", { asked(engine, "playback.replace_queue").firstOrNull() }) { it != null }!!
+            assertEquals("P", restored.getJSONObject("params").getString("playlist"))
+            client.disconnect()
+        }
+    }
+
+    @Test
+    fun aQueueFollowingATabIsKeptByStoringTheTab() = runBlocking {
+        FakeEngine().use { engine ->
+            engine.state.put("list", "T")
+            val client = EngineClient(scope, clock = { 0L })
+            client.connect(engine.endpoint)
+            eventually("queue read", { client.queue.value.size }) { it == 1 }
+            client.saveQueue("Mine")
+            val stored = asked(engine, "list.store").single().getJSONObject("params")
+            assertEquals("T", stored.getString("id"))
+            assertEquals("Mine", stored.getString("name"))
             client.disconnect()
         }
     }

@@ -548,9 +548,8 @@ Json edit_list(Client& client, const std::vector<std::string>& words) {
         fail("see melody-cli help list");
     const auto& action = words[1];
     if (action == "create") {
-        return call(
-            client, "list.save",
-            Json{{"name", joined(words, 2)}, {"kind", "working"}, {"items", Json::array()}});
+        return call(client, "list.save",
+                    Json{{"name", joined(words, 2)}, {"kind", "saved"}, {"items", Json::array()}});
     }
     if (!trackknife::core::StableId::parse(words[2]))
         fail("use a playlist ID from melody-cli --keys lists");
@@ -558,11 +557,14 @@ Json edit_list(Client& client, const std::vector<std::string>& words) {
     Json params{{"id", words[2]}, {"revision", list.at("revision")}};
     if (action == "delete" && words.size() == 3)
         return call(client, "list.delete", params);
+    // A tab kept as a playlist of its own.
+    if (action == "save" && words.size() >= 3)
+        return call(client, "list.store",
+                    Json{{"id", words[2]},
+                         {"name", words.size() > 3 ? joined(words, 3) : text_of(list, "name")}});
     Json edits = Json::array();
     if (action == "rename" && words.size() >= 4) {
         params["name"] = joined(words, 3);
-    } else if (action == "save" && words.size() == 3) {
-        params["kind"] = "saved";
     } else if (action == "add" && words.size() >= 4) {
         Json insert = Json::array();
         for (std::size_t i = 3; i < words.size(); ++i) {
@@ -1233,7 +1235,11 @@ int run(const Options& options) {
             std::cout << answer.dump() << "\n";
             return EXIT_SUCCESS;
         }
-        if (const auto list = text_of(answer, "list"); !list.empty()) {
+        auto list = text_of(answer, "list");
+        if (list.empty()) {
+            list = text_of(answer, "playlist");
+        }
+        if (!list.empty()) {
             const auto lists = call(*client, "list.all").value("lists", std::vector<Json>{});
             const auto found = std::ranges::find_if(
                 lists, [&list](const Json& candidate) { return text_of(candidate, "id") == list; });
@@ -1261,7 +1267,7 @@ int run(const Options& options) {
         for (const auto& list : lists) {
             lines += text_of(list, "name");
             lines += " (" + std::to_string(list.value("tracks", 0)) + " tracks";
-            lines += text_of(list, "kind") == "working" ? ", working)" : ")";
+            lines += text_of(list, "kind") == "working" ? ", open tab)" : ")";
             if (options.keys) {
                 lines += '\t';
                 lines += text_of(list, "id");

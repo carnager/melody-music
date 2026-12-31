@@ -43,7 +43,6 @@ void BenchMainWindowTest::Tabs::selectionActionsFollowTheActiveTab() {
     origin.model->replaceRows({row});
     auto* other =
         window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                             .kind = persistence::ListKind::scratch,
                                                              .name = "Other",
                                                              .pinned = false,
                                                              .dirty = false,
@@ -142,29 +141,25 @@ void BenchMainWindowTest::Tabs::theWindowKeepsItsTabsNotTheLists() {
         item.source_reference = raw_path;
         item.duration_ms = 100;
         item.fields.push_back({.name = "title", .value = "Seeded"});
-        auto* kept = window.workspace_->addList(
-            persistence::ListDocument{.id = kept_id,
-                                      .kind = persistence::ListKind::saved,
-                                      .name = "Kept",
-                                      .pinned = true,
-                                      .dirty = false,
-                                      .items = {item},
-                                      .engine = {}},
-            false);
+        auto* kept = window.workspace_->addList(persistence::ListDocument{.id = kept_id,
+                                                                          .name = "Kept",
+                                                                          .pinned = true,
+                                                                          .dirty = false,
+                                                                          .items = {item},
+                                                                          .engine = {}},
+                                                false);
         QVERIFY(kept != nullptr);
         QCOMPARE(kept->model->rows().front().title, std::string{"Seeded"});
-        QVERIFY(window.workspace_->addList(
-                    persistence::ListDocument{.id = scratch_id,
-                                              .kind = persistence::ListKind::scratch,
-                                              .name = "Scratch",
-                                              .pinned = false,
-                                              .dirty = false,
-                                              .items = {},
-                                              .engine = {}},
-                    false) != nullptr);
+        QVERIFY(window.workspace_->addList(persistence::ListDocument{.id = scratch_id,
+                                                                     .name = "Scratch",
+                                                                     .pinned = false,
+                                                                     .dirty = false,
+                                                                     .items = {},
+                                                                     .engine = {}},
+                                           false) != nullptr);
         window.workspace_->persistNow(true);
         QVERIFY(TabStore::hasState());
-        // A saved list is its engine's.
+        // A tab's list is its engine's.
         auto other = protocol::Client::connect(protocol::Endpoint{
             .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
         QVERIFY(other.has_value());
@@ -237,7 +232,6 @@ void BenchMainWindowTest::Tabs::persistsPinnedDuplicatedAndDirtyTabs() {
         auto* source = qobject_cast<QTableView*>(tabs->currentWidget());
         QVERIFY(source != nullptr);
         QTRY_COMPARE(source->model()->rowCount(), 1);
-        QTRY_VERIFY(tabs->tabText(tabs->indexOf(source)).endsWith(QStringLiteral(" *")));
 
         pin->trigger();
         QVERIFY(pin->isChecked());
@@ -290,13 +284,8 @@ void BenchMainWindowTest::Tabs::theTabStoreKeepsWhatItCannotRead() {
     item.source_reference = "/music/kept.flac";
     TabStore store;
     QCOMPARE(store.directory(), TabStore::defaultDirectory());
-    store.writeRows(persistence::ListDocument{.id = id,
-                                              .kind = persistence::ListKind::scratch,
-                                              .name = "Kept",
-                                              .pinned = false,
-                                              .dirty = false,
-                                              .items = {item},
-                                              .engine = {}});
+    store.writeRows(persistence::ListDocument{
+        .id = id, .name = "Kept", .pinned = false, .dirty = false, .items = {item}, .engine = {}});
     store.flush();
     const auto kept = store.readRows(id);
     QVERIFY(kept.has_value() && kept->items.size() == 1U &&

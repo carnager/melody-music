@@ -325,10 +325,14 @@ class EngineClient(
         }
     }
 
-    /** The engine's lists, saved ones first, each by name. */
+    /** The engine's playlists by name. The tabs open in windows are not among them. */
     suspend fun lists(): List<EngineList> =
-        call("list.all").optJSONArray("lists").objects().map(EngineList::from)
-            .sortedWith(compareByDescending<EngineList> { it.saved }.thenBy { it.name.lowercase() })
+        call("list.all").optJSONArray("lists").objects().filter { it.text("kind") == "saved" }
+            .map(EngineList::from).sortedBy { it.name.lowercase() }
+
+    /** The playlist or the tab of this id, while there is one. */
+    suspend fun listOf(id: String): EngineList? =
+        call("list.all").optJSONArray("lists").objects().firstOrNull { it.text("id") == id }?.let(EngineList::from)
 
     suspend fun playlist(id: String): Pair<EngineList, List<ListEntry>> {
         val list = call("list.get", JSONObject().put("id", id))
@@ -424,18 +428,12 @@ class EngineClient(
      * Replaces the queue with these and plays one -- the first, or the track
      * tapped, with the rest of its album around it.
      */
-    fun play(entries: List<QueueEntry>, startAt: Int = 0) = selectPlaylist(entries, startAt, start = true)
-
-    private fun selectPlaylist(entries: List<QueueEntry>, startAt: Int, start: Boolean) {
+    fun play(entries: List<QueueEntry>, startAt: Int = 0) {
         val first = entries.getOrNull(startAt) ?: return
         scope.launch {
             try {
-                val name = first.album.takeIf { it.isNotBlank() && entries.all { track -> track.album == it } }
-                    ?: first.title.ifBlank { "Selection" }
-                val list = call("list.save", JSONObject().put("kind", "working").put("name", name).put("items", entries(entries)))
-                val params = JSONObject().put("id", list.getString("id")).put("start", start)
-                if (start) params.put("entry", first.entry) else params.put("require_empty", true)
-                call("list.play", if (start) playParams(params) else params)
+                call("playback.replace_queue", JSONObject().put("entries", entries(entries)))
+                call("playback.play", playParams().put("entry", first.entry))
                 adoptState(call("playback.state", null))
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -446,13 +444,7 @@ class EngineClient(
     }
 
     /** After what is there, which keeps its identities: what plays, plays on. */
-    fun append(entries: List<QueueEntry>) {
-        if (_queue.value.isEmpty() && _state.value.listId.isEmpty()) {
-            selectPlaylist(entries, 0, start = false)
-        } else {
-            replaceQueue(_queue.value + entries)
-        }
-    }
+    fun append(entries: List<QueueEntry>) = replaceQueue(_queue.value + entries)
 
     /** Up Next: handed to the engine to hold, then asked for, first or last. */
     fun request(entries: List<QueueEntry>, first: Boolean) {
@@ -475,13 +467,15 @@ class EngineClient(
 
     fun replaceQueue(entries: List<QueueEntry>) {
         val id = _state.value.listId
-        if (id.isEmpty()) {
-            command("playback.replace_queue", JSONObject().put("entries", entries(entries)), after = { refreshQueue() })
-            return
-        }
         val before = _queue.value.map { it.entry }
         scope.launch {
             try {
+                if (id.isEmpty()) {
+                    val edits = playlistEdits(before, entries, before)
+                    if (edits.length() > 0) call("playback.edit_queue", JSONObject().put("edits", edits))
+                    adoptState(call("playback.state", null))
+                    return@launch
+                }
                 val list = call("list.get", JSONObject().put("id", id))
                 val current = list.optJSONArray("items").objects().map { it.text("entry") }
                 if (before != current) {
@@ -502,7 +496,7 @@ class EngineClient(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
-                _problems.tryEmit(failure.message ?: "Could not edit the playlist")
+                _problems.tryEmit(failure.message ?: "Could not edit the queue")
                 refreshQueue()
             }
         }
@@ -611,7 +605,7 @@ class EngineClient(
             JSONObject().put("query", "HISTORY(lastplayed) PRESENT SORT DESCENDING HISTORY(lastplayed)").put("limit", limit),
         ).optJSONArray("entries").objects().map(LibraryEntry::from)
 
-    // --- Saved lists -------------------------------------------------------
+    // --- Playlists ---------------------------------------------------------
 
     private fun items(paths: List<String>) = JSONArray().apply {
         paths.forEach { put(JSONObject().put("path", it).put("entry", UUID.randomUUID().toString())) }
@@ -636,13 +630,14 @@ class EngineClient(
             .put("edits", JSONArray().put(edit)))
     }
 
-    suspend fun createList(name: String, paths: List<String>, saved: Boolean = false): EngineList =
-        EngineList.from(call("list.save", JSONObject().put("name", name)
-            .put("kind", if (saved) "saved" else "working").put("items", items(paths))))
+    suspend fun createList(name: String, paths: List<String>): EngineList =
+        EngineList.from(call("list.save", JSONObject().put("name", name).put("kind", "saved").put("items", items(paths))))
 
-    suspend fun saveList(list: EngineList, name: String = list.name) {
-        call("list.edit", JSONObject().put("id", list.id).put("revision", list.revision)
-            .put("name", name).put("kind", "saved").put("edits", JSONArray()))
+    /** The queue kept as a new playlist: the whole of the tab it follows, or the entries it holds. */
+    suspend fun saveQueue(name: String) {
+        val tab = _state.value.listId
+        if (tab.isNotEmpty()) call("list.store", JSONObject().put("id", tab).put("name", name))
+        else call("list.save", JSONObject().put("name", name).put("kind", "saved").put("items", entries(_queue.value)))
     }
 
     suspend fun renameList(list: EngineList, name: String) {
@@ -667,7 +662,7 @@ class EngineClient(
     /** The queue and what plays in it, to be put back as it was. */
     fun snapshot(): QueueSnapshot {
         val now = _state.value
-        return QueueSnapshot(_queue.value, now.entry, now.positionAt(clock()), now.playing, now.listId)
+        return QueueSnapshot(_queue.value, now.entry, now.positionAt(clock()), now.playing, now.listId, now.playlistId)
     }
 
     /** The queue as it was taken, and playing again where it was, if it played. */
@@ -684,7 +679,8 @@ class EngineClient(
                     adoptState(call("playback.state", null))
                     return@launch
                 }
-                adoptState(call("playback.replace_queue", JSONObject().put("entries", entries(snapshot.queue))))
+                val queue = JSONObject().put("entries", entries(snapshot.queue)).put("playlist", snapshot.playlistId)
+                adoptState(call("playback.replace_queue", queue))
                 if (snapshot.playing && snapshot.queue.any { it.entry == snapshot.entry }) {
                     call("playback.play", JSONObject().put("entry", snapshot.entry))
                     adoptState(call("playback.seek", JSONObject().put("position_ms", snapshot.positionMs.coerceAtLeast(0))))

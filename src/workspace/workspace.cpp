@@ -81,6 +81,7 @@ void Workspace::start() {
 }
 
 void Workspace::restoreFromTabStore() {
+    tab_store_->partFromPlaylists();
     auto state = TabStore::loadState();
     restored_track_view_layouts_.clear();
     for (const auto& tab : state.tabs) {
@@ -117,7 +118,6 @@ void Workspace::restoreFromTabStore() {
                 // A missing cache opens clean until the engine answers.
                 // Treating it as a local edit could erase the playlist.
                 auto document = cached.value_or(persistence::ListDocument{.id = tab.id,
-                                                                          .kind = tab.kind,
                                                                           .name = tab.name,
                                                                           .pinned = false,
                                                                           .dirty = false,
@@ -127,6 +127,10 @@ void Workspace::restoreFromTabStore() {
                 document.engine = tab.engine;
                 document.pinned = tab.pinned;
                 document.dirty = cached.has_value() && tab.dirty;
+                document.playlist = tab.playlist;
+                document.playlist_revision = tab.playlist_revision;
+                document.modified = tab.modified;
+                document.borrowed = tab.borrowed;
                 documents.push_back(std::move(document));
             }
             return prepareLists(std::move(documents));

@@ -83,11 +83,16 @@ class Player final {
     // `rule` names the dynamic playlist rule whose selection this
     // queue is; empty, none. Any other replacement or edit of the queue
     // forgets it.
-    bool replace_queue(std::vector<QueueEntry> entries, std::string list = {},
-                       std::string rule = {}, bool require_empty = false);
+    //
+    // `playlist` names the playlist it is a copy of; empty, none.
+    void replace_queue(std::vector<QueueEntry> entries, std::string list = {},
+                       std::string rule = {}, std::string playlist = {});
     [[nodiscard]] std::vector<QueueEntry> queue() const;
-    // The list the queue came from; empty when not known.
+    // The tab's list the queue follows; empty when it follows none.
     [[nodiscard]] std::string queue_list() const;
+    // The playlist whose contents were loaded, which the queue does not
+    // follow; empty when it came from none.
+    [[nodiscard]] std::string queue_playlist() const;
     // A deleted playlist leaves the speaker's current playback intact.
     void forget_queue_list(const std::string& list);
     // The dynamic playlist rule the queue is the selection of;
@@ -267,6 +272,7 @@ class Player final {
         std::int64_t duration_ms{-1};
         std::size_t queue_size{0};
         std::string queue_list{};
+        std::string queue_playlist{};
         // The dynamic playlist rule the queue is the selection of,
         // or empty -- so a client can tell its own selection, paused, from a
         // queue another client has put there since.
@@ -332,8 +338,9 @@ class Player final {
 
     struct SavedQueue final {
         std::vector<QueueEntry> queue;
-        // The list the queue was played from.
+        // The list the queue follows, and the playlist it was loaded from.
         std::string queue_list;
+        std::string queue_playlist;
         // The dynamic rule it is the selection of.
         std::string queue_rule;
         // Requested tracks that are not in the list.
@@ -408,7 +415,8 @@ class Player final {
     // Plays the first request that still names something held; false when
     // none does, having dropped the ones that do not.
     [[nodiscard]] std::optional<core::Result<void>> start_next_request_locked();
-    void replace_queue_locked(std::vector<QueueEntry> entries, std::string list, std::string rule);
+    void replace_queue_locked(std::vector<QueueEntry> entries, std::string list, std::string rule,
+                              std::string playlist = {});
     [[nodiscard]] const QueueEntry* find_locked(const core::StableId& entry_id) const;
     // Drops asks nothing refers to any more: not requested, not playing.
     void prune_asks_locked();
@@ -479,6 +487,7 @@ class Player final {
     std::vector<QueueEntry> queue_;
     audio::EntryRows<QueueEntry> rows_{queue_};
     std::string queue_list_;
+    std::string queue_playlist_;
     std::string queue_rule_;
     audio::PlaybackAnchors anchors_;
     audio::PlaybackModes modes_;

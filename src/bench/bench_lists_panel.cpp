@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The lists as a pane beside the tracks -- every engine's, open
-// here or not -- instead of as a tab bar.
+// The playlists as a pane beside the tracks: every engine's.
 
 #include "bench/bench_main_window.hpp"
 #include "bench/bench_main_window_helpers.hpp"
@@ -17,7 +16,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -34,16 +32,8 @@
 namespace trackknife::bench {
 
 void BenchMainWindow::buildListsPanel() {
-    // Every engine's lists, open here or not -- what the library's
-    // Playlists show, and what saves and closes them.
     lists_catalog_ = new ListsCatalog(*workspace_, this);
     connect(lists_catalog_, &ListsCatalog::changed, this, &BenchMainWindow::refreshListsPanel);
-    connect(lists_catalog_, &ListsCatalog::closeWanted, this, [this](const QString& id) {
-        if (auto* open = workspace_->tabForDocument(id); open != nullptr) {
-            closeTabAt(tabs_->indexOf(open->view));
-        }
-    });
-    connect(lists_catalog_, &ListsCatalog::saveWanted, this, [this] { saveCurrentList(); });
     lists_present_timer_ = new QTimer(this);
     lists_present_timer_->setSingleShot(true);
     lists_present_timer_->setInterval(0);
@@ -79,13 +69,11 @@ void BenchMainWindow::presentListsPanel() {
     if (playlists_view_ == nullptr) {
         return;
     }
-    // What is open here as this window has it, gathered again.
     {
         const QSignalBlocker blocker{lists_catalog_};
         lists_catalog_->present();
     }
-    // The library's playlists, then the others' under their engine's name:
-    // a list closed on this computer is found here too.
+    // The library's playlists, then the others' under their engine's name.
     std::vector<ListsPanel::Group> shown;
     QStringList counts;
     for (const auto& group : lists_catalog_->groups()) {
@@ -101,15 +89,12 @@ void BenchMainWindow::presentListsPanel() {
         for (const auto& list : group.lists) {
             playlists.lists.push_back({.id = list.id,
                                        .name = list.name,
-                                       .saved = list.saved,
                                        .open = list.open,
-                                       .dirty = list.dirty,
                                        .playing = list.playing,
                                        .tracks = list.tracks});
         }
         if (playlists.lists.empty() && playlists.note.isEmpty()) {
-            playlists.note =
-                QStringLiteral("Create a playlist or open music in a tab to get started.");
+            playlists.note = QStringLiteral("Save a tab with Ctrl+S to keep it as a playlist.");
         }
         // How many, and on which engine: "2 playlists on gemenon, 3 on this
         // computer".
@@ -128,8 +113,8 @@ void BenchMainWindow::presentListsPanel() {
         }
     }
     const auto* current = currentListTab();
-    playlists_view_->present(shown, current != nullptr
-                                        ? QString::fromStdString(current->document.id.to_string())
+    playlists_view_->present(shown, current != nullptr && !current->document.playlist.is_nil()
+                                        ? document_text(current->document.playlist)
                                         : QString{});
     playlists_status_->setText(counts.join(QStringLiteral(", ")));
 }
@@ -140,25 +125,11 @@ void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
     const auto engine = item != nullptr ? ListsPanel::engineOf(item) : playlists_engine_;
     QMenu menu(panel);
     if (item != nullptr && !id.isEmpty()) {
-        auto* tab = workspace_->tabForDocument(id);
-        const auto name = item->text(0).remove(QRegularExpression(QStringLiteral(" \\*$")));
-        if (tab == nullptr) {
-            menu.addAction(QStringLiteral("Open"), this,
-                           [this, engine, id] { lists_catalog_->open(engine, id); });
-        } else {
-            auto* close = menu.addAction(QStringLiteral("Close"), this, [this, id] {
-                if (auto* open = workspace_->tabForDocument(id)) {
-                    closeTabAsked(tabs_->indexOf(open->view));
-                }
-            });
-            close->setEnabled(!tab->document.pinned);
-            if (tab->document.kind != persistence::ListKind::saved || tab->document.dirty) {
-                menu.addAction(QStringLiteral("Save"), this,
-                               [this, engine, id] { lists_catalog_->save(engine, id); });
-            }
-        }
+        const auto name = item->text(0);
+        menu.addAction(QStringLiteral("Open"), this,
+                       [this, engine, id] { lists_catalog_->open(engine, id); });
         menu.addAction(QStringLiteral("Rename…"), this, [this, engine, id, name] {
-            promptTextDialog(this, QStringLiteral("Rename list"), QStringLiteral("Name:"), name,
+            promptTextDialog(this, QStringLiteral("Rename playlist"), QStringLiteral("Name:"), name,
                              [this, engine, id, name](const QString& value) {
                                  const auto chosen = value.trimmed();
                                  if (!chosen.isEmpty() && chosen != name) {
@@ -168,7 +139,7 @@ void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
         });
         menu.addAction(QStringLiteral("Delete…"), this, [this, engine, id, name] {
             auto* question = new QMessageBox(
-                QMessageBox::Question, QStringLiteral("Delete list"),
+                QMessageBox::Question, QStringLiteral("Delete playlist"),
                 QStringLiteral(
                     "Delete “%1” for everyone on this engine? The music files stay in place.")
                     .arg(name),
@@ -189,8 +160,14 @@ void BenchMainWindow::showListsMenu(ListsPanel* panel, const QPoint& position) {
         });
         menu.addSeparator();
     }
-    menu.addAction(QIcon::fromTheme(QStringLiteral("list-add")), QStringLiteral("New list"), this,
-                   [this, engine] { createListOn(engine); });
+    menu.addAction(QIcon::fromTheme(QStringLiteral("list-add")), QStringLiteral("New playlist…"),
+                   this, [this, engine] {
+                       promptTextDialog(this, QStringLiteral("New playlist"),
+                                        QStringLiteral("Name:"), QString{},
+                                        [this, engine](const QString& name) {
+                                            lists_catalog_->create(engine, name);
+                                        });
+                   });
     menu.exec(panel->viewport()->mapToGlobal(position));
 }
 

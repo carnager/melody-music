@@ -19,8 +19,6 @@
 
 namespace trackknife::persistence {
 
-enum class ListKind : std::uint8_t { scratch, saved };
-
 struct SnapshotField {
     std::string name;
     std::string value;
@@ -80,9 +78,9 @@ struct ListItem {
 
 struct ListDocument {
     core::StableId id;
-    ListKind kind{ListKind::scratch};
     std::string name;
     bool pinned{false};
+    // Edits its engine has not acknowledged yet.
     bool dirty{false};
     std::vector<ListItem> items;
     // The engine whose files these are, by the id it
@@ -90,11 +88,21 @@ struct ListDocument {
     // engine's machine, and it plays there. "remote" is the remote of an
     // older release's lists, until that engine has said who it is.
     std::string engine{};
+    // The playlist whose contents this tab was given, and which Save writes
+    // it over; nil, it is of none.
+    core::StableId playlist{};
+    // The playlist's revision when it was read or last written.
+    std::uint64_t playlist_revision{0};
+    // Whether the tab has changed since: what Save would write.
+    bool modified{false};
+    // Another window's tab, open here because its engine plays it: closing
+    // it here is not closing it there.
+    bool borrowed{false};
 
     friend bool operator==(const ListDocument&, const ListDocument&) = default;
 };
 
-// A list as a workspace save hands it over: always its header -- name, kind,
+// A list as a workspace save hands it over: always its header -- name,
 // place, flags -- and its items only when they changed since they were last
 // saved. A list left out is deleted.
 struct ListDocumentWrite {
@@ -133,7 +141,8 @@ struct EngineListItem {
     friend bool operator==(const EngineListItem&, const EngineListItem&) = default;
 };
 
-// Both live on the engine until deleted. Save gives a working list a playlist file.
+// A working list is a tab's, and goes when the tab is closed. A saved one is a
+// playlist, with a file in the playlist folder.
 enum class EngineListKind : std::uint8_t { working, saved };
 
 struct EngineListSummary {
@@ -144,10 +153,6 @@ struct EngineListSummary {
     std::uint64_t revision{0};
     std::size_t tracks{0};
     std::int64_t modified_ms{0};
-    // A draft -- a working list holding the unsaved edits of the
-    // saved list `draft_of`, begun when that was at revision `draft_base`.
-    std::optional<core::StableId> draft_of;
-    std::uint64_t draft_base{0};
 
     friend bool operator==(const EngineListSummary&, const EngineListSummary&) = default;
 };

@@ -563,6 +563,9 @@ void EnginePlayback::adopt(const protocol::Json& payload) {
     state_.entry = payload.contains("entry") && payload.at("entry").is_string()
                        ? QString::fromStdString(payload.at("entry").get<std::string>())
                        : QString{};
+    state_.playlist = payload.contains("playlist") && payload.at("playlist").is_string()
+                          ? QString::fromStdString(payload.at("playlist").get<std::string>())
+                          : QString{};
     state_.list = payload.contains("list") && payload.at("list").is_string()
                       ? QString::fromStdString(payload.at("list").get<std::string>())
                       : QString{};

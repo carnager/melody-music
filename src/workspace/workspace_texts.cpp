@@ -78,13 +78,14 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
     TabChrome chrome;
     const auto name = displayText(tab.document.name);
     chrome.playing = QString::fromStdString(tab.document.id.to_string()) == active_local_list_id_;
-    chrome.text = name + (tab.document.dirty ? QStringLiteral(" *") : QString{});
+    const bool unsaved = !tab.document.playlist.is_nil() && tab.document.modified;
+    chrome.text = name + (unsaved ? QStringLiteral(" *") : QString{});
     // The playing dot is the tab bar's own.
     const auto engine = EngineKey::of(tab.document);
     const auto kind = tab.queue_view ? tr("Current queue on %1").arg(engineName(engine))
-                      : tab.document.kind == persistence::ListKind::saved
-                          ? tr("Saved playlist on %1").arg(engineName(engine))
-                          : tr("Working playlist on %1").arg(engineName(engine));
+                      : !tab.document.playlist.is_nil()
+                          ? tr("From a playlist on %1").arg(engineName(engine))
+                          : tr("Tab on %1").arg(engineName(engine));
     const auto where = holdsLibrary(engine) ? QString{}
                        : engine.isLocal()
                            ? tr(" · files on %1, played here").arg(QSysInfo::machineHostName())
@@ -92,7 +93,7 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
     chrome.tooltip =
         QStringLiteral("%1%2%3%4")
             .arg(kind, where, tab.document.pinned ? QStringLiteral(" · pinned") : QString{},
-                 tab.document.dirty ? QStringLiteral(" · modified") : QString{});
+                 unsaved ? tr(" · changed, not saved") : QString{});
     if (const auto continuation = continuationOf(tab)) {
         chrome.continues =
             continuation->name.isEmpty() ? tr("a dynamic playlist") : continuation->name;

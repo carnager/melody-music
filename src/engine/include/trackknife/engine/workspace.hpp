@@ -70,9 +70,7 @@ class Workspace final {
     [[nodiscard]] core::Result<persistence::EngineList>
     edit_engine_list(const core::StableId& id, std::uint64_t expected_revision,
                      const std::vector<persistence::ListEdit>& edits, std::int64_t now_ms,
-                     std::optional<std::string_view> name = std::nullopt,
-                     std::optional<persistence::EngineListKind> kind = std::nullopt,
-                     bool with_items = true);
+                     std::optional<std::string_view> name = std::nullopt, bool with_items = true);
     [[nodiscard]] core::Result<persistence::EngineListSummary>
     rename_engine_list(const core::StableId& id, std::string_view name,
                        std::optional<std::uint64_t> expected_revision, std::int64_t now_ms);
@@ -86,12 +84,11 @@ class Workspace final {
         std::vector<std::optional<std::pair<std::string, core::LocalSourceRevision>>>>
     resolve_local_source_moves(
         const std::vector<std::pair<std::string, core::LocalSourceRevision>>& sources) const;
-    // See ListRepository::draft_engine_list and
-    // commit_engine_list_draft.
+    // See ListRepository::copy_engine_list.
     [[nodiscard]] core::Result<persistence::EngineListSummary>
-    draft_engine_list(const core::StableId& of, const core::StableId& id, std::int64_t now_ms);
-    [[nodiscard]] core::Result<persistence::EngineListSummary>
-    commit_engine_list_draft(const core::StableId& id, bool force, std::int64_t now_ms);
+    copy_engine_list(const core::StableId& from, const core::StableId& to,
+                     std::optional<std::string_view> name, persistence::EngineListKind kind,
+                     std::optional<std::uint64_t> expected_revision, std::int64_t now_ms);
     [[nodiscard]] core::Result<std::vector<persistence::EngineListSummary>>
     relocate_engine_list_paths(const std::vector<std::pair<std::string, std::string>>& moves,
                                std::int64_t now_ms);

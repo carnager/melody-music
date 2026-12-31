@@ -201,7 +201,7 @@ void BenchMainWindow::buildWorkspace() {
         });
     connect(playlists_view_, &ListsPanel::listChosen, this,
             [this](const EngineKey& engine, const QString& id) {
-                workspace_->openEngineList(engine, id);
+                workspace_->openPlaylist(engine, id);
             });
     connect(playlists_view_, &QWidget::customContextMenuRequested, this,
             [this](const QPoint& position) { showListsMenu(playlists_view_, position); });
@@ -521,10 +521,14 @@ void BenchMainWindow::buildWorkspace() {
     pin_tab_action_->setCheckable(true);
     pin_tab_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+P")));
     connect(pin_tab_action_, &QAction::triggered, this, &BenchMainWindow::toggleCurrentTabPinned);
-    save_tab_action_ = workspace_menu->addAction(QStringLiteral("Save list"));
+    save_tab_action_ = workspace_menu->addAction(QStringLiteral("Save playlist"));
     save_tab_action_->setObjectName(QStringLiteral("action-save-list"));
     save_tab_action_->setShortcut(QKeySequence::Save);
     connect(save_tab_action_, &QAction::triggered, this, &BenchMainWindow::saveCurrentList);
+    save_tab_as_action_ = workspace_menu->addAction(tr("Save playlist as…"));
+    save_tab_as_action_->setObjectName(QStringLiteral("action-save-list-as"));
+    save_tab_as_action_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+S")));
+    connect(save_tab_as_action_, &QAction::triggered, this, &BenchMainWindow::saveCurrentListAs);
     rename_tab_action_ = workspace_menu->addAction(QStringLiteral("Rename tab…"));
     rename_tab_action_->setObjectName(QStringLiteral("action-rename-tab"));
     rename_tab_action_->setShortcut(QKeySequence(Qt::Key_F2));
@@ -625,6 +629,7 @@ void BenchMainWindow::buildWorkspace() {
     tab_context_menu_->setObjectName(QStringLiteral("bench-tab-context-menu"));
     tab_context_menu_->addAction(rename_tab_action_);
     tab_context_menu_->addAction(save_tab_action_);
+    tab_context_menu_->addAction(save_tab_as_action_);
     tab_context_menu_->addAction(pin_tab_action_);
     tab_context_menu_->addAction(duplicate_tab_action_);
     tab_context_menu_->addSeparator();

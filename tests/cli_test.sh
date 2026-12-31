@@ -357,8 +357,8 @@ cli status | matches "up next 2" || fail "status counts them"
 cli --json queue | python3 -c '
 import json, sys
 answer = json.load(sys.stdin)
-assert answer["list"] and answer["entries"][0]["text"].endswith("alpha"), answer' \
-    || fail "queue --json is the engine's answer, with the working playlist"
+assert answer["list"] is None and answer["entries"][0]["text"].endswith("alpha"), answer' \
+    || fail "queue --json is the engine's answer, of no list"
 if cli queue extra 2>/dev/null; then
     fail "queue takes no words"
 fi

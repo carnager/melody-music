@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 #
 # The engine's lists over the wire, as any client uses them --
-# working and saved, revisions refusing a stale write, a change heard by a
+# tabs and playlists, revisions refusing a stale write, a change heard by a
 # second client, and a list played as the queue.
 
 set -euo pipefail
@@ -152,6 +152,9 @@ check("result" in played and played["result"]["playing"] == entries[1],
       "a list plays from the entry named")
 queue = a.call("playback.queue")["result"]["entries"]
 check([e["entry"] for e in queue] == entries, "and becomes the queue, same identities")
+state = a.call("playback.state")["result"]
+check(state["list"] is None and state["playlist"] == list_id,
+      "a copy of the playlist, which only says where it came from")
 
 renamed = a.call("list.rename", {"id": list_id, "name": "Holiday"})["result"]
 check(renamed["name"] == "Holiday" and renamed["revision"] == 3, "a rename is a write")
@@ -195,7 +198,7 @@ check({one["id"], other["id"]} <= heard, "and other clients hear of both")
 
 # A list changes by edits, and the queue played from it follows.
 import uuid
-edited = a.call("list.save", {"name": "Edited", "items": [{"path": encode(f"{work}/one.wav")},
+edited = a.call("list.save", {"name": "Edited", "kind": "working", "items": [{"path": encode(f"{work}/one.wav")},
                                                           {"path": encode(f"{work}/two.wav")}]})["result"]
 first, second = [i["entry"] for i in a.call("list.get", {"id": edited["id"]})["result"]["items"]]
 check("result" in a.call("list.play", {"id": edited["id"], "entry": second}), "the list plays")
@@ -230,9 +233,9 @@ check(unknown.get("error", {}).get("code") == "not_found", "an edit of an unknow
 check(a.call("list.get", {"id": edited["id"]})["result"]["revision"] == edited["revision"] + 2 and
       len(a.call("playback.queue")["result"]["entries"]) == 2, "and nothing of it is applied")
 renamed = a.call("list.edit", {"id": edited["id"], "revision": edited["revision"] + 2, "edits": [],
-                               "name": "Kept", "kind": "saved"})["result"]
-check(renamed["name"] == "Kept" and renamed["kind"] == "saved" and
-      renamed["revision"] == edited["revision"] + 3, "a name and a kind are edits too")
+                               "name": "Kept"})["result"]
+check(renamed["name"] == "Kept" and renamed["kind"] == "working" and
+      renamed["revision"] == edited["revision"] + 3, "a name is an edit too")
 check(a.call("list.edit", {"id": edited["id"], "edits": []})["error"]["code"] == "invalid_argument",
       "an edit names the revision it was worked out from")
 
@@ -248,7 +251,7 @@ check("result" in b.call("list.edit", {"id": tab_id, "revision": created_tab["re
       "subsequent edit to the new playlist")
 unchanged = a.call("playback.queue")["result"]
 check(unchanged["list"] is None and unchanged["entries"] == original, "the speaker keeps its original tracks")
-# Two controllers edit the same working playlist. Saving keeps its identity.
+# Two controllers edit the same tab.
 working = a.call("list.save", {"name": "Scratch", "kind": "working", "items": items})["result"]
 wid = working["id"]
 shared = b.call("list.get", {"id": wid})["result"]
@@ -259,27 +262,57 @@ check(a.call("playback.state")["result"]["list"] == wid, "the idle speaker follo
 check("result" in b.call("list.play", {"id": wid}), "play the working list")
 check(a.call("playback.state")["result"]["list"] == wid, "playback identifies its playlist")
 check(a.call("list.save", {"id": wid, "kind": "working", "name": "Again", "items": []})["error"]["code"] == "conflict", "working creation never overwrites")
-changed = b.call("list.edit", {"id": wid, "revision": 1, "edits": [
-    {"remove": [shared["items"][1]["entry"]]}]})["result"]
+b.call("list.edit", {"id": wid, "revision": 1, "edits": [
+    {"remove": [shared["items"][1]["entry"]]}]})
 check(a.call("playback.queue")["result"]["entries"][0]["entry"] == shared["items"][0]["entry"] and
       len(a.call("playback.queue")["result"]["entries"]) == 1, "playing queue follows the edit")
 check(a.call("list.edit", {"id": wid, "revision": 1, "edits": []})["error"]["code"] == "conflict",
       "a second editor cannot overwrite the first")
-promoted = a.call("list.edit", {"id": wid, "revision": changed["revision"], "kind": "saved", "edits": []})["result"]
-check(promoted["kind"] == "saved" and promoted["id"] == wid, "save keeps playlist identity")
 check(b.call("list.delete", {"id": wid})["result"]["deleted"], "delete the playlist")
 detached = a.call("playback.state")["result"]
 check(detached["list"] is None and detached["queue_size"] > 0, "delete leaves a playable queue")
-# There is no separate draft API.
-kept = a.call("list.save", {"name": "Kept", "kind": "saved", "items": [
+
+# A playlist is opened into a tab of its own, and written only when the tab is
+# stored over it.
+kept = a.call("list.save", {"name": "Kept", "items": [
     {"path": encode(f"{work}/one.wav")}, {"path": encode(f"{work}/two.wav")}]})["result"]
-check(a.call("list.draft", {"of": kept["id"]})["error"]["code"] == "unsupported" and
-      a.call("list.commit", {"id": kept["id"]})["error"]["code"] == "unsupported",
-      "list.draft and list.commit are gone")
-check(a.call("list.edit", {"id": kept["id"], "revision": kept["revision"], "edits": [],
-                           "kind": "working"})["error"]["code"] == "unsupported",
-      "nor does a saved list become a working one")
-check(a.call("list.delete", {"id": kept["id"]})["result"]["deleted"] is True, "the list is deleted")
+def entries_of(list_id):
+    return [i["entry"] for i in a.call("list.get", {"id": list_id})["result"]["items"]]
+whole = entries_of(kept["id"])
+tab = a.call("list.open", {"id": kept["id"]})["result"]
+check(tab["kind"] == "working" and tab["id"] != kept["id"] and tab["name"] == "Kept" and
+      [i["entry"] for i in tab["items"]] == whole, "opening a playlist makes a tab of its contents")
+check(tab["playlist"] == {"id": kept["id"], "revision": 1}, "which knows its playlist")
+check("result" in a.call("list.play", {"id": tab["id"]}), "the tab plays")
+a.call("list.edit", {"id": tab["id"], "revision": 1, "edits": [{"remove": [whole[0]]}]})
+check(entries_of(tab["id"]) == whole[1:] and entries_of(kept["id"]) == whole,
+      "removing from the tab leaves the playlist alone")
+check(len(a.call("playback.queue")["result"]["entries"]) == 1, "while the queue follows the tab")
+check(a.call("list.open", {"id": tab["id"]})["error"]["code"] == "not_found",
+      "a tab is no playlist to open")
+stored = a.call("list.store", {"id": tab["id"], "playlist": kept["id"], "name": "Kept",
+                               "revision": 1})["result"]
+check(stored["id"] == kept["id"] and stored["kind"] == "saved" and stored["revision"] == 2 and
+      entries_of(kept["id"]) == whole[1:], "stored, the playlist is what the tab is")
+check(a.call("list.store", {"id": tab["id"], "playlist": kept["id"], "name": "Kept",
+                            "revision": 1})["error"]["code"] == "conflict",
+      "a playlist changed since is not written over")
+new = a.call("list.store", {"id": tab["id"], "name": "Another"})["result"]
+check(new["id"] not in (kept["id"], tab["id"]) and new["kind"] == "saved" and
+      entries_of(new["id"]) == whole[1:], "a tab is stored as a new playlist too")
+# Opened again into the same tab, whose queue is the playlist's again.
+a.call("list.save", {"id": kept["id"], "name": "Kept", "items": [
+    {"path": encode(f"{work}/two.wav")}, {"path": encode(f"{work}/one.wav")}]})
+revision = a.call("list.get", {"id": tab["id"]})["result"]["revision"]
+check(a.call("list.open", {"id": kept["id"], "as": tab["id"], "revision": revision - 1})
+      ["error"]["code"] == "conflict", "a tab changed since is not opened over")
+again = a.call("list.open", {"id": kept["id"], "as": tab["id"], "revision": revision})["result"]
+check(again["id"] == tab["id"] and again["playlist"]["revision"] == 3 and
+      [e["entry"] for e in a.call("playback.queue")["result"]["entries"]] == entries_of(kept["id"]),
+      "opened over its old tab, the queue has the playlist's tracks")
+check(a.call("list.delete", {"id": tab["id"]})["result"]["deleted"] is True and
+      len(entries_of(kept["id"])) == 2, "closing the tab leaves the playlist")
+check(a.call("list.delete", {"id": kept["id"]})["result"]["deleted"] is True, "it is deleted")
 check(heard_gone(b, kept["id"]), "and told as gone")
 
 # Asked to, the engine describes each item from its library -- a

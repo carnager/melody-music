@@ -394,9 +394,17 @@ class Workspace final : public QObject {
     // The open lists of one engine, in the order shown, by id and name.
     [[nodiscard]] std::vector<std::pair<QString, QString>>
     listTargets(const EngineKey& engine) const;
-    // An engine's list opened here -- or shown, when it already is -- and
-    // then whatever is to be done with it.
-    void openEngineList(const EngineKey& key, const QString& id, std::function<void()> then = {});
+    // A playlist's contents in a tab of their own, and then whatever is to be
+    // done with it. The tab already opened from it is shown instead, brought
+    // up to date where only the playlist has changed since.
+    void openPlaylist(const EngineKey& key, const QString& id,
+                      std::function<void(ListTab&)> then = {});
+    [[nodiscard]] ListTab* tabOfPlaylist(const EngineKey& key, const QString& id);
+    // A playlist was renamed or deleted: tabs opened from it follow the name,
+    // or are of no playlist any more.
+    void playlistRenamed(const EngineKey& key, const QString& id, const QString& name,
+                         quint64 revision);
+    void playlistDeleted(const EngineKey& key, const QString& id);
     // Files on this computer into a local list: the one shown when it is
     // one, else the first there is, else a new one.
     void openLocalPaths(std::vector<std::string> raw_paths);
@@ -415,8 +423,13 @@ class Workspace final : public QObject {
     // A copy of a list: "<name> copy", unpinned, modified, laid out alike.
     ListTab* duplicateList(const ListTab& tab);
     void togglePinned(ListTab& tab);
-    // Saved: a working list takes `name` and becomes a named one.
-    void saveList(ListTab& tab, const QString& name);
+    // The tab written as the playlist `name`: over the one named by
+    // `playlist`, or as a new one when that is nil. `revision` is what it is
+    // to be at still; none, it is written over whatever it holds. `done` is
+    // told what kept it from being saved, if anything did.
+    void savePlaylist(ListTab& tab, const core::StableId& playlist, const QString& name,
+                      std::optional<std::uint64_t> revision,
+                      std::function<void(const std::optional<core::Error>&)> done);
     void renameList(ListTab& tab, const QString& name);
 
     // Edits. An edit made here is saved, and -- to the list playing -- told
@@ -426,6 +439,8 @@ class Workspace final : public QObject {
     // Rows taken out of a list, as one step to undo.
     void removeRows(ListTab& tab, std::vector<int> rows);
     void takeEngineChange(ListTab& tab);
+    // Something of a tab its engine is to hear of, which Save has no say in.
+    void sendTab(ListTab& tab);
     // The list playback was last started from.
     void setActiveLocalList(const QString& id);
     // Rows of one list into another -- moved or copied -- as the target's

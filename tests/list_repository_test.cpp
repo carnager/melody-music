@@ -883,18 +883,24 @@ void engine_lists_round_trip_and_refuse_stale_writes() {
                     .code == ErrorCode::conflict,
             "creating it again is a conflict");
 
-    // Saved, by name: the same list, now kept.
-    auto saved = repository.save_engine_list(id, "Road trip", persistence::EngineListKind::saved,
+    // Written again, whole.
+    require(repository
+                    .save_engine_list(id, "Road trip", persistence::EngineListKind::saved, {}, 1U,
+                                      1'100)
+                    .error()
+                    .code == ErrorCode::invalid_argument,
+            "a tab's list does not become a playlist");
+    auto saved = repository.save_engine_list(id, "Road trip", persistence::EngineListKind::working,
                                              {plain, cue}, 1U, 2'000);
-    require(saved && saved->revision == 2U && saved->kind == persistence::EngineListKind::saved &&
+    require(saved && saved->revision == 2U && saved->kind == persistence::EngineListKind::working &&
                 saved->name == "Road trip" && saved->modified_ms == 2'000,
-            "saving promotes it, and the revision goes up");
+            "written with its name, and the revision goes up");
     require((*repository.load_engine_list(id))->items == std::vector{plain, cue},
             "and the new order is the stored one");
 
     // A second client still holding revision 1 cannot overwrite that.
     auto stale =
-        repository.save_engine_list(id, "Old", persistence::EngineListKind::saved, {}, 1U, 2'100);
+        repository.save_engine_list(id, "Old", persistence::EngineListKind::working, {}, 1U, 2'100);
     require(!stale && stale.error().code == ErrorCode::conflict,
             "a write against an old revision is refused");
     require(repository.rename_engine_list(id, "Old", 1U, 2'100).error().code == ErrorCode::conflict,
@@ -902,7 +908,7 @@ void engine_lists_round_trip_and_refuse_stale_writes() {
     require(repository.delete_engine_list(id, 1U).error().code == ErrorCode::conflict,
             "and a delete");
     // "Keep mine": written regardless.
-    auto forced = repository.save_engine_list(id, "Mine", persistence::EngineListKind::saved,
+    auto forced = repository.save_engine_list(id, "Mine", persistence::EngineListKind::working,
                                               {plain}, std::nullopt, 2'200);
     require(forced && forced->revision == 3U && forced->tracks == 1U,
             "without a revision it is written whatever changed");
@@ -949,7 +955,7 @@ void engine_lists_round_trip_and_refuse_stale_writes() {
 }
 
 // Files sent away leave the working lists -- but for the row that plays --
-// and no saved list or draft of one is shortened.
+// and no playlist is shortened.
 void files_sent_away_leave_the_working_lists() {
     namespace persistence = trackknife::persistence;
     using persistence::EngineListKind;
@@ -973,11 +979,9 @@ void files_sent_away_leave_the_working_lists() {
     const auto working_id = StableId::random();
     const auto other_id = StableId::random();
     const auto saved_id = StableId::random();
-    const auto draft_id = StableId::random();
     require(repository.save_engine_list(working_id, "W", EngineListKind::working, working, 0U, 1) &&
                 repository.save_engine_list(other_id, "O", EngineListKind::working, other, 0U, 1) &&
-                repository.save_engine_list(saved_id, "S", EngineListKind::saved, kept, 0U, 1) &&
-                repository.draft_engine_list(saved_id, draft_id, 1),
+                repository.save_engine_list(saved_id, "S", EngineListKind::saved, kept, 0U, 1),
             "the lists are there");
     const auto changed =
         repository.drop_engine_list_paths({"/out/a", "/out/c"}, working[3].entry_id, 2);
@@ -987,9 +991,7 @@ void files_sent_away_leave_the_working_lists() {
     require((*repository.load_engine_list(working_id))->items ==
                 std::vector{working[1], working[3]},
             "every row naming them goes, but the one playing");
-    require((*repository.load_engine_list(saved_id))->items == kept &&
-                (*repository.load_engine_list(draft_id))->items.size() == 1U,
-            "a saved list and its draft keep theirs");
+    require((*repository.load_engine_list(saved_id))->items == kept, "a playlist keeps its own");
     std::filesystem::remove(path);
 }
 
@@ -1101,7 +1103,7 @@ void engine_lists_are_edited_in_place() {
                                                        .entries = {},
                                                        .items = {tail_one},
                                                        .after = tail_three.entry_id}},
-                                             6, std::nullopt, std::nullopt, false);
+                                             6, std::nullopt, false);
     require(!quiet && (*repository.load_engine_list(id))->items == after_appends,
             "an append of an entry already held is refused, nothing written");
     persistence::EngineListItem tail_four;
@@ -1115,7 +1117,7 @@ void engine_lists_are_edited_in_place() {
                                                          .entries = {},
                                                          .items = {tail_one},
                                                          .after = tail_four.entry_id}},
-                                                       6, "Rejected", std::nullopt, false);
+                                                       6, "Rejected", false);
     const auto unchanged = repository.load_engine_list(id);
     require(!collision && collision.error().code == ErrorCode::invalid_argument && unchanged &&
                 *unchanged && (**unchanged).summary == appended->summary &&
@@ -1126,7 +1128,7 @@ void engine_lists_are_edited_in_place() {
                                                          .entries = {},
                                                          .items = {tail_four},
                                                          .after = tail_three.entry_id}},
-                                               6, std::nullopt, std::nullopt, false);
+                                               6, std::nullopt, false);
     require(without && without->items.empty() && without->summary.tracks == 8U,
             "without items asked for, only the summary comes back");
     // A move near the end rewrites from there; the order read back is right.
@@ -1160,26 +1162,25 @@ void engine_lists_are_edited_in_place() {
                                       .entries = {tail_one.entry_id, tail_one.entry_id},
                                       .items = {},
                                       .after = {}}},
-                                    8, std::nullopt, std::nullopt, false);
+                                    8, std::nullopt, false);
     require(!duplicate && duplicate.error().code == ErrorCode::invalid_argument &&
                 (*repository.load_engine_list(id))->items == after_move,
             "a repeated removal rolls back even when no rows were requested");
-    auto consumed =
-        repository.edit_engine_list(id, 7U,
-                                    {{.kind = ListEdit::Kind::remove,
-                                      .entries = {tail_one.entry_id},
-                                      .items = {},
-                                      .after = {}}},
-                                    8, "Shorter", persistence::EngineListKind::saved, false);
+    auto consumed = repository.edit_engine_list(id, 7U,
+                                                {{.kind = ListEdit::Kind::remove,
+                                                  .entries = {tail_one.entry_id},
+                                                  .items = {},
+                                                  .after = {}}},
+                                                8, "Shorter", false);
     require(consumed && consumed->items.empty() && consumed->summary.tracks == 7 &&
                 consumed->summary.revision == 8 && consumed->summary.name == "Shorter" &&
-                consumed->summary.kind == persistence::EngineListKind::saved &&
+                consumed->summary.kind == appended->summary.kind &&
                 consumed->summary.modified_ms == 8,
             "a removal and header change share one revision with a summary-only reply");
-    auto header = repository.edit_engine_list(id, 8U, {}, 9, "Header only", std::nullopt, false);
+    auto header = repository.edit_engine_list(id, 8U, {}, 9, "Header only", false);
     require(header && header->items.empty() && header->summary.tracks == 7 &&
                 header->summary.revision == 9 && header->summary.name == "Header only" &&
-                header->summary.kind == persistence::EngineListKind::saved,
+                header->summary.kind == appended->summary.kind,
             "a header-only edit retains the items and kind");
     require(repository.edit_engine_list(StableId::random(), 1U, {}, 5).error().code ==
                 ErrorCode::not_found,
@@ -1189,110 +1190,79 @@ void engine_lists_are_edited_in_place() {
 
 } // namespace
 
-// A saved list's unsaved edits are a draft on the engine.
-void a_saved_lists_draft_is_saved_into_it() {
+// A tab is a copy of its playlist, and a playlist is written only by copying
+// a tab over it.
+void a_tab_and_its_playlist_are_two_lists() {
     namespace persistence = trackknife::persistence;
+    using persistence::EngineListKind;
     using persistence::ListEdit;
     using trackknife::core::ErrorCode;
     using trackknife::core::StableId;
     const auto path = std::filesystem::temp_directory_path() /
-                      ("trackknife-engine-list-drafts-" + std::to_string(::getpid()) + ".sqlite3");
+                      ("trackknife-engine-list-copies-" + std::to_string(::getpid()) + ".sqlite3");
     std::filesystem::remove(path);
     auto opened = persistence::ListRepository::open(path);
     require(opened.has_value(), "the repository opens");
     auto& repository = *opened;
-    const auto item = [](const char* raw_path) {
-        return persistence::EngineListItem{.entry_id = StableId::random(),
-                                           .raw_path = raw_path,
-                                           .logical_reference = std::nullopt,
-                                           .segment = std::nullopt,
-                                           .source_selection = std::nullopt,
-                                           .duration_ms = std::nullopt,
-                                           .title = raw_path,
-                                           .artist = {},
-                                           .album = {},
-                                           .album_artist = {},
-                                           .date = {},
-                                           .replay_gain = std::nullopt};
-    };
-    std::vector items{item("/a.flac"), item("/b.flac")};
-    items.front().fields = {{"TRACKNUMBER", "01"}};
-    const auto saved_id = StableId::random();
-    auto saved = repository.save_engine_list(saved_id, "Kept", persistence::EngineListKind::saved,
-                                             items, 0U, 1'000);
-    require(saved && saved->revision == 1U, "a saved list");
-    const auto working_id = StableId::random();
-    require(repository
-                .save_engine_list(working_id, "Untitled", persistence::EngineListKind::working,
-                                  items, 0U, 1'000)
+    std::vector<persistence::EngineListItem> items(2);
+    items[0].raw_path = "/a.flac";
+    items[0].fields = {{"TRACKNUMBER", "01"}};
+    items[1].raw_path = "/b.flac";
+    const auto playlist = StableId::random();
+    const auto tab = StableId::random();
+    require(repository.save_engine_list(playlist, "Kept", EngineListKind::saved, items, 0U, 1'000)
                 .has_value(),
-            "and a working one");
-    require(repository.draft_engine_list(working_id, StableId::random(), 1'100).error().code ==
+            "a playlist");
+    const auto error = [&](const StableId& from, const StableId& to, const EngineListKind kind,
+                           const std::optional<std::uint64_t> revision) {
+        const auto copied = repository.copy_engine_list(from, to, std::nullopt, kind, revision, 1);
+        return copied ? ErrorCode::unsupported : copied.error().code;
+    };
+    require(error(StableId::random(), tab, EngineListKind::working, 0U) == ErrorCode::not_found,
+            "a list that is not there cannot be opened");
+    require(error(playlist, playlist, EngineListKind::saved, std::nullopt) ==
                 ErrorCode::invalid_argument,
-            "a working list has no draft");
-    require(
-        repository.draft_engine_list(StableId::random(), StableId::random(), 1'100).error().code ==
-            ErrorCode::not_found,
-        "nor does a list that is not there");
+            "nor a list be copied over itself");
 
-    const auto draft_id = StableId::random();
-    auto draft = repository.draft_engine_list(saved_id, draft_id, 1'100);
-    require(draft && draft->id == draft_id && draft->draft_of == saved_id &&
-                draft->draft_base == 1U && draft->kind == persistence::EngineListKind::working &&
-                draft->name == "Kept" && draft->tracks == 2U,
-            "a draft is a working list naming the list it drafts and its revision");
-    require((*repository.load_engine_list(draft_id))->items == items,
-            "holding its entries, identities and all");
-    auto again = repository.draft_engine_list(saved_id, StableId::random(), 1'200);
-    require(again && again->id == draft_id, "a saved list has one draft, whoever asks");
-    require(repository.draft_engine_list(draft_id, StableId::random(), 1'200).error().code ==
+    const auto copied = repository.copy_engine_list(playlist, tab, std::nullopt,
+                                                    EngineListKind::working, 0U, 1'100);
+    require(copied && copied->id == tab && copied->name == "Kept" && copied->tracks == 2U &&
+                copied->kind == EngineListKind::working && copied->revision == 1U,
+            "opened, it is a working list of its own");
+    require((*repository.load_engine_list(tab))->items == items, "with the same entries");
+    require(error(tab, playlist, EngineListKind::working, std::nullopt) ==
                 ErrorCode::invalid_argument,
-            "and a draft has none");
+            "a playlist is not turned into a tab");
 
-    // Edited, then saved into the list it drafts.
     require(repository
-                .edit_engine_list(draft_id, 1U,
+                .edit_engine_list(tab, 1U,
                                   {ListEdit{.kind = ListEdit::Kind::remove,
                                             .entries = {items[0].entry_id},
                                             .items = {},
                                             .after = {}}},
-                                  1'300, std::string_view{"Kept, shorter"})
+                                  1'300)
                 .has_value(),
-            "the draft is edited");
-    require((*repository.load_engine_list(saved_id))->items == items,
-            "the saved list is untouched meanwhile");
-    auto committed = repository.commit_engine_list_draft(draft_id, false, 1'400);
-    require(committed && committed->id == saved_id && committed->revision == 2U &&
-                committed->name == "Kept, shorter" && committed->modified_ms == 1'400 &&
-                committed->kind == persistence::EngineListKind::saved && !committed->draft_of,
-            "saving a draft writes it to the list it drafts");
-    require((*repository.load_engine_list(saved_id))->items == std::vector{items[1]},
-            "entries, identities and all");
-    require(!*repository.load_engine_list(draft_id), "and the draft is gone");
+            "the tab is edited");
+    require((*repository.load_engine_list(playlist))->items == items &&
+                (*repository.load_engine_list(playlist))->summary.revision == 1U,
+            "and the playlist is not");
 
-    // The list moved on meanwhile: a conflict, unless forced.
-    auto second = repository.draft_engine_list(saved_id, StableId::random(), 1'500);
-    require(second && second->draft_base == 2U, "a new draft begins at the new revision");
-    require(repository
-                .save_engine_list(saved_id, "Kept", persistence::EngineListKind::saved, items, 2U,
-                                  1'600)
-                .has_value(),
-            "someone saves the list itself");
-    require(repository.commit_engine_list_draft(second->id, false, 1'700).error().code ==
-                ErrorCode::conflict,
-            "saving the draft then is a conflict");
-    require(repository.load_engine_list(second->id)->has_value(), "which keeps the draft");
-    require(repository.commit_engine_list_draft(second->id, true, 1'800).has_value(),
-            "kept regardless, when asked");
-    require(repository.commit_engine_list_draft(saved_id, false, 1'900).error().code ==
-                ErrorCode::invalid_argument,
-            "a list that is no draft cannot be saved as one");
+    const auto stored =
+        repository.copy_engine_list(tab, playlist, "Shorter", EngineListKind::saved, 1U, 1'400);
+    require(stored && stored->id == playlist && stored->revision == 2U &&
+                stored->name == "Shorter" && stored->modified_ms == 1'400 &&
+                stored->kind == EngineListKind::saved && stored->tracks == 1U,
+            "saving the tab writes the playlist");
+    require((*repository.load_engine_list(playlist))->items == std::vector{items[1]} &&
+                (*repository.load_engine_list(tab))->items == std::vector{items[1]},
+            "and leaves the tab");
+    require(error(tab, playlist, EngineListKind::saved, 1U) == ErrorCode::conflict &&
+                (*repository.load_engine_list(playlist))->summary.revision == 2U,
+            "a playlist written since is not written over unasked");
 
-    // Deleting a saved list deletes its draft.
-    auto third = repository.draft_engine_list(saved_id, StableId::random(), 2'000);
-    require(third.has_value(), "a third draft");
-    require(repository.delete_engine_list(saved_id, std::nullopt) == true, "the list is deleted");
-    require(!*repository.load_engine_list(third->id), "and its draft with it");
+    require(repository.delete_engine_list(tab, std::nullopt) == true &&
+                (*repository.load_engine_list(playlist))->items.size() == 1U,
+            "the closed tab takes nothing of the playlist with it");
     std::filesystem::remove(path);
 }
 
@@ -1493,6 +1463,6 @@ int main() {
     engine_lists_round_trip_and_refuse_stale_writes();
     files_sent_away_leave_the_working_lists();
     engine_lists_are_edited_in_place();
-    a_saved_lists_draft_is_saved_into_it();
+    a_tab_and_its_playlist_are_two_lists();
     return EXIT_SUCCESS;
 }

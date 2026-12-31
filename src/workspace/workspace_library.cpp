@@ -273,7 +273,6 @@ void Workspace::libraryAddToList(LibraryBrowser& browser,
 void Workspace::librarySearchStarted(LibraryBrowser& browser, const QString& query) {
     persistence::ListDocument document{
         .id = core::StableId::random(),
-        .kind = persistence::ListKind::scratch,
         .name = utf8Bytes(QStringLiteral("Search: %1").arg(query)),
         .pinned = false,
         .dirty = false,
@@ -320,7 +319,6 @@ void Workspace::librarySearchCommitted(LibraryBrowser& browser, const QString& q
     } else {
         persistence::ListDocument document{
             .id = core::StableId::random(),
-            .kind = persistence::ListKind::scratch,
             .name = utf8Bytes(QStringLiteral("Search: %1").arg(query)),
             .pinned = false,
             .dirty = false,

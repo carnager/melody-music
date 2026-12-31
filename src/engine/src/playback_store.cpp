@@ -95,7 +95,7 @@ using Items = std::vector<persistence::EngineListItem>;
             return std::unexpected(existing.error());
         }
         if (!*existing) {
-            auto saved = workspace.save_engine_list(*id, name, persistence::EngineListKind::working,
+            auto saved = workspace.save_engine_list(*id, name, persistence::EngineListKind::saved,
                                                     items, 0, now_ms());
             if (!saved) {
                 return std::unexpected(saved.error());
@@ -260,13 +260,18 @@ bool PlaybackStore::restore() {
         return value != document.end() && value->is_string() ? value->get<std::string>()
                                                              : std::string{};
     };
-    // A client can have sent its tab ID with a private queue. Several
-    // speakers can carry different snapshots of that tab. Only a playlist
-    // already on the engine can own a restored queue.
-    if (const auto id = core::StableId::parse(text("list"))) {
-        if (const auto lists = workspace_->load_engine_lists();
-            lists && std::ranges::contains(*lists, *id, &persistence::EngineListSummary::id)) {
-            state.queue_list = id->to_string();
+    // Only a tab's list on the engine is followed, whatever a client named.
+    const auto lists = workspace_->load_engine_lists();
+    const auto held = [&](const std::string& id, const persistence::EngineListKind kind) {
+        return lists && std::ranges::any_of(*lists, [&](const auto& list) {
+                   return list.kind == kind && list.id.to_string() == id;
+               });
+    };
+    for (const auto* key : {"list", "playlist"}) {
+        if (auto id = text(key); held(id, persistence::EngineListKind::working)) {
+            state.queue_list = std::move(id);
+        } else if (held(id, persistence::EngineListKind::saved)) {
+            state.queue_playlist = std::move(id);
         }
     }
     state.queue_rule = text("dynamic_rule");
@@ -346,6 +351,7 @@ void PlaybackStore::persist() {
         document["queue"] = queue_json(state.queue);
         document["asks"] = queue_json(state.asks);
         document["list"] = state.queue_list;
+        document["playlist"] = state.queue_playlist;
         // Which dynamic rule's selection it is.
         document["dynamic_rule"] = state.queue_rule;
         document["entry"] = place.entry.is_nil() ? Json(nullptr) : Json(place.entry.to_string());

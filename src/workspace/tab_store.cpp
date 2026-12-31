@@ -270,19 +270,23 @@ TabStore::State TabStore::loadState() {
         if (!id) {
             continue;
         }
-        const auto kind = tab.value(QStringLiteral("kind")).toString();
         state.tabs.push_back(Tab{
             .id = *id,
             .engine = tab.value(QStringLiteral("engine")).toString().toStdString(),
             .name = text(
                 QByteArray::fromBase64(tab.value(QStringLiteral("name")).toString().toLatin1())),
-            .kind = kind == QStringLiteral("saved") ? persistence::ListKind::saved
-                                                    : persistence::ListKind::scratch,
             .pinned = tab.value(QStringLiteral("pinned")).toBool(),
             .dirty = tab.value(QStringLiteral("dirty")).toBool(),
             .layout =
                 QByteArray::fromBase64(tab.value(QStringLiteral("layout")).toString().toLatin1()),
             .revision = tab.value(QStringLiteral("revision")).toString().toULongLong(),
+            .playlist = core::StableId::parse(
+                            tab.value(QStringLiteral("playlist")).toString().toStdString())
+                            .value_or(core::StableId{}),
+            .playlist_revision =
+                tab.value(QStringLiteral("playlist_revision")).toString().toULongLong(),
+            .modified = tab.value(QStringLiteral("modified")).toBool(),
+            .borrowed = tab.value(QStringLiteral("borrowed")).toBool(),
         });
     }
     if (const auto active =
@@ -299,12 +303,13 @@ void TabStore::saveState(const State& state) {
             {QStringLiteral("id"), QString::fromStdString(tab.id.to_string())},
             {QStringLiteral("engine"), QString::fromStdString(tab.engine)},
             {QStringLiteral("name"), QString::fromLatin1(bytes(tab.name).toBase64())},
-            {QStringLiteral("kind"), tab.kind == persistence::ListKind::saved
-                                         ? QStringLiteral("saved")
-                                         : QStringLiteral("working")},
             {QStringLiteral("pinned"), tab.pinned},
             {QStringLiteral("dirty"), tab.dirty},
             {QStringLiteral("revision"), QString::number(tab.revision)},
+            {QStringLiteral("playlist"), QString::fromStdString(tab.playlist.to_string())},
+            {QStringLiteral("playlist_revision"), QString::number(tab.playlist_revision)},
+            {QStringLiteral("modified"), tab.modified},
+            {QStringLiteral("borrowed"), tab.borrowed},
             {QStringLiteral("layout"), QString::fromLatin1(tab.layout.toBase64())},
         });
     }
@@ -314,6 +319,43 @@ void TabStore::saveState(const State& state) {
     }
     QSettings{}.setValue(QLatin1String(state_key),
                          QJsonDocument{root}.toJson(QJsonDocument::Compact));
+}
+
+void TabStore::partFromPlaylists() const {
+    auto root =
+        QJsonDocument::fromJson(QSettings{}.value(QLatin1String(state_key)).toByteArray()).object();
+    QJsonArray tabs;
+    bool parted = false;
+    for (const auto& value : root.value(QStringLiteral("tabs")).toArray()) {
+        auto tab = value.toObject();
+        const auto id = tab.value(QStringLiteral("id"));
+        const auto playlist = core::StableId::parse(id.toString().toStdString());
+        if (tab.take(QStringLiteral("kind")).toString() != QStringLiteral("saved") || !playlist) {
+            tabs.append(value);
+            continue;
+        }
+        parted = true;
+        const auto own = core::StableId::random();
+        // Without its rows it is only the playlist again, found under Playlists.
+        if (!QFile::rename(pathOf(*playlist), pathOf(own))) {
+            continue;
+        }
+        const auto own_id = QString::fromStdString(own.to_string());
+        tab[QStringLiteral("id")] = own_id;
+        tab[QStringLiteral("playlist")] = id;
+        tab[QStringLiteral("playlist_revision")] = tab.take(QStringLiteral("revision"));
+        tab[QStringLiteral("modified")] = tab.value(QStringLiteral("dirty"));
+        tab[QStringLiteral("dirty")] = true;
+        if (root.value(QStringLiteral("active")) == id) {
+            root[QStringLiteral("active")] = own_id;
+        }
+        tabs.append(tab);
+    }
+    if (parted) {
+        root[QStringLiteral("tabs")] = tabs;
+        QSettings{}.setValue(QLatin1String(state_key),
+                             QJsonDocument{root}.toJson(QJsonDocument::Compact));
+    }
 }
 
 QString TabStore::pathOf(const core::StableId& id) const {
@@ -351,7 +393,7 @@ void TabStore::work() {
             out << cache_magic << cache_version;
             write(out, document.engine);
             write(out, document.name);
-            out << static_cast<quint8>(document.kind) << document.pinned << document.dirty;
+            out << quint8{0} << document.pinned << document.dirty;
             out << static_cast<quint32>(document.items.size());
             for (const auto& item : document.items) {
                 writeItem(out, item);
@@ -393,12 +435,8 @@ std::optional<persistence::ListDocument> TabStore::readRows(const core::StableId
         document.id = id;
         read(in, document.engine);
         read(in, document.name);
-        quint8 kind = 0;
-        in >> kind >> document.pinned >> document.dirty;
-        if (kind > static_cast<quint8>(persistence::ListKind::saved)) {
-            return std::nullopt;
-        }
-        document.kind = static_cast<persistence::ListKind>(kind);
+        quint8 unused = 0;
+        in >> unused >> document.pinned >> document.dirty;
         quint32 count = 0;
         in >> count;
         document.items.reserve(std::min<quint32>(count, 1'000'000U));

@@ -14,9 +14,9 @@ class QDropEvent;
 
 namespace trackknife::bench {
 
-// The playlists, whether open in this window or not: the library's, drawn as
-// its rows are, then every other engine's under a heading that folds. A list
-// is shown by choosing it, and tracks dropped on one are added to it.
+// The playlists: the library's, drawn as its rows are, then every other
+// engine's under a heading that folds. Choosing one puts its contents in a
+// tab, and tracks dropped on one are added to that tab.
 class ListsPanel final : public QTreeWidget {
     Q_OBJECT
 
@@ -24,9 +24,7 @@ class ListsPanel final : public QTreeWidget {
     struct List {
         QString id;
         QString name;
-        bool saved{false};
         bool open{false};
-        bool dirty{false};
         bool playing{false};
         // Unknown: -1.
         int tracks{-1};

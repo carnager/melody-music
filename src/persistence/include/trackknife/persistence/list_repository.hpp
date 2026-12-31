@@ -131,20 +131,18 @@ class ListRepository final {
                      const std::vector<EngineListItem>& items,
                      std::optional<std::uint64_t> expected_revision, std::int64_t now_ms);
     // Applies `edits` in order to the list at `expected_revision`,
-    // with its name or kind when given -- "Save" is a change of kind -- in
-    // one transaction, and answers the list as it is afterwards -- its items
-    // only `with_items`, as reading a long one back costs. Refused
-    // as a conflict at any other revision, as not_found without the list,
-    // and as apply_list_edits refuses; nothing is written then.
+    // with its name when given, in one transaction, and answers the list as it is afterwards -- its
+    // items only `with_items`, as reading a long one back costs. Refused as a conflict at any other
+    // revision, as not_found without the list, and as apply_list_edits refuses; nothing is written
+    // then.
     [[nodiscard]] core::Result<EngineList>
     edit_engine_list(const core::StableId& id, std::uint64_t expected_revision,
                      const std::vector<ListEdit>& edits, std::int64_t now_ms,
-                     std::optional<std::string_view> name = std::nullopt,
-                     std::optional<EngineListKind> kind = std::nullopt, bool with_items = true);
+                     std::optional<std::string_view> name = std::nullopt, bool with_items = true);
     [[nodiscard]] core::Result<EngineListSummary>
     rename_engine_list(const core::StableId& id, std::string_view name,
                        std::optional<std::uint64_t> expected_revision, std::int64_t now_ms);
-    // False when there was no such list. A saved list's draft goes with it.
+    // False when there was no such list.
     [[nodiscard]] core::Result<bool>
     delete_engine_list(const core::StableId& id, std::optional<std::uint64_t> expected_revision);
     // The list's revision and the path of each of `entries`, in
@@ -153,19 +151,15 @@ class ListRepository final {
     [[nodiscard]] core::Result<std::pair<std::uint64_t, std::vector<std::optional<std::string>>>>
     engine_list_entry_paths(const core::StableId& id,
                             const std::vector<core::StableId>& entries) const;
-    // The draft of the saved list `of` -- the one there is, or a
-    // new working list `id` with its name and entries, entry identities
-    // kept, begun at its revision. Refused as not_found without the list and
-    // as invalid_argument for one that is not saved.
+    // The entries of `from`, identities kept, as the contents of `to`: a new
+    // list of `kind`, or one of that kind there is, written over. This is how
+    // a tab is made of a playlist and a playlist written from a tab; the two
+    // share nothing afterwards. `name` empty keeps the source's, and
+    // `expected_revision` is of `to`, as for save_engine_list.
     [[nodiscard]] core::Result<EngineListSummary>
-    draft_engine_list(const core::StableId& of, const core::StableId& id, std::int64_t now_ms);
-    // Writes the draft `id` -- its name and entries -- to the saved list it
-    // drafts, and deletes the draft, answering the saved list. Refused as a
-    // conflict when the saved list moved on since the draft began, unless
-    // `force`; as not_found when it is gone; as invalid_argument for a list
-    // that is no draft.
-    [[nodiscard]] core::Result<EngineListSummary>
-    commit_engine_list_draft(const core::StableId& id, bool force, std::int64_t now_ms);
+    copy_engine_list(const core::StableId& from, const core::StableId& to,
+                     std::optional<std::string_view> name, EngineListKind kind,
+                     std::optional<std::uint64_t> expected_revision, std::int64_t now_ms);
     // Files moved or renamed. Every entry of every list naming a
     // `from` names its `to` instead, in one transaction; each list changed
     // gets a new revision, and is returned.
@@ -174,8 +168,8 @@ class ListRepository final {
                                std::int64_t now_ms);
     // Files that have left this machine for good. Every entry of a working
     // list naming one goes, but `playing`, in one transaction; each list
-    // changed gets a new revision, and is returned. A saved list, and the
-    // draft of one, keep theirs: they are not shortened unasked.
+    // changed gets a new revision, and is returned. A saved list keeps its
+    // own: it is not shortened unasked.
     [[nodiscard]] core::Result<std::vector<EngineListSummary>>
     drop_engine_list_paths(const std::vector<std::string>& raw_paths, const core::StableId& playing,
                            std::int64_t now_ms);

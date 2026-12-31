@@ -259,7 +259,14 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void createListOn(const EngineKey& engine);
     void duplicateCurrentTab();
     void toggleCurrentTabPinned();
+    // Ctrl+S: the tab written over the playlist it came from, or kept as a new
+    // one under a name asked for.
     void saveCurrentList();
+    void saveCurrentListAs();
+    void askOverwrite(const QString& tab_id, const core::StableId& playlist, const QString& name,
+                      const QString& why);
+    void savePlaylist(const QString& tab_id, const core::StableId& playlist, const QString& name,
+                      std::optional<std::uint64_t> revision);
     void renameCurrentList();
     void showTabContextMenu(const QPoint& position);
     void showTrackContextMenu(QTableView* view, const QPoint& position);
@@ -494,6 +501,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QAction* duplicate_tab_action_{nullptr};
     QAction* pin_tab_action_{nullptr};
     QAction* save_tab_action_{nullptr};
+    QAction* save_tab_as_action_{nullptr};
     QAction* rename_tab_action_{nullptr};
     QAction* close_tab_action_{nullptr};
     QAction* play_selected_action_{nullptr};

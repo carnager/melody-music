@@ -1221,7 +1221,7 @@ void speaker_queues_become_playlists(const std::filesystem::path& directory) {
         const auto list = workspace->load_engine_list(summary.id);
         require(list && *list, "the recovered playlist opens");
         const auto& items = (**list).items;
-        if (summary.id.to_string() == player->queue_list()) {
+        if (summary.id.to_string() == player->queue_playlist()) {
             active = items.size() == 1 && items.front().entry_id == track.entry_id;
         } else if (items.size() == 2) {
             requests = items.front().raw_path == ask.source.raw_path &&

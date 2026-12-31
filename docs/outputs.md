@@ -57,7 +57,7 @@ Play controls it from any device.
 ## Upgrading from independent playback
 
 The engine keeps its original main queue, position and speaker. It
-keeps existing playlists and turns other queues into working playlists
+keeps existing playlists and turns other queues into playlists
 when they aren't already represented. Look in **Playlists** on desktop
-or **Playlists → Shared** on Android. Pending requests from other queues appear in
+or Android. Pending requests from other queues appear in
 separate **Up Next** playlists. Only the main queue keeps a resume point.

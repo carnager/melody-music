@@ -131,9 +131,6 @@ namespace {
 persistence::ListDocument document_of(const core::StableId& id, const Json& answer,
                                       const EngineKey& engine, std::vector<EngineListItem> items) {
     persistence::ListDocument document{.id = id,
-                                       .kind = answer.value("kind", std::string{}) == "saved"
-                                                   ? persistence::ListKind::saved
-                                                   : persistence::ListKind::scratch,
                                        .name = answer.value("name", std::string{}),
                                        .pinned = false,
                                        .dirty = false,
@@ -170,11 +167,9 @@ std::optional<persistence::ListDocument> EngineListSync::opened(const Json& answ
     auto& known = known_[id];
     known.engine = engine;
     known.dirty = false;
-    known.saved = answer.value("kind", std::string{}) == "saved";
     known.name = answer.value("name", std::string{});
     known.local = prints_of(items);
     known.acked = Acked{.revision = answer.value("revision", std::uint64_t{0}),
-                        .saved = known.saved,
                         .name = known.name,
                         .snapshot = known.local};
     known.base = known.acked->revision;
@@ -269,7 +264,6 @@ void EngineListSync::take(const persistence::ListDocument& document, const bool 
     auto& known = known_[document.id.to_string()];
     known.engine = EngineKey::of(document);
     known.dirty = document.dirty;
-    known.saved = document.kind == persistence::ListKind::saved;
     known.pending = false;
     known.name = document.name;
     // Unchanged since the last save, a list keeps the entries read then; one
@@ -293,8 +287,7 @@ bool EngineListSync::Acked::isPrefixOf(const Snapshot& other) const {
 
 bool EngineListSync::inStep(const Known& known) {
     return known.acked && known.local && !known.overwrite && known.acked->name == known.name &&
-           known.acked->saved == known.saved && known.acked->count == known.local->size() &&
-           known.acked->isPrefixOf(known.local);
+           known.acked->count == known.local->size() && known.acked->isPrefixOf(known.local);
 }
 
 void EngineListSync::settle(Known& known, const bool ready) {
@@ -309,8 +302,7 @@ void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& d
     for (const auto& write : documents) {
         const auto id = write.document.id.to_string();
         // Empty placeholders shown on startup are not user-created playlists.
-        if (write.document.kind == persistence::ListKind::scratch && !write.document.dirty &&
-            !known_.contains(id)) {
+        if (!write.document.dirty && !known_.contains(id)) {
             // A restored tab can have a header-only cache write.
             auto items = items_of_(write.document.id);
             if (!items || items->empty()) {
@@ -335,7 +327,6 @@ void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& d
             compare(key);
         }
     }
-    // Closing a tab only releases its local snapshot.
     for (auto entry = known_.begin(); entry != known_.end();) {
         if (present.contains(entry->first)) {
             ++entry;
@@ -343,6 +334,14 @@ void EngineListSync::update(const std::vector<persistence::ListDocumentWrite>& d
         }
         settle(entry->second, false);
         entry = known_.erase(entry);
+    }
+}
+
+void EngineListSync::closed(const core::StableId& list) {
+    // A placeholder nothing was put into was never sent.
+    if (auto known = known_.extract(list.to_string()); !known.empty()) {
+        settle(known.mapped(), false);
+        remove(known.key(), known.mapped().engine);
     }
 }
 
@@ -397,7 +396,7 @@ void EngineListSync::sync(const std::string& id) {
         known.items.reset();
         if (known.dirty) {
             known.dirty = false;
-            emit synchronized(QString::fromStdString(id), known.saved);
+            emit synchronized(QString::fromStdString(id));
         }
         settle(known, true);
         return;
@@ -465,7 +464,6 @@ void EngineListSync::write(const std::string& id, Known& known) {
     };
     const bool create = !known.acked;
     Acked sent{.revision = create ? 0 : known.acked->revision,
-               .saved = known.saved,
                .name = known.name,
                .snapshot = known.local};
     Json params{{"id", id}, {"revision", sent.revision}};
@@ -473,9 +471,6 @@ void EngineListSync::write(const std::string& id, Known& known) {
         params["name"] = protocol::displayable_text(known.name);
     }
 
-    if (!create && known.saved && !known.acked->saved) {
-        params["kind"] = "saved";
-    }
     // A long list starts with list.save and continues one batch at a time
     // after its acknowledged tail. Never plan the entire remaining suffix.
     if (create || (known.acked->count < wanted.size() && known.acked->isPrefixOf(known.local))) {
@@ -483,7 +478,7 @@ void EngineListSync::write(const std::string& id, Known& known) {
         auto batch = list_batch(first, wanted.size(), render);
         sent.count = first + batch.size();
         if (create) {
-            params["kind"] = known.saved ? "saved" : "working";
+            params["kind"] = "working";
             params["items"] = std::move(batch);
         } else {
             auto& insert = params["edits"][0];
@@ -722,7 +717,6 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
             auto items = items_of_answer(*answer);
             auto entries = prints_of(items);
             const auto revision = answer->value("revision", std::uint64_t{0});
-            const bool saved = answer->value("kind", std::string{}) == "saved";
             const auto name = answer->value("name", std::string{});
             // An edit not saved yet counts: compared is what is shown now.
             if (known.pending) {
@@ -731,21 +725,16 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
                     known.items = std::move(*shown);
                 }
             }
-            const bool same = known.local && *known.local == *entries && known.name == name &&
-                              known.saved == saved;
+            const bool same = known.local && *known.local == *entries && known.name == name;
             const bool changed = revision != (known.acked ? known.acked->revision : known.base);
             const bool local = known.dirty || known.pending || (known.acked && !inStep(known));
-            known.acked = Acked{
-                .revision = revision, .saved = saved, .name = name, .snapshot = std::move(entries)};
+            known.acked = Acked{.revision = revision, .name = name, .snapshot = std::move(entries)};
             known.missing = false;
             if (known.notified > revision) {
                 self->fetch(id, key, why);
             } else if (same || known.overwrite || (local && !changed)) {
                 if (same) {
                     known.base = revision;
-                }
-                if (known.overwrite && saved) {
-                    known.saved = true;
                 }
                 self->sync(id);
             } else if (local) {
@@ -756,7 +745,6 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
                 known.local = known.acked->snapshot;
                 known.items.reset();
                 known.name = name;
-                known.saved = saved;
                 known.conflict = false;
                 known.asked = false;
                 emit self->adopted(document_of(*parsed, *answer, key, std::move(items)));

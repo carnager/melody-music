@@ -57,7 +57,10 @@ data class PlaybackState(
     val modes: Modes = Modes(),
     val volume: Int = 100,
     val queueRevision: Long = 0,
+    /** The window's tab whose list the queue follows. */
     val listId: String = "",
+    /** The playlist the queue was made of, which it leaves alone. */
+    val playlistId: String = "",
     /** Up Next's own revision: it changes when Up Next does, not the queue. */
     val requestsRevision: Long = 0,
     val replayGain: String = "off",
@@ -90,6 +93,7 @@ data class PlaybackState(
             volume = json.optInt("volume_percent", 100),
             queueRevision = json.optLong("queue_revision"),
             listId = json.text("list"),
+            playlistId = json.text("playlist"),
             requestsRevision = json.optLong("requests_revision"),
             replayGain = json.optJSONObject("replay_gain")?.optString("mode", "off") ?: "off",
             error = json.text("error"),
@@ -239,13 +243,12 @@ data class Output(
 /** A track's or an album's rating, 0-10, by the key the library rates it under. */
 data class RatingChange(val hash: String, val rating: Int)
 
-/** Working and file-backed playlists share the same identity and editing operations. */
+/** A playlist, or the list of a tab open in a window. */
 data class EngineList(
     val id: String,
     val name: String,
     val tracks: Int,
     val revision: Long,
-    val saved: Boolean = false,
 ) {
     companion object {
         fun from(json: JSONObject) = EngineList(
@@ -253,7 +256,6 @@ data class EngineList(
             name = json.optString("name"),
             tracks = json.optInt("tracks"),
             revision = json.optLong("revision"),
-            saved = json.text("kind") == "saved",
         )
     }
 }
@@ -426,4 +428,5 @@ data class QueueSnapshot(
     val positionMs: Long,
     val playing: Boolean,
     val listId: String = "",
+    val playlistId: String = "",
 )

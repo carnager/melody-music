@@ -121,7 +121,6 @@ void FileOpening::finish() {
             const auto folder = folderNameOf(here);
             auto* local = workspace_.addList(
                 persistence::ListDocument{.id = core::StableId::random(),
-                                          .kind = persistence::ListKind::scratch,
                                           .name =
                                               utf8Bytes(folder.isEmpty() ? tr("Files") : folder),
                                           .pinned = false,

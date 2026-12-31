@@ -157,7 +157,6 @@ ListTab* Workspace::addScratchList(std::string name, const EngineKey& engine, co
                                    const QString& list_view) {
     return addList(
         PreparedList{.document = persistence::ListDocument{.id = core::StableId::random(),
-                                                           .kind = persistence::ListKind::scratch,
                                                            .name = std::move(name),
                                                            .pinned = false,
                                                            .dirty = false,
@@ -210,6 +209,12 @@ void Workspace::adoptEngineList(const persistence::ListDocument& document) {
         return;
     }
     auto rows = rowsOfDocument(document);
+    // Rows taken out, added or moved elsewhere are an edit of the tab too; a
+    // file followed to its new place is not.
+    if (!std::ranges::equal(rows, tab->model->rows(), {}, &LocalTrackRow::entry_id,
+                            &LocalTrackRow::entry_id)) {
+        tab->document.modified = true;
+    }
     for (auto& row : rows) {
         const auto at = tab->model->rowOfEntry(row.entry_id, -1);
         if (at >= 0) {
@@ -222,7 +227,6 @@ void Workspace::adoptEngineList(const persistence::ListDocument& document) {
     }
     tab->model->replaceRows(std::move(rows));
     tab->document.name = document.name;
-    tab->document.kind = document.kind;
     tab->document.dirty = false;
     if (transport_ && transport_->state().list == document_text(document.id)) {
         attachSharedList(transport_->state().list, false);
@@ -342,62 +346,134 @@ std::vector<std::pair<QString, QString>> Workspace::listTargets(const EngineKey&
     return targets;
 }
 
-void Workspace::openEngineList(const EngineKey& key, const QString& id,
-                               std::function<void()> then) {
-    // Already open here: shown, not opened twice.
-    if (auto* tab = tabForDocument(id); tab != nullptr) {
-        view_->showList(*tab);
-        if (then) {
-            then();
+ListTab* Workspace::tabOfPlaylist(const EngineKey& key, const QString& id) {
+    const auto found = std::ranges::find_if(list_tabs_, [&](const auto& tab) {
+        return document_text(tab->document.playlist) == id && EngineKey::of(tab->document) == key;
+    });
+    return found != list_tabs_.end() ? found->get() : nullptr;
+}
+
+void Workspace::openPlaylist(const EngineKey& key, const QString& id,
+                             std::function<void(ListTab&)> then) {
+    auto* open = tabOfPlaylist(key, id);
+    if (open != nullptr) {
+        // As the engine's lists were last told.
+        const auto* engine = link(key);
+        const bool behind =
+            engine != nullptr && engine->lists &&
+            std::ranges::any_of(*engine->lists, [&](const protocol::Json& list) {
+                return list.value("id", std::string{}) == id.toStdString() &&
+                       list.value("revision", quint64{0}) > open->document.playlist_revision;
+            });
+        if (!behind || open->document.modified) {
+            view_->showList(*open);
+            if (then) {
+                then(*open);
+            }
+            return;
         }
-        return;
     }
     auto* engine = playbackOf(key);
     if (engine == nullptr) {
         return;
     }
+    const auto as = open != nullptr ? open->document.id : core::StableId::random();
     engine->request(
-        QStringLiteral("list.get"), protocol::Json{{"id", id.toStdString()}},
-        [this, key, id, then = std::move(then)](const core::Result<protocol::Json>& answer) {
+        QStringLiteral("list.open"),
+        protocol::Json{{"id", id.toStdString()},
+                       {"as", as.to_string()},
+                       {"revision", open != nullptr ? list_sync_->revisionOf(as) : quint64{0}}},
+        [this, key, id, as,
+         then = std::move(then)](const core::Result<protocol::Json>& answer) mutable {
             if (!answer) {
-                view_->showMessage(QStringLiteral("Could not open the list: %1")
+                view_->showMessage(tr("Could not open the playlist: %1")
                                        .arg(QString::fromStdString(answer.error().message)),
                                    5'000);
                 return;
             }
-            if (answer->value("id", std::string{}) != id.toStdString()) {
+            // Opened twice before the first was answered.
+            if (auto* other = tabOfPlaylist(key, id);
+                other != nullptr && other->document.id != as) {
+                if (auto* playback = playbackOf(key)) {
+                    playback->request(QStringLiteral("list.delete"),
+                                      protocol::Json{{"id", as.to_string()}},
+                                      [](const core::Result<protocol::Json>&) {});
+                }
+                view_->showList(*other);
+                if (then) {
+                    then(*other);
+                }
                 return;
             }
-            if (auto* open = tabForDocument(id); open != nullptr) {
-                view_->showList(*open);
-            } else if (auto document = list_sync_->opened(*answer, key)) {
-                if (auto* added = addList(std::move(*document), true)) {
-                    describeEngineRows(*added);
-                }
-                schedulePersist();
+            auto document = list_sync_->opened(*answer, key);
+            if (!document) {
+                return;
             }
+            auto* tab = tabForDocument(as);
+            if (tab != nullptr) {
+                adoptEngineList(*document);
+                view_->showList(*tab);
+            } else {
+                tab = addList(std::move(*document), true);
+                describeEngineRows(*tab);
+            }
+            tab->document.playlist = core::StableId::parse(id.toStdString()).value();
+            tab->document.playlist_revision = answer->value("playlist", protocol::Json::object())
+                                                  .value("revision", std::uint64_t{0});
+            tab->document.modified = false;
+            // What continues the playlist continues its tab.
+            if (auto* playback = playbackOf(key)) {
+                if (const auto rule = playback->continuations().constFind(id);
+                    rule != playback->continuations().constEnd()) {
+                    playback->setContinuation(document_text(as), rule->rule_id);
+                }
+            }
+            view_->refreshTabChrome(*tab);
+            schedulePersist();
             if (then) {
-                then();
+                then(*tab);
             }
         });
+}
+
+void Workspace::playlistRenamed(const EngineKey& key, const QString& id, const QString& name,
+                                const quint64 revision) {
+    if (auto* tab = tabOfPlaylist(key, id)) {
+        tab->document.name = utf8Bytes(name);
+        // The rename is no news to a tab that knew the playlist until then.
+        if (revision == tab->document.playlist_revision + 1U) {
+            tab->document.playlist_revision = revision;
+        }
+        sendTab(*tab);
+    }
+}
+
+void Workspace::playlistDeleted(const EngineKey& key, const QString& id) {
+    if (auto* tab = tabOfPlaylist(key, id)) {
+        tab->document.playlist = {};
+        view_->refreshTabChrome(*tab);
+        schedulePersist();
+    }
 }
 
 persistence::ListDocument Workspace::headerOf(const ListTab& tab) {
     // Field by field: the tab's document can still hold the items it was
     // opened with, and copying those would be the cost being avoided.
     return persistence::ListDocument{.id = tab.document.id,
-                                     .kind = tab.document.kind,
                                      .name = tab.document.name,
                                      .pinned = tab.document.pinned,
                                      .dirty = tab.document.dirty,
                                      .items = {},
-                                     .engine = tab.document.engine};
+                                     .engine = tab.document.engine,
+                                     .playlist = tab.document.playlist,
+                                     .playlist_revision = tab.document.playlist_revision,
+                                     .modified = tab.document.modified,
+                                     .borrowed = tab.document.borrowed};
 }
 
 ListTab::Saved Workspace::savedStateOf(const ListTab& tab) {
     return ListTab::Saved{.revision = tab.model->contentRevision(),
                           .name = tab.document.name,
-                          .kind = tab.document.kind,
                           .pinned = tab.document.pinned,
                           .dirty = tab.document.dirty,
                           .engine = tab.document.engine};
@@ -542,11 +618,14 @@ void Workspace::persistNow(const bool wait) {
         TabStore::Tab kept{.id = tab->document.id,
                            .engine = tab->document.engine,
                            .name = tab->document.name,
-                           .kind = tab->document.kind,
                            .pinned = tab->document.pinned,
                            .dirty = tab->document.dirty,
                            .layout = {},
-                           .revision = list_sync_->revisionOf(tab->document.id)};
+                           .revision = list_sync_->revisionOf(tab->document.id),
+                           .playlist = tab->document.playlist,
+                           .playlist_revision = tab->document.playlist_revision,
+                           .modified = tab->document.modified,
+                           .borrowed = tab->document.borrowed};
         const auto binding = utf8Bytes(
             QStringLiteral("local:%1").arg(QString::fromStdString(tab->document.id.to_string())));
         for (const auto& layout : layouts) {
@@ -583,8 +662,7 @@ void Workspace::restoreLists(std::vector<PreparedList> documents) {
     qCDebug(tkDebug) << "restoring" << static_cast<int>(documents.size()) << "list documents";
     for (auto& prepared : documents) {
         const auto& document = prepared.document;
-        qCDebug(tkDebug) << "  list" << displayText(document.name) << "kind"
-                         << static_cast<int>(document.kind) << "items"
+        qCDebug(tkDebug) << "  list" << displayText(document.name) << "items"
                          << static_cast<int>(prepared.rows.size());
         // As stored: saving it again writes its header, not its items.
         if (auto* tab = addList(std::move(prepared), false); tab != nullptr) {
@@ -739,6 +817,11 @@ bool Workspace::replayCrossTabMove(const bool undo) {
 }
 
 void Workspace::takeEngineChange(ListTab& tab) {
+    tab.document.modified = !tab.queue_view;
+    sendTab(tab);
+}
+
+void Workspace::sendTab(ListTab& tab) {
     if (tab.queue_view) {
         return;
     }
@@ -778,6 +861,13 @@ void Workspace::closeList(ListTab& tab) {
     if (isLastOfEngine(tab)) {
         static_cast<void>(addScratchList(untitled_list_name, EngineKey::of(tab.document),
                                          view_->currentList() == &tab));
+    }
+    // Gone from its engine too, unless it is another window's.
+    if (!tab.queue_view && !tab.document.borrowed) {
+        if (continuationOf(tab)) {
+            setContinuation(tab, {});
+        }
+        list_sync_->closed(tab.document.id);
     }
     view_->removeListView(tab);
     if (playback_.requests.active() && tab.document.id == playback_.anchors.document) {
@@ -939,7 +1029,6 @@ ListTab* Workspace::createList(const QString& name, const EngineKey& engine) {
     auto* tab = addList(
         persistence::ListDocument{
             .id = core::StableId::random(),
-            .kind = persistence::ListKind::scratch,
             .name = utf8Bytes(name.trimmed()),
             .pinned = false,
             .dirty = true,
@@ -955,7 +1044,9 @@ ListTab* Workspace::duplicateList(const ListTab& tab) {
     auto duplicate = documentOf(tab);
     duplicate.id = core::StableId::random();
     duplicate.name = utf8Bytes(QStringLiteral("%1 copy").arg(displayText(tab.document.name)));
-    duplicate.kind = persistence::ListKind::scratch;
+    duplicate.playlist = {};
+    duplicate.modified = false;
+    duplicate.borrowed = false;
     for (auto& item : duplicate.items) {
         item.entry_id = core::StableId::random();
     }
@@ -977,16 +1068,69 @@ void Workspace::togglePinned(ListTab& tab) {
     schedulePersist();
 }
 
-void Workspace::saveList(ListTab& tab, const QString& name) {
-    if (tab.document.kind == persistence::ListKind::scratch) {
-        if (name.trimmed().isEmpty()) {
+void Workspace::savePlaylist(ListTab& tab, const core::StableId& playlist, const QString& name,
+                             const std::optional<std::uint64_t> revision,
+                             std::function<void(const std::optional<core::Error>&)> done) {
+    const auto id = tab.document.id;
+    const auto target = playlist.is_nil() ? core::StableId::random() : playlist;
+    // The queue shown as it plays is kept as a tab from here on.
+    tab.queue_view = false;
+    // The engine writes its own copy of the tab, so it has to have it first.
+    list_sync_->sendNow(tab.document, [this, id, target, name, revision,
+                                       done = std::move(done)](const bool ready) {
+        auto* sent = tabForDocument(id);
+        auto* engine = sent != nullptr ? playbackOf(EngineKey::of(sent->document)) : nullptr;
+        if (!ready || engine == nullptr) {
+            done(core::Error{.code = core::ErrorCode::io,
+                             .message = tr("its engine is not reached").toStdString(),
+                             .context = {}});
             return;
         }
-        tab.queue_view = false;
-        tab.document.name = utf8Bytes(name.trimmed());
-        tab.document.kind = persistence::ListKind::saved;
-    }
-    takeEngineChange(tab);
+        protocol::Json params{{"id", id.to_string()},
+                              {"playlist", target.to_string()},
+                              {"name", name.trimmed().toStdString()}};
+        if (revision) {
+            params["revision"] = *revision;
+        }
+        // What is edited while it is saved is a change since.
+        const bool modified = std::exchange(sent->document.modified, false);
+        engine->request(
+            QStringLiteral("list.store"), std::move(params),
+            [this, id, target, name, done, modified](const core::Result<protocol::Json>& answer) {
+                auto* saved = tabForDocument(id);
+                if (!answer) {
+                    if (saved != nullptr && modified) {
+                        saved->document.modified = true;
+                    }
+                    done(answer.error());
+                    return;
+                }
+                if (saved == nullptr) {
+                    done(std::nullopt);
+                    return;
+                }
+                const bool renamed = saved->document.name != utf8Bytes(name.trimmed());
+                saved->document.name = utf8Bytes(name.trimmed());
+                saved->document.playlist = target;
+                saved->document.playlist_revision = answer->value("revision", std::uint64_t{0});
+                // What continues the tab continues the playlist.
+                if (auto* playback = playbackOf(EngineKey::of(saved->document))) {
+                    const auto& rules = playback->continuations();
+                    const auto own = continuationOf(*saved);
+                    if (own || rules.contains(document_text(target))) {
+                        playback->setContinuation(document_text(target),
+                                                  own ? std::optional{own->rule_id} : std::nullopt);
+                    }
+                }
+                if (renamed) {
+                    sendTab(*saved);
+                }
+                view_->refreshTabChrome(*saved);
+                schedulePersist();
+                done(std::nullopt);
+            },
+            true);
+    });
 }
 
 void Workspace::renameList(ListTab& tab, const QString& name) {
@@ -994,8 +1138,11 @@ void Workspace::renameList(ListTab& tab, const QString& name) {
     if (trimmed.isEmpty() || trimmed == displayText(tab.document.name)) {
         return;
     }
+    // A tab of another name is not the playlist it came from: that one is
+    // renamed under Playlists.
     tab.queue_view = false;
     tab.document.name = utf8Bytes(trimmed);
+    tab.document.playlist = {};
     takeEngineChange(tab);
 }
 
@@ -1052,10 +1199,9 @@ void Workspace::markPlaying(LocalListModel& model, const QString& playback_conte
 
 void Workspace::addImportedList(std::vector<LocalTrackRow> rows, const QString& name) {
     auto* tab = addList({.id = core::StableId::random(),
-                         .kind = persistence::ListKind::saved,
                          .name = utf8Bytes(name.isEmpty() ? tr("Imported playlist") : name),
                          .pinned = false,
-                         .dirty = false,
+                         .dirty = true,
                          .items = {}},
                         true);
     tab->model->replaceRows(std::move(rows));

@@ -15,11 +15,9 @@ namespace trackknife::bench {
 
 class Workspace;
 
-// The lists as a pane instead of a tab bar -- every engine's,
-// under its name, whether open in this window or not: saved ones first, by
-// name; what is open here as this window has it. Each can be opened,
-// closed, saved, renamed or deleted from there. The window's lists pane
-// draws it.
+// Every engine's playlists, by name: what was saved, not what is open. A tab
+// opened from one is a copy of its contents, so each is shown as its engine
+// has it. They are opened, renamed and deleted from here.
 class ListsCatalog final : public QObject {
     Q_OBJECT
 
@@ -27,10 +25,8 @@ class ListsCatalog final : public QObject {
     struct List {
         QString id;
         QString name;
-        bool saved{false};
+        // A tab here was opened from it.
         bool open{false};
-        bool dirty{false};
-        bool pinned{false};
         bool playing{false};
         // Unknown: -1.
         int tracks{-1};
@@ -47,25 +43,20 @@ class ListsCatalog final : public QObject {
     explicit ListsCatalog(Workspace& work, QObject* parent = nullptr);
 
     [[nodiscard]] const std::vector<Group>& groups() const { return groups_; }
-    // The engines are asked for their lists again (shortly, once for many
-    // asks); what is open here is gathered again at once.
+    // The engines are asked for their playlists again, shortly, once for many
+    // asks; which are open and playing here is gathered again at once.
     void fetch();
     void present();
 
     void open(const EngineKey& engine, const QString& id);
-    // Opened first when it is not open, then: its tab to close, save or
-    // rename -- the window asks for a name as it would for its tab.
-    void save(const EngineKey& engine, const QString& id);
-    // Renamed where it is: the tab open here, or the engine's list.
+    // A new, empty one, opened.
+    void create(const EngineKey& engine, const QString& name);
     void rename(const EngineKey& engine, const QString& id, const QString& name);
-    // Deleted from its engine, then closed here; its files untouched.
+    // Deleted from its engine; a tab opened from it and its files stay.
     void remove(const EngineKey& engine, const QString& id);
 
   signals:
     void changed();
-    // The window's own ways with the list now shown.
-    void closeWanted(const QString& id);
-    void saveWanted();
 
   private:
     [[nodiscard]] quint64 revisionOf(const EngineKey& engine, const QString& id) const;

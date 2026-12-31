@@ -83,25 +83,29 @@ is a safety buffer of decoded PCM, not a claim about device latency.
 
 ## Lists
 
-Each tab opens a playlist on the engine that owns its music. A playlist
-can hold the same file twice. Each occurrence has its own identity, so a
-player can follow it even when you change the order.
+A **playlist** is saved: it has a file in the engine's playlist folder, and
+every client finds it under **Playlists**. A **tab** is what you work in. The
+**queue** is what plays: the tab you pressed play in, or what was started from
+a phone or `melody-cli`. A list can hold the same file twice. Each occurrence
+has its own identity, so a player can follow it even when you change the order.
 
-- A **working playlist** is kept on the engine. Open **Playlists** on
-  desktop or **Playlists → Shared** on Android to find it from another client. The
-  desktop's empty startup tab appears on the engine once you edit it.
-- **Save** gives the playlist a file in the engine's playlist folder.
-  Its identity stays the same and later edits also update the file.
-- **Close** hides a tab on this desktop, and stops playback when it is the
-  one playing. **Delete** removes the playlist
-  for everyone on that engine. Its file, if any, moves to `.deleted/`.
-  The current queue and music files stay in place.
-- Edits use the revision you saw. If another client edited the playlist
-  first, the engine refuses the stale edit. The desktop lets you resolve
-  the conflict. If someone deletes the playlist while you have pending
-  edits, the desktop keeps your changes in a copy.
-- Consume removes an entry from the remaining queue and leaves it in
-  the shared playlist.
+- **Opening a playlist** puts its contents into a tab. What you then add, move
+  or remove changes the tab, and the queue if the tab plays, but not the
+  playlist. A star after the tab's name says that it differs.
+- **Save playlist** (Ctrl+S) writes the tab over its playlist. A tab that came
+  from none asks for a name, as **Save playlist as…** (Ctrl+Shift+S) always
+  does. If the playlist was changed elsewhere since it was opened, or the name
+  is taken, you are asked before it is overwritten.
+- **Close** ends a tab for good, and stops playback when it is the one
+  playing. What was not saved is gone; a playlist it came from stays as it is.
+- **Delete…** under Playlists removes a playlist for everyone on that engine.
+  Its file moves to `.deleted/`. The tab opened from it, the current queue and
+  the music files stay.
+- Playing a playlist from the phone or `melody-cli` copies it into the queue.
+  Editing the queue there leaves the playlist alone.
+- Two clients can edit the tab that plays. Edits use the revision you saw: the
+  engine refuses a stale one, and the desktop lets you resolve the conflict.
+- Consume removes an entry from the remaining queue and leaves it in the tab.
 
 ### Editing a list
 

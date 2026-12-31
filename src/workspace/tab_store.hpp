@@ -29,12 +29,16 @@ class TabStore {
         std::string engine;
         // As last known, for a tab whose cache is gone.
         std::string name;
-        persistence::ListKind kind{persistence::ListKind::scratch};
         bool pinned{false};
         // Local edits not yet acknowledged by the engine.
         bool dirty{false};
         QByteArray layout;
         quint64 revision{0};
+        // See persistence::ListDocument.
+        core::StableId playlist{};
+        std::uint64_t playlist_revision{0};
+        bool modified{false};
+        bool borrowed{false};
 
         friend bool operator==(const Tab&, const Tab&) = default;
     };
@@ -56,6 +60,11 @@ class TabStore {
     [[nodiscard]] static bool hasState();
     [[nodiscard]] static State loadState();
     static void saveState(const State& state);
+
+    // Until protocol level 57 the tab of a playlist was the playlist, and had
+    // its id. Kept so, its edits would still be made in the playlist: such a
+    // tab gets an id of its own and says which playlist it is of.
+    void partFromPlaylists() const;
 
     // Written on a thread of its own, the latest of a tab's rows only.
     void writeRows(persistence::ListDocument document);

@@ -218,13 +218,13 @@ melody-cli current --format '%artist% — %title% \(%playback_time%/%length%\)'
 melody-cli find 'genre IS jazz SORT BY %date%' --format '%date% %artist% - %title%'
 melody-cli play album doors 1967      # every word must match
 melody-cli insert track riders storm  # plays after the current track
-melody-cli lists                      # the engine's lists, saved and working
+melody-cli lists                      # the engine's playlists and open tabs
 melody-cli lists road trip            # one list's tracks
-melody-cli list create Sunday         # a new working playlist
+melody-cli list create Sunday         # a new playlist
 melody-cli --keys lists               # playlist IDs for editing
 melody-cli list add ID /music/a.flac  # path on the engine
 melody-cli list rename ID Sunday mix
-melody-cli list save ID               # give the playlist a file
+melody-cli list save ID Sunday tab    # keep an open tab as a playlist
 melody-cli queue                      # the queue, what plays marked
 melody-cli upnext                     # Up Next, in the order it plays
 melody-cli play list road trip        # one of them, by name or its words

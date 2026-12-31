@@ -461,13 +461,10 @@ void Player::follow_gapless_locked(const audio::LocalAuditionSnapshot& snapshot)
     }
 }
 
-bool Player::replace_queue(std::vector<QueueEntry> entries, std::string list, std::string rule,
-                           bool require_empty) {
+void Player::replace_queue(std::vector<QueueEntry> entries, std::string list, std::string rule,
+                           std::string playlist) {
     const std::lock_guard guard{mutex_};
-    if (require_empty && (!queue_.empty() || !requests_.empty() || !anchors_.current.is_nil()))
-        return false;
-    replace_queue_locked(std::move(entries), std::move(list), std::move(rule));
-    return true;
+    replace_queue_locked(std::move(entries), std::move(list), std::move(rule), std::move(playlist));
 }
 
 core::Result<bool>
@@ -482,7 +479,7 @@ Player::edit_queue(const std::string& list,
         return std::unexpected(std::move(edited.error()));
     }
     // An edited selection is not the rule's any more.
-    replace_queue_locked(std::move(queue), queue_list_, {});
+    replace_queue_locked(std::move(queue), queue_list_, {}, queue_playlist_);
     return true;
 }
 
@@ -501,11 +498,12 @@ bool Player::follow_list(const std::string& list, std::vector<QueueEntry> entrie
 }
 
 void Player::replace_queue_locked(std::vector<QueueEntry> entries, std::string list,
-                                  std::string rule) {
+                                  std::string rule, std::string playlist) {
     queue_ = std::move(entries);
     rows_.clear();
     queue_list_ = std::move(list);
     queue_rule_ = std::move(rule);
+    queue_playlist_ = std::move(playlist);
     ++revision_;
     // The playing entry is followed by identity. If it has gone,
     // playback is not silently handed to whatever now sits at its old row.
@@ -534,11 +532,18 @@ std::string Player::queue_list() const {
     return queue_list_;
 }
 
+std::string Player::queue_playlist() const {
+    const std::lock_guard guard{mutex_};
+    return queue_playlist_;
+}
+
 void Player::forget_queue_list(const std::string& list) {
     const std::lock_guard guard{mutex_};
-    if (!list.empty() && queue_list_ == list) {
-        queue_list_.clear();
-        ++revision_;
+    for (auto* held : {&queue_list_, &queue_playlist_}) {
+        if (!list.empty() && *held == list) {
+            held->clear();
+            ++revision_;
+        }
     }
 }
 
@@ -982,6 +987,7 @@ Player::Checkpoint Player::checkpoint(const std::optional<std::uint64_t> written
     if (written != revision_) {
         result.contents = SavedQueue{.queue = queue_,
                                      .queue_list = queue_list_,
+                                     .queue_playlist = queue_playlist_,
                                      .queue_rule = queue_rule_,
                                      .asks = asks_,
                                      .request_return = anchors_.request_return,
@@ -999,6 +1005,7 @@ bool Player::restore(SavedQueue state, const Position& position) {
     queue_ = std::move(state.queue);
     rows_.clear();
     queue_list_ = std::move(state.queue_list);
+    queue_playlist_ = std::move(state.queue_playlist);
     queue_rule_ = std::move(state.queue_rule);
     asks_ = std::move(state.asks);
     modes_ = state.modes;
@@ -1084,6 +1091,7 @@ Player::State Player::state() const {
     }
     current.queue_size = queue_.size();
     current.queue_list = queue_list_;
+    current.queue_playlist = queue_playlist_;
     current.queue_rule = queue_rule_;
     current.requests = requests_.size();
     current.requests_revision = requests_revision_;

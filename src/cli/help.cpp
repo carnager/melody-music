@@ -102,12 +102,12 @@ const std::array<Entry, 30> entries{{
      "    melody-cli queue --format '%tracknumber%. %title% [%length%]'\n"},
     {{"list"},
      "Playlists",
-     "list create NAME... | list rename ID NAME... | list save ID | list delete ID",
-     "create, edit, save or delete a shared playlist",
+     "list create NAME... | list rename ID NAME... | list save ID [NAME...] | list delete ID",
+     "create, edit or delete a playlist, or save an open tab as one",
      "  list add ID PATH... appends files by their paths on the engine.\n"
      "  list remove ID ENTRY removes one occurrence. list move ID ENTRY [AFTER]\n"
      "  puts it at the front or after another entry. Use --keys lists for IDs,\n"
-     "  --json lists ID for entries. Save gives a working list a playlist file.\n"},
+     "  --json lists ID for entries. Save keeps an open tab as a new playlist.\n"},
     {{"play"},
      "The queue",
      "play list NAME...",

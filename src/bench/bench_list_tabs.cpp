@@ -342,7 +342,8 @@ void BenchMainWindow::settleListConflict(const QString& id) {
                     copied.id = core::StableId::random();
                     copied.name = utf8Bytes(
                         QStringLiteral("%1 (mine)").arg(displayText(conflicting->document.name)));
-                    copied.kind = persistence::ListKind::scratch;
+                    copied.playlist = {};
+                    copied.borrowed = false;
                     copied.dirty = true;
                     copied.pinned = false;
                     copied.items.clear();
@@ -886,8 +887,8 @@ void BenchMainWindow::refreshTabActions() {
         find_next_action_->setEnabled(find_view != nullptr);
         find_previous_action_->setEnabled(find_view != nullptr);
     }
-    for (auto* action :
-         {duplicate_tab_action_, pin_tab_action_, save_tab_action_, rename_tab_action_}) {
+    for (auto* action : {duplicate_tab_action_, pin_tab_action_, save_tab_action_,
+                         save_tab_as_action_, rename_tab_action_}) {
         if (action != nullptr) {
             action->setEnabled(available);
         }
@@ -940,7 +941,7 @@ void BenchMainWindow::closeTabAsked(const int index) {
         return;
     }
     confirmDialog(
-        this, tr("Close playlist"),
+        this, tr("Close tab"),
         tr("Stop playback and close “%1”?").arg(displayText(tab->document.name)),
         tr("Stop and close"),
         [this, closing = QPointer{view}] {
@@ -1002,18 +1003,6 @@ void BenchMainWindow::closeTabAt(const int index, const bool end_queue) {
         workspace_->closeList(*current_tab);
         refreshTabActions();
     };
-    if (tab->document.dirty) {
-        // Keep the tab and its recovery cache until the engine has the edit.
-        workspace_->list_sync_->sendNow(tab->document, [this, finish_close](bool ready) {
-            if (ready) {
-                finish_close();
-            } else {
-                statusBar()->showMessage(tr("Playlist kept open until its edits reach the engine."),
-                                         5'000);
-            }
-        });
-        return;
-    }
     finish_close();
 }
 
@@ -1048,18 +1037,92 @@ void BenchMainWindow::saveCurrentList() {
     if (tab == nullptr) {
         return;
     }
-    if (tab->document.kind == persistence::ListKind::scratch) {
-        const auto doc_id = QString::fromStdString(tab->document.id.to_string());
-        promptTextDialog(this, QStringLiteral("Save working list"), QStringLiteral("Name:"),
-                         displayText(tab->document.name), [this, doc_id](const QString& name) {
-                             if (auto* target = workspace_->tabForDocument(doc_id);
-                                 target != nullptr) {
-                                 workspace_->saveList(*target, name);
-                             }
-                         });
+    if (tab->document.playlist.is_nil()) {
+        saveCurrentListAs();
         return;
     }
-    workspace_->saveList(*tab, {});
+    savePlaylist(document_text(tab->document.id), tab->document.playlist,
+                 displayText(tab->document.name), tab->document.playlist_revision);
+}
+
+void BenchMainWindow::saveCurrentListAs() {
+    auto* tab = currentListTab();
+    if (tab == nullptr) {
+        return;
+    }
+    promptTextDialog(
+        this, tr("Save as a playlist"), tr("Name:"), displayText(tab->document.name),
+        [this, id = document_text(tab->document.id)](const QString& given) {
+            auto* target = workspace_->tabForDocument(id);
+            const auto name = given.trimmed();
+            auto* engine = target != nullptr
+                               ? workspace_->playbackOf(EngineKey::of(target->document))
+                               : nullptr;
+            if (engine == nullptr || name.isEmpty()) {
+                return;
+            }
+            // Under a name that is taken it is that playlist again: asked.
+            const QPointer window{this};
+            engine->request(
+                QStringLiteral("list.all"), protocol::Json::object(),
+                [window, id, name](const core::Result<protocol::Json>& answer) {
+                    if (!window) {
+                        return;
+                    }
+                    const auto lists = answer ? answer->value("lists", protocol::Json::array())
+                                              : protocol::Json::array();
+                    const auto taken = std::ranges::find_if(lists, [&name](const auto& list) {
+                        return list.value("kind", std::string{}) == "saved" &&
+                               QString::fromStdString(list.value("name", std::string{})) == name;
+                    });
+                    if (taken == lists.end()) {
+                        window->savePlaylist(id, {}, name, std::nullopt);
+                        return;
+                    }
+                    const auto playlist = core::StableId::parse(taken->value("id", std::string{}));
+                    if (playlist) {
+                        window->askOverwrite(id, *playlist, name,
+                                             tr("There is a playlist “%1” already.").arg(name));
+                    }
+                });
+        });
+}
+
+void BenchMainWindow::askOverwrite(const QString& tab_id, const core::StableId& playlist,
+                                   const QString& name, const QString& why) {
+    confirmDialog(
+        this, tr("Overwrite playlist"), why, tr("Overwrite"),
+        [this, tab_id, playlist, name] { savePlaylist(tab_id, playlist, name, std::nullopt); },
+        QMessageBox::Question, tr("Overwrite it with this tab?"),
+        QStringLiteral("bench-overwrite-playlist"), QMessageBox::Yes, QMessageBox::Cancel);
+}
+
+void BenchMainWindow::savePlaylist(const QString& tab_id, const core::StableId& playlist,
+                                   const QString& name,
+                                   const std::optional<std::uint64_t> revision) {
+    auto* tab = workspace_->tabForDocument(tab_id);
+    if (tab == nullptr) {
+        return;
+    }
+    const QPointer window{this};
+    workspace_->savePlaylist(
+        *tab, playlist, name, revision,
+        [window, tab_id, playlist, name](const std::optional<core::Error>& error) {
+            if (!window) {
+                return;
+            }
+            if (!error) {
+                window->statusBar()->showMessage(tr("Saved the playlist “%1”").arg(name), 4'000);
+            } else if (error->code == core::ErrorCode::conflict) {
+                window->askOverwrite(
+                    tab_id, playlist, name,
+                    tr("“%1” was changed elsewhere since this tab was opened.").arg(name));
+            } else {
+                window->statusBar()->showMessage(
+                    tr("Could not save “%1”: %2").arg(name, QString::fromStdString(error->message)),
+                    8'000);
+            }
+        });
 }
 
 void BenchMainWindow::renameCurrentList() {

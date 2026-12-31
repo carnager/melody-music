@@ -3,14 +3,12 @@
 #include "workspace/lists_catalog.hpp"
 
 #include "bench/bench_main_window_helpers.hpp"
-#include "bench/engine_list_sync.hpp"
 #include "workspace/workspace.hpp"
 #include "workspace/workspace_view.hpp"
 
 #include <QPointer>
 
 #include <algorithm>
-#include <unordered_map>
 
 namespace trackknife::bench {
 
@@ -56,8 +54,7 @@ ListsCatalog::ListsCatalog(Workspace& work, QObject* parent) : QObject(parent), 
 void ListsCatalog::fetch() { fetch_timer_.start(); }
 
 void ListsCatalog::present() {
-    const auto playing_id = document_text(work_.playback_.anchors.document);
-    const auto open_tabs = work_.view()->listsInOrder();
+    const auto* playing = work_.tabForDocument(work_.playback_.anchors.document);
     groups_.clear();
     for (const auto& engine : work_.engines_) {
         Group group;
@@ -65,57 +62,33 @@ void ListsCatalog::present() {
         group.name = engine->key.isLocal() ? tr("This computer")
                      : engine->catalogue   ? engine->catalogue->name()
                                            : tr("Remote");
-        std::unordered_map<std::string, std::size_t> at;
         if (engine->lists) {
             for (const auto& list : *engine->lists) {
-                const auto id = list.value("id", std::string{});
-                at.emplace(id, group.lists.size());
+                if (list.value("kind", std::string{}) != "saved") {
+                    continue;
+                }
+                const auto id = QString::fromStdString(list.value("id", std::string{}));
+                const auto* tab = work_.tabOfPlaylist(engine->key, id);
                 group.lists.push_back(List{
-                    .id = QString::fromStdString(id),
+                    .id = id,
                     .name = QString::fromStdString(list.value("name", std::string{})),
-                    .saved = list.value("kind", std::string{}) == "saved",
-                    .open = false,
-                    .dirty = false,
-                    .pinned = false,
-                    .playing = false,
+                    .open = tab != nullptr,
+                    .playing =
+                        (tab != nullptr && tab == playing) ||
+                        (engine->playback != nullptr && engine->playback == work_.transport_ &&
+                         engine->playback->state().playlist == id),
                     .tracks = list.value("tracks", -1),
                     .revision = list.value("revision", quint64{}),
                 });
             }
         }
-        // What is open here is as this window has it: newer than the engine's
-        // until it is sent, and there even with the engine away.
-        for (const auto* tab : open_tabs) {
-            if (tab->queue_view || EngineKey::of(tab->document) != engine->key) {
-                continue;
-            }
-            const auto id = document_text(tab->document.id);
-            const auto known = at.find(id.toStdString());
-            if (known == at.end()) {
-                at.emplace(id.toStdString(), group.lists.size());
-                group.lists.emplace_back();
-                group.lists.back().id = id;
-            }
-            auto& list = group.lists[at.at(id.toStdString())];
-            list.name = displayText(tab->document.name);
-            list.saved = tab->document.kind == persistence::ListKind::saved;
-            list.open = true;
-            list.dirty = tab->document.dirty;
-            list.pinned = tab->document.pinned;
-            list.playing = id == playing_id;
-            list.tracks = tab->model->rowCount();
-        }
-        // Saved lists first, by name: they are the ones kept for a reason.
         std::ranges::stable_sort(group.lists, [](const auto& left, const auto& right) {
-            if (left.saved != right.saved) {
-                return left.saved;
-            }
-            return left.saved && QString::localeAwareCompare(left.name, right.name) < 0;
+            return QString::localeAwareCompare(left.name, right.name) < 0;
         });
         if (group.lists.empty()) {
             group.note = engine->lists_error.isEmpty()
-                             ? tr("No lists")
-                             : tr("No lists: %1").arg(engine->lists_error);
+                             ? tr("No playlists")
+                             : tr("No playlists: %1").arg(engine->lists_error);
         }
         groups_.push_back(std::move(group));
     }
@@ -123,22 +96,37 @@ void ListsCatalog::present() {
 }
 
 void ListsCatalog::open(const EngineKey& engine, const QString& id) {
-    work_.openEngineList(engine, id);
+    work_.openPlaylist(engine, id);
 }
 
-void ListsCatalog::save(const EngineKey& engine, const QString& id) {
+void ListsCatalog::create(const EngineKey& engine, const QString& name) {
+    auto* playback = work_.playbackOf(engine);
+    if (playback == nullptr || name.trimmed().isEmpty()) {
+        return;
+    }
     const QPointer self{this};
-    work_.openEngineList(engine, id, [self] {
-        if (self) {
-            emit self->saveWanted();
-        }
-    });
+    playback->request(QStringLiteral("list.save"),
+                      protocol::Json{{"name", name.trimmed().toStdString()},
+                                     {"kind", "saved"},
+                                     {"items", protocol::Json::array()}},
+                      [self, engine](const core::Result<protocol::Json>& answer) {
+                          if (!self) {
+                              return;
+                          }
+                          if (!answer) {
+                              self->work_.view()->showMessage(
+                                  tr("Could not make the playlist: %1")
+                                      .arg(QString::fromStdString(answer.error().message)),
+                                  5'000);
+                              return;
+                          }
+                          self->fetch();
+                          self->open(engine,
+                                     QString::fromStdString(answer->value("id", std::string{})));
+                      });
 }
 
 quint64 ListsCatalog::revisionOf(const EngineKey& engine, const QString& id) const {
-    if (const auto* tab = work_.tabForDocument(id)) {
-        return work_.list_sync_->revisionOf(tab->document.id);
-    }
     for (const auto& group : groups_) {
         if (group.engine == engine) {
             if (const auto list = std::ranges::find(group.lists, id, &List::id);
@@ -155,11 +143,6 @@ void ListsCatalog::rename(const EngineKey& engine, const QString& id, const QStr
     if (chosen.isEmpty()) {
         return;
     }
-    if (auto* tab = work_.tabForDocument(id); tab != nullptr) {
-        work_.renameList(*tab, chosen);
-        present();
-        return;
-    }
     auto* playback = work_.playbackOf(engine);
     if (playback == nullptr) {
         return;
@@ -169,15 +152,18 @@ void ListsCatalog::rename(const EngineKey& engine, const QString& id, const QStr
                       protocol::Json{{"id", id.toStdString()},
                                      {"name", chosen.toStdString()},
                                      {"revision", revisionOf(engine, id)}},
-                      [self](const core::Result<protocol::Json>& answer) {
+                      [self, engine, id, chosen](const core::Result<protocol::Json>& answer) {
                           if (!self) {
                               return;
                           }
                           if (!answer) {
                               self->work_.view()->showMessage(
-                                  tr("Could not rename the list: %1")
+                                  tr("Could not rename the playlist: %1")
                                       .arg(QString::fromStdString(answer.error().message)),
                                   5'000);
+                          } else {
+                              self->work_.playlistRenamed(engine, id, chosen,
+                                                          answer->value("revision", quint64{}));
                           }
                           self->fetch();
                       });
@@ -193,7 +179,7 @@ void ListsCatalog::remove(const EngineKey& engine, const QString& id) {
     playback->request(
         QStringLiteral("list.delete"),
         protocol::Json{{"id", id.toStdString()}, {"revision", revisionOf(engine, id)}},
-        [self, id](const core::Result<protocol::Json>& answer) {
+        [self](const core::Result<protocol::Json>& answer) {
             if (!self) {
                 return;
             }
@@ -202,9 +188,6 @@ void ListsCatalog::remove(const EngineKey& engine, const QString& id) {
                     tr("Could not delete the playlist: %1")
                         .arg(QString::fromStdString(answer.error().message)),
                     5'000);
-            } else if (auto* tab = self->work_.tabForDocument(id); tab && !tab->document.dirty) {
-                tab->document.pinned = false;
-                emit self->closeWanted(id);
             }
             self->fetch();
         });

@@ -184,29 +184,15 @@ core::Result<std::vector<Json>> picked_tracks(protocol::Client& client, const bo
 
 core::Result<Json> place(protocol::Client& client, const Placement placement,
                          const std::vector<Json>& entries) {
-    const auto select = [&](const bool start) -> core::Result<Json> {
+    if (placement == Placement::play) {
         if (entries.empty()) {
             return std::unexpected(failure("nothing to play"));
         }
-        const auto group = entries.front().value("group", Json::object());
-        auto name = text_of(group, "album");
-        if (name.empty())
-            name = text_of(entries.front(), "title");
-        auto created = call(client, "list.save",
-                            Json{{"kind", "working"},
-                                 {"name", name.empty() ? "Selection" : name},
-                                 {"items", entries}});
-        if (!created)
-            return created;
-        auto played =
-            call(client, "list.play",
-                 Json{{"id", created->at("id")}, {"start", start}, {"require_empty", !start}});
-        if (!played)
-            return played;
-        return call(client, "playback.state");
-    };
-    if (placement == Placement::play) {
-        return select(true);
+        if (auto queued = call(client, "playback.replace_queue", Json{{"entries", entries}});
+            !queued) {
+            return queued;
+        }
+        return call(client, "playback.play", Json{{"entry", entries.front().at("entry")}});
     }
     if (placement == Placement::add) {
         // After what is there, which keeps its identities: what plays now
@@ -215,11 +201,11 @@ core::Result<Json> place(protocol::Client& client, const Placement placement,
         if (!queue) {
             return queue;
         }
+        Json insert{{"insert", entries}};
         if (const auto id = text_of(*queue, "list"); !id.empty()) {
             auto list = call(client, "list.get", Json{{"id", id}});
             if (!list)
                 return list;
-            Json insert{{"insert", entries}};
             const auto& items = list->at("items");
             if (!items.empty())
                 insert["after"] = items.back().at("entry");
@@ -231,12 +217,15 @@ core::Result<Json> place(protocol::Client& client, const Placement placement,
                 return edited;
             return call(client, "playback.state");
         }
-        auto held = queue->value("entries", std::vector<Json>{});
-        if (held.empty()) {
-            return select(false);
+        if (const auto held = queue->value("entries", std::vector<Json>{}); !held.empty()) {
+            insert["after"] = held.back().at("entry");
         }
-        held.insert(held.end(), entries.begin(), entries.end());
-        return call(client, "playback.replace_queue", Json{{"entries", held}});
+        if (auto edited =
+                call(client, "playback.edit_queue", Json{{"edits", Json::array({insert})}});
+            !edited) {
+            return edited;
+        }
+        return call(client, "playback.state");
     }
     // Up Next: handed to the engine to hold, then asked for in order.
     if (auto enqueued = call(client, "playback.enqueue", Json{{"entries", entries}}); !enqueued) {

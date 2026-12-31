@@ -195,7 +195,10 @@ bool ListContinuation::tick(Player& player) {
 }
 
 std::size_t ListContinuation::continue_if_ending(Player& player) {
-    const auto list = player.queue_list();
+    auto list = player.queue_list();
+    if (list.empty()) {
+        list = player.queue_playlist();
+    }
     std::string rule_id;
     {
         const std::lock_guard guard{mutex_};

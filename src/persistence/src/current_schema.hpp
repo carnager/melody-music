@@ -10,7 +10,7 @@ namespace trackknife::persistence::detail {
 // created from it; one at an older version is upgraded by the steps below,
 // one after another; one older than the first step is not opened. 63 keeps
 // the track number and other fields of a CUE sheet's tracks in lists.
-inline constexpr unsigned current_schema_version = 63U;
+inline constexpr unsigned current_schema_version = 64U;
 
 // One upgrade, from `from` to the version after it.
 struct UpgradeStep {
@@ -88,6 +88,13 @@ UPDATE schema_version SET version = 62;
     UpgradeStep{62U, R"sql(
 ALTER TABLE engine_list_items ADD COLUMN fields BLOB NOT NULL DEFAULT X'';
 UPDATE schema_version SET version = 63;
+)sql"},
+    // Drafts of saved lists: a tab is a list of its own.
+    UpgradeStep{63U, R"sql(
+DROP INDEX IF EXISTS engine_lists_draft;
+ALTER TABLE engine_lists DROP COLUMN draft_of;
+ALTER TABLE engine_lists DROP COLUMN draft_base;
+UPDATE schema_version SET version = 64;
 )sql"},
 };
 static_assert(upgrade_steps.back().from + 1U == current_schema_version);
@@ -187,12 +194,11 @@ INSERT INTO local_library_revision(id, revision) VALUES (lower(hex(randomblob(8)
 CREATE TABLE engine_lists (
     id TEXT PRIMARY KEY NOT NULL,
     name BLOB NOT NULL,
-    -- 0 a working list, 1 saved to a playlist file. Both outlive their tabs.
+    -- 0 a tab's list, gone when the tab is closed; 1 a playlist, with its file.
     kind INTEGER NOT NULL CHECK(kind IN (0, 1)),
     revision INTEGER NOT NULL CHECK(revision > 0),
     created_ms INTEGER NOT NULL,
-    modified_ms INTEGER NOT NULL
-, draft_of TEXT, draft_base INTEGER);
+    modified_ms INTEGER NOT NULL);
 CREATE TABLE engine_list_items (
     list_id TEXT NOT NULL REFERENCES engine_lists(id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
@@ -277,11 +283,10 @@ CREATE INDEX local_listening_history_last_played
     ON local_listening_history(last_played_ms DESC);
 CREATE INDEX local_library_added ON local_library_tracks(added);
 CREATE INDEX engine_list_items_path ON engine_list_items(raw_path);
-CREATE UNIQUE INDEX engine_lists_draft ON engine_lists(draft_of) WHERE draft_of IS NOT NULL;
 CREATE INDEX file_publication_backups_state_time
     ON file_publication_backups(state, completed_at_unix_seconds DESC);
 CREATE INDEX local_library_album_date ON local_library_tracks(album_key, date);
-UPDATE schema_version SET version = 63;
+UPDATE schema_version SET version = 64;
 )sql";
 
 } // namespace trackknife::persistence::detail

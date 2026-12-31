@@ -324,12 +324,12 @@ std::vector<std::string> BenchMainWindow::localFilePaths(const QList<QUrl>& urls
     return paths;
 }
 
-// A drop on a list in the lists pane. One open here takes it as
-// its tab would; one that is not is opened first, and then given it.
+// A drop on a playlist goes into the tab opened from it, and is kept in the
+// playlist once that is saved. One not open is opened first.
 bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
                                       const QString& id) {
     auto* source = qobject_cast<QAbstractItemView*>(drop->source());
-    if (auto* tab = workspace_->tabForDocument(id); tab != nullptr) {
+    if (auto* tab = workspace_->tabOfPlaylist(engine, id); tab != nullptr) {
         return handleTrackDropOnTab(source, drop, tabs_->indexOf(tab->view));
     }
     const auto* library = dynamic_cast<const ui::LocalFilesMimeData*>(drop->mimeData());
@@ -355,10 +355,11 @@ bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
     const QPointer<BenchMainWindow> window{this};
     if (rows) {
         const auto selected = ui::persistentTrackSelection(*source_table);
-        workspace_->openEngineList(
-            engine, id, [window, guarded = QPointer{source_table}, selected, id] {
+        workspace_->openPlaylist(
+            engine, id, [window, guarded = QPointer{source_table}, selected](const ListTab& tab) {
                 if (window && guarded) {
-                    window->transferRows(guarded, ui::currentTrackRows(selected), id, false, -1);
+                    window->transferRows(guarded, ui::currentTrackRows(selected),
+                                         document_text(tab.document.id), false, -1);
                 }
             });
         return true;
@@ -368,10 +369,12 @@ bool BenchMainWindow::dropOnPanelList(QDropEvent* drop, const EngineKey& engine,
         if (!window) {
             return;
         }
-        window->workspace_->openEngineList(
-            engine, id, [window, id, files_engine, paths = std::move(paths)]() mutable {
+        window->workspace_->openPlaylist(
+            engine, id,
+            [window, files_engine, paths = std::move(paths)](const ListTab& tab) mutable {
                 if (window) {
-                    window->workspace_->addDroppedPaths(id, files_engine, std::move(paths));
+                    window->workspace_->addDroppedPaths(document_text(tab.document.id),
+                                                        files_engine, std::move(paths));
                 }
             });
     };

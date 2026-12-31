@@ -10,6 +10,23 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 57 (2027-01-01)
+
+A tab and a playlist are two lists. One of kind `working` is a tab's, one of
+kind `saved` a playlist, and neither becomes the other.
+
+- `list.open {id, as?, revision?}` copies a playlist into a working list: a new
+  one, named `as` if given, or the one there is at `revision`. It answers as
+  `list.get` does, with `playlist: {id, revision}`.
+- `list.store {id, name, playlist?, revision?}` copies a list into a playlist:
+  a new one, or `playlist`, which has to be at `revision` when that is given.
+- `list.edit` has no `kind` any more, and `list.save` refuses an `id` of the
+  other kind.
+- `list.play` of a playlist loads a copy: `list` is null in `playback.state`
+  and `playback.queue`, and `playlist` names it. Of a working list, the queue
+  follows it as before.
+- `playback.replace_queue` takes `playlist`. `require_empty` is gone.
+
 ### Level 56 (2027-01-01)
 
 The engine fetches missing artist images by itself, whoever asked.

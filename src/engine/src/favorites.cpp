@@ -41,7 +41,7 @@ favorites_list(const Workspace& workspace) {
         return std::unexpected(std::move(lists.error()));
     }
     for (const auto& summary : *lists) {
-        if (summary.kind == persistence::EngineListKind::saved && !summary.draft_of &&
+        if (summary.kind == persistence::EngineListKind::saved &&
             same_name(summary.name, favorites_name)) {
             return workspace.load_engine_list(summary.id);
         }

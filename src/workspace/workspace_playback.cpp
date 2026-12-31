@@ -242,7 +242,7 @@ void Workspace::attachSharedList(const QString& id, const bool reveal) {
         attach(*open);
         return;
     }
-    // A controller opens the actual playlist, including its identity and revision.
+    // The tab of whichever window plays, by its own identity and revision.
     // Ignore a late answer if playback has moved to another playlist.
     player->request(QStringLiteral("list.get"), protocol::Json{{"id", id.toStdString()}},
                     [this, window = QPointer{this}, player, key = engine->key, id, asked,
@@ -259,6 +259,7 @@ void Workspace::attachSharedList(const QString& id, const bool reveal) {
                         auto* open = tabForDocument(id);
                         if (!open) {
                             if (auto document = list_sync_->opened(*answer, key)) {
+                                document->borrowed = true;
                                 open = addList(std::move(*document), false);
                                 if (open) {
                                     describeEngineRows(*open);

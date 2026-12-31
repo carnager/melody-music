@@ -30,9 +30,9 @@ class EnginePlayback;
 [[nodiscard]] persistence::ListItem list_item_for_tab(persistence::EngineListItem item,
                                                       metadata::FieldProvenance source);
 
-// Every working or saved playlist has an engine revision. The window keeps
-// open tabs and a recovery cache. After the first upload only edits travel.
-// If the revision changed while we edited, the user decides which to keep.
+// Every tab is a working list on its engine, for the queue to follow and for
+// other clients to see what plays. The window keeps a recovery cache. After the first upload only
+// edits travel. If the revision changed while we edited, the user decides which to keep.
 class EngineListSync final : public QObject {
     Q_OBJECT
 
@@ -51,8 +51,12 @@ class EngineListSync final : public QObject {
     // once it has said who it is. Its lists and pending removals go along.
     void rekey(const EngineKey& from, const EngineKey& to);
     // After every save of the workspace: every list, with whether its items
-    // changed since the last save. A list not among them was closed.
+    // changed since the last save. One not among them is let go of, and stays
+    // on its engine.
     void update(const std::vector<persistence::ListDocumentWrite>& documents);
+    // A tab closed for good: its list is deleted from its engine, now or once
+    // that is reached.
+    void closed(const core::StableId& id);
     void edited(const core::StableId& id);
     void restoreRevision(const core::StableId& id, quint64 revision);
     [[nodiscard]] quint64 revisionOf(const core::StableId& id) const;
@@ -87,7 +91,7 @@ class EngineListSync final : public QObject {
     void adopted(const persistence::ListDocument& document);
     // Deleted by another client.
     void removedElsewhere(const QString& id);
-    void synchronized(const QString& id, bool saved);
+    void synchronized(const QString& id);
     // A playlist changed on its engine since this window read it, and this
     // window has changes of its own to it.
     void conflicted(const QString& id);
@@ -99,7 +103,6 @@ class EngineListSync final : public QObject {
     // What the engine holds of a list, as far as this window knows.
     struct Acked {
         std::uint64_t revision{0};
-        bool saved{false};
         std::string name;
         // The acknowledged prefix shares the immutable snapshot with the
         // tab until another edit. Sending a batch advances only the count.
@@ -114,7 +117,6 @@ class EngineListSync final : public QObject {
     struct Known {
         EngineKey engine;
         bool dirty{false};
-        bool saved{false};
         bool pending{false};
         quint64 base{0};
         quint64 notified{0};

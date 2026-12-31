@@ -1713,7 +1713,7 @@ engine_list_revision(sqlite3* database, const core::StableId& id) {
 select_engine_list_summaries(sqlite3* database, const std::optional<core::StableId>& only) {
     const std::string sql =
         std::string{"SELECT id, name, revision, modified_ms, (SELECT count(*) FROM "
-                    "engine_list_items i WHERE i.list_id=p.id), kind, draft_of, draft_base "
+                    "engine_list_items i WHERE i.list_id=p.id), kind "
                     "FROM engine_lists"} +
         (only ? " p WHERE id=?1" : " p ORDER BY name, id");
     auto statement = prepare(database, sql.c_str());
@@ -1731,24 +1731,13 @@ select_engine_list_summaries(sqlite3* database, const std::optional<core::Stable
             summaries.size() >= maximum_engine_lists) {
             return std::unexpected(database_error(database, "Invalid stored list"));
         }
-        std::optional<core::StableId> draft_of;
-        if (sqlite3_column_type(row, 6) != SQLITE_NULL) {
-            const auto drafted = core::StableId::parse(column_text(row, 6));
-            if (!drafted) {
-                return std::unexpected(database_error(database, "Invalid stored list"));
-            }
-            draft_of = *drafted;
-        }
         summaries.push_back(
             EngineListSummary{.id = *id,
                               .name = column_blob(row, 1),
                               .kind = static_cast<EngineListKind>(kind),
                               .revision = static_cast<std::uint64_t>(revision),
                               .tracks = static_cast<std::size_t>(sqlite3_column_int64(row, 4)),
-                              .modified_ms = sqlite3_column_int64(row, 3),
-                              .draft_of = draft_of,
-                              .draft_base = static_cast<std::uint64_t>(
-                                  std::max<sqlite3_int64>(0, sqlite3_column_int64(row, 7)))});
+                              .modified_ms = sqlite3_column_int64(row, 3)});
     }
     if (step != SQLITE_DONE) {
         return std::unexpected(database_error(database, "Could not list lists"));
@@ -1976,23 +1965,66 @@ template <typename Work>
     return std::move(summary->front());
 }
 
+// Whether a list of `kind` can be written as `id`: the revision there is, or
+// none. A tab never takes a playlist's place, nor the other way round.
+[[nodiscard]] core::Result<std::optional<std::uint64_t>>
+writable_revision(sqlite3* database, const core::StableId& id, const EngineListKind kind,
+                  const std::optional<std::uint64_t>& expected) {
+    auto found = select_engine_list_summaries(database, id);
+    if (!found) {
+        return std::unexpected(std::move(found.error()));
+    }
+    const auto stored = found->empty() ? std::nullopt : std::optional{found->front().revision};
+    if (auto checked = check_revision(stored, expected); !checked) {
+        return std::unexpected(std::move(checked.error()));
+    }
+    if (stored && found->front().kind != kind) {
+        return core::fail(core::ErrorCode::invalid_argument,
+                          "A list of the other kind has this identity");
+    }
+    return stored;
+}
+
 // Every change of an existing list advances its revision exactly once.
-[[nodiscard]] core::Result<EngineListSummary>
-update_list(sqlite3* database, const core::StableId& id, std::int64_t now_ms,
-            std::optional<std::string_view> name, std::optional<EngineListKind> kind) {
+[[nodiscard]] core::Result<EngineListSummary> update_list(sqlite3* database,
+                                                          const core::StableId& id,
+                                                          std::int64_t now_ms,
+                                                          std::optional<std::string_view> name) {
     auto bump = prepare(database, "UPDATE engine_lists SET revision=revision+1, "
-                                  "modified_ms=?2, name=coalesce(?3, name), "
-                                  "kind=coalesce(?4, kind) WHERE id=?1");
+                                  "modified_ms=?2, name=coalesce(?3, name) WHERE id=?1");
     if (!bump || !bind_text(bump->get(), 1, id.to_string()) ||
         sqlite3_bind_int64(bump->get(), 2, now_ms) != SQLITE_OK ||
-        (name && !bind_blob(bump->get(), 3, *name)) ||
-        (kind && sqlite3_bind_int(bump->get(), 4, static_cast<int>(*kind)) != SQLITE_OK)) {
+        (name && !bind_blob(bump->get(), 3, *name))) {
         return std::unexpected(database_error(database, "Could not edit a list"));
     }
     if (auto done = step_done(database, bump->get(), "Could not edit a list"); !done) {
         return std::unexpected(std::move(done.error()));
     }
     return written_summary(database, id);
+}
+
+[[nodiscard]] core::Result<void> create_list(sqlite3* database, const core::StableId& id,
+                                             const std::string_view name, const EngineListKind kind,
+                                             const std::int64_t now_ms) {
+    auto count = prepare(database, "SELECT count(*) FROM engine_lists");
+    if (!count || sqlite3_step(count->get()) != SQLITE_ROW) {
+        return std::unexpected(database_error(database, "Could not count lists"));
+    }
+    if (sqlite3_column_int64(count->get(), 0) >= static_cast<sqlite3_int64>(maximum_engine_lists)) {
+        return core::fail(core::ErrorCode::limit_exceeded, "At most 4096 lists can be kept");
+    }
+    auto insert = prepare(database, "INSERT INTO engine_lists(id, name, kind, revision, "
+                                    "created_ms, modified_ms) VALUES(?1,?2,?4,1,?3,?3)");
+    if (!insert || !bind_text(insert->get(), 1, id.to_string()) ||
+        !bind_blob(insert->get(), 2, name) ||
+        sqlite3_bind_int64(insert->get(), 3, now_ms) != SQLITE_OK ||
+        sqlite3_bind_int(insert->get(), 4, static_cast<int>(kind)) != SQLITE_OK) {
+        return std::unexpected(database_error(database, "Could not create a list"));
+    }
+    if (auto done = step_done(database, insert->get(), "Could not create a list"); !done) {
+        return std::unexpected(std::move(done.error()));
+    }
+    return {};
 }
 
 } // namespace
@@ -2056,12 +2088,9 @@ core::Result<EngineListSummary> ListRepository::save_engine_list(
     }
     auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineListSummary> {
-        auto stored = engine_list_revision(database, id);
+        auto stored = writable_revision(database, id, kind, expected_revision);
         if (!stored) {
             return std::unexpected(std::move(stored.error()));
-        }
-        if (auto checked = check_revision(*stored, expected_revision); !checked) {
-            return std::unexpected(std::move(checked.error()));
         }
         if (*stored) {
             if (auto cleared =
@@ -2070,33 +2099,13 @@ core::Result<EngineListSummary> ListRepository::save_engine_list(
                 !cleared) {
                 return std::unexpected(std::move(cleared.error()));
             }
-        } else {
-            auto count = prepare(database, "SELECT count(*) FROM engine_lists");
-            if (!count || sqlite3_step(count->get()) != SQLITE_ROW) {
-                return std::unexpected(database_error(database, "Could not count lists"));
-            }
-            if (sqlite3_column_int64(count->get(), 0) >=
-                static_cast<sqlite3_int64>(maximum_engine_lists)) {
-                return core::fail(core::ErrorCode::limit_exceeded,
-                                  "At most 4096 lists can be kept");
-            }
-            auto insert = prepare(database, "INSERT INTO engine_lists(id, name, kind, revision, "
-                                            "created_ms, modified_ms) VALUES(?1,?2,?4,1,?3,?3)");
-            if (!insert || !bind_text(insert->get(), 1, id.to_string()) ||
-                !bind_blob(insert->get(), 2, name) ||
-                sqlite3_bind_int64(insert->get(), 3, now_ms) != SQLITE_OK ||
-                sqlite3_bind_int(insert->get(), 4, static_cast<int>(kind)) != SQLITE_OK) {
-                return std::unexpected(database_error(database, "Could not create a list"));
-            }
-            if (auto done = step_done(database, insert->get(), "Could not create a list"); !done) {
-                return std::unexpected(std::move(done.error()));
-            }
+        } else if (auto created = create_list(database, id, name, kind, now_ms); !created) {
+            return std::unexpected(std::move(created.error()));
         }
         if (auto stored_items = insert_engine_list_items(database, id, items); !stored_items) {
             return std::unexpected(std::move(stored_items.error()));
         }
-        return *stored ? update_list(database, id, now_ms, name, kind)
-                       : written_summary(database, id);
+        return *stored ? update_list(database, id, now_ms, name) : written_summary(database, id);
     });
 }
 
@@ -2260,7 +2269,7 @@ core::Result<EngineList>
 ListRepository::edit_engine_list(const core::StableId& id, const std::uint64_t expected_revision,
                                  const std::vector<ListEdit>& edits, const std::int64_t now_ms,
                                  const std::optional<std::string_view> name,
-                                 const std::optional<EngineListKind> kind, const bool with_items) {
+                                 const bool with_items) {
     auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineList> {
         auto summaries = select_engine_list_summaries(database, id);
@@ -2278,7 +2287,7 @@ ListRepository::edit_engine_list(const core::StableId& id, const std::uint64_t e
         if (!items) {
             return std::unexpected(std::move(items.error()));
         }
-        auto summary = update_list(database, id, now_ms, name, kind);
+        auto summary = update_list(database, id, now_ms, name);
         if (!summary) {
             return std::unexpected(std::move(summary.error()));
         }
@@ -2305,7 +2314,7 @@ ListRepository::rename_engine_list(const core::StableId& id, const std::string_v
         if (auto checked = check_revision(*stored, expected_revision); !checked) {
             return std::unexpected(std::move(checked.error()));
         }
-        return update_list(database, id, now_ms, name, std::nullopt);
+        return update_list(database, id, now_ms, name);
     });
 }
 
@@ -2324,7 +2333,7 @@ ListRepository::delete_engine_list(const core::StableId& id,
         if (auto checked = check_revision(*stored, expected_revision); !checked) {
             return std::unexpected(std::move(checked.error()));
         }
-        auto remove = prepare(database, "DELETE FROM engine_lists WHERE id=?1 OR draft_of=?1");
+        auto remove = prepare(database, "DELETE FROM engine_lists WHERE id=?1");
         if (!remove || !bind_text(remove->get(), 1, id.to_string())) {
             return std::unexpected(database_error(database, "Could not delete a list"));
         }
@@ -2370,42 +2379,41 @@ ListRepository::engine_list_entry_paths(const core::StableId& id,
     return std::pair{**revision, std::move(paths)};
 }
 
-core::Result<EngineListSummary> ListRepository::draft_engine_list(const core::StableId& of,
-                                                                  const core::StableId& id,
-                                                                  const std::int64_t now_ms) {
+core::Result<EngineListSummary> ListRepository::copy_engine_list(
+    const core::StableId& from, const core::StableId& to,
+    const std::optional<std::string_view> name, const EngineListKind kind,
+    const std::optional<std::uint64_t> expected_revision, const std::int64_t now_ms) {
+    if (name) {
+        if (auto valid = validate_engine_list(*name, {}); !valid) {
+            return std::unexpected(std::move(valid.error()));
+        }
+    }
+    if (to.is_nil() || to == from) {
+        return core::fail(core::ErrorCode::invalid_argument, "A copy needs an identity of its own");
+    }
     auto* database = connection_->db;
     return in_transaction(database, [&]() -> core::Result<EngineListSummary> {
-        auto all = select_engine_list_summaries(database, std::nullopt);
-        if (!all) {
-            return std::unexpected(std::move(all.error()));
+        auto source = select_engine_list_summaries(database, from);
+        if (!source) {
+            return std::unexpected(std::move(source.error()));
         }
-        const auto saved = std::ranges::find(*all, of, &EngineListSummary::id);
-        if (saved == all->end()) {
+        if (source->empty()) {
             return core::fail(core::ErrorCode::not_found, "There is no such list");
         }
-        if (saved->kind != EngineListKind::saved || saved->draft_of) {
-            return core::fail(core::ErrorCode::invalid_argument, "Only a saved list has a draft");
+        const auto stored = writable_revision(database, to, kind, expected_revision);
+        if (!stored) {
+            return std::unexpected(stored.error());
         }
-        if (const auto existing =
-                std::ranges::find(*all, std::optional{of}, &EngineListSummary::draft_of);
-            existing != all->end()) {
-            return *existing;
-        }
-        if (all->size() >= maximum_engine_lists) {
-            return core::fail(core::ErrorCode::limit_exceeded, "At most 4096 lists can be kept");
-        }
-        auto insert =
-            prepare(database, "INSERT INTO engine_lists(id, name, kind, revision, created_ms, "
-                              "modified_ms, draft_of, draft_base) "
-                              "SELECT ?1, name, 0, 1, ?3, ?3, id, revision FROM engine_lists "
-                              "WHERE id=?2");
-        if (!insert || !bind_text(insert->get(), 1, id.to_string()) ||
-            !bind_text(insert->get(), 2, of.to_string()) ||
-            sqlite3_bind_int64(insert->get(), 3, now_ms) != SQLITE_OK) {
-            return std::unexpected(database_error(database, "Could not begin a draft"));
-        }
-        if (auto done = step_done(database, insert->get(), "Could not begin a draft"); !done) {
-            return std::unexpected(std::move(done.error()));
+        const std::string called{name.value_or(source->front().name)};
+        if (*stored) {
+            if (auto cleared =
+                    run_with_texts(database, "DELETE FROM engine_list_items WHERE list_id=?1",
+                                   {to.to_string()}, "Could not copy a list");
+                !cleared) {
+                return std::unexpected(std::move(cleared.error()));
+            }
+        } else if (auto created = create_list(database, to, called, kind, now_ms); !created) {
+            return std::unexpected(std::move(created.error()));
         }
         if (auto copied = run_with_texts(
                 database,
@@ -2414,58 +2422,11 @@ core::Result<EngineListSummary> ListRepository::draft_engine_list(const core::St
                 "audio_stream_index, subsong_index, duration_ms, title, artist, album, "
                 "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak, fields "
                 "FROM engine_list_items WHERE list_id=?2",
-                {id.to_string(), of.to_string()}, "Could not begin a draft");
+                {to.to_string(), from.to_string()}, "Could not copy a list");
             !copied) {
             return std::unexpected(std::move(copied.error()));
         }
-        return written_summary(database, id);
-    });
-}
-
-core::Result<EngineListSummary>
-ListRepository::commit_engine_list_draft(const core::StableId& id, const bool force,
-                                         const std::int64_t now_ms) {
-    auto* database = connection_->db;
-    return in_transaction(database, [&]() -> core::Result<EngineListSummary> {
-        auto drafts = select_engine_list_summaries(database, id);
-        if (!drafts) {
-            return std::unexpected(std::move(drafts.error()));
-        }
-        if (drafts->empty()) {
-            return core::fail(core::ErrorCode::not_found, "There is no such list");
-        }
-        const auto draft = drafts->front();
-        if (!draft.draft_of) {
-            return core::fail(core::ErrorCode::invalid_argument, "The list is no draft");
-        }
-        const auto saved = draft.draft_of->to_string();
-        auto stored = engine_list_revision(database, *draft.draft_of);
-        if (!stored) {
-            return std::unexpected(std::move(stored.error()));
-        }
-        if (!*stored) {
-            return core::fail(core::ErrorCode::not_found, "The list this drafts was deleted");
-        }
-        if (!force && **stored != draft.draft_base) {
-            return core::fail(core::ErrorCode::conflict,
-                              "The list was changed since its draft began");
-        }
-        const auto draft_id = id.to_string();
-        for (const auto* sql :
-             {"DELETE FROM engine_list_items WHERE list_id=?1",
-              "INSERT INTO engine_list_items SELECT ?1, position, entry_id, raw_path, "
-              "logical_reference, segment_start_sample, segment_end_sample, "
-              "audio_stream_index, subsong_index, duration_ms, title, artist, album, "
-              "album_artist, date, track_gain_db, track_peak, album_gain_db, album_peak, fields "
-              "FROM engine_list_items WHERE list_id=?2",
-              "DELETE FROM engine_lists WHERE id=?2"}) {
-            if (auto done =
-                    run_with_texts(database, sql, {saved, draft_id}, "Could not save a draft");
-                !done) {
-                return std::unexpected(std::move(done.error()));
-            }
-        }
-        return update_list(database, *draft.draft_of, now_ms, draft.name, std::nullopt);
+        return *stored ? update_list(database, to, now_ms, called) : written_summary(database, to);
     });
 }
 
@@ -2549,7 +2510,7 @@ ListRepository::drop_engine_list_paths(const std::vector<std::string>& raw_paths
         };
         auto drop = prepare(database, "DELETE FROM engine_list_items WHERE raw_path=?1 AND "
                                       "entry_id<>?2 AND list_id IN (SELECT id FROM engine_lists "
-                                      "WHERE kind=0 AND draft_of IS NULL) RETURNING list_id");
+                                      "WHERE kind=0) RETURNING list_id");
         if (!drop) {
             return failed();
         }
@@ -2575,7 +2536,7 @@ ListRepository::drop_engine_list_paths(const std::vector<std::string>& raw_paths
             if (!parsed) {
                 return failed();
             }
-            auto summary = update_list(database, *parsed, now_ms, std::nullopt, std::nullopt);
+            auto summary = update_list(database, *parsed, now_ms, std::nullopt);
             if (!summary) {
                 return std::unexpected(std::move(summary.error()));
             }

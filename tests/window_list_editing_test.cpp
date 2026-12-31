@@ -327,7 +327,6 @@ void BenchMainWindowTest::ListEditing::localListUndoActionsRespectAuthorityAndTe
     // history, and undoing there never reaches back into this one.
     auto* other =
         window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                             .kind = persistence::ListKind::scratch,
                                                              .name = "Other",
                                                              .pinned = false,
                                                              .dirty = false,
@@ -391,7 +390,6 @@ void BenchMainWindowTest::ListEditing::localListOrderingActionsRespectAuthorityA
     // Ordering actions follow the list on screen, and an empty one offers none.
     auto* other =
         window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                             .kind = persistence::ListKind::scratch,
                                                              .name = "Other",
                                                              .pinned = false,
                                                              .dirty = false,

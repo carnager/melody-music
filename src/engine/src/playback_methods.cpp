@@ -200,6 +200,8 @@ Json to_json(const Player::State& state) {
     rendered["duration_ms"] = state.duration_ms;
     rendered["queue_size"] = state.queue_size;
     rendered["list"] = state.queue_list.empty() ? Json(nullptr) : Json(state.queue_list);
+    rendered["playlist"] =
+        state.queue_playlist.empty() ? Json(nullptr) : Json(state.queue_playlist);
     // The dynamic playlist rule the queue is the selection of.
     rendered["dynamic_rule"] = state.queue_rule.empty() ? Json(nullptr) : Json(state.queue_rule);
     rendered["requests"] = state.requests;
@@ -265,10 +267,12 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
         if (!entries) {
             return std::unexpected(std::move(entries.error()));
         }
-        // The list the queue plays from, if any.
+        // The list the queue follows, or the playlist it was loaded from.
         const auto list = player.queue_list();
+        const auto playlist = player.queue_playlist();
         const auto rule = player.queue_rule();
         Json answer{{"list", list.empty() ? Json(nullptr) : Json(list)},
+                    {"playlist", playlist.empty() ? Json(nullptr) : Json(playlist)},
                     {"dynamic_rule", rule.empty() ? Json(nullptr) : Json(rule)}};
         answer["entries"] = std::move(*entries);
         return answer;
@@ -279,12 +283,15 @@ void register_playback_methods(protocol::Dispatcher& dispatcher, Player& player,
         if (!queue) {
             return std::unexpected(std::move(queue.error()));
         }
-        // The list it was played from, when the client says.
+        // The list it follows or the playlist it is of, when the client says.
         auto list = params.value("list", std::string{});
-        if (!list.empty() && !core::StableId::parse(list)) {
-            return std::unexpected(bad_params("a list is named by its identity", "list"));
+        auto playlist = params.value("playlist", std::string{});
+        for (const auto& [named, key] : {std::pair{&list, "list"}, {&playlist, "playlist"}}) {
+            if (!named->empty() && !core::StableId::parse(*named)) {
+                return std::unexpected(bad_params("a list is named by its identity", key));
+            }
         }
-        player.replace_queue(std::move(*queue), std::move(list));
+        player.replace_queue(std::move(*queue), std::move(list), {}, std::move(playlist));
         return to_json(player.state());
     });
 

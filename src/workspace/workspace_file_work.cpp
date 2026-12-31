@@ -631,10 +631,8 @@ void Workspace::dropSentRows(const std::vector<std::string>& raw_paths) {
     const auto playing =
         localPlayback() != nullptr ? localPlayback()->state().entry.toStdString() : std::string{};
     for (const auto& tab : list_tabs_) {
-        // As the engine does: a saved list is not shortened unasked, and what
-        // plays stays.
-        if (tab->queue_view || !EngineKey::of(tab->document).isLocal() ||
-            tab->document.kind == persistence::ListKind::saved) {
+        // As the engine does: playlists keep theirs, and what plays stays.
+        if (tab->queue_view || !EngineKey::of(tab->document).isLocal()) {
             continue;
         }
         auto rows = tab->model->rows();

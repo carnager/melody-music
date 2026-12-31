@@ -107,7 +107,6 @@ void BenchMainWindowTest::RemoteEngines::anotherEngineAtTheSameAddressLeavesTheO
     // A list of the engine that was there before, open as the window starts.
     auto* old_tab =
         window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
-                                                             .kind = persistence::ListKind::scratch,
                                                              .name = "Of the old NAS",
                                                              .pinned = false,
                                                              .dirty = false,
@@ -121,8 +120,8 @@ void BenchMainWindowTest::RemoteEngines::anotherEngineAtTheSameAddressLeavesTheO
 }
 
 // The library elsewhere: its tabs first -- after a restart too, when it is
-// not connected yet -- and this computer's lists after them, found in
-// Playlists when their tab is closed.
+// not connected yet -- and this computer's lists after them, as their
+// playlists are under Playlists.
 void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibrarys() {
     QTemporaryDir remote_state;
     QVERIFY(remote_state.isValid());
@@ -227,19 +226,21 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
             panel->findItems(QStringLiteral("Tintenherz"), Qt::MatchExactly | Qt::MatchRecursive);
         return found.isEmpty() ? nullptr : found.front();
     };
-    QTRY_VERIFY(row() != nullptr && heading() != nullptr);
-    const auto id = ListsPanel::idOf(row());
-    auto* tab = window.workspace_->tabForDocument(id);
-    QVERIFY(tab != nullptr);
-    // The engine has it, and has said so: from then on the row is the engine's.
-    QTRY_VERIFY(!tab->document.dirty);
-    QTRY_VERIFY(std::ranges::any_of(
-        window.localEngine().lists.value_or(std::vector<protocol::Json>{}),
-        [&id](const auto& list) { return list.value("id", std::string{}) == id.toStdString(); }));
-    window.closeTabAt(window.tabs_->indexOf(tab->view));
-    QTRY_VERIFY(window.workspace_->tabForDocument(id) == nullptr);
+    // A tab is no playlist; one saved is, under its engine.
+    QTRY_VERIFY(window.localPlayback()->active() && window.localEngine().lists.has_value());
     window.presentListsPanel();
-    QVERIFY(row() != nullptr && row()->parent() == heading());
+    QVERIFY(row() == nullptr);
+    auto other = protocol::Client::connect(protocol::Endpoint{
+        .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(other.has_value());
+    const auto made = (*other)->call(
+        "list.save",
+        protocol::Json{{"name", "Tintenherz"}, {"items", listItems({"/music/Tintenherz/1.mp3"})}});
+    QVERIFY(made.has_value());
+    (*other)->close();
+    const auto id = QString::fromStdString(made->value("id", std::string{}));
+    QTRY_VERIFY(row() != nullptr && row()->parent() == heading());
+    QCOMPARE(ListsPanel::idOf(row()), id);
 
     // Folded, it stays so as the lists are drawn anew; a search looks in it.
     QTest::mouseClick(panel->viewport(), Qt::LeftButton, {},
@@ -254,7 +255,7 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
     heading()->setExpanded(true);
 
     panel->setCurrentItem(row());
-    QTRY_VERIFY2(window.workspace_->tabForDocument(id) != nullptr,
+    QTRY_VERIFY2(window.workspace_->tabOfPlaylist(EngineKey::local(), id) != nullptr,
                  qPrintable(window.statusBar()->currentMessage()));
     QCOMPARE(groups(window), library_first);
 }
@@ -526,7 +527,6 @@ void BenchMainWindowTest::RemoteEngines::theWindowFollowsAnEngineStartedElsewher
     // A list of the user's on that engine, which what plays never replaces.
     auto* mine = window.workspace_->addList(
         persistence::ListDocument{.id = core::StableId::random(),
-                                  .kind = persistence::ListKind::saved,
                                   .name = "Mine",
                                   .pinned = false,
                                   .dirty = false,

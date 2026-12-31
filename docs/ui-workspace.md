@@ -32,12 +32,11 @@ excuse for a weak default.
   the right, and the divider stays where it was left. Up Next is a section
   under the lists, its height kept.
 - The sources are a tab bar, **Library | Playlists**: the library of the
-  engine chosen as the library, and that engine's working and saved
-  playlists. Below them, under a heading that folds, are the playlists of
-  every other engine that has some, this computer's among them. Working
-  playlists appear in italics. Choosing a playlist shows it; dropping library rows
-  or files on one adds them, opening it first if needed; its menu opens,
-  closes, saves, renames and deletes.
+  engine chosen as the library, and that engine's playlists. Below them,
+  under a heading that folds, are the playlists of every other engine that has
+  some, this computer's among them. Choosing a playlist opens it in a tab, or
+  shows the tab it is open in; dropping library rows or files on one adds them
+  to that tab; its menu opens, renames and deletes.
 - Files from this computer come in through File › Open files… and Open
   folder…, dropped from a file manager, or on the command line. They become
   rows through this computer's engine (`files.open`); there is no folder
@@ -77,7 +76,9 @@ excuse for a weak default.
 
 ## Lists as tabs
 
-Tabs are working surfaces, as in foobar2000, not a way to switch screens.
+Tabs are working surfaces, as in foobar2000, not a way to switch screens. What
+is in one is a copy: [a playlist](playback-library-conversion.md#lists) is
+written only by saving, and a closed tab is gone.
 
 - The tab bar keeps an engine's tabs together: the library's first, then the
   other engines' in their order. With more than one engine, the library's
@@ -89,19 +90,17 @@ Tabs are working surfaces, as in foobar2000, not a way to switch screens.
   Closing its last one opens an empty **Untitled** in its place.
 - Files of this computer dropped on another engine's list go into a new list
   named after their folder.
-- New, rename, pin, duplicate, save and close, from the menus, the tab's own
+- New, rename, pin, duplicate, save, save as and close, from the menus, the tab's own
   menu or the keyboard. Open tabs, their order, duplicates and view state come
   back after a restart. This window keeps the order, pins, view settings
-  and a recovery cache. Existing working tabs are shared with their own
-  engines when you connect.
+  and a recovery cache.
 - Files the tagger moved into the library of another engine leave this
-  computer's working lists when the tagger closes, as they are not here any
-  more. A saved playlist keeps them, greyed.
+  computer's tabs when the tagger closes, as they are not here any more. A
+  playlist keeps them, greyed.
 - Closing the playlist that is playing or paused asks first, then stops
   playback and empties the engine's queue.
-- Closing a tab sends pending edits first. If the engine is unavailable
-  the tab stays open. Use **Delete** in Playlists to remove a playlist
-  for everyone on its engine.
+- A tab of another window or client that is open here because it plays is only
+  closed here.
 - Edit › Sort list (by a shipped key or a custom expression), Reverse list,
   Shuffle albums, Remove duplicate entries, Remove selected.
 - Tag editing, ReplayGain, Identify and Convert take the selected rows, or the

@@ -58,7 +58,6 @@ struct ListTab {
     struct Saved {
         std::uint64_t revision{0};
         std::string name;
-        persistence::ListKind kind{persistence::ListKind::scratch};
         bool pinned{false};
         bool dirty{false};
         std::string engine;

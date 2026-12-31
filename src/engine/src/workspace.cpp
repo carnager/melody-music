@@ -96,11 +96,9 @@ core::Result<persistence::EngineList>
 Workspace::edit_engine_list(const core::StableId& id, const std::uint64_t expected_revision,
                             const std::vector<persistence::ListEdit>& edits,
                             const std::int64_t now_ms, const std::optional<std::string_view> name,
-                            const std::optional<persistence::EngineListKind> kind,
                             const bool with_items) {
     const std::lock_guard guard{*mutex_};
-    return repository_.edit_engine_list(id, expected_revision, edits, now_ms, name, kind,
-                                        with_items);
+    return repository_.edit_engine_list(id, expected_revision, edits, now_ms, name, with_items);
 }
 
 core::Result<persistence::EngineListSummary>
@@ -132,18 +130,12 @@ Workspace::resolve_local_source_moves(
     return repository_.resolve_local_source_moves(sources);
 }
 
-core::Result<persistence::EngineListSummary>
-Workspace::draft_engine_list(const core::StableId& of, const core::StableId& id,
-                             const std::int64_t now_ms) {
+core::Result<persistence::EngineListSummary> Workspace::copy_engine_list(
+    const core::StableId& from, const core::StableId& to,
+    const std::optional<std::string_view> name, const persistence::EngineListKind kind,
+    const std::optional<std::uint64_t> expected_revision, const std::int64_t now_ms) {
     const std::lock_guard guard{*mutex_};
-    return repository_.draft_engine_list(of, id, now_ms);
-}
-
-core::Result<persistence::EngineListSummary>
-Workspace::commit_engine_list_draft(const core::StableId& id, const bool force,
-                                    const std::int64_t now_ms) {
-    const std::lock_guard guard{*mutex_};
-    return repository_.commit_engine_list_draft(id, force, now_ms);
+    return repository_.copy_engine_list(from, to, name, kind, expected_revision, now_ms);
 }
 
 core::Result<std::vector<persistence::EngineListSummary>>

@@ -25,7 +25,7 @@ constexpr int heading_role = Qt::UserRole + 2;
 
 ListsPanel::ListsPanel(QWidget* parent) : QTreeWidget(parent) {
     setObjectName(QStringLiteral("bench-lists-panel"));
-    setAccessibleName(QStringLiteral("Lists"));
+    setAccessibleName(QStringLiteral("Playlists"));
     setColumnCount(2);
     setHeaderHidden(true);
     setRootIsDecorated(false);
@@ -91,8 +91,7 @@ void ListsPanel::present(const std::vector<Group>& groups, const QString& curren
         }
         for (const auto& list : group.lists) {
             auto* item = new QTreeWidgetItem(
-                parent, {list.name + (list.dirty ? QStringLiteral(" *") : QString{}),
-                         list.tracks >= 0 ? QString::number(list.tracks) : QString{}});
+                parent, {list.name, list.tracks >= 0 ? QString::number(list.tracks) : QString{}});
             item->setData(0, id_role, list.id);
             item->setData(0, engine_role, group.engine.text());
             item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled);
@@ -104,29 +103,22 @@ void ListsPanel::present(const std::vector<Group>& groups, const QString& curren
                           : list.name.compare(QStringLiteral("Favorites"), Qt::CaseInsensitive) == 0
                               ? favourite_icon
                               : playlist_icon);
-            if (list.open || !list.saved) {
+            if (list.open) {
                 auto font = item->font(0);
-                font.setItalic(!list.saved);
-                if (list.open) {
-                    font.setWeight(QFont::DemiBold);
-                }
+                font.setWeight(QFont::DemiBold);
                 item->setFont(0, font);
             }
-            item->setToolTip(
-                0, QStringLiteral("%1 · %2%3%4")
-                       .arg(list.saved ? tr("Saved playlist") : tr("Working playlist"),
-                            list.tracks == 1
-                                ? QStringLiteral("1 track")
-                                : QStringLiteral("%1 tracks").arg(std::max(list.tracks, 0)),
-                            list.open ? QStringLiteral(" · open") : QString{},
-                            list.dirty ? QStringLiteral(" · modified") : QString{}));
+            item->setToolTip(0, (list.tracks == 1
+                                     ? QStringLiteral("1 track")
+                                     : QStringLiteral("%1 tracks").arg(std::max(list.tracks, 0))) +
+                                    (list.open ? tr(" · open in a tab") : QString{}));
             if (list.id == current_id) {
                 chosen = item;
             }
         }
         if (group.lists.empty()) {
             auto* note = new QTreeWidgetItem(
-                parent, {group.note.isEmpty() ? QStringLiteral("No lists") : group.note});
+                parent, {group.note.isEmpty() ? QStringLiteral("No playlists") : group.note});
             note->setFlags(Qt::NoItemFlags);
             note->setFirstColumnSpanned(true);
             note->setForeground(0, quiet);

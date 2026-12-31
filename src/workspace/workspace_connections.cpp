@@ -121,13 +121,9 @@ void Workspace::connectLocalEngine() {
         this);
     list_sync_->setEngine(EngineKey::local(), localPlayback());
     connect(list_sync_, &EngineListSync::adopted, this, &Workspace::adoptEngineList);
-    connect(list_sync_, &EngineListSync::synchronized, this, [this](const QString& id, bool saved) {
+    connect(list_sync_, &EngineListSync::synchronized, this, [this](const QString& id) {
         if (auto* tab = tabForDocument(id)) {
-            if (saved) {
-                tab->document.kind = persistence::ListKind::saved;
-            }
             tab->document.dirty = false;
-            view_->refreshTabChrome(*tab);
             schedulePersist();
         }
     });
@@ -135,6 +131,9 @@ void Workspace::connectLocalEngine() {
     connect(localPlayback(), &EnginePlayback::listChanged, this,
             [this](const QString& id, const quint64 revision, const bool deleted) {
                 list_sync_->listChanged(localPlayback(), id, revision, deleted);
+                if (deleted) {
+                    playlistDeleted(EngineKey::local(), id);
+                }
                 view_->engineListsChanged();
             });
     loadPendingRelocations();
@@ -309,6 +308,9 @@ void Workspace::connectRemoteEngine(const RemoteEngineSetting& setting) {
         connect(link->playback, &EnginePlayback::listChanged, this,
                 [this, link](const QString& id, const quint64 revision, const bool deleted) {
                     list_sync_->listChanged(link->playback, id, revision, deleted);
+                    if (deleted) {
+                        playlistDeleted(link->key, id);
+                    }
                     view_->engineListsChanged();
                 });
         connect(link->playback, &EnginePlayback::connected, this, [this, link] {

@@ -94,7 +94,9 @@ class EnginePlayback final : public QObject {
     struct State final {
         QString status{QStringLiteral("stopped")};
         QString entry;
+        // The tab it follows, and the playlist it was loaded from.
         QString list;
+        QString playlist;
         QString path;
         qint64 position_ms{0};
         qint64 duration_ms{-1};

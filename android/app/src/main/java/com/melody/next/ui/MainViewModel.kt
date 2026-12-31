@@ -603,15 +603,11 @@ class MainViewModel : ViewModel() {
         offerUndo("Up Next was cleared") { engine.restoreRequests(before) }
     }
 
-    /** The queue kept as a saved list on its engine. */
+    /** The queue kept as a playlist on its engine. */
     fun saveQueue(engine: EngineClient, name: String) {
-        val paths = engine.queue.value.map { it.path }
-        val id = engine.state.value.listId
         viewModelScope.launch {
             try {
-                val list = if (id.isEmpty()) null else engine.playlist(id).first
-                if (list != null && !list.saved) engine.saveList(list, name)
-                else engine.createList(name, paths, saved = true)
+                engine.saveQueue(name)
                 say("Saved as $name")
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -689,20 +685,6 @@ class MainViewModel : ViewModel() {
                 val origin = navigation.page.id
                 val created = owner.createList(name, emptyList())
                 if (navigation.page.id == origin) open(LibraryLevel.ListPage(created, engine))
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                say(failure.message)
-            }
-        }
-    }
-
-    fun savePlaylist(list: EngineList, engine: Endpoint?) {
-        val owner = clientFor(engine) ?: return
-        viewModelScope.launch {
-            try {
-                owner.saveList(list)
-                reload()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {

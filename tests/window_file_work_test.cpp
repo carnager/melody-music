@@ -795,15 +795,14 @@ void BenchMainWindowTest::FileWork::combinedPublicationStartupRecoversMetadataAn
         persistence::ListItem item;
         item.source_reference = source_raw;
         item.source_revision = source_read->source_revision;
-        auto* tab = window.workspace_->addList(
-            persistence::ListDocument{.id = tab_id,
-                                      .kind = persistence::ListKind::scratch,
-                                      .name = "Combined recovery",
-                                      .pinned = false,
-                                      .dirty = false,
-                                      .items = {item},
-                                      .engine = {}},
-            true);
+        auto* tab =
+            window.workspace_->addList(persistence::ListDocument{.id = tab_id,
+                                                                 .name = "Combined recovery",
+                                                                 .pinned = false,
+                                                                 .dirty = false,
+                                                                 .items = {item},
+                                                                 .engine = {}},
+                                       true);
         QVERIFY(tab != nullptr);
         window.workspace_->persistNow(true);
         QVERIFY(window.close());
