@@ -23,6 +23,7 @@ class BenchMainWindowTest::Convert final : public window_test::Fixture {
     void filesAlreadyLossyAreSaidAndCopiedOrLeftOut();
     void theTaggerConvertsBesideBeforeTheRest();
     void coversStagedFollowTheConvertedFiles();
+    void aCueSheetsTracksBecomeFiles();
     void whatIsConvertedIsPutInPlaceOnlyByApply();
 };
 
@@ -487,6 +488,125 @@ void BenchMainWindowTest::Convert::coversStagedFollowTheConvertedFiles() {
     QCOMPARE(fronts, 1);
     QVERIFY(source.open(QIODevice::ReadOnly));
     QCOMPARE(source.readAll(), original);
+}
+
+// One file and its CUE sheet, tagged and moved in one Apply: each track is a
+// file of its own with its own edits, and the disc stays as it was.
+void BenchMainWindowTest::Convert::aCueSheetsTracksBecomeFiles() {
+    for (const auto* action : {"rename-files", "move-files", "replaygain", "convert"}) {
+        QSettings{}.setValue(QStringLiteral("properties/actions/") + QLatin1String(action), false);
+    }
+    QTemporaryDir media;
+    QVERIFY(media.isValid());
+    const auto disc = media.filePath(QStringLiteral("disc.wav"));
+    window_test::write_sine_wav_fixture(disc, 0.8, 0.2);
+    const auto sheet = media.filePath(QStringLiteral("disc.cue"));
+    {
+        QFile cue{sheet};
+        QVERIFY(cue.open(QIODevice::WriteOnly));
+        cue.write("TITLE \"CD 07\"\nPERFORMER \"Trio\"\nFILE \"disc.wav\" WAVE\n"
+                  "TRACK 01 AUDIO\nTITLE \"Loud\"\nINDEX 01 00:00:00\n"
+                  "TRACK 02 AUDIO\nTITLE \"Quiet\"\nINDEX 01 00:01:00\n");
+    }
+    const auto bytes = [](const QString& path) {
+        QFile file{path};
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray{};
+    };
+    const auto disc_before = bytes(disc);
+    const auto sheet_before = bytes(sheet);
+
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    bool saved = false;
+    window.workspace_->preset_service_->saveOutputLayoutProfile(
+        persistence::SavedOutputLayoutProfile{
+            .id = core::StableId::random(),
+            .profile =
+                operations::OutputLayoutProfile{.schema_version = 1U,
+                                                .name = "By album",
+                                                .dialect = {},
+                                                .relative_directory_expression = "%album%",
+                                                .basename_expression = "%tracknumber% %title%",
+                                                .sanitization_policy = {"linux", 1U}}},
+        [&saved](const QString& error) { saved = error.isEmpty(); });
+    QTRY_VERIFY(saved);
+    window.workspace_->openLocalPaths({QFile::encodeName(sheet).toStdString()});
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("bench-tabs"));
+    QTRY_COMPARE(tabs->count(), 1);
+    auto* view = qobject_cast<QTableView*>(tabs->currentWidget());
+    QTRY_COMPARE_WITH_TIMEOUT(view->model()->rowCount(), 2, 5'000);
+    view->selectAll();
+    QTRY_VERIFY_WITH_TIMEOUT(window.localEngine().does_file_work, 10'000);
+    window.findChild<QAction*>(QStringLiteral("action-track-properties"))->trigger();
+    auto* properties = window.findChild<MetadataPropertiesDialog*>();
+    QVERIFY(properties != nullptr);
+    TaggerSession* session = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((session = properties->findChild<TaggerSession*>()) != nullptr &&
+                                 properties->fileListView() != nullptr &&
+                                 session->convertAvailable() && session->renameAvailable(),
+                             10'000);
+    auto* grid = qobject_cast<MetadataGridModel*>(properties->fileListView()->model());
+    QVERIFY(grid != nullptr);
+    auto* fields = properties->findChild<QTableView*>(QStringLiteral("bench-metadata-fields"));
+    QVERIFY(fields != nullptr);
+    auto* aggregate = qobject_cast<MetadataAggregateModel*>(fields->model());
+    // The selection settles a moment after it is made: the value replaced says
+    // that the row meant is the one chosen.
+    const auto retitle = [&](const int row, const QString& from, const QString& to) {
+        properties->fileListView()->selectRow(row);
+        const auto title = aggregate->ensureField(QStringLiteral("Title"));
+        return title && QTest::qWaitFor([&] {
+                   return aggregate->index(*title, 1).data().toString() == from;
+               }) &&
+               aggregate->setData(aggregate->index(*title, 2), to, Qt::EditRole);
+    };
+    QVERIFY(retitle(0, QStringLiteral("Loud"), QStringLiteral("First")));
+    QVERIFY(retitle(1, QStringLiteral("Quiet"), QStringLiteral("Second")));
+    properties->fileListView()->selectAll();
+    QTRY_COMPARE(aggregate->selectedItemCount(), 2U);
+    const auto album = aggregate->ensureField(QStringLiteral("Album"));
+    QVERIFY(album && aggregate->setData(aggregate->index(*album, 2), QStringLiteral("The Box"),
+                                        Qt::EditRole));
+    QVERIFY(QDir{media.path()}.mkpath(QStringLiteral("Sorted")));
+    session->chooseMoveFolder(
+        QFile::encodeName(media.filePath(QStringLiteral("Sorted"))).toStdString());
+    QTRY_VERIFY_WITH_TIMEOUT(session->moveAvailable(), 10'000);
+    session->chooseRename(true);
+    session->chooseMove(true);
+    session->chooseConvert(true);
+    const auto presets = session->encoderPresets();
+    const auto flac =
+        std::ranges::find(presets, QStringLiteral("flac"), &TaggerSession::Choice::id);
+    QVERIFY(flac != presets.end());
+    session->selectEncoderPreset(static_cast<int>(std::distance(presets.begin(), flac)));
+    QTRY_VERIFY(session->canApply());
+    session->startWritePlan();
+
+    const auto folder = media.filePath(QStringLiteral("Sorted/The Box/"));
+    QTRY_VERIFY2_WITH_TIMEOUT(session->canUndoWrite(), qPrintable(session->status()), 30'000);
+    QCOMPARE(QDir{folder}.entryList(QDir::Files, QDir::Name),
+             (QStringList{QStringLiteral("01 First.flac"), QStringLiteral("02 Second.flac")}));
+    const auto made = metadata::read_local_metadata(
+        QFile::encodeName(folder + QStringLiteral("02 Second.flac")).toStdString());
+    QVERIFY(made.has_value());
+    QCOMPARE(made->document.effective_values("title"), (std::vector<std::string>{"Second"}));
+    QCOMPARE(made->document.effective_values("artist"), (std::vector<std::string>{"Trio"}));
+    // The rows are of the files made: edited again, only one of them changes.
+    QVERIFY(!grid->selection().source(1U).logical_track);
+    QVERIFY(retitle(0, QStringLiteral("First"), QStringLiteral("Opening")));
+    session->chooseRename(false);
+    session->chooseMove(false);
+    QTRY_VERIFY(session->canApply());
+    session->startWritePlan();
+    QTRY_COMPARE_WITH_TIMEOUT(
+        metadata::read_local_metadata(
+            QFile::encodeName(folder + QStringLiteral("01 First.flac")).toStdString())
+            ->document.effective_values("title"),
+        (std::vector<std::string>{"Opening"}), 10'000);
+    QVERIFY(window_test::closeTaggerAfterWrite(window, 30'000));
+    QCOMPARE(bytes(disc), disc_before);
+    QCOMPARE(bytes(sheet), sheet_before);
 }
 
 // Two discs with a file of one name, converted with a folder cover staged. An

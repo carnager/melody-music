@@ -56,6 +56,14 @@ using protocol::Json;
 [[nodiscard]] Json encode_text(std::string_view text);
 [[nodiscard]] core::Result<std::string> decode_text(const Json& value);
 
+// Which part of its file a track is -- {stream, subsong, start, end}, what it
+// has of them -- put into the object naming the file, and read from it. A
+// member of the wrong type is refused: the part would become the whole file.
+void put_part(Json& track, const formats::AudioSourceSelection& selection,
+              const std::optional<formats::SampleRange>& range);
+[[nodiscard]] core::Result<void> read_part(const Json& track,
+                                           formats::AudioSourceSelection& selection,
+                                           std::optional<formats::SampleRange>& range);
 [[nodiscard]] Json encode(const metadata::MetadataDocument& document);
 [[nodiscard]] core::Result<metadata::MetadataDocument> decode_document(const Json& value);
 

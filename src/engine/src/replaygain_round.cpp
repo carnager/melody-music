@@ -492,18 +492,7 @@ Json encode(const ReplayGainRequest& request) {
                                   {"file", item.cue->file_index},
                                   {"track", item.cue->track_index}};
         }
-        if (item.selection.stream_index) {
-            encoded["stream"] = *item.selection.stream_index;
-        }
-        if (item.selection.subsong_index) {
-            encoded["subsong"] = *item.selection.subsong_index;
-        }
-        if (item.range) {
-            encoded["start"] = item.range->start_sample;
-            if (item.range->end_sample) {
-                encoded["end"] = *item.range->end_sample;
-            }
-        }
+        put_part(encoded, item.selection, item.range);
         items.push_back(std::move(encoded));
     }
     Json encoded{{"items", std::move(items)},
@@ -567,11 +556,8 @@ core::Result<ReplayGainRequest> decode_replaygain_request(const Json& value) {
             item.cue = ReplayGainItem::Cue{
                 .raw_cue_path = std::move(*sheet), .file_index = *file, .track_index = *track};
         }
-        item.selection.stream_index = optional_number<int>(entry, "stream");
-        item.selection.subsong_index = optional_number<int>(entry, "subsong");
-        if (const auto start = optional_number<std::int64_t>(entry, "start")) {
-            item.range = formats::SampleRange{
-                .start_sample = *start, .end_sample = optional_number<std::int64_t>(entry, "end")};
+        if (auto part = read_part(entry, item.selection, item.range); !part) {
+            return std::unexpected(std::move(part.error()));
         }
         request.items.push_back(std::move(item));
     }

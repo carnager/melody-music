@@ -3,6 +3,8 @@
 #pragma once
 
 #include "trackknife/core/result.hpp"
+#include "trackknife/formats/decoder.hpp"
+#include "trackknife/metadata/document.hpp"
 #include "trackknife/protocol/message.hpp"
 
 #include <cstddef>
@@ -24,6 +26,25 @@ namespace trackknife::engine {
 [[nodiscard]] protocol::Json encode_encoder_preset(const convert::EncoderPreset& preset);
 [[nodiscard]] core::Result<convert::EncoderPreset>
 decode_encoder_preset(const protocol::Json& value);
+
+// A track to convert into a file that is held: a whole file, whose tags are
+// read from it, or a part of one -- a CUE sheet's track, a stream, a subsong --
+// with the tags its file is to have.
+struct ConvertTrack {
+    std::string raw_path;
+    formats::AudioSourceSelection selection;
+    std::optional<formats::SampleRange> range;
+    metadata::MetadataDocument tags;
+
+    [[nodiscard]] bool part() const {
+        return range || selection != formats::AudioSourceSelection{};
+    }
+
+    friend bool operator==(const ConvertTrack&, const ConvertTrack&) = default;
+};
+
+[[nodiscard]] protocol::Json encode_convert_track(const ConvertTrack& track);
+[[nodiscard]] core::Result<ConvertTrack> decode_convert_track(const protocol::Json& value);
 
 // What a convert.apply made: each file it was asked for, where its
 // conversion went, and whether it was made or why not.

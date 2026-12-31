@@ -99,7 +99,9 @@ class Workspace;
 //     verified; one there already is passed over. It reports {completed,
 //     total} and finishes with {result: {files: [{source, target,
 //     converted, error}], passed, problems: [message]}} -- `converted` false
-//     on a dry run -- or {error}.
+//     on a dry run -- or {error}. With `held`, an id, in place of `to` and
+//     `layout`, it takes `tracks` (encode_convert_track) in place of `paths`:
+//     each into a file kept for the client, all of them or none.
 // `directory` is where conversions a client holds are kept until it puts them
 // in place.
 void register_convert_methods(protocol::Dispatcher& dispatcher,

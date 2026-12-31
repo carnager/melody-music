@@ -568,7 +568,11 @@ build_metadata_write_plan(const StagedMetadataSelection& selection, StagedMetada
                 add_issue(source, MetadataWritePlanIssueKind::conflicting_logical_edits,
                           planner_error(
                               core::ErrorCode::conflict,
-                              "logical occurrences stage different results for one physical field",
+                              "the tracks in this file would each write their own \u201c" +
+                                  (change.display_name.empty() ? change.canonical_name
+                                                               : change.display_name) +
+                                  "\u201d, and a file holds only one; Convert, in the same Apply, "
+                                  "makes a file of each",
                               source.raw_path),
                           change.field_index, intent_items);
             }

@@ -563,6 +563,54 @@ core::Result<std::string> decode_text(const Json& value) {
     return std::unexpected(malformed("text must be a string or {bytes}"));
 }
 
+void put_part(Json& track, const formats::AudioSourceSelection& selection,
+              const std::optional<formats::SampleRange>& range) {
+    if (selection.stream_index) {
+        track["stream"] = *selection.stream_index;
+    }
+    if (selection.subsong_index) {
+        track["subsong"] = *selection.subsong_index;
+    }
+    if (range) {
+        track["start"] = range->start_sample;
+        if (range->end_sample) {
+            track["end"] = *range->end_sample;
+        }
+    }
+}
+
+core::Result<void> read_part(const Json& track, formats::AudioSourceSelection& selection,
+                             std::optional<formats::SampleRange>& range) {
+    auto sound = true;
+    const auto number = [&track, &sound]<class T>(const char* name, std::optional<T>& into) {
+        const auto found = track.find(name);
+        if (found == track.end()) {
+            return;
+        }
+        // An unsigned one too large for its signed reading comes out negative.
+        const auto value = found->is_number_integer() ? found->get<std::int64_t>() : -1;
+        if (value < 0 || !std::in_range<T>(value)) {
+            sound = false;
+            return;
+        }
+        into = static_cast<T>(value);
+    };
+    std::optional<std::int64_t> start;
+    std::optional<std::int64_t> end;
+    number("stream", selection.stream_index);
+    number("subsong", selection.subsong_index);
+    number("start", start);
+    number("end", end);
+    if (!sound || (end && (!start || *end <= *start))) {
+        return std::unexpected(
+            malformed("a part of a file is {stream, subsong, start, end}, whole numbers"));
+    }
+    if (start) {
+        range = formats::SampleRange{.start_sample = *start, .end_sample = end};
+    }
+    return {};
+}
+
 Json encode(const metadata::MetadataDocument& document) {
     auto fields = Json::array();
     for (const auto& field : document.fields) {

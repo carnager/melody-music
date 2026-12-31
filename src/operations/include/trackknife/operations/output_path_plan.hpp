@@ -73,6 +73,12 @@ struct OutputPathPlanningItem {
     bool part_of_file{false};
 };
 
+// The name such a track goes by: its number and title, after the file's name
+// where the folder holds tracks of several files (`shared`). The file's alone
+// where it has neither.
+[[nodiscard]] std::string part_basename(const metadata::MetadataDocument& metadata,
+                                        std::string_view file_basename, bool shared);
+
 enum class ObservedOutputPathKind : std::uint8_t { file, directory, other };
 
 struct ObservedOutputPath {

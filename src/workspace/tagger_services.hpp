@@ -93,11 +93,11 @@ struct TaggerServices {
     // under these ids. Asynchronous; nothing to wait for.
     std::function<void(std::vector<operations::UndoRequest>, std::vector<std::string>)>
         release_undo;
-    // Files converted by the engine holding them with a preset, into a
+    // Tracks converted by the engine holding them with a preset, into a
     // folder of its own under an id until Apply puts them in place; told how
     // many of how many are done. Run on a worker.
     std::function<core::Result<engine::ConvertedFiles>(
-        std::vector<std::string>, convert::EncoderPreset, std::string,
+        std::vector<engine::ConvertTrack>, convert::EncoderPreset, std::string,
         std::function<void(std::size_t, std::size_t)>, const core::CancellationToken&)>
         convert{};
     // The person's saved encoder presets, beside the built-ins.

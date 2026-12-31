@@ -10,6 +10,19 @@ client keeps a path for what an older engine lacked.
 
 ## Protocol 1
 
+### Level 55 (2026-12-31)
+
+The tagger converts the tracks of a CUE sheet.
+
+- `convert.apply` with `held` takes `tracks` in place of `paths`: `[{path,
+  stream?, subsong?, start?, end?, tags?}]`. A track with any of the middle
+  four is that part of its file, in samples, and needs `tags`, the metadata
+  document its file gets; a whole file has none, its own are read. The answer's
+  `files` are the tracks' in the order asked. A part is named by its number and
+  title, after the file's name where the folder holds parts of several files.
+- A `replaygain.apply` item whose `stream`, `subsong`, `start` or `end` is not
+  a whole number is refused.
+
 ### Level 54 (2026-12-31)
 
 A CUE sheet's tracks keep what else the sheet says of them.

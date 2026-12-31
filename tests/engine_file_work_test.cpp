@@ -2504,27 +2504,29 @@ void the_engine_holds_what_it_converts(const std::filesystem::path& directory,
         return jobs.dispatcher.dispatch(protocol::Request{
             .id = 1, .method = "convert.discard", .params = over_the_wire({{"held", id}})});
     };
-    const protocol::Json paths{protocol::encode_raw_path(hires.string()),
-                               protocol::encode_raw_path(flac.string())};
-    require(jobs.run("convert.apply", {{"paths", paths},
+    const auto whole = [](const std::filesystem::path& path) {
+        return protocol::Json{{"path", protocol::encode_raw_path(path.string())}};
+    };
+    const auto tracks = protocol::Json::array({whole(hires), whole(flac)});
+    require(jobs.run("convert.apply", {{"tracks", tracks},
                                        {"held", held},
                                        {"to", protocol::encode_raw_path(folder.string())},
                                        {"encoder", encoder}})
                 .contains("refused"),
             "what is held is given no folder to go to");
-    require(jobs.run("convert.apply", {{"paths", paths}, {"held", held}, {"encoder", both}})
+    require(jobs.run("convert.apply", {{"tracks", tracks}, {"held", held}, {"encoder", both}})
                 .contains("refused"),
             "nor an encoder it would refuse to save");
 
     for (const auto* id : {"", ".", "../beside", "/"}) {
-        require(jobs.run("convert.apply", {{"paths", paths}, {"held", id}, {"encoder", encoder}})
+        require(jobs.run("convert.apply", {{"tracks", tracks}, {"held", id}, {"encoder", encoder}})
                         .contains("refused") &&
                     discard(id).error,
                 "nor held under anything but an id");
     }
 
     const auto outcome =
-        jobs.run("convert.apply", {{"paths", paths}, {"held", held}, {"encoder", encoder}});
+        jobs.run("convert.apply", {{"tracks", tracks}, {"held", held}, {"encoder", encoder}});
     require(outcome.contains("result"), "the engine converts them");
     const auto made = engine::decode_converted_files(outcome.at("result"));
     require(made && made->files.size() == 2U && made->problems.empty(), "both are converted");
@@ -2567,16 +2569,15 @@ void the_engine_holds_what_it_converts(const std::filesystem::path& directory,
     const auto other = materialize(fixtures, "tagged-tone-flac", folder / "Disc 2/02 Tagged.flac");
     std::ofstream{folder / "02 Tagged (FLAC 16-44).flac"} << "taken";
     const auto second = core::StableId::random().to_string();
-    const auto again = jobs.run("convert.apply", {{"paths",
-                                                   {protocol::encode_raw_path(flac.string()),
-                                                    protocol::encode_raw_path(other.string())}},
-                                                  {"held", second},
-                                                  {"encoder", encoder}});
+    const auto again =
+        jobs.run("convert.apply", {{"tracks", protocol::Json::array({whole(flac), whole(other)})},
+                                   {"held", second},
+                                   {"encoder", encoder}});
     require(again.contains("result") &&
                 std::filesystem::exists(converted / second / "0/02 Tagged (FLAC 16-44) 2.flac") &&
                 std::filesystem::exists(converted / second / "1/02 Tagged (FLAC 16-44).flac"),
             "what is made has a name of its own beside its original");
-    require(jobs.run("convert.apply", {{"paths", paths}, {"held", second}, {"encoder", encoder}})
+    require(jobs.run("convert.apply", {{"tracks", tracks}, {"held", second}, {"encoder", encoder}})
                 .contains("refused"),
             "an id holds one conversion");
 
@@ -2589,13 +2590,92 @@ void the_engine_holds_what_it_converts(const std::filesystem::path& directory,
     std::ofstream{folder / "03 Broken.flac"} << "no audio";
     const auto failed = core::StableId::random().to_string();
     const auto partly = jobs.run(
-        "convert.apply", {{"paths",
-                           {protocol::encode_raw_path(flac.string()),
-                            protocol::encode_raw_path((folder / "03 Broken.flac").string())}},
-                          {"held", failed},
-                          {"encoder", encoder}});
+        "convert.apply",
+        {{"tracks", protocol::Json::array({whole(flac), whole(folder / "03 Broken.flac")})},
+         {"held", failed},
+         {"encoder", encoder}});
     require(partly.contains("result") && !std::filesystem::exists(converted / failed),
             "all of them are held, or none");
+}
+
+// Parts of files -- a CUE sheet's tracks -- become files of their own, in the
+// order asked, with the tags they are given.
+void the_engine_holds_the_parts_of_a_file(const std::filesystem::path& directory) {
+    namespace metadata = trackknife::metadata;
+    const auto folder = directory / "discs";
+    std::filesystem::create_directories(folder);
+    for (const auto* disc : {"CD1.wav", "CD2.wav"}) {
+        write_wav_24_96(folder / disc);
+    }
+    const auto length = trackknife::formats::AudioDecoder::open((folder / "CD1.wav").string());
+    require(length && length->duration_samples(), "the disc has a length");
+    const auto samples = *length->duration_samples();
+    const auto part = [&folder](const char* disc, const std::int64_t start,
+                                const std::optional<std::int64_t> end, const char* number,
+                                const char* title) {
+        engine::ConvertTrack track{
+            .raw_path = (folder / disc).string(),
+            .selection = {},
+            .range = trackknife::formats::SampleRange{.start_sample = start, .end_sample = end},
+            .tags = {}};
+        for (const auto& [name, value] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"TRACKNUMBER", number}, {"TITLE", title}}) {
+            track.tags.fields.push_back(
+                metadata::MetadataField{.canonical_name = metadata::canonicalize_field_name(name),
+                                        .native_name = name,
+                                        .values = {value},
+                                        .qualifier = {},
+                                        .provenance = metadata::FieldProvenance::segment});
+        }
+        return track;
+    };
+    const auto third = samples / 3;
+    const std::vector tracks{part("CD1.wav", third, std::nullopt, "02", "Hob. XV/2"),
+                             part("CD1.wav", 0, third, "01", "Same"),
+                             part("CD2.wav", 0, third, "01", "Same")};
+    auto encoded = protocol::Json::array();
+    for (const auto& track : tracks) {
+        encoded.push_back(engine::encode_convert_track(track));
+        const auto decoded = engine::decode_convert_track(over_the_wire(encoded.back()));
+        require(decoded && *decoded == track, "a part of a file travels exactly");
+    }
+    for (const auto& [name, value] : std::initializer_list<std::pair<const char*, protocol::Json>>{
+             {"start", "0"}, {"start", -1}, {"end", 1.5}, {"end", 0}, {"stream", 4294967296LL}}) {
+        auto malformed = encoded[1];
+        malformed[name] = value;
+        require(!engine::decode_convert_track(malformed),
+                "a part that is not understood is not taken for the whole file");
+    }
+    auto untagged = encoded[1];
+    untagged.erase("tags");
+    require(!engine::decode_convert_track(untagged), "nor is one without its tags");
+
+    Jobs jobs{directory / "parts.sqlite3"};
+    const auto converted = directory / "converted-parts";
+    engine::register_convert_jobs(jobs.catalog, jobs.catalogue, converted);
+    const auto held = core::StableId::random().to_string();
+    const auto encoder =
+        engine::encode_encoder_preset(*trackknife::convert::find_encoder_preset("flac"));
+    const auto outcome =
+        jobs.run("convert.apply", {{"tracks", encoded}, {"held", held}, {"encoder", encoder}});
+    require(outcome.contains("result"), "the parts are converted");
+    const auto made = engine::decode_converted_files(outcome.at("result"));
+    require(made && made->files.size() == 3U && made->problems.empty(), "each into a file");
+    const std::vector<std::string> names{"CD1 - 02 - Hob. XV-2.flac", "CD1 - 01 - Same.flac",
+                                         "CD2 - 01 - Same.flac"};
+    for (std::size_t at = 0U; at < tracks.size(); ++at) {
+        const auto& file = made->files[at];
+        require(file.converted && file.source_raw_path == tracks[at].raw_path &&
+                    file.target_raw_path == (converted / held / "0" / names[at]).string(),
+                "in the order asked, named by number and title");
+        const auto tags = metadata::read_local_metadata(file.target_raw_path);
+        require(tags && tags->document.first_effective_value("title") ==
+                            tracks[at].tags.first_effective_value("title"),
+                "with its own title");
+        const auto opened = trackknife::formats::AudioDecoder::open(file.target_raw_path);
+        require(opened && opened->duration_samples() == (at == 0U ? samples - third : third),
+                "and exactly its own part of the sound");
+    }
 }
 
 int main(int argc, char** argv) {
@@ -2622,6 +2702,7 @@ int main(int argc, char** argv) {
     naming_and_destinations_are_the_engines(directory);
     the_engine_writes_replaygain_in_one_job(directory, argv[1]);
     the_engine_holds_what_it_converts(directory, argv[1]);
+    the_engine_holds_the_parts_of_a_file(directory);
     a_client_does_file_work_through_the_engine(directory, argv[1]);
     the_engine_makes_the_taggers_lookups(directory);
     the_engine_measures_as_this_process_would(directory, argv[1]);

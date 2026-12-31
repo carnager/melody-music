@@ -26,7 +26,6 @@
 #include <iterator>
 #include <map>
 #include <ranges>
-#include <set>
 #include <utility>
 
 namespace trackknife::bench {
@@ -38,21 +37,30 @@ namespace {
 carryArtwork(const std::vector<metadata::ArtworkWritePlanIntent>& staged,
              engine::ConvertedFiles& made, const operations::ArtworkFileAccess& artwork,
              const metadata::ArtworkStoragePolicy& policy, const core::CancellationToken& token) {
-    std::map<std::string, std::vector<metadata::ArtworkWritePlanIntent>> of_file;
+    struct Original {
+        std::vector<metadata::ArtworkWritePlanIntent> intents;
+        // Read once, though many tracks are made of the file.
+        std::optional<core::Result<metadata::LocalArtworkInventory>> covers;
+    };
+    std::map<std::string, Original> of_file;
     for (const auto& intent : staged) {
-        of_file[intent.raw_media_path].push_back(intent);
+        of_file[intent.raw_media_path].intents.push_back(intent);
     }
     const auto folder_only = !policy.embed && policy.write_folder_image;
     std::vector<metadata::ArtworkWritePlanIntent> carried;
     for (const auto& file : made.files) {
-        const auto intents = of_file.find(file.source_raw_path);
-        if (!file.converted || intents == of_file.end()) {
+        const auto source = of_file.find(file.source_raw_path);
+        if (!file.converted || source == of_file.end()) {
             continue;
         }
         const auto read = [&](const std::string& path) {
             return artwork.inventory(path, metadata::default_artwork_inventory_policy(), token);
         };
-        const auto original = read(file.source_raw_path);
+        auto& [intents, covers] = source->second;
+        if (!covers) {
+            covers = read(file.source_raw_path);
+        }
+        const auto& original = *covers;
         const auto converted = original ? read(file.target_raw_path) : original;
         if (!converted) {
             made.problems.push_back(core::display_raw_path(file.source_raw_path) +
@@ -64,7 +72,7 @@ carryArtwork(const std::vector<metadata::ArtworkWritePlanIntent>& staged,
              !metadata::is_qualified_artwork_adapter(converted->embedded_adapter_name))) {
             continue;
         }
-        std::ranges::move(metadata::carry_artwork_intents(intents->second, *original, *converted),
+        std::ranges::move(metadata::carry_artwork_intents(intents, *original, *converted),
                           std::back_inserter(carried));
     }
     return carried;
@@ -73,19 +81,7 @@ carryArtwork(const std::vector<metadata::ArtworkWritePlanIntent>& staged,
 } // namespace
 
 bool TaggerSession::convertAvailable() const {
-    if (!services_.convert || converted_ || grid_model_ == nullptr) {
-        return false;
-    }
-    // Whole files only: a CUE sheet's tracks, a stream or subsong of a file,
-    // are not files of their own to convert.
-    const auto& selection = grid_model_->selection();
-    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-        const auto& source = selection.source(item);
-        if (source.logical_track || source.cue_sheet) {
-            return false;
-        }
-    }
-    return true;
+    return services_.convert && !converted_ && grid_model_ != nullptr;
 }
 
 QString TaggerSession::convertTooltip() const {
@@ -95,12 +91,10 @@ QString TaggerSession::convertTooltip() const {
     if (converted_) {
         return QStringLiteral("Converted already: these are the files made");
     }
-    if (grid_model_ != nullptr && !convertAvailable()) {
-        return QStringLiteral("Tracks of a CUE sheet, or of one file, are not converted here");
-    }
-    return QStringLiteral("Converted first; the rest is done to the files made, which then go "
-                          "beside the originals, or where they are moved. The originals are left "
-                          "as they are");
+    return QStringLiteral(
+        "Converted first; the rest is done to the files made, which then go "
+        "beside the originals, or where they are moved. Each track of a CUE sheet "
+        "becomes a file of its own. The originals are left as they are");
 }
 
 std::map<std::string, std::string> TaggerSession::unplacedHomes() const {
@@ -181,22 +175,37 @@ void TaggerSession::startConversion() {
         showStickyStatus(QStringLiteral("Choose an encoder preset to convert with"));
         return;
     }
-    // Each file once, though several of its items be open.
+    // Each track once, though it be open several times.
     const auto& selection = grid_model_->selection();
-    std::vector<std::string> paths;
-    std::set<std::string> seen;
+    std::vector<engine::ConvertTrack> tracks;
+    std::vector<std::size_t> track_of_row;
+    std::map<std::pair<std::string, metadata::StagedLogicalIdentity>, std::size_t> seen;
     for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-        if (const auto& path = selection.source(item).raw_path; seen.insert(path).second) {
-            paths.push_back(path);
+        const auto& source = selection.source(item);
+        const auto& [part, range] = (*audio_sources_)[item];
+        const auto [track, added] = seen.try_emplace(
+            {source.raw_path,
+             {.stream_index = part.stream_index,
+              .subsong_index = part.subsong_index,
+              .start_sample = range ? std::optional{range->start_sample} : std::nullopt,
+              .end_sample = range ? range->end_sample : std::nullopt}},
+            tracks.size());
+        track_of_row.push_back(track->second);
+        if (added) {
+            tracks.push_back({.raw_path = source.raw_path,
+                              .selection = part,
+                              .range = range,
+                              .tags = source.baseline});
         }
     }
-    if (paths.empty()) {
+    if (tracks.empty()) {
         return;
     }
-    beginApply(ApplyKind::convert, paths.size());
+    beginApply(ApplyKind::convert, tracks.size());
     held_conversions_.push_back(core::StableId::random().to_string());
     convert_watcher_.setFuture(QtConcurrent::run(
-        [convert = services_.convert, paths = std::move(paths), preset = std::move(*preset),
+        [convert = services_.convert, tracks = std::move(tracks),
+         track_of_row = std::move(track_of_row), preset = std::move(*preset),
          held = held_conversions_.back(), progress = apply_progress_,
          cancellation = apply_cancellation_.token(),
          staged = artwork_ != nullptr ? artwork_->pendingIntents()
@@ -204,7 +213,7 @@ void TaggerSession::startConversion() {
          artwork = services_.tools.artwork, policy = SettingsKeys::artworkPolicy()]() mutable {
             return std::make_shared<core::Result<Conversion>>(
                 convert(
-                    std::move(paths), std::move(preset), held,
+                    std::move(tracks), std::move(preset), held,
                     [progress](const std::size_t done, const std::size_t of) {
                         progress->completed.store(done);
                         if (of > 0U) {
@@ -214,7 +223,9 @@ void TaggerSession::startConversion() {
                     cancellation)
                     .transform([&](engine::ConvertedFiles made) {
                         auto carried = carryArtwork(staged, made, artwork, policy, cancellation);
-                        return Conversion{.made = std::move(made), .artwork = std::move(carried)};
+                        return Conversion{.made = std::move(made),
+                                          .track_of_row = std::move(track_of_row),
+                                          .artwork = std::move(carried)};
                     }));
         }));
 }
@@ -237,35 +248,44 @@ void TaggerSession::finishConversion() {
         return;
     }
     const auto& made = (*outcome)->made;
-    RereadPaths converted;
+    const auto& track_of_row = (*outcome)->track_of_row;
     std::vector<PreparationFeedbackRow> rows;
-    for (const auto& file : made.files) {
+    for (std::size_t track = 0U; track < made.files.size(); ++track) {
+        const auto& file = made.files[track];
         if (file.converted) {
-            converted.emplace(file.source_raw_path, file.target_raw_path);
             continue;
         }
+        // Of several tracks of one file, which.
+        auto name = QString::fromStdString(core::display_raw_path(file.source_raw_path));
+        const auto row =
+            std::distance(track_of_row.begin(), std::ranges::find(track_of_row, track));
+        if (const auto item = static_cast<std::size_t>(row);
+            item < track_of_row.size() && grid_model_->selection().source(item).logical_track) {
+            name += QStringLiteral(" · ") + grid_model_->trackLabel(static_cast<int>(row));
+        }
         rows.push_back(PreparationFeedbackRow{
-            .file = QString::fromStdString(core::display_raw_path(file.source_raw_path)),
+            .file = name,
             .detail = file.error ? display_utf8(*file.error) : QStringLiteral("Not converted")});
     }
     for (const auto& problem : made.problems) {
         rows.push_back(PreparationFeedbackRow{.file = {}, .detail = display_utf8(problem)});
     }
     const auto& selection = grid_model_->selection();
-    for (std::size_t item = 0U; item < selection.item_count(); ++item) {
-        if (!converted.contains(selection.source(item).raw_path)) {
-            if (rows.empty()) {
-                rows.push_back(PreparationFeedbackRow{
-                    .file = QString::fromStdString(
-                        core::display_raw_path(selection.source(item).raw_path)),
-                    .detail = QStringLiteral("The engine did not say what it made of it")});
-            }
+    RowPaths converted;
+    for (std::size_t item = 0U; item < track_of_row.size() && rows.empty(); ++item) {
+        const auto& original = selection.source(item).raw_path;
+        const auto track = track_of_row[item];
+        if (track >= made.files.size() || made.files[track].source_raw_path != original) {
+            rows.push_back(PreparationFeedbackRow{
+                .file = QString::fromStdString(core::display_raw_path(original)),
+                .detail = QStringLiteral("The engine did not say what it made of it")});
             break;
         }
+        converted.emplace_back(item, made.files[track].target_raw_path);
     }
     // All or nothing: the editor goes on with what was made only when every
     // file was; the engine keeps none of it otherwise.
-    if (!rows.empty() || selection.item_count() == 0U) {
+    if (!rows.empty()) {
         const auto summary =
             QStringLiteral("Nothing was changed: the files below could not be converted, and "
                            "Apply goes on only with all of them.");
@@ -275,18 +295,19 @@ void TaggerSession::finishConversion() {
         return;
     }
     converted_ = true;
-    for (const auto& [original, file] : converted) {
-        homes_.emplace(file, std::filesystem::path{original}.parent_path().native());
+    for (const auto& file : made.files) {
+        homes_.emplace(file.target_raw_path,
+                       std::filesystem::path{file.source_raw_path}.parent_path().native());
     }
     if (artwork_ != nullptr && artwork_->hasPendingChanges()) {
         artwork_->replacePendingIntents(std::move((*outcome)->artwork));
     }
     converted_status_ =
         QStringLiteral("Converted %1 %2")
-            .arg(converted.size())
-            .arg(pluralized(converted.size(), QStringLiteral("file"), QStringLiteral("files")));
+            .arg(made.files.size())
+            .arg(pluralized(made.files.size(), QStringLiteral("file"), QStringLiteral("files")));
     // Read where they were made, the draft kept for them; Apply goes on.
-    readAgain(metadata::MetadataReread::converted, converted);
+    readAgain(metadata::MetadataReread::converted, std::move(converted));
 }
 
 } // namespace trackknife::bench

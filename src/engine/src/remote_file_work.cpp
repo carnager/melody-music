@@ -428,17 +428,17 @@ RemoteFileWork::replaygain(const ReplayGainRequest& request, const ReplayGainRep
 }
 
 core::Result<ConvertedFiles>
-RemoteFileWork::convert_held(const std::vector<std::string>& raw_paths,
+RemoteFileWork::convert_held(const std::vector<ConvertTrack>& tracks,
                              const convert::EncoderPreset& preset, const std::string& held,
                              const ConvertReport& report,
                              const core::CancellationToken& cancellation) {
-    auto paths = Json::array();
-    for (const auto& path : raw_paths) {
-        paths.push_back(protocol::encode_raw_path(path));
+    auto encoded = Json::array();
+    for (const auto& track : tracks) {
+        encoded.push_back(encode_convert_track(track));
     }
     auto outcome = requests::run_job(
         client(), "convert.apply",
-        Json{{"paths", std::move(paths)},
+        Json{{"tracks", std::move(encoded)},
              {"held", held},
              {"encoder", encode_encoder_preset(preset)}},
         [&report](const Json& reported) {

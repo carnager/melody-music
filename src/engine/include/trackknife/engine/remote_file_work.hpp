@@ -123,12 +123,13 @@ class RemoteFileWork final {
     [[nodiscard]] core::Result<void>
     release_undo_copies(std::span<const operations::UndoRequest> requests);
 
-    // These files converted by the engine with `preset`, into a folder of its
+    // These tracks converted by the engine with `preset`, into a folder of its
     // own under the id `held` (convert.apply {held}) until they are put in
-    // place or discarded; `report` hears how many of how many are done.
+    // place or discarded; `report` hears how many of how many are done. With
+    // no problem, the files answered are the tracks', in their order.
     using ConvertReport = std::function<void(std::size_t completed, std::size_t total)>;
     [[nodiscard]] core::Result<ConvertedFiles>
-    convert_held(const std::vector<std::string>& raw_paths, const convert::EncoderPreset& preset,
+    convert_held(const std::vector<ConvertTrack>& tracks, const convert::EncoderPreset& preset,
                  const std::string& held, const ConvertReport& report,
                  const core::CancellationToken& cancellation);
     // What is left of them removed (convert.discard).

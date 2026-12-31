@@ -364,8 +364,8 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                         }));
                 },
             // Converted where the files are, with Melody's preset.
-            .convert = [work](std::vector<std::string> paths, convert::EncoderPreset preset,
-                              std::string held,
+            .convert = [work](std::vector<engine::ConvertTrack> tracks,
+                              convert::EncoderPreset preset, std::string held,
                               std::function<void(std::size_t, std::size_t)> report,
                               const core::CancellationToken& cancellation)
                 -> core::Result<engine::ConvertedFiles> {
@@ -373,7 +373,7 @@ TaggerOpening editorServices(PresetService* presets, const EngineKey& work_engin
                     return core::fail(core::ErrorCode::unsupported,
                                       "No engine to convert the files");
                 }
-                return work->convert_held(paths, preset, held, report, cancellation);
+                return work->convert_held(tracks, preset, held, report, cancellation);
             },
             .load_encoder_presets = presetAction(presets, &PresetService::loadEncoderPresets),
             .folder_tops =

@@ -757,6 +757,12 @@ void TaggerSession::startSelection(RowPaths replacements) {
                     source.raw_path = std::move(path);
                     source.source_revision.reset();
                     source.needs_metadata_capture = true;
+                    if (reason == metadata::MetadataReread::converted) {
+                        // A track of a larger file has one of its own now.
+                        source.logical_track = false;
+                        source.cue_sheet.reset();
+                        source.logical_identity.reset();
+                    }
                     reading->rows[item] = reason;
                 }
             } else if (std::ranges::any_of(sources, &metadata::StagedMetadataSource::needs_read)) {
@@ -929,6 +935,10 @@ void TaggerSession::finishSelection() {
         return;
     }
     provisional_ = false;
+    if (reason == Reread::converted) {
+        audio_sources_ = std::make_shared<std::vector<MetadataPropertiesAudioSource>>(
+            grid_model_->selection().item_count());
+    }
     if (reason == Reread::written) {
         file_selection_->setCurrentIndex(grid_model_->index(current, 0),
                                          QItemSelectionModel::NoUpdate);
@@ -1990,14 +2000,18 @@ bool TaggerSession::readAgain(metadata::MetadataReread reason, const RereadPaths
         return false;
     }
     const auto& selection = grid_model_->selection();
-    RowPaths replacements;
+    RowPaths rows;
     for (std::size_t item = 0U; item < selection.item_count(); ++item) {
         const auto path = paths.find(selection.source(item).raw_path);
         if (path != paths.end()) {
-            replacements.emplace_back(item, path->second);
+            rows.emplace_back(item, path->second);
         }
     }
-    const auto count = replacements.size();
+    return readAgain(reason, std::move(rows));
+}
+
+bool TaggerSession::readAgain(metadata::MetadataReread reason, RowPaths rows) {
+    const auto count = rows.size();
     if (count == 0U) {
         return false;
     }
@@ -2014,7 +2028,7 @@ bool TaggerSession::readAgain(metadata::MetadataReread reason, const RereadPaths
         setStatus(QStringLiteral("Reading the files written…"));
     }
     emit changed();
-    startSelection(std::move(replacements));
+    startSelection(std::move(rows));
     return true;
 }
 

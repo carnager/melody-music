@@ -3,6 +3,7 @@
 #include "trackknife/engine/convert_wire.hpp"
 
 #include "trackknife/convert/preset.hpp"
+#include "trackknife/engine/file_work_wire.hpp"
 
 #include <utility>
 
@@ -88,6 +89,46 @@ core::Result<convert::EncoderPreset> decode_encoder_preset(const Json& value) {
     if (auto valid = convert::validate_encoder_preset(preset); !valid)
         return std::unexpected(std::move(valid.error()).with_context("param", "encoder"));
     return preset;
+}
+
+Json encode_convert_track(const ConvertTrack& track) {
+    Json value{{"path", protocol::encode_raw_path(track.raw_path)}};
+    if (track.part()) {
+        wire::put_part(value, track.selection, track.range);
+        value["tags"] = wire::encode(track.tags);
+    }
+    return value;
+}
+
+core::Result<ConvertTrack> decode_convert_track(const Json& value) {
+    const auto invalid = [](std::string message) {
+        return core::fail(core::ErrorCode::invalid_argument, std::move(message),
+                          {{"param", "tracks"}});
+    };
+    const auto path = value.is_object() ? value.find("path") : value.end();
+    if (path == value.end() || !path->is_string()) {
+        return invalid("a track is {path, ...}");
+    }
+    auto raw = protocol::decode_raw_path(path->get<std::string>());
+    if (!raw) {
+        return invalid("a path is not an encoded path");
+    }
+    ConvertTrack track{.raw_path = std::move(*raw), .selection = {}, .range = {}, .tags = {}};
+    if (auto part = wire::read_part(value, track.selection, track.range); !part) {
+        return invalid(part.error().message);
+    }
+    const auto tags = value.find("tags");
+    if (track.part() != (tags != value.end())) {
+        return invalid("a part of a file is given its tags, and a whole file has its own");
+    }
+    if (track.part()) {
+        auto decoded = wire::decode_document(*tags);
+        if (!decoded) {
+            return std::unexpected(std::move(decoded.error()).with_context("param", "tracks"));
+        }
+        track.tags = std::move(*decoded);
+    }
+    return track;
 }
 
 core::Result<ConvertedFiles> decode_converted_files(const Json& value) {

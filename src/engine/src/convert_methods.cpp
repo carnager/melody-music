@@ -43,20 +43,18 @@ using protocol::Json;
     return std::ranges::contains(extensions, extension);
 }
 
-// What a file's conversion is called beside it -- its own name with the
-// preset's extension, or, that being the file itself or taken, the preset's
-// name added: "01 Song (FLAC 16-44).flac", and a number where that is taken
-// too. What is there is never replaced, nor one this job makes (`planned`).
-[[nodiscard]] std::string beside_name(const std::filesystem::path& source,
+// What a conversion is called in its original's folder -- `stem` with the
+// preset's extension, or, that being the original itself or taken, the
+// preset's name added: "01 Song (FLAC 16-44).flac", and a number where that is
+// taken too. What is there is never replaced, nor one this job makes
+// (`planned`).
+[[nodiscard]] std::string beside_name(const std::filesystem::path& folder, const std::string& stem,
                                       const convert::EncoderPreset& preset,
                                       std::set<std::string>& planned) {
-    const auto folder = source.parent_path();
-    const auto stem = source.stem().native();
     const auto extension = "." + preset.file_extension;
     std::error_code looked;
     const auto free = [&](const std::filesystem::path& candidate) {
-        return candidate != source && !planned.contains(candidate.native()) &&
-               !std::filesystem::exists(candidate, looked);
+        return !planned.contains(candidate.native()) && !std::filesystem::exists(candidate, looked);
     };
     auto named = stem;
     named.append(" (").append(preset.display_name).append(")");
@@ -68,6 +66,21 @@ using protocol::Json;
     }
     planned.insert(candidate.native());
     return candidate.filename().native();
+}
+
+// A part's own name, with room left for what beside_name adds to it.
+[[nodiscard]] std::string part_stem(const ConvertTrack& track, const bool shared) {
+    const auto file = std::filesystem::path{track.raw_path}.stem().native();
+    auto name = operations::part_basename(track.tags, file, shared);
+    std::ranges::replace_if(name, [](const char c) { return c == '/' || c == '\0'; }, '-');
+    if (constexpr std::size_t longest = 160U; name.size() > longest) {
+        auto end = longest;
+        while (end > 0U && (static_cast<unsigned char>(name[end]) & 0xC0U) == 0x80U) {
+            --end;
+        }
+        name.resize(end);
+    }
+    return name;
 }
 
 // Where the conversions a client holds under this id are. Nothing for what is
@@ -85,9 +98,10 @@ held_folder(const std::filesystem::path& directory, const Json& params) {
 struct ConvertRequest {
     std::vector<std::string> paths;
     std::string to;
-    // Converted into this folder of the engine's own, for the client that
-    // names it to put in place -- the tagger's Convert step.
+    // These instead, converted into this folder of the engine's own, for the
+    // client that names it to put in place -- the tagger's Convert step.
     std::optional<std::filesystem::path> held;
+    std::vector<ConvertTrack> tracks;
     // The naming layout itself, as the asker holds it -- an engine
     // keeps none; none keeps the files' places below the music folder.
     std::optional<operations::OutputLayoutProfile> layout;
@@ -101,19 +115,21 @@ struct ConvertRequest {
 [[nodiscard]] core::Result<ConvertRequest> request_of(const Json& params,
                                                       const std::filesystem::path& directory) {
     ConvertRequest request;
-    const auto paths = params.find("paths");
-    if (paths == params.end() || !paths->is_array() || paths->empty() || paths->size() > 100'000) {
-        return std::unexpected(bad_params("between 1 and 100000 paths are required", "paths"));
-    }
-    for (const auto& encoded : *paths) {
-        auto raw = encoded.is_string() ? protocol::decode_raw_path(encoded.get<std::string>())
-                                       : core::Result<std::string>{std::unexpected(core::Error{})};
-        if (!raw) {
-            return std::unexpected(bad_params("a path is not an encoded path", "paths"));
-        }
-        request.paths.push_back(std::move(*raw));
+    const auto* const listed = params.contains("held") ? "tracks" : "paths";
+    const auto sources = params.find(listed);
+    if (sources == params.end() || !sources->is_array() || sources->empty() ||
+        sources->size() > 100'000) {
+        return std::unexpected(
+            bad_params(std::format("between 1 and 100000 {} are required", listed), listed));
     }
     if (params.contains("held")) {
+        for (const auto& encoded : *sources) {
+            auto track = decode_convert_track(encoded);
+            if (!track) {
+                return std::unexpected(std::move(track.error()));
+            }
+            request.tracks.push_back(std::move(*track));
+        }
         request.held = held_folder(directory, params);
         std::error_code looked;
         if (!request.held || std::filesystem::exists(*request.held, looked)) {
@@ -124,6 +140,15 @@ struct ConvertRequest {
                 bad_params("held conversions are put in place later; no to or layout", "held"));
         }
     } else {
+        for (const auto& encoded : *sources) {
+            auto raw = encoded.is_string()
+                           ? protocol::decode_raw_path(encoded.get<std::string>())
+                           : core::Result<std::string>{std::unexpected(core::Error{})};
+            if (!raw) {
+                return std::unexpected(bad_params("a path is not an encoded path", "paths"));
+            }
+            request.paths.push_back(std::move(*raw));
+        }
         auto to = protocol::decode_raw_path(params.value("to", std::string{}));
         if (!to || !std::filesystem::path{*to}.is_absolute()) {
             return std::unexpected(bad_params("to is an absolute folder, an encoded path", "to"));
@@ -240,7 +265,7 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue,
         }
         return [request = std::move(*request), layout = std::move(layout),
                 roots = std::move(roots)](const core::CancellationToken& token,
-                                          const JobRegistry::Reporter& report) {
+                                          const JobRegistry::Reporter& report) mutable {
             Json problems = Json::array();
             // Held only once all of them are made; until then, whatever ends
             // this leaves nothing behind.
@@ -288,9 +313,48 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue,
             std::map<std::string, std::vector<operations::OutputPathPlanningItem>> groups;
             std::vector<metadata::MetadataDocument> documents;
             std::vector<convert::ConversionScanItem> work;
+            // Held: each track in the order asked, a part of a file with the
+            // tags it was given. Files of one name in different folders are
+            // kept apart; parts of several files in one folder say which.
             std::set<std::string> beside_targets;
-            // Files of one name in different folders are kept apart.
             std::map<std::string, std::size_t> held_folders;
+            std::map<std::string, std::set<std::string>> parted;
+            const auto folder_of = [](const ConvertTrack& track) {
+                return std::filesystem::path{track.raw_path}.parent_path();
+            };
+            for (const auto& track : request.tracks) {
+                if (track.part()) {
+                    parted[folder_of(track).native()].insert(track.raw_path);
+                }
+            }
+            for (auto& track : request.tracks) {
+                if (token.is_cancellation_requested()) {
+                    return Json{{"error", Json{{"message", "stopped"}}}};
+                }
+                if (!track.part()) {
+                    auto read = metadata::read_local_metadata(track.raw_path, token);
+                    if (!read) {
+                        problems.push_back(protocol::displayable_text(track.raw_path) + ": " +
+                                           read.error().message);
+                        continue;
+                    }
+                    track.tags = std::move(read->document);
+                }
+                const auto folder = folder_of(track);
+                const auto stem = track.part()
+                                      ? part_stem(track, parted[folder.native()].size() > 1U)
+                                      : std::filesystem::path{track.raw_path}.stem().native();
+                const auto number =
+                    held_folders.try_emplace(folder.native(), held_folders.size()).first->second;
+                const auto target = *request.held / std::to_string(number) /
+                                    beside_name(folder, stem, request.preset, beside_targets);
+                work.push_back(convert::ConversionScanItem{.item_index = work.size(),
+                                                           .source_raw_path = track.raw_path,
+                                                           .selection = track.selection,
+                                                           .range = track.range,
+                                                           .destination_raw_path = target.native(),
+                                                           .metadata = std::move(track.tags)});
+            }
             for (const auto& path : sources) {
                 if (token.is_cancellation_requested()) {
                     return Json{{"error", Json{{"message", "stopped"}}}};
@@ -299,24 +363,6 @@ void register_convert_jobs(JobCatalog& jobs, LocalCatalogue& catalogue,
                 if (!read) {
                     problems.push_back(protocol::displayable_text(path) + ": " +
                                        read.error().message);
-                    continue;
-                }
-                if (request.held) {
-                    const auto number =
-                        held_folders
-                            .try_emplace(std::filesystem::path{path}.parent_path().native(),
-                                         held_folders.size())
-                            .first->second;
-                    const auto target = *request.held / std::to_string(number) /
-                                        beside_name(path, request.preset, beside_targets);
-                    work.push_back(
-                        convert::ConversionScanItem{.item_index = documents.size(),
-                                                    .source_raw_path = path,
-                                                    .selection = {},
-                                                    .range = std::nullopt,
-                                                    .destination_raw_path = target.native(),
-                                                    .metadata = read->document});
-                    documents.push_back(std::move(read->document));
                     continue;
                 }
                 const auto group = layout ? std::string{} : root_of(path);

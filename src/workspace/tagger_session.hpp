@@ -634,6 +634,7 @@ class TaggerSession final : public QObject {
     void rememberWrite(std::vector<operations::UndoRequest> requests);
     void readWrittenAgain();
     bool readAgain(metadata::MetadataReread reason, const RereadPaths& paths);
+    bool readAgain(metadata::MetadataReread reason, RowPaths rows);
     void writeUndone(std::shared_ptr<core::Result<std::vector<operations::UndoOutcome>>> outcome);
     void releaseUndoCopies();
     void previewProposals(metadata::MetadataProposalSet proposals);
@@ -663,9 +664,11 @@ class TaggerSession final : public QObject {
     // Of the files open, those not in place yet.
     [[nodiscard]] std::map<std::string, std::string> unplacedHomes() const;
     QString converted_status_;
-    // What was made, and the pending covers carried onto it.
+    // What was made, a file for each track asked for; the track each row is of;
+    // and the pending covers carried onto the files.
     struct Conversion {
         engine::ConvertedFiles made;
+        std::vector<std::size_t> track_of_row;
         std::vector<metadata::ArtworkWritePlanIntent> artwork;
     };
     QFutureWatcher<std::shared_ptr<core::Result<Conversion>>> convert_watcher_;

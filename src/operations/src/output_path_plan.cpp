@@ -387,6 +387,20 @@ core::Result<void> validate_destination_profile(const DestinationProfile& profil
     return validate_utf8(profile.name, "destination name");
 }
 
+std::string part_basename(const metadata::MetadataDocument& metadata,
+                          const std::string_view file_basename, const bool shared) {
+    std::string name;
+    const auto add = [&name](const std::string_view part) {
+        name.append(name.empty() || part.empty() ? "" : " - ").append(part);
+    };
+    if (shared) {
+        add(file_basename);
+    }
+    add(metadata.first_effective_value("tracknumber").value_or(""));
+    add(metadata.first_effective_value("title").value_or(""));
+    return name.empty() ? std::string{file_basename} : name;
+}
+
 core::Result<OutputPathPlan>
 plan_output_paths(const std::span<const OutputPathPlanningItem> items,
                   const OutputPathOperationSelection operations, OutputLayoutProfile layout,
@@ -547,18 +561,9 @@ plan_output_paths(const std::span<const OutputPathPlanningItem> items,
             item.source.raw_basename =
                 dot == std::string::npos || dot == 0U ? filename : filename.substr(0U, dot);
             if (input.part_of_file) {
-                std::string name;
-                const auto add = [&name](const std::string& part) {
-                    name += (name.empty() || part.empty() ? "" : " - ") + part;
-                };
-                if (shared_folders.contains(source.substr(0U, slash))) {
-                    add(item.source.raw_basename);
-                }
-                add(input.final_metadata.first_effective_value("tracknumber").value_or(""));
-                add(input.final_metadata.first_effective_value("title").value_or(""));
-                if (!name.empty()) {
-                    item.source.raw_basename = std::move(name);
-                }
+                item.source.raw_basename =
+                    part_basename(input.final_metadata, item.source.raw_basename,
+                                  shared_folders.contains(source.substr(0U, slash)));
             }
         } else {
             const auto spoken_of = input.home_raw_path
