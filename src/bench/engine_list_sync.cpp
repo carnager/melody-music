@@ -11,6 +11,7 @@
 
 #include <format>
 #include <functional>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -53,6 +54,70 @@ prints_of(const std::vector<EngineListItem>& items) {
 }
 
 [[nodiscard]] std::string id_text(const Json& answer) { return answer.value("id", std::string{}); }
+
+struct ListVersion {
+    std::string name;
+    std::vector<EngineListItem> items;
+};
+
+struct MergedList {
+    ListVersion list;
+    // Something the window's user did is in it, and not in the engine's.
+    bool edited{false};
+};
+
+// This window's version of a list and its engine's as one, both made from
+// `base` -- none, it is not known. What a user edits is the name, and which
+// entries there are in what order: edited so on both sides they are two lists,
+// and nothing is returned. What an entry says, its path and its tags, is read
+// from its file and no edit: where the engine changed it, the engine's stands.
+[[nodiscard]] std::optional<MergedList> merge_lists(const std::string* base_name,
+                                                    const std::span<const ListEntryPrint> base,
+                                                    ListVersion mine, ListVersion theirs) {
+    const auto same_entries = [](const auto& left, const auto& right, auto entry_of_left) {
+        return std::ranges::equal(left, right, {}, entry_of_left, &EngineListItem::entry_id);
+    };
+    const auto edited = [&](const std::vector<EngineListItem>& items) {
+        return base_name == nullptr || !same_entries(base, items, &ListEntryPrint::entry);
+    };
+    const auto named = [&](const std::string& name) {
+        return base_name == nullptr || *base_name != name;
+    };
+    const bool differ = !same_entries(mine.items, theirs.items, &EngineListItem::entry_id);
+    const bool mine_edited = differ && edited(mine.items);
+    const bool mine_named = mine.name != theirs.name && named(mine.name);
+    if ((mine_edited && edited(theirs.items)) || (mine_named && named(theirs.name))) {
+        return std::nullopt;
+    }
+    std::unordered_map<core::StableId, std::size_t> before;
+    before.reserve(base.size());
+    for (const auto& entry : base) {
+        before.emplace(entry.entry, entry.print);
+    }
+    auto& kept = mine_edited ? mine.items : theirs.items;
+    auto& other = mine_edited ? theirs.items : mine.items;
+    std::unordered_map<core::StableId, EngineListItem*> others;
+    others.reserve(other.size());
+    for (auto& item : other) {
+        others.emplace(item.entry_id, &item);
+    }
+    for (auto& item : kept) {
+        const auto found = others.find(item.entry_id);
+        if (found == others.end()) {
+            continue;
+        }
+        const auto was = before.find(item.entry_id);
+        const bool engine_changed =
+            was == before.end() ||
+            was->second != EngineListSync::fingerprint(mine_edited ? *found->second : item);
+        if (engine_changed == mine_edited) {
+            item = std::move(*found->second);
+        }
+    }
+    return MergedList{.list = {.name = mine_named ? std::move(mine.name) : std::move(theirs.name),
+                               .items = std::move(kept)},
+                      .edited = mine_edited || mine_named};
+}
 
 } // namespace
 
@@ -128,10 +193,10 @@ std::size_t EngineListSync::fingerprint(const EngineListItem& item) {
 }
 
 namespace {
-persistence::ListDocument document_of(const core::StableId& id, const Json& answer,
+persistence::ListDocument document_of(const core::StableId& id, std::string name,
                                       const EngineKey& engine, std::vector<EngineListItem> items) {
     persistence::ListDocument document{.id = id,
-                                       .name = answer.value("name", std::string{}),
+                                       .name = std::move(name),
                                        .pinned = false,
                                        .dirty = false,
                                        .items = {},
@@ -178,7 +243,7 @@ std::optional<persistence::ListDocument> EngineListSync::opened(const Json& answ
     if (removals_.erase({engine, id}) > 0) {
         storeRemovals();
     }
-    return document_of(*parsed, answer, engine, std::move(items));
+    return document_of(*parsed, known.name, engine, std::move(items));
 }
 
 void EngineListSync::setEngine(const EngineKey& key, EnginePlayback* playback) {
@@ -242,7 +307,11 @@ EngineKey EngineListSync::keyOf(const EnginePlayback* playback) const {
     return {};
 }
 
-void EngineListSync::edited(const core::StableId& id) { known_[id.to_string()].pending = true; }
+void EngineListSync::edited(const core::StableId& id, std::string name) {
+    auto& known = known_[id.to_string()];
+    known.pending = true;
+    known.name = std::move(name);
+}
 
 void EngineListSync::restoreRevision(const core::StableId& id, const quint64 revision) {
     if (revision) {
@@ -718,8 +787,9 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
             auto entries = prints_of(items);
             const auto revision = answer->value("revision", std::uint64_t{0});
             const auto name = answer->value("name", std::string{});
+            const bool local = known.dirty || known.pending || (known.acked && !inStep(known));
             // An edit not saved yet counts: compared is what is shown now.
-            if (known.pending) {
+            if (local) {
                 if (auto shown = self->items_of_(*parsed)) {
                     known.local = prints_of(*shown);
                     known.items = std::move(*shown);
@@ -727,27 +797,49 @@ void EngineListSync::fetch(const std::string& id, const EngineKey& key, const Fe
             }
             const bool same = known.local && *known.local == *entries && known.name == name;
             const bool changed = revision != (known.acked ? known.acked->revision : known.base);
-            const bool local = known.dirty || known.pending || (known.acked && !inStep(known));
-            known.acked = Acked{.revision = revision, .name = name, .snapshot = std::move(entries)};
             known.missing = false;
             if (known.notified > revision) {
+                // Changed again since. What both versions come from is still
+                // what was acknowledged, not this one in between.
                 self->fetch(id, key, why);
-            } else if (same || known.overwrite || (local && !changed)) {
+                finish();
+                return;
+            }
+            const auto base = std::exchange(
+                known.acked,
+                Acked{.revision = revision, .name = name, .snapshot = std::move(entries)});
+            if (same || known.overwrite || (local && !changed)) {
                 if (same) {
                     known.base = revision;
                 }
                 self->sync(id);
-            } else if (local) {
-                known.conflict = true;
-                self->sync(id);
             } else {
-                known.base = revision;
-                known.local = known.acked->snapshot;
+                // A question already asked stays one until it is answered.
+                std::optional<MergedList> merged;
+                if (!local) {
+                    merged = MergedList{.list = {.name = name, .items = std::move(items)}};
+                } else if (known.items && !known.conflict) {
+                    merged = merge_lists(base ? &base->name : nullptr,
+                                         base ? base->entries() : std::span<const ListEntryPrint>{},
+                                         {.name = known.name, .items = std::move(*known.items)},
+                                         {.name = name, .items = std::move(items)});
+                }
+                // Read from the tab again when there is something to send.
                 known.items.reset();
-                known.name = name;
-                known.conflict = false;
-                known.asked = false;
-                emit self->adopted(document_of(*parsed, *answer, key, std::move(items)));
+                if (merged) {
+                    known.base = revision;
+                    known.local = prints_of(merged->list.items);
+                    known.name = merged->list.name;
+                    known.dirty = merged->edited;
+                    known.conflict = false;
+                    known.asked = false;
+                    auto document = document_of(*parsed, std::move(merged->list.name), key,
+                                                std::move(merged->list.items));
+                    document.dirty = merged->edited;
+                    emit self->adopted(document);
+                } else {
+                    known.conflict = true;
+                }
                 self->sync(id);
             }
             finish();

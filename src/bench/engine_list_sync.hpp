@@ -32,7 +32,8 @@ class EnginePlayback;
 
 // Every tab is a working list on its engine, for the queue to follow and for
 // other clients to see what plays. The window keeps a recovery cache. After the first upload only
-// edits travel. If the revision changed while we edited, the user decides which to keep.
+// edits travel. What changed on both sides is put together; only a list edited in both
+// places at once is two, and the user decides which to keep.
 class EngineListSync final : public QObject {
     Q_OBJECT
 
@@ -57,7 +58,8 @@ class EngineListSync final : public QObject {
     // A tab closed for good: its list is deleted from its engine, now or once
     // that is reached.
     void closed(const core::StableId& id);
-    void edited(const core::StableId& id);
+    // Edited here, and named so now; its entries are read when they are needed.
+    void edited(const core::StableId& id, std::string name);
     void restoreRevision(const core::StableId& id, quint64 revision);
     [[nodiscard]] quint64 revisionOf(const core::StableId& id) const;
     // One list, sent now rather than at the next save, and `then`
@@ -87,13 +89,14 @@ class EngineListSync final : public QObject {
     [[nodiscard]] bool busy() const noexcept { return in_flight_ > 0; }
 
   signals:
-    // The engine's version of a list open here, to be shown in its place.
+    // The engine's version of a list open here, with what was edited here
+    // since, to be shown in its place.
     void adopted(const persistence::ListDocument& document);
     // Deleted by another client.
     void removedElsewhere(const QString& id);
     void synchronized(const QString& id);
-    // A playlist changed on its engine since this window read it, and this
-    // window has changes of its own to it.
+    // A list was edited on its engine since this window read it, and this
+    // window has edits of its own to it.
     void conflicted(const QString& id);
     // Something is ready to be sent: the window should save.
     void wantsSave();

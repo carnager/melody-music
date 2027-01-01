@@ -29,6 +29,7 @@ class BenchMainWindowTest::EngineLists final : public window_test::Fixture {
     void theWindowsListsAreOnItsEngine();
     void listsTravelAsEdits();
     void anotherClientsListChangesReachTheWindow();
+    void filesRenamedUnderATabAskNothing();
     void aListChangedWhileClosedIsTakenUpOnOpening();
     void aPlaylistOpensAsATab();
     void aTabChangesItsPlaylistOnlyWhenSaved();
@@ -473,6 +474,92 @@ void BenchMainWindowTest::EngineLists::anotherClientsListChangesReachTheWindow()
     // Deleted elsewhere: the tab closes, with nothing asked.
     QVERIFY((*other)->call("list.delete", protocol::Json{{"id", id}}));
     QTRY_VERIFY(window.workspace_->tabForDocument(qid) == nullptr);
+    (*other)->close();
+}
+
+// A file renamed while its tab is open: the engine gives its lists the new
+// path, file after file, while the window reads the same tracks again, or its
+// user edits the list. Those are not two versions of a list, so nothing is
+// asked, and neither side's change is lost.
+void BenchMainWindowTest::EngineLists::filesRenamedUnderATabAskNothing() {
+    BenchMainWindow window;
+    window.show();
+    QTRY_VERIFY(window.workspace_->lists_restored_);
+    QTRY_VERIFY(window.localPlayback() != nullptr && window.localPlayback()->active());
+    auto other = protocol::Client::connect(protocol::Endpoint{
+        .socket = engine_.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(other.has_value());
+    auto* tab = window.workspace_->addList(persistence::ListDocument{.id = core::StableId::random(),
+                                                                     .name = "test",
+                                                                     .pinned = false,
+                                                                     .dirty = false,
+                                                                     .items = {}},
+                                           true);
+    const auto id = tab->document.id.to_string();
+    const auto row_of = [](const std::string& path, const std::string& title) {
+        LocalTrackRow row;
+        row.raw_path = path;
+        row.title = title;
+        return row;
+    };
+    tab->model->appendRows(
+        {row_of("/music/renamed/a.flac", "a"), row_of("/music/renamed/b.flac", "b")});
+    window.workspace_->persistNow(false);
+    const auto stored = [&other, &id] {
+        std::pair<std::string, std::vector<std::string>> list;
+        if (auto got = (*other)->call("list.get", protocol::Json{{"id", id}})) {
+            list.first = got->value("name", std::string{});
+            for (const auto& item : got->at("items")) {
+                list.second.push_back(
+                    protocol::decode_raw_path(item.at("path").get<std::string>()).value());
+            }
+        }
+        return list;
+    };
+    QTRY_COMPARE(stored().second.size(), std::size_t{2});
+    QTRY_VERIFY(!window.workspace_->list_sync_->busy());
+
+    // Renamed on the engine, and the window changes the list before it hears.
+    const auto renamed = [&](const std::string& from, const std::string& to,
+                             const std::function<void()>& meanwhile) {
+        QVERIFY((*other)->call(
+            "list.relocate",
+            protocol::Json{{"moves", protocol::Json::array({protocol::Json{
+                                         {"from", protocol::encode_raw_path(from)},
+                                         {"to", protocol::encode_raw_path(to)}}})}}));
+        meanwhile();
+    };
+    const auto settled = [&](const std::string& name, const std::vector<std::string>& paths) {
+        QTRY_COMPARE(rowPaths(*tab->model), paths);
+        QTRY_COMPARE(stored(), std::pair(name, paths));
+        QTRY_VERIFY(!window.workspace_->list_sync_->busy());
+        QVERIFY(window.findChild<QMessageBox*>(QStringLiteral("bench-list-conflict")) == nullptr);
+        QCOMPARE(displayText(tab->document.name), QString::fromStdString(name));
+    };
+
+    // Its tracks read again: no edit of anyone's.
+    renamed("/music/renamed/a.flac", "/music/renamed/01.flac", [&] {
+        auto rows = tab->model->rows();
+        rows.back().title = "b, read again";
+        tab->model->replaceRows(std::move(rows));
+        window.workspace_->persistNow(false);
+    });
+    settled("test", {"/music/renamed/01.flac", "/music/renamed/b.flac"});
+    QCOMPARE(tab->model->rows().back().title, std::string{"b, read again"});
+
+    // A track added to it.
+    renamed("/music/renamed/b.flac", "/music/renamed/02.flac", [&] {
+        tab->model->appendRows({row_of("/music/renamed/c.flac", "c")});
+        window.workspace_->markTabDirty(*tab);
+        window.workspace_->persistNow(false);
+    });
+    settled("test", {"/music/renamed/01.flac", "/music/renamed/02.flac", "/music/renamed/c.flac"});
+
+    // The tab given another name, and not saved yet when the window hears.
+    renamed("/music/renamed/c.flac", "/music/renamed/03.flac",
+            [&] { window.workspace_->renameList(*tab, QStringLiteral("other")); });
+    settled("other",
+            {"/music/renamed/01.flac", "/music/renamed/02.flac", "/music/renamed/03.flac"});
     (*other)->close();
 }
 

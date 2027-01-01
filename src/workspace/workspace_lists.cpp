@@ -227,7 +227,7 @@ void Workspace::adoptEngineList(const persistence::ListDocument& document) {
     }
     tab->model->replaceRows(std::move(rows));
     tab->document.name = document.name;
-    tab->document.dirty = false;
+    tab->document.dirty = document.dirty;
     if (transport_ && transport_->state().list == document_text(document.id)) {
         attachSharedList(transport_->state().list, false);
     }
@@ -826,7 +826,7 @@ void Workspace::sendTab(ListTab& tab) {
         return;
     }
     tab.document.dirty = true;
-    list_sync_->edited(tab.document.id);
+    list_sync_->edited(tab.document.id, tab.document.name);
     view_->refreshTabChrome(tab);
     schedulePersist();
 }
