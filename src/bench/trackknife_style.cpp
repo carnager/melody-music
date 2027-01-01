@@ -692,8 +692,14 @@ void TrackknifeStyle::drawControl(const ControlElement element, const QStyleOpti
                                      ? QIcon::Active
                                      : QIcon::Normal);
         const auto state = button->state.testFlag(State_On) ? QIcon::On : QIcon::Off;
-        label.icon = tool_button_icon(button->icon, button->rect.size().boundedTo(button->iconSize),
-                                      painter->device()->devicePixelRatioF(), mode, state);
+        const auto size = button->rect.size().boundedTo(button->iconSize);
+        // Up Next slides down to one pixel. AppKit can trap drawing a
+        // native symbol (notably go-next) at that size.
+        if (size.width() <= 1 || size.height() <= 1) {
+            return;
+        }
+        label.icon = tool_button_icon(button->icon, size, painter->device()->devicePixelRatioF(),
+                                      mode, state);
         QProxyStyle::drawControl(element, &label, painter, widget);
         return;
     }
