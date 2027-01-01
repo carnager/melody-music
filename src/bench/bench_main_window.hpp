@@ -173,7 +173,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     void settleListConflict(const QString& id);
     // The lists of every engine this window reaches, to open one as a tab.
     void showOpenListDialog();
-    // This computer's tabs before the remote engine's, always.
+    // The library's tabs before the other engines', always.
     void keepTabGroupsTogether();
     void refreshTabsOf(const EngineKey& engine);
     // Where a view's engine stands among this window's: 0 for this computer.
@@ -250,10 +250,12 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     // stops with its tab.
     void closeTabAsked(int index);
     // Most-recently-visited tabs, newest first, so closing one returns to
-    // where you came from rather than to its neighbour.
+    // where you came from rather than to its neighbour, and an engine's tabs
+    // come back with the one last shown.
     QList<QPointer<QWidget>> tab_visit_history_;
     void rememberTabVisit(QWidget* tab);
-    [[nodiscard]] QPointer<QWidget> previouslyVisitedTab(QWidget* closed) const;
+    [[nodiscard]] QWidget* lastVisitedTab(const EngineKey& engine,
+                                          const QWidget* except = nullptr) const;
     void closeCurrentTab();
     void createList();
     void createListOn(const EngineKey& engine);
@@ -579,7 +581,7 @@ class BenchMainWindow final : public QMainWindow, public WorkspaceView {
     QMenu* buffer_menu_{nullptr};
     QActionGroup* buffer_group_{nullptr};
     QMenu* tab_context_menu_{nullptr};
-    // "Continue with" -- the dynamic playlist rules, filled as the
+    // "Continue with" -- the auto queue rules, filled as the
     // tab menu opens.
     QMenu* continue_menu_{nullptr};
     void fillContinueMenu();

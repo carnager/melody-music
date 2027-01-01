@@ -109,7 +109,7 @@ optional.
 Play counts, last played, resume, ratings on a 0–10 scale, album shuffle and
 history queries all live in the engine that plays the music, and scrobbling
 happens there too. Ratings can be written into the files,
-and a list can continue by a dynamic playlist's rule when it ends.
+and a list can continue by an auto queue's rule when it ends.
 
 - [ ] Calendar-relative time operators in queries.
 - [ ] Continuing a list with related tracks from Last.fm. Online similarity

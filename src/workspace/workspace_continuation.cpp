@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// A list continues with a dynamic playlist's rule. The
+// A list continues with an auto queue's rule. The
 // rules are the engine's; the window chooses one by its id, and hands each
 // engine the rules it kept itself before, once.
 
@@ -66,7 +66,7 @@ void Workspace::setContinuation(const ListTab& tab, const QString& rule_id) {
     if (std::ranges::none_of(rules, [&rule_id](const auto& definition) {
             return definition.id == rule_id && continuable(definition);
         })) {
-        view_->showMessage(tr("That dynamic playlist is gone"), 5'000);
+        view_->showMessage(tr("That auto queue is gone"), 5'000);
         return;
     }
     playback->setContinuation(document_text(tab.document.id), rule_id);

@@ -75,7 +75,7 @@ configuration methods.
   own; `RemoteCatalogue` is the same interface over the protocol, which the
   window uses for every engine, this computer's included.
 - **Workspace** (`workspace.hpp`) owns the playlists and the open tabs' lists, their
-  revisions and ordered entries, favourites and dynamic playlists. Playlists
+  revisions and ordered entries, favourites and auto queues. Playlists
   also have files in the playlist folder. The player applies edits to the
   tab that plays by entry ID.
 - **Player and outputs** (`player.hpp`, `outputs.hpp`) keep one queue,

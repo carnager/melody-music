@@ -183,8 +183,7 @@ bool BenchMainWindow::eventFilter(QObject* watched, QEvent* event) {
                                   ? click->position().toPoint()
                                   : tabs_->tabBar()->mapFrom(tabs_, click->position().toPoint());
         if (click->button() == Qt::LeftButton && position.y() >= 0 &&
-            position.y() < tabs_->tabBar()->height() &&
-            static_cast<PlaybackTabWidget*>(tabs_)->bar().tabUnder(position) < 0) {
+            position.y() < tabs_->tabBar()->height() && tabs_->tabBar()->tabAt(position) < 0) {
             // Not inside the mouse event: the name is asked in a dialog of its own.
             QMetaObject::invokeMethod(this, &BenchMainWindow::createList, Qt::QueuedConnection);
             return true;
@@ -210,8 +209,7 @@ bool BenchMainWindow::handleTabTrackDrop(QAbstractItemView* source, QDropEvent* 
         drop->ignore();
         return true;
     }
-    return handleTrackDropOnTab(source, drop,
-                                static_cast<PlaybackTabWidget*>(tabs_)->bar().tabUnder(position));
+    return handleTrackDropOnTab(source, drop, tabs_->tabBar()->tabAt(position));
 }
 
 bool BenchMainWindow::handleTrackDropOnTab(QAbstractItemView* source, QDropEvent* drop,

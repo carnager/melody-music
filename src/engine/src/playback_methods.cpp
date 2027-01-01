@@ -202,7 +202,7 @@ Json to_json(const Player::State& state) {
     rendered["list"] = state.queue_list.empty() ? Json(nullptr) : Json(state.queue_list);
     rendered["playlist"] =
         state.queue_playlist.empty() ? Json(nullptr) : Json(state.queue_playlist);
-    // The dynamic playlist rule the queue is the selection of.
+    // The auto queue rule the queue is the selection of.
     rendered["dynamic_rule"] = state.queue_rule.empty() ? Json(nullptr) : Json(state.queue_rule);
     rendered["requests"] = state.requests;
     rendered["requests_revision"] = state.requests_revision;

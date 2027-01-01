@@ -41,7 +41,7 @@ _STATES = {
 # Covers are asked for at this size: the engine scales them where the file is.
 _COVER_SIZE = 600
 
-# The engine's dynamic playlists, browsed and played by their id.
+# The engine's auto queues, browsed and played by their id.
 _DYNAMIC = "melody://dynamic"
 _RULE = _DYNAMIC + "/"
 
@@ -106,14 +106,14 @@ class MelodyPlayer(MediaPlayerEntity):
         self._shown: tuple[str | None, str | None] = (None, None)
         self._outputs: list[dict[str, Any]] = []
         self._cover_path: str | None = None
-        # The dynamic playlist the queue is the selection of, and
+        # The auto queue the queue is the selection of, and
         # every rule's name, so the attribute can name it.
         self._rule: str | None = None
         self._rule_names: dict[str, str] = {}
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Which dynamic playlist the queue is, by id -- what automations match."""
+        """Which auto queue the queue is, by id -- what automations match."""
         return {
             "dynamic_playlist_id": self._rule,
             "dynamic_playlist": self._rule_names.get(self._rule) if self._rule else None,
@@ -148,7 +148,7 @@ class MelodyPlayer(MediaPlayerEntity):
         try:
             await self._rules()
         except MelodyError as err:
-            _LOGGER.debug("Reading melodyd's dynamic playlists failed: %s", err)
+            _LOGGER.debug("Reading melodyd's auto queues failed: %s", err)
         self._sequence = -1
         self._shown = (None, None)
         self._apply_state(state)
@@ -349,7 +349,7 @@ class MelodyPlayer(MediaPlayerEntity):
         await self._refresh_outputs()
 
     async def _rules(self) -> list[dict[str, Any]]:
-        """The engine's dynamic playlists, Last.fm's too."""
+        """The engine's auto queues, Last.fm's too."""
         answer = await self._connection.call("dynamic.rules")
         rules = list(answer.get("rules", []))
         self._name_rules(rules)
@@ -362,7 +362,7 @@ class MelodyPlayer(MediaPlayerEntity):
     async def async_browse_media(
         self, media_content_type: MediaType | str | None = None, media_content_id: str | None = None
     ) -> BrowseMedia:
-        """The engine's dynamic playlists, each one to play."""
+        """The engine's auto queues, each one to play."""
         if media_content_id not in (None, "", _DYNAMIC):
             raise BrowseError(f"melodyd has nothing at {media_content_id}")
         try:
@@ -373,7 +373,7 @@ class MelodyPlayer(MediaPlayerEntity):
             media_class=MediaClass.DIRECTORY,
             media_content_id=_DYNAMIC,
             media_content_type=MediaType.PLAYLIST,
-            title="Dynamic playlists",
+            title="Auto queues",
             can_play=False,
             can_expand=True,
             children_media_class=MediaClass.PLAYLIST,
@@ -393,7 +393,7 @@ class MelodyPlayer(MediaPlayerEntity):
     async def async_play_media(
         self, media_type: MediaType | str, media_id: str, **kwargs: Any
     ) -> None:
-        """Play a dynamic playlist: as browsed, or by its name or id."""
+        """Play an auto queue: as browsed, or by its name or id."""
         if media_id.startswith(_RULE):
             rule = media_id.removeprefix(_RULE)
         else:
@@ -406,7 +406,7 @@ class MelodyPlayer(MediaPlayerEntity):
                 next((r for r in rules if r.get("name", "").casefold() == media_id.casefold()), None),
             )
             if found is None:
-                raise HomeAssistantError(f"melodyd has no dynamic playlist called {media_id}")
+                raise HomeAssistantError(f"melodyd has no auto queue called {media_id}")
             rule = found["id"]
         # A Last.fm one is a job: the engine answers at once and plays once
         # Last.fm has, which the player shows as it does.

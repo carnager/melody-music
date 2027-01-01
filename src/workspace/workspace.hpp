@@ -280,7 +280,7 @@ class Workspace final : public QObject {
     [[nodiscard]] EnginePlayback* playbackOf(const EngineKey& key) const;
     [[nodiscard]] CatalogueSource* catalogueOf(const EngineKey& key) const;
 
-    // A list continues with a dynamic playlist's tkq-1 rule once
+    // A list continues with an auto queue's tkq-1 rule once
     // it would end. The rules `tab`'s engine can continue it with, by
     // identity and name.
     struct ContinuationChoice {
@@ -331,13 +331,13 @@ class Workspace final : public QObject {
     // Appends rows into the library engine's current or default tab and starts
     // playing from the first appended row without clearing existing items.
     void playFoundRows(std::vector<LocalTrackRow> rows, const EngineKey& engine);
-    // A dynamic playlist's result as a tab of its own, laid out
+    // An auto queue's result as a tab of its own, laid out
     // flat as it was shown: to play from (not shown), or as an editable
     // snapshot (shown).
     ListTab* openDynamicResult(const QString& name, std::vector<LocalTrackRow> rows,
                                const EngineKey& engine, bool show);
-    // The playing track marked in rows shown outside the lists -- a dynamic
-    // playlist's result -- when the list `playback_context` plays, the same
+    // The playing track marked in rows shown outside the lists -- an auto
+    // queue's result -- when the list `playback_context` plays, the same
     // occurrence of it; otherwise the first.
     void markPlaying(LocalListModel& model, const QString& playback_context);
     void enqueueLibraryRequests(LibraryBrowser& browser,
@@ -662,7 +662,7 @@ class Workspace final : public QObject {
     // computer's; nothing otherwise.
     [[nodiscard]] const EngineLink* libraryElsewhere() const;
     // The engine holding the library, this computer's or another: what
-    // Search and the dynamic playlists search.
+    // Search and the auto queues search.
     [[nodiscard]] EngineKey libraryKey() const;
     struct Summary {
         QString text;

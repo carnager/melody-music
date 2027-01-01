@@ -38,7 +38,7 @@ data class LibraryPage(val entries: List<LibraryEntry>, val more: Boolean)
 /** The protocol level that brought favourites. */
 const val FAVORITES_LEVEL = 20
 
-/** The level from which dynamic playlists are the engine's. */
+/** The level from which auto queues are the engine's. */
 const val DYNAMIC_LEVEL = 29
 
 /** The level that brought library artist artwork and fetch jobs. */
@@ -648,7 +648,7 @@ class EngineClient(
         call("list.delete", JSONObject().put("id", list.id).put("revision", list.revision))
     }
 
-    // --- Dynamic playlists -------------------------------------------------
+    // --- Auto queues -------------------------------------------------
 
     suspend fun dynamicRules(): List<DynamicRule> =
         if (_level.value < DYNAMIC_LEVEL) emptyList()

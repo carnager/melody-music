@@ -42,7 +42,7 @@ open its folder in [Melody Tagger](docs/standalone-tagger.md).
 - **Keyboard first.** Playlists grouped by album, with covers, a command
   palette that finds every menu entry, Quick album and Quick track to find
   anything as you type, and a shortcut for everything.
-- **Search with a query language**, dynamic playlists from rules or Last.fm,
+- **Search with a query language**, auto queues from rules or Last.fm,
   favourites, Up Next, and scrobbling done by the engine, so it works with
   the app closed. Saved playlists are plain files in your playlist folder.
 - **The engine watches your music folders**, so new and changed albums show

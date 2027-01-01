@@ -745,7 +745,7 @@ int serve(Settings& settings, const GuestEndpoints& guest_endpoints) {
     // ListenBrainz, or a server speaking its API, likewise
     // (listenbrainz.set_account).
     engine::ListenBrainz listenbrainz{*player, catalogue, state_directory / "listenbrainz.json"};
-    // What a dynamic playlist's rule picks -- from the library, or
+    // What an auto queue's rule picks -- from the library, or
     // what Last.fm suggests that the library has.
     engine::DynamicPicker dynamic_picker{
         *workspace, catalogue,

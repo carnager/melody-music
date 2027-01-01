@@ -119,6 +119,9 @@ void BenchMainWindow::buildWorkspace() {
         workspace_->schedulePersist();
     });
     static_cast<PlaybackTabWidget*>(tabs_)->tabs_changed = [this] { refreshListsPanel(); };
+    static_cast<PlaybackTabWidget*>(tabs_)->groupSwitch().chosen = [this](const QString& engine) {
+        tabs_->setCurrentWidget(lastVisitedTab(EngineKey::fromText(engine)));
+    };
     // The tracks, and beside them the lists when they are shown as a pane.
     track_area_ = new QSplitter(Qt::Horizontal, this);
     track_area_->setObjectName(QStringLiteral("bench-track-area"));
@@ -297,7 +300,7 @@ void BenchMainWindow::buildWorkspace() {
     open_list->setObjectName(QStringLiteral("action-open-list"));
     open_list->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+O")));
     connect(open_list, &QAction::triggered, this, &BenchMainWindow::showOpenListDialog);
-    auto* dynamic = file_menu->addAction(QStringLiteral("Dynamic playlists…"));
+    auto* dynamic = file_menu->addAction(QStringLiteral("Auto queues…"));
     dynamic->setObjectName(QStringLiteral("action-dynamic-playlists"));
     connect(dynamic, &QAction::triggered, this, &BenchMainWindow::showDynamicPlaylists);
     auto* backup_workspace = file_menu->addAction(QStringLiteral("Back up workspace…"));
@@ -635,8 +638,7 @@ void BenchMainWindow::buildWorkspace() {
     tab_context_menu_->addSeparator();
     continue_menu_ = tab_context_menu_->addMenu(tr("Continue with"));
     continue_menu_->setObjectName(QStringLiteral("bench-tab-continue-menu"));
-    continue_menu_->setToolTip(
-        tr("When the list would end, add tracks from a dynamic playlist's rule"));
+    continue_menu_->setToolTip(tr("When the list would end, add tracks from an auto queue's rule"));
     tab_context_menu_->addSeparator();
     tab_context_menu_->addAction(close_tab_action_);
     tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);

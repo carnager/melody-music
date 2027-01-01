@@ -116,7 +116,7 @@ EngineKey DynamicPlaylistSession::engine() const {
 }
 
 QStringList DynamicPlaylistSession::catalogNames() const {
-    QStringList names{QStringLiteral("New dynamic playlist…")};
+    QStringList names{QStringLiteral("New auto queue…")};
     for (const auto& definition : definitions_) {
         names.append(definition.name);
     }

@@ -182,7 +182,7 @@ async def test_dynamic_playlists_are_browsed_and_played(
     answer = await client.receive_json()
     assert answer["success"], answer
     browsed = answer["result"]
-    assert browsed["title"] == "Dynamic playlists"
+    assert browsed["title"] == "Auto queues"
     # Last.fm's too: the engine asks Last.fm itself.
     assert [child["title"] for child in browsed["children"]] == [
         "Random album",

@@ -376,7 +376,7 @@ A scan names the files it could not read.
 
 ### Level 31 (2026-11-11)
 
-The queue knows which dynamic playlist it is.
+The queue knows which auto queue it is.
 
 - `playback.state` and `playback.changed` carry `dynamic_rule`: the id of
   the rule whose selection `dynamic.play` made the queue, or null. Kept
@@ -386,7 +386,7 @@ The queue knows which dynamic playlist it is.
 
 ### Level 30 (2026-11-10)
 
-Last.fm dynamic playlists are the engine's.
+Last.fm auto queues are the engine's.
 
 - The job `dynamic.pick {rule}`: what a rule, saved or not, picks from the
   engine's library -- for a Last.fm rule, what Last.fm suggests that the
@@ -399,7 +399,7 @@ Last.fm dynamic playlists are the engine's.
 
 ### Level 29 (2026-11-10)
 
-The dynamic playlist rules are the engine's.
+The auto queue rules are the engine's.
 
 - `dynamic.rules` answers `{rules}`, the shipped ones first. A rule is
   `{id, name, shipped, source, query, artist, track, user, tag, limit,

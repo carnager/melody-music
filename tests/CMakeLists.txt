@@ -599,7 +599,7 @@ add_test(NAME list-continuation COMMAND trackknife_list_continuation_tests
                                         "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/audio")
 set_tests_properties(list-continuation PROPERTIES TIMEOUT 60)
 
-# The dynamic playlist rules are the engine's.
+# The auto queue rules are the engine's.
 add_executable(melody_dynamic_rules_tests dynamic_rules_test.cpp)
 target_link_libraries(melody_dynamic_rules_tests PRIVATE Trackknife::Engine
     trackknife_project_options trackknife_project_warnings)

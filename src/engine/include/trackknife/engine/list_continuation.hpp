@@ -21,7 +21,7 @@ class Player;
 class Workspace;
 
 // The rule a list continues with, as told: one of the engine's
-// dynamic playlist rules, named by its id.
+// auto queue rules, named by its id.
 struct ContinuationRule {
     std::string rule_id;
     std::string name;

@@ -3,7 +3,7 @@
 Each engine has a library: an index of the folders you chose for it. The
 sidebar's **Library** shows the library of one engine, the one chosen under
 **Workspace › Library engine** -- this computer's or another; Search and
-dynamic playlists work on the same one.
+auto queues work on the same one.
 
 Press **Refresh** to scan for changes. Starting the app, searching, or opening
 results uses the existing index and does not start a scan.

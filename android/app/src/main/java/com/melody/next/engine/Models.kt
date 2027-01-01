@@ -407,7 +407,7 @@ data class Lyrics(val synced: Boolean, val lines: List<LyricLine>, val source: S
     }
 }
 
-/** One of the engine's dynamic playlists: a rule it runs, or a Last.fm source it asks. */
+/** One of the engine's auto queues: a rule it runs, or a Last.fm source it asks. */
 data class DynamicRule(val id: String, val name: String, val source: String, val shipped: Boolean) {
     val fromLastFm: Boolean get() = source != "rules"
 

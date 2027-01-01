@@ -6,15 +6,15 @@ shuffle and repeat; and which output it plays on -- an agent, a UPnP
 renderer, a sound card -- as the player's source. Changes come as the engine
 says them, not by polling.
 
-The engine's dynamic playlists ("Random album", "Rated 8 and higher", your
+The engine's auto queues ("Random album", "Rated 8 and higher", your
 own) are under Browse media, and `media_player.play_media` plays one by
 name, with `media_content_type: playlist` -- for automations. This needs
 protocol level 29; Last.fm ones (similar, loved, top or tag tracks) need
 level 30 and the engine given a Last.fm account in Melody's Last.fm
 settings.
 
-The player's `dynamic_playlist_id` attribute is the id of the dynamic
-playlist the engine's queue is, or empty once anything else was put there
+The player's `dynamic_playlist_id` attribute is the id of the auto
+queue the engine's queue is, or empty once anything else was put there
 (`dynamic_playlist` is its name, for showing). Pause, next and renaming the
 playlist keep it, so a room button can resume its own playlist and start it
 again otherwise. This needs protocol level 31.

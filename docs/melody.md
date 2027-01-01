@@ -167,15 +167,13 @@ and Now Playing. Turn the phone sideways to move them to the left.
   this phone.
 - **Search** finds artists, albums and tracks by name, title or year.
   Tap a track to play it in its album. Back returns to the results.
-- **Playlists** opens shared working and saved playlists across your
-  engines. Create a playlist or use its menu to rename it, save it as a
-  file or delete it for everyone. Long-press a track to move or remove
-  it. Choose **Dynamic** to play a selection from a rule.
+- **Playlists** opens the saved playlists of your engines. Create one or
+  use its menu to rename it or delete it for everyone. Long-press a track
+  to move or remove it. Playing one queues a copy. Choose **Auto queues** to play a selection from a rule.
 - **Queue** shows the current queue and Up Next, even when stopped.
-  Tap the playlist name to edit the playlist or an album heading to
-  visit that album in the main library. When the header says **Shared
-  playlist**, dragging or swiping a track edits that playlist for
-  everyone. Clearing the queue leaves the playlist in Playlists. Undo
+  Tap an album heading to visit that album in the main library. Dragging
+  or swiping a track changes the queue, never the playlist it came from;
+  save the queue to keep it as a playlist. Undo
   a replacement, clear or removal from the message that follows.
 
 Library and Playlists remember the page you left. Tap the selected tab
@@ -228,8 +226,8 @@ melody-cli list save ID Sunday tab    # keep an open tab as a playlist
 melody-cli queue                      # the queue, what plays marked
 melody-cli upnext                     # Up Next, in the order it plays
 melody-cli play list road trip        # one of them, by name or its words
-melody-cli dynamic                    # the engine's dynamic playlists
-melody-cli play dynamic random album  # one, picked and played by the engine
+melody-cli auto                       # the engine's auto queues
+melody-cli play auto random album     # one, picked and played by the engine
 melody-cli outputs                    # list speakers
 melody-cli status                     # check the engine’s queue
 melody-cli output "Pixel 10 Pro"      # move the current queue to the phone

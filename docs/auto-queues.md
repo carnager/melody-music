@@ -1,6 +1,6 @@
-# Dynamic playlists
+# Auto queues
 
-Choose **File → Dynamic playlists**. It works on the library engine's
+Choose **File → Auto queues**. It works on the library engine's
 rules: the engine keeps them, so every client sees the same ones -- the
 phone, melody-cli and Home Assistant included -- and what a rule finds
 plays on that engine. Rules belong to one engine, as lists do: a rule made
@@ -52,8 +52,8 @@ keep your own version.
 window is open. Library rules update after library scans, rating edits, and
 committed tag/path changes. Changes arriving during a query trigger a fresh
 evaluation. **Stop** cancels the current work and automatic refresh.
-**Open snapshot in new tab** creates an ordinary playlist you can play or edit;
-that snapshot stays stable as the dynamic definition changes. Results and
+**Open snapshot in new tab** creates an ordinary tab you can play or edit;
+that snapshot stays stable as the definition changes. Results and
 snapshot tabs show one line per track, without album grouping. Refresh never
 replaces your playing queue.
 
@@ -61,7 +61,7 @@ Results support row/multi-selection, keyboard navigation, Enter/double-click
 playback, ratings, Go to artist/album, the file tools,
 Last.fm, Up Next, and copying/dragging into ordinary lists. Up Next shortcuts
 act on the result selection, not the tab behind the editor. Outward drag is
-copy-only; dropping into or manually reordering/removing dynamic results is
+copy-only; dropping into or manually reordering/removing results is
 not a definition edit. Choose **Open editable snapshot…** for those operations.
 
 Play captures the results as a playback list on the engine the library belongs
@@ -69,7 +69,7 @@ to. Later refreshes never rewrite it. Selection, current row, and scroll anchors
 identity and duplicate ordinal. Playing markers follow the source, including
 duplicate occurrences within the captured playback context. Editing metadata
 captures the selected inputs so a result refresh cannot retarget the operation.
-Closed dynamic editors do not keep refreshing; persistent live autoplaylist tabs
+Closed editors do not keep refreshing; persistent live tabs
 remain future work.
 
 ## Continuing a list
@@ -124,9 +124,9 @@ are included. Missing matches can leave fewer tracks than requested.
 ## Playing a rule from elsewhere
 
 The engine plays a rule itself: `dynamic.play` replaces its queue with what
-the rule picks and starts it. From a terminal, `melody-cli dynamic` names the
-rules and `melody-cli play dynamic random album` plays one. Home Assistant shows the rules under **Browse
-media** as *Dynamic playlists*, and an automation can play one by name:
+the rule picks and starts it. From a terminal, `melody-cli auto` names the
+rules and `melody-cli play auto random album` plays one. Home Assistant shows the rules under **Browse
+media** as *Auto queues*, and an automation can play one by name:
 
 ```yaml
 action: media_player.play_media
@@ -168,5 +168,5 @@ default:
 ```
 
 Results come entirely from the chosen engine's library. Use Library Refresh
-first if new files are not indexed. Closing the dynamic editor leaves saved
+first if new files are not indexed. Closing the editor leaves saved
 definitions and opened snapshots intact.

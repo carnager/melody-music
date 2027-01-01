@@ -126,7 +126,7 @@ per the operator (`MISSING` means the expression produced empty text).
 ## Listening history
 
 Both scopes support explicit `HISTORY(...)` operands. Enable
-**Query** in Search. These also work in saved searches and dynamic playlist
+**Query** in Search. These also work in saved searches and auto queue
 rules. Ordinary bare fields still refer to file metadata, not listening history.
 
 - `HISTORY(playcount)` counts qualified listens; unplayed tracks have zero.

@@ -418,7 +418,7 @@ int main(const int argc, char** argv) {
                 "and can be taken back");
     }
 
-    // What Last.fm suggests, for a dynamic playlist -- read with
+    // What Last.fm suggests, for an auto queue -- read with
     // the account's API key.
     {
         const auto suggestions_file = directory / "suggestions.json";

@@ -80,7 +80,7 @@ class Player final {
     // `list` names the list the queue was played from, so the
     // engine knows which list's continuation applies; empty, none.
     //
-    // `rule` names the dynamic playlist rule whose selection this
+    // `rule` names the auto queue rule whose selection this
     // queue is; empty, none. Any other replacement or edit of the queue
     // forgets it.
     //
@@ -95,7 +95,7 @@ class Player final {
     [[nodiscard]] std::string queue_playlist() const;
     // A deleted playlist leaves the speaker's current playback intact.
     void forget_queue_list(const std::string& list);
-    // The dynamic playlist rule the queue is the selection of;
+    // The auto queue rule the queue is the selection of;
     // empty when it is not one.
     [[nodiscard]] std::string queue_rule() const;
     // The rule `rule` is gone: a queue that was its selection is of no rule
@@ -273,7 +273,7 @@ class Player final {
         std::size_t queue_size{0};
         std::string queue_list{};
         std::string queue_playlist{};
-        // The dynamic playlist rule the queue is the selection of,
+        // The auto queue rule the queue is the selection of,
         // or empty -- so a client can tell its own selection, paused, from a
         // queue another client has put there since.
         std::string queue_rule;

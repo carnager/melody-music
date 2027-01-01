@@ -93,7 +93,7 @@ before their removal: `git log --diff-filter=D -- docs/adr`.
 - **Listening history is keyed by physical source (path and revision), plus the range or subsong**, not by tags as ratings are. Engine writes and moves link the new file to the old source in the same transaction.
 - **A listen is half the track or four minutes, only over 30 seconds**, counted once; pauses and seeks earn nothing.
 - **Presets are Melody's (`presets.sqlite`), never an engine's.** A request carries the layout or encoder it needs.
-- **Dynamic playlist rules are the engine's; shipped ones keep fixed `shipped:` ids**, because lists continue with a rule by its id.
+- **Auto queue rules are the engine's; shipped ones keep fixed `shipped:` ids**, because lists continue with a rule by its id.
 
 ## Protocol and versions
 

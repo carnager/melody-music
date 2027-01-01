@@ -45,7 +45,7 @@ DynamicPlaylistDialog::DynamicPlaylistDialog(std::vector<Library> libraries, Rul
     : QDialog(parent), session_(new DynamicPlaylistSession(std::move(libraries), std::move(rules),
                                                            std::move(pick), this)) {
     setObjectName(QStringLiteral("bench-dynamic-playlists"));
-    setWindowTitle(QStringLiteral("Dynamic playlists"));
+    setWindowTitle(QStringLiteral("Auto queues"));
     setAttribute(Qt::WA_DeleteOnClose);
     rememberDialogGeometry(this, QStringLiteral("dialogs/dynamic-playlists"), {900, 720});
     auto* layout = new QVBoxLayout(this);
@@ -69,7 +69,7 @@ DynamicPlaylistDialog::DynamicPlaylistDialog(std::vector<Library> libraries, Rul
     auto* catalog_row = new QHBoxLayout;
     catalog_ = new QComboBox(this);
     catalog_->setObjectName(QStringLiteral("dynamic-catalog"));
-    catalog_->setAccessibleName(QStringLiteral("Saved dynamic playlists"));
+    catalog_->setAccessibleName(QStringLiteral("Saved auto queues"));
     catalog_row->addWidget(library_);
     catalog_row->addWidget(catalog_, 1);
     save_ = new QPushButton(QStringLiteral("Save definition"), this);

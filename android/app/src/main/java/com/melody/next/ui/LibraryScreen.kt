@@ -438,7 +438,7 @@ fun formatMinutes(ms: Long): String {
 fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier =
     combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
-/** The saved playlists and the engine's dynamic ones. */
+/** The saved playlists and the engine's auto queues. */
 @Composable
 private fun ListsPage(vm: MainViewModel) {
     val tones = LocalTones.current
@@ -451,7 +451,7 @@ private fun ListsPage(vm: MainViewModel) {
     var dynamic by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         if (rules.isNotEmpty()) {
-            TextTabs(listOf("Saved", "Dynamic"), if (dynamic) 1 else 0) { dynamic = it == 1 }
+            TextTabs(listOf("Saved", "Auto queues"), if (dynamic) 1 else 0) { dynamic = it == 1 }
         }
         if (dynamic && rules.isNotEmpty()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {

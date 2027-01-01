@@ -62,7 +62,7 @@ void Workspace::connectPlaybackNotices(EnginePlayback& playback) {
 
 void Workspace::connectLocalEngine() {
     // Built once, before anything that needs a catalogue: the panel, the
-    // search dialog and dynamic playlists all take this rather than a path.
+    // search dialog and auto queues all take this rather than a path.
     localEngine().catalogue = std::make_unique<CatalogueSource>(CatalogueSource::Role::local);
     // Its own connection: the engine serves one connection in order, so a
     // transport command behind a library query would wait for it.

@@ -212,7 +212,7 @@ class EnginePlayback final : public QObject {
     void setContinuation(const QString& list, const std::optional<QString>& rule_id);
     void refreshContinuations();
 
-    // This engine's dynamic playlist rules, the shipped ones first.
+    // This engine's auto queue rules, the shipped ones first.
     // Asked for on connecting and told again whenever any client changes
     // one; empty and not known until the engine has answered.
     [[nodiscard]] const QVector<DynamicPlaylistDefinition>& dynamicRules() const noexcept {
@@ -333,7 +333,7 @@ class EnginePlayback final : public QObject {
                           const std::vector<std::string>& albums, bool everything);
     // The lists that continue changed, by any client.
     void continuationsChanged();
-    // Its dynamic playlist rules changed, by any client, or were
+    // Its auto queue rules changed, by any client, or were
     // first told.
     void dynamicRulesChanged();
     // Albums new to its library, each once it is whole

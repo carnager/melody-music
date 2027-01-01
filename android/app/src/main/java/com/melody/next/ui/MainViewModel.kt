@@ -114,7 +114,7 @@ class MainViewModel : ViewModel() {
     /** Every engine's lists: the main one's first, then the others'. */
     var listGroups by mutableStateOf<List<ListGroup>>(emptyList())
         private set
-    /** The main engine's dynamic playlists. */
+    /** The main engine's auto queues. */
     var dynamicRules by mutableStateOf<List<DynamicRule>>(emptyList())
         private set
     var listEntries by mutableStateOf<List<ListEntry>>(emptyList())

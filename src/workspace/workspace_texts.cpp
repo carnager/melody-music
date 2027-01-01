@@ -95,8 +95,7 @@ Workspace::TabChrome Workspace::tabChrome(const ListTab& tab) const {
             .arg(kind, where, tab.document.pinned ? QStringLiteral(" · pinned") : QString{},
                  unsaved ? tr(" · changed, not saved") : QString{});
     if (const auto continuation = continuationOf(tab)) {
-        chrome.continues =
-            continuation->name.isEmpty() ? tr("a dynamic playlist") : continuation->name;
+        chrome.continues = continuation->name.isEmpty() ? tr("an auto queue") : continuation->name;
         chrome.text += QStringLiteral(" ∞");
         chrome.tooltip += tr(" · Continues with %1").arg(chrome.continues);
     }

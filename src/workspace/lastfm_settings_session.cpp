@@ -27,7 +27,7 @@ namespace {
 
 LastFmSettingsSession::LastFmSettingsSession(Workspace& work, QObject* parent)
     : ScrobblingSettings(work, QStringLiteral("lastfm-engine"), parent), work_(work),
-      // A key kept for dynamic playlists once starts the form.
+      // A key kept for auto queues once starts the form.
       key_(QSettings{}.value(QStringLiteral("lastfm/api-key")).toString()) {
     poll_.setObjectName(QStringLiteral("lastfm-auth-poll"));
     poll_.setSingleShot(true);

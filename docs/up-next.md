@@ -52,4 +52,4 @@ General › Animate panel opening and closing**.
 - Up Next holds at most 500 tracks.
 
 To keep a list going past its end rather than queueing by hand, use
-**Continue with** a rule ([dynamic playlists](dynamic-playlists.md#continuing-a-list)).
+**Continue with** a rule ([auto queues](auto-queues.md#continuing-a-list)).

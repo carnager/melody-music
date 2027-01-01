@@ -179,13 +179,43 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
         window.workspace_->createList(QStringLiteral("Of the library"),
                                       window.workspace_->libraryKey());
         QCOMPARE(groups(window), library_first);
-        // This computer's stand at the right end; between them is no tab, and
-        // dragging moves one among its own only.
-        window.resize(1600, 700); // Room for every tab, whatever the font.
-        const auto& bar = static_cast<PlaybackTabWidget*>(window.tabs_)->bar();
-        QTRY_COMPARE(bar.tabRect(4).right(), bar.width() - 1);
-        QCOMPARE(bar.tabUnder(bar.tabRect(1).center()), 1);
-        QVERIFY(bar.tabUnder({bar.tabRect(1).right() + 20, 10}) < 0);
+        // One engine's are shown at a time, the library's here; the switch
+        // before them goes to the other's, at the tab last shown there.
+        auto* tabs = static_cast<PlaybackTabWidget*>(window.tabs_);
+        const auto shown = [tabs] {
+            QList<int> found;
+            for (int index = 0; index < tabs->count(); ++index) {
+                if (tabs->isTabVisible(index)) {
+                    found.push_back(index);
+                }
+            }
+            return found;
+        };
+        const auto& engines = tabs->groupSwitch().buttons();
+        QCOMPARE(engines.size(), 2U);
+        QCOMPARE(engines[0]->accessibleName(), library_first[0]);
+        QCOMPARE(engines[1]->accessibleName(), library_first[1]);
+        window.tabs_->setCurrentIndex(1);
+        QCOMPARE(shown(), (QList<int>{0, 1}));
+        QVERIFY(engines[0]->isChecked() && !engines[1]->isChecked());
+        window.tabs_->setCurrentIndex(3);
+        QCOMPARE(shown(), (QList<int>{2, 3, 4}));
+        QTest::mouseClick(engines[0], Qt::LeftButton);
+        QCOMPARE(window.tabs_->currentIndex(), 1);
+        QVERIFY(engines[0]->isChecked() && !engines[1]->isChecked());
+        QTest::mouseClick(engines[1], Qt::LeftButton);
+        QCOMPARE(window.tabs_->currentIndex(), 3);
+        QCOMPARE(shown(), (QList<int>{2, 3, 4}));
+        // A pinned tab stays without its close button as it comes back.
+        window.toggleCurrentTabPinned();
+        QTest::mouseClick(engines[0], Qt::LeftButton);
+        QTest::mouseClick(engines[1], Qt::LeftButton);
+        QVERIFY(tabs->bar().tabButton(3, QTabBar::RightSide)->isHidden());
+        QVERIFY(!tabs->bar().tabButton(4, QTabBar::RightSide)->isHidden());
+        window.toggleCurrentTabPinned();
+        QVERIFY(!tabs->bar().tabButton(3, QTabBar::RightSide)->isHidden());
+        // Dragging moves a tab among those shown.
+        const auto& bar = tabs->bar();
         auto* kept = window.tabs_->widget(4);
         auto* first = window.tabs_->widget(2);
         const auto from = bar.tabRect(4).center();

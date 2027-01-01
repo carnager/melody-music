@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The window test: dynamic playlists.
+// The window test: auto queues.
 
 #include "window_test.hpp"
 

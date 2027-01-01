@@ -152,7 +152,7 @@ class Catalogue {
     [[nodiscard]] static core::Result<std::vector<std::string>>
     format_known(const std::vector<EntryToFormat>& entries, const std::string& format,
                  const core::CancellationToken& cancellation = {});
-    // What a dynamic playlist's library rule picks -- at most 500
+    // What an auto queue's library rule picks -- at most 500
     // files, chosen where the library is, so the matches never travel whole.
     // Never what `exclude` names.
     [[nodiscard]] virtual core::Result<DynamicSelected>

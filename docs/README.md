@@ -13,7 +13,7 @@
   your own speaking its API, from the engines you choose.
 - [Last.fm accounts and scrobbling](lastfm.md): one account, used by the
   engines you choose, and Love/Unlove.
-- [Dynamic playlists](dynamic-playlists.md): rules and Last.fm sources, kept
+- [Auto queues](auto-queues.md): rules and Last.fm sources, kept
   and run by the library engine.
 - [Search syntax](query-language.md): field filters such as
   `bitspersample EQUAL 24` and `REPLAYGAIN_ALBUM_GAIN MISSING`.

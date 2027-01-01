@@ -15,7 +15,7 @@ tell each engine to use it.
    **This computer**, and for any server with **Another engine…**. Each engine
    keeps its own copy of the session and its own queue of scrobbles waiting to
    be sent, in `lastfm.json` in its state directory. The account also lets
-   the engine run Last.fm dynamic playlists.
+   the engine run Last.fm auto queues.
 
 While Melody waits for your approval, **Cancel** stops asking. It doesn't
 undo an approval Last.fm already has. Waiting gives up after five minutes.
@@ -50,9 +50,9 @@ Right-click a single track and open **Last.fm** to inspect loved state or choose
 not alter ratings or tags. Network failures are visible and Love/Unlove is not
 automatically retried.
 
-To use those changes in a dynamic playlist, select **Loved tracks**, enter the
+To use those changes in an auto queue, select **Loved tracks**, enter the
 same Last.fm username, and **Refresh**. The engine asks Last.fm with the API
-key of the account it was given, so a Last.fm dynamic playlist works on the
+key of the account it was given, so a Last.fm auto queue works on the
 engines that use the account. The library matching and 500-suggestion
-boundary of [dynamic playlists](dynamic-playlists.md) apply; there is no
+boundary of [auto queues](auto-queues.md) apply; there is no
 automatic refresh or manual rewriting of the result.

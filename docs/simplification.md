@@ -941,7 +941,7 @@ finish while their listeners still exist.
 Setup and Settings parse typed addresses in one place. Both plugin settings
 views use the same icon widget. Word searches and structured searches keep
 their own matching and ordering, then share result handling. Searches, plugin
-links and dynamic playlists request cached rows through the same function.
+links and auto queues request cached rows through the same function.
 MusicBrainz and AcoustID use the existing UUID parser.
 
 The client, output agent and engine share one blocking socket writer for

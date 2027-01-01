@@ -282,7 +282,7 @@ LastFm::suggestions(const std::string& method,
     if (api_key.empty()) {
         return core::fail(core::ErrorCode::unsupported,
                           "Sign in to Last.fm in Melody (Last.fm settings) to use "
-                          "Last.fm dynamic playlists on this engine");
+                          "Last.fm auto queues on this engine");
     }
     std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> curl{curl_easy_init(), curl_easy_cleanup};
     if (!curl) {

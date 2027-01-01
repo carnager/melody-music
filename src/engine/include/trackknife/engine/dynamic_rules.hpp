@@ -27,7 +27,7 @@ class Catalogue;
 class Outputs;
 class Workspace;
 
-// A dynamic playlist's rule -- a tkq-1 query and how to pick from
+// An auto queue's rule -- a tkq-1 query and how to pick from
 // what it matches, or a Last.fm source the window fetches.
 struct DynamicRule {
     std::string id;
@@ -68,7 +68,7 @@ struct DynamicRule {
 [[nodiscard]] core::Result<std::vector<QueueEntry>>
 queue_entries_of(const Catalogue& catalogue, const std::vector<std::string>& paths);
 
-// The engine's dynamic playlist rules: those that ship, then those saved,
+// The engine's auto queue rules: those that ship, then those saved,
 // kept in the engine's store and told to every client as they change.
 class DynamicRules final {
   public:

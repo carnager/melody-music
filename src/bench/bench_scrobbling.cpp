@@ -148,8 +148,8 @@ QWidget* BenchMainWindow::buildLastFmSettings(QWidget* parent) {
     layout->setContentsMargins(0, 0, 0, 0);
     auto* note = new QLabel(
         QStringLiteral("Sign in here once. Hand the account to an engine below and it scrobbles "
-                       "what it plays, with Melody closed too, and plays Last.fm dynamic "
-                       "playlists -- similar, loved, top or tag tracks. Account actions take "
+                       "what it plays, with Melody closed too, and plays Last.fm auto "
+                       "queues -- similar, loved, top or tag tracks. Account actions take "
                        "effect immediately."),
         page);
     note->setWordWrap(true);

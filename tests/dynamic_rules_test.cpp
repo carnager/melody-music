@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-// The dynamic playlist rules are the engine's -- listed, saved,
+// The auto queue rules are the engine's -- listed, saved,
 // edited, removed and handed over through the protocol, kept across a
 // restart, and played by the engine itself.
 // A Last.fm rule too -- what Last.fm suggests, matched in the

@@ -17,7 +17,7 @@ excuse for a weak default.
 | controls | cover | title / artist -- album | rating  output  Up Next |
 | elapsed  ================= seek =================   volume  Panels   |
 +----------------------+----------------------------------------------+
-| Library | Playlists  | list tabs, grouped by engine                 |
+| Library | Playlists  | engines | list tabs of the one chosen        |
 | search               |                                              |
 | tree / results       | the current list                             |
 |                      +----------------------------------------------+
@@ -80,12 +80,13 @@ Tabs are working surfaces, as in foobar2000, not a way to switch screens. What
 is in one is a copy: [a playlist](playback-library-conversion.md#lists) is
 written only by saving, and a closed tab is gone.
 
-- The tab bar keeps an engine's tabs together: the library's first, then the
-  other engines' in their order. With more than one engine, the library's
-  start at the left and the last engine's -- usually **This computer**, for
-  its own files -- stand at the right, each with the engine's name at the
-  outer edge. A new tab goes at the end of its engine's group, and dragging
-  moves a tab within it.
+- The tab bar shows the tabs of one engine at a time. With more than one
+  engine, a symbol for each stands before the tabs -- a server, or a screen for
+  **This computer** and its own files -- and its tooltip names it. Clicking one
+  shows that engine's tabs, at the one last looked at. A dot on a symbol says
+  that one of the tabs not shown is playing. Anything that goes to a tab, such
+  as **Jump to playing**, shows its engine's tabs too. A new tab goes at the
+  end of its engine's, and dragging moves a tab among them.
 - Every engine always has a tab, as its tracks go into no other engine's.
   Closing its last one opens an empty **Untitled** in its place.
 - Files of this computer dropped on another engine's list go into a new list

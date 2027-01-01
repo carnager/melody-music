@@ -7,7 +7,7 @@
 
 namespace trackknife::bench {
 
-// A dynamic playlist's rule as the window shows and edits it. The
+// An auto queue's rule as the window shows and edits it. The
 // rules are the engine's; this is one as an engine told it.
 struct DynamicPlaylistDefinition {
     QString id{};

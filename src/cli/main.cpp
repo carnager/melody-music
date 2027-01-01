@@ -588,11 +588,11 @@ Json edit_list(Client& client, const std::vector<std::string>& words) {
     return call(client, "list.edit", params);
 }
 
-// The engine's dynamic playlist rule `words` name from `from` on.
+// The engine's auto queue rule `words` name from `from` on.
 [[nodiscard]] Json named_rule(Client& client, const std::vector<std::string>& words,
                               const std::size_t from) {
     return named_in(call(client, "dynamic.rules").value("rules", std::vector<Json>{}), words, from,
-                    "dynamic playlist");
+                    "auto queue");
 }
 
 // Entries of the queue, Up Next or a list, one a line, as the
@@ -893,7 +893,7 @@ int complete(const Options& options) {
         trackknife::cli::print_layout_names(std::cout);
         return EXIT_SUCCESS;
     }
-    if (what != "outputs" && what != "lists" && what != "presets" && what != "dynamic") {
+    if (what != "outputs" && what != "lists" && what != "presets" && what != "auto") {
         return EXIT_FAILURE;
     }
     auto client = connect(options);
@@ -908,7 +908,7 @@ int complete(const Options& options) {
         names(call(*client, "outputs.list").value("outputs", Json::array()), "name");
     } else if (what == "lists") {
         names(call(*client, "list.all").value("lists", Json::array()), "name");
-    } else if (what == "dynamic") {
+    } else if (what == "auto") {
         names(call(*client, "dynamic.rules").value("rules", Json::array()), "name");
     } else {
         names(call(*client, "convert.presets").value("presets", Json::array()), "id");
@@ -1124,8 +1124,8 @@ int run(const Options& options) {
         if (!options.json) {
             std::cerr << "melody-cli: " << text_of(list, "name") << "\n";
         }
-    } else if (command == "play" && words.size() >= 3U && words[1] == "dynamic") {
-        // A dynamic playlist, picked and played by the
+    } else if (command == "play" && words.size() >= 3U && words[1] == "auto") {
+        // An auto queue, picked and played by the
         // engine. A Last.fm one waits on Last.fm, so the engine answers with
         // a job, whose outcome says what came of it.
         const auto rule = named_rule(*client, words, 2);
@@ -1146,15 +1146,15 @@ int run(const Options& options) {
         if (!options.json) {
             std::cerr << "melody-cli: " << text_of(rule, "name") << "\n";
         }
-    } else if (command == "dynamic") {
-        // The engine's dynamic playlists, the shipped ones first.
+    } else if (command == "auto") {
+        // The engine's auto queues, the shipped ones first.
         const auto answer = call(*client, "dynamic.rules");
         if (options.json) {
             std::cout << answer.dump() << "\n";
             return EXIT_SUCCESS;
         }
         if (words.size() > 1U) {
-            fail("dynamic takes no words; play dynamic NAME plays one");
+            fail("auto takes no words; play auto NAME plays one");
         }
         for (const auto& rule : answer.value("rules", std::vector<Json>{})) {
             const auto source = text_of(rule, "source");

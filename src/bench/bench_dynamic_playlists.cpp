@@ -150,7 +150,7 @@ void BenchMainWindow::showDynamicPlaylists() {
         if (row < 0)
             return;
         const auto name = dialog->playlistName().isEmpty()
-                              ? tr("Dynamic playback")
+                              ? tr("Auto queue")
                               : dialog->playlistName() + tr(" — playback");
         const auto& rows = dialog->tracks();
         if (static_cast<std::size_t>(row) >= rows.size())
@@ -222,8 +222,8 @@ void BenchMainWindow::showDynamicPlaylists() {
             }
             menu.addSeparator();
             auto* edit = menu.addAction(tr("Open editable snapshot…"));
-            edit->setToolTip(tr("Manual edits apply to a separate list; the dynamic "
-                                "definition stays unchanged."));
+            edit->setToolTip(tr("Manual edits apply to a separate list; the auto "
+                                "queue stays unchanged."));
             connect(edit, &QAction::triggered, dialog, [dialog] {
                 emit dialog->snapshotRequested(dialog->playlistName(), dialog->tracks());
             });
@@ -246,7 +246,7 @@ void BenchMainWindow::showDynamicPlaylists() {
     connect(
         dialog, &DynamicPlaylistDialog::snapshotRequested, this,
         [this, dialog, layout](const QString& name, const DynamicPlaylistService::Tracks& tracks) {
-            const auto title = name.isEmpty() ? QStringLiteral("Dynamic playlist snapshot") : name;
+            const auto title = name.isEmpty() ? QStringLiteral("Auto queue snapshot") : name;
             auto* destination =
                 workspace_->openDynamicResult(title, tracks, dialog->engine(), true);
             applyTrackViewLayout(*destination, layout);

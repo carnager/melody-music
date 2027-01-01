@@ -16,10 +16,10 @@ namespace trackknife::bench {
 
 class LocalListModel;
 
-// Dynamic playlists: saved definitions -- library rules or a
+// Auto queues: saved definitions -- library rules or a
 // Last.fm source -- refreshed into a list of matching tracks, in the library
 // of the engine chosen, which picks them. Rules follow that library's changes while
-// open; a snapshot keeps a result stable. The window's Dynamic playlists dialog draws it.
+// open; a snapshot keeps a result stable. The window's Auto queues dialog draws it.
 // The definitions are the chosen engine's; saving and removing one asks that engine.
 class DynamicPlaylistSession final : public QObject {
     Q_OBJECT
@@ -62,7 +62,7 @@ class DynamicPlaylistSession final : public QObject {
     [[nodiscard]] int library() const { return library_; }
     // The library the results come from, and so the engine they play on.
     [[nodiscard]] EngineKey engine() const;
-    // "New dynamic playlist…" first.
+    // "New auto queue…" first.
     [[nodiscard]] QStringList catalogNames() const;
     [[nodiscard]] int catalogIndex() const { return catalog_index_; }
     [[nodiscard]] bool catalogWritable() const { return catalog_writable_; }

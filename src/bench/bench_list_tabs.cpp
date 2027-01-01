@@ -863,13 +863,14 @@ void BenchMainWindow::refreshTabChrome(ListTab& tab) {
     tabs_->tabBar()->setTabTextColor(index, QColor{});
     tabs_->tabBar()->setTabData(index, chrome.playing);
     tabs_->setTabText(index, chrome.text);
-    static_cast<PlaybackTabWidget*>(tabs_)->setGroup(
-        tab.view, workspace_->tabGroup(EngineKey::of(tab.document)));
     tabs_->setTabToolTip(index, chrome.tooltip);
     tab.view->setAccessibleName(chrome.accessible_name);
-    if (auto* close = tabs_->tabBar()->tabButton(index, QTabBar::RightSide)) {
-        close->setVisible(!tab.document.pinned);
-    }
+    auto* tabs = static_cast<PlaybackTabWidget*>(tabs_);
+    tabs->bar().setPinned(index, tab.document.pinned);
+    const auto engine = EngineKey::of(tab.document);
+    tabs->setGroup(
+        tab.view,
+        {.key = engine.text(), .name = workspace_->tabGroup(engine), .here = engine.isLocal()});
 }
 
 void BenchMainWindow::refreshTabActions() {
@@ -920,17 +921,26 @@ void BenchMainWindow::rememberTabVisit(QWidget* tab) {
     }
 }
 
-// The tab to fall back to when `closed` goes away: the most recent visit
-// that is not it. Removing a tab makes Qt select a neighbour, which pushes
-// that neighbour onto the history — so the answer is computed first, before
-// the close runs.
-QPointer<QWidget> BenchMainWindow::previouslyVisitedTab(QWidget* closed) const {
+// The tab of an engine visited last, or its first: what switching to the engine
+// shows, and what closing `except` falls back to. Removing a tab makes Qt select
+// a neighbour, which pushes that neighbour onto the history — so the answer is
+// computed first, before the close runs.
+QWidget* BenchMainWindow::lastVisitedTab(const EngineKey& engine, const QWidget* except) const {
+    const auto fits = [&](const QWidget* tab) {
+        return tab != nullptr && tab != except && tabs_->indexOf(tab) >= 0 &&
+               engineOfView(tab) == engine;
+    };
     for (const auto& candidate : tab_visit_history_) {
-        if (candidate != nullptr && candidate != closed && tabs_->indexOf(candidate) >= 0) {
+        if (fits(candidate)) {
             return candidate;
         }
     }
-    return {};
+    for (int index = 0; index < tabs_->count(); ++index) {
+        if (fits(tabs_->widget(index))) {
+            return tabs_->widget(index);
+        }
+    }
+    return nullptr;
 }
 
 void BenchMainWindow::closeTabAsked(const int index) {
@@ -962,7 +972,7 @@ void BenchMainWindow::closeTabAt(const int index, const bool end_queue) {
     const auto* closing_list = tabForView(qobject_cast<QTableView*>(closing));
     const bool replaced = closing_list != nullptr && workspace_->isLastOfEngine(*closing_list);
     if (closing == tabs_->currentWidget() && !replaced) {
-        const auto restore = previouslyVisitedTab(closing);
+        const QPointer<QWidget> restore{lastVisitedTab(engineOfView(closing), closing)};
         // Some close paths ask for confirmation or finish asynchronously, so
         // the restore only applies once the tab is actually gone.
         QTimer::singleShot(0, this, [this, guard, restore] {
@@ -1140,7 +1150,7 @@ void BenchMainWindow::renameCurrentList() {
 }
 
 void BenchMainWindow::showTabContextMenu(const QPoint& position) {
-    const auto index = static_cast<PlaybackTabWidget*>(tabs_)->bar().tabUnder(position);
+    const auto index = tabs_->tabBar()->tabAt(position);
     if (index < 0) {
         return;
     }
@@ -1185,8 +1195,8 @@ void BenchMainWindow::fillContinueMenu() {
         if (index > 0U && choices[index - 1U].shipped && !choice.shipped) {
             continue_menu_->addSeparator();
         }
-        auto* action = continue_menu_->addAction(
-            choice.name.isEmpty() ? tr("Unnamed dynamic playlist") : choice.name);
+        auto* action = continue_menu_->addAction(choice.name.isEmpty() ? tr("Unnamed auto queue")
+                                                                       : choice.name);
         action->setObjectName(QStringLiteral("continue-rule-") + choice.rule_id);
         action->setCheckable(true);
         action->setChecked(current && current->rule_id == choice.rule_id);
@@ -1205,7 +1215,7 @@ void BenchMainWindow::fillContinueMenu() {
     }
     if (choices.empty()) {
         auto* none = continue_menu_->addAction(
-            tr("Save a library rule in File → Dynamic playlists to continue a list with it"));
+            tr("Save a library rule in File → Auto queues to continue a list with it"));
         none->setEnabled(false);
     }
 }

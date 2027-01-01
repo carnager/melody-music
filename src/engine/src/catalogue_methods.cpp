@@ -301,7 +301,7 @@ void register_catalogue_methods(protocol::Dispatcher& dispatcher, Catalogue& cat
     // through $info -- in the query's order.
     //
     //   catalogue.find {query, format, limit?} -> {"tracks": [{key, text}]}
-    // A dynamic playlist rule's choice, made here.
+    // An auto queue rule's choice, made here.
     dispatcher.on("catalogue.select", [&catalogue](const Json& params) -> core::Result<Json> {
         auto source = required_string(params, "query");
         if (!source) {
