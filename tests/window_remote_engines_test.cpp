@@ -42,6 +42,7 @@ class BenchMainWindowTest::RemoteEngines final : public window_test::Fixture {
     void anotherEngineAtTheSameAddressLeavesTheOldOnesLists();
     void aRemoteTabPlaysAndEditsOnItsEngine();
     void theWindowFollowsAnEngineStartedElsewhere();
+    void whatPlaysNeedsNoEmptyTabBesideIt();
     void aRemoteTabRatesOnItsEngine();
     void aReleaseIsChosenThroughTheLibrarysEngine();
     void thisComputersListsStandApartFromTheLibrarys();
@@ -163,14 +164,13 @@ void BenchMainWindowTest::RemoteEngines::thisComputersListsStandApartFromTheLibr
             QVERIFY(one_each());
             QCOMPARE(window.tabs_->currentIndex(), index);
         }
-        // What the engine plays is a tab of its own too: beside it the empty
-        // one closes for good, and comes back when it goes.
+        // What the engine plays takes the empty one's place, and leaves one
+        // when it goes.
         const auto library = window.workspace_->libraryKey();
         auto* playing = window.workspace_->playingTab(library);
-        const auto* untitled = window.workspace_->remoteQueueTab();
-        window.closeTabAt(window.tabs_->indexOf(untitled->view));
-        QTRY_VERIFY(one_each());
-        QVERIFY(window.tabs_->indexOf(playing->view) == 0);
+        QVERIFY(one_each());
+        QCOMPARE(window.tabs_->indexOf(playing->view), 0);
+        QCOMPARE(window.tabs_->tabText(0), QStringLiteral("Now playing"));
         window.closeTabAt(0);
         QTRY_VERIFY(one_each());
         QVERIFY(!window.workspace_->list_tabs_.back()->queue_view);
@@ -593,6 +593,55 @@ void BenchMainWindowTest::RemoteEngines::theWindowFollowsAnEngineStartedElsewher
     for (const auto& entry : held->at("entries")) {
         QVERIFY2(entry.value("title", std::string{}).starts_with("Track "), entry.dump().c_str());
         QCOMPARE(entry.at("group").value("album", std::string{}), std::string{"Record"});
+    }
+    static_cast<void>((*other)->call("playback.stop"));
+    (*other)->close();
+}
+
+// An engine with a queue has a tab: the one of what plays. Until it has said
+// so an empty one stands there, at every start, as what plays is not kept.
+void BenchMainWindowTest::RemoteEngines::whatPlaysNeedsNoEmptyTabBesideIt() {
+    QTemporaryDir remote_state;
+    QTemporaryDir media;
+    QVERIFY(remote_state.isValid() && media.isValid());
+    testing::TestEngine remote;
+    QVERIFY2(remote.start(remote_state.path().toStdString(), true), remote.log().constData());
+    const auto path = media.filePath(QStringLiteral("one.wav"));
+    write_wave(path, wave_sample_rate * 60U);
+    auto other = protocol::Client::connect(protocol::Endpoint{
+        .socket = remote.socket().toStdString(), .host = {}, .port = 0, .token = {}});
+    QVERIFY(other.has_value());
+    const auto entry = core::StableId::random().to_string();
+    QVERIFY((*other)->call(
+        "playback.replace_queue",
+        protocol::Json{
+            {"entries",
+             protocol::Json::array({protocol::Json{
+                 {"entry", entry},
+                 {"path", protocol::encode_raw_path(QFile::encodeName(path).toStdString())}}})}}));
+    QVERIFY((*other)->call("playback.play", protocol::Json{{"entry", entry}}).has_value());
+    const auto names = [](const BenchMainWindow& window) {
+        QStringList found;
+        for (const auto& tab : window.workspace_->list_tabs_) {
+            if (!EngineKey::of(tab->document).isLocal()) {
+                found.push_back(displayText(tab->document.name));
+            }
+        }
+        return found;
+    };
+    for (int start = 0; start < 2; ++start) {
+        BenchMainWindow window;
+        window.show();
+        QTRY_VERIFY(window.workspace_->lists_restored_);
+        QTRY_VERIFY(window.remotePlayback() != nullptr && window.remotePlayback()->active());
+        QTRY_COMPARE(names(window), QStringList{QStringLiteral("Now playing")});
+        // A list of the user's is no stand-in, empty or not.
+        const auto engine = window.remoteEngine()->key;
+        auto* mine = window.workspace_->createList(QStringLiteral("Untitled"), engine);
+        QCOMPARE(window.workspace_->playingTab(engine)->model->rowCount(), 1);
+        QCOMPARE(names(window).size(), 2);
+        window.workspace_->closeList(*mine);
+        QCOMPARE(names(window), QStringList{QStringLiteral("Now playing")});
     }
     static_cast<void>((*other)->call("playback.stop"));
     (*other)->close();

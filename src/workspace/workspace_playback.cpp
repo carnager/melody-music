@@ -641,8 +641,21 @@ ListTab* Workspace::playingTab(const EngineKey& engine) {
             return tab.get();
         }
     }
-    auto* tab = addScratchList(utf8Bytes(tr("Now playing")), engine, false);
+    // The empty list that stood in for a tab until the engine said what it
+    // plays becomes that tab. One a user made or used is known to its engine,
+    // or about to be.
+    const auto name = utf8Bytes(tr("Now playing"));
+    const auto stand_in = std::ranges::find_if(list_tabs_, [&](const auto& tab) {
+        const auto& document = tab->document;
+        return EngineKey::of(document) == engine && document.name == untitled_list_name &&
+               !document.dirty && !document.pinned && document.playlist.is_nil() &&
+               tab->model->rowCount() == 0 && list_sync_->revisionOf(document.id) == 0U;
+    });
+    auto* tab =
+        stand_in != list_tabs_.end() ? stand_in->get() : addScratchList(name, engine, false);
+    tab->document.name = name;
     tab->queue_view = true;
+    view_->refreshTabChrome(*tab);
     return tab;
 }
 

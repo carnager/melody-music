@@ -89,7 +89,8 @@ written only by saving, and a closed tab is gone.
   as **Jump to playing**, shows its engine's tabs too. A new tab goes at the
   end of its engine's, and dragging moves a tab among them.
 - Every engine always has a tab, as its tracks go into no other engine's.
-  Closing its last one opens an empty **Untitled** in its place.
+  Closing its last one opens an empty **Untitled** in its place, and **Now
+  playing** takes the place of an **Untitled** nothing was put into.
 - Files of this computer dropped on another engine's list go into a new list
   named after their folder.
 - New, rename, pin, duplicate, save, save as and close, from the menus, the tab's own
